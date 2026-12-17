@@ -174,7 +174,23 @@ if [ -n "$cache_ready" ]; then
         END { if (best != "") print best }
       ' 2>/dev/null || true)
       if [ -n "$newest_cache" ]; then
-        ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+        if command -v magpie-python >/dev/null 2>&1; then
+          magpie-python -I -c '
+import os, sys
+target, link = sys.argv[1], sys.argv[2]
+tmp = f"{link}.tmp.{os.getpid()}"
+try:
+    os.symlink(target, tmp)
+    os.replace(tmp, link)
+except OSError:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+' "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+        else
+          ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+        fi
       fi
     fi
   fi

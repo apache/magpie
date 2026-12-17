@@ -28,7 +28,7 @@ import pytest
 import agent_guard
 from agent_guard.harnesses import codex
 
-LAUNCH = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller {caller} issue-add-label 1 x"
+LAUNCH = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller {caller} issue-add-label 1 x"
 
 
 @pytest.fixture(autouse=True)
@@ -174,7 +174,7 @@ def test_a_skill_is_known_bare_and_by_plugin(skills, tmp_path, name):
 def test_the_equals_form_is_read(skills, tmp_path):
     t = write(tmp_path / "s.jsonl", skill_call("issue-sync"))
     command = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller=security-cve-allocate pr-view 1"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller=security-cve-allocate pr-view 1"
     )
     assert agent_guard.dispatch(command, transcript_path=t)
 
@@ -185,7 +185,7 @@ def test_the_equals_form_is_read(skills, tmp_path):
 )
 def test_every_vetted_op_entry_point_is_checked(skills, tmp_path, entry):
     t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
-    command = f"uv run --project ~/.claude/magpie/vetted-ops {entry} --caller security-issue-sync x"
+    command = f"~/.claude/magpie/vetted-ops/launcher/vetted-op {entry} --caller security-issue-sync x"
     assert agent_guard.dispatch(command, transcript_path=t)
     assert (
         agent_guard.dispatch(
@@ -445,7 +445,7 @@ def test_the_shipped_bulk_sync_subagents_read_under_syncs_own_caller(tmp_path):
         tmp_path / "proj" / "abc" / "subagents" / "agent-1.jsonl",
         {"type": "user", "message": {"content": "gather one tracker"}},
     )
-    read = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller {caller} issue-view 1"
+    read = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller {caller} issue-view 1"
     assert agent_guard.dispatch(read.format(caller="security-issue-sync"), transcript_path=sub) is None
     assert agent_guard.dispatch(read.format(caller="security-issue-sync-gatherer"), transcript_path=sub)
 

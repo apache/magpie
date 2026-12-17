@@ -354,7 +354,7 @@ def test_plan_lists_the_missing_grants_and_the_add_command(
         ("pr-management-code-review", "pr-diff"),
     }
     assert report["conditional_callers"] == ["release-announce-draft"]
-    assert report["command"].startswith("uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add ")
+    assert report["command"].startswith("~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add ")
     assert "pr-management-code-review:pr-diff" in report["command"]
 
 

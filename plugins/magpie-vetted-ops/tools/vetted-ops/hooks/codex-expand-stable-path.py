@@ -3,12 +3,11 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """Codex PreToolUse hook: spell the vetted-ops stable path absolute.
 
-Skills invoke the dispatcher as ``uv run --project ~/.claude/magpie/vetted-ops
-...`` (or ``uvx --from``). Codex execpolicy never matches that spelling: its
-plain-command parser rejects a word containing ``~``, and a native rule naming
-``~`` would be unsafe, because the shell resolves ``~`` from ``HOME`` (which an
-earlier command can reassign) and ``uv`` itself treats ``~`` as a relative
-directory. The rules therefore name only the absolute path.
+Skills invoke the dispatcher as ``~/.claude/magpie/vetted-ops/launcher/vetted-op
+...``. Codex execpolicy never matches that spelling: its plain-command parser
+rejects a word containing ``~``, and a native rule naming ``~`` would be
+unsafe, because the shell resolves ``~`` from ``HOME`` (which an earlier command
+can reassign). The rules therefore name only the absolute path.
 
 This hook closes the gap before the policy runs, for reads only: when the
 whole command is exactly one ``vetted-op-read`` call in that spelling, with
@@ -44,11 +43,11 @@ else:
     pwd = None  # type: ignore[assignment]
 
 STABLE_SUFFIX = ".claude/magpie/vetted-ops"
-# One whole command: a launcher, the `~` stable path, the read entry point, then
-# only plain words or quoted strings with nothing the shell would expand.
+# One whole command: the `~` launcher path, the read entry point, then only
+# plain words or quoted strings with nothing the shell would expand.
 _ARG = r"""(?:[^\s'"\\;&|<>()`$~*?\[\]{}#!^]+|'[^'\n]*'|"[^"$`\\\n]*")"""
 _LONE_READ = re.compile(
-    r"(?P<launcher>uv run --project|uvx --from) ~/\.claude/magpie/vetted-ops vetted-op-read"
+    r"~/\.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
     rf"(?P<args>(?:[ \t]+{_ARG})*)[ \t]*"
 )
 
@@ -66,8 +65,8 @@ def rewrite(command: str, absolute: str | None = None) -> str:
     match = _LONE_READ.fullmatch(command.strip())
     if match is None:
         return command
-    path = shlex.quote(absolute or stable_path())
-    return f"{match['launcher']} {path} vetted-op-read{match['args']}"
+    launcher = shlex.quote(os.path.join(absolute or stable_path(), "launcher", "vetted-op"))
+    return f"{launcher} vetted-op-read{match['args']}"
 
 
 def main(argv: list[str] | None = None) -> int:

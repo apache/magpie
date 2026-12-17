@@ -563,20 +563,13 @@ The full block below is the two merged, annotated.
     // `ask` below, reads included (sandbox-lint enforces the pairing).
     "excludedCommands": [
       "gh *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
       "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
       "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
     ],
@@ -739,12 +732,10 @@ The full block below is the two merged, annotated.
       // the version in the plugin-cache path instead: a `*` also matches
       // spaces, so it would approve (and, excluded, run unsandboxed) a command
       // with extra `uv` options spliced in at that position.
-      // These two rules are the committed half of an imperative: no
-      // vetted-op-read call may ever prompt. The absolute-$HOME forms are
-      // per machine and the install skill adds them. See "Read-only vetted
-      // ops never prompt" below.
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *)",
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)",   // same dispatcher, the form bulk gatherer agents use
+      // This rule is the committed half of an imperative: no
+      // vetted-op-read call may ever prompt. Both skills and bulk gatherer
+      // agents run through the launcher. See "Read-only vetted ops never prompt" below.
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
       // Read-only MCP tools the security skills call on every sync / import /
       // triage run. Without these, each read of a named thread or message
       // prompts, and a bulk sync fans out into hundreds of prompts. Whole-mailbox
@@ -820,19 +811,13 @@ The full block below is the two merged, annotated.
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op *)",  // the vetted-ops WRITE dispatcher: bounded in shape, but still a remote mutation, and excluded from the sandbox above, so it keeps a confirmation
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",  // the vetted-ops WRITE dispatcher: bounded in shape, but still a remote mutation, and excluded from the sandbox above, so it keeps a confirmation
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
       "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       // gh WRITE subcommands, listed one by one. Claude Code evaluates deny,
       // then ask, then allow, and "a matching ask rule prompts even when a
       // more specific allow rule also matches the same call" — so a catch-all
@@ -1054,7 +1039,7 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
+Or, easier, from the checkout: `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
 `<project>` names the checkout, with a digest of its path, and only that checkout's copy approves; worktrees reuse the main checkout's approval while their policy matches it, and only the main checkout's policy is approved ([the naming rule](../../tools/vetted-ops/README.md#configuration)).
 
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
@@ -1088,16 +1073,17 @@ Every rule spells the base as the literal `~/.claude/magpie/vetted-ops`, the onl
 An expanded spelling (`/home/<you>/…`, `$HOME/…`) or a checkout path (`tools/vetted-ops`) is refused by the agent-guard [`vetted-ops-spelling`](../../tools/agent-guard/README.md#guards) guard, which names the `~` command to run instead, so no per-machine absolute rule is needed.
 Codex is the exception that proves the rule: its execpolicy cannot match `~`, so its own hook rewrites a lone read to the absolute path on the fly (see [Codex native rules](../../tools/vetted-ops/README.md#codex-native-rules)).
 
-1. `permissions.allow` carries `vetted-op-read` for both launchers (`uvx --from` and `uv run --project`) with the literal `~/.claude/magpie/vetted-ops` base.
-2. No `permissions.ask` rule, in any scope, matches a `vetted-op-read` command in either launcher form; a broad rule such as `Bash(uvx *)` counts.
+1. `permissions.allow` carries `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)` with the literal `~/.claude/magpie/vetted-ops` base.
+2. No `permissions.ask` rule, in any scope, matches a `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read` command; a broad rule such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)` counts.
    Claude Code evaluates deny, then ask, then allow, and a matching ask rule prompts even when an allow rule also matches.
 3. `permissions.blockReadsOutsideWorkingDirectories` is `false` or absent, in every scope.
-   With it on, every call prompts (*"uvx names '~/.claude/magpie/vetted-ops', which cannot be checked against the read block"*): the read check cannot resolve the literal `~` that the commands spell, and the skills and agents spell it that way because the `~` exclusions are written that way.
+   With it on, every call prompts (*"vetted-op names '~/.claude/magpie/vetted-ops', which cannot be checked against the read block"*): the read check cannot resolve the literal `~` that the commands spell, and the skills and agents spell it that way because the `~` exclusions are written that way.
    No `allow` rule overrides that check, and listing `$HOME/.claude/magpie` in `permissions.additionalDirectories` must not be tried: it makes the checkout sandbox-writable (see [Working directories](#working-directories-under-the-read-outside-working-directories-block)).
    Turning the setting off does not unsandbox anything: sandboxed Bash still reads only what `sandbox.filesystem` allows, and the agent's `Read` tool keeps its `permissions.deny` rules on credential paths.
 4. `permissions.deny` carries all the tamper-protection rules:
    - `Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)` — the operation catalogue;
    - `Edit(~/.claude/magpie/**)` — the fixed path the rules name;
+   - `Edit(~/.local/share/apache-magpie/**)` — the protected uv cache and staged guard engines;
    - `Edit(.apache-magpie-overrides/tools/vetted-ops/**)` — the policy;
    - `Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)` — the same path under any directory, since discovery starts from the working directory;
    - `Edit(~/.config/apache-magpie/vetted-ops/**)` — the approved policies, the only ones the dispatchers act on;
@@ -1105,7 +1091,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 
    They are what makes an unprompted read safe to allow: the `allow` rests on the catalogue's shape, so the agent that calls the dispatcher must not be able to edit it.
    A missing rule is a must-fix.
-5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op` exclusions in both `~` launcher forms, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
+5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op` exclusions in that literal `~` launcher form, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
    Without them, an allowed call runs inside the sandbox, where its `gh` cannot verify TLS: a silent failure again.
 6. The agent-guard plugin is installed, so the `vetted-ops-spelling` guard turns an expanded spelling into a refusal instead of a sandboxed call that fails silently.
 
@@ -1113,19 +1099,18 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 // committed project .claude/settings.json, or user scope
 "sandbox": {
   "excludedCommands": [
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *"
-    // ...plus the two vetted-op-tracker, two vetted-op-tracker-batch, two vetted-op-tracker-batch-unprompted, two vetted-op-git, two vetted-op-cloud and two vetted-op entries
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *"
+    // ...plus the vetted-op-tracker, vetted-op-tracker-batch, vetted-op-tracker-batch-unprompted, vetted-op-git, vetted-op-cloud and vetted-op entries
   ]
 },
 "permissions": {
   "allow": [
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)",
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
   ],
   "deny": [
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
     "Edit(~/.claude/magpie/**)",
+    "Edit(~/.local/share/apache-magpie/**)",
     "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(~/.config/apache-magpie/vetted-ops/**)",
@@ -1138,7 +1123,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 }
 ```
 
-An agent definition that narrows its tools, such as a read-only gatherer's `tools:` list, names the same `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *` form; any other spelling is a prompt the agent cannot answer.
+An agent definition that narrows its tools, such as a read-only gatherer's `tools:` list, names the same `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *` form; any other spelling is a prompt the agent cannot answer.
 
 The imperative covers the read dispatcher only.
 `vetted-op-tracker` and `vetted-op` write: they keep their `ask` rule and never go in `allow` ([why](#the-frameworks-own-claudesettingsjson)), so a skill runs them from the foreground session, never from a background agent.
@@ -1159,7 +1144,7 @@ If that local-read-only grant is unavailable, the parent assesses the saved read
 Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
 The remote-read agent, `magpie-gatherer`:
 
-- **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
+- **Tools:** `Read`, `Grep`, `Glob` and `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.
 - **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` or `--policy-from` (another policy), each parameter a plain word or one quoted phrase.
   It allows `--save`, which `vetted-op-read` writes only into the policy workspace's `saved/` directory, and only once that directory exists and holds its `.vetted-ops-save` marker.
@@ -4115,12 +4100,12 @@ Then walk through:
    make prompts, and a bulk sync prompts hundreds of times. Copy
    only read-only entries; never add a write rule to `allow`.
    Then apply [Read-only vetted ops never prompt](#read-only-vetted-ops-never-prompt):
-   confirm the two `vetted-op-read` allow rules and the matching
+   confirm the `vetted-op-read` allow rule and the matching
    `sandbox.excludedCommands` entries use the literal
-   `~/.claude/magpie/vetted-ops` base (propose removing any copy
-   spelled with my resolved `$HOME`), confirm no `ask` rule matches a
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op` base (propose removing any copy
+   spelled with my resolved `$HOME` or legacy `uv run` / `uvx` forms), confirm no `ask` rule matches a
    `vetted-op-read` command and `blockReadsOutsideWorkingDirectories` is not on in any
-   scope, and that the three vetted-ops `Edit` deny rules are
+   scope, and that the vetted-ops `Edit` deny rules are
    present. Propose each edit; do not write it on your own. If a project
    settings.json already exists, surface a diff of the merged
    result first and ask me to approve before writing.
@@ -4383,22 +4368,23 @@ never delete it:
      the catalogue, because the operation's caller name is chosen
      by whoever runs the command.
    - `vetted-op-tracker`, `vetted-op-git` and `vetted-op` are each in `ask` and in
-     `sandbox.excludedCommands` (both forms), never in `allow`;
+     `sandbox.excludedCommands`, never in `allow`;
      an exclusion without its `ask` is ✗ (the prompt is the only
      gate on an unsandboxed write).
-   - Both `vetted-op-cloud` commands are in `sandbox.excludedCommands` and in `ask` unless the maintainer confirms a reviewed opt-in.
+   - `vetted-op-cloud` is in `sandbox.excludedCommands` and in `ask` unless the maintainer confirms a reviewed opt-in.
      Verify `Read` and `Edit` denies covering `~/.config/apache-magpie/**` (including `cloud/`), `~/.aws`, `~/.config/gcloud` and `~/.azure`.
      Verify the direct CLI denies and the trusted Bash `PreToolUse` hook running agent-guard with the `cloud-cli` rule.
      Inspect settings and hook registration without reading credentials or executing a provider CLI.
-   - `vetted-op-tracker-batch` is in `ask` and `sandbox.excludedCommands` (both forms),
+   - `vetted-op-tracker-batch` is in `ask` and `sandbox.excludedCommands`,
      never in `allow` (it also runs `batch` policies, which asked for a prompt).
-   - `vetted-op-tracker-batch-unprompted` is in `sandbox.excludedCommands` (both forms) and in `ask`,
+   - `vetted-op-tracker-batch-unprompted` is in `sandbox.excludedCommands` and in `ask`,
      or in `allow` only when the approved policy sets
      `[approval] private_tracker_writes = "none"`; excluded with neither is ✗.
    - `permissions.deny` denies `Edit` on
      `~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**`
      (the catalogue), `~/.claude/magpie/**` (the fixed path the
-     rules name) and
+     rules name), `~/.local/share/apache-magpie/**` (the protected uv
+     cache and staged guard engines),
      `.apache-magpie-overrides/tools/vetted-ops/**` (the policy) and
      `//**/.apache-magpie-overrides/tools/vetted-ops/**` (the same
      path under any directory discovery could start from), and
@@ -4546,16 +4532,16 @@ never delete it:
     per-host.
 16. **Read-only vetted ops never prompt**, if the repo uses the
     vetted-ops dispatcher (n/a otherwise). Every item is ✗ when it
-    fails: `permissions.allow` has `vetted-op-read` for both
-    launchers (`uvx --from`, `uv run --project`) with the literal
-    `~/.claude/magpie/vetted-ops` base; `sandbox.excludedCommands`
-    has a `vetted-op-read` entry for each of those two forms too;
+    fails: `permissions.allow` has
+    `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`;
+    `sandbox.excludedCommands` has
+    `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *`;
     no `permissions.ask` rule in any scope matches a
-    `vetted-op-read` command (broad rules such as `Bash(uvx *)`
+    `vetted-op-read` command (broad rules such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)`
     count);
     `permissions.blockReadsOutsideWorkingDirectories` is not `true`
-    in any scope (user, project, local, managed); the three
-    vetted-ops `Edit` deny rules from check 9 are present; and no
+    in any scope (user, project, local, managed); the vetted-ops
+    `Edit` deny rules from check 9 are present; and no
     `permissions.additionalDirectories` entry in any scope overlaps
     `$HOME/.claude/magpie` (that path, anything inside it, or a parent
     such as `$HOME/.claude`), since a working directory is sandbox-writable and

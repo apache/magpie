@@ -236,11 +236,11 @@ Before scanning, verify:
 ### GitHub repo scan
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit repo-view
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit repo-view
 ```
 
 Run every `vetted-op-read` in this skill exactly as written: one bare command, with the literal `~`, nothing chained to it.
-`<workspace>` is the vetted-ops workspace, which `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints;
+`<workspace>` is the vetted-ops workspace, which `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy` prints;
 the scan's own files (`lca-*.txt`) go there too, for a local checkout scan as well, since `/tmp` is not writable in the secure sandbox.
 Without vetted-ops, use `$TMPDIR` in its place.
 Reads too large to show go to `<workspace>/saved/` with `--save`.
@@ -276,7 +276,7 @@ Check the repository root for required license artifacts.
 Save the tree of the default branch once; the header scan below reuses it:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save lca-tree.txt repo-tree HEAD
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit --save lca-tree.txt repo-tree HEAD
 ```
 
 If it refuses because the API truncated the tree, the repository is too large for a remote audit: audit a local checkout instead.
@@ -292,8 +292,8 @@ Fetch each one that exists, as its own command, with `<license-file>` and `<noti
 `repo-file` answers with the base64 content, which is decoded locally:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save 'lca-<license-file>.b64' repo-file '<license-file>' HEAD
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save 'lca-<notice-file>.b64' repo-file '<notice-file>' HEAD
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit --save 'lca-<license-file>.b64' repo-file '<license-file>' HEAD
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit --save 'lca-<notice-file>.b64' repo-file '<notice-file>' HEAD
 ```
 
 ```bash
@@ -339,7 +339,7 @@ Fetch each as its own command, numbering the saves by the path's line in that fi
 with the path in single quotes:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save lca-src-<n>.b64 repo-file '<path>' HEAD
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit --save lca-src-<n>.b64 repo-file '<path>' HEAD
 ```
 
 Fetch only a path that matches `^[A-Za-z0-9._][A-Za-z0-9._/-]*$` and has no `..` segment;

@@ -223,7 +223,7 @@ Leave out `--recorded` when `management_model` is unset.
 - **Exit 3** (`"needs": "repo-viewer-permissions"`): the project is not declared ASF, so run the admin check:
 
   ```bash
-  uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit \
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit \
     --save repo-viewer-permissions.json repo-viewer-permissions
   ```
 
@@ -257,7 +257,7 @@ It runs in rounds.
 While reads are missing it exits 3 with `{"needs": [{"op", "args", "save"}, ...]}`; run each entry, then run the command again until it exits 0:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit \
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit \
   --save <save> <op> <args...>
 ```
 

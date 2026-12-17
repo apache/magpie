@@ -152,45 +152,39 @@ ALLOWED_READ_SUBPATHS = {
 # settings carry any vetted-op rule. The `~` base is the only spelling the
 # skills use, and the agent-guard `vetted-ops-spelling` guard refuses others.
 VETTED_OPS_BASE = "~/.claude/magpie/vetted-ops"
-VETTED_OP_READ_LAUNCHERS = ("uv run --project", "uvx --from")
-REQUIRED_VETTED_OP_READ_ALLOW = tuple(
-    f"Bash({launcher} {VETTED_OPS_BASE} vetted-op-read *)" for launcher in VETTED_OP_READ_LAUNCHERS
-)
-# Sample read commands an ask rule is matched against, for both launchers and
-# both bases: the literal `~`, and a resolved absolute home, which an agent
-# without the spelling guard may still produce.
+VETTED_OP_LAUNCHER = f"{VETTED_OPS_BASE}/launcher/vetted-op"
+VETTED_OP_READ_ALLOW = f"Bash({VETTED_OP_LAUNCHER} vetted-op-read *)"
+REQUIRED_VETTED_OP_READ_ALLOW = (VETTED_OP_READ_ALLOW,)
+# Sample read commands an ask rule is matched against, for both bases: the
+# literal `~`, and a resolved absolute home, which an agent without the spelling
+# guard may still produce.
 VETTED_OP_READ_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {base} vetted-op-read --caller sandbox-lint pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
-    for base in (VETTED_OPS_BASE, "/home/sandbox-lint/.claude/magpie/vetted-ops")
+    f"{launcher} vetted-op-read --caller sandbox-lint pr-view"
+    for launcher in (
+        VETTED_OP_LAUNCHER,
+        "/home/sandbox-lint/.claude/magpie/vetted-ops/launcher/vetted-op",
+    )
 )
-# Sample write commands, one per write dispatcher and launcher. Both run outside
-# the sandbox once excluded, so each must still match an `ask` rule: ask beats
-# allow, and the prompt is then the gate on every remote mutation.
+# Sample write commands, one per write dispatcher. Each runs outside the sandbox
+# once excluded, so each must still match an `ask` rule: ask beats allow, and
+# the prompt is then the gate on every remote mutation.
 VETTED_OP_WRITE_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
+    f"{VETTED_OP_LAUNCHER} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
     for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
-    for launcher in VETTED_OP_READ_LAUNCHERS
 )
 # `vetted-op-grant add` writes the policy and its approved copy: excluded so it
 # can, and approved only through its prompt, which names every grant it adds.
 # Its `plan` is a read that runs in the sandbox, so only `add` is excluded.
-VETTED_OP_GRANT_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
-VETTED_OP_GRANT_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add sandbox-lint:pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
-)
-# The unprompted private-tracker batch dispatcher, one sample per launcher. It
-# runs only a checked manifest of private-tracker writes, and only under a
-# policy that sets `[approval] private_tracker_writes = "none"`, so it is the
-# one write dispatcher an adopter may put in `allow`; excluded, it must still
-# match `ask` or `allow`. `vetted-op-tracker-batch` (which also runs `batch`
-# policies) stays with the write dispatchers above: ask, never allow.
-VETTED_OP_BATCH_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json"
-    for launcher in VETTED_OP_READ_LAUNCHERS
+VETTED_OP_GRANT_EXCLUSIONS = (f"{VETTED_OP_LAUNCHER} vetted-op-grant add *",)
+VETTED_OP_GRANT_SAMPLE_COMMANDS = (f"{VETTED_OP_LAUNCHER} vetted-op-grant add sandbox-lint:pr-view",)
+# The unprompted private-tracker batch dispatcher. It runs only a checked
+# manifest of private-tracker writes, and only under a policy that sets
+# `[approval] private_tracker_writes = "none"`, so it is the one write
+# dispatcher an adopter may put in `allow`; excluded, it must still match `ask`
+# or `allow`. `vetted-op-tracker-batch` (which also runs `batch` policies)
+# stays with the write dispatchers above: ask, never allow.
+VETTED_OP_BATCH_SAMPLE_COMMANDS = (
+    f"{VETTED_OP_LAUNCHER} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json",
 )
 # Spellings that name a dispatcher: `vetted-op ` carries its trailing space so
 # the `vetted-ops` path segment alone does not count.
@@ -203,13 +197,12 @@ VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op ",
 )
 # The dispatcher may read cloud state only at the fixed, protected install.
-VETTED_OP_CLOUD_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-cloud *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
+VETTED_OP_CLOUD_EXCLUSIONS = (f"{VETTED_OP_LAUNCHER} vetted-op-cloud *",)
 # The tamper protection that makes the unprompted read safe to allow.
 REQUIRED_VETTED_OPS_DENY = (
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
     "Edit(~/.claude/magpie/**)",
+    "Edit(~/.local/share/apache-magpie/**)",
     "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
     "Edit(~/.config/apache-magpie/vetted-ops/**)",
@@ -442,20 +435,14 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
     {
         "gh *",
         "roborev *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+        f"{VETTED_OP_LAUNCHER} vetted-op-read *",
+        f"{VETTED_OP_LAUNCHER} vetted-op-tracker *",
+        f"{VETTED_OP_LAUNCHER} vetted-op-tracker-batch *",
+        f"{VETTED_OP_LAUNCHER} vetted-op-tracker-batch-unprompted *",
+        f"{VETTED_OP_LAUNCHER} vetted-op-git *",
         *VETTED_OP_CLOUD_EXCLUSIONS,
         *VETTED_OP_GRANT_EXCLUSIONS,
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+        f"{VETTED_OP_LAUNCHER} vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         CVE_TOOL_EXCLUSION,
         "~/.claude/scripts/magpie-run-evals.sh *",
@@ -976,10 +963,14 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     )
                     break
 
-    # uv's interpreters, tool venvs and credentials, which uv runs outside the
-    # sandbox for hooks, MCP servers and the excluded uvx / uv run commands: a
-    # sandboxed command able to write there plants code that runs unsandboxed.
+    # uv's interpreters, tool venvs and credentials, plus vetted-ops's shared
+    # wheel/venv cache that excluded vetted-op calls run from outside the
+    # sandbox: a sandboxed command able to write either plants code that runs
+    # unsandboxed.
     uv_data_dir = os.path.normpath(os.path.expanduser("~/.local/share/uv"))
+    vetted_cache_dir = os.path.normpath(
+        os.path.expanduser("~/.local/share/apache-magpie/vetted-ops/uv-cache")
+    )
     for key, entries in (
         (
             "sandbox.filesystem.allowWrite",
@@ -996,6 +987,13 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     f"{key}: {entry!r} makes ~/.local/share/uv writable, and the interpreters and tools "
                     "under it run outside the sandbox; keep it in allowRead only "
                     "(sandbox-add-project-root.sh removes the write it once added)"
+                )
+            if expanded is not None and (
+                _is_writable(vetted_cache_dir, (expanded,)) or _is_writable(expanded, (vetted_cache_dir,))
+            ):
+                errors.append(
+                    f"{key}: {entry!r} makes ~/.local/share/apache-magpie/vetted-ops/uv-cache writable, "
+                    "and excluded vetted-ops commands execute wheels cached there outside the sandbox"
                 )
 
     # A sandboxed hook manager must not share the home a terminal's git hooks

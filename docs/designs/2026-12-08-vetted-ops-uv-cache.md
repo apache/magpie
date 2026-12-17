@@ -19,8 +19,7 @@
 
 # A protected uv cache for vetted operations
 
-**Status:** Partially built. The launcher and the protected cache ship; the settings and skill call sites still need the mechanical migration to the launcher form.
-Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
+**Status:** Built (tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176)).
 **Family:** `tools` (vetted-ops), `setup`.
 **Capability:** `substrate:sandbox`.
 
@@ -84,11 +83,9 @@ Use versioned directories and a stable link:
     current -> 2026-12-08-<hash>
 ```
 
-The session hook publishes a versioned directory and points `current` at the newest version directory with `ln -sfn`, so a session on an older installed version does not move the link back after an upgrade.
-That swap is not atomic: there is a short gap in which a launcher run finds no `current` and fails closed rather than falling back to the writable cache.
+The session hook publishes a versioned directory and points `current` at the newest version directory atomically (with `os.symlink` + `os.replace` via `magpie-python`, falling back to `ln -sfn` when `magpie-python` is not on `PATH`), so a session on an older installed version does not move the link back after an upgrade.
 A failed build leaves `current` untouched.
 The launcher reads `current` on every run, so the next command uses the new cache and an in-flight command keeps the directory it started with.
-The smoke run and the migration to an atomic swap come with the migration that moves the call sites to the launcher.
 
 The setup skill records the cache version in the local lock, so a second machine or a reinstall can tell whether it already has the current one.
 

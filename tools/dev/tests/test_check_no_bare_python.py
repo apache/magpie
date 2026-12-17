@@ -102,7 +102,7 @@ def test_a_run_of_dashes_after_uvx_is_matched_in_linear_time(unit: str) -> None:
 
 def test_uvx_running_a_tool_is_not() -> None:
     assert (
-        mod.findings_in("doc.md", "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x op") == []
+        mod.findings_in("doc.md", "uvx --from ~/.claude/magpie/adversarial-review adversarial-review --help") == []
     )
 
 

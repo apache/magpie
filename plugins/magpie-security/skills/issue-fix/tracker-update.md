@@ -14,7 +14,7 @@ First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`,
    Write the entry body to `<workspace>/rollup-entry-<N>.md` with the Write tool and append it:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-fix rollup-append <N> "Fix PR (<upstream>#<PR>)" <workspace>/rollup-entry-<N>.md
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-fix rollup-append <N> "Fix PR (<upstream>#<PR>)" <workspace>/rollup-entry-<N>.md
    ```
 
    The tool adds the `<YYYY-MM-DD> · @<author-handle> · Fix PR (<upstream>#<PR>)` `<details>` envelope, so the file holds the body only.
@@ -22,7 +22,7 @@ First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`,
    The rollup is private, so it may contain the `<upstream>` PR URL, the branch name, and the CVE reference (none on a `defense-in-depth` tracker).
 
    If the tracker has no rollup yet (a legacy tracker), `rollup-append` creates it; first propose folding any pre-existing bot comments into it (the fold-legacy sub-step in [`security-issue-sync`](../issue-sync/SKILL.md)), one call per accepted comment, oldest first:
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-fix rollup-fold <N> <comment-id> "<Action>"`.
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-fix rollup-fold <N> <comment-id> "<Action>"`.
 
    Before writing the entry, **replace bare-name mentions** of maintainers, release managers, and security-team members with their `@`-handle, per [`AGENTS.md` — *Mentioning project maintainers and security-team members*](../../../../AGENTS.md#mentioning-project-maintainers-and-security-team-members); the handles are in [`<project-config>/release-trains.md`](../../../../<project-config>/release-trains.md).
    The public `<upstream>` PR description and follow-up public comments obey the same rule, with none of the [5c forbidden terms](implementation-plan.md#5c-commit-message-and-pr-title) alongside the mention.
@@ -31,7 +31,7 @@ First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`,
    Write the PR URL to `<workspace>/pr-with-fix-<N>.md` with the Write tool, then patch only that field:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-fix body-field-set <N> "PR with the fix" <workspace>/pr-with-fix-<N>.md
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-fix body-field-set <N> "PR with the fix" <workspace>/pr-with-fix-<N>.md
    ```
 
    Exit `3` means the heading is absent or duplicated — surface it and fall back to a manual edit.
@@ -46,7 +46,7 @@ First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`,
    Propose; apply on confirmation:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix issue-add-assignee <N> <login>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix issue-add-assignee <N> <login>
    ```
 
    The policy's `[values] assignees` must list `<login>`; without the secure setup, `gh issue edit <N> --repo <tracker> --add-assignee <login>` does the same.
@@ -84,7 +84,7 @@ The default milestone for a patch-release fix is the next patch release `<projec
 Before assigning, check that the milestone exists:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-fix milestone-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-fix milestone-list
 # without the secure setup, open and closed alike:
 gh api 'repos/<tracker>/milestones?state=all&per_page=100' \
   --jq '.[] | select(.title == "<target>") | {number, state}'
@@ -95,7 +95,7 @@ gh api 'repos/<tracker>/milestones?state=all&per_page=100' \
 If neither returns it, **propose creating the milestone**:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix milestone-create '<target>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix milestone-create '<target>'
 ```
 
 `milestone-create` sets the title only, and `<target>` must be in the policy's `milestones` (or match its `milestones_patterns`).
@@ -127,7 +127,7 @@ gh api repos/<tracker>/issues/<N> -X PATCH -F milestone=<milestone-number>
 If the issue sits on a stale milestone (a patch release already cut, a retired release line listed as legacy in `<project-config>/release-trains.md`, or a legacy catch-all placeholder), propose moving it to the current default and apply on confirmation:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix issue-set-milestone <N> '<target>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix issue-set-milestone <N> '<target>'
 # without the secure setup:
 gh issue edit <N> --repo <tracker> --milestone '<target>'
 # a closed milestone, either way, via REST (the user runs it under the secure setup):
@@ -142,7 +142,7 @@ When in doubt, ask the user instead of moving it.
 The current label set on `<tracker>` can be listed with:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-fix label-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-fix label-list
 # without the secure setup:
 gh label list --repo <tracker> --limit 100 \
   --json name,description,color --jq '.[].name'
@@ -174,9 +174,9 @@ Once the target label set is agreed, apply the adds and removes.
 Under the secure setup it is one call per label, each confirmed, and every label must be in the policy's `labels`:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix issue-add-label <N> '<scope-a>'
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix issue-add-label <N> 'cve allocated'
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-fix issue-remove-label <N> 'needs triage'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix issue-add-label <N> '<scope-a>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix issue-add-label <N> 'cve allocated'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-fix issue-remove-label <N> 'needs triage'
 ```
 
 Without the secure setup, apply them all in a single `gh issue edit` call, so the change lands as one audit-trail entry:

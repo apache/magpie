@@ -715,8 +715,8 @@ def test_comment_plan_keeps_single_calls_without_batching_or_for_one(capsys, tmp
     assert code == 0, out
     assert out["mode"] == "single"
     assert [c["command"] for c in out["commands"]] == [
-        f"uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment "
-        f"{c['number']} {c['file']}"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import "
+        f"issue-comment {c['number']} {c['file']}"
         for c in comments
     ]
 

@@ -32,7 +32,7 @@ AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
 #: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
 LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
 WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 def _frontmatter(agent: Path = AGENT) -> list[str]:
@@ -169,7 +169,7 @@ def test_a_saved_read_and_a_quoted_phrase_pass(command: str) -> None:
         f"{READ} --caller x pr-view 1\nrm -rf ~",
         READ,
         "uvx --from /tmp/evil vetted-op-read --caller x pr-view 1",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller x pr-comment 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller x pr-comment 1",
         "cat ~/.ssh/id_rsa",
         "",
     ],

@@ -57,9 +57,9 @@ type IamPolicy = Mapping[str, Any]
 PROVIDER = "gcp"
 #: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
 CALLER = "repo-hardening-audit"
-#: Where the vetted-ops dispatchers are installed (``uvx --from <here> vetted-op-cloud``).
-VETTED_OPS = "~/.claude/magpie/vetted-ops"
-DISPATCHER = ("uvx", "--from", VETTED_OPS, "vetted-op-cloud")
+#: Where the vetted-ops launcher is installed (``<here> vetted-op-cloud``).
+VETTED_OPS = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+DISPATCHER = (VETTED_OPS, "vetted-op-cloud")
 #: The ``vetted-op-cloud`` catalogue reads this adapter calls, and no others.
 CATALOGUE_OPERATIONS = frozenset(
     {

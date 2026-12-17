@@ -39,9 +39,12 @@ from security_management.shell import w
 CALLER = "security-issue-import"
 APPROVALS = ("each", "batch", "none")
 MAX_ENTRIES = 200
-SINGLE = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment"
-TRACKER = "uv run --project ~/.claude/magpie/vetted-ops"
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+SINGLE = (
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op "
+    "--caller security-issue-import issue-comment"
+)
+TRACKER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 # A Jira or local-files tracker ID (`SEC-0012`); a GitHub issue is a positive number.
 _BACKEND_ID = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*-\d+$")
 

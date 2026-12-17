@@ -47,10 +47,9 @@ def _run(
         "gh api repos/apache/magpie/pulls/1",
         "git status",
         "git log --oneline -5",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --save pr.json pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --dry-run list-ops",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --save pr.json pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --dry-run list-ops",
     ],
 )
 def test_read_only_commands_are_allowed(command: str) -> None:
@@ -83,24 +82,25 @@ def test_other_commands_are_not_allowed(command: str) -> None:
     assert not copilot.copilot_read_only(command)
 
 
-_VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+_VETTED_READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 @pytest.mark.parametrize(
     "command",
     [
         # the old check looked only for the program name among the first words
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         f"{_VETTED_READ} --caller",
         f"{_VETTED_READ} --caller pr-triage",
         f"{_VETTED_READ} pr-view 12",
         f"{_VETTED_READ} --caller=pr-triage pr-view 12",
         # an extra word before, inside or after the launch prefix
-        f"uvx --with other {_VETTED_READ[4:]} --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops --refresh vetted-op-read --caller pr-triage pr-view 12",
-        "uv run --with other --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uv run --project ~/.claude/magpie/vetted-ops other vetted-op-read --caller pr-triage pr-view 12",
+        f"env {_VETTED_READ} --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op --refresh vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op other vetted-op-read --caller pr-triage pr-view 12",
         f"{_VETTED_READ} vetted-op-read --caller pr-triage pr-view 12",
         f"{_VETTED_READ} --caller pr-triage pr-view 12 --config policy.toml",
         f"{_VETTED_READ} --caller pr-triage --config policy.toml pr-view 12",
@@ -121,27 +121,23 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         # a quoted or escaped launch path, which the shell does not expand,
         # also with the bare spelling inside a later argument
         (
-            'uv run --project "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view '
-            '"x --project ~/.claude/magpie/vetted-ops "'
+            '"~/.claude/magpie/vetted-ops/launcher/vetted-op" vetted-op-read --caller pr-triage pr-view '
+            '"x ~/.claude/magpie/vetted-ops/launcher/vetted-op "'
         ),
         (
-            "uv run --project '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view "
-            "'x --project ~/.claude/magpie/vetted-ops '"
+            "'~/.claude/magpie/vetted-ops/launcher/vetted-op' vetted-op-read --caller pr-triage pr-view "
+            "'x ~/.claude/magpie/vetted-ops/launcher/vetted-op '"
         ),
-        "uv run --project \\~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        'uvx --from "~/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
-        "uvx --from '~/.claude/magpie/vetted-ops' vetted-op-read --caller pr-triage pr-view 12",
-        'uvx --from ~"/.claude/magpie/vetted-ops" vetted-op-read --caller pr-triage pr-view 12',
-        '"uvx" --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12',
+        r"\~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        '~"/".claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12',
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op "vetted-op-read" --caller pr-triage pr-view 12',
         # a --save name longer than the dispatcher accepts
         f"{_VETTED_READ} --caller pr-triage --save {'a' * 101} pr-view 12",
         # a different launch path or program
-        "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uv run --project tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller pr-triage git-push-branch",
-        "/usr/bin/uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "tools/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "/home/me/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller pr-triage git-push-branch",
         "pipx run --spec ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
     ],
 )

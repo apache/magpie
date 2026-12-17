@@ -104,8 +104,8 @@ APPLY_READS = frozenset(
     }
 )
 
-#: Where the vetted-ops dispatcher is installed (``uvx --from <here> vetted-op``).
-VETTED_OPS = "~/.claude/magpie/vetted-ops"
+#: Where the vetted-ops launcher is installed (``<here> vetted-op``).
+VETTED_OPS = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
 
 #: Where the ruleset documents go, under the vetted-ops workspace.
 DOCUMENT_DIR = "hardening-settings"
@@ -578,7 +578,7 @@ def write_command(op: str, params: Sequence[str]) -> str:
     if op not in APPLY_WRITES:
         raise ValueError(f"{op} is not a write of the {CALLER} grant")
     args = "".join(f" {_quote(p)}" for p in params)
-    return f"uvx --from {VETTED_OPS} vetted-op --caller {CALLER} {op}{args}"
+    return f"{VETTED_OPS} vetted-op --caller {CALLER} {op}{args}"
 
 
 def read_command(op: str, params: Sequence[str], save: str) -> str:
@@ -586,7 +586,7 @@ def read_command(op: str, params: Sequence[str], save: str) -> str:
     if op not in APPLY_READS:
         raise ValueError(f"{op} is not a read of the {CALLER} grant")
     args = "".join(f" {_quote(p)}" for p in params)
-    return f"uvx --from {VETTED_OPS} vetted-op-read --caller {CALLER} --save {save} {op}{args}"
+    return f"{VETTED_OPS} vetted-op-read --caller {CALLER} --save {save} {op}{args}"
 
 
 def _read_entry(read: Mapping[str, Any], save: str) -> dict[str, Any]:

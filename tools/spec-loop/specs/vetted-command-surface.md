@@ -380,8 +380,7 @@ supports it, the only other shipping runtime adapter is Codex
 (`experimental`), and the remaining runtimes are unimplemented extension points
 per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
 
-The uv cache is still a shared boundary: the parent `uv run` / `uvx` of a vetted operation and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790) ships: the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/` and the session hook publishes a versioned directory there. Moving the settings and skill call sites to the launcher is outstanding.
+The protected uv cache holds all outside-sandbox environments (#2176, #2790): `~/.claude/magpie/vetted-ops/launcher/vetted-op` pins `UV_CACHE_DIR` to `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, the session hook publishes a versioned directory there atomically, `tracker_backends.py` / `cve_tool.py` / `discussions.py` inherit `UV_CACHE_DIR` (without passing any other `UV_*`), all settings and skill call sites run through the launcher, and `sandbox-lint` / `agent-guard` enforce the protected cache boundary and refuse legacy `uv run` / `uvx` vetted-ops invocations and inline `MAGPIE_VETTED_OPS_UV_CACHE` overrides.
 
 ## Future work
 
@@ -877,8 +876,7 @@ or a relative `~` directory). `--hook` prints a Codex-only PreToolUse hook that
 rewrites a command that is exactly one `vetted-op-read` call in the `~` spelling
 to the absolute path fixed at render time, before the rules evaluate it.
 The hook leaves cloud reads, writes and compound commands untouched.
-Both uv launchers allow only `vetted-op-read` and prompt for the other dispatchers,
-including `vetted-op-cloud`. There is no general uv allowance or automatic policy edit.
+The launcher rule allows `<installed-path>/launcher/vetted-op vetted-op-read` and prompts for the other dispatchers (`vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant`), with no general uv allowance or automatic policy edit.
 Codex escalation and native rules replace Claude's sandbox exclusions.
 
 Source changes to runtime code, hooks, metadata or README trigger the packaging

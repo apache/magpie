@@ -17,7 +17,7 @@ For each closed-`announced` tracker in this run:
 2. Call the API as a plain command (a pipe keeps it inside the sandbox under the secure setup),
    and read `.cveMetadata.state` and `.cveMetadata.datePublished` from its JSON output:
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync cve-check-published <CVE-ID>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync cve-check-published <CVE-ID>
    ```
 3. Write `{cve_id, cve_org_state, date_published, lookup_failed, notification_sent_on_thread, body, comments, collaborators, public_advisory_url, advisory_records_configured, security_pages_configured, planner_exit, planner_result, planner_reason, site_recheck, refresh_pr_state, refresh_pr_lookup_failed}`
    and run `<sm> closed-announced`. `comments` are the 1a comments with their `author` and `authorAssociation`;
@@ -85,10 +85,10 @@ or the planner steps below, with `records_pr_closed_url` when only a closed pull
    a `cve-json-file` site gets that record as cve.org serves it, never the export in `<scratch>`, and the planner refuses until cve.org lists it `PUBLISHED` with a `datePublished`.
    A `release-page` site may pass `--cve-org-state PUBLISHED --date-published <datePublished>` instead.
    In pull-request mode under the secure setup, add `--vetted-git --worktree-root <dir> --workspace <dir>` when the site policy is in place
-   (`uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --policy-from <site checkout> policy` prints its `worktree_roots` and `workspace`);
+   (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --policy-from <site checkout> policy` prints its `worktree_roots` and `workspace`);
    the commands are then `vetted-op-git` operations ([`docs/security/advisory-records.md`](../../../../docs/security/advisory-records.md#publishing-through-vetted-op-git)).
    The plan then comes from the forge, never the site checkout: first save each file the record touches at the base branch with
-   `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
    and pass `--from-saved <path>=<saved file>`, or `--site-absent <path>` for a 404; the planner refuses a path answered by neither.
    For `release-page`, pass `--reported-date` (the date of the first message on the *Security mailing list thread*).
    When the output names a missing input (`--release-date` for a new release section, `--fix-commit`, `--affects`), find it on the tracker,

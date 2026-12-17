@@ -892,7 +892,7 @@ def test_open_gates_send_the_agent_to_the_conditional_checks(setup) -> None:
     root, home, _ = setup
     settings = reference(root, home)
     # A vetted-op rule opens the gate as the config file does (whose path the sandbox write-denies).
-    settings["permissions"]["allow"] = ["Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)"]
+    settings["permissions"]["allow"] = ["Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"]
     settings["permissions"]["blockReadsOutsideWorkingDirectories"] = True
     settings["sandbox"]["excludedCommands"].append(isolated_verify.EVALS_EXCLUSION)
     write(root / ".claude" / "settings.json", settings)
@@ -919,7 +919,7 @@ def test_vetted_ops_allowed_without_a_sandbox_fails_check_9(setup) -> None:
     root, home, _ = setup
     settings = reference(root, home)
     settings["sandbox"]["enabled"] = False
-    settings["permissions"]["allow"] = ["Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)"]
+    settings["permissions"]["allow"] = ["Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"]
     write(root / ".claude" / "settings.json", settings)
     found = {f["check"]: f["status"] for f in verifier(setup).run()["findings"]}
     assert found["9"] == "fail"
@@ -982,7 +982,7 @@ def test_check_9_requires_live_cloud_hook_verification_even_with_all_rules(setup
     ("section", "field", "value"),
     [
         ("sandbox", "excludedCommands", isolated_verify.CLOUD_COMMANDS[0]),
-        ("permissions", "ask", f"Bash({isolated_verify.CLOUD_COMMANDS[1]})"),
+        ("permissions", "ask", f"Bash({isolated_verify.CLOUD_COMMANDS[0]})"),
         ("permissions", "deny", "Read(~/.config/apache-magpie/**)"),
         ("permissions", "deny", "Edit(~/.aws/**)"),
         ("permissions", "deny", "Read(~/.config/gcloud/**)"),

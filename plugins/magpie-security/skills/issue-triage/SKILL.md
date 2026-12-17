@@ -355,7 +355,7 @@ On `mode: batch`, follow [batch-post.md](batch-post.md): one prompt for every co
 On `mode: single`, run each of its `commands` as a command line of its own:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-triage issue-comment <N> <workspace>/triage-<N>.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-triage issue-comment <N> <workspace>/triage-<N>.md
 ```
 
 `<workspace>` is the policy's vetted-ops `workspace`, which `vetted-op-read policy` prints: the operation reads its body file only from there.

@@ -40,8 +40,8 @@ a stale clone that lacks the newest release would make code that shipped look un
 The caller is the running skill's own (`security-issue-triage`, `security-issue-import-from-scan`, `security-cve-allocate`):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <running skill> tags <prefix>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <running skill> release-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <running skill> tags <prefix>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <running skill> release-list
 ```
 
 A refusal naming the caller is a missing grant (`tags` and `release-list` in the project's vetted-ops policy):

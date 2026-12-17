@@ -45,11 +45,10 @@ _COPILOT_GIT_READ = {
     "merge-base", "cat-file", "rev-list", "shortlog", "ls-remote",
 }  # fmt: skip
 _COPILOT_GIT_FLAG_DENY = {"--output", "--ext-diff", "--textconv", "--exec-path"}
-# The two launch shapes of the read-only dispatcher the allowlist accepts, word
-# for word, before ``--caller <name>``.
+# The launch shape of the read-only dispatcher the allowlist accepts, word for
+# word, before ``--caller <name>``.
 _COPILOT_VETTED_READ_PREFIXES = (
-    ["uvx", "--from", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
-    ["uv", "run", "--project", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
+    ["~/.claude/magpie/vetted-ops/launcher/vetted-op", "vetted-op-read"],
 )
 # The launch words as the command line spells them: unquoted, so the shell
 # expands the `~` the way the sandbox exclusion names it.

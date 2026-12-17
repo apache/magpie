@@ -244,3 +244,26 @@ def test_the_launcher_accepts_every_console_script(tmp_path: Path) -> None:
         # An entry point the launcher does not know falls through to the write
         # dispatcher, which would receive the entry point as an operation name.
         assert f"{stable} {entry} --caller x list-ops" in done.stdout, entry
+
+
+def test_child_backend_inherits_protected_uv_cache_from_launcher(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    cache = (home / CACHE_REL / "current").resolve()
+    child_backend = tmp_path / "fake-backend.sh"
+    child_backend.write_text('#!/bin/sh\nprintf "CHILD_CACHE=%s\\n" "${UV_CACHE_DIR:-}"\n', encoding="utf-8")
+    child_backend.chmod(0o755)
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    uv = bin_dir / "uv"
+    uv.write_text(f'#!/bin/sh\nexec "{child_backend}" "$@"\n', encoding="utf-8")
+    uv.chmod(0o755)
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "vetted-op-read", "--caller", "x", "issue-view", "1"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        cwd=_repo(tmp_path),
+        check=False,
+    )
+    assert done.returncode == 0
+    assert f"CHILD_CACHE={cache}" in done.stdout

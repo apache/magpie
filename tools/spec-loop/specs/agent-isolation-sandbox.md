@@ -271,8 +271,8 @@ See `docs/adapters/harnesses/junie.md`.
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) so reads never
   prompt and leaves anything else to Copilot's own permission flow;
   a line with a glob character (`*`, `?`, `[`) is left to that flow, and
-  `vetted-op-read` matches only its two exact launch forms
-  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  `vetted-op-read` matches only its exact launch form
+  (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
   with an optional `--save <file>` or `--dry-run` before the operation and
   no option after it) with the launch words unquoted (#2718); and a
   `--junie` adapter for JetBrains Junie's Early Access `PreToolUse` hook

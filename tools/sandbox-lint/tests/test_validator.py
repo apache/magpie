@@ -143,23 +143,22 @@ def test_gh_api_ask_rules_split_gets_from_writes(baseline: dict[str, Any], comma
     assert any(fnmatch.fnmatchcase(command, p) for p in patterns) is asks
 
 
-VETTED_OP_READ = "~/.claude/magpie/vetted-ops vetted-op-read *"
+VETTED_OP_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+VETTED_OP_READ = f"{VETTED_OP_LAUNCHER} vetted-op-read *"
 
 
-@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
-def test_baseline_allows_and_excludes_every_vetted_op_read_form(baseline: dict[str, Any], form: str) -> None:
-    # Skills invoke the read dispatcher with `uv run --project`, read-only
-    # gatherer agents with `uvx --from`. A rule for only one form leaves every
-    # call in the other form prompting (a bulk sync makes hundreds of them) or
-    # failing inside the sandbox, where it cannot reach gh or the network.
-    assert f"{form} {VETTED_OP_READ}" in baseline["sandbox"]["excludedCommands"]
-    assert f"Bash({form} {VETTED_OP_READ})" in baseline["permissions"]["allow"]
+def test_baseline_allows_and_excludes_vetted_op_read(baseline: dict[str, Any]) -> None:
+    # Skills and read-only gatherer agents invoke the read dispatcher through
+    # its stable launcher. Missing either rule leaves calls prompting (a bulk
+    # sync makes hundreds of them) or failing inside the sandbox, where it cannot
+    # reach gh or the network.
+    assert VETTED_OP_READ in baseline["sandbox"]["excludedCommands"]
+    assert f"Bash({VETTED_OP_READ})" in baseline["permissions"]["allow"]
 
 
-@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
-def test_cloud_dispatcher_defaults_to_ask_outside_the_sandbox(baseline: dict[str, Any], form: str) -> None:
+def test_cloud_dispatcher_defaults_to_ask_outside_the_sandbox(baseline: dict[str, Any]) -> None:
     settings = copy.deepcopy(baseline)
-    command = f"{form} ~/.claude/magpie/vetted-ops vetted-op-cloud *"
+    command = f"{VETTED_OP_LAUNCHER} vetted-op-cloud *"
     rule = f"Bash({command})"
     permissions = settings["permissions"]
     assert rule in permissions["ask"]
@@ -221,17 +220,15 @@ def test_baseline_never_allows_the_vetted_op_write_dispatcher(baseline: dict[str
     # `--caller` is an argv string the caller picks, so an allow on the write
     # dispatcher would grant the whole catalogue. It stays on ask.
     write = VETTED_OP_READ.replace("vetted-op-read", "vetted-op")
-    for form in ("uv run --project", "uvx --from"):
-        assert f"Bash({form} {write})" not in baseline["permissions"]["allow"]
+    assert f"Bash({write})" not in baseline["permissions"]["allow"]
 
 
 @pytest.mark.parametrize(
     "dispatcher",
     ["vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-tracker-batch-unprompted", "vetted-op"],
 )
-@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
 def test_baseline_excludes_and_asks_the_vetted_op_write_dispatchers(
-    baseline: dict[str, Any], form: str, dispatcher: str
+    baseline: dict[str, Any], dispatcher: str
 ) -> None:
     # The write dispatchers call gh, which must verify TLS, so they run outside
     # the sandbox; a sandboxed one cannot even read ~/.claude/magpie to start.
@@ -239,9 +236,9 @@ def test_baseline_excludes_and_asks_the_vetted_op_write_dispatchers(
     # strictly narrower than the bare `gh *` already excluded, and every write
     # still needs a confirmation: on ask, never on allow.
     write = VETTED_OP_READ.replace("vetted-op-read", dispatcher)
-    assert f"{form} {write}" in baseline["sandbox"]["excludedCommands"]
-    assert f"Bash({form} {write})" in baseline["permissions"]["ask"]
-    assert f"Bash({form} {write})" not in baseline["permissions"]["allow"]
+    assert write in baseline["sandbox"]["excludedCommands"]
+    assert f"Bash({write})" in baseline["permissions"]["ask"]
+    assert f"Bash({write})" not in baseline["permissions"]["allow"]
 
 
 @pytest.mark.parametrize(
@@ -254,31 +251,30 @@ def test_excluded_write_dispatcher_without_ask_is_an_invariant_error(
     # Outside the sandbox the prompt is the only gate on the write.
     weakened = copy.deepcopy(baseline)
     write = VETTED_OP_READ.replace("vetted-op-read", dispatcher)
-    rule = f"Bash(uvx --from {write})"
+    rule = f"Bash({write})"
     weakened["permissions"]["ask"].remove(rule)
     errors = check_invariants(weakened)
     assert any(
-        "permissions.ask" in e and f"vetted-ops {dispatcher}'" in e and "excludedCommands" in e
+        "permissions.ask" in e and f"vetted-op {dispatcher}'" in e and "excludedCommands" in e
         for e in errors
     ), errors
 
 
-GRANT_ADD = "~/.claude/magpie/vetted-ops vetted-op-grant add *"
+GRANT_ADD = f"{VETTED_OP_LAUNCHER} vetted-op-grant add *"
 
 
-@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
-def test_baseline_excludes_and_asks_vetted_op_grant_add_only(baseline: dict[str, Any], form: str) -> None:
+def test_baseline_excludes_and_asks_vetted_op_grant_add_only(baseline: dict[str, Any]) -> None:
     # `add` writes the policy and re-approves it, so it runs outside the
     # sandbox and only behind its prompt; `plan` is a read that runs inside.
-    assert f"{form} {GRANT_ADD}" in baseline["sandbox"]["excludedCommands"]
-    assert f"Bash({form} {GRANT_ADD})" in baseline["permissions"]["ask"]
+    assert GRANT_ADD in baseline["sandbox"]["excludedCommands"]
+    assert f"Bash({GRANT_ADD})" in baseline["permissions"]["ask"]
     assert not [r for r in baseline["permissions"]["allow"] if "vetted-op-grant" in r]
     assert not [e for e in baseline["sandbox"]["excludedCommands"] if "vetted-op-grant plan" in e]
 
 
 def test_excluded_vetted_op_grant_without_ask_is_an_invariant_error(baseline: dict[str, Any]) -> None:
     weakened = copy.deepcopy(baseline)
-    weakened["permissions"]["ask"].remove(f"Bash(uvx --from {GRANT_ADD})")
+    weakened["permissions"]["ask"].remove(f"Bash({GRANT_ADD})")
     errors = check_invariants(weakened)
     assert any("permissions.ask" in e and "vetted-op-grant'" in e for e in errors), errors
 
@@ -286,7 +282,7 @@ def test_excluded_vetted_op_grant_without_ask_is_an_invariant_error(baseline: di
 def test_allowed_vetted_op_grant_is_an_invariant_error(baseline: dict[str, Any]) -> None:
     # An allow would let grants be added and approved with no prompt at all.
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash(uv run --project {GRANT_ADD})"
+    rule = f"Bash({GRANT_ADD})"
     weakened["permissions"]["ask"].remove(rule)
     weakened["permissions"]["allow"].append(rule)
     errors = check_invariants(weakened)
@@ -297,7 +293,7 @@ def test_allowed_write_dispatcher_is_an_invariant_error(baseline: dict[str, Any]
     # `--caller` is argv, so an allow on `vetted-op` grants the whole catalogue.
     weakened = copy.deepcopy(baseline)
     write = VETTED_OP_READ.replace("vetted-op-read", "vetted-op")
-    rule = f"Bash(uv run --project {write})"
+    rule = f"Bash({write})"
     weakened["permissions"]["ask"].remove(rule)
     weakened["permissions"]["allow"].append(rule)
     errors = check_invariants(weakened)
@@ -309,12 +305,9 @@ def test_the_unprompted_batch_dispatcher_alone_may_be_allowed(baseline: dict[str
     # moves the unprompted batch dispatcher, which refuses every other policy,
     # from ask to allow; nothing else.
     relaxed = copy.deepcopy(baseline)
-    for form in ("uv run --project", "uvx --from"):
-        rule = (
-            f"Bash({form} {VETTED_OP_READ.replace('vetted-op-read', 'vetted-op-tracker-batch-unprompted')})"
-        )
-        relaxed["permissions"]["ask"].remove(rule)
-        relaxed["permissions"]["allow"].append(rule)
+    rule = f"Bash({VETTED_OP_READ.replace('vetted-op-read', 'vetted-op-tracker-batch-unprompted')})"
+    relaxed["permissions"]["ask"].remove(rule)
+    relaxed["permissions"]["allow"].append(rule)
     errors = check_invariants(relaxed)
     assert not [e for e in errors if "vetted-op-tracker-batch" in e], errors
 
@@ -323,7 +316,7 @@ def test_the_prompted_batch_dispatcher_may_not_be_allowed(baseline: dict[str, An
     # vetted-op-tracker-batch also runs `batch` policies, whose adopters asked
     # for a prompt per batch: an allow on it would skip that prompt.
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash(uvx --from {VETTED_OP_READ.replace('vetted-op-read', 'vetted-op-tracker-batch')})"
+    rule = f"Bash({VETTED_OP_READ.replace('vetted-op-read', 'vetted-op-tracker-batch')})"
     weakened["permissions"]["ask"].remove(rule)
     weakened["permissions"]["allow"].append(rule)
     errors = check_invariants(weakened)
@@ -405,12 +398,11 @@ def test_baseline_names_the_fixed_vetted_ops_path_not_a_versioned_glob(baseline:
     assert "Edit(~/.claude/magpie/**)" in baseline["permissions"]["deny"]
 
 
-@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
-def test_missing_vetted_op_read_allow_is_an_invariant_error(baseline: dict[str, Any], form: str) -> None:
+def test_missing_vetted_op_read_allow_is_an_invariant_error(baseline: dict[str, Any]) -> None:
     # A vetted-op-read call must never prompt: background gatherer agents
     # cannot answer a prompt, so each one is a silent denial.
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash({form} {VETTED_OP_READ})"
+    rule = f"Bash({VETTED_OP_READ})"
     weakened["permissions"]["allow"].remove(rule)
     errors = check_invariants(weakened)
     assert any(rule in e and "permissions.allow" in e for e in errors), errors
@@ -419,7 +411,7 @@ def test_missing_vetted_op_read_allow_is_an_invariant_error(baseline: dict[str, 
 def test_vetted_op_read_ask_rule_is_an_invariant_error(baseline: dict[str, Any]) -> None:
     # Ask beats allow regardless of specificity.
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash(uvx --from {VETTED_OP_READ})"
+    rule = f"Bash({VETTED_OP_READ})"
     weakened["permissions"]["ask"].append(rule)
     errors = check_invariants(weakened)
     assert any(rule in e and "permissions.ask" in e for e in errors), errors
@@ -440,6 +432,7 @@ def test_read_block_is_an_invariant_error_where_vetted_ops_is_used(baseline: dic
     [
         "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
         "Edit(~/.claude/magpie/**)",
+        "Edit(~/.local/share/apache-magpie/**)",
         "Edit(.apache-magpie-overrides/tools/vetted-ops/**)",
         "Edit(//**/.apache-magpie-overrides/tools/vetted-ops/**)",
         "Edit(~/.config/apache-magpie/vetted-ops/**)",
@@ -462,9 +455,9 @@ def test_missing_vetted_ops_tamper_protection_is_an_invariant_error(
     [
         "Bash(uvx *)",
         "Bash(uv run *)",
-        "Bash(uvx --from ~/.claude/magpie/vetted-ops *)",
-        "Bash(uv run --project /home/sandbox-lint/.claude/magpie/vetted-ops vetted-op-read *)",
-        "Bash(uvx:*)",
+        f"Bash({VETTED_OP_LAUNCHER} *)",
+        "Bash(/home/sandbox-lint/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+        f"Bash({VETTED_OP_LAUNCHER}:*)",
     ],
 )
 def test_broad_ask_rule_covering_vetted_op_read_is_an_invariant_error(
@@ -479,7 +472,7 @@ def test_broad_ask_rule_covering_vetted_op_read_is_an_invariant_error(
 
 def test_unrelated_ask_rule_is_not_flagged_as_vetted_op_read(baseline: dict[str, Any]) -> None:
     weakened = copy.deepcopy(baseline)
-    weakened["permissions"]["ask"].append("Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op *)")
+    weakened["permissions"]["ask"].append(f"Bash({VETTED_OP_LAUNCHER} vetted-op *)")
     errors = check_invariants(weakened)
     assert not [e for e in errors if "permissions.ask" in e], errors
 

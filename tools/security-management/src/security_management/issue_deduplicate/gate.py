@@ -99,7 +99,8 @@ def selector(data: Mapping[str, Any]) -> dict[str, Any]:
         commands = [f"gh issue view {n} --repo {w(tracker)} --json {VIEW}" for n in (keep, drop)]
     else:
         read = (
-            "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-deduplicate"
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op "
+            "vetted-op-read --caller security-issue-deduplicate"
         )
         commands = [f"{read} issue-view {w(n)}" for n in (keep, drop)] + [
             f"{read} issue-comments {w(n)}" for n in (keep, drop)

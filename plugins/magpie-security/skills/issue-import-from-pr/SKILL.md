@@ -227,7 +227,7 @@ If either check fails, do **not** proceed: the skill would fail mid-flow leaving
 Pull everything needed in one vetted-ops read (it runs outside the sandbox and asks nothing, per [`tools/vetted-ops`](../../../../tools/vetted-ops/README.md)):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-pr pr-view-with-body <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-pr pr-view-with-body <N>
 ```
 
 Save it as `<scratch>/pr-<N>.json` with the Write tool; later steps pass parts of it to `<sm>`.
@@ -382,7 +382,7 @@ Do not invent or discard scope, PR-state, or security-marker labels.
 For a GitHub tracker:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-pr issue-create-labeled <workspace>/import-pr-<N>-title.txt <workspace>/import-pr-<N>-body.md '<labels-json>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import-from-pr issue-create-labeled <workspace>/import-pr-<N>-title.txt <workspace>/import-pr-<N>-body.md '<labels-json>'
 ```
 
 The title derives from the attacker-controlled PR title, so it travels as a file: the dispatcher reads and validates it, and the shell never sees it.
@@ -416,7 +416,7 @@ Run the orphan-issue path with the new issue's `node_id`, then set `Status` to `
 Write the Step 5e `text` to `<workspace>/import-pr-<N>-rollup.md` with the Write tool, then:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-pr rollup-append <new-issue-number> "Import from PR (<scope>, <upstream>#<N>)" <workspace>/import-pr-<N>-rollup.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-pr rollup-append <new-issue-number> "Import from PR (<scope>, <upstream>#<N>)" <workspace>/import-pr-<N>-rollup.md
 ```
 
 Without the secure setup, see [`backends/vetted-ops.md`](backends/vetted-ops.md).

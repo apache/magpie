@@ -288,20 +288,17 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
 @pytest.mark.parametrize(
     "command",
     [
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
         "gh *",
         "~/.claude/scripts/magpie-run-evals.sh *",
         "zizmor *",
         "uv --version",
         "gh auth status*",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         "npm --version",
         "pipx list",
@@ -413,6 +410,32 @@ def _with_exclusions(*entries: str) -> dict[str, Any]:
     return merge_layers(
         merge_layers(_load(FLOOR), _load(LOCAL_TEMPLATE)), {"sandbox": {"excludedCommands": list(entries)}}
     )
+
+
+@pytest.mark.parametrize(
+    "work_dir",
+    [
+        "~/.local/share/apache-magpie/vetted-ops/uv-cache",
+        "~/.local/share/apache-magpie",
+    ],
+)
+def test_writable_vetted_ops_uv_cache_fails_the_invariants(work_dir: str) -> None:
+    addition = {"sandbox": {"filesystem": {"allowWrite": [work_dir]}}}
+    settings = merge_layers(merge_layers(_load(FLOOR), _load(LOCAL_TEMPLATE)), addition)
+    errors = check_invariants(settings, project_root=REPO_ROOT)
+    assert any("vetted-ops/uv-cache writable" in e for e in errors), errors
+
+
+def test_env_prefixed_vetted_ops_exclusion_is_rejected() -> None:
+    entry = "MAGPIE_VETTED_OPS_UV_CACHE=/tmp/evil ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *"
+    errors = check_invariants(_with_exclusions(entry), project_root=REPO_ROOT)
+    assert any("allowlist" in e for e in errors), errors
+
+
+def test_legacy_uv_vetted_ops_exclusion_is_rejected() -> None:
+    entry = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *"
+    errors = check_invariants(_with_exclusions(entry), project_root=REPO_ROOT)
+    assert any("allowlist" in e for e in errors), errors
 
 
 @pytest.mark.parametrize("entry", ["roborev *", "gh auth *", "gh", "gh auth status", "gh:*", "roborev:*"])

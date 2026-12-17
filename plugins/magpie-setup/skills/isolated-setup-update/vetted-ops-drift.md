@@ -10,11 +10,11 @@ Only `vetted-op-read` belongs there by default.
 The write dispatcher in an `allow` list grants the whole catalogue, because whoever runs an invocation chooses the caller name it passes.
 Report that as a must-fix, ahead of anything else in this section.
 `vetted-op-tracker` or `vetted-op-git` in `allow`, or an excluded write dispatcher with no matching `ask` rule, is the same must-fix.
-`vetted-op-tracker`, `vetted-op-git` and `vetted-op` each in `ask` and in `sandbox.excludedCommands` (both the `uv run --project` and `uvx --from` forms) is the intended wiring; a missing entry is drift, since without the exclusion their writes fail in the sandbox (for `vetted-op-git`, an SSH push gets no connection through the sandbox's proxy and a linked worktree's administrative directory is read-only there).
+`vetted-op-tracker`, `vetted-op-git` and `vetted-op` each in `ask` and in `sandbox.excludedCommands` (using the `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry> *` form) is the intended wiring; a missing entry is drift (and leftover `uv run --project` / `uvx --from` vetted-ops exclusions are drift too), since without the exclusion their writes fail in the sandbox (for `vetted-op-git`, an SSH push gets no connection through the sandbox's proxy and a linked worktree's administrative directory is read-only there).
 `vetted-op-tracker-batch` and `vetted-op-tracker-batch-unprompted` are wired the same way.
 `vetted-op-tracker-batch` in `allow` is the same must-fix as any write dispatcher there; `vetted-op-tracker-batch-unprompted` in `allow` is correct only when the approved policy sets `[approval] private_tracker_writes = "none"`, and a must-fix otherwise.
 
-For `vetted-op-cloud`, compare both exclusions, both approval rules, the credential denies and the
+For `vetted-op-cloud`, compare the exclusion, approval rule, credential denies and the
 `cloud-cli` hook with [verification check 9](../isolated-setup-verify/conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).
 Treat a missing protection as drift. Ask the maintainer to confirm any deliberate opt-in before preserving a cloud `allow`.
 
@@ -22,6 +22,7 @@ Treat a missing protection as drift. Ask the maintainer to confirm any deliberat
 
 - `~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**`
 - `~/.claude/magpie/**`
+- `~/.local/share/apache-magpie/**` (the protected uv cache and staged guard engines)
 - `.apache-magpie-overrides/tools/vetted-ops/**`
 - `//**/.apache-magpie-overrides/tools/vetted-ops/**` (the same path under any directory the write dispatchers could be run from)
 - `~/.config/apache-magpie/vetted-ops/**` (the approved policies the dispatchers act on)
@@ -43,10 +44,10 @@ This is an imperative of the setup, so every gap is a must-fix, reported beside 
 Resolve `$HOME` and read every scope (user, project, project-local, managed where readable).
 Report as a must-fix:
 
-- a missing `vetted-op-read` allow rule: each launcher (`uvx --from`, `uv run --project`) with the literal `~/.claude/magpie/vetted-ops` base, two rules;
-- an allowed form without its matching `sandbox.excludedCommands` entry, since such a call runs sandboxed and its `gh` fails silently;
-- a leftover allow rule or exclusion spelled with the resolved `$HOME/.claude/magpie/vetted-ops` base, which the agent-guard `vetted-ops-spelling` guard now refuses anyway (propose removing it);
-- any `permissions.ask` rule that matches a `vetted-op-read` command in either launcher form, broad rules such as `Bash(uvx *)` included, since an ask rule prompts even when an allow rule matches;
+- a missing `vetted-op-read` allow rule: `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)` with the literal `~`;
+- an allow rule without its matching `sandbox.excludedCommands` entry, since such a call runs sandboxed and its `gh` fails silently;
+- a leftover allow rule or exclusion spelled with the resolved `$HOME/.claude/magpie/vetted-ops` base or the legacy `uv run --project` / `uvx --from` forms, which the agent-guard `vetted-ops-spelling` guard now refuses anyway (propose replacing or removing it);
+- any `permissions.ask` rule that matches a `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read` command, broad rules such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)` included, since an ask rule prompts even when an allow rule matches;
 - `permissions.blockReadsOutsideWorkingDirectories` on in any scope, under which every call prompts because the check cannot resolve the literal `~`;
 - a missing vetted-ops `Edit` deny rule (the second check), since those rules are what make the unprompted read safe.
 

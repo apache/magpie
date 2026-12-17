@@ -71,11 +71,15 @@ function commandTokens(command: string) {
 // Read the operation itself, never a label or body file that happens to name one.
 function vettedPrWrite(command: string) {
   const tokens = commandTokens(command);
-  const index = tokens.findIndex((token) => /(?:^|\/)vetted-op$/.test(token.text));
+  let index = tokens.findIndex((token) => /(?:^|\/)vetted-op$/.test(token.text));
   if (index === -1) return null;
-  // Ignore examples printed by echo/printf, including ones containing a full uv command.
+  // Ignore examples printed by echo/printf, including ones containing a full uv/launcher command.
   const start = tokens.findIndex((token) => !/^[A-Za-z_]\w*=/.test(token.text));
-  if (start !== index) {
+  if (start === -1) return null;
+  if (tokens[index]?.text.endsWith('/launcher/vetted-op') && tokens[index + 1]?.text === 'vetted-op') {
+    if (start !== index) return null;
+    index += 1;
+  } else if (start !== index) {
     const launcher = tokens[start]?.text.split('/').pop();
     if (launcher !== 'uv' && launcher !== 'uvx') return null;
     let needsRun = launcher === 'uv';
@@ -361,7 +365,7 @@ export function renderTriageProgressBandComponent(
 }
 
 /** The vetted write dispatcher `vetted-op` as a command word, not `vetted-op-read` or a path segment. */
-const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
+const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?!\s+vetted-op-[a-z])(?=\s|$)/i;
 
 /** Keep the last PR's follow-ups in the same sweep, even when a write is refused. */
 export function isTriageFollowup(command: string): boolean {

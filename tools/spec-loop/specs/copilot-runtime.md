@@ -109,8 +109,8 @@ machine and the other on shared cloud infrastructure.
   `--copilot` hook answers allow only for one simple read-only command and
   leaves any line with a shell metacharacter, a glob character (`*`, `?`,
   `[`) or a write-shaped `gh api` flag to Copilot's prompt; `vetted-op-read`
-  is allowed only in its two exact launch forms
-  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  is allowed only in its exact launch form
+  (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
   optionally `--save <file>` or `--dry-run` before the operation, no option
   after it) with the launch words unquoted (#2718).
 - **The sourced launcher is the default command.** Sourcing

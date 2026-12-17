@@ -37,8 +37,8 @@ from security_management.shell import w
 STABLE = "~/.claude/magpie/security-tools/cve-tool"
 #: Where a framework checkout or snapshot install keeps the tool, run sandboxed.
 PROJECT = "<framework>/tools/cve-tool"
-#: The vetted-ops link, spelled as the sandbox exclusion matches it.
-VETTED_OPS = "~/.claude/magpie/vetted-ops"
+#: The vetted-ops launcher, spelled as the sandbox exclusion matches it.
+VETTED_OPS = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
 
 
 def stable_installed() -> bool:
@@ -67,7 +67,7 @@ def command(data: Mapping[str, Any], operation: str, *args: object) -> str:
 
 
 def vetted_command(caller: str, operation: str, *args: object) -> str:
-    """`uvx --from <VETTED_OPS> vetted-op --caller <caller> <operation> <args>`.
+    """`<VETTED_OPS> vetted-op --caller <caller> <operation> <args>`.
 
     The vetted operations (tools/vetted-ops, "The Vulnogram CVE-tool operations")
     run the shipped Vulnogram client outside the sandbox with a fixed argv: no
@@ -76,4 +76,4 @@ def vetted_command(caller: str, operation: str, *args: object) -> str:
     record) is passed as that file's workspace path, never inline.
     """
     quoted = (shlex.quote(str(arg)) for arg in args)
-    return " ".join(("uvx --from", VETTED_OPS, "vetted-op --caller", shlex.quote(caller), operation, *quoted))
+    return " ".join((VETTED_OPS, "vetted-op --caller", shlex.quote(caller), operation, *quoted))

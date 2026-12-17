@@ -15,7 +15,7 @@ Run (in order, stop at the first that produces results):
 1. **Tracker body field** — read the "PR with the fix" field value:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
    ```
 
    If it contains a `<upstream>` PR URL or `#NNN` reference, that is the candidate.

@@ -11,7 +11,7 @@ import agent_guard
 from agent_guard.harnesses import codex, copilot
 
 ROOT = "~/.claude/magpie/vetted-ops"
-CLOUD = f"uvx --from {ROOT} vetted-op-cloud"
+CLOUD = f"{ROOT}/launcher/vetted-op vetted-op-cloud"
 READ = "--caller repo-hardening-audit aws-iam-list-roles"
 
 
@@ -61,8 +61,7 @@ def test_pretooluse_denies_direct_cloud_commands(command, monkeypatch, capsys):
         "grep -n exec aws-vault.md",
         f"{CLOUD} list-ops",
         f"{CLOUD} --scope 123456789012 {READ} --dry-run",
-        f"uv run --project {ROOT} vetted-op-cloud {READ}",
-        f"uvx --from {ROOT} vetted-op-read --caller issue-triage viewer",
+        f"{ROOT}/launcher/vetted-op vetted-op-read --caller issue-triage viewer",
     ],
 )
 def test_data_and_prompted_launch_are_not_blocked(command):
@@ -74,20 +73,21 @@ def test_data_and_prompted_launch_are_not_blocked(command):
     [
         f"vetted-op-cloud {READ}",
         f"uv run vetted-op-cloud {READ}",
+        f"uvx --from {ROOT} vetted-op-cloud {READ}",
+        f"uv run --project {ROOT} vetted-op-cloud {READ}",
         f"uvx --from ./tools/vetted-ops vetted-op-cloud {READ}",
         f"uvx --from /tmp/vetted-ops vetted-op-cloud {READ}",
+        f"./tools/vetted-ops/launcher/vetted-op vetted-op-cloud {READ}",
         f"{CLOUD} --config /other {READ}",
         f"{CLOUD} --policy-from=/other {READ}",
-        f"uvx --directory /other --from {ROOT} vetted-op-cloud {READ}",
-        f"uv -C /other run --project {ROOT} vetted-op-cloud {READ}",
-        f"uvx --from {ROOT} --with other vetted-op-cloud {READ}",
         f"env {CLOUD} {READ}",
         f"HOME=/other {CLOUD} {READ}",
+        f"MAGPIE_VETTED_OPS_UV_CACHE=/other {CLOUD} {READ}",
         f"cd /other && {CLOUD} {READ}",
         f"{CLOUD} {READ} > out",
         f"> out {CLOUD} {READ}",
-        f"uvx --from {ROOT} 'vetted-op-cloud' {READ}",
-        f"uvx --from '{ROOT}' vetted-op-cloud {READ}",
+        f"{ROOT}/launcher/vetted-op 'vetted-op-cloud' {READ}",
+        f"'{ROOT}/launcher/vetted-op' vetted-op-cloud {READ}",
     ],
 )
 def test_cloud_dispatcher_cannot_redirect_policy_or_skip_prompt(command):
@@ -98,7 +98,7 @@ def test_cloud_dispatcher_cannot_redirect_policy_or_skip_prompt(command):
 def test_codex_uses_only_its_absolute_prompted_root(monkeypatch, tmp_path):
     root = str(tmp_path / "installed")
     monkeypatch.setattr(codex, "codex_stable_roots", lambda: {root})
-    command = f"uvx --from {root} vetted-op-cloud {READ}"
+    command = f"{root}/launcher/vetted-op vetted-op-cloud {READ}"
     assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
     assert agent_guard.dispatch(command)
     assert agent_guard.dispatch(

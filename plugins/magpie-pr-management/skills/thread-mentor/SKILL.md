@@ -197,9 +197,9 @@ Per-project values live in `<project-config>/mentoring-config.md` (template: [`m
 1. **Read the thread** — save it (issue, or PR plus its comments):
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-thread-mentor --save mentor-issue-<N>.json repo-issue-view <N>
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-thread-mentor --save mentor-pr-<N>.json pr-view-with-body <N>
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-thread-mentor --save mentor-pr-comments-<N>.json pr-comments <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-thread-mentor --save mentor-issue-<N>.json repo-issue-view <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-thread-mentor --save mentor-pr-<N>.json pr-view-with-body <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-thread-mentor --save mentor-pr-comments-<N>.json pr-comments <N>
    ```
 
 2. **Assess** — `uv run --project <framework>/tools/pr-management pr-management mentor assess --saved-dir <workspace>/saved --kind <pr|issue> --number <N> --viewer <viewer>`.

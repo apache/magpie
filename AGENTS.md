@@ -239,9 +239,9 @@ The skills handle pre-disclosure CVE content, so an agent with open access to `~
 [`docs/setup/secure-agent-setup.md`](docs/setup/secure-agent-setup.md) describes the layered defence the framework dogfoods.
 
 **Golden rule — launch vetted operations with the literal `~` path, never an expanded one.**
-Run the dispatchers exactly as the skills spell them:
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`),
-`uvx --from ~/.claude/magpie/vetted-ops …`, and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
+Run the dispatchers through the launcher, exactly as the skills spell them:
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …` (or `vetted-op-tracker`, `vetted-op-git`, `vetted-op`),
+and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
 Never substitute `/Users/<you>/…`, `/home/<you>/…` or `$HOME/…`, and never fall back to a checkout path such as `tools/vetted-ops`.
 The sandbox exclusions name only the `~` spelling, so an expanded path runs sandboxed and fails;
 a checkout path runs code the agent can edit, which must never leave the sandbox.

@@ -3106,6 +3106,8 @@ VETTED_ENTRY_POINTS = {
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"
+VETTED_OPS_LAUNCHER_SUFFIX = "/launcher/vetted-op"
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
 # `uv run` / `uvx` options that take a value, so the value is not mistaken for
 # the command they launch.
 _UV_VALUE_OPTIONS = frozenset(
@@ -3169,11 +3171,29 @@ def _uv_launch(argv: list[str]) -> tuple[str, str | None, str, int] | None:
     return option, base, rest[i], len(argv) - len(rest) + i
 
 
+def _launcher_vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
+    """``("launcher", base, entry_point, index)`` for a ``.../launcher/vetted-op``
+    invocation, or None for any other command."""
+    if not argv:
+        return None
+    norm = argv[0].replace("\\", "/")
+    if not norm.endswith(VETTED_OPS_LAUNCHER_SUFFIX):
+        return None
+    base = argv[0][: -len(VETTED_OPS_LAUNCHER_SUFFIX)]
+    if len(argv) > 1 and argv[1] in VETTED_ENTRY_POINTS and VETTED_ENTRY_POINTS[argv[1]] == "vetted-ops":
+        return "launcher", base, argv[1], 1
+    return "launcher", base, "vetted-op", 0
+
+
 def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
-    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
-    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
-    ``index`` is the entry point's position in ``argv``, so the caller can read
-    what the dispatcher was asked to run."""
+    """``(option, base, entry_point, index)`` for a ``.../launcher/vetted-op`` or
+    ``uv run --project`` / ``uvx --from`` launch of a vetted dispatcher, or None
+    for any other command. ``index`` is the entry point's position in ``argv``
+    (or 0 when ``vetted-op`` runs via the launcher without naming itself), so the
+    caller can read what the dispatcher was asked to run."""
+    launcher = _launcher_vetted_launch(argv)
+    if launcher is not None:
+        return launcher
     launch = _uv_launch(argv)
     if launch is None:
         return None
@@ -3216,39 +3236,38 @@ def guard_cloud_cli(
         return (
             f"agent-guard[cloud-cli]: `{seg.argv[0]} exec` starts a program with provider credentials "
             "and is refused. For a cloud read use "
-            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+            f"`{VETTED_OPS_LAUNCHER} vetted-op-cloud --caller <skill> <operation>`."
         )
-    launch = _uv_launch(seg.argv)
+    launch = _vetted_launch(seg.argv)
     head = command_name(launch[2]).lower() if launch else seg.argv[0].lower()
     if head not in _CLOUD_HEADS or seg.override():
         return None
     if head in _CLOUD_CLIS:
         return (
             f"agent-guard[cloud-cli]: direct `{head}` calls are refused. For a cloud read use "
-            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+            f"`{VETTED_OPS_LAUNCHER} vetted-op-cloud --caller <skill> <operation>`."
         )
-    if launch and standalone and not seg.wrapped and not seg.env:
-        _, base, _, index = launch
-        prefix = ["uv", "run", "--project"] if seg.argv[0] == "uv" else ["uvx", "--from"]
-        stable = VETTED_STABLE_BASE + "vetted-ops"
-        # Check the raw prefix too. A leading redirection is absent from argv,
-        # and quoted words can miss the harness's literal exclusion and ask rule.
-        raw = seg.command.strip()
-        expected = " ".join([*prefix, stable, "vetted-op-cloud"])
-        literal = raw == expected or raw.startswith(expected + " ")
-        native = (
-            base in extra_vetted_read_roots
-            and raw.startswith(" ".join(prefix) + " ")
-            and seg.argv[: index + 1] == [*prefix, base, "vetted-op-cloud"]
-        )
-        if (literal or native) and not any(
-            token.partition("=")[0] in {"--config", "--policy-from"} or _REDIRECTION_RE.fullmatch(token)
-            for token in seg.argv[index + 1 :]
-        ):
-            return None
+    if launch and launch[0] == "launcher" and standalone and not seg.wrapped and not seg.env:
+        _, base, entry, index = launch
+        if entry == "vetted-op-cloud":
+            # Check the raw prefix too. A leading redirection is absent from argv,
+            # and quoted words can miss the harness's literal exclusion and ask rule.
+            raw = seg.command.strip()
+            expected = f"{VETTED_OPS_LAUNCHER} vetted-op-cloud"
+            literal = raw == expected or raw.startswith(expected + " ")
+            native_exe = f"{base}{VETTED_OPS_LAUNCHER_SUFFIX}"
+            native = (
+                base in extra_vetted_read_roots
+                and (raw == f"{native_exe} vetted-op-cloud" or raw.startswith(f"{native_exe} vetted-op-cloud "))
+                and seg.argv[: index + 1] == [native_exe, "vetted-op-cloud"]
+            )
+            if (literal or native) and not any(
+                token.partition("=")[0] in {"--config", "--policy-from"} or _REDIRECTION_RE.fullmatch(token)
+                for token in seg.argv[index + 1 :]
+            ):
+                return None
     return (
-        "agent-guard[cloud-cli]: run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud …` "
-        "or `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud …` alone, "
+        f"agent-guard[cloud-cli]: run `{VETTED_OPS_LAUNCHER} vetted-op-cloud …` alone, "
         "with the current checkout's policy and no launcher options or policy overrides."
     )
 
@@ -3485,14 +3504,17 @@ def guard_excluded_script_spelling(seg: Segment) -> str | None:
 def _excluded_launch(seg: Segment) -> str | None:
     """The sandbox-excluded command ``seg`` launches, as written, or None.
 
-    That is a user-scope script the exclusion names, or a ``uv run --project`` /
-    ``uvx --from`` launch from a stable ``~/.claude/magpie/…`` link (vetted-ops,
-    adversarial-review and any later tool installed the same way).
+    That is a user-scope script the exclusion names, the vetted-ops launcher
+    under ``~/.claude/magpie/vetted-ops``, or a ``uv run --project`` /
+    ``uvx --from`` launch from a stable ``~/.claude/magpie/…`` link
+    (adversarial-review and any later tool installed the same way).
     """
     if not seg.argv:
         return None
     if seg.argv[0] in EXCLUDED_SCRIPTS:
         return seg.head
+    if seg.argv[0].replace("\\", "/") == VETTED_OPS_LAUNCHER:
+        return VETTED_OPS_LAUNCHER
     if seg.argv[0] not in ("uv", "uvx"):
         return None
     for i, tok in enumerate(seg.argv[1:-1], start=1):
@@ -3576,6 +3598,14 @@ def _bare_base(command: str, option: str, base: str) -> bool:
     return False
 
 
+def _bare_launcher(command: str, launcher: str) -> bool:
+    """True when the command word ``launcher`` starts outside quotes/escapes."""
+    starts = _unquoted_word_starts(command)
+    if not starts:
+        return False
+    return re.match(rf"{re.escape(launcher)}(?=[\s;&|)]|$)", command[starts[0] :]) is not None
+
+
 def guard_vetted_ops_spelling(
     seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
 ) -> str | None:
@@ -3586,27 +3616,55 @@ def guard_vetted_ops_spelling(
     tool = VETTED_ENTRY_POINTS[entry]
     stable = VETTED_STABLE_BASE + tool
     base = base.rstrip("/")
-    if base.startswith("~") and not _bare_base(seg.command, option, base):
-        # Tokenising drops the quotes, but the shell does not expand a quoted
-        # or escaped `~`: uv would get a directory literally named `~`, and the
-        # exclusion (which names the bare spelling) would not match either.
+    if tool == "vetted-ops" and option != "launcher":
         if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
             return None
         return (
-            f"agent-guard[vetted-ops-spelling]: the `~` in `{option} {base}` is quoted or escaped, "
-            "so the shell will not expand it and the sandbox exclusion will not match. "
-            f"Write it bare: `{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}{option} {stable} {entry} …`."
+            f"agent-guard[vetted-ops-spelling]: `{entry}` must be launched through the protected-cache "
+            f"launcher `{VETTED_OPS_LAUNCHER} {entry} …`, not `{seg.argv[0]} …`. "
+            "The sandbox exclusion and permission rules name only the launcher. "
+            "Override (developing the dispatcher itself): MAGPIE_ALLOW_VETTED_PATH=1."
         )
-    if base == stable and seg.wrapped:
-        # Right spelling, but behind `env` / `command`: the exclusion matches a
-        # command line by its start, so this would run inside the sandbox.
-        if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
-            return None
-        return (
-            f"agent-guard[vetted-ops-spelling]: run `{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}"
-            f"{option} {stable} {entry} …` as the whole command, not behind `env` / `command`: "
-            "the sandbox exclusion matches only a command line that starts with it."
-        )
+    if option == "launcher":
+        expected = f"{stable}{VETTED_OPS_LAUNCHER_SUFFIX} {entry}"
+        if base.startswith("~") and not _bare_launcher(seg.command, f"{base}{VETTED_OPS_LAUNCHER_SUFFIX}"):
+            if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+                return None
+            return (
+                f"agent-guard[vetted-ops-spelling]: the `~` in `{base}{VETTED_OPS_LAUNCHER_SUFFIX}` is "
+                "quoted or escaped, so the shell will not expand it and the sandbox exclusion will not "
+                f"match. Write it bare: `{expected} …`."
+            )
+        if base == stable and (seg.wrapped or seg.env):
+            if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+                return None
+            return (
+                f"agent-guard[vetted-ops-spelling]: run `{expected} …` as the whole command, not behind "
+                "`env` / `command` or an inline environment assignment: the sandbox exclusion matches "
+                "only a command line that starts with it."
+            )
+    else:
+        if base.startswith("~") and not _bare_base(seg.command, option, base):
+            # Tokenising drops the quotes, but the shell does not expand a quoted
+            # or escaped `~`: uv would get a directory literally named `~`, and the
+            # exclusion (which names the bare spelling) would not match either.
+            if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+                return None
+            return (
+                f"agent-guard[vetted-ops-spelling]: the `~` in `{option} {base}` is quoted or escaped, "
+                "so the shell will not expand it and the sandbox exclusion will not match. "
+                f"Write it bare: `{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}{option} {stable} {entry} …`."
+            )
+        if base == stable and seg.wrapped:
+            # Right spelling, but behind `env` / `command`: the exclusion matches a
+            # command line by its start, so this would run inside the sandbox.
+            if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+                return None
+            return (
+                f"agent-guard[vetted-ops-spelling]: run `{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}"
+                f"{option} {stable} {entry} …` as the whole command, not behind `env` / `command`: "
+                "the sandbox exclusion matches only a command line that starts with it."
+            )
     if base == stable:
         return None
     if entry in {"vetted-op-read", "vetted-op-cloud"} and base in extra_vetted_read_roots:
@@ -3628,9 +3686,13 @@ def guard_vetted_ops_spelling(
         return None
     if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
         return None
+    if option == "launcher":
+        fix = f"{stable}{VETTED_OPS_LAUNCHER_SUFFIX} {entry} …"
+    else:
+        fix = f"{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}{option} {stable} {entry} …"
     return (
         f"agent-guard[vetted-ops-spelling]: `{entry}` must be launched as "
-        f"`{seg.argv[0]} {'run ' if seg.argv[0] == 'uv' else ''}{option} {stable} {entry} …`, "
+        f"`{fix}`, "
         f"spelled with the literal `~`, not `{base}`. The sandbox exclusion and the "
         "permission rules name only that spelling: an expanded home path runs inside the "
         "sandbox, where gh cannot verify TLS, and a checkout path runs code the agent can "
@@ -3658,9 +3720,9 @@ _SLASH_COMMAND = re.compile(
 )
 
 
-def _caller_values(argv: list[str], entry: str) -> list[str]:
+def _caller_values(argv: list[str], index: int) -> list[str]:
     """Every ``--caller`` value after the dispatcher's entry point."""
-    rest = argv[argv.index(entry) + 1 :]
+    rest = argv[index + 1 :]
     values: list[str] = []
     for i, tok in enumerate(rest):
         if tok == "--":
@@ -3854,7 +3916,7 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     launch = _vetted_launch(seg.argv)
     if launch is None or not launch[2].startswith("vetted-op") or not transcript_path:
         return None
-    passed = _caller_values(seg.argv, launch[2])
+    passed = _caller_values(seg.argv, launch[3])
     if not passed:
         return None  # the dispatcher itself refuses a launch with no caller
     if _truthy(os.environ.get(GLOBAL_OFF_ENV)) or _truthy(os.environ.get(CALLER_OVERRIDE_ENV)):
