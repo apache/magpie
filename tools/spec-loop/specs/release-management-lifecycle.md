@@ -80,7 +80,9 @@ code lands.
 - Skills (all ten shipped, all `experimental`, under
   `plugins/magpie-release-management/skills/<alias>/` with
   `skills/release-<alias>` symlinks): `release-prepare`
-  (`mode: Drafting`) drafts the planning issue (Step 1), the prep PR with
+  (`mode: Drafting`) drafts the planning issue (Step 1; with the
+  `upstream-issue` release-plan store it carries the `release-plan` block of
+  the RM's cut date and login, and is created in the version's milestone), the prep PR with
   version bump / changelog / NOTICE / LICENSE (Step 2), and the
   post-release development-version bump PR (Step 14), never marking ready,
   merging, or closing; `release-keys-sync` (`mode: Drafting`) drafts the

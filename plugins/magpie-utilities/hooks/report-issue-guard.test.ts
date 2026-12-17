@@ -75,6 +75,16 @@ describe('report-issue-guard mod (family:utilities)', () => {
       assert((result.reason || '').includes('a CVE id'));
     });
 
+    test('blocks sensitive text after an escaped quote in a double-quoted body', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'gh issue create --title "bug" --body "escaped \\" quote then CVE-2026-12345"',
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      assert((result.reason || '').includes('a CVE id'));
+    });
+
     test('passes a clean body', async () => {
       const result = await evaluateIssueCreateCommand(
         `gh issue create --repo apache/magpie --title "bug" --body "${CLEAN}"`,

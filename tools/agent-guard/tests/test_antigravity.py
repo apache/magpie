@@ -222,3 +222,22 @@ def test_irrelevant_or_malformed_event_allows_without_dispatch(
     _feed(monkeypatch, payload)
     assert agent_guard.antigravity_main() == agent_guard.ALLOW_EXIT
     assert _decision(capsys) == ALLOW
+
+
+def test_direct_file_invocation_with_antigravity_denies_and_points_to_gemini_hooks() -> None:
+    # Antigravity ignores a non-zero exit, so the refusal is a deny decision with exit 0.
+    result = subprocess.run(
+        [sys.executable, str(Path(agent_guard.__file__).resolve()), "--antigravity"],
+        input=json.dumps(_event("git status")),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    decision = json.loads(result.stdout)
+    assert decision["decision"] == "deny"
+    assert "In your own terminal or editor, update the" in decision["reason"]
+    assert "~/.gemini/config/hooks.json" in decision["reason"]
+    assert "magpie-python -m agent_guard --antigravity" in decision["reason"]
+    assert "antigravity/#install" in decision["reason"]
+    assert "~/.claude/settings.json" not in decision["reason"]

@@ -19,7 +19,7 @@
 
 # A protected uv cache for vetted operations
 
-**Status:** Proposed, not built.
+**Status:** Partially built. The launcher and the protected cache ship; the settings and skill call sites still need the mechanical migration to the launcher form.
 Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
 **Family:** `tools` (vetted-ops), `setup`.
 **Capability:** `substrate:sandbox`.
@@ -57,6 +57,7 @@ A per-tool patch is not enough: the parent launch happens before vetted-ops code
    It never falls back to `~/.cache/uv`.
 5. **An explicit escape hatch for development.**
    A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but the launcher refuses a path inside the project or inside a sandbox-writable root.
+   The launcher refuses a resolved `uv` on `PATH` in either place for the same reason.
    The launcher cannot tell where a variable in its environment came from, so the override is safe only because of how the launch leaves the sandbox:
    the exclusion matches the bare launcher command line, so a launch with `MAGPIE_VETTED_OPS_UV_CACHE=…` set in front of it runs inside the sandbox and fails there, and agent-guard's `excluded-chain` check refuses the chained form.
    This is the same shape as the existing policy-source override.
@@ -74,7 +75,7 @@ The wrapper also gives the upgrade path one place to change, instead of every sk
 `uv` writes into its cache as it resolves and builds.
 Replacing a cache in place can leave a half-installed environment if the network or the build fails.
 
-Use versioned directories and an atomic link:
+Use versioned directories and a stable link:
 
 ```text
 ~/.local/share/apache-magpie/vetted-ops/
@@ -83,9 +84,11 @@ Use versioned directories and an atomic link:
     current -> 2026-12-08-<hash>
 ```
 
-The upgrade builds the new directory beside the old one, runs a smoke command through the launcher against it, and only then swaps `current` with `os.replace` (an atomic rename on the same filesystem).
+The session hook publishes a versioned directory and points `current` at the newest version directory with `ln -sfn`, so a session on an older installed version does not move the link back after an upgrade.
+That swap is not atomic: there is a short gap in which a launcher run finds no `current` and fails closed rather than falling back to the writable cache.
 A failed build leaves `current` untouched.
 The launcher reads `current` on every run, so the next command uses the new cache and an in-flight command keeps the directory it started with.
+The smoke run and the migration to an atomic swap come with the migration that moves the call sites to the launcher.
 
 The setup skill records the cache version in the local lock, so a second machine or a reinstall can tell whether it already has the current one.
 
@@ -104,7 +107,8 @@ The cache stays outside that directory so an upgrade can replace it without touc
 - A unit test asserts a missing or non-writable cache fails closed and names the create command.
 - A test asserts `MAGPIE_VETTED_OPS_UV_CACHE` cannot point inside the project or a sandbox-writable root.
 - A `sandbox-lint` check asserts that a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of the launcher is not excluded from the sandbox.
-- A test for the versioned upgrade: a failed build leaves `current` unchanged; a successful one swaps it atomically.
+- A test for the versioned publish: a failed build leaves `current` unchanged; a successful one repoints it at the new version.
+- A test asserts an older session does not move `current` back and that version ordering is numeric, with a final release above its dev builds.
 - A `sandbox-lint` fixture that omits the deny fails the new check.
 - An integration test starts a fake child backend through the launcher and asserts the child sees the same `UV_CACHE_DIR`.
 
@@ -124,7 +128,7 @@ The cache stays outside that directory so an upgrade can replace it without touc
 ## Risks
 
 - A protected cache that the operator cannot write makes every vetted operation fail; the launcher must name the create command and not fall back silently.
-- The versioned symlink must be on the same filesystem for the atomic swap; the design keeps it under one directory.
+- The versioned symlink must be on the same filesystem for the link swap; the design keeps it under one directory.
 - The wrapper changes the invocation shape that `sandbox.excludedCommands` matches.
   The settings and skills must change together, and the setup verify check must prove the new form is excluded.
-- Windows has no `os.replace` directory swap guarantee for a symlink; the design should document the supported platforms and fall back to a rename-with-retry where needed.
+- Windows has no portable symlink swap guarantee; the design should document the supported platforms and fall back to a rename-with-retry where needed.

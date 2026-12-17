@@ -6,6 +6,8 @@
   "sandbox": {
     "enabled": true,
     "excludedCommands": [
+      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-grant add *",
+      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add *",
       "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
       "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
       "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
@@ -194,6 +196,8 @@
       "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
       "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op *)",
       "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op *)",
+      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-grant add *)",
+      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add *)",
       "Bash(gh api -X*)",
       "Bash(gh api * -X*)",
       "Bash(gh api --method*)",

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -1106,6 +1107,27 @@ _TF = re.compile(r"\.(tf|tofu)$")
 _APPLY = re.compile(r"\b(terraform|tofu)\b([^\n]*?)\bapply\b([^\n]*)")
 _PLAN = re.compile(r"\b(terraform|tofu)\b[^\n]*\bplan\b")
 _EVENT_CONDITION = re.compile(r"github\.event_name\b|github\.ref\b|github\.ref_name\b")
+_IAC_TOOLS = ("terraform", "tofu")
+
+
+def _iac_aliases(*envs: object) -> dict[str, str]:
+    """Environment variables whose value names the infrastructure tool, later scopes winning."""
+    aliases: dict[str, str] = {}
+    for env in envs:
+        if isinstance(env, dict):
+            for name, value in env.items():
+                if isinstance(value, str) and value.strip() in _IAC_TOOLS:
+                    aliases[str(name)] = value.strip()
+                else:
+                    aliases.pop(str(name), None)
+    return aliases
+
+
+def _resolve_iac(script: str, aliases: dict[str, str]) -> str:
+    """Spell ``"$TOOL"``, ``$TOOL`` and ``${TOOL}`` as the tool a variable names."""
+    for name, tool in aliases.items():
+        script = re.sub(rf'"?\$(?:\{{{re.escape(name)}\}}|{re.escape(name)}\b)"?', tool, script)
+    return script
 
 
 def tf_modules(ctx: Context) -> dict[str, list[str]]:
@@ -1180,7 +1202,12 @@ def check_plan_apply(ctx: Context) -> Outcome:
     plans: list[tuple[Workflow, str, Map]] = []
     for workflow in ctx.readable:
         for job_id, job in workflow.jobs():
-            script = "\n".join(run_of(step) for step in steps_of(job))
+            script = "\n".join(
+                _resolve_iac(
+                    run_of(step), _iac_aliases(workflow.data.get("env"), job.get("env"), step.get("env"))
+                )
+                for step in steps_of(job)
+            )
             for match in _APPLY.finditer(script):
                 applies.append((workflow, job_id, job, match.group(3)))
             if _PLAN.search(script):
@@ -1213,6 +1240,103 @@ def check_plan_apply(ctx: Context) -> Outcome:
     outcome.passed = (
         f"apply runs from a saved plan behind an environment: {summarize([a[0].path for a in applies])}"
     )
+    return outcome
+
+
+_HCL_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_HCL_LINE_COMMENT = re.compile(r"(?m)^\s*(?:#|//).*$")
+_BACKEND = re.compile(r'(?m)^\s*backend\s+"([^"]+)"')
+_CLOUD_BLOCK = re.compile(r"(?m)^\s*cloud\s*\{")
+_MODULE_START = re.compile(r'(?m)^\s*module\s+"[^"]+"\s*\{')
+_SOURCE_LINE = re.compile(r'(?m)^\s*source\s*=\s*"([^"]+)"')
+
+
+def _strip_hcl_comments(text: str) -> str:
+    return _HCL_LINE_COMMENT.sub("", _HCL_BLOCK_COMMENT.sub("", text))
+
+
+def _module_block_sources(stripped: str) -> list[str]:
+    sources: list[str] = []
+    for match in _MODULE_START.finditer(stripped):
+        depth = 1
+        pos = match.end()
+        in_quote = False
+        escaped = False
+        while pos < len(stripped) and depth > 0:
+            ch = stripped[pos]
+            if in_quote:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_quote = False
+            elif ch == '"':
+                in_quote = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            pos += 1
+        block = stripped[match.end() : pos]
+        src = _SOURCE_LINE.search(block)
+        if src:
+            sources.append(src.group(1))
+    return sources
+
+
+def _child_module_dirs(ctx: Context, modules: dict[str, list[Any]]) -> set[str]:
+    children: set[str] = set()
+    for directory, files in modules.items():
+        base = Path(directory) if directory else Path(".")
+        for file_ref in files:
+            stripped = _strip_hcl_comments(ctx.repo.read(file_ref) or "")
+            for source in _module_block_sources(stripped):
+                if source.startswith(("./", "../")):
+                    resolved = posixpath.normpath((base / source).as_posix())
+                    children.add("" if resolved == "." else resolved)
+    return children
+
+
+@check("H-CL-11")
+def check_state_backend(ctx: Context) -> Outcome:
+    outcome = Outcome()
+    modules = tf_modules(ctx)
+    if not modules:
+        outcome.passed = "no infrastructure code"
+        return outcome
+    children = _child_module_dirs(ctx, modules)
+    roots = [(d, files) for d, files in sorted(modules.items()) if d not in children]
+    if not roots:
+        roots = sorted(modules.items())
+    remote: set[str] = set()
+    for directory, files in roots:
+        label = directory or "."
+        dir_backends: set[str] = set()
+        for file_ref in files:
+            stripped = _strip_hcl_comments(ctx.repo.read(file_ref) or "")
+            for match in _BACKEND.finditer(stripped):
+                dir_backends.add(match.group(1))
+            if _CLOUD_BLOCK.search(stripped):
+                dir_backends.add("cloud")
+        if not dir_backends:
+            outcome.gaps.append(f"{label}: no remote state backend configured in infrastructure code")
+        elif dir_backends == {"local"}:
+            outcome.gaps.append(
+                f"{label}: infrastructure state uses a local backend instead of a remote backend"
+            )
+        else:
+            if "local" in dir_backends:
+                outcome.gaps.append(
+                    f"{label}: some infrastructure code uses a local backend instead of a remote backend"
+                )
+            remote.update(b for b in dir_backends if b != "local")
+    if remote:
+        outcome.passed = f"remote state backend ({summarize(sorted(remote))}) configured"
+        outcome.confirm = (
+            "the state storage has locking, versioning and encryption enabled, and the apply identity writes it "
+            "while the plan identity only reads it"
+        )
     return outcome
 
 

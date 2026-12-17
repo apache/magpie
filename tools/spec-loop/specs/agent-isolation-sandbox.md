@@ -255,11 +255,13 @@ See `docs/adapters/harnesses/junie.md`.
   deleting the private key (#1367).
 - `tools/agent-guard/` — deterministic pre-execution guard dispatcher
   (`stdlib`-only). Wired as a `PreToolUse` hook (Claude Code) or a
-  `tool.execute.before` plugin (OpenCode, `tools/agent-guard/opencode/plugin.js`,
-  symlinked from the framework checkout; it runs the engine through the
-  `runGuard` helper of `tools/agent-isolation/pi/guard.ts`, found from its
-  real path, and a copied plugin that cannot load the helper blocks every
-  `bash` call, #2660), with an `--antigravity` adapter for
+  plugin supporting both OpenCode V1 (`tool.execute.before`) and V2
+  (`setup(ctx)` plus `ctx.tool.hook("execute.before", ...)`) (OpenCode,
+  `tools/agent-guard/opencode/plugin.js`, symlinked from the framework
+  checkout; it runs the engine through the `runGuard` helper of
+  `tools/agent-isolation/pi/guard.ts`, found from its real path, and a copied
+  plugin that cannot load the helper blocks every `bash` or `shell` call,
+  #2660), with an `--antigravity` adapter for
   Antigravity CLI's `PreToolUse` event on `run_command` (registered user-scope
   in `~/.gemini/config/hooks.json`; it answers `{"decision": "deny", "reason": …}`
   on stdout), a `--grok`
@@ -652,6 +654,14 @@ See `docs/adapters/harnesses/junie.md`.
   sandbox-lint requires that ask rule and reports an allow whose prefix
   matches `gh auth status` unless an ask or deny rule covers it (#2755).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
+  Antigravity blocks only on exit 0 with a deny decision on stdout and ignores a non-zero exit,
+  so the hook prints a deny and exits 0 when `magpie-python` is missing, when the engine is not at its `PYTHONPATH`
+  (naming `agy plugin list --json`), and when the launcher or guard exits non-zero.
+  `sandbox-lint --antigravity` accepts only that shipped command, with the engine path free (the same in the check and in `PYTHONPATH`)
+  and deny reasons free of quotes, backslashes and control characters,
+  and names another `agent_guard` entry (the retired `agent_guard/__init__.py`, a guard without the fallbacks) in its error.
+  Run directly, `agent_guard/__init__.py --antigravity` prints a deny decision that tells the operator to update `~/.gemini/config/hooks.json` from their own terminal or editor, and exits 0;
+  under a `python3` older than 3.14 it cannot compile and exits 1, so it fails open.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),

@@ -199,6 +199,15 @@ SAFE_LOCAL_KEY = re.compile(
     # Read by the `gh stack` extension (AGENTS.md recommends it for stacked pull
     # requests), which writes it to the repository; git itself never reads it.
     | gh-stack\.remote
+    # Written by Git LFS into a repository that does not use it, when one of its
+    # commands (`git lfs status`, `fetch`, ...) or its hooks (installed in the
+    # repository, or for every repository through a `core.hooksPath`) run there:
+    # its storage format, and the authentication mode and lock-check setting the
+    # pre-push hook records for an http(s) endpoint (the subsection keeps its
+    # case; the key is compared lowercased). Only Git LFS reads them, and no
+    # filter or hook runs it here.
+    | lfs\.repositoryformatversion
+    | lfs\.https?://\S+/info/lfs\.(?:access|locksverify)
     )$""",
     re.VERBOSE,
 )
@@ -1298,18 +1307,37 @@ def _assigns_lfs(text: str) -> bool:
     return any(_LFS_ATTRIBUTE.search(line) for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
+def _has_entries(directory: Path) -> bool:
+    """Whether ``directory`` is a directory holding at least one entry.
+
+    One that exists but cannot be listed counts as holding one: not knowing is
+    not the same as not having.
+    """
+    try:
+        with os.scandir(directory) as entries:
+            return next(entries, None) is not None
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    except OSError:
+        return True
+
+
 def _check_not_lfs(git: Git, worktree: Worktree, targets: Sequence[str] = ()) -> None:
     """Refuse a repository that uses Git LFS.
 
     Every filter driver is switched off here (see `Git._env`) and hooks do not
     run, so a file would be staged whole where Git LFS stores a pointer, and a
     push would not upload the objects. It counts as one when the common git
-    directory holds an ``lfs`` store, or a ``.gitattributes`` in the index,
-    ``HEAD`` or a commit the operation checks out (``targets``) assigns
-    ``filter=lfs``. The files are read as objects, never through a filter.
+    directory holds a non-empty ``lfs/objects`` store, or a ``.gitattributes`` in
+    the index, ``HEAD`` or a commit the operation checks out (``targets``)
+    assigns ``filter=lfs``. The files are read as objects, never through a
+    filter. An empty ``lfs/objects`` and the rest of ``lfs`` (``tmp``,
+    ``cache``) are not a sign: Git LFS creates them in any repository its hooks
+    or commands run in (``git lfs env`` and ``git lfs prune`` create an empty
+    ``lfs/objects``).
     """
-    store = worktree.checkout / ".git" / "lfs"
-    where = f"{str(store)!r}" if os.path.isdir(store) else None
+    store = worktree.checkout / ".git" / "lfs" / "objects"
+    where = f"{str(store)!r}" if _has_entries(store) else None
     if where is None:
         listed = git.run(worktree.path, "ls-files", "-z", "--", _ATTRIBUTES_FILES)
         sources = [(f":{name}", f"{name} in the index") for name in listed.split("\0") if name]
@@ -2873,11 +2901,16 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
     return created
 
 
-def worktree_remove(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
-    """Remove a linked worktree that has no changes (never ``--force``)."""
-    worktree = resolve_worktree(git, p["worktree"], policy)
+def _linked_worktree(git: Git, raw: str, policy: GitPolicy) -> Worktree:
+    """The linked worktree at ``raw`` that a removal may act on."""
+    worktree = resolve_worktree(git, raw, policy)
     if not worktree.linked:
         raise GitRefused("worktree-remove removes linked worktrees only; this is the main checkout")
+    return worktree
+
+
+def _remove_worktree(git: Git, worktree: Worktree, dry_run: bool) -> str:
+    """Remove one resolved linked worktree that has no changes (never ``--force``)."""
     check_repository_config(git, worktree)
     args = ["worktree", "remove", str(worktree.path)]
     if dry_run:
@@ -2885,7 +2918,67 @@ def worktree_remove(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: boo
     # Without --force git itself refuses a worktree with modified or untracked files.
     check_repository_config(git, worktree)
     git.run(worktree.checkout, *args)
+    # The user's configuration was read in the worktree, which is gone now: read it
+    # in the validated checkout, so a later command (the next removal) can still run.
+    git.read_user_config_for(worktree.checkout)
     return f"removed {worktree.path}"
+
+
+def worktree_remove(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
+    """Remove a linked worktree that has no changes (never ``--force``)."""
+    return _remove_worktree(git, _linked_worktree(git, p["worktree"], policy), dry_run)
+
+
+#: Worktrees one `git-worktree-remove-batch` call may name, at most.
+MAX_WORKTREE_REMOVE_BATCH = 50
+
+
+def worktree_remove_batch(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
+    """Remove the linked worktrees listed in a workspace file, each as `git-worktree-remove` does.
+
+    The whole list is validated before anything is removed: an empty or
+    oversized list, a duplicate, or an entry that is not a linked worktree of
+    a policy checkout refuses the batch. After that each worktree is removed
+    in turn, and one that git refuses (it has changes) does not stop the rest;
+    any failure makes the operation fail at the end, naming every outcome.
+    """
+    text = _workspace_text(policy, p["list_file"], "list_file")
+    entries = [line for line in (raw.strip() for raw in text.splitlines()) if line]
+    if not entries:
+        raise GitRefused("the worktree list is empty")
+    if len(entries) > MAX_WORKTREE_REMOVE_BATCH:
+        raise GitRefused(
+            f"the worktree list names {len(entries)} worktrees; at most {MAX_WORKTREE_REMOVE_BATCH} per call"
+        )
+    worktrees: list[Worktree] = []
+    seen: set[Path] = set()
+    for entry in entries:
+        try:
+            worktree = _linked_worktree(git, entry, policy)
+        except GitRefused as exc:
+            raise GitRefused(f"{entry!r}: {exc}; nothing was removed") from None
+        if worktree.path in seen:
+            raise GitRefused(f"{str(worktree.path)!r} is listed more than once; nothing was removed")
+        seen.add(worktree.path)
+        worktrees.append(worktree)
+    lines: list[str] = []
+    failed = 0
+    for worktree in worktrees:
+        try:
+            lines.append(_remove_worktree(git, worktree, dry_run))
+        except GitRefused as exc:
+            failed += 1
+            lines.append(f"refused {worktree.path}: {exc}")
+        except GitFailed as exc:
+            failed += 1
+            reason = (exc.stderr or exc.stdout).strip().splitlines()
+            lines.append(f"refused {worktree.path}: {reason[-1] if reason else exc}")
+    if dry_run:
+        return "\n".join(lines)
+    summary = f"removed {len(worktrees) - failed} of {len(worktrees)} worktrees"
+    if failed:
+        raise GitRefused("\n".join([*lines, summary]))
+    return "\n".join([*lines, summary])
 
 
 def _workspace_text(policy: GitPolicy, value: str, what: str) -> str:
@@ -3252,6 +3345,15 @@ OPS: dict[str, GitOp] = {
             ("worktree",),
             "remove a linked worktree that has no changes",
             worktree_remove,
+        ),
+        GitOp(
+            "git-worktree-remove-batch",
+            ("list_file",),
+            "remove the linked worktrees listed, one path per line, in <list_file> (a workspace file; "
+            f"at most {MAX_WORKTREE_REMOVE_BATCH}), each as git-worktree-remove does. The whole list is "
+            "checked before anything is removed; a worktree with changes is kept and the rest still go, "
+            "and the operation then fails naming each outcome",
+            worktree_remove_batch,
         ),
         GitOp(
             "git-stage",

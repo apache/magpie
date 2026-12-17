@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+
+  GENERATED FILE — do not edit.
+
+  Rendered from the .txt beside it by tools/dev/render-screenshot.sh.
+  Edit the transcript and re-render; check-quickstart-recording.py fails
+  the build when this file no longer matches its source.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 834 612"
+     width="834" height="612" role="img"
+     data-magpie-rendered="render-screenshot"
+     aria-label="Terminal transcript: audit-finding-fix">
+  <title>audit-finding-fix</title>
+  <rect width="834" height="612" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="834" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="834" height="10" fill="#2b2e31"/>
+  <circle cx="22" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="44" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="66" cy="17" r="6" fill="#3f4448"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-repo-health:audit-finding-fix --tool ruff</text>
+    <text x="28" y="136" fill="#c5c8c6">  On main: created the branch fix/audit-ruff-unused-imports</text>
+    <text x="28" y="162" fill="#c5c8c6">  Ran ruff check: 5 findings, none security-class</text>
+    <text x="28" y="214" fill="#d8a657">  BY FIX STRATEGY</text>
+    <text x="28" y="240" fill="#c5c8c6">    unused-import    F401  src/widget/cli.py:3, src/widget/io.py:7</text>
+    <text x="28" y="266" fill="#c5c8c6">    unused-variable  F841  src/widget/io.py:42</text>
+    <text x="28" y="292" fill="#c5c8c6">    line-length      E501  src/widget/render.py, two lines</text>
+    <text x="28" y="318" fill="#c5c8c6">  Fix all five?  yes</text>
+    <text x="28" y="370" fill="#c5c8c6">  Re-ran ruff check on the changed files</text>
+    <text x="28" y="396" fill="#7f9f7f">  ✓ F401  CLEARED (2)</text>
+    <text x="28" y="422" fill="#7f9f7f">  ✓ F841  CLEARED</text>
+    <text x="28" y="448" fill="#7f9f7f">  ✓ E501  CLEARED (2)</text>
+    <text x="28" y="474" fill="#c5c8c6">  Scope check: the confirmed fixes only, no drive-by edits</text>
+    <text x="28" y="526" fill="#c5c8c6">  Commit it?  yes</text>
+    <text x="28" y="552" fill="#7f9f7f">  ✓ committed. Hand-back: 5 findings fixed, the branch, the verify run</text>
+    <text x="28" y="578" fill="#c5c8c6">  No PR opened. With --draft-pr, a draft PR follows your review only.</text>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-utilities:prepare-for-agents
+
+  Mode: init. Inventory of scratch/widget, on a new branch
+
+  SCORECARD
+  ✗ magpie-adopted               not adopted
+  ✓ agents-md                    AGENTS.md present
+  ⚠ instructions-single-source   CLAUDE.md copies AGENTS.md
+  ✗ local-hooks                  no pre-commit / lefthook / husky config
+  ✗ ai-policy                    no AI-contribution policy
+
+  PLAN - FIX, ONE PHASE PER COMMIT
+    adopt          what adoption commits for everyone; setup adopt on a yes
+    families       which families contributors run, which only maintainers
+    instructions   CLAUDE.md becomes a link, then optimize-agents-md
+    harness        hooks for the checks the build files already define
+    docs           an AI policy and a PR disclosure in CONTRIBUTING
+
+  Drop phases or reorder them. Read-only so far: each phase is a
+  proposal you confirm, and the PR opens only on your go-ahead.

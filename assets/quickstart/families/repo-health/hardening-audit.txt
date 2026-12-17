@@ -1,0 +1,39 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-repo-health:hardening-audit
+
+  Profile: self-admin (the GitHub API shows admin permission on the repo)
+  Checked the repository files, then the settings through read-only calls
+
+  GAP
+  ✗ H-BR-07  no tag ruleset - release tags can be moved or deleted
+  ✗ H-WF-02  actions pinned to tags, not to full commit SHAs
+  ✗ H-WF-03  actions/checkout keeps its credentials in two workflows
+  ✗ H-DP-01  Dependabot covers pip but not github-actions
+  UNKNOWN
+  ⚠ H-SC-03  the cloud login could not be read - confirm it uses OIDC
+  OPTED OUT
+    H-BR-08  signed commits, opted out in repo-health-config.md
+
+  Every other measure passed; the summary counts them per category.
+  Pick measures to change with /magpie-repo-health:hardening-apply
+
+  Read-only. No setting or file was changed; only the run was recorded.

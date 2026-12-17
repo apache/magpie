@@ -14,7 +14,9 @@
   - [CLI](#cli)
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
+    - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [Adding the framework's grants in one step](#adding-the-frameworks-grants-in-one-step)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
@@ -28,6 +30,7 @@
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
   - [Report pages on the tracker's wiki](#report-pages-on-the-trackers-wiki)
   - [Release-plan pages on the tracker's wiki](#release-plan-pages-on-the-trackers-wiki)
+  - [Release plans in a public planning issue](#release-plans-in-a-public-planning-issue)
   - [Batches of private-tracker writes](#batches-of-private-tracker-writes)
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
@@ -199,7 +202,7 @@ advisory rather than enforced.
 Layers 0–2 are unchanged and still carry the load.
 
 **The uv cache is still a shared boundary.** The parent `uv run`/`uvx` and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-[A protected uv cache for vetted operations](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md) proposes closing that.
+The stable path carries a `vetted-op` launcher that uses [a protected uv cache](#the-protected-uv-cache) instead; moving the remaining settings and skill call sites to it is tracked in [the design](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md).
 
 ## Configuration
 
@@ -284,8 +287,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
                            # The release-plan store: the plan's release manager and
-                           # cut date, and the tracker added to it (a confirmed write).
-                           "release-plan-get", "release-plan-put"]
+                           # cut date, and the tracker added to it (a confirmed write);
+                           # with the upstream-issue backend, the public planning
+                           # issue's fields (a read only).
+                           "release-plan-get", "release-plan-put", "release-plan-issue-get"]
 "security-cve-allocate" = ["issue-view", "issue-add-label", "comment-update",
                            "collaborators", "issue-edit-body", "issue-edit-title",
                            "rollup-append", "rollup-amend-latest", "rollup-fold",
@@ -303,7 +308,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # labels pass the same scrub as the title and body first: they
                            # are public before the advisory.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
@@ -313,61 +318,61 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # draft-PR flows open the draft with `gh pr create --web --draft`, so they
 # need no git-pr-create or pr-add-label.
 "issue-fix-workflow"    = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "audit-finding-fix"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "release-prepare"       = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                             "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "release-audit-report"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "security-submit-to-oss-scan" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                                 "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                                 "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                                  "git-switch", "git-switch-create",
                                  "git-stage", "git-commit", "git-push-branch",
                                  "git-pr-create", "pr-add-label", "upstream-label-list",
                                  "git-delete-fork-branch"]
 "committer-onboarding"  = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 # Only in a policy whose [repos] upstream is the site repository / apache/magpie.
 "release-announce-draft" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                            "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
                             "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                             "pr-add-label", "upstream-label-list", "git-delete-fork-branch"]
 "setup-upstream-fix"    = ["repo-issue-search", "repo-pr-search", "repo-issue-view", "pr-view",
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
                            "upstream-label-list", "git-delete-fork-branch"]
 "setup-override-upstream" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                             "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
 # The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
 "pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create", "git-stage", "git-commit",
                            "git-push-branch", "git-pr-create", "pr-add-label",
                            "upstream-label-list", "git-delete-fork-branch"]
@@ -492,7 +497,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "check-runs",
                                # FIXUP disposition: a worktree at the PR head, commit the fixups,
                                # fast-forward the PR's head branch.
-                               "git-worktree-add", "git-worktree-remove",
+                               "git-worktree-add", "git-worktree-remove", "git-worktree-remove-batch",
                                "git-stage", "git-commit", "git-merge-upstream",
                                "git-push-pr-head"]
 "pr-management-stats"   = ["viewer", "gql-pr-stats-open", "gql-pr-stats-closed-page",
@@ -569,7 +574,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "dependabot-alerts-status", "repo-viewer-permissions",
                            # The file changes: one local commit, then the PR the user confirms.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
-                           "git-worktree-remove", "git-rebase", "git-cherry-pick",
+                           "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
@@ -615,7 +620,7 @@ published_paths = ["content/security/json"]
 "security-issue-sync" = [# The site's current records at the base branch, read from the forge
                          # (the sandbox cannot read the site checkout).
                          "repo-file", "repo-tree",
-                         "git-fetch", "git-worktree-add", "git-worktree-remove",
+                         "git-fetch", "git-worktree-add", "git-worktree-remove", "git-worktree-remove-batch",
                          "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                          "git-delete-fork-branch"]
 ```
@@ -798,6 +803,29 @@ A checkout link runs code the agent can edit, outside the sandbox, so agent-guar
 The plugin's hook moves only a link into its own cache; a copy or a checkout link is left alone.
 `source` prints that path's `kind` and where it resolves (`missing` when nothing is there); like `approval-status`, it takes no option or parameter and never prompts.
 
+### The protected uv cache
+
+The dispatchers and the tools they start run outside the sandbox, but uv otherwise resolves and reuses environments from `~/.cache/uv`, which the sandbox can write.
+That would let a sandboxed command influence the environment an outside-sandbox dispatcher later runs.
+The stable path carries a `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then starts uv:
+
+```bash
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller pr-management-triage pr-view 12
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
+~/.claude/magpie/vetted-ops/vetted-op --caller security-issue-sync issue-comment 212 <workspace>/comment.md
+```
+
+The first argument selects the console script. Without one, the write dispatcher `vetted-op` runs.
+The plugin's session hook publishes a directory per installed version under
+`~/.local/share/apache-magpie/vetted-ops/uv-cache/` and points `current` at the newest installed version, so an older session does not move it back after an upgrade.
+A missing or unwritable cache fails closed with the directory to create; the launcher never falls back to `~/.cache/uv`.
+A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
+The launcher imposes the same check on the `uv` it resolves from `PATH`.
+
+> [!NOTE]
+> The skills and the permission rules still spell the `uv run --project` and `uvx --from` forms in this release.
+> Moving every call site to the launcher is the remaining half of [#2176](https://github.com/apache/magpie/issues/2176); the launcher and the protected cache are in place first so the migration can land in one mechanical change.
+
 ### Is the policy approved?
 
 ```bash
@@ -818,6 +846,35 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### Adding the framework's grants in one step
+
+A new framework version often grants a skill one more operation in the [`[callers]` example](#configuration) (a new `git-*` step, say).
+`vetted-op-grant` adds such grants to the policy and approves the result, behind one confirmation:
+
+```bash
+# In the sandbox: what the example grants the policy's callers and the policy lacks, and why.
+uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan [--json]
+# Outside the sandbox, behind its prompt: add exactly these pairs and approve.
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<operation> [<caller>:<operation> …]
+```
+
+`plan` prints each missing grant with the comment the example gives for it, the callers the example grants only in some policies (not compared), and the `add` command that grants the rest.
+`add` writes the policy in place and the same bytes to its approved copy, and prints the diff and the reasons.
+It refuses, and writes nothing, unless all of these hold:
+
+- the policy on disk is byte for byte its approved copy, so it never approves a change you have not reviewed (a teammate's merged policy edit, say: approve that with `vetted-op-approve` first);
+- every pair is in the example of the installed package `add` runs from, for that caller, and not already granted;
+- the caller is one the policy declares, and one the example grants without a condition (a caller under `# Only in a policy whose …` is granted by hand, as is a new caller);
+- the edit only inserts lines (or one comma after an array's last element), and the result parses to the old policy plus exactly those operations;
+- the policy has not changed since `add` read it, so an edit saved meanwhile is never overwritten.
+
+If writing the approved copy fails, the policy is put back as it was, so a failed `add` leaves both files untouched.
+
+The example is shipped inside the package as `caller_grants.toml`, a copy of the README's first `[callers]` block that a test keeps equal, so neither the repository nor an argument decides what may be added.
+`add` belongs in `sandbox.excludedCommands` and `permissions.ask`, never `allow`: its prompt is your approval, and the agent-guard and `sandbox-lint` checks hold it there.
+Under an auto-approving permission mode that prompt is answered by the mode, not by you; the byte-for-byte rule still limits what it can approve to the framework's own example.
+A committed policy is left as a working-tree change: commit it so every checkout gets the grants.
 
 ### One resolution, also used by the guard
 
@@ -1330,8 +1387,39 @@ What differs from the report pages:
 - **Guarded writes are opt-in and composable.** `--expected-block-hash` refuses when the current block differs from
   the block the caller read; changes to notes alone do not conflict. `--update-only` refuses when the page is missing.
   With neither option, `release-plan-put` keeps its original create-or-update behaviour.
-- On a non-GitHub tracker all three refuse by name (leave `release_plans` unset there).
+- On a non-GitHub tracker all three refuse by name (use the `upstream-issue` backend there, or leave `release_plans` unset).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+
+## Release plans in a public planning issue
+
+The `upstream-issue` backend of the [report-store contract](../report-store/README.md#upstream-issue-backend):
+the plan for `<plan>` is the one issue on `<upstream>` labelled `release-planning` whose milestone title is exactly `<plan>`,
+and its body carries a `release-plan` block of `cut_date` and `release_manager`.
+
+| Operation | Kind | Parameters | Prints |
+|---|---|---|---|
+| `release-plan-issue-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "milestone": {"title", "url", "due_on", "open_issues", "closed_issues"}}`: the plan's fields, the issue URL and the milestone's progress. |
+
+```bash
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-issue-get 3.0.0
+```
+
+- **One fixed GraphQL document, never a raw query operation.**
+  `queries/release-plan-issue.graphql` reads the milestones matching `<plan>`, their open and closed issue counts,
+  and up to two issues labelled `release-planning` in each; owner and repository come from the policy's `upstream`.
+  The document is not registered as a `gql-*` operation, so its raw result, issue bodies included, never reaches a caller.
+- **The output is rendered, never passed through.**
+  The operation's `render` step keeps the milestone whose title is exactly `<plan>` (the query matches substrings),
+  parses the block with the wiki plan's parser, and prints the fields above. `--save` saves the same rendered JSON.
+  No such milestone, or no labelled issue in it, is the refusal `no release plan '<plan>'`, as for `release-plan-get`;
+  two labelled issues are refused with both URLs; a malformed block, or one with a `trackers` line, is refused with the field at fault.
+  An issue opened by someone without write access (`authorAssociation` other than `OWNER`, `MEMBER` or `COLLABORATOR`) is refused with its URL: apart from its author, only people with write access can edit an issue's body.
+  Refusals exit `3` and never carry the body's text.
+- **Read-only, with no write counterpart.** A public plan is edited by the release manager on GitHub, not by an agent,
+  and no skill writes tracker content to it.
+- It reads only `<upstream>`, so it works with every security tracker backend.
+
+`render` is a field any `gh` read can declare; the registry refuses it on a write or another backend, where the dispatcher would ignore it.
 
 ## Batches of private-tracker writes
 
@@ -1560,6 +1648,7 @@ command, and every step is still confirmed by the user:
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
 | `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
+| `git-worktree-remove-batch` | `list_file` | Removes the linked worktrees listed, one path per line, in a workspace file (at most 50), each as `git-worktree-remove` does. The whole list is checked first: an empty or oversized list, a duplicate, or an entry that is not a linked worktree of a policy checkout removes nothing. A worktree with changes is then kept while the rest still go, and the operation fails at the end with one line per worktree and `removed N of M`. A separate name, so a policy grants it on its own. |
 | `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. A tracked file is staged with `add -u`, so an ignore rule covering its directory (such as a global excludes file listing `.codex`) does not refuse it; a new file that an ignore rule covers is still refused. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
@@ -1721,7 +1810,11 @@ What makes running git unsandboxed acceptable here:
   `url.*.insteadOf`, `filter.*`, `core.fsmonitor`, `core.hooksPath` or
   `include.path` can be planted in a repository's own config; the operation
   refuses to run while the local or worktree config holds any key outside a
-  short list of inert ones (remotes, branch tracking, `user.name`, …). Global
+  short list of inert ones (remotes, branch tracking, `user.name`, …,
+  and `lfs.repositoryformatversion` with, for an `http(s)` endpoint,
+  `lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`: Git LFS
+  writes them into any repository its commands or hooks run in, and only Git
+  LFS, which nothing here runs, reads them). Global
   and system configuration are the user's own and stay in effect, so an SSH
   wrapper or touch overlay configured there keeps working. The check covers
   every working tree the operation runs git in, and runs again right before
@@ -1746,8 +1839,10 @@ What makes running git unsandboxed acceptable here:
   `required=false`; the list is read again for every git call, so no filter
   runs from the user's own attributes file, or from a driver and a
   `.git/info/attributes` that appear after the check. A repository that uses
-  Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in a
-  `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
+  Git LFS is refused: a non-empty `lfs/objects` store in its git directory
+  (an empty `lfs/objects`, and the `lfs/tmp` and `lfs/cache`, which Git LFS
+  leaves in any repository its commands or hooks run in, do not count), or `filter=lfs`
+  in a `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
   since a file would be staged whole and a push would not upload its objects.
   Submodules are not entered (`submodule.recurse=false`, and the clean-tree
   check passes `--ignore-submodules=dirty`), and a partial clone fetches no

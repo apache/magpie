@@ -94,6 +94,92 @@ for dir in "$HOME/.cache" "$HOME/.cache/apache-magpie" "$base" \
   "$HOME/.local" "$HOME/.local/state" "$stage_root"; do
   real_dir "$dir" || { echo "magpie-vetted-ops: $dir is not a plain directory you own; not copying" >&2; exit 0; }
 done
+
+# The launcher runs uv with UV_CACHE_DIR pointed here, so a sandboxed command
+# cannot influence the environment an outside-sandbox dispatcher starts. Keep
+# one directory per plugin version and point `current` at the newest. A real
+# directory at `current` is the operator's manual cache and is left alone.
+uv_cache="$HOME/.local/share/apache-magpie/vetted-ops/uv-cache"
+cache_ready=1
+for dir in "$HOME/.local/share" "$HOME/.local/share/apache-magpie" \
+  "$HOME/.local/share/apache-magpie/vetted-ops" "$uv_cache"; do
+  real_dir "$dir" || cache_ready=
+done
+if [ -n "$cache_ready" ]; then
+  cache_version="$uv_cache/$version"
+  if [ ! -e "$cache_version" ] && [ ! -L "$cache_version" ]; then
+    mkdir -m 700 "$cache_version" 2>/dev/null || true
+  fi
+  if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
+    current_cache="$uv_cache/current"
+    if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
+      # Point `current` at the newest installed version, not whichever session
+      # ran last: an older session must not move it back after an upgrade.
+      # Version strings are dotted release numbers with an optional `.devN`;
+      # compare them numerically, with a final release above its dev builds.
+      cache_versions=
+      for cache_dir in "$uv_cache"/*; do
+        [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ] || continue
+        cache_name=${cache_dir##*/}
+        case "$cache_name" in
+          current | .*) continue ;;
+        esac
+        cache_versions="$cache_versions$cache_name"$'\n'
+      done
+      newest_cache=$(printf '%s' "$cache_versions" | awk '
+        function parse(v, out,   n, parts, i, nrel) {
+          n = split(v, parts, ".")
+          nrel = n
+          out["dev"] = -1
+          if (n > 1 && substr(parts[n], 1, 3) == "dev") {
+            if (substr(parts[n], 4) !~ /^[0-9]+$/) return 0
+            out["dev"] = substr(parts[n], 4) + 0
+            nrel = n - 1
+          }
+          for (i = 1; i <= nrel; i++) {
+            if (parts[i] !~ /^[0-9]+$/) return 0
+            out[i] = parts[i] + 0
+          }
+          out["n"] = nrel
+          return 1
+        }
+        function cmp(a, b,   A, B, n, i, x, y, oka, okb) {
+          oka = parse(a, A)
+          okb = parse(b, B)
+          if (oka && !okb) return 1
+          if (!oka && okb) return -1
+          if (!oka && !okb) {
+            if (a < b) return -1
+            if (a > b) return 1
+            return 0
+          }
+          n = A["n"] > B["n"] ? A["n"] : B["n"]
+          for (i = 1; i <= n; i++) {
+            x = i <= A["n"] ? A[i] : 0
+            y = i <= B["n"] ? B[i] : 0
+            if (x < y) return -1
+            if (x > y) return 1
+          }
+          if (A["dev"] < 0 && B["dev"] < 0) return 0
+          if (A["dev"] < 0) return 1
+          if (B["dev"] < 0) return -1
+          if (A["dev"] < B["dev"]) return -1
+          if (A["dev"] > B["dev"]) return 1
+          return 0
+        }
+        BEGIN { best = "" }
+        {
+          if (best == "" || cmp($0, best) > 0) best = $0
+        }
+        END { if (best != "") print best }
+      ' 2>/dev/null || true)
+      if [ -n "$newest_cache" ]; then
+        ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+      fi
+    fi
+  fi
+fi
+
 # Expected from the home directory, which the sandbox cannot replace, never from $base itself.
 base_real="$(cd "$HOME" && pwd -P)/.cache/apache-magpie/vetted-ops"
 cd "$base" || exit 0

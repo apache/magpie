@@ -18,10 +18,17 @@
 // agent-guard for OpenCode.
 //
 // This is the OpenCode counterpart of the Claude Code `PreToolUse` hook: it
-// registers on OpenCode's `tool.execute.before` hook, inspects every `bash`
-// command *before it runs*, and blocks the ones a framework guard denies by
-// throwing — OpenCode aborts a tool call whose `tool.execute.before` handler
+// inspects every shell command *before it runs*, and blocks the ones a
+// framework guard denies by throwing — OpenCode aborts a tool call whose hook
 // throws, and surfaces the message to the model, mirroring a Claude deny.
+//
+// It supports both OpenCode plugin APIs from one file:
+// - V2 default export: `id` plus `setup(ctx)`, registering the hook with
+//   `ctx.tool.hook("execute.before", ...)`. The V2 shell tool is `shell` (and
+//   `bash` may appear before the input-repair alias resolves it).
+// - V1 `server()` compatibility entrypoint, which returns the
+//   `tool.execute.before` hook object for the `bash` tool. The named
+//   `AgentGuardPlugin` export is kept for V1 releases that load named exports.
 //
 // Each command goes through the launcher helper shared with Pi and Goose
 // (tools/agent-isolation/pi/guard.ts): `PYTHONPATH=<framework>/tools/agent-guard/src
@@ -31,13 +38,17 @@
 //
 // Wiring: symlink this file from the framework checkout into `.opencode/plugin/`
 // (project) or `~/.config/opencode/plugin/` (global). The helper is found from
-// the file's real path, so a copy cannot load it and blocks every bash call.
+// the file's real path, so a copy cannot load it and blocks every bash or shell
+// call.
 
 import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/** @type {import("@opencode-ai/plugin").Plugin} */
-export const AgentGuardPlugin = async ({ worktree }) => {
+const PLUGIN_ID = "magpie.agent-guard";
+
+/** Load the shared guard helper; the returned function throws on deny. */
+async function loadGuard() {
   let runGuard;
   let helperError;
   try {
@@ -51,20 +62,65 @@ export const AgentGuardPlugin = async ({ worktree }) => {
     helperError = error instanceof Error ? error.message || error.name : String(error);
   }
 
+  return (command, cwd) => {
+    if (helperError !== undefined) {
+      throw new Error(
+        `agent-guard: blocked, the OpenCode plugin could not load its guard helper (${helperError}); symlink tools/agent-guard/opencode/plugin.js from the framework checkout instead of copying it`,
+      );
+    }
+
+    const reason = runGuard("opencode", command, cwd);
+    if (reason) throw new Error(reason);
+  };
+}
+
+/**
+ * The command of a shell call, or null when there is none to check.
+ * A command that is present but not a string blocks the call: the guard
+ * never lets an input shape it cannot read run unchecked.
+ */
+function shellCommand(command) {
+  if (command === undefined || command === null || command === "") return null;
+  if (typeof command !== "string") {
+    throw new Error(
+      `agent-guard: blocked, the shell call's command is not a string (${typeof command})`,
+    );
+  }
+  return command;
+}
+
+/** V1 plugin entrypoint: returns OpenCode V1 `tool.execute.before` hooks. */
+export const AgentGuardPlugin = async ({ worktree } = {}) => {
+  const guard = await loadGuard();
+
   return {
     "tool.execute.before": async (input, output) => {
-      if (input.tool !== "bash") return;
-      const command = output?.args?.command;
-      if (!command) return;
-
-      if (helperError !== undefined) {
-        throw new Error(
-          `agent-guard: blocked, the OpenCode plugin could not load its guard helper (${helperError}); symlink tools/agent-guard/opencode/plugin.js from the framework checkout instead of copying it`,
-        );
-      }
-
-      const reason = runGuard("opencode", command, worktree ?? process.cwd());
-      if (reason) throw new Error(reason);
+      if (input?.tool !== "bash") return;
+      const command = shellCommand(output?.args?.command);
+      if (command === null) return;
+      guard(command, worktree ?? process.cwd());
     },
   };
+};
+
+/** V2 default definition; `server` keeps V1 1.18.29+ loading the same file. */
+export default {
+  id: PLUGIN_ID,
+  async setup(ctx) {
+    const guard = await loadGuard();
+
+    await ctx.tool.hook("execute.before", async (event) => {
+      if (event.tool !== "shell" && event.tool !== "bash") return;
+      const input = event.input;
+      const command = shellCommand(input && typeof input === "object" ? input.command : undefined);
+      if (command === null) return;
+      // A session OpenCode cannot find falls back to the plugin's location.
+      const session = await ctx.session.get({ sessionID: event.sessionID });
+      const base = session?.location?.directory ?? ctx.location?.directory ?? process.cwd();
+      const workdir = input.workdir;
+      const cwd = typeof workdir === "string" && workdir ? resolve(base, workdir) : base;
+      guard(command, cwd);
+    });
+  },
+  server: AgentGuardPlugin,
 };

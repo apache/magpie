@@ -263,6 +263,36 @@ def test_excluded_write_dispatcher_without_ask_is_an_invariant_error(
     ), errors
 
 
+GRANT_ADD = "~/.claude/magpie/vetted-ops vetted-op-grant add *"
+
+
+@pytest.mark.parametrize("form", ["uv run --project", "uvx --from"])
+def test_baseline_excludes_and_asks_vetted_op_grant_add_only(baseline: dict[str, Any], form: str) -> None:
+    # `add` writes the policy and re-approves it, so it runs outside the
+    # sandbox and only behind its prompt; `plan` is a read that runs inside.
+    assert f"{form} {GRANT_ADD}" in baseline["sandbox"]["excludedCommands"]
+    assert f"Bash({form} {GRANT_ADD})" in baseline["permissions"]["ask"]
+    assert not [r for r in baseline["permissions"]["allow"] if "vetted-op-grant" in r]
+    assert not [e for e in baseline["sandbox"]["excludedCommands"] if "vetted-op-grant plan" in e]
+
+
+def test_excluded_vetted_op_grant_without_ask_is_an_invariant_error(baseline: dict[str, Any]) -> None:
+    weakened = copy.deepcopy(baseline)
+    weakened["permissions"]["ask"].remove(f"Bash(uvx --from {GRANT_ADD})")
+    errors = check_invariants(weakened)
+    assert any("permissions.ask" in e and "vetted-op-grant'" in e for e in errors), errors
+
+
+def test_allowed_vetted_op_grant_is_an_invariant_error(baseline: dict[str, Any]) -> None:
+    # An allow would let grants be added and approved with no prompt at all.
+    weakened = copy.deepcopy(baseline)
+    rule = f"Bash(uv run --project {GRANT_ADD})"
+    weakened["permissions"]["ask"].remove(rule)
+    weakened["permissions"]["allow"].append(rule)
+    errors = check_invariants(weakened)
+    assert any(rule in e and "permissions.allow" in e for e in errors), errors
+
+
 def test_allowed_write_dispatcher_is_an_invariant_error(baseline: dict[str, Any]) -> None:
     # `--caller` is argv, so an allow on `vetted-op` grants the whole catalogue.
     weakened = copy.deepcopy(baseline)

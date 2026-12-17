@@ -18,6 +18,7 @@
 
 import json
 import os
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,16 @@ HOOKS = [
     ("plugins/magpie-setup/templates/grok-agent-guard-hook.json", "command"),
     (".github/hooks/magpie.json", "bash"),
 ]
+#: Hooks whose harness blocks on exit 2. Antigravity treats every non-zero exit
+#: as a failure it logs and ignores, so its hook denies on stdout and exits 0.
+EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0]]
+(ANTIGRAVITY_HOOK,) = [hook for hook in HOOKS if "antigravity" in hook[0]]
+#: The engine path the shipped Antigravity hook checks and runs: the installed plugin.
+ANTIGRAVITY_ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
+CHECKOUT_ENGINE = REPO_ROOT / "tools" / "agent-guard" / "src"
+POSIX_SH = pytest.mark.skipif(
+    os.name == "nt" or not Path("/bin/sh").exists(), reason="hook commands require POSIX /bin/sh"
+)
 
 
 def _command(path: str, key: str) -> str:
@@ -46,12 +57,20 @@ def _command(path: str, key: str) -> str:
 @pytest.mark.parametrize(("path", "key"), HOOKS)
 def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None:
     command = _command(path, key)
-    assert "exec magpie-python -m agent_guard" in command
+    # An exit-2 hook execs the guard so its exit code is the hook's; the Antigravity
+    # hook cannot, since its fallback must run after a non-zero exit.
+    launch = (
+        "magpie-python -m agent_guard"
+        if (path, key) == ANTIGRAVITY_HOOK
+        else "exec magpie-python -m agent_guard"
+    )
+    assert launch in command
     assert "python3" not in command
-    assert "__init__.py" not in command
+    # The retired engine-file form; the Antigravity hook only tests that the file exists.
+    assert not re.search(r'__init__\.py"?\s+--', command)
 
 
-@pytest.mark.parametrize(("path", "key"), HOOKS)
+@pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
     path: str, key: str, tmp_path: Path
 ) -> None:
@@ -72,13 +91,118 @@ def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
         text=True,
         check=False,
     )
-    # Exit 2 is the one non-zero code every harness treats as "block".
+    # Exit 2 is the non-zero code these harnesses treat as "block".
     assert result.returncode == 2
     assert result.stdout == ""
     assert "magpie-python) is not installed" in result.stderr
     assert "uv python install 3.14" in result.stderr
     assert "install -m 0755" in result.stderr
     assert "~/.local/bin/magpie-python" in result.stderr
+
+
+def _antigravity_hook(
+    env: dict[str, str], payload: dict, engine: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the shipped Antigravity hook, with its engine path pointed at ``engine`` if given."""
+    command = _command(*ANTIGRAVITY_HOOK)
+    assert command.count(ANTIGRAVITY_ENGINE) == 2
+    if engine is not None:
+        command = command.replace(ANTIGRAVITY_ENGINE, str(engine))
+    return subprocess.run(
+        ["/bin/sh", "-c", command],
+        cwd=REPO_ROOT,
+        env=env,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _decision(result: subprocess.CompletedProcess[str]) -> dict:
+    # Antigravity blocks only on exit 0 with one JSON decision on stdout
+    # (https://antigravity.google/docs/hooks, "Timeouts and failure behavior").
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("\n") == 1, result.stdout
+    return json.loads(result.stdout)
+
+
+def _stub_launcher(tmp_path: Path, script: str) -> str:
+    """Return a PATH whose ``magpie-python`` runs ``script``."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "magpie-python"
+    stub.write_text("#!/bin/sh\n" + script)
+    stub.chmod(0o755)
+    return f"{bin_dir}:/usr/bin:/bin"
+
+
+def _run_command(command: str) -> dict:
+    return {"toolCall": {"name": "run_command", "args": {"CommandLine": command, "Cwd": str(REPO_ROOT)}}}
+
+
+@POSIX_SH
+def test_antigravity_hook_without_the_launcher_denies_with_the_install_commands(tmp_path: Path) -> None:
+    decision = _decision(
+        _antigravity_hook({"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}, _run_command("git status"))
+    )
+    assert decision["decision"] == "deny"
+    assert "magpie-python) is not installed" in decision["reason"]
+    assert "uv python install 3.14" in decision["reason"]
+    assert "install -m 0755" in decision["reason"]
+    assert "~/.local/bin/magpie-python" in decision["reason"]
+
+
+@POSIX_SH
+def test_antigravity_hook_without_the_engine_names_the_plugin_path_not_the_launcher(tmp_path: Path) -> None:
+    # A launcher that works: `magpie-python -c pass` would succeed, so it is not the fix to point at.
+    path = _stub_launcher(tmp_path, "exit 0\n")
+    decision = _decision(_antigravity_hook({"PATH": path, "HOME": str(tmp_path)}, _run_command("git status")))
+    assert decision["decision"] == "deny"
+    assert "guard engine is not at the PYTHONPATH" in decision["reason"]
+    assert "agy plugin list --json" in decision["reason"]
+    assert "magpie-python -c pass" not in decision["reason"]
+
+
+@POSIX_SH
+def test_antigravity_hook_denies_when_the_launcher_refuses(tmp_path: Path) -> None:
+    path = _stub_launcher(tmp_path, "echo 'magpie-python: refused' >&2\nexit 2\n")
+    decision = _decision(
+        _antigravity_hook(
+            {"PATH": path, "HOME": str(tmp_path)}, _run_command("git status"), engine=CHECKOUT_ENGINE
+        )
+    )
+    assert decision["decision"] == "deny"
+    assert "did not start or did not finish" in decision["reason"]
+    assert "magpie-python -c pass" in decision["reason"]
+
+
+def test_antigravity_hook_denies_when_the_guard_crashes(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
+) -> None:
+    engine = tmp_path / "src"
+    (engine / "agent_guard").mkdir(parents=True)
+    (engine / "agent_guard" / "__init__.py").write_text("")
+    (engine / "agent_guard" / "__main__.py").write_text("raise RuntimeError('guard crashed')\n")
+    result = _antigravity_hook(launcher_env(dict(os.environ)), _run_command("git status"), engine=engine)
+    assert "guard crashed" in result.stderr
+    decision = _decision(result)
+    assert decision["decision"] == "deny"
+    assert "did not start or did not finish" in decision["reason"]
+
+
+def test_antigravity_hook_with_the_launcher_denies_and_allows_once(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+) -> None:
+    env = launcher_env(dict(os.environ))
+    trailer = "Co-Authored-By: A <a@b.c>"
+    denied = _decision(
+        _antigravity_hook(env, _run_command(f"git commit -m x --trailer '{trailer}'"), engine=CHECKOUT_ENGINE)
+    )
+    assert denied["decision"] == "deny"
+    assert "agent-guard[" in denied["reason"]
+    allowed = _decision(_antigravity_hook(env, _run_command("git status"), engine=CHECKOUT_ENGINE))
+    assert allowed == {"decision": "allow"}
 
 
 def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -> None:

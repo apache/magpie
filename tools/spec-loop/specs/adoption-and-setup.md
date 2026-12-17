@@ -447,12 +447,20 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
-  The shipped launcher is version 6 (`LAUNCHER_VERSION` in
+  The shipped launcher is version 7 (`LAUNCHER_VERSION` in
   `python_runtime.py`, kept equal to the script's
   `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
   installed (#2656).
+  Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
+  it keeps every sandbox-writable directory on its list under the name it was given,
+  prints no `pwd` error, and refuses with exit 2 when the launch directory itself does not resolve to an absolute path;
+  it takes home as resolved only when the answer is home itself (`test -ef`), since zsh's `pwd -P` there prints the directory it was in before, and otherwise as given;
+  started in `/` it refuses whatever `HOME` is, unset, empty or `/` included, with a message naming the root rather than a home;
+  with `TMPDIR` unset, empty, or not a directory it can write (macOS sets it to the per-user one a sandbox can deny),
+  it runs uv alone with `TMPDIR=/tmp` when `/tmp` is writable,
+  and the Python it starts inherits the environment unchanged.
   Hard lines, never crossed even with approval: never write the vetted-ops
   policy; never edit a committed file (`.claude/settings.json`, `.gitignore`,
   `.apache-magpie.lock`, `.apache-magpie-overrides/**`); never weaken a deny

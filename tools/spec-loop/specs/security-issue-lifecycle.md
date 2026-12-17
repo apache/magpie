@@ -316,9 +316,10 @@ publication, with a human gate and an audit-log entry at every step.
   the push is a recap blocker that posts nothing about the hand-off that run.
   The stage-specific Step 2b bullets live in `release-manager-comments.md`
   and `post-advisory-records.md`, read when `signals-to-actions.md` says so.
-  When `release_plans.backend` is `github-wiki`, the release-manager lookup
-  of Step 2c reads the release-plan store (`vetted-op-read release-plan-get`)
-  as its second source, after `release-trains.md` and before the project
+  When `release_plans.backend` is `github-wiki` or `upstream-issue`, the release-manager lookup
+  of Step 2c reads the release-plan store (`vetted-op-read release-plan-get`, or
+  `release-plan-issue-get` for the public planning issue, its plan name the release's
+  upstream milestone title) as its second source, after `release-trains.md` and before the project
   wiki and the `[RESULT][VOTE]` thread, and the same lookup gives a provider
   wave milestone its cut date and release manager (`release-plan-lookup.md`);
   unset, the lookup is unchanged. A refusal "no release plan" falls through to the
@@ -337,7 +338,9 @@ publication, with a human gate and an audit-log entry at every step.
   several confirmed plan items are applied one at a time, each after its own
   fresh read. With no plan the run writes nothing and leaves one recap note
   pointing at `prepare plan`, which alone creates plans; the sync never
-  creates a plan.
+  creates a plan. The tracker hand-off is for the private wiki only: with
+  `upstream-issue` the sync proposes nothing for the plan, and never writes
+  anything from the tracker to the public issue, its comments or its milestone.
   The conditional Step 1 sub-steps live in `cve-record-comments.md` (1e),
   `closed-tracker-check.md` (1g) and `release-vote-detection.md` (1h), read
   when `gather.md` says so.

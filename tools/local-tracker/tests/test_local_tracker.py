@@ -1134,6 +1134,59 @@ def test_a_git_lfs_store_for_other_files_is_not_refused(
     assert wc.publish(root, "security: import\n", [], push=False)["committed"] is True
 
 
+_LFS_ENDPOINT = "lfs.https://github.com/me/project.git/info/lfs"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        (f"{_LFS_ENDPOINT}.access", "basic"),
+        (f"{_LFS_ENDPOINT}.locksverify", "false"),
+        # git keeps the subsection's case.
+        ("lfs.HTTPS://GitHub.com/Me/Project.git/info/lfs.access", "basic"),
+        ("lfs.http://lfs.example.org/me/project/info/lfs.access", "basic"),
+    ],
+)
+def test_the_settings_git_lfs_records_for_an_endpoint_are_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, value: str
+) -> None:
+    """The git-lfs pre-push hook writes these into a repository that does not use Git LFS."""
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    _git(repo, "config", key, value)
+    wc = vcs.detect(root)
+    assert wc.publish(root, "security: import\n", [], push=False)["committed"] is True
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lfs.url",
+        f"{_LFS_ENDPOINT}.url",
+        "lfs.https://github.com/me/project.git.access",
+        "lfs.access",
+        "lfs.ssh://git@github.com/me/project.git/info/lfs.access",
+        "lfs.file:///srv/project.git/info/lfs.access",
+    ],
+)
+def test_other_git_lfs_settings_in_the_repository_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    from magpie_local_tracker import vcs
+
+    _remote, repo = _repo_with_remote(tmp_path)
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    _git(repo, "config", key, "basic")
+    with pytest.raises(vcs.VcsRefused, match="own git config sets"):
+        vcs.detect(root).publish(root, "security: import\n", [], push=False)
+
+
 def _filter_attribute(repo: Path, home: Path, where: str, line: str) -> None:
     if where == "working tree":
         write(repo / "security" / ".gitattributes", line)

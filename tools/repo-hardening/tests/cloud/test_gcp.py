@@ -260,6 +260,21 @@ def test_dispatcher_failures_become_unknown(returncode: int, stdout: str, stderr
     assert reason in result.reason
 
 
+@pytest.mark.parametrize(
+    "error",
+    [FileNotFoundError(2, "No such file or directory", "uvx"), PermissionError(13, "Permission denied")],
+)
+def test_a_dispatcher_that_cannot_start_becomes_unknown(error: OSError) -> None:
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        raise error
+
+    adapter = gcp.GcpAdapter("acme-widget", gcp.VettedOpCloudRunner("acme-widget", run=run))
+    result = adapter._read_list("gcp-service-accounts-list")
+    assert isinstance(result, Unknown)
+    assert "gcp-service-accounts-list failed" in result.reason
+    assert "could not start vetted-op-cloud" in result.reason
+
+
 # ---- fail closed -----------------------------------------------------------
 
 
