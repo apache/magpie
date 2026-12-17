@@ -18,6 +18,7 @@
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
+  - [Cloud drafts](#cloud-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -396,3 +397,24 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
   These texts name no ASF system; a test checks every change text and rendered request.
 
 The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
+
+## Cloud drafts
+
+`repo-hardening-apply-cloud` drafts Terraform or OpenTofu changes for the H-CL GAP measures of a summary, for one provider (`aws`, `gcp` or `azure`) and one tool (`terraform` or `opentofu`).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud), one Markdown file per provider, with one section per measure and layer.
+It reads the summary `repo-hardening-report --out` wrote, starts no process, makes no network call and never runs `plan` or `apply`.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
+  --summary <scratch>/hardening-summary.json --provider aws --tool opentofu \
+  --drafts-dir <workspace>/hardening-cloud --out <scratch>/hardening-cloud-plan.json
+```
+
+- **Selection.** Every H-CL GAP row of the summary becomes its provider recipes; `--measure` narrows the choice. PASS, UNKNOWN and non-H-CL rows get no draft, and a selection with no GAP exits `2`.
+- **Layers and apply order.** Each draft is marked `access` or `workload` and numbered in apply order: every access layer draft comes before every workload layer draft. H-CL-06 and H-CL-09 carry drafts for both layers. The JSON plan and `pr-body.md` group the drafts by layer and state that an administrator applies the access layer through single sign-on before the workflow change that relies on them, while the reviewed plan-and-apply workflow applies the workload layer.
+- **Drafts.** `--drafts-dir` receives each draft at its repository-relative target path with the Apache licence header, plus `paths.txt`, `commit-message.txt`, `pr-body.md` and, with `--out`, the JSON plan of schema 1 with each draft's source recipe and SHA-256.
+  `--access-path` and `--workload-path` rewrite the default `cloud/access` and `cloud/workload` targets to the adopter's configured paths; workflow targets such as `.github/workflows/h-cl-12-drift.yml` keep their path.
+- **Recipe files.** A recipe section names its `Layer`, `Target` and `Format` (`hcl` or `yaml`), carries notes and one fenced code block. The parser refuses an unknown measure or layer, an unsafe target path, mismatched fence language, duplicate targets and an empty code block or notes.
+- **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
+
+The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
