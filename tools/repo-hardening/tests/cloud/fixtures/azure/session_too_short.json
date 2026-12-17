@@ -1,0 +1,17 @@
+{
+  "description": "Entra ID token lifetime policies are not readable via vetted-op-cloud, so H-CL-05 stays UNKNOWN.",
+  "responses": [],
+  "records": {
+    "set": {
+      "records.identities.0.session_limit": {
+        "max_seconds": {
+          "unknown": "Entra ID token lifetime policy not readable via vetted-op-cloud"
+        },
+        "source": "entra-id"
+      }
+    },
+    "unknown": {
+      "H-CL-05": "no vetted-op-cloud operation reads Entra ID token lifetime policies"
+    }
+  }
+}

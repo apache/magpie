@@ -15,6 +15,7 @@
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
+    - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -280,6 +281,15 @@ Conditional Deny statements and Deny statements with `NotResource` are omitted f
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
 Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
 An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
+
+### Azure adapter
+
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
+Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
+Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
+Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
 
 ## Results, summary and state
 

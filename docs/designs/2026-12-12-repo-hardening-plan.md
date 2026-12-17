@@ -70,7 +70,7 @@ Work that touches different parts of the tree can proceed in parallel lanes:
 | T13 | Opt-outs, priority, output and state write: `until` expiry, personal opt-outs marked, summary tables, requests section, state recorded | audit scripts, SKILL.md, tests | T1, T2, T8 | To do |
 | T14 | AWS adapter | `scripts/cloud/aws.py`, fixtures | T6a, T6b, T12 | Done |
 | T15 | Google Cloud adapter | `scripts/cloud/gcp.py`, fixtures | T6a, T6b, T12 | Done |
-| T16 | Azure adapter | `scripts/cloud/azure.py`, fixtures | T6a, T6b, T12 | To do |
+| T16 | Azure adapter | `tools/repo-hardening/src/repo_hardening/cloud/azure.py`, fixtures | T6a, T6b, T12 | Done |
 | T17 | Apply, file changes: recipes per measure (workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under `asf`), local commits through vetted ops, PR drafts, the commits@ reminder under `asf` | `plugins/magpie-repo-health/skills/repo-hardening-apply/`, recipe tests | T9 | To do |
 | T18 | Apply, settings: `self-admin` batch through the T5 writes with read-back and stop on failure; INFRA ticket templates (`asf`); request templates (`delegated`) | `…/repo-hardening-apply/`, `templates/`, tests | T5, T11 | To do |
 | T19 | Scheduled suggestion in the shared preflight: interval and fingerprint, one-line suggestion with the last GAP count, `last_suggested_at` recorded, never runs the audit | `setup_preflight`, tests | T1, T2 | To do |

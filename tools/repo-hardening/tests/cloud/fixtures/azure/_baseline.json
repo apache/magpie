@@ -1,0 +1,160 @@
+{
+  "description": "Recorded vetted-op-cloud az --output json responses for Azure and the shared baseline restated in Azure terms.",
+  "inputs": {
+    "identities": [
+      {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "display_name": "Widget publisher",
+        "scope": "/subscriptions/00000000-0000-0000-0000-000000000001",
+        "kind": "app",
+        "resource_group": "",
+        "assignee": "22222222-2222-2222-2222-222222222222"
+      }
+    ],
+    "storage_resource_groups": {
+      "acmewidgetlive": "rg-state"
+    },
+    "scope": "00000000-0000-0000-0000-000000000001"
+  },
+  "responses": [
+    {
+      "operation": "az-ad-app-federated-credential-list",
+      "params": {
+        "app_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": [
+        {
+          "name": "release",
+          "issuer": "https://token.actions.githubusercontent.com",
+          "subject": "repo:acme/widget:environment:release:repository_id:123:repository_owner_id:456",
+          "audiences": [
+            "api://AzureADTokenExchange"
+          ]
+        }
+      ]
+    },
+    {
+      "operation": "az-ad-app-credential-list",
+      "params": {
+        "app_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": []
+    },
+    {
+      "operation": "az-ad-app-certificate-list",
+      "params": {
+        "app_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": []
+    },
+    {
+      "operation": "az-role-assignment-list",
+      "params": {
+        "assignee": "22222222-2222-2222-2222-222222222222"
+      },
+      "result": [
+        {
+          "roleDefinitionName": "Storage Blob Data Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+        }
+      ]
+    },
+    {
+      "operation": "az-storage-blob-service-properties-show",
+      "params": {
+        "storage_account": "acmewidgetlive",
+        "resource_group": "rg-state"
+      },
+      "result": {
+        "isVersioningEnabled": true,
+        "deleteRetentionPolicy": {
+          "enabled": true,
+          "days": 30
+        }
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "storage_targets": [
+        "acmewidgetlive"
+      ],
+      "records.identities.0.identity": {
+        "provider": "azure",
+        "id": "11111111-1111-1111-1111-111111111111",
+        "display_name": "Widget publisher",
+        "scope": "/subscriptions/00000000-0000-0000-0000-000000000001"
+      },
+      "records.identities.0.trust.audiences": [
+        "api://AzureADTokenExchange"
+      ],
+      "records.identities.0.trust.subjects": [
+        "repo:acme/widget:environment:release:repository_id:123:repository_owner_id:456"
+      ],
+      "records.identities.0.trust.other_conditions": [],
+      "records.identities.0.permissions": {
+        "grants": [
+          {
+            "action_or_role": "Storage Blob Data Contributor",
+            "resources": [
+              "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+            ],
+            "effect": "allow"
+          }
+        ],
+        "denies": {
+          "unknown": "deny assignments are not read"
+        },
+        "wildcard_write": false
+      },
+      "records.identities.0.session_limit": {
+        "max_seconds": {
+          "unknown": "Entra ID token lifetime policy not readable via vetted-op-cloud"
+        },
+        "source": "entra-id"
+      },
+      "records.identities.0.last_used": null,
+      "records.storage.0.target": "acmewidgetlive",
+      "records.storage.0.protection": {
+        "versioning": true,
+        "retention_days": {
+          "unknown": "lifecycle management and immutability rules are not read"
+        },
+        "delete_protection": true,
+        "ci_can_delete_versions": null,
+        "ci_can_change_protection": null,
+        "lifecycle_owner_hint": null
+      },
+      "parameters.purpose_by_identity": {
+        "11111111-1111-1111-1111-111111111111": "release-publish"
+      },
+      "parameters.supports_denies": {
+        "11111111-1111-1111-1111-111111111111": true
+      },
+      "parameters.unneeded_actions": {
+        "11111111-1111-1111-1111-111111111111": [
+          "Microsoft.Compute/*"
+        ]
+      },
+      "parameters.longest_job_seconds": {
+        "11111111-1111-1111-1111-111111111111": 1800
+      },
+      "parameters.applied_before_workflow": {
+        "11111111-1111-1111-1111-111111111111": true
+      },
+      "parameters.referenced_by_workflows": {
+        "11111111-1111-1111-1111-111111111111": true
+      },
+      "parameters.expected_subjects": {
+        "11111111-1111-1111-1111-111111111111": [
+          "repo:acme/widget:environment:release:repository_id:123:repository_owner_id:456"
+        ]
+      }
+    },
+    "unknown": {
+      "H-CL-04": "no vetted-op-cloud operation reads Azure RBAC deny assignments",
+      "H-CL-05": "no vetted-op-cloud operation reads Entra ID token lifetime policies",
+      "H-CL-06": "no vetted-op-cloud operation reads Azure storage lifecycle, immutability, or RBAC protection flags"
+    }
+  }
+}

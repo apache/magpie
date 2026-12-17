@@ -1,0 +1,32 @@
+{
+  "responses": [
+    {
+      "operation": "az-ad-app-credential-list",
+      "params": {
+        "app_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": [
+        {
+          "keyId": "pw-1",
+          "displayName": "legacy-secret",
+          "startDateTime": "2026-12-01T00:00:00Z"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.static_credentials": [
+        {
+          "kind": "password",
+          "id": "pw-1",
+          "created": "2026-12-01T00:00:00+00:00",
+          "last_used": null
+        }
+      ]
+    },
+    "unknown": {
+      "H-CL-07": "Entra ID app credentials do not record last-use timestamps"
+    }
+  }
+}

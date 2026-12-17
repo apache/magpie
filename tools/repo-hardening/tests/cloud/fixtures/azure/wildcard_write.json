@@ -1,0 +1,40 @@
+{
+  "responses": [
+    {
+      "operation": "az-role-assignment-list",
+      "params": {
+        "assignee": "22222222-2222-2222-2222-222222222222"
+      },
+      "result": [
+        {
+          "roleDefinitionName": "Storage Blob Data Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+        },
+        {
+          "roleDefinitionName": "Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {
+          "action_or_role": "Storage Blob Data Contributor",
+          "resources": [
+            "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+          ],
+          "effect": "allow"
+        },
+        {
+          "action_or_role": "Contributor",
+          "resources": [
+            "/subscriptions/00000000-0000-0000-0000-000000000001"
+          ],
+          "effect": "allow"
+        }
+      ]
+    }
+  }
+}
