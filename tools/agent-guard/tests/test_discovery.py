@@ -92,6 +92,8 @@ def test_a_lone_copy_of_the_engine_blocks_instead_of_failing_open(tmp_path):
     assert run.returncode == 2
     assert "magpie-agent-guard" in run.stderr
     assert "-m agent_guard" in run.stderr
+    assert "~/.claude/settings.json" in run.stderr
+    assert "pre-plugin-setups-legacy" in run.stderr
 
 
 def test_framework_root_is_none_for_a_standalone_copy(tmp_path, monkeypatch):

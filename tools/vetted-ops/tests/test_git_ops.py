@@ -19,8 +19,10 @@
 
 import dataclasses
 import fnmatch
+import functools
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -2751,6 +2753,41 @@ def _forge_upstream_parent(repo: Path, onto: str, parent: str) -> None:
     _forge_loose_object(repo, onto, "commit", forged.encode())
 
 
+@functools.cache
+def _git_rehashes_looked_up_commits() -> bool:
+    """Whether the installed git re-hashes a commit it looks up by name (before 2.54).
+
+    Before git 2.54, `lookup_commit_reference_gently()` parses the object with
+    `parse_object()`, which checks its hash, so `git fetch` and `git merge-base`
+    refuse a forged loose commit (``hash mismatch``). Since 2.54
+    (git/git@f23ac77a4325) they parse it without that check, so the forgery reaches
+    vetted-ops' own walk.
+    """
+    found = subprocess.run(["git", "version"], capture_output=True, text=True, check=True).stdout
+    match = re.search(r"(\d+)\.(\d+)", found)
+    assert match, found
+    return (int(match.group(1)), int(match.group(2))) < (2, 54)
+
+
+def _refuses_the_forged_onto(run: Callable[[], object]) -> None:
+    """``run`` refuses the forged ``onto`` and names the tampering.
+
+    On a git that re-hashes looked-up commits, git refuses the forgery before the
+    walk does: the refresh fetch fails with ``hash mismatch``, or `merge-base
+    --is-ancestor` cannot read the commit and vetted-ops reports ``onto`` as not on
+    upstream. Both still refuse it.
+    """
+    with pytest.raises((GitRefused, git_ops.GitFailed)) as caught:
+        run()
+    if not _git_rehashes_looked_up_commits():
+        assert isinstance(caught.value, GitRefused)
+        assert "tampered with" in str(caught.value)
+    elif isinstance(caught.value, git_ops.GitFailed):
+        assert "hash mismatch" in caught.value.stderr
+    else:
+        assert re.search(r"tampered with|is not on \S+ main", str(caught.value))
+
+
 @pytest.mark.parametrize("operation", ["rebase", "merge"])
 def test_an_onto_upstream_reaches_only_through_a_forged_commit_is_refused(
     git: Git, policy: LocalPolicy, repo: Path, operation: str
@@ -2761,11 +2798,8 @@ def test_an_onto_upstream_reaches_only_through_a_forged_commit_is_refused(
     local = _commit(repo, "local")
     _git(repo, "checkout", "-q", "topic")
     _forge_upstream_parent(repo, onto, local)
-    with pytest.raises(GitRefused, match="tampered with"):
-        if operation == "rebase":
-            _rebase(git, policy, repo, local, tip)
-        else:
-            _merge(git, policy, repo, local, tip)
+    operate = _rebase if operation == "rebase" else _merge
+    _refuses_the_forged_onto(lambda: operate(git, policy, repo, local, tip))
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
@@ -2776,7 +2810,8 @@ def test_an_onto_stored_with_other_content_is_refused(
     """Upstream really reaches ``onto``, but the repository holds other content under its name.
 
     Current git re-hashes the commit when `resolve_commit` peels it; that lookup
-    is stubbed out here, so the verified walk alone has to catch it.
+    is stubbed out here, so the verified walk alone has to catch it, unless git
+    re-hashes the commit and refuses the forgery first (before git 2.54).
     """
     monkeypatch.setattr(git_ops, "resolve_commit", lambda _git, _dir, commit, _name: commit)
     tip, onto = _diverged(repo)
@@ -2785,11 +2820,8 @@ def test_an_onto_stored_with_other_content_is_refused(
     tree = _git(repo, "rev-parse", "topic^{tree}")
     other = f"tree {tree}\nparent {parent}\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\nx\n"
     _forge_loose_object(repo, onto, "commit", other.encode())
-    with pytest.raises(GitRefused, match="tampered with"):
-        if operation == "rebase":
-            _rebase(git, policy, repo, onto, tip)
-        else:
-            _merge(git, policy, repo, onto, tip)
+    operate = _rebase if operation == "rebase" else _merge
+    _refuses_the_forged_onto(lambda: operate(git, policy, repo, onto, tip))
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
@@ -3264,7 +3296,9 @@ _LFS_RULE = "*.bin filter=lfs diff=lfs merge=lfs -text\n"
 @pytest.mark.parametrize("where", ["lfs store", "index", "HEAD", "nested directory"])
 def test_a_git_lfs_repository_is_refused(git: Git, policy: LocalPolicy, repo: Path, where: str) -> None:
     if where == "lfs store":
-        (repo / ".git" / "lfs" / "objects").mkdir(parents=True)
+        objects = repo / ".git" / "lfs" / "objects" / "ab" / "cd"
+        objects.mkdir(parents=True)
+        (objects / ("abcd" + "0" * 60)).write_bytes(b"object")
     else:
         name = "assets/.gitattributes" if where == "nested directory" else ".gitattributes"
         (repo / name).parent.mkdir(exist_ok=True)
@@ -3274,6 +3308,85 @@ def test_a_git_lfs_repository_is_refused(git: Git, policy: LocalPolicy, repo: Pa
             _git(repo, "commit", "-q", "-m", "lfs")
     _git(repo, "branch", "topic")
     with pytest.raises(GitRefused, match="uses Git LFS"):
+        _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+_LFS_ENDPOINT = "lfs.https://github.com/me/project.git/info/lfs"
+
+
+@pytest.mark.parametrize(
+    "directories",
+    [
+        # Git LFS hooks, on a checkout or a push.
+        ("tmp", "cache/locks/refs/heads"),
+        # `git lfs env` and `git lfs prune`.
+        ("tmp", "objects"),
+    ],
+)
+def test_the_directories_a_global_git_lfs_install_leaves_are_not_git_lfs(
+    git: Git, policy: LocalPolicy, repo: Path, directories: tuple[str, ...]
+) -> None:
+    for directory in directories:
+        (repo / ".git" / "lfs" / directory).mkdir(parents=True)
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="needs a POSIX mode that keeps the directory from being listed",
+)
+def test_a_git_lfs_store_that_cannot_be_listed_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    objects = repo / ".git" / "lfs" / "objects"
+    objects.mkdir(parents=True)
+    objects.chmod(0)
+    _git(repo, "branch", "topic")
+    try:
+        with pytest.raises(GitRefused, match="uses Git LFS"):
+            _push(git, policy, repo, "topic", "fork", "topic", "new")
+    finally:
+        objects.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        (f"{_LFS_ENDPOINT}.access", "basic"),
+        (f"{_LFS_ENDPOINT}.locksverify", "false"),
+        # git keeps the subsection's case; the check compares it lowercased.
+        ("lfs.HTTPS://GitHub.com/Me/Project.git/info/lfs.access", "basic"),
+        ("lfs.http://lfs.example.org/me/project/info/lfs.access", "basic"),
+        ("lfs.repositoryformatversion", "0"),
+    ],
+)
+def test_the_settings_a_global_git_lfs_install_leaves_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path, key: str, value: str
+) -> None:
+    """Git LFS writes these into a repository that does not use it."""
+    _git(repo, "config", key, value)
+    _git(repo, "branch", "topic")
+    _push(git, policy, repo, "topic", "fork", "topic", "new")
+    assert _remote_head(policy, "me/project", "topic") == _git(repo, "rev-parse", "topic")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "lfs.url",
+        "lfs.https://github.com/me/project.git/info/lfs.url",
+        "lfs.https://github.com/me/project.git.access",
+        "lfs.access",
+        "lfs.ssh://git@github.com/me/project.git/info/lfs.access",
+        "lfs.file:///srv/project.git/info/lfs.access",
+    ],
+)
+def test_other_git_lfs_settings_in_the_repository_are_refused(
+    git: Git, policy: LocalPolicy, repo: Path, key: str
+) -> None:
+    _git(repo, "config", key, "basic")
+    _git(repo, "branch", "topic")
+    with pytest.raises(GitRefused, match="only inert repository settings"):
         _push(git, policy, repo, "topic", "fork", "topic", "new")
 
 

@@ -34,7 +34,7 @@ from .core import Finding
 REQUIRED_PYTHON = "3.14"
 #: `MAGPIE_PYTHON_LAUNCHER_VERSION` in the launcher this package ships with.
 #: A test keeps the two in step; bump both when the launcher changes.
-LAUNCHER_VERSION = "6"
+LAUNCHER_VERSION = "7"
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 

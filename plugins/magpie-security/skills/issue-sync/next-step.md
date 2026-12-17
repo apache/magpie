@@ -27,9 +27,9 @@ the actual person, in this order:
 
 1. **Check [`<project-config>/release-trains.md` § *Release managers for releases currently relevant to the security tracker*](../../../../<project-config>/release-trains.md#release-managers-for-releases-currently-relevant-to-the-security-tracker) first** — if the release is already
    listed there, use that name; it is the cache the next sources fill.
-2. **Check the release-plan store** when `<project-config>/project.md` sets `release_plans.backend: github-wiki`:
+2. **Check the release-plan store** when `<project-config>/project.md` sets `release_plans.backend` to `github-wiki` or `upstream-issue`:
    the plan for the release names its cut date and release manager.
-   Lookup, refusals and the tracker hand-off are in [`release-plan-lookup.md`](release-plan-lookup.md).
+   Lookup, refusals and the tracker hand-off (`github-wiki` only; never to a public planning issue) are in [`release-plan-lookup.md`](release-plan-lookup.md).
    With no store configured, or no plan for the release, go to the next source.
 3. **Check the project's release plan** at
    `<project-wiki>`, which names the release manager for each *upcoming* cut.

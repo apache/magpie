@@ -647,7 +647,7 @@ def test_vetted_comment_preview_needs_no_lookup(tmp_path, monkeypatch, comment_n
 def test_vetted_comment_windows_workspace_uses_profile(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(agent_guard, "_account_home", lambda: None)
+    monkeypatch.setattr(agent_guard, "account_home", lambda: None)
     assert agent_guard._vetted_path("~/notes", tmp_path / "checkout") == tmp_path / "notes"
 
 
@@ -684,7 +684,7 @@ def write_operator(home, checkouts, upstream="apache/up"):
 
 def with_home(home, monkeypatch):
     """Put the account's home at ``home`` — where `--policy-from` is authorised."""
-    monkeypatch.setattr(agent_guard, "_account_home", lambda: str(home))
+    monkeypatch.setattr(agent_guard, "account_home", lambda: str(home))
 
 
 def _vetted_handler(pending, calls, *, head="deadbeefcafebabe1234"):
@@ -825,7 +825,7 @@ def test_mark_ready_refuses_a_policy_from_when_no_operator_table_can_be_read(mon
     # guard says so instead of reading a policy it cannot vouch for.
     site = tmp_path / "site"
     write_policy(site, "site/up")
-    monkeypatch.setattr(agent_guard, "_account_home", lambda: None)
+    monkeypatch.setattr(agent_guard, "account_home", lambda: None)
     calls = []
     cmd = (
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# Repository maintenance
+# Repository health
 
 A one-minute tour, then straight back to what you asked for.
 
