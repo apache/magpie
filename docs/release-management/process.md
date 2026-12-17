@@ -491,7 +491,8 @@ Two artefacts:
 
 - **`[ANNOUNCE]` email body**, addressed to
   `announce@apache.org` (mandatory for ASF TLP releases per
-  [release-policy.html § announcements](https://www.apache.org/legal/release-policy.html#release-announcements))
+  [release-policy.html § announcements](https://www.apache.org/legal/release-policy.html#release-announcements));
+  an ASF podling (`project_stage: incubating`) also copies `general@incubator.apache.org` in Cc
   with `dev@<project>` and `users@<project>` (or equivalent) on Cc.
   It may go out no sooner than one hour after the Step 10 promote
   commit, and the RM must send it from an `@apache.org` address,

@@ -330,6 +330,7 @@ variants* below).
 
 `announce@apache.org` is mandatory for ASF TLP releases per
 [`release-policy.html § announcements`](https://www.apache.org/legal/release-policy.html#release-announcements).
+For an ASF podling (`project_stage: incubating`), keep `announce@apache.org` and also include `general@incubator.apache.org` in `announce_cc_lists` alongside the project's dev list; `release-announce-draft` warns when it is missing.
 
 ### Announce, non-list variants
 
