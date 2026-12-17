@@ -5314,6 +5314,49 @@ class TestValidateSkillLineLimit:
         assert SKILL_LINE_LIMIT_CATEGORY in SOFT_CATEGORIES
 
 
+from skill_and_tool_validator import (  # noqa: E402
+    SKILL_BODY_BYTE_LIMIT,
+    SKILL_BODY_LIMIT_CATEGORY,
+    validate_skill_body_limit,
+)
+
+_FRONTMATTER = "---\nname: my-skill\ndescription: " + "d" * 2_000 + "\n---\n"
+
+
+class TestValidateSkillBodyLimit:
+    """Tests for the HARD skill-body-load-limit check."""
+
+    def _check(self, tmp_path: Path, text: str, name: str = "SKILL.md") -> list:
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        return list(validate_skill_body_limit(path, text))
+
+    def test_body_at_limit_passes_and_frontmatter_does_not_count(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, _FRONTMATTER + "x" * SKILL_BODY_BYTE_LIMIT) == []
+
+    def test_body_one_byte_over_fails(self, tmp_path: Path) -> None:
+        violations = self._check(tmp_path, _FRONTMATTER + "x" * (SKILL_BODY_BYTE_LIMIT + 1))
+        assert len(violations) == 1
+        assert violations[0].category == SKILL_BODY_LIMIT_CATEGORY
+        assert str(SKILL_BODY_BYTE_LIMIT + 1) in violations[0].message
+
+    def test_body_is_measured_in_utf8_bytes(self, tmp_path: Path) -> None:
+        # "—" is three bytes, so this body is over the limit in bytes, not in characters.
+        body = "—" * (SKILL_BODY_BYTE_LIMIT // 3 + 1)
+        assert len(body) < SKILL_BODY_BYTE_LIMIT
+        assert len(self._check(tmp_path, _FRONTMATTER + body)) == 1
+
+    def test_file_without_frontmatter_is_measured_whole(self, tmp_path: Path) -> None:
+        assert len(self._check(tmp_path, "x" * (SKILL_BODY_BYTE_LIMIT + 1))) == 1
+
+    def test_non_skill_md_not_checked(self, tmp_path: Path) -> None:
+        assert self._check(tmp_path, "x" * (SKILL_BODY_BYTE_LIMIT * 2), name="reference.md") == []
+
+    def test_category_is_hard(self) -> None:
+        assert SKILL_BODY_LIMIT_CATEGORY in HARD_CATEGORIES
+        assert SKILL_BODY_LIMIT_CATEGORY not in SOFT_CATEGORIES
+
+
 # ---------------------------------------------------------------------------
 # No-default-telemetry import check (aspect #21, SOFT)
 # ---------------------------------------------------------------------------

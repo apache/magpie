@@ -50,6 +50,10 @@ trustworthy as it grows.
   skips dot-entries, and returns each real file once under its
   `skills/<name>/` path; the pre-PR-review delegation check iterates the
   `skills/<name>` entries, so it matches by the `skills/` name (#1522).
+  A `SKILL.md` body (the bytes after its frontmatter) over 24,000 bytes
+  fails the HARD `skill-body-load-limit` check: that is the smallest known
+  body a supported harness loads in full (Antigravity CLI drops the rest), so a
+  longer body loses its last steps there without telling the model.
   CLI: `skill-and-tool-validate`.
 - `tools/dev/check-placeholders.sh` fails on hardcoded project references
   in skill and tool Markdown.
@@ -189,8 +193,9 @@ trustworthy as it grows.
   Magpie's vendor neutrality from repository metadata alone (no network,
   no model calls). For each capability contract, answers: does Magpie
   already work across more than one vendor, and is any skill locked to a
-  vendor with no alternative? Reads `tools/*/README.md` and
-  `skills/*/SKILL.md` locally. A tool declaring `**Coverage:** partial`
+  vendor with no alternative? Reads `tools/*/README.md` and each
+  `skills/*/SKILL.md` body together with the `.md` files beside it, so a
+  backend a skill names in a sibling step file still counts as used. A tool declaring `**Coverage:** partial`
   (or `partial-read-only`) is listed but never counted as a backend
   vendor.
   A tool shipping several independent backends lists them on one
@@ -533,16 +538,18 @@ trustworthy as it grows.
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
-  is measured against its own body cap instead of 5,000 tokens: six over the
-  budget, whose remaining body is safety text or text every run reads, capped
-  at their body plus room for a small fix rounded up to the next hundred, and
-  sixteen left within 100 tokens under the line, capped at 5,200 (#2526).
+  is measured against its own body cap instead of 5,000 tokens: a skill over
+  the budget, whose remaining body is safety text or text every run reads, is
+  capped at its body plus room for a small fix rounded up to the next hundred,
+  and a skill left within 100 tokens under the line at 5,200 or 5,300 (#2526).
+  Splitting skills for the skill-body load cap brought most entries under the
+  budget, so they were dropped and `setup-upgrade`'s cap was lowered;
+  `setup-upgrade` is the one skill still over it.
   Growth past a cap is still reported, with that cap in the report, and an
   exception never lifts the 200-token always-on budget; a test keeps every
   entry a real skill with room above its current body.
-  At this sync 87 of the 88 skills are within their caps and every one is
-  within its always-on budget; `magpie-issue`'s `deduplicate` measures 5,057
-  body tokens against the default 5,000 and has no exception.
+  `magpie-issue`'s `deduplicate`, which measured 5,057 body tokens against the
+  default 5,000 with no exception, is under the budget since the same split.
 - **CI runs the prek hooks in two shapes.** On a pull request the hooks
   see only the PR's own diff (`--from-ref` / `--to-ref`); on a push to
   `main` they run `--all-files`. The lychee link check is exempt from the
@@ -815,6 +822,9 @@ trustworthy as it grows.
     `caller-checks.json`, and for such a case fences the case input with a
     token the input cannot contain, so a run context planted in the case
     input stays data; a case without the file gets neither (#2556).
+21. `skill-and-tool-validate` fails a `SKILL.md` whose body is over
+    24,000 UTF-8 bytes, and `vendor-neutrality-score` classifies a skill
+    from its `SKILL.md` body and sibling Markdown together.
 
 ## Validation
 
@@ -842,10 +852,11 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
   tree carrying that frontmatter.
   <!-- gap-closes-when: none (narrative) -->
 - **The 500-line cap is advisory.** `skill-line-limit` is a SOFT check, so
-  nothing blocks a `SKILL.md` growing past it. Six are over it at this sync,
+  nothing blocks a `SKILL.md` growing past it. These are over it,
   per `skill-and-tool-validate`'s `skill-line-limit` warnings:
-  `issue-deduplicate` (549), `issue-triage` (533), `issue-stale-sweep` (527),
-  `issue-reassess` (522), `issue-reproducer` (514) and
-  `audit-finding-fix` (506); `release-verify-rc` dropped under it when it was
-  split (#2441).
+  `issue-triage` (539), `issue-stale-sweep` (536),
+  `issue-reassess` (528), `issue-reproducer` (520) and
+  `audit-finding-fix` (512); `release-verify-rc` dropped under it when it was
+  split (#2441), and `issue-deduplicate` when it was split for the
+  skill-body load cap.
   <!-- gap-closes-when: none (narrative) -->

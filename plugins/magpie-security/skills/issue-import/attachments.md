@@ -3,7 +3,7 @@
 
 # security-issue-import — report attachments
 
-Read from [Step 4](SKILL.md#step-4--extract-template-fields) when the root message, or a reporter follow-up in the same thread, has attachments,
+Read from [Step 4](extract-fields.md#step-4--extract-template-fields) when the root message, or a reporter follow-up in the same thread, has attachments,
 and from Step 5 and [Step 7](apply.md) for every import: the [reporter-material comments](#reporter-material-comments) carry the full report and its attachments onto the tracker.
 Reports often carry the proof of concept as an attachment: a patch, a test file, a script, or a password-protected ZIP whose password is in the message text.
 

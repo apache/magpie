@@ -3,7 +3,7 @@
 
 # security-issue-triage — `render-proposal` input
 
-Read from [`SKILL.md` Step 4](../SKILL.md#step-4--compose-proposal-comment).
+Read from [`proposal-composition.md` Step 4](../proposal-composition.md#step-4--compose-proposal-comment).
 Write one JSON file per tracker with the Write tool, then run `<sm> render-proposal --input <file>`.
 The prose fields are the agent's; the tool only lays them out, checks them and links them.
 

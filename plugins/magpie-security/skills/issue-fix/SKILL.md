@@ -21,7 +21,7 @@ argument-hint: "[issue-number]"
 capability:
   - capability:fix
   - capability:resolve
-surface_hash: sha256:025eea3a29cf86e0
+surface_hash: sha256:f6bd0a2b735cdb67
 license: Apache-2.0
 ---
 
@@ -248,11 +248,7 @@ On the `patch-then-commit` flow it still stops.
 
 ## Step 1 — Sync the issue first
 
-Invoke [`security-issue-sync`](../issue-sync/SKILL.md) as a skill on the same issue number, and apply the state corrections the user confirms there.
-Under Claude Code, invoke it through the `Skill` tool as `magpie-security:issue-sync` (`magpie-security-issue-sync` on a pinned snapshot), and do not run sync's steps from its `SKILL.md` without that call: while the session shows only this skill running, agent-guard refuses sync's writes, which pass sync's own caller.
-**Do not attempt a fix before the sync has completed**: a fix PR may already be linked (Step 2 decides whether to adopt, supersede, or stop), the fix may be premature (still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions)), a closed / advisory-published issue needs an erratum, not a new PR, and the scope label, milestone, assignees and fix PR URL may be stale until the sync corrects them.
-
-Capture the sync's final state and next-step recommendation — they are inputs to Steps 2 and 3.
+Full procedure: [`pre-implementation.md`](pre-implementation.md).
 
 ---
 
@@ -286,10 +282,7 @@ Full text: [`implementation-plan.md`](implementation-plan.md#5c-commit-message-a
 
 ## Step 6 — Confirm the plan with the user
 
-Present the full plan and wait for explicit confirmation: `all` / `yes` applies the whole plan, numbers apply only the listed items, free-form edits (branch name, a file, the PR title / body, the test plan) update the plan and re-present it, and `none` / `cancel` stops without touching any files.
-
-Never assume confirmation: write `{reply}` and run `<sm> parse-reply` (the plan's items 1–7: branch and base, files, commit and title, test plan, backport, newsfragment, PR body).
-An `edit` regenerates the plan and asks again; an `ambiguous` reply asks again.
+Full procedure: [`implementation-plan.md`](implementation-plan.md#step-6--confirm-the-plan-with-the-user).
 
 ---
 
@@ -321,18 +314,7 @@ the diff.
 
 ## Step 8 — Commit and push to the fork
 
-On the `patch-then-commit` flow, [share the patch privately](subversion-flow.md#step-8-subversion--share-the-patch-privately) instead, and commit only through [the publication gate](subversion-flow.md#step-9-subversion--commit-once-the-team-clears-publication).
-
-After the user confirms the diff, run these as the vetted operations in [vetted-git-publish.md](vetted-git-publish.md) (`--caller security-issue-fix`), each confirmed by the user; that file also says what to hand the user when no `[git]` values are configured for this project:
-
-1. Stage only the intentional changes: write their paths to a `<workspace>` file and run `git-stage` (never everything in the worktree).
-2. Commit with the agreed message from 5c through `git-commit`, after `prek run --files <paths>` passes.
-   The message file ends with the trailer the repository's commit-attribution convention names, resolved per [`commit-attribution.md`](../../../../docs/setup/commit-attribution.md)
-   (`Generated-by:` by default), as its own last paragraph.
-3. Pick up anything that landed meanwhile: `git-fetch <checkout> <base-branch>`.
-   When the base moved and the branch no longer applies cleanly, rebase it in a scratch clone (the golden rule above), then `git-worktree-sync` the worktree to the rebased commit.
-4. Push the branch to the **user's fork**, never to `<upstream>` directly: `git-push-branch <worktree> <branch-name> fork <branch-name> new` after the pre-push checks pass.
-   Re-pushing an updated branch passes the remote branch's current SHA instead of `new`, and only with the user's explicit approval.
+Full procedure: [`commit-and-push.md`](commit-and-push.md).
 
 ---
 

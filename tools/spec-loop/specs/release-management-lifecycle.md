@@ -239,6 +239,12 @@ code lands.
   `promote`, `rc-cut` and `vote-draft` into `failure-modes.md`, and `rc-cut`
   into `without-secure-setup.md` and `reproducibility-self-check.md`
   (#2507, #2517).
+  To keep each body under the skill-body load cap, whole steps moved,
+  unchanged, behind `Full procedure:` pointers:
+  `rc-cut` Steps 1, 3 and 5 into `build-configuration.md`, `staging.md` and
+  `hand-back.md`; `vote-draft` Step 1 into `rc-metadata.md`; `promote`
+  Steps 1 and 3 into `release-metadata.md` and `hand-back.md`; and
+  `verify-rc` Steps 2, 4 and 6 into `artefact-checks.md`.
   Since #1604–#1625 every skill in the family also keeps its prerequisites
   and references in `prerequisites.md` / `references.md` and loads one file
   per outcome, backend or classification (`outcomes/`, `backends/`,

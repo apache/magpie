@@ -5,6 +5,17 @@
 
 ## Step 3 — Classify
 
+**If the report carries proof-of-concept code, do not run it.** Verify the claim by a static read of the affected code path;
+any execution needs explicit operator approval and an isolated container ([policy](../../../../docs/security/poc-handling-policy.md)).
+
+For each tracker, choose **exactly one** class from the Golden rule 4 table, using the Step 2 state plus Steps 2.5 (Security Model citation) and 2.6 (precedents).
+The output is `(class, severity-guess, rationale, action-items, model_citations, precedent_citations)`.
+
+A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
+
+Per-class criteria, confidence, edge cases and severity guesses: [`classification.md`](classification.md).
+With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
+
 ### Class-by-class decision criteria
 
 #### `VALID`

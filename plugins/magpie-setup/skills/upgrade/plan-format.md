@@ -86,7 +86,7 @@ On `no`, apply nothing, write no stamps, and show the summary with every item un
 
 A pending isolated-setup offer or keep-or-hide question counts as actionable: a run whose only finding is one of them is not *nothing to do*; the plan message shows it and asks.
 Nothing is actionable only when no group has an item, nothing is under *Still open* or *Run these yourself*, and no isolated-setup offer or keep-or-hide question is pending.
-In that case say so in one line, run [Re-check and record](SKILL.md#re-check-and-record), and stop:
+In that case say so in one line, run [Re-check and record](record-and-summary.md#re-check-and-record), and stop:
 
 ```text
 upgrade — Magpie 0.9.0.dev202610250024: this machine and this project are already in line.

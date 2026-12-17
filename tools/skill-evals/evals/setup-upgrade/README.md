@@ -35,6 +35,7 @@ uv run --project tools/skill-evals skill-eval \
   `pointer-routing` proves the pointers that lead to them.
   Its mutation check, run when the suite was added: with the seven pointer lines deleted from `SKILL.md`, cases 2–5 failed and case 1 still passed; for cases 6–10, with the `move-the-version.md`, `settings-items.md` and `other-harnesses.md` pointer lines deleted, all five failed.
   Cases 11–12 (2026-11-29) carry no pointer signal: with the two new `hard-lines.md` pointer lines deleted they still pass, because the Golden rules route every hard-line item to `hard-lines.md`; they stay as regression cases.
+  `pointer-routing` also includes `record-and-summary.md`: the *Re-check and record* and *Summary* text moved there to keep the `SKILL.md` body under the harness load cap, and its pointers are still graded.
 - `step-plan/case-5-linked-worktree` pins the main checkout's personal layer path.
 - `step-plan/case-7-isolated-unknown` and `case-8-no-isolated` pin "not known" versus "confirmed absent" for the isolated-setup offer; they also pin the output shape (a `[bypass]` *Check* item and no offer, versus the offer with no items).
 - `step-apply/case-1-drop` reflects that `drop 2,5` applies the rest immediately, with no second round.

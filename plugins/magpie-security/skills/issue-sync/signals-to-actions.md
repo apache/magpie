@@ -382,7 +382,7 @@ Group them by category:
   > sign-off, per [ASF security policy](https://www.apache.org/security/committers.html).
 
   Substitute the actual elapsed day count for `<days>`.
-  The item is a proposal only (see [`SKILL.md` § 2b](SKILL.md#2b-proposed-changes)).
+  The item is a proposal only (see [`proposal.md` § 2b](proposal.md#2b-proposed-changes)).
   If the user confirms, continue with the other Step 2b items this pass proposes, treating the reporter's last-known position as final;
   do **not** hold them back pending a reporter reply.
   Re-surface the item on every later pass while the thread stays stale; it stops once the reporter replies and the `gather.md` check no longer fires.

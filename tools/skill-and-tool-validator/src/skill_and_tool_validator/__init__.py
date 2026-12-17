@@ -142,6 +142,11 @@ skills/:
     ``httpx``, ``aiohttp``, ``urllib.request``, ``http.client``, or
     ``socket`` in tools that do not declare a ``contract:*`` capability.
     Advisory only — never fails the run unless ``--strict``.
+21. SKILL.md body load limit (HARD) — the body of a ``SKILL.md`` (the
+    text after its frontmatter) must stay within ``SKILL_BODY_BYTE_LIMIT``
+    bytes, the smallest known body a supported harness loads in full.  A harness
+    with a smaller budget silently drops the tail of a longer body, so the
+    later steps of the skill never reach the model there.
 
 SOFT categories surface as advisory warnings (stderr) without
 failing the run unless ``--strict`` is passed.
@@ -611,6 +616,14 @@ MAIL_PRIVACY_CATEGORY = "mail-privacy-boundary"
 # markdown files linked one level deep, with no unreferenced siblings.
 SKILL_LINE_LIMIT = 500
 SKILL_LINE_LIMIT_CATEGORY = "skill-line-limit"
+# HARD: the body of a SKILL.md (after the frontmatter) must fit the smallest
+# known skill-body load budget among the supported harnesses, or that harness
+# drops its tail without telling the model.  Antigravity CLI loads the first
+# 24,000 bytes of a body (`agy plugin validate` reports the cut), the smallest
+# budget measured so far.  Lower this if a supported harness is found to load
+# less; raise it only when that floor rises.
+SKILL_BODY_BYTE_LIMIT = 24_000
+SKILL_BODY_LIMIT_CATEGORY = "skill-body-load-limit"
 # SOFT advisory: substrate tools (substrate:*) must not import network-calling
 # modules — only contract:* adapter tools and the egress-gateway proxy are
 # declared egress surfaces (PRINCIPLE 10).
@@ -651,6 +664,7 @@ HARD_CATEGORIES: frozenset[str] = frozenset(
         NAME_CONVENTION_CATEGORY,
         LICENSE_HEADER_CATEGORY,
         SKILL_SOURCE_CATEGORY,
+        SKILL_BODY_LIMIT_CATEGORY,
     }
 )
 ALL_CATEGORIES = HARD_CATEGORIES | SOFT_CATEGORIES
@@ -3802,6 +3816,34 @@ def validate_skill_line_limit(path: Path, text: str) -> Iterable[Violation]:
         )
 
 
+def validate_skill_body_limit(path: Path, text: str) -> Iterable[Violation]:
+    """HARD: a SKILL.md body must fit within SKILL_BODY_BYTE_LIMIT bytes.
+
+    The body is everything after the closing ``---`` of the frontmatter, in
+    UTF-8 bytes; a file without frontmatter is measured whole.  Harnesses
+    budget the frontmatter separately (the skill listing), so it does not
+    count here.
+    """
+    if path.name != "SKILL.md":
+        return
+    body = text
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 3)
+        if end != -1:
+            body = text[end + len("\n---\n") :]
+    size = len(body.encode("utf-8"))
+    if size > SKILL_BODY_BYTE_LIMIT:
+        yield Violation(
+            path,
+            None,
+            f"skill-body-load-limit: the SKILL.md body is {size} bytes, over the "
+            f"{SKILL_BODY_BYTE_LIMIT}-byte smallest known body a supported harness loads in full; "
+            f"a harness with that budget drops the tail — move whole steps or "
+            f"reference material into sibling markdown files linked one level deep",
+            category=SKILL_BODY_LIMIT_CATEGORY,
+        )
+
+
 def validate_no_telemetry_imports(root: Path | None = None) -> Iterable[Violation]:
     """SOFT advisory: substrate tools must not import network-calling modules.
 
@@ -3965,6 +4007,7 @@ def run_validation(root: Path | None = None) -> list[Violation]:
             violations.extend(validate_trigger_preservation(path, text, repo_root=repo_root))
             violations.extend(validate_asf_coupling(path, text))
             violations.extend(validate_skill_line_limit(path, text))
+            violations.extend(validate_skill_body_limit(path, text))
 
         # All skill files get link + placeholder + security-pattern checks
         violations.extend(validate_links(path, text, skill_dirs, doc_files))

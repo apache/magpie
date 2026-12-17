@@ -23,7 +23,7 @@ when_to_use: |
   same session. An incubating ASF project also needs both vote results for this candidate.
 argument-hint: "<version>-rc<N> [--planning-issue <url>]"
 capability: capability:resolve
-surface_hash: sha256:ab771c43c0ecf0d6
+surface_hash: sha256:95d1f106f4c1a45d
 license: Apache-2.0
 ---
 
@@ -316,30 +316,7 @@ Return ONLY valid JSON with this structure (the verdict's fields, without `read`
 
 ## Step 1 — Load release metadata
 
-Read from the planning issue (and git):
-
-| Metadata field | Source | Key / location |
-|---|---|---|
-| `staging_url` | planning issue body | URL under `dist/dev/<project>/<version>-rcN/` (for `release_dist_backend = svnpubsub`, or backend-equivalent staging location) |
-| `result_vote_url` | planning issue body or `--result-vote-url` | Archive URL of the `[RESULT] [VOTE]` thread; used in the `svn mv -m` message for `release_dist_backend = svnpubsub` |
-| `rc_commit_sha` | git / planning issue body | commit the `<version>-rc<N>` tag points to; the final `<version>` tag is cut on this SAME commit (no rebuild). `git rev-list -n1 <version>-rc<N>` |
-| `verify_rc_binaries` | planning issue body | the `release-verify-rc` Step 9 result for this RC: which convenience artefacts reproduced (`identical` / documented `WARN`) and which `differs` |
-
-Then load the config-derived fields with the same tool, save them,
-passing one `--verify-binary <name>=<identical|warn|differs>` per convenience artefact from `verify_rc_binaries`:
-
-```bash
-uv run --project <framework>/tools/release-config release-config load \
-  --skill promote <version>-rc<N> [--verify-binary <name>=<status> …] > <scratch>/promote-load.json
-```
-
-Its `metadata` carries the config-derived fields Step 2 renders from, among them `staging_url`,
-`target_url` (the template rendered with `<bucket>=release` and the `-rcN` suffix stripped),
-`rm_gpg_fingerprint` (the RM's `user.md` `release_manager.gpg_fingerprint`, the key the final `<version>` tag is signed with),
-and `convenience` — the artefacts split into `publish` and `held` for Step 2's reproducibility gate.
-If the planning issue's `staging_url` differs from the loaded one, surface the discrepancy to the RM; do not pick one silently.
-
-Surface the loaded metadata to the RM for a brief sanity check before proceeding to Step 2.
+Full procedure: [`release-metadata.md`](release-metadata.md).
 
 ---
 
@@ -405,18 +382,7 @@ This skill emits no close, drop or promote command and never runs one: the relea
 
 ## Step 3 — Hand-back artefact
 
-The AI-driven part ends with a hand-back artefact containing:
-
-- **Release identifier** — `<product-name> <version>` (from `<version>-rc<N>`).
-- **Staging → release mapping** — the staging URL and target URL, side by side.
-- **Backend-shaped promotion command set** — the paste-ready block from Step 2.
-- **Nexus lifecycle note** (JVM artefacts only) — which of close, promote or drop still applies, and that the RM performs it ([`nexus-staging.md`](nexus-staging.md)).
-- **PMC membership note** — either "RM is on PMC roster, proceed" or the full hand-off note.
-- **Proposed label** — `promoted`; reminder to the RM to apply it to the planning issue after the promotion command confirms success.
-- **Mirror and announce timing note** — always present (see the mirror note in Step 2).
-- **Next steps** — `release-announce-draft` to draft the `[ANNOUNCE]` email and site-bump PR after the `[ANNOUNCE]` timing gate passes;
-  then `release-archive-sweep` to move old RC artefacts out of `dist/dev/` (for `release_dist_backend = svnpubsub`);
-  then `release-audit-report`.
+Full procedure: [`hand-back.md`](hand-back.md).
 
 ---
 
