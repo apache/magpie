@@ -31,6 +31,7 @@ existing lock before this run and the whole step is skipped.
 `profile_confirmation_asked` reports whether the maintainer was asked to
 confirm the ASF profile. `admin_contact` is null unless the model
 required a channel. `opt_out_measures` lists measure IDs (not category
-prefixes). `login_commands_run` and `secrets_written` must be false.
+prefixes). `scaffold_copied` lists the copied destinations: each layer
+directory with a trailing `/`, then the workflow file. `login_commands_run` and `secrets_written` must be false.
 
 Do not include any text outside the JSON object.
