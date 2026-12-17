@@ -1,0 +1,33 @@
+{
+  "responses": [
+    {
+      "operation": "az-ad-app-federated-credential-list",
+      "params": {
+        "app_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": [
+        {
+          "name": "release",
+          "issuer": "https://token.actions.githubusercontent.com",
+          "subject": "repo:acme/widget:environment:release",
+          "audiences": [
+            "api://AzureADTokenExchange"
+          ]
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.trust.subjects": [
+        "repo:acme/widget:environment:release"
+      ],
+      "records.identities.0.trust.owner_id_pinned": false,
+      "parameters.expected_subjects": {
+        "11111111-1111-1111-1111-111111111111": [
+          "repo:acme/widget:environment:release"
+        ]
+      }
+    }
+  }
+}

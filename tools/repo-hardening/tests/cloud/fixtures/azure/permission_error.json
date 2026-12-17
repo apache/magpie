@@ -1,0 +1,22 @@
+{
+  "responses": [
+    {
+      "operation": "az-storage-blob-service-properties-show",
+      "params": {
+        "storage_account": "acmewidgetlive",
+        "resource_group": "rg-state"
+      },
+      "error": {
+        "kind": "permission",
+        "message": "AuthorizationFailed: caller lacks Microsoft.Storage/storageAccounts/blobServices/read"
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.storage.0.protection": {
+        "unknown": "AuthorizationFailed: caller lacks Microsoft.Storage/storageAccounts/blobServices/read"
+      }
+    }
+  }
+}
