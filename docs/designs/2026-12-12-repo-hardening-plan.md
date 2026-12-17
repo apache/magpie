@@ -79,9 +79,9 @@ Work that touches different parts of the tree can proceed in parallel lanes:
 | T20b | Audit of cloud configuration as code: H-CL-09 to H-CL-12 (code present and layered, lock-file platforms, workflow and environments, state backend, drift run) | audit scripts, tests | T9, T11, T14 | Done |
 | T21 | Adopt flow: ASF confirmation or API admin check, admin contact, opt-out walk-through, interval, cloud providers with the single sign-on login steps the maintainer runs, Terraform or OpenTofu choice and optional scaffolding from T20a, config written in the adopt commit, baseline audit | `plugins/magpie-setup/skills/setup/`, adopt tests | T1, T6a, T13, T19, T20a | Done |
 | T22 | CI-mode workflow template: weekly, read-only token, file checks and zizmor, opt-outs honoured, opens nothing | `plugins/magpie-setup/templates/workflows/repo-hardening.yml` | T9, T10 | Done |
-| T23 | Documentation: family pages, the `.asf.yaml` capability table next to the catalogue, `docs/modes.md` rows | `docs/repo-health/`, `docs/modes.md` | T13, T21 | To do |
+| T23 | Documentation: family pages, the `.asf.yaml` capability table next to the catalogue, `docs/modes.md` rows | `docs/repo-health/`, `docs/modes.md` | T13, T21 | Done |
 | T24 | Eval suites for both skills | `tools/skill-evals/evals/repo-hardening-*` | T13, T18 | To do |
-| T25 | Token restamp for edited skills and `prek run --all-files` | `measured_tokens:` frontmatter | T23, T24 | To do |
+| T25 | Token restamp for edited skills and `prek run --all-files` | `measured_tokens:` frontmatter | T23, T24 | Done; token counts now computed on demand by `tools/skill-token-count` |
 | T26 | Pilots: an ASF repository, a `self-admin` repository and a `delegated` repository, with at least one cloud provider configured | adopter repositories | T17, T18, T21 | To do |
 | T27 | Spec status to `experimental`, plan folded into the design and deleted | `tools/spec-loop/specs/repo-hardening.md`, this plan | T26 | To do |
 
