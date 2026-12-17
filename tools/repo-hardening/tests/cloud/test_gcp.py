@@ -513,9 +513,7 @@ def test_num_newer_versions_delete_rule_is_unknown() -> None:
 def test_noncurrent_age_delete_rule_with_is_live_false_is_unknown() -> None:
     runner = RecordedRunner()
     bucket = _bucket_fixture(
-        lifecycle_config={
-            "rule": [{"action": {"type": "Delete"}, "condition": {"isLive": False, "age": 7}}]
-        }
+        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"isLive": False, "age": 7}}]}
     )
     runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
     adapter = _adapter(runner)
