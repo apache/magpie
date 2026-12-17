@@ -17,7 +17,7 @@
 
 """The vetted-ops-caller rule: a ``vetted-op*`` launch must pass the running
 skill's own ``--caller`` (#2124). Transcripts here are synthetic, in the shape
-Claude Code writes: one JSON object per line."""
+Claude Code and Codex write: one JSON object per line."""
 
 import io
 import json
@@ -89,6 +89,23 @@ def slash(name, message_first=True):
 
 def prompt(text="go on"):
     return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def codex_message(text):
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+        },
+    }
+
+
+def codex_skill(name):
+    return codex_message(
+        f"<skill>\n<name>{name}</name>\n<path>/skills/{name}/SKILL.md</path>\nbody\n</skill>"
+    )
 
 
 def tool_result():
@@ -404,17 +421,68 @@ def test_claude_hook_passes_its_transcript(skills, tmp_path, monkeypatch, capsys
     assert "vetted-ops-caller" in out["permissionDecisionReason"]
 
 
-def test_codex_transcripts_are_not_read(skills, tmp_path, capsys):
-    # Codex writes its own transcript format; the rule stays off there.
-    t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
+def test_codex_skill_caller_is_enforced(skills, tmp_path, capsys):
+    # Codex injects an explicit skill's instructions as a <skill> user message.
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"))
+    assert check(t, "security-cve-allocate")
     event = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "transcript_path": t,
-        "tool_input": {"command": LAUNCH.format(caller="security-issue-sync")},
+        "tool_input": {"command": LAUNCH.format(caller="security-cve-allocate")},
     }
     assert codex._codex_event(event) == 0
-    assert "vetted-ops-caller" not in capsys.readouterr().out
+    out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "vetted-ops-caller" in out["permissionDecisionReason"]
+
+
+def test_codex_skills_own_caller_is_allowed(skills, tmp_path):
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"))
+    assert check(t, "security-issue-sync") is None
+
+
+def test_a_new_codex_skill_replaces_the_earlier_one(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync"),
+        codex_skill("issue-sync"),
+        codex_message("$cve-allocate"),
+        codex_skill("cve-allocate"),
+    )
+    assert check(t, "security-cve-allocate") is None
+    assert check(t, "security-issue-sync")
+
+
+def test_a_codex_skill_stays_running_after_the_users_answer(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync"),
+        codex_skill("issue-sync"),
+        codex_message("yes, apply"),
+    )
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate")
+
+
+def test_codex_skills_selected_together_both_count(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync $cve-allocate"),
+        codex_skill("issue-sync"),
+        codex_skill("cve-allocate"),
+    )
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate") is None
+    assert check(t, "security-issue-fix")
+
+
+def test_a_codex_skill_block_in_an_assistant_message_is_not_an_invocation(skills, tmp_path):
+    quoted = codex_skill("cve-allocate")
+    quoted["payload"]["role"] = "assistant"
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"), quoted)
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate")
 
 
 def test_the_shipped_skills_name_their_own_callers(tmp_path):
