@@ -359,6 +359,9 @@ def test_the_launcher_runs_under_posix_shells(shell: str) -> None:
 _PRINT_TMPDIR = "import os, sys; print(sys.version_info[:2], os.environ.get('TMPDIR'))"
 
 
+@pytest.mark.skipif(
+    not os.access("/tmp", os.W_OK), reason="needs a writable /tmp, which an agent's own sandbox denies"
+)
 @pytest.mark.parametrize("tmpdir", [None, "missing", "file"])
 @pytest.mark.parametrize("shell", ["sh", "bash", "dash"])
 def test_the_launcher_runs_without_a_usable_tmpdir_and_keeps_it_for_python(
@@ -396,7 +399,27 @@ _SEATBELT = (
     '(deny file-read* (subpath "/private/var/tmp"))'
     '(deny file-read* (subpath "/private/var/folders"))'
 )
-_needs_seatbelt = pytest.mark.skipif(shutil.which("sandbox-exec") is None, reason="needs macOS sandbox-exec")
+
+
+def _seatbelt_usable() -> bool:
+    """True when ``sandbox-exec`` exists and can apply a profile here.
+
+    Inside another sandbox (an agent's own Seatbelt profile) the binary is there
+    but ``sandbox_apply`` is refused, so a run there skips rather than fails.
+    """
+    if shutil.which("sandbox-exec") is None:
+        return False
+    probe = subprocess.run(
+        ["sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+_needs_seatbelt = pytest.mark.skipif(
+    not _seatbelt_usable(), reason="needs macOS sandbox-exec, outside another sandbox"
+)
 
 
 #: The same denial for writes only: getcwd works, the per-user temporary
