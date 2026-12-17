@@ -140,6 +140,7 @@
       "Edit(~/.aws/**)",
       "Read(~/.ssh/**)",
       "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
       "Read(~/.docker/**)",
       "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",
