@@ -29,8 +29,8 @@ Nothing is required before using the Setup family:
 - 🧩 **Project identity** — optional `project.md`
 - 🔗 **Trusted skill sources** — optional `skill-sources.md`
 
-`/magpie-setup:setup config` writes personal configuration.
-`/magpie-setup:setup adopt` proposes committed project-wide settings.
+`setup config` writes personal configuration.
+`setup adopt` proposes committed project-wide settings.
 Review the plan and confirm before any project-wide mutation.
 
 ## 💬 Just ask

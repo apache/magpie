@@ -89,7 +89,7 @@ do not treat the absence as a finding.
    maintainer runs `adopt` on a different machine, and `adopt` can only
    migrate the local stamp it can see — so the contributor's local
    entry survives beside the newly committed one. When it happens, the
-   local entry wins for every comparison, and `/magpie-setup:setup reconcile`
+   local entry wins for every comparison, and `setup reconcile`
    names the collision and offers to drop the redundant local entries,
    leaving the committed lock as the single store.
 
@@ -198,7 +198,7 @@ committed one.
    [`agentic-overrides.md`](https://magpie.apache.org/docs/setup/agentic-overrides/)).
    An entry that resolves through neither is a finding: *"`<skill
    name>` requires `<file>`, which is not configured"* — propose
-   `/magpie-setup:setup config <skill>` for it.
+   `setup config <skill>` for it.
 
 3a. **Caller policy grants.** When an existing vetted-ops policy is present
    (the committed `.apache-magpie-overrides/tools/vetted-ops/config.toml`,
@@ -336,7 +336,7 @@ committed one.
    of its detail files cannot be read, do **not** report that skill's
    anchors as clean — name it in an `unchecked` list instead, and say
    plainly that anchor resolution could not be performed for those
-   skills here, and that `/magpie-setup:setup reconcile` run outside the
+   skills here, and that `setup reconcile` run outside the
    sandbox is how to finish the check for them. Check 3
    (`requires_config` resolution) needs only files already in the
    repository, so it always completes, sandbox or not. A partial answer
@@ -367,7 +367,7 @@ override, `requires_config` gap, or missing caller grant or required label:
    → re-anchor the override to the new heading.
 2. magpie-pr-management-code-review requires reviewer-routing.md,
    which is not configured.
-   → /magpie-setup:setup config pr-management-code-review
+   → setup config pr-management-code-review
 ```
 
 No findings → say so plainly (*"every configured skill's anchors,
@@ -382,7 +382,7 @@ protocol `update.md` Step 5 uses for override conflicts — the skill
 does not auto-rewrite an override's anchor; re-anchoring is the
 maintainer's judgement call, not pattern-matching. A `requires_config`
 gap can be closed mechanically by chaining into
-`/magpie-setup:setup config <skill>`; offer it per item.
+`setup config <skill>`; offer it per item.
 
 For a caller policy finding (check 3a), show the minimal
 TOML diff before asking. After confirmation, hand off to setup config
@@ -501,7 +501,7 @@ Anchor resolution:
 
 requires_config resolution:
   ✓ <skills whose required files all resolve>
-  ⚠ <skill>  needs <file>, not configured  →  /magpie-setup:setup config <skill>
+  ⚠ <skill>  needs <file>, not configured  →  setup config <skill>
   – <skill list>  auto-skipped (declined permanently; no personal override)
 
 Both-stores collision:
@@ -512,7 +512,7 @@ Both-stores collision:
 
 Unchecked (sandboxed session — plugin cache not readable):
   - <none>   OR
-  - <skill list>  →  re-run /magpie-setup:setup reconcile outside the sandbox
+  - <skill list>  →  re-run setup reconcile outside the sandbox
 
 Stamp:
   written to <.apache-magpie.lock | <personal layer>/reconciled.json>

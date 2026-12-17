@@ -15,4 +15,4 @@ On a marketplace install, apply [`setup config` Step 2](../setup/config.md#step-
 ## Magpie installed but not configured here
 
 No personal layer (or no checker copy to ask), no `.apache-magpie-overrides/`, no committed lock: the plan carries one *Add* item, run [`setup config`](../setup/config.md) (personal, gitignored, needs nobody's permission).
-It mentions `/magpie-setup:setup adopt` as information only, one line saying adoption commits files for every contributor and is the project's decision; this skill never runs it.
+It mentions `setup adopt` as information only, one line saying adoption commits files for every contributor and is the project's decision; this skill never runs it.

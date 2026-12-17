@@ -20,14 +20,12 @@ Nothing is labelled, posted, or sent without your OK.
 
 Two ways to run Magpie:
 
-- 🙋 **Installed** — just for you: personal configuration, nothing committed — `/magpie-setup:setup config`
-- 👥 **Adopted** — for your project: the configuration is stored in your repo and shared with every contributor — `/magpie-setup:setup adopt` (a maintainers' decision)
-
-On a pinned-snapshot install the command is the shorter `/magpie-setup config` (or `adopt`).
+- 🙋 **Installed** — just for you: personal configuration, nothing committed — `setup config`
+- 👥 **Adopted** — for your project: the configuration is stored in your repo and shared with every contributor — `setup adopt` (a maintainers' decision)
 
 The first time, a skill asks for what it cannot guess —
 your `<security-list>` address, the `<tracker>` repository, the CVE tool you use —
-and `/magpie-setup:setup config` fills it in.
+and `setup config` fills it in.
 
 ## 💬 Just ask
 

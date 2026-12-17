@@ -624,15 +624,15 @@ def test_each_guide_is_short_and_ends_with_the_way_back(name: str) -> None:
     text = welcome.guide(name) or ""
     assert not text.startswith("<!--")
     assert len(text.splitlines()) <= 70
-    assert "/magpie-setup:welcome-guide" in text
-    assert "/magpie-setup-welcome-guide" in text
+    assert "`setup-welcome-guide" in text
+    assert "/magpie-setup" not in text
 
 
 def test_the_general_guide_lists_the_family_guides_that_ship() -> None:
     text = welcome.guide("general") or ""
     assert "family guides: generated" not in text
     for name in welcome.family_guides():
-        assert f"/magpie-setup:welcome-guide {name}" in text
+        assert f"`setup-welcome-guide {name}`" in text
 
 
 def test_the_footer_is_shared_and_filled_in_per_guide() -> None:
@@ -664,27 +664,27 @@ def test_the_footer_is_shared_and_filled_in_per_guide() -> None:
     ):
         assert "{{" not in text
         assert "welcome footer: generated" not in text
-    assert "`/magpie-setup:welcome-guide security`" in security
+    assert "`setup-welcome-guide security`" in security
     assert "--family security --color=always" in security
-    assert "`/magpie-setup:welcome-guide [<family>]`" in general
+    assert "`setup-welcome-guide [<family>]`" in general
     assert "--family general --color=always" in general
-    assert "`/magpie-setup:welcome-guide utilities`" in utilities
+    assert "`setup-welcome-guide utilities`" in utilities
     assert "--family utilities --color=always" in utilities
-    assert "`/magpie-setup:welcome-guide mentoring`" in mentoring
+    assert "`setup-welcome-guide mentoring`" in mentoring
     assert "--family mentoring --color=always" in mentoring
-    assert "`/magpie-setup:welcome-guide pairing`" in pairing
+    assert "`setup-welcome-guide pairing`" in pairing
     assert "--family pairing --color=always" in pairing
-    assert "`/magpie-setup:welcome-guide issue`" in issue
+    assert "`setup-welcome-guide issue`" in issue
     assert "--family issue --color=always" in issue
-    assert "`/magpie-setup:welcome-guide pr-management`" in pr_management
+    assert "`setup-welcome-guide pr-management`" in pr_management
     assert "--family pr-management --color=always" in pr_management
-    assert "`/magpie-setup:welcome-guide contributor-growth`" in contributor_growth
+    assert "`setup-welcome-guide contributor-growth`" in contributor_growth
     assert "--family contributor-growth --color=always" in contributor_growth
-    assert "`/magpie-setup:welcome-guide repo-health`" in repo_health
+    assert "`setup-welcome-guide repo-health`" in repo_health
     assert "--family repo-health --color=always" in repo_health
-    assert "`/magpie-setup:welcome-guide setup`" in setup
+    assert "`setup-welcome-guide setup`" in setup
     assert "--family setup --color=always" in setup
-    assert "`/magpie-setup:welcome-guide release-management`" in release_management
+    assert "`setup-welcome-guide release-management`" in release_management
     assert "--family release-management --color=always" in release_management
 
 

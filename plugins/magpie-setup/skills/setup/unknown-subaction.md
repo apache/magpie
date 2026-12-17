@@ -8,11 +8,11 @@ Companion to [`SKILL.md`](SKILL.md). Read it when the first positional argument 
 When the first positional argument matches no sub-action in the table above and is not a flag from [*Inputs*](SKILL.md#inputs), **do not guess, and do not fall back to `install`**.
 The usual cause is a typo (`updaet`, `reconcie`), and quietly mapping it to the nearest name runs something the user never named — `update`, `reconcile` and `adopt` stage committed files.
 
-Print this instead, using the invocation name this install answers to (`/magpie-setup:setup` on a marketplace install, `/magpie-setup` on the pinned snapshot):
+Print this instead, using the invocation name this install answers to: `/magpie-setup:setup` on a Claude Code marketplace install, `/magpie-setup` on a pinned snapshot or self-adoption, and `$magpie-setup` on Codex. If the runtime or installed name is unknown, name the `setup` skill and the suggested sub-action and ask the user instead of printing a command that may not exist:
 
 ```text
 Unknown setup sub-action: `updaet`.
-Did you mean `update`?  →  /magpie-setup:setup update
+Did you mean `update`?  →  <setup invocation> update
 
 Sub-actions: install, config, adopt, update, worktree-init, verify,
 reconcile, skill-sources, override, delegate, welcome, uninstall, unadopt

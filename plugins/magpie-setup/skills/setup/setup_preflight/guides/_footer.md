@@ -7,8 +7,7 @@
 - **Dismiss** — hide it until the next Magpie upgrade
 - **Don't show again** — hide it for good; say *"show the {{label}} welcome again"* to bring it back
 
-Show this again any time: `/magpie-setup:welcome-guide{{arg}}`
-(`/magpie-setup-welcome-guide{{arg}}` on a pinned snapshot).
+Show this again any time with `setup-welcome-guide{{arg}}`.
 
 🌈 Prefer it in colour? Run this yourself — the `!` prefix runs it as a shell command:
 

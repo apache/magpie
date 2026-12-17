@@ -42,7 +42,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest, give the user the one full command and
-   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
+   how to run and check it, and propose `setup-upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -56,7 +56,7 @@ This skill never `git pull`s the framework and never upgrades claude-code.
 
 **Offered until it has run**: while the running Magpie version differs from the one this project last recorded, every skill's pre-flight offers it (`upgrade-pending`), until [Re-check and record](record-and-summary.md#re-check-and-record) records its run.
 
-Invocation: `/magpie-setup:upgrade` (marketplace), `/magpie-setup-upgrade` (snapshot or self-adoption).
+Invocation: `/magpie-setup:upgrade` (Claude Code), `/magpie-setup-upgrade` (snapshot), `$magpie-setup-upgrade` (Codex); if unknown, name `setup-upgrade` and ask.
 
 ## The launcher first
 

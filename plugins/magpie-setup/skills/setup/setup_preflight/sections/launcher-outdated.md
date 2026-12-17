@@ -11,7 +11,7 @@ It still runs, but without what the newer one changed.
 
    > Magpie's `magpie-python` launcher is out of date (`<facts.installed>`, this Magpie ships `<facts.expected>`).
 
-2. **Propose `/magpie-setup:upgrade`**, which prints the install command for the user's own terminal.
+2. **Propose `setup-upgrade`**, which prints the install command for the user's own terminal.
 
 Never write the launcher from here: `~/.local/bin` is outside what the sandbox may write, which is the point.
 Then carry on with the user's request.

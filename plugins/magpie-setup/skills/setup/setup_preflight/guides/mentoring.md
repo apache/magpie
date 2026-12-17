@@ -12,7 +12,7 @@ A one-minute tour, then straight back to what you asked for.
 3. ✍️ **Author** one self-contained beginner issue — *"draft a good first issue for this small task"*
 4. 📖 **Explain** an existing issue in beginner terms — *"explain issue 123 to a newcomer"*
 5. 🔍 **Study PRs** — surface merged or open PRs worth studying — *"which PRs should a newcomer study for the CLI?"*
-6. **Mentor a thread** with `/magpie-pr-management:thread-mentor` when a contributor needs context or convention guidance.
+6. **Mentor a thread** with `pr-management-thread-mentor` when a contributor needs context or convention guidance.
    Install `magpie-pr-management` to use this workflow.
 
 Magpie drafts first. Comments, new issues, and labels require explicit maintainer confirmation.
@@ -25,8 +25,8 @@ Set up the project context before using these skills:
 - 🏷️ **Good first issues** — `good-first-issue-config.md` and `issue-tracker-config.md` are required for sweep and author
 - 💬 **Optional guidance** — `mentoring-welcome-config.md` controls welcomes; `newcomer-issue-explainer-config.md` shapes explanations
 
-Configure personally with `/magpie-setup:setup config`.
-Project adoption with `/magpie-setup:setup adopt` is a maintainer decision.
+Configure personally with `setup config`.
+Project adoption with `setup adopt` is a maintainer decision.
 
 ## 💬 Just ask
 
