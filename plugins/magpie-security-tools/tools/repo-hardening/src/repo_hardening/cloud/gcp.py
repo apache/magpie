@@ -626,12 +626,14 @@ class GcpAdapter:
             versioning = _versioning(response)
             lock_days = _seconds_to_days(_retention_policy(response).get("retentionPeriod"))
             soft_delete_days = _seconds_to_days(_soft_delete(response).get("retentionDurationSeconds"))
-            noncurrent_days = _lifecycle_noncurrent_delete_days(response)
             delete_protection = bool(lock_days) or bool(soft_delete_days)
-            if versioning:
+            if versioning is True:
+                noncurrent_days = _lifecycle_noncurrent_delete_days(response)
                 retention_days = UNBOUNDED if noncurrent_days is None else noncurrent_days
-            else:
+            elif versioning is False:
                 retention_days = soft_delete_days
+            else:
+                retention_days = Unknown("storage versioning is not reported")
             if lock_days and isinstance(retention_days, int):
                 retention_days = max(retention_days, lock_days)
         can_delete = self._capability(bucket, _DELETE_VERSION_ROLES)
@@ -806,10 +808,12 @@ def _field_unknown(name: str, unknown: Unknown) -> Unknown:
     return Unknown(f"{name} {unknown.reason}")
 
 
-def _versioning(bucket: Mapping[str, Any]) -> bool:
+def _versioning(bucket: Mapping[str, Any]) -> bool | None:
     if "versioning_enabled" in bucket:
-        return bucket["versioning_enabled"] is True
-    return _mapping(bucket.get("versioning")).get("enabled") is True
+        value = bucket["versioning_enabled"]
+    else:
+        value = _mapping(bucket.get("versioning")).get("enabled")
+    return value if isinstance(value, bool) else None
 
 
 def _retention_policy(bucket: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -829,21 +833,21 @@ def _seconds_to_days(value: object) -> int:
 
 
 def _noncurrent_delete_condition(condition: Mapping[str, Any]) -> str | None:
-    """Name a non-``daysSinceNoncurrentTime`` condition that can delete noncurrent versions."""
+    """Name a condition on a Delete rule that can remove noncurrent versions."""
+    if condition.get("isLive") is True:
+        return None
     if condition.get("numNewerVersions") is not None:
         return "numNewerVersions"
     if condition.get("noncurrentTimeBefore") is not None:
         return "noncurrentTimeBefore"
+    others = [key for key, value in condition.items() if key != "isLive" and value is not None]
     if condition.get("isLive") is False:
-        others = [
-            key
-            for key, value in condition.items()
-            if key not in {"isLive", "daysSinceNoncurrentTime"} and value is not None
-        ]
         if others:
             return f"isLive=false with {', '.join(sorted(others))}"
         return "isLive=false"
-    return None
+    if others:
+        return ", ".join(sorted(others))
+    return "an empty condition"
 
 
 def _lifecycle_noncurrent_delete_days(bucket: Mapping[str, Any]) -> int | Unknown | None:

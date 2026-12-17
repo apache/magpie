@@ -134,6 +134,7 @@ class StorageProtection:
     ``retention_days`` is how long an earlier version of an object stays
     recoverable. With versioning on, it is the age at which a lifecycle rule
     deletes noncurrent versions, or ``UNBOUNDED`` when no rule expires them.
+    A rule limited to live objects (``isLive: true``) does not shorten it.
     With versioning off, it is the soft-delete period. A locked retention
     policy is a floor in both cases. ``None`` means the provider does not
     record the value.

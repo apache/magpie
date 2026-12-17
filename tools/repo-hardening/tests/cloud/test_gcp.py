@@ -425,7 +425,14 @@ def _bucket_fixture(**overrides: Any) -> dict[str, Any]:
 def test_versioned_bucket_without_noncurrent_expiry_is_unbounded() -> None:
     runner = RecordedRunner()
     bucket = _bucket_fixture(
-        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7}}]}
+        lifecycle_config={
+            "rule": [
+                {
+                    "action": {"type": "Delete"},
+                    "condition": {"isLive": True, "age": 7},
+                }
+            ]
+        }
     )
     runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
     adapter = _adapter(runner)
@@ -439,7 +446,7 @@ def test_current_object_age_delete_does_not_shorten_noncurrent_retention() -> No
         lifecycle_config={
             "rule": [
                 {"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}},
-                {"action": {"type": "Delete"}, "condition": {"age": 2}},
+                {"action": {"type": "Delete"}, "condition": {"isLive": True, "age": 2}},
             ]
         }
     )
@@ -461,7 +468,14 @@ def test_locked_retention_policy_is_a_floor_for_versioned_lifecycle_retention() 
 def test_unbounded_retention_is_not_capped_by_a_retention_policy_floor() -> None:
     runner = RecordedRunner()
     bucket = _bucket_fixture(
-        lifecycle_config={"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7}}]},
+        lifecycle_config={
+            "rule": [
+                {
+                    "action": {"type": "Delete"},
+                    "condition": {"isLive": True, "age": 7},
+                }
+            ]
+        },
         retention_policy={"retentionPeriod": str(40 * 86400), "isLocked": True},
     )
     runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
@@ -492,6 +506,18 @@ def test_versioning_off_without_soft_delete_has_zero_retention() -> None:
     adapter = _adapter(runner)
     _discovered(adapter)
     assert _protection(adapter).retention_days == 0
+
+
+def test_missing_versioning_is_none_and_retention_is_unknown() -> None:
+    runner = RecordedRunner()
+    bucket = _bucket_fixture()
+    bucket.pop("versioning_enabled")
+    runner.set("gcp-storage-bucket-describe", bucket, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner)
+    _discovered(adapter)
+    protection = _protection(adapter)
+    assert protection.versioning is None
+    assert protection.retention_days == Unknown("storage versioning is not reported")
 
 
 def test_num_newer_versions_delete_rule_is_unknown() -> None:
@@ -547,6 +573,14 @@ def test_noncurrent_age_delete_rule_with_is_live_false_is_unknown() -> None:
                 {"action": {"type": "Delete"}, "condition": {"numNewerVersions": 3}},
             ],
             "numNewerVersions",
+        ),
+        (
+            [{"action": {"type": "Delete"}, "condition": {"age": 7}}],
+            "age",
+        ),
+        (
+            [{"action": {"type": "Delete"}, "condition": {"createdBefore": "2026-01-01"}}],
+            "createdBefore",
         ),
     ],
 )
