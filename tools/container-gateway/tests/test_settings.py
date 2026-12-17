@@ -214,7 +214,10 @@ def test_only_the_last_directory_is_created(tmp_path: Path) -> None:
 
 def _adopted_project() -> Path:
     # Short, so the socket paths stay under the unix socket path limit.
-    project = Path(tempfile.mkdtemp(prefix="cg-"))
+    try:
+        project = Path(tempfile.mkdtemp(prefix="cg-", dir="/tmp"))
+    except OSError:  # no /tmp, or a sandbox that does not let us write there
+        project = Path(tempfile.mkdtemp(prefix="cg-"))
     (project / ".apache-magpie.lock").write_text("method: local\n", encoding="utf-8")
     return project
 

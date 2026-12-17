@@ -680,7 +680,9 @@ repos:
         name: check-doc-sync (spec indexes + declared skill counts)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-doc-sync.py
-        files: ^(skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|tools/spec-loop/specs/.*\.md|tools/skill-evals/.*|README\.md|docs/modes\.md|docs/setup/marketplace\.md|tools/dev/.*)$
+        # The checker discovers its inputs across the tree. A deleted or
+        # renamed family page can leave no matching path in a PR's diff.
+        always_run: true
         pass_filenames: false
       - id: check-script-inventory
         name: check-script-inventory (install user-scope copies vs script-inventory.md)

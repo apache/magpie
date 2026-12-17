@@ -29,6 +29,7 @@ it is loaded through ``importlib.util``.
 
 import importlib.util
 import os
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -356,6 +357,35 @@ def test_install_section_naming_a_dead_family_is_reported(repo: Path) -> None:
     errs = _errors(mod.check_family_readme_counts)
     assert len(errs) == 1
     assert "no live family" in errs[0]
+
+
+def test_document_scans_skip_only_git_ignored_files(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """New docs and tracked docs matching an ignore rule are still checked."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(repo / ".config"))
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CONFIG_COUNT"):
+        monkeypatch.delenv(key, raising=False)
+    subprocess.run(["git", "init", "-q"], check=True)
+    _skill(repo, "issue-triage", "issue", "Triage")
+    for name in ("drafts", "tracked", "new"):
+        _family_readme(repo, name, "issue", 9)
+        (repo / "docs" / name / "guide.md").write_text(
+            "/magpie-issue:issue-triage\n/magpie-issue-triage\n/plugin marketplace add apache/magpie\n",
+            encoding="utf-8",
+        )
+    subprocess.run(["git", "add", "docs/tracked"], check=True)
+    (repo / ".gitignore").write_text("docs/drafts/\ndocs/tracked/\n", encoding="utf-8")
+    for check in (
+        mod.check_family_readme_counts,
+        mod.check_no_plugin_name_stutter,
+        mod.check_portable_form_is_flagged,
+        mod.check_marketplace_add_is_not_repeated,
+    ):
+        errors = _errors(check)
+        assert len(errors) == 2, errors
+        assert any("docs/tracked/" in error for error in errors)
+        assert any("docs/new/" in error for error in errors)
 
 
 # ---------------------------------------------------------------------------

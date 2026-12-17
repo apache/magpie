@@ -22,7 +22,7 @@ import sys
 from .. import ALLOW_EXIT, DENY_EXIT, evaluate
 
 
-def _grok_event(event: object) -> int:
+def grok_event(event: object) -> int:
     """Handle one parsed Grok Build ``PreToolUse`` event."""
     if not isinstance(event, dict):
         return ALLOW_EXIT
@@ -59,4 +59,4 @@ def grok_main() -> int:
         event = json.load(sys.stdin)
     except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
-    return _grok_event(event)
+    return grok_event(event)

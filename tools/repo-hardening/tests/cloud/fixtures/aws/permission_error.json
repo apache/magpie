@@ -1,0 +1,9 @@
+{
+  "responses": [
+    {
+      "operation": "aws-s3api-get-bucket-versioning",
+      "params": {"bucket": "acme-widget-live"},
+      "error": {"code": "AccessDenied", "message": "Access Denied"}
+    }
+  ]
+}

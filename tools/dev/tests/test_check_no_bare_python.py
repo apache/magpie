@@ -128,7 +128,7 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     # message carries the install commands; pointing at a skill would need the
     # very agent it just blocked. A skill's diagnostic script (the doctor's
     # probes) checks for the launcher to report it, not to block, so it is
-    # not a hook.
+    # not a hook. Neither is sandbox-lint, which matches hook commands.
     listed = subprocess.run(
         [
             "git",
@@ -139,6 +139,7 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
             ".",
             ":!plugins/magpie-*/tools/**",
             ":!plugins/magpie-*/skills/*/scripts/**",
+            ":!tools/sandbox-lint/src/**",
         ],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -153,10 +154,14 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
             assert "uv python install 3.14" in line, f"{name}: {line[:120]}"
             assert "install -m 0755" in line, f"{name}: {line[:120]}"
             assert "/magpie-setup:upgrade" not in line, f"{name}: {line[:120]}"
-            # Codex and Copilot CLI do not block on a non-zero exit; their hooks
-            # block with a JSON deny decision instead (the snapshot template's
-            # `deny()` on the same line), which carries the same message.
-            blocks = "exit 2" in line or '\\"permissionDecision\\":\\"deny\\"' in line
+            # Codex, Copilot CLI and Antigravity do not block on a non-zero exit;
+            # their hooks block with a JSON deny decision instead (the snapshot
+            # template's `deny()` on the same line), which carries the same message.
+            blocks = (
+                "exit 2" in line
+                or '\\"permissionDecision\\":\\"deny\\"' in line
+                or '\\"decision\\": \\"deny\\"' in line
+            )
             assert blocks, f"{name}: {line[:120]}"
 
 

@@ -55,6 +55,7 @@ def render_rules(tool_root: Path) -> str:
             "vetted-op-tracker-batch-unprompted",
             "vetted-op-git",
             "vetted-op-cloud",
+            "vetted-op-grant",
         ):
             pattern = [*launcher, base, entry]
             decision = "allow" if entry == "vetted-op-read" else "prompt"

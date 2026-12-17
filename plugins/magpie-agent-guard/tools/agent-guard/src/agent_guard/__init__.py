@@ -74,8 +74,8 @@ run as ``PYTHONPATH=<src> magpie-python -m agent_guard`` — never through
 ``uv run`` — and returns in a few milliseconds for any command that is not a
 guarded ``gh`` / ``git commit`` / ``git push`` (the fast path). It is always
 run as a package, so its helpers are ordinary sibling modules: ``layers``
-(where a project's configuration lives) and ``policy_source`` (the vetted-ops
-policy resolver).
+(where a project's configuration lives), ``policy_source`` (the vetted-ops
+policy resolver) and ``vetted_git`` (the ``vetted-git-redirect`` check).
 
 Some guards accept a visible, per-command inline env assignment so a
 maintainer can consciously proceed (``MAGPIE_ALLOW_MENTIONS=1 gh pr comment …``).
@@ -112,17 +112,31 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 # Run as a lone file — the pre-plugin ``~/.claude/scripts/agent-guard.py`` — the
-# sibling imports below cannot resolve. Block (exit 2) with the way out rather than
-# die on the import: any other exit is a non-blocking hook error, and the command
-# would then run unguarded.
+# sibling imports below cannot resolve. Block with the way out rather than die on
+# the import, which would let the command run unguarded: exit 2 for the harnesses
+# that block on it, and for Antigravity, which ignores any non-zero exit, a deny
+# decision on stdout with exit 0. This needs Python 3.14 to compile the file at
+# all; on an older python3 it exits 1, which is why sandbox-lint rejects that
+# registration.
 if not __package__:
-    sys.stderr.write(
-        "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
-        " (run as `PYTHONPATH=<src> magpie-python -m agent_guard`). Install the magpie-agent-guard"
-        " plugin, then remove this file, the guards.d/ beside it and its ~/.claude/settings.json"
-        " hook entry; see"
-        " https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy\n"
-    )
+    if "--antigravity" in sys.argv[1:]:
+        reason = (
+            "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
+            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard --antigravity`)."
+            " In your own terminal or editor, update the `magpie-agent-guard` entry in"
+            " ~/.gemini/config/hooks.json from tools/agent-isolation/antigravity/hooks.json; see"
+            " https://magpie.apache.org/docs/adapters/harnesses/antigravity/#install"
+        )
+        sys.stdout.write(json.dumps({"decision": "deny", "reason": reason}) + "\n")
+        raise SystemExit(0)
+    else:
+        sys.stderr.write(
+            "agent-guard: blocked, this copy of the engine can no longer run on its own: it is a package"
+            " (run as `PYTHONPATH=<src> magpie-python -m agent_guard`). Install the magpie-agent-guard"
+            " plugin, then remove this file, the guards.d/ beside it and its ~/.claude/settings.json"
+            " hook entry; see"
+            " https://magpie.apache.org/docs/setup/secure-agent-setup/#pre-plugin-setups-legacy\n"
+        )
     raise SystemExit(2)
 
 from .layers import OVERRIDES_DIR, personal_layers
@@ -668,6 +682,11 @@ class Segment:
                 continue
             break
         return self._take_assignments(args)
+
+    @property
+    def redirected(self) -> bool:
+        """Whether a redirection (``>``, ``2>&1``, ``<``, …) follows the command name."""
+        return any(_REDIRECTION_RE.fullmatch(tok) for tok in self.argv[1:])
 
     def override(self, *names: str) -> bool:
         """True if any of ``names`` is set truthy, either as an inline env
@@ -2298,7 +2317,7 @@ def _repo_flag(argv: list[str]) -> list[str]:
 # --------------------------------------------------------------------------- #
 
 
-def _find_repo_root(start: Path) -> Path | None:
+def find_repo_root(start: Path) -> Path | None:
     """The nearest ancestor of ``start`` (inclusive) holding a ``.git`` entry.
 
     A plain filesystem walk rather than ``git rev-parse``: this runs on every
@@ -2548,7 +2567,7 @@ def _git_start_dir(argv: list[str], sub_index: int, cwd: str | None) -> Path:
 
 def _commit_repo_root(argv: list[str], sub_index: int, cwd: str | None) -> Path | None:
     """The repository a ``git [-C <dir>]… commit`` would commit to."""
-    return _find_repo_root(_git_start_dir(argv, sub_index, cwd))
+    return find_repo_root(_git_start_dir(argv, sub_index, cwd))
 
 
 COMMIT_MESSAGE_FILE_MAX = 1024 * 1024  # bytes read from a `git commit -F` file
@@ -3083,6 +3102,7 @@ VETTED_ENTRY_POINTS = {
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
     "vetted-op-git": "vetted-ops",
     "vetted-op-cloud": "vetted-ops",
+    "vetted-op-grant": "vetted-ops",
     "adversarial-review": "adversarial-review",
 }
 VETTED_STABLE_BASE = "~/.claude/magpie/"
@@ -3348,7 +3368,7 @@ def vetted_policy(
     # and `policy_source` refuses rather than treating that as "none listed".
     operator = None
     if policy_from is not None:
-        root = home if home is not None else _account_home()
+        root = home if home is not None else account_home()
         if root:
             operator = policy_source.Operator(
                 table=policy_source.approved_dir(Path(root)) / policy_source.OPERATOR_GIT_FILE,
@@ -3379,18 +3399,18 @@ def _vetted_path(value: str, base: Path) -> Path | None:
     """Expand a vetted workspace or file without following links or trusting HOME."""
     if value == "~" or value.startswith("~/"):
         # Match vetted_ops.home.account_home on Windows, where there is no pwd.
-        home = str(Path.home()) if sys.platform == "win32" else _account_home()
+        home = str(Path.home()) if sys.platform == "win32" else account_home()
         if not home:
             return None
         base, value = Path(home), value[2:]
     return Path(os.path.abspath(base / value))
 
 
-def _account_home() -> str | None:
+def account_home() -> str | None:
     """The account's home from the password database, never from ``HOME``,
     which an earlier command can reassign. None where there is none (Windows).
-    Spelled as the database spells it, unresolved: Codex's rewrite hook writes
-    that spelling, and ``_within`` resolves the roots it compares itself."""
+    Spelled as the database spells it, unresolved: a harness's rewrite hook
+    writes that spelling, and ``_within`` resolves the roots it compares itself."""
     try:
         import pwd  # POSIX only; the engine also runs on Windows.
 
@@ -3411,7 +3431,7 @@ def _inside_checkout(base: str, cwd: str | None) -> bool:
     cache is exempt, even when the home directory is version-controlled; a
     directory merely named like one elsewhere is not."""
     target = os.path.realpath(base)
-    home = _account_home()
+    home = account_home()
     if home and _within(target, os.path.join(home, ".claude", "plugins", "cache")):
         return False
     top = _run(["git", "rev-parse", "--show-toplevel"], cwd=cwd)
@@ -3425,55 +3445,6 @@ def _inside_checkout(base: str, cwd: str | None) -> bool:
         probe = parent
     top = _run(["git", "rev-parse", "--show-toplevel"], cwd=probe)
     return top is not None and _within(target, top)
-
-
-_CODEX_HOOK_SCRIPT = "codex-expand-stable-path.py"
-
-
-def _codex_stable_roots() -> set[str]:
-    """The absolute vetted-ops roots Codex's rewrite hook may substitute for `~`.
-
-    The hook rewrites to the root it was registered with: `--stable-path` in
-    the Codex configuration (`vetted-ops-codex-rules --hook --tool-root …`),
-    else the account's home. Only those exact roots are let through; a path
-    the agent could build itself is not.
-    """
-    home = _account_home()
-    if home is None:
-        return set()
-    roots = {f"{home.rstrip('/')}/{VETTED_STABLE_BASE[2:]}vetted-ops"}
-    config = Path(os.environ.get("CODEX_HOME") or f"{home}/.codex") / "config.toml"
-    try:
-        data = tomllib.loads(config.read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return roots
-    for command in _toml_commands(data):
-        if _CODEX_HOOK_SCRIPT not in command:
-            continue
-        try:
-            argv = shlex.split(command)
-        except ValueError:
-            continue
-        if "--stable-path" in argv[:-1]:
-            root = argv[argv.index("--stable-path") + 1].rstrip("/")
-            if os.path.isabs(root):
-                roots.add(root)
-    return roots
-
-
-def _toml_commands(node: object) -> list[str]:
-    """Every string ``command`` value anywhere in parsed TOML."""
-    found: list[str] = []
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "command" and isinstance(value, str):
-                found.append(value)
-            else:
-                found += _toml_commands(value)
-    elif isinstance(node, list):
-        for item in node:
-            found += _toml_commands(item)
-    return found
 
 
 #: User-scope scripts the sandbox exclusion names by their literal `~` path
@@ -3543,8 +3514,7 @@ def guard_chained_exclusion(segments: list[Segment]) -> str | None:
         launch = _excluded_launch(seg)
         if launch is None:
             continue
-        redirected = any(_REDIRECTION_RE.fullmatch(tok) for tok in seg.argv[1:])
-        if len(segments) == 1 and not redirected:
+        if len(segments) == 1 and not seg.redirected:
             return None
         if any(s.override("MAGPIE_ALLOW_CHAINED_EXCLUSION") for s in segments):
             return None
@@ -3640,9 +3610,9 @@ def guard_vetted_ops_spelling(
     if base == stable:
         return None
     if entry in {"vetted-op-read", "vetted-op-cloud"} and base in extra_vetted_read_roots:
-        # A harness whose own rewrite hook substitutes an absolute stable root
-        # (Codex execpolicy). Only vetted-op-read is rewritten by that hook;
-        # a cloud launch at that root still prompts.
+        # A harness whose own rewrite hook substitutes an absolute stable root;
+        # its adapter passes the roots. Only vetted-op-read is rewritten by
+        # that hook; a cloud launch at that root still prompts.
         return None
     # What is refused: the stable path spelled any other way (expanded home,
     # `$HOME`, the wrong dispatcher's link), a relative path, and an absolute
@@ -4506,8 +4476,8 @@ def dispatch(
     ``transcript_path`` is the Claude Code session transcript, when the hook
     has one (see guard_vetted_ops_caller). ``extra_vetted_read_roots`` are the
     absolute vetted-ops roots the harness's own hook rewrites the stable ``~``
-    path to (Codex, see guard_vetted_ops_spelling); a launch from one of them
-    is let through as if it were spelled with ``~``.
+    path to, passed by its adapter (see guard_vetted_ops_spelling); a launch
+    from one of them is let through as if it were spelled with ``~``.
     """
     if not command:
         return None
@@ -4597,7 +4567,7 @@ def dispatch(
     return guard_chained_exclusion(segments)
 
 
-def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
+def vetted_ops_ask(command: str, home: str | None = None, extra_roots: Collection[str] = ()) -> str | None:
     """A reason to confirm a vetted-ops launch whose code the agent could have edited, or None.
 
     The dispatchers run outside the sandbox from ``~/.claude/magpie/<tool>``.
@@ -4606,15 +4576,15 @@ def vetted_ops_ask(command: str, home: str | None = None) -> str | None:
     own ``tools/`` instead, so its code is the agent's to edit: every launch
     through such a link must be confirmed, even `vetted-op-read`, which the
     permission rules otherwise allow without asking. `vetted-op-checks` runs
-    inside the sandbox and is never asked about.
+    inside the sandbox and is never asked about. ``extra_roots`` are the
+    absolute stable roots the harness's own rewrite hook substitutes for `~`,
+    passed by its adapter and checked the same way.
     """
     root = Path(home or os.path.expanduser("~"))
     protected = os.path.realpath(root / ".claude")
     # The absolute spellings of the stable path the guards let through: the
-    # expanded home form, and the roots Codex's own rewrite hook substitutes.
-    absolute_roots = {root / ".claude" / "magpie"} | {
-        Path(r).parent for r in (_codex_stable_roots() if home is None else set())
-    }
+    # expanded home form, and the roots the harness's own rewrite hook substitutes.
+    absolute_roots = {root / ".claude" / "magpie"} | {Path(r).parent for r in extra_roots}
     for seg in split_segments(command):
         launch = _vetted_launch(seg.argv)
         if launch is None:
@@ -4656,21 +4626,37 @@ def evaluate(
     can_ask: bool,
     transcript_path: str | None = None,
     extra_vetted_read_roots: Collection[str] = (),
+    sandbox: Sandbox | None = None,
 ) -> Verdict | None:
     """The one route from an adapter into the engine: a verdict, or None to allow.
 
     Runs :func:`dispatch`, then :func:`vetted_ops_ask`. ``can_ask`` says whether
     the harness's hook can ask the user; where it cannot, a launch that would be
-    asked about is refused instead, with the override named. The other
-    arguments are passed to :func:`dispatch`. Each adapter renders the verdict
-    in its own hook format.
+    asked about is refused instead, with the override named. ``sandbox``
+    describes the sandbox the harness runs commands in; given,
+    :func:`~agent_guard.vetted_git.vetted_git_ask` runs when nothing else
+    decided. That check only advises, so it is never turned into a refusal:
+    ``sandbox`` requires ``can_ask=True``, and passing it without raises
+    ``ValueError``. ``extra_vetted_read_roots`` are the absolute vetted-ops
+    roots the harness itself rewrites the stable path to; they go to
+    :func:`dispatch` and :func:`vetted_ops_ask`. The other arguments are passed
+    to :func:`dispatch`. Each adapter renders the verdict in its own hook
+    format.
     """
+    if sandbox is not None and not can_ask:
+        raise ValueError("`sandbox` only serves a hook that can ask; pass it with can_ask=True")
     reason = dispatch(command, cwd, transcript_path, extra_vetted_read_roots=extra_vetted_read_roots)
     if reason:
         return Verdict("deny", reason)
-    ask = vetted_ops_ask(command)
+    ask = vetted_ops_ask(command, extra_roots=extra_vetted_read_roots)
     if not ask:
-        return None
+        if sandbox is None:
+            return None
+        try:
+            git_ask = vetted_git_ask(command, cwd, sandbox)
+        except Exception:
+            git_ask = None  # an advisory check: never break the shell
+        return Verdict("ask", git_ask) if git_ask else None
     if can_ask:
         return Verdict("ask", ask)
     return Verdict(
@@ -4679,6 +4665,10 @@ def evaluate(
         + " Override: MAGPIE_ALLOW_VETTED_PATH=1.",
     )
 
+
+# The vetted-git check imports the engine above and is loaded before the
+# adapters, which take ``Sandbox`` from here.
+from .vetted_git import Sandbox, vetted_git_ask  # noqa: E402
 
 # Exit codes for the harness-neutral entry point (``--opencode`` and any future
 # harness whose hook blocks on a non-zero child exit): 0 = allow, DENY = block.
@@ -4690,20 +4680,15 @@ DENY_EXIT = 2
 USAGE_EXIT = 64
 
 
-# Cap on ``--exec`` self-re-entry. A wrapper named e.g. ``git`` placed earlier on
-# ``$PATH`` that calls ``--exec git`` will have ``os.execvp`` re-resolve the bare
-# name back to itself and loop; this bound turns that runaway into a clear error.
-_EXEC_DEPTH_VAR = "_AGENT_GUARD_EXEC_DEPTH"
-_EXEC_DEPTH_MAX = 20
-
-
-# The adapters, one module per harness. They import the engine above, so they
-# are loaded last; ``cli`` routes to them and the hook commands stay as they were.
+# The adapters (one module per harness, plus the hook schema two of them
+# share) import the engine above, so they are loaded last; ``cli`` routes to
+# them and the hook commands stay as they were.
 from .harnesses.antigravity import antigravity_main  # noqa: E402
-from .harnesses.claude import _claude_event, main  # noqa: E402
+from .harnesses.claude import claude_event, main  # noqa: E402
 from .harnesses.codex import codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
-from .harnesses.grok import _grok_event, grok_main  # noqa: E402
+from .harnesses.freehand import freehand_main  # noqa: E402
+from .harnesses.grok import grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
 from .harnesses.opencode import opencode_main  # noqa: E402
@@ -4714,9 +4699,9 @@ def cli(argv: list[str] | None = None) -> int:
     """Route to the harness adapter named on the command line.
 
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
-    camelCase ``toolName`` / ``toolInput`` routes to :func:`_grok_event`;
+    camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
-    :func:`_claude_event`.
+    :func:`claude_event`.
     ``--opencode`` → the OpenCode adapter (:func:`opencode_main`).
     ``--pi`` / ``--goose`` → the Pi extension and the Goose hook, which use
     the same ``{"command", "cwd"}``
@@ -4737,6 +4722,8 @@ def cli(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args and args[0] == "--codex":
         return codex_main()
+    if args and args[0] == "--freehand":
+        return freehand_main()
     if args and args[0] in ("--opencode", "--pi", "--goose"):
         return opencode_main()
     if args and args[0] == "--kiro":
@@ -4755,8 +4742,8 @@ def cli(argv: list[str] | None = None) -> int:
         except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
-            return _grok_event(event)
-        return _claude_event(event)
+            return grok_event(event)
+        return claude_event(event)
     if args and args[0] == "--check":
         return check_main(args[1:])
     if args and args[0] == "--exec":

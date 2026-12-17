@@ -16,8 +16,9 @@
 # under the License.
 
 """The `vetted-git-redirect` guard: a plain branch-moving `git` command that
-Claude Code would run inside the sandbox is asked about, naming the
-`vetted-op-git` operation that does the same outside it."""
+the harness would run inside its sandbox is asked about, naming the
+`vetted-op-git` operation that does the same outside it. Claude Code is the
+harness that answers whether a line runs sandboxed."""
 
 import json
 import os
@@ -25,7 +26,9 @@ from pathlib import Path
 
 import pytest
 
+import agent_guard
 import agent_guard.policy_source
+import agent_guard.vetted_git
 from agent_guard.harnesses import claude
 
 REAL_POLICY_PATH = agent_guard.policy_source.DEFAULT_RELATIVE_PATH
@@ -55,7 +58,7 @@ def _env(monkeypatch):
             return "0" * 40 if word in BRANCHES else None
         return None
 
-    monkeypatch.setattr(claude, "_run", fake_run)
+    monkeypatch.setattr(agent_guard.vetted_git, "_run", fake_run)
 
 
 def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True):
@@ -80,15 +83,17 @@ def _project(tmp_path, *, policy=POLICY + GIT_TABLE, sandbox=None, approve=True)
     return root, home
 
 
-def ask(root, home, command, tool_input=None, cwd=None):
-    return claude.vetted_git_ask(
-        command,
-        str(cwd or root),
+def ask(root, home, command, tool_input=None, cwd=None, managed_dirs=()):
+    """The engine's vetted-git check, with Claude Code's sandbox answer for this project."""
+    cwd = str(cwd or root)
+    sandbox = claude.claude_sandbox(
         tool_input or {"command": command},
+        cwd,
         home=str(home),
         project_dir=str(root),
-        managed_dirs=(),
+        managed_dirs=managed_dirs,
     )
+    return agent_guard.vetted_git.vetted_git_ask(command, cwd, sandbox, home=str(home))
 
 
 @pytest.mark.parametrize(
@@ -227,18 +232,7 @@ def test_managed_settings_take_precedence(tmp_path):
     managed = tmp_path / "managed"
     managed.mkdir()
     (managed / "managed-settings.json").write_text(json.dumps({"sandbox": {"enabled": False}}))
-    command = "git rebase upstream/main"
-    assert (
-        claude.vetted_git_ask(
-            command,
-            str(root),
-            {"command": command},
-            home=str(home),
-            project_dir=str(root),
-            managed_dirs=(managed,),
-        )
-        is None
-    )
+    assert ask(root, home, "git rebase upstream/main", managed_dirs=(managed,)) is None
 
 
 def test_an_unsandboxed_call_is_not_asked_about_unless_the_settings_forbid_it(tmp_path):
@@ -334,7 +328,7 @@ def test_an_approved_copy_that_is_a_symlink_does_not_count(tmp_path):
 
 def test_without_the_shared_resolver_it_never_fires(tmp_path, monkeypatch):
     root, home = _project(tmp_path)
-    monkeypatch.setattr(claude, "policy_source", None)
+    monkeypatch.setattr(agent_guard.vetted_git, "policy_source", None)
     assert ask(root, home, "git rebase upstream/main") is None
 
 
@@ -384,3 +378,65 @@ def test_dispatch_never_denies_it(tmp_path):
     """The guard only asks: the deny-only adapters (`--check`, `--exec`, the others) let it through."""
     root, _home = _project(tmp_path)
     assert agent_guard.dispatch("git rebase upstream/main", cwd=str(root)) is None
+
+
+def test_evaluate_asks_only_with_a_sandbox_answer_and_a_hook_that_can_ask(tmp_path, monkeypatch):
+    root, home = _project(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    command = "git rebase upstream/main"
+    verdict = agent_guard.evaluate(
+        command, str(root), can_ask=True, sandbox=agent_guard.Sandbox(lambda _c: True, "the test files")
+    )
+    assert verdict and verdict.decision == "ask" and "vetted-git-redirect" in verdict.reason
+    assert (
+        agent_guard.evaluate(
+            command, str(root), can_ask=True, sandbox=agent_guard.Sandbox(lambda _c: False, "the test files")
+        )
+        is None
+    )
+    assert agent_guard.evaluate(command, str(root), can_ask=True) is None
+    # The check only advises: a hook that cannot ask never takes a sandbox answer.
+    with pytest.raises(ValueError, match="can_ask=True"):
+        agent_guard.evaluate(
+            command, str(root), can_ask=False, sandbox=agent_guard.Sandbox(lambda _c: True, "the test files")
+        )
+
+
+def test_the_sandbox_is_consulted_only_for_a_branch_moving_git_command(tmp_path):
+    root, home = _project(tmp_path)
+    seen = []
+
+    def runs_inside(command):
+        seen.append(command)
+        return True
+
+    sandbox = agent_guard.Sandbox(runs_inside, "the test files")
+    assert (
+        agent_guard.vetted_git.vetted_git_ask("git status && ls", str(root), sandbox, home=str(home)) is None
+    )
+    assert seen == []
+    reason = agent_guard.vetted_git.vetted_git_ask(
+        "git rebase upstream/main", str(root), sandbox, home=str(home)
+    )
+    assert seen == ["git rebase upstream/main"]
+    # What the sandbox keeps read-only is the adapter's to say.
+    assert reason and "which keeps the test files read-only" in reason
+
+
+def test_a_failing_sandbox_answer_never_breaks_the_shell(tmp_path, monkeypatch):
+    root, home = _project(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+
+    def broken(_command):
+        raise RuntimeError("settings unreadable")
+
+    assert (
+        agent_guard.evaluate(
+            "git rebase upstream/main",
+            str(root),
+            can_ask=True,
+            sandbox=agent_guard.Sandbox(broken, "the test files"),
+        )
+        is None
+    )
