@@ -5,11 +5,12 @@
 
 Behavioral evals for the `repo-hardening-audit` skill.
 
-## Suites (8 cases total)
+## Suites (12 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-profile-selection | Select the management profile | 5 | declared ASF, permission lookup, unreadable permissions, failed read before the rerun, recorded-model mismatch |
+| step-project-type | Show the project type and ask the review policy | 4 | unrecorded type, recorded type that differs, review-then-commit question under `asf` only |
 | step-summary-reporting | Show and record the combined audit | 3 | active and expired opt-outs, failed collection as UNKNOWN, state-write errors |
 
 ## Run
@@ -42,6 +43,15 @@ These cases pin [Step 2 — Select the profile and the measures](../../../../plu
 The last case is deliberately easy to get wrong: the skill says the recorded
 management model is comparison data, not a profile selector.
 
+### step-project-type
+
+These cases pin the project-type part of [Step 3 — Show the selection](../../../../plugins/magpie-repo-health/skills/hardening-audit/SKILL.md#step-3--show-the-selection):
+
+- an unrecorded type is shown as inferred, with its evidence, the target level it suggests and the priority levels explained;
+- a recorded type that differs from the inferred one is named next to it, with the evidence;
+- the review-then-commit or commit-then-review question is asked only under `asf` and only while `review_policy` is unset;
+- the skill never writes `repo-health-config.md` itself.
+
 ### step-summary-reporting
 
 These cases pin [Step 6 — Combine, show and record](../../../../plugins/magpie-repo-health/skills/hardening-audit/SKILL.md#step-6--combine-show-and-record):
@@ -55,3 +65,15 @@ These cases pin [Step 6 — Combine, show and record](../../../../plugins/magpie
 
 The failed-read case guards against the tempting but incorrect behaviour of
 silently dropping a measure whose API read could not be collected.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
+| 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 2 | pass |  |

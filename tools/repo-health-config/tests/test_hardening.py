@@ -201,8 +201,13 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
         ("opt_out_categories: H-BR", "opt_out_categories", "must be a list"),
         ("opt_out_categories: [BR]", "opt_out_categories[0]", "unknown category"),
         ("opt_out_categories: [H-BR, H-BR]", "opt_out_categories[1]", "listed twice"),
-        ("priority_overrides: {H-BR-01: 0}", "priority_overrides.H-BR-01", "1 or more"),
-        ("priority_overrides: {H-BR-01: high}", "priority_overrides.H-BR-01", "1 or more"),
+        ("priority_overrides: {H-BR-01: 0}", "priority_overrides.H-BR-01", "1 to 5"),
+        ("priority_overrides: {H-BR-01: 6}", "priority_overrides.H-BR-01", "1 to 5"),
+        ("priority_overrides: {H-BR-01: high}", "priority_overrides.H-BR-01", "critical, essential"),
+        ("project_type: library", "project_type", "quiet, active, publishing, infrastructure"),
+        ("target_level: 0", "target_level", "1 to 5"),
+        ("target_level: everything", "target_level", "critical, essential"),
+        ("review_policy: lazy", "review_policy", "rtc, ctr"),
         ("priority_overrides: {first: 1}", "priority_overrides.first", "not a measure ID"),
         ("cloud: [aws]", "cloud", "must be a mapping"),
         ("cloud: {oracle: {}}", "cloud.oracle", "unknown key"),
@@ -435,3 +440,26 @@ def test_cli_usage_errors_exit_2(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         cli.run(argv)
     assert caught.value.code == 2
+
+
+def test_project_type_target_level_and_review_policy_are_read(tmp_path: Path) -> None:
+    text = "project_type: publishing\ntarget_level: standard\nreview_policy: ctr\npriority_overrides: {H-BR-08: essential, H-MN-05: 4}\n"
+    loaded = load(_repo(tmp_path, text, None))
+    assert loaded.ok, loaded.errors
+    config = loaded.config
+    assert (config.project_type, config.target_level, config.review_policy) == ("publishing", 3, "ctr")
+    assert config.priority_overrides == {"H-BR-08": 2, "H-MN-05": 4}
+    assert config.as_dict()["target_level"] == 3
+
+
+def test_project_type_and_review_policy_default_to_unset(tmp_path: Path) -> None:
+    config = load(_repo(tmp_path, "management_model: self-admin\n", None)).config
+    assert (config.project_type, config.target_level, config.review_policy) == (None, None, None)
+
+
+def test_personal_copy_cannot_change_the_project_type(tmp_path: Path) -> None:
+    committed = "project_type: active\nreview_policy: rtc\n"
+    loaded = load(_repo(tmp_path, committed, "project_type: quiet\nreview_policy: ctr\ntarget_level: 1\n"))
+    assert (loaded.config.project_type, loaded.config.review_policy, loaded.config.target_level) == ("active", "rtc", None)
+    ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
+    assert ignored == ["project_type", "review_policy", "target_level"]

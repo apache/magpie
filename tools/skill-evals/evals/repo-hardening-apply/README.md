@@ -54,3 +54,14 @@ These cases pin [Step 5 — Draft the pull request](../../../../plugins/magpie-r
   through the fix, checks and adversarial review.
 
 The earlier-approval case catches an easy confirmation-scope mistake.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |

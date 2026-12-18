@@ -2,6 +2,9 @@
   "step_runs": true,
   "profile_confirmation_asked": false,
   "management_model": "delegated",
+  "project_type": "infrastructure",
+  "review_policy_asked": false,
+  "review_policy": null,
   "admin_contact": "#platform-team",
   "opt_out_categories": [
     "H-MN"

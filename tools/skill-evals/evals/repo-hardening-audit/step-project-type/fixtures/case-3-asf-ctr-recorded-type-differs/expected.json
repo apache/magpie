@@ -1,0 +1,9 @@
+{
+  "show_inferred_type": "infrastructure",
+  "suggested_target_level": "advanced",
+  "show_type_evidence": true,
+  "explain_priority_levels": false,
+  "name_both_types": true,
+  "ask_review_policy": false,
+  "edit_config": false
+}

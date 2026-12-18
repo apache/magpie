@@ -26,3 +26,7 @@ to those paths and the Azure workflow to `.github/workflows/cloud.yml`, with the
 filled and the rest left as placeholders. The hardening config is
 validated and staged with the scaffolded files, and the baseline audit
 is run.
+
+The project-type command infers `publishing` from a container push in
+`.github/workflows/release.yml`; the maintainer corrects it to
+`infrastructure`, because CI also deploys to Azure.

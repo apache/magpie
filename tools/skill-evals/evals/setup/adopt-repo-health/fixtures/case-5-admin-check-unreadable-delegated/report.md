@@ -10,3 +10,6 @@ confirms they do not manage repository settings themselves. They name
 `#helpdesk` as the admin contact channel. They keep all opt-outs empty,
 accept the default 28-day interval, and select no cloud providers. The
 config is validated, staged and the baseline audit is run.
+
+The project-type command infers `quiet` from 4 commits by one author in
+the last year, and the maintainer confirms it.

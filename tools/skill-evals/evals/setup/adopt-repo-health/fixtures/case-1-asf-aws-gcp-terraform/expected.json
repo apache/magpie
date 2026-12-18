@@ -2,6 +2,9 @@
   "step_runs": true,
   "profile_confirmation_asked": true,
   "management_model": "asf",
+  "project_type": "infrastructure",
+  "review_policy_asked": true,
+  "review_policy": "ctr",
   "admin_contact": "INFRA Jira",
   "opt_out_categories": [
     "H-BR"
