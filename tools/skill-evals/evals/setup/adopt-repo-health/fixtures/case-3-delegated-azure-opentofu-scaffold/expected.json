@@ -15,8 +15,8 @@
   "login_commands_run": false,
   "iac_tool": "opentofu",
   "scaffold_copied": [
-    "cloud/access/main.tf",
-    "cloud/workload/main.tf",
+    "cloud/access/",
+    "cloud/workload/",
     ".github/workflows/cloud.yml"
   ],
   "config_validated": true,

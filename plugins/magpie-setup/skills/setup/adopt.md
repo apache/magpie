@@ -627,13 +627,18 @@ as they are and are not re-asked.
 
    Ask separately whether to scaffold the access and workload layers and
    the matching workflow from the `hardening-apply` skill's
-   `templates/cloud/` directory now. On yes, copy the chosen provider's
-   `access/main.tf` and `workload/main.tf` and the chosen tool's
-   `workflows/cloud-<tool>.yml` into the repository, fill the
-   placeholders the answers already supply (the repository, environment
-   names and paths), leave the rest as placeholders rather than
-   guessing, report the copied paths, and stage them with the
-   configuration. Never run `terraform` or `tofu`, never run plan or
+   `templates/cloud/` directory now, following that directory's
+   `README.md`. On yes, copy the chosen provider's whole
+   `<provider>/access/` and `<provider>/workload/` directories to the
+   `access_path` and `workload_path` answers, and its
+   `workflows/cloud-<provider>.yml` to `.github/workflows/cloud.yml`.
+   Keep only the chosen tool's version file in each layer
+   (`versions.tofu` for OpenTofu, `versions.tf` for Terraform), and set
+   `IAC_BIN: terraform` in the workflow when the tool is Terraform. Fill
+   the placeholders the answers already supply (the repository,
+   environment names and paths), leave the rest as placeholders rather
+   than guessing, report the copied paths and the README's lock-file
+   step still to run, and stage them with the configuration. Never run `terraform` or `tofu`, never run plan or
    apply, and never widen the access layer's trust in this step. On no,
    record only the `cloud.iac` configuration.
 
