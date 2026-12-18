@@ -5,6 +5,8 @@
 
 Read from `SKILL.md` § *Runtime routing* when the selected harness is not Claude Code.
 
+A harness with no paragraph in this file is not routed yet: stop and report that, and do not continue with the Claude-specific procedure.
+
 When the active harness is Codex, follow the full verification contract in [docs/adapters/harnesses/codex.md](https://magpie.apache.org/docs/adapters/harnesses/codex/#verify), including its hook-trust, vetted-operation and isolation-gap checks.
 Report every Codex check and then stop.
 Do not interpret the Claude settings checks below as Codex requirements.
@@ -33,4 +35,16 @@ When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilo
 
 When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#verify): check with `grok inspect --json` that exactly one Magpie action-guard hook is active (the `magpie-agent-guard` plugin's, or the single project hook of a source or snapshot install), then probe one command Magpie permits and one known guard denial through the active Grok session.
 Report static and live checks separately, including any checks not run and the documented limits: the guard inspects shell commands only and does not sandbox native file tools, MCP tools or the rest of the process ([trust and security boundary](https://magpie.apache.org/docs/adapters/harnesses/grok/#trust-and-security-boundary)).
+Do not require Claude configuration; then stop before the Claude-specific checks below.
+
+When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#verify): check that the guard hook is registered, that `magpie-python` is installed, that `MAGPIE_AGENT_GUARD_SRC` names the engine's `src` directory where Kiro runs, and that the clean-environment wrapper provides `kiro-iso`.
+Then probe one command Magpie permits (`git status --short`) and one known guard denial (`git commit --dry-run --no-verify -m hook-probe`, refused with `agent-guard[no-verify]`) through the active Kiro session.
+Where a Kiro agent configuration exists, offer `sandbox-lint --kiro` and `permission-audit audit-kiro` on it.
+Report static and live checks separately, including any checks not run and the documented limits: Magpie adds no OS-level sandbox, and the guard inspects shell commands only.
+Do not require Claude configuration; then stop before the Claude-specific checks below.
+
+When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.md](https://magpie.apache.org/docs/adapters/harnesses/opencode/#verify): check that `plugin.js` is a symlink, not a copy, from the framework checkout in exactly one of `.opencode/plugin/` and `~/.config/opencode/plugin/`, that `magpie-python` is installed, and that the clean-environment wrapper provides `opencode-iso`.
+Then run the same allow and denial probes through the active OpenCode session.
+Offer `sandbox-lint --opencode` and `permission-audit audit-opencode` on `opencode.json`.
+Report static and live checks separately, including any checks not run and the documented limits: Magpie adds no OS-level sandbox, and the plugin inspects `bash` and `shell` commands only.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
