@@ -90,8 +90,9 @@ _COPILOT_GIT_READ: dict[str, frozenset[str]] = {
     "shortlog": frozenset(_COPILOT_GIT_REVISIONS | {"-s", "--summary", "--numbered", "-e", "--email", "-sn", "-sne", "--group"}),
 }  # fmt: skip
 # Short options whose value may be written onto the flag (`-n5`, `-U3`, `-L10,20`),
-# accepted that way only where the subcommand allows the option itself.
-_COPILOT_GIT_SHORT_VALUE = ("-n", "-U", "-L")
+# accepted that way only where the subcommand allows the option itself, and only
+# with the value's own shape: a count, or a line range.
+_COPILOT_GIT_SHORT_VALUE = {"-n": r"[0-9]+", "-U": r"[0-9]+", "-L": r"[0-9]+(,[+-]?[0-9]+)?"}
 # Configuration keys that make a git read run a program: the fsmonitor hook, a
 # pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
 # the signature check `log.showSignature` turns on with its gpg program.
@@ -234,7 +235,10 @@ def _copilot_git_read(subcommand: str, args: list[str]) -> bool:
             continue
         if arg in allowed:
             continue
-        if any(arg.startswith(short) and short in allowed for short in _COPILOT_GIT_SHORT_VALUE):
+        if any(
+            short in allowed and re.fullmatch(re.escape(short) + value, arg)
+            for short, value in _COPILOT_GIT_SHORT_VALUE.items()
+        ):
             continue
         return False
     return True
