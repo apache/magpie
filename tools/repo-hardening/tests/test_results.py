@@ -206,6 +206,19 @@ def test_commit_then_review_lowers_the_pr_review_measure_under_asf_only():
     assert effective_priority(br01, _config(), "asf") == (1, "catalogue")
 
 
+def test_commit_then_review_also_lowers_code_owner_review():
+    br06 = next(m for m in measures() if m["id"] == "H-BR-06")
+    assert effective_priority(br06, _config(review_policy="ctr"), "asf") == (4, "ctr")
+    assert effective_priority(br06, _config(review_policy="rtc"), "asf") == (2, "catalogue")
+
+
+def test_asf_priority_applies_under_asf_only():
+    cc02 = next(m for m in measures() if m["id"] == "H-CC-02")
+    assert effective_priority(cc02, _config(), "asf") == (5, "asf")
+    assert effective_priority(cc02, _config(), "self-admin") == (3, "catalogue")
+    assert effective_priority(cc02, _config(priority_overrides={"H-CC-02": 2}), "asf") == (2, "override")
+
+
 def test_override_wins_over_the_review_policy():
     br01 = next(m for m in measures() if m["id"] == "H-BR-01")
     config = _config(review_policy="ctr", priority_overrides={"H-BR-01": 2})
@@ -260,7 +273,7 @@ def test_asf_summary_asks_for_the_review_policy_until_it_is_recorded():
     assert "Review policy not recorded" in unrecorded
     assert "H-BR-01 is shown as critical, and would be advanced under commit-then-review" in unrecorded
     ctr = render(combine(_selection("asf"), [], _config(review_policy="ctr"), TODAY))
-    assert "commit-then-review (`review_policy: ctr`), so H-BR-01 is advanced" in ctr
+    assert "commit-then-review (`review_policy: ctr`), so H-BR-01 is advanced; H-BR-06 is advanced" in ctr
     other = render(combine(_selection("self-admin"), [], _config(review_policy="ctr"), TODAY))
     assert "Review policy" not in other
 

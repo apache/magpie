@@ -249,7 +249,7 @@ When `differs_from_recorded` is true, name both types and the evidence for the i
 Either way, recording `project_type` is the maintainer's change, never this skill's.
 
 Under `asf` only, when `config.review_policy` is unset, ask one structured question: does the project work review-then-commit (every change reviewed before it lands) or commit-then-review (committers land changes and review them afterwards)?
-Say that the answer sets the priority of H-BR-01, the approved-pull-request measure: critical under review-then-commit, advanced under commit-then-review.
+Say that the answer sets the priority of H-BR-01, the approved-pull-request measure (critical under review-then-commit, advanced under commit-then-review), and of H-BR-06, code-owner review, which is part of the same pull request rule (essential, or advanced).
 Pass the answer to Step 6 as `--review-policy rtc` or `--review-policy ctr`; with no answer, pass neither.
 
 ## Step 4 — Check the repository files

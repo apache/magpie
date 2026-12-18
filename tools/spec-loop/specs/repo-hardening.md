@@ -83,7 +83,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   Per measure or per category, with a required reason and an optional `until` date, in the committed project configuration; personal-layer opt-outs are marked as personal.
   Opted-out measures stay in the summary; an expired `until` turns them back into GAPs.
   Opt-outs of measures mapped to zizmor audits are mirrored into the zizmor configuration of `workflow-security-audit`.
-  `repo-hardening-report` applies the opt-outs, marks selected measures no check covered as UNKNOWN, and gives each measure a priority level from 1 (`critical`) to 5 (`exemplary`) (the catalogue's `priority`; under `asf` with `review_policy: ctr`, the measure's `ctr_priority`; above both, `priority_overrides`), orders by level then catalogue order,
+  `repo-hardening-report` applies the opt-outs, marks selected measures no check covered as UNKNOWN, and gives each measure a priority level from 1 (`critical`) to 5 (`exemplary`) (the catalogue's `priority`; under `asf`, the measure's `asf_priority`, and with `review_policy: ctr` its `ctr_priority`; above all of them, `priority_overrides`), orders by level then catalogue order,
   and settles the target level from `target_level`, the recorded `project_type`, or the type `repo-hardening-project-type` infers from the workflows and the git history.
   Open measures beyond the target are listed apart and left out of requests.
   It prints counts per category, the GAP and UNKNOWN rows with evidence, the opted-out measures, and the requests grouped by recipient (#2935).

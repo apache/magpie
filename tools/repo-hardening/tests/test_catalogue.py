@@ -130,9 +130,17 @@ def test_every_level_is_used() -> None:
     assert {m["priority"] for m in measures()} == {1, 2, 3, 4, 5}
 
 
-def test_only_the_pr_review_measure_depends_on_the_review_policy() -> None:
+def test_only_the_pull_request_rule_measures_depend_on_the_review_policy() -> None:
+    # H-BR-06's code-owner review is a parameter of H-BR-01's pull request rule,
+    # so the two move together.
     ctr = {m["id"]: (m["priority"], m["ctr_priority"]) for m in measures() if "ctr_priority" in m}
-    assert ctr == {"H-BR-01": (1, 4)}
+    assert ctr == {"H-BR-01": (1, 4), "H-BR-06": (2, 4)}
+
+
+def test_asf_priorities() -> None:
+    # ASF reports go to the private security lists; another intake needs security@apache.org.
+    asf = {m["id"]: (m["priority"], m["asf_priority"]) for m in measures() if "asf_priority" in m}
+    assert asf == {"H-CC-02": (3, 5)}
 
 
 def test_minimal_entry_is_valid() -> None:
@@ -207,6 +215,14 @@ def test_ctr_priority_is_valid_on_a_branch_measure() -> None:
 
 def test_refuses_ctr_priority_outside_the_branch_category() -> None:
     assert any("'ctr_priority' only fits" in m for m in _messages(_doc(_entry(ctr_priority=4))))
+
+
+def test_asf_priority_is_valid_on_any_measure() -> None:
+    assert _messages(_doc(_entry(asf_priority=5))) == []
+
+
+def test_refuses_asf_priority_outside_one_to_five() -> None:
+    assert any("'asf_priority' must be a whole number" in m for m in _messages(_doc(_entry(asf_priority=0))))
 
 
 def test_refuses_ctr_priority_outside_one_to_five() -> None:

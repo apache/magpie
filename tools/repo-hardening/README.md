@@ -55,6 +55,7 @@ The validator reads it with the standard library module `tomllib`.
 | `needs_admin` | `true` when the check reads a setting that only an admin can read |
 | `applies_to` | `all`, or `asf` for the `H-ASF-*` measures |
 | `priority` | `1` (critical) to `5` (exemplary): see [Hardening levels](../../docs/repo-health/hardening-levels.md) |
+| `asf_priority` | Optional: the priority under the `asf` profile, where ASF-wide rules change what the measure is worth |
 | `ctr_priority` | Optional, branch measures only: the priority under the `asf` profile when the project records `review_policy: ctr` |
 | `detect` | What the check reads |
 | `zizmor_audits` | zizmor audits that cover the measure |
@@ -111,7 +112,7 @@ It refuses:
 - duplicate IDs, and IDs that do not match `^H-(BR|WF|SC|CL|DP|RL|CC|MN|ASF)-\d{2}$`;
 - a `category` that differs from the ID prefix;
 - missing or unknown fields, and fields of the wrong type;
-- `check_kind` or `applies_to` values outside the lists above, and a `priority` or `ctr_priority` that is not a whole number from 1 to 5;
+- `check_kind` or `applies_to` values outside the lists above, and a `priority`, `asf_priority` or `ctr_priority` that is not a whole number from 1 to 5;
 - a `ctr_priority` on a measure outside the `BR` category;
 - zizmor audit names that are not in the allowlist kept in the validator (`ZIZMOR_AUDITS`);
 - `applies_to = "asf"` on an ID other than `H-ASF-*`, and the reverse;
@@ -322,8 +323,8 @@ Every check command writes the same result file, and `--results` takes one or mo
   An opt-out (per measure, or per category from `opt_out_categories`) makes the measure `OPTED-OUT` and keeps the checked status beside it.
   It holds through its `until` day (judged on `--today`, default today in UTC); after that the checked status applies again and the opt-out is listed as expired.
   Opt-outs from the personal layer are marked as personal.
-- Each measure gets a priority level: the catalogue's `priority`; under `asf`, its `ctr_priority` when the config records `review_policy: ctr`;
-  and above both, the config's `priority_overrides` entry (a number from 1 to 5 or a level name).
+- Each measure gets a priority level: the catalogue's `priority`; under `asf`, its `asf_priority`, and its `ctr_priority` when the config records `review_policy: ctr`;
+  and above all of them, the config's `priority_overrides` entry (a number from 1 to 5 or a level name).
   `--review-policy rtc|ctr` passes an answer the maintainer gave during the run; it applies only when none is recorded, and the summary asks to record it.
   Measures are listed by level, then catalogue order.
 - The target level is the config's `target_level`, else the one its `project_type` suggests, else the one the type in `--project-type` (the `repo-hardening-project-type --out` file) suggests.

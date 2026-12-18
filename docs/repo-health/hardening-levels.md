@@ -9,6 +9,7 @@
   - [The project types](#the-project-types)
   - [Choosing](#choosing)
   - [Review-then-commit and commit-then-review (ASF)](#review-then-commit-and-commit-then-review-asf)
+  - [Private vulnerability reports (ASF)](#private-vulnerability-reports-asf)
   - [How ASF projects map to the types](#how-asf-projects-map-to-the-types)
   - [Related](#related)
 
@@ -93,8 +94,17 @@ Both are legitimate; the choice is the project's own.
 H-BR-01, which requires an approved pull request for every change to the default branch, is the RTC rule written into branch protection.
 For an RTC project it is `critical`; for a CTR project it is `advanced`,
 so the audit does not press a project to change its review rules, while projects with more at stake are still pointed at it.
-Record the answer as `review_policy: rtc` or `review_policy: ctr`; until it is recorded, the audit asks and shows H-BR-01 as `critical`.
+H-BR-06, required code-owner review, moves with it from `essential` to `advanced`:
+GitHub requires code-owner review only as part of the same pull request rule.
+Record the answer as `review_policy: rtc` or `review_policy: ctr`; until it is recorded, the audit asks and shows both at their RTC levels.
 Outside the ASF profile the question is not asked.
+
+## Private vulnerability reports (ASF)
+
+H-CC-02 turns on GitHub's private vulnerability reporting.
+Elsewhere it is `standard`; under the ASF profile it is `exemplary`.
+ASF projects take reports on their private security lists,
+and a project that wants another intake agrees it with security@apache.org first.
 
 ## How ASF projects map to the types
 

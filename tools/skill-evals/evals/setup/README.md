@@ -161,6 +161,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-16 | `02c4648a` (feat/upgrade-vetted-op-grant) | `opus[1m]` | 2 | pass |  |
 | 2026-12-14 | `be35158f` (feat/security-model-neutral-companion) | `opus[1m]` | 1 | pass |  |

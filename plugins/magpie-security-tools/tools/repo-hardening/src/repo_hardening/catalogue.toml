@@ -27,6 +27,8 @@
 #   needs_admin      the check reads a setting only an admin can read
 #   applies_to       all | asf (only H-ASF-* entries are asf)
 #   priority         1 critical | 2 essential | 3 standard | 4 advanced | 5 exemplary
+#   asf_priority     optional: the priority under the asf profile, where ASF-wide
+#                    rules change what the measure is worth
 #   ctr_priority     optional: the priority under the asf profile when the project
 #                    works commit-then-review (review_policy: ctr)
 #   detect           what the check reads
@@ -134,6 +136,7 @@ check_kind = ["R", "A"]
 needs_admin = false
 applies_to = "all"
 priority = 2
+ctr_priority = 4
 detect = "CODEOWNERS entries for workflow, settings and release paths, and require_code_owner_review in the default-branch ruleset"
 zizmor_audits = []
 origin = "new (GitHub hardening guide)"
@@ -1030,12 +1033,13 @@ check_kind = ["A"]
 needs_admin = true
 applies_to = "all"
 priority = 3
+asf_priority = 5
 detect = "The private advisory intake setting of the repository"
 zizmor_audits = []
 origin = "Airflow"
 
 [measure.routes]
-asf = "INFRA ticket"
+asf = "Ask security@apache.org first: ASF reports go to the private security lists, and another intake needs its agreement; then an INFRA ticket"
 self-admin = "Repository setting through the API"
 delegated = "Draft a request to the repository admins to enable the private advisory intake"
 

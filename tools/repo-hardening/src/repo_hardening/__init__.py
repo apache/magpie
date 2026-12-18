@@ -53,9 +53,11 @@ LEVEL_MEANING = {
     "advanced": "projects that publish from CI or run their own cloud or runners",
     "exemplary": "nice to have",
 }
-# Optional catalogue fields: ``ctr_priority`` replaces ``priority`` under the
-# asf profile when the project works commit-then-review.
-OPTIONAL_FIELDS = ("ctr_priority",)
+# Optional catalogue fields, both read under the asf profile only:
+# ``asf_priority`` replaces ``priority`` where ASF-wide rules change what the
+# measure is worth, and ``ctr_priority`` replaces both when the project works
+# commit-then-review.
+OPTIONAL_FIELDS = ("asf_priority", "ctr_priority")
 
 
 def level_name(priority: int) -> str:

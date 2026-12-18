@@ -590,6 +590,7 @@ as they are and are not re-asked.
    Under `asf` only, ask whether the project works review-then-commit (every change is reviewed before it lands) or commit-then-review (committers land changes and review them afterwards).
    Explain that the answer sets the priority of H-BR-01, the measure that requires an approved pull request for every change:
    critical under review-then-commit, and lower (advanced) under commit-then-review, so the audit does not press a project to change its own review rules.
+   H-BR-06, code-owner review, is part of the same pull request rule and moves with it.
    Write `review_policy: rtc` or `review_policy: ctr`; never infer it from branch protection or from the history.
    Outside `asf`, neither ask nor write `review_policy`.
 

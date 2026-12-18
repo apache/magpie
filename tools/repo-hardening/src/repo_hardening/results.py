@@ -30,8 +30,8 @@ commands, and the loaded ``repo_health.hardening`` configuration
   the opt-out is listed as expired.  Opt-outs from the personal layer are
   marked as personal;
 * gives every measure its priority level (1 critical to 5 exemplary): the
-  catalogue's ``priority``, its ``ctr_priority`` under the asf profile when
-  the project records ``review_policy: ctr``, or the project's
+  catalogue's ``priority``; under the asf profile its ``asf_priority``, and its
+  ``ctr_priority`` when the project records ``review_policy: ctr``; or the project's
   ``priority_overrides`` entry; and orders the measures by it, then by
   catalogue order;
 * settles the target level: an explicit ``target_level``, else the one the
@@ -334,14 +334,18 @@ def effective_priority(
 ) -> tuple[int, str]:
     """``(priority, source)`` of one measure for this project.
 
-    The catalogue's ``priority``; under the asf profile, its ``ctr_priority`` when
-    the project records ``review_policy: ctr``; and above both, the project's
-    ``priority_overrides`` entry.
+    The catalogue's ``priority``; under the asf profile, its ``asf_priority``,
+    and its ``ctr_priority`` when the project records ``review_policy: ctr``;
+    and above all of them, the project's ``priority_overrides`` entry.
     """
     priority, source = parse_level(measure.get("priority")) or DEFAULT_PRIORITY, "catalogue"
-    ctr = parse_level(measure.get("ctr_priority"))
-    if profile == "asf" and config.get("review_policy") == "ctr" and ctr is not None:
-        priority, source = ctr, "ctr"
+    if profile == "asf":
+        asf = parse_level(measure.get("asf_priority"))
+        if asf is not None:
+            priority, source = asf, "asf"
+        ctr = parse_level(measure.get("ctr_priority"))
+        if config.get("review_policy") == "ctr" and ctr is not None:
+            priority, source = ctr, "ctr"
     override = parse_level((config.get("priority_overrides") or {}).get(str(measure.get("id"))))
     if override is not None:
         priority, source = override, "override"

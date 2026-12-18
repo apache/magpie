@@ -569,7 +569,8 @@ A closing section holds the drafted INFRA ticket or admin request, grouping rela
 Every measure has a priority level from 1 (`critical`) to 5 (`exemplary`); H-WF-04, H-SC-01, H-SC-02, H-CL-01, H-CL-02, H-BR-01 and H-RL-01 are among the critical ones.
 The project type (`quiet`, `active`, `publishing`, `infrastructure`), inferred from the repository and confirmed by the maintainers, suggests a target level;
 open measures beyond it are listed apart and left out of requests.
-Under `asf`, a commit-then-review project records `review_policy: ctr`, which lowers H-BR-01 to `advanced`.
+Under `asf`, a commit-then-review project records `review_policy: ctr`, which lowers H-BR-01 and H-BR-06 to `advanced`,
+and H-CC-02 (private vulnerability reporting) is `exemplary`, since ASF reports go to the private security lists.
 Projects may move a measure to another level in config, and hide a measure only by opting out.
 [Hardening levels](../repo-health/hardening-levels.md) explains the levels and types for maintainers.
 

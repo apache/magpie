@@ -232,7 +232,7 @@ repo_health:
     project_type: null
     # Only to aim above or below what project_type suggests: 1 to 5 or a level name.
     target_level: null
-    # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01.
+    # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
     review_policy: null
 
     # Cloud providers CI reaches, checked read-only through single sign-on.
