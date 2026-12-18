@@ -10,12 +10,10 @@ description: |
   Prepare the repository-hardening changes a maintainer picks from the
   audit summary. File changes (workflows, dependabot.yml, CODEOWNERS,
   SECURITY.md, and .asf.yaml under the asf profile) become one local
-  commit after the user approves the diff; the PR text is a draft the
-  user confirms before anything is pushed. Repository settings become
-  vetted writes the user confirms one by one (self-admin), or INFRA
-  ticket and admin request drafts. Cloud gaps become Terraform or
-  OpenTofu drafts marked access or workload with an apply order, and
-  Magpie never runs plan or apply.
+  commit after the user approves the diff, with a PR draft the user
+  confirms. Settings become confirmed vetted writes (self-admin) or
+  INFRA ticket and admin request drafts. Cloud gaps become Terraform
+  or OpenTofu drafts in apply order; Magpie never runs plan or apply.
 when_to_use: |
   Invoke when a maintainer says "apply the hardening changes", "fix the
   hardening gaps", "harden the workflows", or picks measures from a
