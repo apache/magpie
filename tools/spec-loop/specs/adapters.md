@@ -433,9 +433,13 @@ by swapping the adapter, not the skill.
   active VCS backend, so skills call the abstract operation
   and the backend is detected from the working copy or forced with
   `--backend`/`$MAGPIE_VCS`.
-  `git`, `hg`, `fossil`, and `svn` are complete backends; `svn` maps the
-  operations onto the centralized model — no staging area (`commit` records
-  every working-copy change), `fetch` a no-op, `push` refused (#602).
+  `git`, `hg`, `fossil`, `svn`, and `jj` (Jujutsu) are complete backends;
+  `svn` maps the operations onto the centralized model — no staging area
+  (`commit` records every working-copy change), `fetch` a no-op, `push`
+  refused (#602). `jj` snapshots the working copy into `@` (so `stage` is
+  a no-op and `commit` records `@` and starts a new change), models
+  branches as bookmarks that advance with commits, and `update` fetches
+  then rebases onto `trunk()` (#603).
   The `svn` backend needs Subversion 1.9+ (an older `svn` reports as
   unavailable) and runs every call `--non-interactive`, so a missing
   credential fails instead of prompting; on `svn` a change goes public at
@@ -603,10 +607,11 @@ by swapping the adapter, not the skill.
    privacy/credential handling, operations, and config keys.
 5. Mail-adapter tests prove private fetched content crosses the
    Privacy-LLM/redaction boundary before model-facing skill context.
-6. `magpie-vcs` drives Git, Mercurial, Fossil, and Subversion working
-   copies through the same abstract operations; on Subversion `fetch` is a
-   no-op, `push` and `diff --cached` are refused, and every `svn` call is
-   non-interactive (#1609).
+6. `magpie-vcs` drives Git, Mercurial, Fossil, Subversion, and Jujutsu
+   working copies through the same abstract operations; on Subversion
+   `fetch` is a no-op, `push` and `diff --cached` are refused, and every
+   `svn` call is non-interactive (#1609); on Jujutsu `stage` is a no-op,
+   branches are bookmarks, and `update` rebases onto `trunk()` (#603).
 7. The drafting backend is Gmail or Maildir: the person's
    `tools.mail_create.backend` in `user.md`, else the project's
    `mail_create.backend` in `project.md`, else `gmail`. Every security

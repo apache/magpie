@@ -11,6 +11,7 @@
   - [The abstraction](#the-abstraction)
   - [Backends](#backends)
     - [Subversion (centralized model)](#subversion-centralized-model)
+    - [Jujutsu (jj)](#jujutsu-jj)
     - [Adding a backend](#adding-a-backend)
   - [Subversion-hosted projects](#subversion-hosted-projects)
     - [What `probe` detects](#what-probe-detects)
@@ -30,7 +31,7 @@
 
 **Kind:** implementation
 
-**Vendor:** Git
+**Vendor:** Git + Mercurial + Fossil + Subversion + Jujutsu
 
 Runnable implementation of the **source-control (VCS) capability**
 documented in
@@ -55,9 +56,11 @@ VCS the project enables under *Tools enabled → Source control*.
 - **Runtime:** Python 3.14 run via `uv`; stdlib-only (no runtime
   dependencies). The `dev` group pulls `pytest`, `ruff`, `mypy`.
 - **CLIs:** Depends on the active backend — the tool shells out to the
-  underlying VCS binary: `git`, `hg`, `fossil` or `svn` (Subversion
+  underlying VCS binary: `git`, `hg`, `fossil`, `svn` (Subversion
   1.9+, for `info --show-item` and `cleanup --remove-unversioned`; an
-  older `svn` is reported as not installed and every operation errors).
+  older `svn` is reported as not installed and every operation errors) or
+  `jj` (Jujutsu; a release with `jj bookmark` and `jj git push --bookmark`,
+  tested with 0.48).
 - **Credentials / auth:** None of its own; operations that reach the
   remote inherit whatever auth the underlying VCS/remote needs. `svn`
   runs `--non-interactive`, so it uses a cached credential
@@ -131,6 +134,7 @@ scrub) must gate those operations instead.
 | `hg` (Mercurial) | **complete** | Mercurial VCS support |
 | `fossil` | **complete** | Fossil SCM; pairs with the [`tools/fossil`](https://github.com/apache/magpie/blob/main/tools/fossil) forge bridge |
 | `svn` (Subversion) | **complete** | centralized model (`distributed = False`); see below |
+| `jj` (Jujutsu) | **complete** | Jujutsu VCS support; see below |
 
 ### Subversion (centralized model)
 
@@ -175,9 +179,36 @@ Supported scope, and what is not:
   exists on the server and the working copy stays where it was; recover
   with `switch <name>`, not another `new-branch`.
 
+### Jujutsu (jj)
+
+The `jj` backend maps the operations onto Jujutsu's snapshot model and
+bookmarks:
+
+| Operation | JJ behaviour |
+|---|---|
+| `branch` | the local bookmark on `@` (the working-copy change), else on `@-`; empty when neither carries one |
+| `new-branch <name>` | `jj bookmark create <name> -r @`: a bookmark on the working-copy change, which follows edits as Jujutsu snapshots `@` and lands on the commit `commit` records |
+| `switch <ref>` | `jj new <ref>`: a new working-copy change on top of `<ref>` |
+| `status` | `jj diff --summary` |
+| `diff [--base] [--cached]` | `jj diff --git [--from <base>]`; no staging area, so `--cached` shows the same working-copy change `commit` records |
+| `stage <paths…>` | no-op beyond refusing an empty list: Jujutsu snapshots the working copy into `@` automatically |
+| `commit -m` | `jj commit -m <msg>` records `@` and starts a new working-copy change; when `@` carried no bookmark, the bookmark on `@-` advances to the new commit |
+| `log` | `jj log --no-graph -r '::@- ~ root()'` (the committed history, excluding the working-copy change), one `<change-id> <subject>` line per commit; `--grep` / `--author` are regexes matched on the subject / author, `--since` takes an ISO 8601 date and compares the committer timestamp, and paths filter to commits touching them |
+| `cat <rev> <path>` | `jj file show -r <rev> <path>` |
+| `fetch [remote] [ref]` | `jj git fetch [--remote <remote>] [--branch <ref>]` |
+| `push [-u] <remote> <ref>` | `jj git push --remote <remote> --bookmark <ref>`; `-u` is a no-op because Jujutsu tracks a pushed bookmark automatically |
+| `update` | `jj git fetch`, then `jj rebase -d 'trunk()'` to move the working copy and its branch onto the updated trunk without merging |
+| `checkout <url> <dest>` | `jj git clone <url> <dest>` |
+| `reset-worktree` | `jj restore` (ignored files are preserved) |
+
+A colocated Jujutsu/Git repository contains both `.jj` and `.git`; the
+registry lists `jj` before `git`, so detection resolves it to `jj`.
+Detection requires a Jujutsu release that provides `jj bookmark` and
+`jj git push --bookmark` (tested with 0.48).
+
 ### Adding a backend
 
-A VCS bridge (e.g. #603 Jujutsu) implements a concrete `VCSBackend`
+A VCS bridge (e.g. #605 Perforce) implements a concrete `VCSBackend`
 subclass — `detect()`, the read operations, the write operations — and
 registers it in `BACKENDS`; nothing else changes: detection, dispatch,
 the CLI, and every skill that calls `magpie-vcs` pick it up
@@ -211,7 +242,7 @@ It also carries `path`, `backend` and `root`, as `detect` and `root` would print
 | `svn-working-copy` | a `.svn/` directory at or above the path; read with `svn info --xml`, or from `.svn/wc.db` when `svn` 1.9+ is missing or fails | yes |
 | `git-svn-clone` | `svn-remote.<name>.url` in the git config; the line of work is that URL plus the `fetch` path | from `.git/svn/.metadata` once git-svn has fetched, else `null` |
 | `git-svn-mirror` | no `svn-remote`, but HEAD's message carries a `git-svn-id: <url>@<rev> <uuid>` trailer, as on a mirror built with git-svn | `null`: not knowable offline |
-| `git`, `hg`, `fossil` | anything else that backend detects | — |
+| `git`, `hg`, `fossil`, `jj` | anything else that backend detects | — |
 | `none` | no working copy | — |
 
 `layout` is `trunk/branches/tags` when the URL contains one of those markers (the rightmost wins, as in the [`svn` backend](#subversion-centralized-model)), and `other` otherwise.
@@ -262,7 +293,8 @@ which must not let a change reach a public surface before the security team clea
   and the flow: `pull-request` (distributed; the change becomes public at `push`)
   or `patch-then-commit` (`svn`; public at `new-branch` and `commit`).
   `--declared` takes the manifest's *Tools enabled → Source control* value
-  (`github`, `git`, `asf-svn`, `svn`, `subversion`, `hg`, `fossil`);
+  (`github`, `git`, `asf-svn`, `svn`, `subversion`, `hg`, `fossil`, `jj`,
+  `jujutsu`);
   a working copy that contradicts it exits `2`, and with no working copy the declared value decides.
 - **`scrub`** checks a commit message (`-F`), the lines the working-copy diff adds (`--diff`) or a patch adds (`--diff-file`),
   and a branch name (`--branch`) for embargoed wording:

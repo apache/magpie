@@ -20,8 +20,8 @@
 This module extracts the abstraction documented in
 ``tools/github/source-control.md`` into runnable code: one abstract
 :class:`VCSBackend` interface listing the operations the dev-loop skills
-need, and complete Git, Mercurial, Fossil, and Subversion backends. Further
-VCS bridges (Jujutsu #603, Perforce #605) plug in as new backends.
+need, and complete Git, Mercurial, Fossil, Subversion, and Jujutsu
+backends. Further VCS bridges (Perforce #605) plug in as new backends.
 
 A skill calls the abstract operation (``magpie-vcs diff``) instead of a raw
 ``git`` command; the active backend is detected from the working copy (or
@@ -50,6 +50,7 @@ from magpie_vcs import publication
 __all__ = [
     "BACKENDS",
     "GitBackend",
+    "JujutsuBackend",
     "MercurialBackend",
     "SubversionBackend",
     "VCSBackend",
@@ -651,6 +652,169 @@ class FossilBackend(VCSBackend):
         return _run(["fossil", "cat", path, "-r", rev], self.root)
 
 
+_JJ_LOG_TEMPLATE = (
+    r'change_id.short() ++ "\t" ++ author.name() ++ "\t" ++ author.email() ++ "\t" ++ '
+    r'committer.timestamp() ++ "\t" ++ description.first_line() ++ "\n"'
+)
+_JJ_TIMESTAMP_OFFSET = re.compile(r" ([+-]\d{2}:\d{2})$")
+
+
+def _parse_jj_timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(_JJ_TIMESTAMP_OFFSET.sub(r"\1", value.strip()))
+    except ValueError as exc:
+        raise VCSError(f"jj log: could not parse commit timestamp {value!r}") from exc
+    return parsed.astimezone() if parsed.tzinfo is None else parsed
+
+
+class JujutsuBackend(VCSBackend):
+    """Jujutsu (jj) binding of the source-control capability."""
+
+    name = "jj"
+    distributed = True
+
+    @classmethod
+    @override
+    def detect(cls, start: Path) -> Path | None:
+        for d in (start, *start.parents):
+            if (d / ".jj").exists():
+                return d
+        return None
+
+    @classmethod
+    @override
+    def is_available(cls) -> bool:
+        try:
+            subprocess.run(["jj", "--version"], capture_output=True, check=True)
+        except OSError, subprocess.CalledProcessError:
+            return False
+        return True
+
+    def _local_bookmarks(self, rev: str) -> list[str]:
+        return _run(["jj", "log", "--no-graph", "-r", rev, "-T", "local_bookmarks"], self.root).split()
+
+    @override
+    def status(self) -> str:
+        return _run(["jj", "diff", "--summary"], self.root)
+
+    @override
+    def current_branch(self) -> str:
+        for rev in ("@", "@-"):
+            names = self._local_bookmarks(rev)
+            if names:
+                return " ".join(names)
+        return ""
+
+    @override
+    def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
+        # Jujutsu has no staging area: every working-copy change is part of
+        # the working-copy commit @ that commit records, so cached and
+        # uncached diffs show the same change.
+        args = ["jj", "diff", "--git"]
+        if base:
+            args.extend(["--from", base])
+        if paths:
+            args.extend(["--", *paths])
+        return _run(args, self.root)
+
+    @override
+    def log(
+        self,
+        max_count: int | None = None,
+        grep: str | None = None,
+        author: str | None = None,
+        since: str | None = None,
+        paths: Sequence[str] = (),
+    ) -> str:
+        if max_count is not None and max_count <= 0:
+            return ""
+        try:
+            grep_re = re.compile(grep) if grep else None
+            author_re = re.compile(author) if author else None
+        except re.error as exc:
+            raise VCSError(f"jj log: invalid pattern: {exc}") from exc
+        since_dt: datetime | None = None
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise VCSError(f"jj log --since needs an ISO 8601 date, got {since!r}") from exc
+            if since_dt.tzinfo is None:
+                since_dt = since_dt.astimezone()
+        args = ["jj", "log", "--no-graph", "-r", "::@- ~ root()", "-T", _JJ_LOG_TEMPLATE]
+        if paths:
+            args.extend(["--", *paths])
+        lines: list[str] = []
+        for raw in _run(args, self.root).splitlines():
+            fields = raw.split("\t", 4)
+            if len(fields) != 5:
+                continue
+            change_id, name, email, stamp_text, subject = fields
+            if grep_re and not grep_re.search(subject):
+                continue
+            if author_re and not author_re.search(f"{name} <{email}>"):
+                continue
+            if since_dt is not None and _parse_jj_timestamp(stamp_text) < since_dt:
+                continue
+            lines.append(f"{change_id} {subject}".rstrip())
+            if max_count is not None and len(lines) >= max_count:
+                break
+        return "".join(f"{line}\n" for line in lines)
+
+    @override
+    def create_branch(self, name: str) -> None:
+        # Captured so the empty-working-copy notice does not reach stderr.
+        _run(["jj", "bookmark", "create", "-r", "@", "--", name], self.root)
+
+    @override
+    def switch(self, ref: str) -> None:
+        _run(["jj", "new", "--", ref], self.root, capture=False)
+
+    @override
+    def stage(self, paths: Sequence[str]) -> None:
+        if not paths:
+            raise VCSError("stage: refusing to stage nothing")
+
+    @override
+    def commit(self, message: str) -> None:
+        advance = [] if self._local_bookmarks("@") else self._local_bookmarks("@-")
+        _run(["jj", "commit", "-m", message], self.root, capture=False)
+        for name in advance:
+            _run(["jj", "bookmark", "set", name, "-r", "@-"], self.root)
+
+    @override
+    def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
+        args = ["jj", "git", "fetch"]
+        if remote:
+            args.extend(["--remote", remote])
+        if ref:
+            args.extend(["--branch", ref])
+        _run(args, self.root, capture=False)
+
+    @override
+    def update(self) -> None:
+        _run(["jj", "git", "fetch"], self.root, capture=False)
+        _run(["jj", "rebase", "-d", "trunk()"], self.root, capture=False)
+
+    @classmethod
+    @override
+    def checkout(cls, url: str, dest: Path) -> None:
+        _require_new_dest(dest)
+        _run(["jj", "git", "clone", "--", url, str(dest)], dest.parent, capture=False)
+
+    @override
+    def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
+        _run(["jj", "git", "push", "--remote", remote, "--bookmark", ref], self.root, capture=False)
+
+    @override
+    def reset_worktree(self) -> None:
+        _run(["jj", "restore"], self.root, capture=False)
+
+    @override
+    def cat(self, rev: str, path: str) -> str:
+        return _run(["jj", "file", "show", "-r", rev, "--", path], self.root)
+
+
 def _split_layout(base: str, parts: Sequence[str]) -> tuple[str, str, str] | None:
     """Split the path ``parts`` below ``base`` at the line of work.
 
@@ -975,7 +1139,10 @@ class SubversionBackend(VCSBackend):
 
 
 # Registry, in detection-priority order. New VCS bridges register here.
+# Jujutsu precedes Git: a colocated jj/Git repository carries both .jj and
+# .git at the same root, and detection keeps the first match on a tie.
 BACKENDS: tuple[type[VCSBackend], ...] = (
+    JujutsuBackend,
     GitBackend,
     MercurialBackend,
     FossilBackend,
@@ -1138,7 +1305,7 @@ def probe(start: Path) -> dict[str, object]:
     Read-only and offline: it reads working-copy metadata (``svn info``, ``.svn/wc.db``,
     git config, ``.git/svn/.metadata``, HEAD's message) and never runs a command that
     reaches a server. ``kind`` is ``svn-working-copy``, ``git-svn-clone``, ``git-svn-mirror``,
-    another backend's name (``git``, ``hg``, ``fossil``) or ``none``; ``proposal`` holds the
+    another backend's name (``git``, ``hg``, ``fossil``, ``jj``) or ``none``; ``proposal`` holds the
     ``project.md`` values a Subversion-hosted project would declare, else ``None``.
     """
     notes: list[str] = []
