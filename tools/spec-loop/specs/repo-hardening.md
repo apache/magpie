@@ -108,8 +108,9 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   File checks marked UNKNOWN show what to confirm without blocking the run.
   It opens nothing and keeps audit state off the checkout.
 - **Cloud providers.**
-  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so has the Google Cloud adapter (`cloud/gcp.py`); the AWS and Azure adapters remain planned. Adapters use read-only calls through vetted ops and the maintainer's read-only login, and report UNKNOWN for anything they could not read.
+  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so have the Google Cloud, AWS and Azure adapters (`cloud/gcp.py`, `cloud/aws.py`, `cloud/azure.py`). Adapters use read-only calls through vetted ops and the maintainer's read-only login, and report UNKNOWN for anything they could not read.
   The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 remain with the configuration-as-code work in T20b.
+  `StorageProtection.retention_days` is how long an earlier version stays recoverable: with versioning on, the age at which a lifecycle rule deletes noncurrent versions, or `UNBOUNDED` when no rule expires them; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and a lifecycle `Delete` on the current object's age does not shorten it. `None` still means the provider does not record retention.
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
   H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
@@ -178,7 +179,7 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 ## Known gaps
 
 - **Cloud implementation remains.**
-  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, cloud draft recipes, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the Google Cloud adapter and the apply skill's cloud configuration templates; the AWS and Azure adapters remain proposed, tracked in [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, cloud draft recipes, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the three cloud adapters (Google Cloud, AWS, Azure) and the apply skill's cloud configuration templates; the H-CL-09 through H-CL-12 checks remain with T20b.
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
   <!-- gap-closes-when: none (narrative) -->
