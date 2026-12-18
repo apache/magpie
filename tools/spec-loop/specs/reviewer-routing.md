@@ -132,9 +132,13 @@ side: a grounded brief a human acts on, not a state change.
   Load is the count of open PRs on `<upstream>` with a review requested from
   the member; at or above `max_reviews` (default 5) the member is
   `OVERLOADED`.
-  When any roster area matches the item (a label, a path prefix, or a
-  title-inferred area), only members with a match are eligible; when none
-  does, every member is.
+  `propose` checks every declared area for an exact match against labels
+  and title-inferred areas (`--area`), ignoring case and preserving slashes.
+  For entries containing `/`, it also removes leading slashes from the
+  entry and checks it as a case-sensitive prefix of each changed path.
+  Multiple signals matching the same entry count as one area match.
+  If any area matches, only members with a match are eligible.
+  Otherwise, every member is eligible.
   An overloaded member never takes the primary slot, and is the backup only
   when no other eligible member remains. Ties break alphabetically.
   When no non-overloaded eligible member exists, the output is
