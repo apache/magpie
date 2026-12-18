@@ -31,8 +31,8 @@ Release skills use project-specific configuration:
 - 🚆 **Release trains** — `release-trains.md` for `prepare` and `archive-sweep`
 
 The distribution, approval and announcement backends are set in `release-management-config.md`.
-Configure personally with `/magpie-setup:setup config`.
-Team adoption with `/magpie-setup:setup adopt` is a maintainer decision.
+Configure personally with `setup config`.
+Team adoption with `setup adopt` is a maintainer decision.
 
 ## 💬 Just ask
 

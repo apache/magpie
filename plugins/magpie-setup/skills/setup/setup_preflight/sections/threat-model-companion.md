@@ -22,7 +22,7 @@ applies, in one or two lines:
 - **`threat-model-rubric-changed`** — the model at `facts.model.path` records
   `facts.model.name facts.model.version @ facts.model.commit`, and the installed copy is
   `facts.installed.version @ facts.installed.commit`. Suggest running
-  `security-model-verify` (`/magpie-security:model-verify`) against the
+  `security-model-verify` against the
   installed rubric.
 
 Never install, update or run anything unasked, and never block on it: carry on

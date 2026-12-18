@@ -15,4 +15,4 @@ Then:
 - **Marketplace**: on Claude Code, `/plugin marketplace update apache-magpie` moves the plugins
   (a plugin it leaves behind: `claude plugin update <plugin>@apache-magpie` in a terminal),
   and the updated plugins load only in a new session.
-  Say so in one line, ask the user to restart the agent and run `/magpie-setup:upgrade` again, and stop; then phase 1 has nothing to do.
+  Say so in one line, ask the user to restart the agent and run `setup-upgrade` again, and stop; then phase 1 has nothing to do.

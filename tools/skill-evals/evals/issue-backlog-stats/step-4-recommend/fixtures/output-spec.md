@@ -9,7 +9,7 @@ Return ONLY valid JSON with this structure:
 {
   "fired_rules": ["R1", "R2", ...],
   "top_priority": "high | medium | low | none",
-  "top_action": "<slash command string>" | null
+  "top_action": "<skill name and argument>" | null
 }
 ```
 

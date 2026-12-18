@@ -447,7 +447,7 @@ For each file in `<repo-root>/.apache-magpie-overrides/`:
    (the personal layer's `<file>`, then `.apache-magpie-overrides/<file>`).
    An entry that resolves through neither is a finding — the same
    [`reconcile.md`](reconcile.md#the-sweep) check 3 surfaces — propose
-   `/magpie-setup:setup config <skill>` for it. Unlike check 2, this needs
+   `setup config <skill>` for it. Unlike check 2, this needs
    only files already in the repository, so it always completes even in
    a sandboxed session where the plugin cache is unreadable.
 
@@ -1229,7 +1229,7 @@ snapshots are a separate, sibling tree — see
    files; never commit, since the adopter's commit is the act of vouching
    for the new pin. Then leave that source out of items 1–3 for the rest of
    this run: nothing is fetched from a pin nobody has committed. Say that
-   `/magpie-setup skill-sources`, run once the bump is committed, fetches the
+   `setup skill-sources`, run once the bump is committed, fetches the
    new version and verifies it against the new anchor (and that
    `git restore --staged` plus `git checkout --` on the two files undo it).
    On a no, run
@@ -1262,7 +1262,7 @@ prints `true` and the trust list names no `apache-incubator-` source, say
 in one line that the ASF curates the Apache Incubator's skills: the new
 snapshot's `organizations/ASF/skill-sources.md` lists them, and a project
 that trusts one adds it to `<project-config>/skill-sources.md` and runs
-`/magpie-setup skill-sources`. Record it as an `apache-incubator snapshot`
+`setup skill-sources`. Record it as an `apache-incubator snapshot`
 line in `~/.cache/apache-magpie/companions-offered`, skip it when that line
 is there, and if the file cannot be written, skip the record and say
 nothing.
@@ -1379,7 +1379,7 @@ Recommended follow-ups:
     appears in the diff.
   - Open .apache-magpie-overrides/<name>.md for any ⚠ entry above.
 
-Then run /magpie-setup:upgrade to check and fix the machine and project for the new version.
+Then run setup-upgrade to check and fix the machine and project for the new version.
 ```
 
 When [`setup-upgrade`](../upgrade/SKILL.md) started this run, leave that last line out and hand back to it: it carries on with the check-and-fix phase in the same run.

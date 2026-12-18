@@ -427,7 +427,7 @@ def test_the_warning_says_what_matters() -> None:
     text = isolated.UNCONFIGURED_WARNING
     for phrase in (
         "do not need it to try Magpie out",
-        "/magpie-setup:isolated-setup-install",
+        "setup-isolated-setup-install",
         "prompt injection",
         "credentials",
         "do not use Magpie on untrusted content",

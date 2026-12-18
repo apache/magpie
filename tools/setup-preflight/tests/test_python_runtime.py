@@ -81,7 +81,7 @@ def test_no_launcher_on_path_is_left_to_the_block() -> None:
 
 def test_the_finding_has_its_rules() -> None:
     assert "launcher-outdated" in sections.available()
-    assert "/magpie-setup:upgrade" in sections.load("launcher-outdated")
+    assert "setup-upgrade" in sections.load("launcher-outdated")
 
 
 # --- the launcher itself ----------------------------------------------------------

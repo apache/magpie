@@ -115,7 +115,7 @@ def family_guides() -> list[str]:
 
 
 def _family_list() -> str:
-    return "\n".join(f"- `{name}` — `/magpie-setup:welcome-guide {name}`" for name in family_guides())
+    return "\n".join(f"- `{name}` — `setup-welcome-guide {name}`" for name in family_guides())
 
 
 def _read(path: Path) -> str:
@@ -182,7 +182,7 @@ def framework_stamp(root: Path) -> str:
     package (a plugin or framework tree), in the project's own framework
     tree, or in its pinned snapshot.  Otherwise — the copy in the personal
     layer of a marketplace install, which carries no manifest — the
-    fingerprint of this package, which `/magpie-setup:setup update`
+    fingerprint of this package, which `setup update`
     refreshes, so a dismissal lifts when an upgrade changes the checker.
     """
     for candidate in (

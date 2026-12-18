@@ -62,7 +62,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -167,6 +167,8 @@ The one sanctioned way to a personal policy is `config`'s [personal tool configs
 The exemption is this run's only: every other skill still stops when the dispatcher refuses, and a policy that exists but fails to load is a real error here too.
 
 ## Sub-actions
+
+Invocation differs by runtime: `/magpie-setup:setup <sub-action>` on a Claude Code marketplace install, `/magpie-setup <sub-action>` on a pinned snapshot or self-adoption, and `$magpie-setup <sub-action>` on Codex. Other framework skills follow the same pattern: `/magpie-<family>:<alias>`, `/magpie-<flat-name>`, and `$magpie-<flat-name>`. If the runtime or installed name is unknown, name the skill and argument and ask the user instead of printing a command that may not exist; if a referenced skill is not installed or is ambiguous, report that instead of choosing another skill.
 
 The skill dispatches by the first positional argument:
 

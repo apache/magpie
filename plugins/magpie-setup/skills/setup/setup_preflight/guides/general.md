@@ -10,11 +10,9 @@ One minute, then straight back to what you asked for.
 - 📦 **Install** from your agent's marketplace (Claude Code shown):
   `/plugin marketplace add apache/magpie`,
   then `/plugin install magpie-setup@apache-magpie` and one `/plugin install magpie-<family>@apache-magpie` per family you want
-- 🙋 **Configure it for yourself** — personal settings, nothing committed — `/magpie-setup:setup config`
+- 🙋 **Configure it for yourself** — personal settings, nothing committed — `setup config`
 - 👥 **Adopt it for your project** — the configuration is committed to your repo and shared with every contributor —
-  `/magpie-setup:setup adopt` (a maintainers' decision)
-
-On a pinned-snapshot install the commands are shorter: `/magpie-setup config`, `/magpie-setup adopt`.
+  `setup adopt` (a maintainers' decision)
 
 ## 🔄 Staying current
 
@@ -24,7 +22,7 @@ On a pinned-snapshot install the commands are shorter: `/magpie-setup config`, `
 - 🧩 Codex has no auto-update, so run `codex plugin marketplace upgrade apache-magpie`; on Antigravity, re-run `agy plugin install https://github.com/apache/magpie`
 
 After an update, the next skill you run checks your configuration against it and proposes any fixes;
-`/magpie-setup:setup reconcile` checks everything at once (on a pinned snapshot, `/magpie-setup update` does the update).
+`setup reconcile` checks everything at once.
 
 ## 💬 Just ask
 
@@ -39,8 +37,8 @@ Describe what you want a skill to do for you:
 - *"from now on, always ask me before closing a stale issue"*
 - *"when you triage PRs, leave the bot-authored ones alone"*
 
-Magpie records it as an override for that skill (`/magpie-setup:setup override <skill>`).
-Worth sharing? Say *"upstream this change to Magpie"* — it makes the change generic and opens a PR to `apache/magpie` for you to review (`/magpie-setup:override-upstream`).
+Magpie records it as an override for that skill (`setup override <skill>`).
+Worth sharing? Say *"upstream this change to Magpie"* — it makes the change generic and opens a PR to `apache/magpie` for you to review (`setup-override-upstream`).
 
 ## 📚 More guides
 

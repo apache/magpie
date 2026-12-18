@@ -29,5 +29,5 @@ Every write merges into the personal layer's `reconciled.json` under `welcome.<f
 never write it by hand.
 If the command exits non-zero, say nothing more about it and carry on.
 
-Any guide can be shown again on request with `/magpie-setup:welcome-guide [<family>]`,
+Any guide can be shown again on request with `setup-welcome-guide [<family>]`,
 which also turns a hidden one back on.

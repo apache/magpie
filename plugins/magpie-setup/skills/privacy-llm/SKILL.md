@@ -54,7 +54,7 @@ denied credential or socket):
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
 3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+   run this time, and propose `setup-upstream-fix` for it: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -217,7 +217,7 @@ part that is not undone by deleting a directory.
 ## Step 6 — Re-run after an upgrade
 
 What counts as default-approved can narrow between framework
-versions. After `/magpie-setup:setup update`, re-run Step 4: if an
+versions. After `setup update`, re-run Step 4: if an
 entry that used to pass is now opt-in, the gate surfaces it and
 the user takes the matching variant's opt-in recipe.
 

@@ -26,8 +26,8 @@ Each skill reads `project.md`, plus the file for its own job:
 - 🔒 **Private governance** — calibration reads past votes on `<private-list>`, so it also needs an approved model in `privacy-llm.md`; nothing from it reaches a public surface
 - 🤝 **Onboarding and sentiment** — `committer-onboarding-config.md`, `onboarding-concierge-config.md` and `contributor-sentiment-config.md`
 
-Configure it for yourself with `/magpie-setup:setup config`.
-Project adoption with `/magpie-setup:setup adopt` is a maintainer decision.
+Configure it for yourself with `setup config`.
+Project adoption with `setup adopt` is a maintainer decision.
 
 ## 💬 Just ask
 
