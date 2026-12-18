@@ -362,6 +362,7 @@ When findings were curated in the interactive pane or via `/magpie-findings`, `<
 An empty answer (pressing Enter) is passed as `--keep curated`: `render` then uses `<file>.curated.keep` only when it also used `<file>.curated.json`, and `All` otherwise.
 
 It assembles the body in the template order ([`posting.md`](posting.md#review-body--template-structure)), backtick-quotes every handle, places each kept inline comment by `line` + `side` (listing any the diff cannot anchor — those fold into the body), appends the verbatim footer variant and verifies it.
+When its `warnings` list is not empty (`project.md` not found, or without `project_name`, so the footer names the project after the repository), show each warning before the body.
 Show the full body and the inline count; hold for explicit confirmation.
 Substantive edits re-render and re-confirm.
 

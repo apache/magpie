@@ -224,6 +224,12 @@ class TestValidateFrontmatter:
         p.write_text(_VALID_REPORT)
         assert validate_frontmatter(p, _VALID_REPORT) == []
 
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_quoted_profile_and_date_are_valid(self, tmp_path: Path, quote: str) -> None:
+        text = _make_report(profile=f"{quote}asf{quote}", date=f"{quote}2026-12-15{quote}")
+        p = tmp_path / "report.md"
+        assert validate_frontmatter(p, text) == []
+
     def test_no_frontmatter_skipped(self, tmp_path: Path) -> None:
         text = "# No frontmatter\n\ncontent\n"
         p = tmp_path / "readme.md"
