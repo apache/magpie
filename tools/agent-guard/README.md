@@ -60,7 +60,7 @@ so every wired harness enforces an identical rule set from one source of truth:
   `shell` call to `magpie-python -m agent_guard --goose` (the same transport)
   and blocks it on a deny or when the launcher cannot run. See [Goose](#goose).
 - **Kiro CLI** — a [`PreToolUse`](https://kiro.dev/docs/hooks/) hook in
-  `.kiro/hooks/` on the `execute_bash` matcher, which blocks a call when the hook exits `2`
+  `.kiro/hooks/` on the `shell` matcher, which blocks a call when the hook exits `2`
   (`-m agent_guard --kiro`, reason on stderr). See [Kiro CLI](#kiro-cli).
 - **Antigravity** — a [`PreToolUse`](https://antigravity.google/docs/hooks/)
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
@@ -435,6 +435,9 @@ The V3 hook is the primary form.
 
 Copy [`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json) to `.kiro/hooks/magpie-agent-guard.json`.
 A standalone workspace hook applies to every agent in the workspace, so no agent file needs editing.
+Its `matcher` is `shell`, Kiro's built-in category for every shell tool, rather than the tool ID `execute_bash`:
+a hook whose matcher misses the shell tool never runs, so a renamed shell tool would turn the guard off with no error.
+With Kiro CLI 3.12.1 the hook runs for the shell tool and not for a file read.
 Kiro pipes the event to the hook command on stdin:
 
 ```json

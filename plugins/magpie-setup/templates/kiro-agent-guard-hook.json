@@ -4,7 +4,7 @@
     {
       "name": "magpie-agent-guard",
       "trigger": "PreToolUse",
-      "matcher": "execute_bash",
+      "matcher": "shell",
       "action": {
         "type": "command",
         "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro; rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s); check that MAGPIE_AGENT_GUARD_SRC names the engine src directory\\n' \"$rc\" >&2; exit 2"

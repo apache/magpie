@@ -234,11 +234,13 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
     assert f"install -m 0755 {copy} ~/.local/bin/magpie-python" in result.stderr
 
 
-def _kiro_hook(env: dict[str, str], command: str) -> subprocess.CompletedProcess[str]:
+def _kiro_hook(
+    env: dict[str, str], command: str, tool_name: str = "execute_bash"
+) -> subprocess.CompletedProcess[str]:
     """Run the shipped Kiro V3 hook on a ``PreToolUse`` event for the shell tool."""
     event = {
         "hook_event_name": "PreToolUse",
-        "tool_name": "execute_bash",
+        "tool_name": tool_name,
         "tool_input": {"command": command},
         "cwd": str(REPO_ROOT),
     }
@@ -288,6 +290,25 @@ def test_kiro_hook_with_a_wrong_engine_path_blocks_with_exit_2(
     # The engine exits 1 (module not found), which Kiro treats as a warning and allows.
     assert result.returncode == 2, result.stderr
     assert "failed to run (exit 1)" in result.stderr
+
+
+def test_kiro_hook_matches_the_shell_category() -> None:
+    # A hook whose matcher misses the shell tool never runs, so the guard would be off with
+    # no error; Kiro's `shell` category covers every built-in shell tool, whatever its ID.
+    (hook,) = json.loads((REPO_ROOT / KIRO_HOOK[0]).read_text(encoding="utf-8"))["hooks"]
+    assert hook["trigger"] == "PreToolUse"
+    assert hook["matcher"] == "shell"
+
+
+@POSIX_SH
+@pytest.mark.parametrize("tool_name", ["execute_bash", "shell", "execute_cmd"])
+def test_kiro_hook_denies_under_every_shell_tool_name(
+    tool_name: str, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+) -> None:
+    env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
+    denied = _kiro_hook(env, "git commit --no-verify -m x", tool_name)
+    assert denied.returncode == 2, denied.stderr
+    assert "agent-guard[no-verify]" in denied.stderr
 
 
 def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
