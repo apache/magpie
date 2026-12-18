@@ -98,7 +98,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 
 - **The four hard lines hold even with the user's approval.**
   Never write the vetted-ops policy, except via `vetted-op-grant add`.
-  Never edit a committed file (`.claude/settings.json`, `.gitignore`, `.apache-magpie.lock`, `.apache-magpie-overrides/**`).
+  Never edit a committed file (`.claude/settings.json`, `.gitignore`, `.apache-magpie.lock`, `.apache-magpie-overrides/**`), save that `add`, which the user commits.
   Never weaken a deny rule or remove a sandbox restriction.
   Never read credential files.
   An item a hard line blocks goes to *Run these yourself* (a deny weakening to *Not offered*), rendered as [`hard-lines.md`](hard-lines.md) describes.
