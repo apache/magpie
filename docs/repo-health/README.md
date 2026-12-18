@@ -261,7 +261,7 @@ policy: <https://www.apache.org/legal/resolved.html>.
 ### `hardening-audit` (experimental)
 
 Checks how a GitHub repository is set up against the repository-hardening catalogue
-([design](../designs/2026-12-12-repo-hardening.md), [plan](../designs/2026-12-12-repo-hardening-plan.md), [spec](../../tools/spec-loop/specs/repo-hardening.md)).
+([design](../designs/2026-12-12-repo-hardening.md), [tracking issue](https://github.com/apache/magpie/issues/2885), [spec](../../tools/spec-loop/specs/repo-hardening.md)).
 Every run picks the management profile first: `asf` only when `project.md` declares `organization: ASF`, otherwise `self-admin` or `delegated` from the GitHub API admin check.
 It then filters the catalogue by `applies_to`, so a repository that is not ASF never sees an ASF-only measure.
 Every measure has a priority level from `critical` to `exemplary`, and the project type (`quiet`, `active`, `publishing`, `infrastructure`) suggests how far to go:

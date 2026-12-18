@@ -30,7 +30,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 
 ## Where it lives
 
-- Design and plan: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md), [`docs/designs/2026-12-12-repo-hardening-plan.md`](../../../docs/designs/2026-12-12-repo-hardening-plan.md).
+- Design: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md); the task list is the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
 - Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; `scripts/cloud/` is planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
 - Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
@@ -178,7 +178,7 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 ## Known gaps
 
 - **Cloud implementation remains.**
-  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, cloud draft recipes, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the Google Cloud adapter and the apply skill's cloud configuration templates; the AWS and Azure adapters remain proposed in the plan.
+  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, cloud draft recipes, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the Google Cloud adapter and the apply skill's cloud configuration templates; the AWS and Azure adapters remain proposed, tracked in [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
   <!-- gap-closes-when: none (narrative) -->

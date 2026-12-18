@@ -35,6 +35,7 @@ protecting the ASF contribution path (contributor → committer → PMC).
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-pairing/`, the pairing family, with its docs in `docs/pairing/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skill: `pairing-self-review` (`plugins/magpie-pairing/skills/self-review/`)
   — structured pre-flight self-review of
   local changes before opening a PR. Read-only; returns a structured

@@ -38,6 +38,7 @@ grouped, prioritised report → wait for confirmation before any write.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-repo-health/`, the repo-health family, with its docs in `docs/repo-health/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skills (six shipped): `ci-runner-audit` (obsolete GitHub-hosted runner
   labels and macOS architecture mismatches), `workflow-security-audit`
   (zizmor-backed Actions security findings — injection, excessive

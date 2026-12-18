@@ -316,6 +316,7 @@ committed version with drift detection.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-setup/`, the setup family, with its docs in `docs/setup/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skill: `setup` (install, config, adopt/unadopt, verify, update,
   override, reconcile — the one-time project-wide reconciliation sweep) at
   `plugins/magpie-setup/skills/setup/`: one `SKILL.md` plus a sibling

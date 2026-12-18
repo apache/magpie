@@ -838,6 +838,19 @@ repos:
         files: ^(tools/spec-loop/specs/.*\.md|tools/spec-validator/(src|pyproject\.toml)|(skills|plugins/[^/]+/skills)/.*/SKILL\.md|tools/.*\.py)
         pass_filenames: false
 
+  # Every skill family (plugins/magpie-<family>/ with skills) must have a spec
+  # whose "Where it lives" maps its plugin, its docs/<family>/ pages and its
+  # skills' eval suites, so the spec-loop update beat (spec-scope) refreshes it.
+  # A new family, or a spec edit that drops one, fails here.
+  - repo: local
+    hooks:
+      - id: spec-family-coverage
+        name: spec-family-coverage (every skill family has a spec the loop refreshes)
+        language: system
+        entry: uv run --project tools/spec-inventory spec-family-coverage
+        files: ^(plugins/magpie-[^/]+/skills/.*|tools/spec-loop/.*|tools/spec-inventory/(src/.*|pyproject\.toml)|tools/spec-validator/(src/.*|pyproject\.toml)|skills/.*)$
+        pass_filenames: false
+
   # Validate the repository-hardening catalogue (tools/repo-hardening):
   # IDs, categories, field values, the zizmor audit allowlist, routes,
   # scope wording and a page for each measure in the audit skill.

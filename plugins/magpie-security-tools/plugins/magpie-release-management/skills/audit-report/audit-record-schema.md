@@ -32,7 +32,7 @@ Every complete audit record must carry all of the following.
 Optional fields are omitted when not applicable. A field that exists in
 source data but falls outside the public audit-log scope appears as
 `REDACTED` with a one-line reason (see the privacy boundary in
-[`docs/release-management/spec.md`](https://github.com/apache/magpie/blob/main/docs/release-management/spec.md)).
+[`tools/spec-loop/specs/release-management-skills.md`](https://github.com/apache/magpie/blob/main/tools/spec-loop/specs/release-management-skills.md)).
 
 | Field | Type | Description |
 |---|---|---|
@@ -62,5 +62,5 @@ The audit log is committed to the adopter repo and is public by default.
 Fields that would require quoting non-public content (security tracker
 bodies, embargoed CVE detail, reporter mail, pre-disclosure severity
 scores) must appear as `REDACTED` instead of `MISSING`. See the
-[privacy boundary](https://github.com/apache/magpie/blob/main/docs/release-management/spec.md) for the
+[privacy boundary](https://github.com/apache/magpie/blob/main/tools/spec-loop/specs/release-management-skills.md) for the
 authoritative rule.
