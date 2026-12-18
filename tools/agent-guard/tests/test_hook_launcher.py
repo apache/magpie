@@ -39,6 +39,7 @@ HOOKS = [
 #: as a failure it logs and ignores, so its hook denies on stdout and exits 0.
 EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0]]
 (ANTIGRAVITY_HOOK,) = [hook for hook in HOOKS if "antigravity" in hook[0]]
+(KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
 #: The engine path the shipped Antigravity hook checks and runs: the installed plugin.
 ANTIGRAVITY_ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
 CHECKOUT_ENGINE = REPO_ROOT / "tools" / "agent-guard" / "src"
@@ -61,13 +62,16 @@ def _command(path: str, key: str) -> str:
 def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None:
     command = _command(path, key)
     # An exit-2 hook execs the guard so its exit code is the hook's; the Antigravity
-    # hook cannot, since its fallback must run after a non-zero exit.
-    launch = (
-        "magpie-python -m agent_guard"
-        if (path, key) == ANTIGRAVITY_HOOK
-        else "exec magpie-python -m agent_guard"
-    )
-    assert launch in command
+    # hook cannot, since its fallback must run after a non-zero exit, and the Kiro
+    # hook cannot either: it turns any exit other than 0 or 2 into a deny, since
+    # Kiro lets the call through on those.
+    if (path, key) in (ANTIGRAVITY_HOOK, KIRO_HOOK):
+        assert "magpie-python -m agent_guard" in command
+        assert "exec magpie-python" not in command
+    else:
+        assert "exec magpie-python -m agent_guard" in command
+    if (path, key) == KIRO_HOOK:
+        assert "case $rc in 0|2) exit $rc;; esac" in command
     assert "python3" not in command
     # The retired engine-file form; the Antigravity hook only tests that the file exists.
     assert not re.search(r'__init__\.py"?\s+--', command)
@@ -230,9 +234,6 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
     assert f"install -m 0755 {copy} ~/.local/bin/magpie-python" in result.stderr
 
 
-(KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
-
-
 def _kiro_hook(env: dict[str, str], command: str) -> subprocess.CompletedProcess[str]:
     """Run the shipped Kiro V3 hook on a ``PreToolUse`` event for the shell tool."""
     event = {
@@ -272,6 +273,21 @@ def test_kiro_hook_without_the_engine_path_blocks_with_exit_2(
     # Kiro lets a call through on any non-zero exit other than 2, so this must be 2.
     assert result.returncode == 2
     assert "MAGPIE_AGENT_GUARD_SRC is not set" in result.stderr
+
+
+@POSIX_SH
+def test_kiro_hook_with_a_wrong_engine_path_blocks_with_exit_2(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    tmp_path: Path,
+) -> None:
+    env = {
+        **launcher_env(dict(os.environ)),
+        "MAGPIE_AGENT_GUARD_SRC": str(tmp_path / "nonexistent" / "src"),
+    }
+    result = _kiro_hook(env, "git status --short")
+    # The engine exits 1 (module not found), which Kiro treats as a warning and allows.
+    assert result.returncode == 2, result.stderr
+    assert "failed to run (exit 1)" in result.stderr
 
 
 def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
