@@ -192,7 +192,7 @@ The selection file already carries only the measures and the route for the selec
 
 - **The repository:** `<upstream>`, the upstream of the active vetted-ops policy; the GitHub reads take no repository argument.
 - **The organization:** `organization` in `<project-config>/project.md`, personal layer first.
-- **The configuration:** the `repo_health.hardening` block of `<project-config>/repo-health-config.md` (opt-outs, priorities, the recorded `management_model`, `admin_contact`, cloud providers), committed in `.apache-magpie-overrides/` with personal opt-outs layered on top.
+- **The configuration:** the `repo_health.hardening` block of `<project-config>/repo-health-config.md` (opt-outs, priority overrides, the recorded `management_model`, `project_type`, `target_level`, `review_policy`, `admin_contact`, cloud providers), committed in `.apache-magpie-overrides/` with personal opt-outs layered on top.
 - **The catalogue:** `catalogue.toml` in `<framework>/tools/repo-hardening`, validated before every run.
 
 The skill takes no arguments.
@@ -236,6 +236,22 @@ Leave out `--recorded` when `management_model` is unset.
 Lead with one header line naming the profile and its `reason`, for example *"Profile: self-admin (the GitHub API shows admin permission on the repository)"*.
 When `differs_from_recorded` is true, add one line: the recorded `management_model` is `<recorded>`, this run selected `<profile>`; updating `repo-health-config.md` is the maintainer's change, never this skill's.
 
+Then infer the project type, from the repository root:
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-project-type \
+  --repo . --config <scratch>/hardening-config.json --out <scratch>/hardening-type.json
+```
+
+Every measure has a priority level, 1 `critical` to 5 `exemplary`, and the project type suggests a target level: the measures up to it are the project's to-do list, the rest are listed apart.
+When `config.project_type` is unset, show the inferred `project_type` with its `means` line, the evidence in `signals`, `activity` and `notes`, and the target level it suggests; explain the levels and types in a few lines from `guidance`, and link [the hardening levels guide](../../../../docs/repo-health/hardening-levels.md).
+When `differs_from_recorded` is true, name both types and the evidence for the inferred one.
+Either way, recording `project_type` is the maintainer's change, never this skill's.
+
+Under `asf` only, when `config.review_policy` is unset, ask one structured question: does the project work review-then-commit (every change reviewed before it lands) or commit-then-review (committers land changes and review them afterwards)?
+Say that the answer sets the priority of H-BR-01, the approved-pull-request measure: critical under review-then-commit, advanced under commit-then-review.
+Pass the answer to Step 6 as `--review-policy rtc` or `--review-policy ctr`; with no answer, pass neither.
+
 ## Step 4 — Check the repository files
 
 Run from the repository root:
@@ -270,11 +286,13 @@ Run only the reads the command names.
 uv run --project <framework>/tools/repo-hardening repo-hardening-report \
   --selection <scratch>/hardening-selection.json \
   --results <scratch>/hardening-files.json <scratch>/hardening-api.json \
-  --config <scratch>/hardening-config.json --out <scratch>/hardening-summary.json
+  --config <scratch>/hardening-config.json --project-type <scratch>/hardening-type.json \
+  [--review-policy rtc|ctr] --out <scratch>/hardening-summary.json
 ```
 
 Leave out a result file whose step did not run; measures no check covered are UNKNOWN, and those checked outside GitHub (first `check_kind` `E`) are marked so.
-The command applies the opt-outs (an expired `until` no longer applies and is listed as expired; personal opt-outs are marked), orders the measures by priority and prints the summary: counts per category, the GAP and UNKNOWN rows with evidence and what to confirm, the opted-out measures, and the requests (measures whose route is a request to someone else, grouped by recipient).
+The command applies the opt-outs (an expired `until` no longer applies and is listed as expired; personal opt-outs are marked), gives each measure its priority level and orders by it, and prints the summary: the project type and target level with what they mean, counts per level and per category, the GAP and UNKNOWN rows within the target with evidence and what to confirm, the opted-out measures, the open measures beyond the target, and the requests (measures within the target whose route is a request to someone else, grouped by recipient).
+When the maintainer asks what to fix first, start from the critical rows.
 Show that summary as printed.
 It records the run in `repo-health-state.json`, which the pre-flight suggestion reads; when `state.error` is set in the `--out` file, name it and leave the file for the maintainer.
 Exit 1 means an input file is unusable: show the `errors` and stop.
@@ -293,6 +311,7 @@ Exit 1 means an input file is unusable: show the `errors` and stop.
 ## References
 
 - [Measure reference](checks/): one page per catalogue ID, with evidence sources, change routes and pitfalls for maintainers.
+- [Hardening levels](../../../../docs/repo-health/hardening-levels.md): the priority levels, the project types and how to choose them.
 - [Repository hardening design](../../../../docs/designs/2026-12-12-repo-hardening.md): the management model, ASF scoping, opt-outs, state and output.
 - [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md): the catalogue, its validator, `repo-hardening-select` and `repo-hardening-report`.
 - [`tools/repo-health-config`](../../../../tools/repo-health-config/README.md): the `repo_health.hardening` block.

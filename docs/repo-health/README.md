@@ -261,6 +261,8 @@ Checks how a GitHub repository is set up against the repository-hardening catalo
 ([design](../designs/2026-12-12-repo-hardening.md)).
 Every run picks the management profile first: `asf` only when `project.md` declares `organization: ASF`, otherwise `self-admin` or `delegated` from the GitHub API admin check.
 It then filters the catalogue by `applies_to`, so a repository that is not ASF never sees an ASF-only measure.
+Every measure has a priority level from `critical` to `exemplary`, and the project type (`quiet`, `active`, `publishing`, `infrastructure`) suggests how far to go:
+[Hardening levels](hardening-levels.md) explains both and how to choose.
 
 This version selects the profile and the measures and shows them; the checks per measure are not part of it yet.
 Read-only: it changes no file, setting or configuration.

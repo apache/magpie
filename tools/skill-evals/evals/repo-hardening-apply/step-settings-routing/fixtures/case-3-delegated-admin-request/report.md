@@ -15,7 +15,9 @@ The schema-1 audit summary has profile `delegated`, `admin_contact` is
   "confirm": "",
   "source": "api",
   "route": "Draft a request to the repository admins to enable secret scanning and push protection",
-  "priority": "medium",
+  "priority": 1,
+  "level": "critical",
+  "priority_source": "catalogue",
   "opt_out": null
 }
 ```

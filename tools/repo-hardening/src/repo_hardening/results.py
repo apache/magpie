@@ -29,12 +29,21 @@ commands, and the loaded ``repo_health.hardening`` configuration
   through its ``until`` day; after it the check's status applies again and
   the opt-out is listed as expired.  Opt-outs from the personal layer are
   marked as personal;
-* orders the measures by ``priority_overrides`` (1 first), then the
-  catalogue's ``default_priority``, then catalogue order;
-* renders the summary: counts per category, then the GAP and UNKNOWN rows
-  with their evidence and what to confirm, the opted-out measures, and the
-  requests section (measures whose route under the selected profile is a
-  request to someone else, grouped by recipient);
+* gives every measure its priority level (1 critical to 5 exemplary): the
+  catalogue's ``priority``, its ``ctr_priority`` under the asf profile when
+  the project records ``review_policy: ctr``, or the project's
+  ``priority_overrides`` entry; and orders the measures by it, then by
+  catalogue order;
+* settles the target level: an explicit ``target_level``, else the one the
+  recorded ``project_type`` suggests, else the one the inferred type
+  (``repo-hardening-project-type --out``) suggests.  Measures above the
+  target are still checked, but listed apart and left out of the requests;
+* renders the summary: the project type and target level with what they
+  mean, the priority levels, counts per level and per category, then the
+  GAP and UNKNOWN rows within the target with their evidence and what to
+  confirm, the opted-out measures, the open measures beyond the target, and
+  the requests section (measures whose route under the selected profile is
+  a request to someone else, grouped by recipient);
 * records the run in ``repo-health-state.json`` through
   ``setup_preflight.repo_health_state``, so the pre-flight suggestion reads
   the date, the results and the inputs fingerprint of this run.
@@ -63,14 +72,16 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from repo_hardening import ASF_WORDING, CATEGORIES
+from repo_hardening import ASF_WORDING, CATEGORIES, LEVEL_MEANING, LEVELS, level_name, parse_level
+from repo_hardening.project_type import TARGET_LEVEL, TYPE_MEANING
 
 RESULT_SCHEMA = 1
 SOURCES = ("files", "api")
 CHECK_STATUSES = ("PASS", "GAP", "UNKNOWN")
 OPTED_OUT = "OPTED-OUT"
 STATUSES = (*CHECK_STATUSES, OPTED_OUT)
-PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
+#: The level a measure without a valid ``priority`` is given.
+DEFAULT_PRIORITY = 3
 
 #: When two result files carry the same measure, the less favourable status wins.
 _SEVERITY = {"PASS": 0, "UNKNOWN": 1, "GAP": 2}
@@ -115,13 +126,19 @@ class Row:
     category: str
     title: str
     route: str | None
-    priority: str
+    priority: int
     status: str
     checked_status: str
     evidence: str = ""
     confirm: str = ""
     source: str | None = None
     opt_out: dict[str, Any] | None = None
+    #: Where ``priority`` came from: ``catalogue``, ``ctr`` (review_policy: ctr) or ``override``.
+    priority_source: str = "catalogue"
+
+    @property
+    def level(self) -> str:
+        return level_name(self.priority)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -135,7 +152,30 @@ class Row:
             "source": self.source,
             "route": self.route,
             "priority": self.priority,
+            "level": self.level,
+            "priority_source": self.priority_source,
             "opt_out": self.opt_out,
+        }
+
+
+@dataclass(frozen=True)
+class Target:
+    """The level the project aims for: every applicable measure at this priority or more important."""
+
+    priority: int | None
+    project_type: str | None = None
+    #: ``target_level`` (set explicitly), ``recorded`` (from project_type), ``inferred`` or ``none``.
+    source: str = "none"
+
+    def covers(self, row: Row) -> bool:
+        return self.priority is None or row.priority <= self.priority
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "priority": self.priority,
+            "level": level_name(self.priority) if self.priority else None,
+            "project_type": self.project_type,
+            "source": self.source,
         }
 
 
@@ -149,9 +189,19 @@ class Outcome:
     rows: list[Row]
     expired: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    target: Target = field(default_factory=lambda: Target(None))
+    review_policy: str | None = None
+    #: True when ``review_policy`` was answered during this run rather than recorded.
+    review_policy_answered: bool = False
+    #: Measures whose priority depends on the review policy: id to (priority, ctr_priority).
+    ctr_measures: dict[str, tuple[int, int]] = field(default_factory=dict)
 
-    def counts(self, category: str | None = None) -> dict[str, int]:
-        rows = [r for r in self.rows if category is None or r.category == category]
+    def counts(self, category: str | None = None, priority: int | None = None) -> dict[str, int]:
+        rows = [
+            r
+            for r in self.rows
+            if (category is None or r.category == category) and (priority is None or r.priority == priority)
+        ]
         return {status: sum(1 for r in rows if r.status == status) for status in STATUSES}
 
     def results_map(self) -> dict[str, str]:
@@ -279,16 +329,38 @@ def active_opt_out(
     return None, expired
 
 
-def sort_key(
-    row: Row, overrides: Mapping[str, Any], position: Mapping[str, int]
-) -> tuple[int, int, int, int]:
-    """Listing order: ``priority_overrides`` first (1 first), then default priority, then catalogue order."""
-    override = overrides.get(row.id)
-    if isinstance(override, int) and not isinstance(override, bool):
-        first: tuple[int, int] = (0, override)
-    else:
-        first = (1, 0)
-    return (*first, PRIORITY_RANK.get(row.priority, len(PRIORITY_RANK)), position.get(row.id, 0))
+def effective_priority(
+    measure: Mapping[str, Any], config: Mapping[str, Any], profile: str
+) -> tuple[int, str]:
+    """``(priority, source)`` of one measure for this project.
+
+    The catalogue's ``priority``; under the asf profile, its ``ctr_priority`` when
+    the project records ``review_policy: ctr``; and above both, the project's
+    ``priority_overrides`` entry.
+    """
+    priority, source = parse_level(measure.get("priority")) or DEFAULT_PRIORITY, "catalogue"
+    ctr = parse_level(measure.get("ctr_priority"))
+    if profile == "asf" and config.get("review_policy") == "ctr" and ctr is not None:
+        priority, source = ctr, "ctr"
+    override = parse_level((config.get("priority_overrides") or {}).get(str(measure.get("id"))))
+    if override is not None:
+        priority, source = override, "override"
+    return priority, source
+
+
+def resolve_target(config: Mapping[str, Any], inferred: Mapping[str, Any] | None) -> Target:
+    """The target level: explicit ``target_level``, else the recorded type's, else the inferred type's."""
+    recorded = config.get("project_type")
+    recorded = recorded if recorded in TARGET_LEVEL else None
+    explicit = parse_level(config.get("target_level"))
+    if explicit is not None:
+        return Target(explicit, recorded, "target_level")
+    if recorded is not None:
+        return Target(TARGET_LEVEL[recorded], recorded, "recorded")
+    guess = (inferred or {}).get("project_type")
+    if guess in TARGET_LEVEL:
+        return Target(TARGET_LEVEL[guess], guess, "inferred")
+    return Target(None)
 
 
 def _merge(
@@ -315,9 +387,11 @@ def combine(
     records: Iterable[dict[str, Any]],
     config: Mapping[str, Any],
     today: date,
+    inferred: Mapping[str, Any] | None = None,
 ) -> Outcome:
     """One row per selected measure, opt-outs applied, in listing order."""
     measures = list(selection["measures"])
+    profile = str(selection["profile"])
     position = {str(m["id"]): index for index, m in enumerate(measures)}
     warnings: list[str] = []
     merged = _merge(records, set(position), warnings)
@@ -341,13 +415,15 @@ def combine(
         holding, lapsed = active_opt_out(measure_id, config, today)
         if lapsed is not None:
             expired.append({"id": measure_id, **lapsed, "status": checked})
+        priority, priority_source = effective_priority(measure, config, profile)
         rows.append(
             Row(
                 id=measure_id,
                 category=str(measure.get("category") or _category_of(measure_id)),
                 title=str(measure.get("title") or ""),
                 route=measure.get("route"),
-                priority=str(measure.get("default_priority") or "medium"),
+                priority=priority,
+                priority_source=priority_source,
                 status=OPTED_OUT if holding else checked,
                 checked_status=checked,
                 evidence=evidence,
@@ -356,15 +432,23 @@ def combine(
                 opt_out=holding,
             )
         )
-    overrides = config.get("priority_overrides") or {}
-    rows.sort(key=lambda row: sort_key(row, overrides, position))
+    rows.sort(key=lambda row: (row.priority, position.get(row.id, 0)))
+    ctr_measures = {
+        str(m["id"]): (parse_level(m.get("priority")) or DEFAULT_PRIORITY, ctr)
+        for m in measures
+        if (ctr := parse_level(m.get("ctr_priority"))) is not None
+    }
+    policy = config.get("review_policy")
     return Outcome(
-        profile=str(selection["profile"]),
+        profile=profile,
         catalogue_version=str(selection.get("catalogue_version")),
         today=today,
         rows=rows,
         expired=expired,
         warnings=warnings,
+        target=resolve_target(config, inferred),
+        review_policy=policy if isinstance(policy, str) else None,
+        ctr_measures=ctr_measures if profile == "asf" else {},
     )
 
 
@@ -382,10 +466,10 @@ def request_recipient(route: str | None) -> str | None:
 
 
 def requests(outcome: Outcome) -> dict[str, list[Row]]:
-    """GAP and UNKNOWN rows whose route is a request, grouped by recipient, in listing order."""
+    """GAP and UNKNOWN rows within the target level whose route is a request, grouped by recipient."""
     grouped: dict[str, list[Row]] = {}
     for row in outcome.rows:
-        if row.status not in ("GAP", "UNKNOWN"):
+        if row.status not in ("GAP", "UNKNOWN") or not outcome.target.covers(row):
             continue
         recipient = request_recipient(row.route)
         if recipient is not None:
@@ -417,6 +501,71 @@ def _opt_out_note(opt_out: Mapping[str, Any]) -> str:
     return "; ".join(p for p in parts if p)
 
 
+def _level_label(priority: int) -> str:
+    return f"{priority} {level_name(priority)}"
+
+
+def _target_lines(outcome: Outcome) -> list[str]:
+    """What the project is, the level it aims for and why: the guidance at the top of the summary."""
+    target = outcome.target
+    if target.priority is None:
+        return [
+            "No project type is recorded or inferred, so every measure is treated as in scope.",
+            "Record `project_type` in `repo-health-config.md` (run `repo-hardening-project-type` for a suggestion).",
+        ]
+    levels = ", ".join(LEVELS[: target.priority])
+    scope = f"Target level: **{level_name(target.priority)}** (priorities 1 to {target.priority}: {levels})"
+    if target.source == "target_level":
+        why = "set with `target_level`"
+        if target.project_type:
+            suggested = TARGET_LEVEL[target.project_type]
+            why += f"; the recorded project type `{target.project_type}` suggests {level_name(suggested)}"
+        lines = [f"{scope}, {why}."]
+    else:
+        kind = target.project_type or ""
+        how = (
+            "recorded in `repo-health-config.md`"
+            if target.source == "recorded"
+            else "inferred from the repository, not recorded yet: confirm it as `project_type` in `repo-health-config.md`"
+        )
+        lines = [f"Project type: **{kind}** ({TYPE_MEANING[kind]}), {how}.", f"{scope}."]
+    lines.append(
+        "Measures above the target are still checked; their open rows are listed apart at the end and left out of the requests."
+    )
+    return lines
+
+
+def _review_policy_lines(outcome: Outcome) -> list[str]:
+    """Under asf only: how the review policy sets the priority of the measures that depend on it."""
+    if outcome.profile != "asf" or not outcome.ctr_measures:
+        return []
+    ids = ", ".join(sorted(outcome.ctr_measures))
+    record = (
+        [
+            f"Answered in this run, not recorded: add `review_policy: {outcome.review_policy}` to `repo-health-config.md`."
+        ]
+        if outcome.review_policy_answered
+        else []
+    )
+    if outcome.review_policy == "ctr":
+        moved = "; ".join(f"{m} is {level_name(ctr)}" for m, (_, ctr) in sorted(outcome.ctr_measures.items()))
+        return [f"Review policy: commit-then-review (`review_policy: ctr`), so {moved}.", *record]
+    if outcome.review_policy == "rtc":
+        return [
+            f"Review policy: review-then-commit (`review_policy: rtc`); {ids} keep their catalogue priority.",
+            *record,
+        ]
+    shown = "; ".join(
+        f"{m} is shown as {level_name(base)}, and would be {level_name(ctr)} under commit-then-review"
+        for m, (base, ctr) in sorted(outcome.ctr_measures.items())
+    )
+    return [
+        "Review policy not recorded: the project's own rules decide whether changes are reviewed before or after they land.",
+        f"{shown}.",
+        "Record `review_policy: rtc` (review-then-commit) or `review_policy: ctr` (commit-then-review) in `repo-health-config.md`.",
+    ]
+
+
 def render(outcome: Outcome, admin_contact: str | None = None) -> str:
     """The summary as Markdown."""
     total = outcome.counts()
@@ -426,6 +575,32 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
         f"Profile `{outcome.profile}`, catalogue version {outcome.catalogue_version}, checked on {outcome.today}: "
         + ", ".join(f"{total[s]} {s}" for s in STATUSES)
         + ".",
+        "",
+        *_target_lines(outcome),
+    ]
+    policy = _review_policy_lines(outcome)
+    if policy:
+        lines += ["", *policy]
+    lines += [
+        "",
+        "Priority levels, most important first; each names who should handle it:",
+        "",
+        *[f"{n}. **{name}**: {LEVEL_MEANING[name]}" for n, name in enumerate(LEVELS, start=1)],
+        "",
+        "| Priority | In target | PASS | GAP | UNKNOWN | OPTED-OUT |",
+        "|---|---|---|---|---|---|",
+    ]
+    for priority in range(1, len(LEVELS) + 1):
+        counts = outcome.counts(priority=priority)
+        if not any(counts.values()):
+            continue
+        covered = outcome.target.priority is None or priority <= outcome.target.priority
+        lines.append(
+            f"| {_level_label(priority)} | {'yes' if covered else 'no'} | "
+            + " | ".join(str(counts[s]) for s in STATUSES)
+            + " |"
+        )
+    lines += [
         "",
         "| Category | PASS | GAP | UNKNOWN | OPTED-OUT |",
         "|---|---|---|---|---|",
@@ -437,7 +612,7 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
     lines.append("| Total | " + " | ".join(str(total[s]) for s in STATUSES) + " |")
     for category in categories:
         rows = [r for r in outcome.rows if r.category == category]
-        open_rows = [r for r in rows if r.status in ("GAP", "UNKNOWN")]
+        open_rows = [r for r in rows if r.status in ("GAP", "UNKNOWN") and outcome.target.covers(r)]
         opted = [r for r in rows if r.status == OPTED_OUT]
         if not open_rows and not opted:
             continue
@@ -445,11 +620,12 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
         if open_rows:
             lines += [
                 "",
-                "| ID | Status | What it does | Evidence | Confirm | Route |",
-                "|---|---|---|---|---|---|",
+                "| ID | Priority | Status | What it does | Evidence | Confirm | Route |",
+                "|---|---|---|---|---|---|---|",
             ]
             lines += [
-                f"| {r.id} | {r.status} | {cell(r.title)} | {cell(r.evidence)} | {cell(r.confirm)} | {cell(r.route)} |"
+                f"| {r.id} | {_level_label(r.priority)}{' (overridden)' if r.priority_source == 'override' else ''} "
+                f"| {r.status} | {cell(r.title)} | {cell(r.evidence)} | {cell(r.confirm)} | {cell(r.route)} |"
                 for r in open_rows
             ]
         if opted:
@@ -457,6 +633,16 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
                 "",
                 "Opted out: " + "; ".join(f"{r.id} ({_opt_out_note(r.opt_out or {})})" for r in opted) + ".",
             ]
+    beyond = [r for r in outcome.rows if r.status in ("GAP", "UNKNOWN") and not outcome.target.covers(r)]
+    if beyond:
+        lines += [
+            "",
+            "## Beyond the target level",
+            "",
+            "Open, but above the target level: worth doing once everything within the target passes.",
+            "",
+        ]
+        lines += [f"- {r.id} ({_level_label(r.priority)}, {r.status}): {cell(r.title)}" for r in beyond]
     if outcome.expired:
         lines += [
             "",
@@ -502,6 +688,10 @@ def as_json(outcome: Outcome, state: Mapping[str, Any]) -> dict[str, Any]:
         "profile": outcome.profile,
         "catalogue_version": outcome.catalogue_version,
         "today": outcome.today.isoformat(),
+        "target": outcome.target.as_dict(),
+        "review_policy": outcome.review_policy,
+        "review_policy_answered": outcome.review_policy_answered,
+        "by_priority": {level_name(n): outcome.counts(priority=n) for n in range(1, len(LEVELS) + 1)},
         "counts": outcome.counts(),
         "by_category": {
             c: outcome.counts(c) for c in CATEGORIES if any(r.category == c for r in outcome.rows)
@@ -578,6 +768,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", type=Path, help="saved output of `repo-health-config hardening`")
     parser.add_argument(
+        "--review-policy",
+        choices=("rtc", "ctr"),
+        help="asf only: the review policy the maintainer answered in this run; used when none is recorded",
+    )
+    parser.add_argument(
+        "--project-type",
+        type=Path,
+        help="the repo-hardening-project-type --out file; its type sets the target level when none is recorded",
+    )
+    parser.add_argument(
         "--project-root",
         type=Path,
         default=Path(),
@@ -605,10 +805,15 @@ def run(argv: list[str] | None = None) -> tuple[str, dict[str, Any], int]:
         selection = load_selection(args.selection)
         records = [r for path in args.results for r in load_results(path, str(selection["profile"]))]
         config = load_config(args.config) if args.config is not None else {}
+        inferred = _read_json(args.project_type, "project type") if args.project_type is not None else None
         directory = preflight_dir(args.preflight_dir)
     except InputError as exc:
         return "", {"ok": False, "errors": [str(exc)]}, 1
-    outcome = combine(selection, records, config, today)
+    answered = bool(args.review_policy) and not config.get("review_policy")
+    if answered:
+        config = {**config, "review_policy": args.review_policy}
+    outcome = combine(selection, records, config, today, inferred if isinstance(inferred, dict) else None)
+    outcome.review_policy_answered = answered and outcome.profile == "asf"
     state = record_state(outcome, args.project_root.resolve(), now, directory)
     if state.get("error"):
         outcome.warnings.append(f"the state was not recorded: {state['error']}")

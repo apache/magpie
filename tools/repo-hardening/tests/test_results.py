@@ -31,12 +31,14 @@ from repo_hardening.results import (
     active_opt_out,
     cell,
     combine,
+    effective_priority,
     load_results,
     main,
     preflight_dir,
     render,
     request_recipient,
     requests,
+    resolve_target,
     run,
     state_module,
 )
@@ -178,19 +180,89 @@ def test_external_measure_no_check_covered_is_marked_as_checked_outside():
     assert by_id["H-BR-01"].evidence == NOT_CHECKED
 
 
-def test_rows_follow_the_catalogue_priority_then_catalogue_order():
+def test_rows_follow_the_priority_level_then_catalogue_order():
     outcome = combine(_selection("self-admin"), [], _config(), TODAY)
-    ids = [r.id for r in outcome.rows]
-    high = ["H-BR-01", "H-WF-04", "H-SC-01", "H-SC-02", "H-CL-01", "H-CL-02", "H-RL-01"]
-    assert ids[: len(high)] == high
-    ranks = [{"high": 0, "medium": 1, "low": 2}[r.priority] for r in outcome.rows]
-    assert ranks == sorted(ranks)
+    priorities = [r.priority for r in outcome.rows]
+    assert priorities == sorted(priorities)
+    assert outcome.rows[0].id == "H-BR-01"
+    critical = [r.id for r in outcome.rows if r.priority == 1]
+    assert critical == [m["id"] for m in _selection("self-admin")["measures"] if m["priority"] == 1]
 
 
-def test_priority_overrides_come_first_lowest_number_first():
-    config = _config(priority_overrides={"H-MN-01": 2, "H-CC-01": 1})
+def test_priority_override_moves_a_measure_to_another_level():
+    config = _config(priority_overrides={"H-BR-08": 3, "H-MN-05": "essential"})
     outcome = combine(_selection("self-admin"), [], config, TODAY)
-    assert [r.id for r in outcome.rows[:3]] == ["H-CC-01", "H-MN-01", "H-BR-01"]
+    rows = {r.id: r for r in outcome.rows}
+    assert (rows["H-BR-08"].priority, rows["H-BR-08"].priority_source) == (3, "override")
+    assert (rows["H-MN-05"].priority, rows["H-MN-05"].level) == (2, "essential")
+
+
+def test_commit_then_review_lowers_the_pr_review_measure_under_asf_only():
+    br01 = next(m for m in measures() if m["id"] == "H-BR-01")
+    ctr = _config(review_policy="ctr")
+    assert effective_priority(br01, ctr, "asf") == (4, "ctr")
+    assert effective_priority(br01, ctr, "self-admin") == (1, "catalogue")
+    assert effective_priority(br01, _config(review_policy="rtc"), "asf") == (1, "catalogue")
+    assert effective_priority(br01, _config(), "asf") == (1, "catalogue")
+
+
+def test_override_wins_over_the_review_policy():
+    br01 = next(m for m in measures() if m["id"] == "H-BR-01")
+    config = _config(review_policy="ctr", priority_overrides={"H-BR-01": 2})
+    assert effective_priority(br01, config, "asf") == (2, "override")
+
+
+@pytest.mark.parametrize(
+    ("config", "inferred", "expected"),
+    [
+        ({}, None, (None, None, "none")),
+        ({}, {"project_type": "publishing"}, (4, "publishing", "inferred")),
+        ({"project_type": "quiet"}, {"project_type": "publishing"}, (2, "quiet", "recorded")),
+        ({"project_type": "active", "target_level": 5}, None, (5, "active", "target_level")),
+        ({"target_level": "essential"}, {"project_type": "infrastructure"}, (2, None, "target_level")),
+    ],
+)
+def test_target_level_resolution(config, inferred, expected):
+    target = resolve_target(_config(**config), inferred)
+    assert (target.priority, target.project_type, target.source) == expected
+
+
+def test_measures_beyond_the_target_are_listed_apart_and_requested_from_no_one():
+    gaps = [{"id": "H-BR-01", "status": "GAP"}, {"id": "H-BR-08", "status": "GAP"}]
+    outcome = combine(_selection("delegated"), _records("api", gaps), _config(project_type="active"), TODAY)
+    text = render(outcome)
+    head, beyond = text.split("## Beyond the target level")
+    assert "| H-BR-01 | 1 critical | GAP |" in head
+    assert "H-BR-08 (5 exemplary, GAP)" in beyond
+    asked = {r.id for rows in requests(outcome).values() for r in rows}
+    assert "H-BR-01" in asked and "H-BR-08" not in asked
+
+
+def test_summary_explains_the_project_type_and_the_levels():
+    outcome = combine(_selection("self-admin"), [], _config(), TODAY, {"project_type": "publishing"})
+    text = render(outcome)
+    assert "Project type: **publishing**" in text
+    assert "not recorded yet" in text
+    assert "Target level: **advanced** (priorities 1 to 4" in text
+    for name in ("critical", "essential", "standard", "advanced", "exemplary"):
+        assert f"**{name}**:" in text
+
+
+def test_summary_without_a_type_keeps_everything_in_scope():
+    outcome = combine(_selection("self-admin"), [], _config(), TODAY)
+    text = render(outcome)
+    assert "every measure is treated as in scope" in text
+    assert "## Beyond the target level" not in text
+
+
+def test_asf_summary_asks_for_the_review_policy_until_it_is_recorded():
+    unrecorded = render(combine(_selection("asf"), [], _config(), TODAY))
+    assert "Review policy not recorded" in unrecorded
+    assert "H-BR-01 is shown as critical, and would be advanced under commit-then-review" in unrecorded
+    ctr = render(combine(_selection("asf"), [], _config(review_policy="ctr"), TODAY))
+    assert "commit-then-review (`review_policy: ctr`), so H-BR-01 is advanced" in ctr
+    other = render(combine(_selection("self-admin"), [], _config(review_policy="ctr"), TODAY))
+    assert "Review policy" not in other
 
 
 def test_same_measure_from_two_checks_keeps_the_less_favourable_status():
@@ -346,7 +418,7 @@ def test_summary_table_counts_per_category():
     total = sum(outcome.counts().values())
     assert total == len(outcome.rows)
     assert f"| H-WF | 1 | 1 | {wf['UNKNOWN']} | 1 |" in text
-    assert "| H-WF-01 | GAP |" in text
+    assert "| H-WF-01 | 1 critical | GAP |" in text
     assert "| H-WF-04 | PASS" not in text
 
 
@@ -447,3 +519,50 @@ def test_missing_preflight_dir_is_an_input_error(tmp_path, project):
     )
     assert code == 1
     assert "--preflight-dir" in summary["errors"][0]
+
+
+def test_review_policy_answered_in_the_run_applies_and_asks_to_record_it(tmp_path, project):
+    selection = _write(tmp_path / "selection.json", _selection("asf"))
+    config = _write(tmp_path / "config.json", {"ok": True, "config": _config()})
+    markdown, summary, code = run(
+        [
+            "--selection",
+            str(selection),
+            "--config",
+            str(config),
+            "--review-policy",
+            "ctr",
+            "--project-root",
+            str(project),
+            "--preflight-dir",
+            str(preflight_dir()),
+            "--now",
+            NOW,
+        ]
+    )
+    assert code == 0
+    assert summary["review_policy"] == "ctr" and summary["review_policy_answered"] is True
+    assert next(r for r in summary["results"] if r["id"] == "H-BR-01")["level"] == "advanced"
+    assert "add `review_policy: ctr` to `repo-health-config.md`" in markdown
+
+
+def test_recorded_review_policy_wins_over_an_answer(tmp_path, project):
+    selection = _write(tmp_path / "selection.json", _selection("asf"))
+    config = _write(tmp_path / "config.json", {"ok": True, "config": _config(review_policy="rtc")})
+    _, summary, _ = run(
+        [
+            "--selection",
+            str(selection),
+            "--config",
+            str(config),
+            "--review-policy",
+            "ctr",
+            "--project-root",
+            str(project),
+            "--preflight-dir",
+            str(preflight_dir()),
+            "--now",
+            NOW,
+        ]
+    )
+    assert (summary["review_policy"], summary["review_policy_answered"]) == ("rtc", False)

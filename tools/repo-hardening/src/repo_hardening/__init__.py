@@ -40,8 +40,39 @@ ID_RE = re.compile(r"^H-(BR|WF|SC|CL|DP|RL|CC|MN|ASF)-\d{2}$")
 
 CHECK_KINDS = frozenset({"R", "A", "E"})
 APPLIES_TO = frozenset({"all", "asf"})
-PRIORITIES = frozenset({"high", "medium", "low"})
 ROUTE_KEYS = ("asf", "self-admin", "delegated")
+
+# The priority levels, most important first: priority N is LEVELS[N - 1].
+# Each name says who should handle the level; docs/repo-health/hardening-levels.md
+# explains them for maintainers.
+LEVELS = ("critical", "essential", "standard", "advanced", "exemplary")
+LEVEL_MEANING = {
+    "critical": "every repository, now",
+    "essential": "every project, before its next release",
+    "standard": "every active project",
+    "advanced": "projects that publish from CI or run their own cloud or runners",
+    "exemplary": "nice to have",
+}
+# Optional catalogue fields: ``ctr_priority`` replaces ``priority`` under the
+# asf profile when the project works commit-then-review.
+OPTIONAL_FIELDS = ("ctr_priority",)
+
+
+def level_name(priority: int) -> str:
+    """The name of priority *priority* (1 to 5)."""
+    return LEVELS[priority - 1]
+
+
+def parse_level(value: object) -> int | None:
+    """A priority from 1 to 5, given as that number or as a level name; ``None`` when it is neither."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 1 <= value <= len(LEVELS) else None
+    if isinstance(value, str) and value.strip().lower() in LEVELS:
+        return LEVELS.index(value.strip().lower()) + 1
+    return None
+
 
 # zizmor audits the catalogue may name.  Adding an audit to an entry means
 # adding it here in the same change, so a typo cannot slip through.
@@ -68,7 +99,7 @@ REQUIRED_FIELDS = (
     "check_kind",
     "needs_admin",
     "applies_to",
-    "default_priority",
+    "priority",
     "detect",
     "zizmor_audits",
     "routes",
@@ -121,8 +152,9 @@ def _is_str_list(value: object) -> bool:
 
 def _check_fields(label: str, entry: dict[str, Any]) -> list[Problem]:
     problems = [Problem(label, f"missing required field '{f}'") for f in REQUIRED_FIELDS if f not in entry]
-    problems += [Problem(label, f"unknown field '{f}'") for f in sorted(set(entry) - set(REQUIRED_FIELDS))]
-    for field in ("id", "category", "title", "detect", "origin", "applies_to", "default_priority"):
+    known = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS)
+    problems += [Problem(label, f"unknown field '{f}'") for f in sorted(set(entry) - known)]
+    for field in ("id", "category", "title", "detect", "origin", "applies_to"):
         if field in entry and (not isinstance(entry[field], str) or not entry[field].strip()):
             problems.append(Problem(label, f"'{field}' must be a non-empty string"))
     if "needs_admin" in entry and not isinstance(entry["needs_admin"], bool):
@@ -143,11 +175,19 @@ def _check_values(label: str, entry: dict[str, Any]) -> list[Problem]:
     applies = entry.get("applies_to")
     if isinstance(applies, str) and applies not in APPLIES_TO:
         problems.append(Problem(label, f"unknown applies_to '{applies}' (expected all or asf)"))
-    priority = entry.get("default_priority")
-    if isinstance(priority, str) and priority not in PRIORITIES:
-        problems.append(
-            Problem(label, f"unknown default_priority '{priority}' (expected high, medium or low)")
-        )
+    for field in ("priority", *OPTIONAL_FIELDS):
+        if field not in entry:
+            continue
+        value = entry[field]
+        if isinstance(value, bool) or not isinstance(value, int) or parse_level(value) is None:
+            problems.append(
+                Problem(
+                    label,
+                    f"'{field}' must be a whole number from 1 (critical) to 5 (exemplary), got {value!r}",
+                )
+            )
+    if "ctr_priority" in entry and entry.get("category") != "BR":
+        problems.append(Problem(label, "'ctr_priority' only fits a branch measure (H-BR-*)"))
     audits = entry.get("zizmor_audits")
     if audits is not None:
         if not _is_str_list(audits):

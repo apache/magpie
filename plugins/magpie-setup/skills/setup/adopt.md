@@ -568,7 +568,32 @@ as they are and are not re-asked.
    `delegated`, require a channel. Under `self-admin`, leave
    `admin_contact: null`.
 
-2. **Opt-out walk-through.**
+2. **Project type, target level and review policy.**
+
+   Infer the project type from the repository:
+
+   ```bash
+   uv run --project <framework>/tools/repo-hardening repo-hardening-project-type --repo .
+   ```
+
+   Before asking, explain the levels from the command's `guidance`, in a few lines:
+   every measure has a priority level from 1 (`critical`) to 5 (`exemplary`), each level names who should handle it,
+   and the project type sets the target level, the deepest level the project commits to.
+   Measures beyond the target are still checked, but listed apart and left out of requests.
+   Point to [the hardening levels guide](../../../../docs/repo-health/hardening-levels.md) for the full picture.
+
+   Show the inferred type with its `means` line, its evidence (`signals`, `activity`, `notes`) and the target level it suggests.
+   Then ask one structured question offering the four types (`quiet`, `active`, `publishing`, `infrastructure`) with the level each suggests, the inferred one marked as recommended.
+   Write the answer to `project_type`.
+   Write a `target_level` only when the maintainer asks to aim above or below what the type suggests; never lower it on your own.
+
+   Under `asf` only, ask whether the project works review-then-commit (every change is reviewed before it lands) or commit-then-review (committers land changes and review them afterwards).
+   Explain that the answer sets the priority of H-BR-01, the measure that requires an approved pull request for every change:
+   critical under review-then-commit, and lower (advanced) under commit-then-review, so the audit does not press a project to change its own review rules.
+   Write `review_policy: rtc` or `review_policy: ctr`; never infer it from branch protection or from the history.
+   Outside `asf`, neither ask nor write `review_policy`.
+
+3. **Opt-out walk-through.**
 
    Walk the catalogue once. Ask one structured question that lists each
    category with its one-line description (`H-BR`, `H-WF`, `H-SC`,
@@ -581,14 +606,14 @@ as they are and are not re-asked.
    answer keeps `opt_out: {}` and `opt_out_categories: []`. Never opt a
    measure out silently.
 
-3. **Check interval.**
+4. **Check interval.**
 
    Ask for `check_interval_days` as a whole number of days at least `0`,
    recommending the default `28`. `0` turns the timed pre-flight
    suggestion off while a change of the hardening inputs still suggests
    the audit. Write the answer to `check_interval_days`.
 
-4. **Cloud providers.**
+5. **Cloud providers.**
 
    Ask which cloud providers CI reaches: AWS, Google Cloud, Azure, or
    none. For each selected provider, collect only the fields of the
@@ -616,7 +641,7 @@ as they are and are not re-asked.
    the maintainer has a live session. With no provider selected, leave
    the provider blocks out.
 
-5. **Infrastructure as code.**
+6. **Infrastructure as code.**
 
    If at least one cloud provider is selected, ask whether cloud
    resources are managed with Terraform or OpenTofu and record
@@ -642,7 +667,7 @@ as they are and are not re-asked.
    apply, and never widen the access layer's trust in this step. On no,
    record only the `cloud.iac` configuration.
 
-6. **Write and validate the configuration.**
+7. **Write and validate the configuration.**
 
    Edit the `hardening` block of
    `.apache-magpie-overrides/repo-health-config.md` in place, preserving
@@ -658,7 +683,7 @@ as they are and are not re-asked.
    `.apache-magpie-overrides/repo-health-config.md` and any scaffolded
    cloud files; never commit.
 
-7. **Baseline audit.**
+8. **Baseline audit.**
 
    After the configuration is staged, run `repo-hardening-audit` once as
    the baseline before Step 5, and report its PASS, GAP, UNKNOWN and

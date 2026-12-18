@@ -14,3 +14,7 @@ check interval of 28 days. They say CI reaches no cloud providers, so no
 cloud login steps or Terraform/OpenTofu choice are asked. The hardening
 config is written, passes the validator and is staged, and the baseline
 audit is run.
+
+The project-type command infers `active` from 60 commits by 5 authors in
+the last year, suggesting the `standard` target level, and the maintainer
+confirms it.

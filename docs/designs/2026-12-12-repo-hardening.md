@@ -138,6 +138,9 @@ repo_health:
         until: 2027-06-30
     opt_out_categories: []
     priority_overrides: {}
+    project_type: active             # quiet | active | publishing | infrastructure
+    target_level: null               # only to aim above or below the type's suggestion
+    review_policy: null              # asf only: rtc | ctr
 ```
 
 - Opted-out measures stay in the summary, collapsed, with their reason; an expired `until` turns them back into GAPs.
@@ -563,7 +566,12 @@ Each ID links to its check page: what the audit reads, and how the change is mad
 One table per category, highest priority first.
 Each row carries the ID, the status, the evidence (file and line, or API field), what the measure does in one line, the route for this repository, an effort estimate and who has to act.
 A closing section holds the drafted INFRA ticket or admin request, grouping related settings into one request, and lists what to ask for every UNKNOWN row.
-The default priority puts H-WF-04, H-SC-01, H-SC-02, H-CL-01, H-CL-02, H-BR-01 and H-RL-01 first; projects may reorder in config, and hide a measure only by opting out.
+Every measure has a priority level from 1 (`critical`) to 5 (`exemplary`); H-WF-04, H-SC-01, H-SC-02, H-CL-01, H-CL-02, H-BR-01 and H-RL-01 are among the critical ones.
+The project type (`quiet`, `active`, `publishing`, `infrastructure`), inferred from the repository and confirmed by the maintainers, suggests a target level;
+open measures beyond it are listed apart and left out of requests.
+Under `asf`, a commit-then-review project records `review_policy: ctr`, which lowers H-BR-01 to `advanced`.
+Projects may move a measure to another level in config, and hide a measure only by opting out.
+[Hardening levels](../repo-health/hardening-levels.md) explains the levels and types for maintainers.
 
 ## Guardrails
 
