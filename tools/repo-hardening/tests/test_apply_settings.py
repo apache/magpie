@@ -75,7 +75,7 @@ def row(measure_id: str, status: str, profile: str, **extra: str) -> dict:
         "confirm": extra.get("confirm", ""),
         "source": "api",
         "route": entry["routes"].get(profile),
-        "priority": entry["default_priority"],
+        "priority": entry["priority"],
         "opt_out": None,
     }
 

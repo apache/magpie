@@ -38,7 +38,7 @@ Suites are currently implemented for:
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 56 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend, pointer-routing)
 - **setup-isolated-setup-update** — 26 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
-- **setup-upgrade** — 40 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
+- **setup-upgrade** — 42 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 35 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)
@@ -106,7 +106,7 @@ Suites are currently implemented for:
 - **pr-management-stack-review** — 11 cases across 2 suites (step-3-structural-findings, step-4-reading-plan); the gate, mechanical findings, verdict and posting are pytest-tested in `tools/pr-management`
 - **security-submit-to-oss-scan** — 4 cases across 2 suites (step-5-derive, pointer-routing)
 - **repo-hardening-apply** — 8 cases across 2 suites (step-pr-confirmation, step-settings-routing)
-- **repo-hardening-audit** — 8 cases across 2 suites (step-profile-selection, step-summary-reporting)
+- **repo-hardening-audit** — 12 cases across 3 suites (step-profile-selection, step-project-type, step-summary-reporting)
 
 ## Prerequisites
 

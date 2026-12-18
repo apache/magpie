@@ -15,7 +15,9 @@
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
+    - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
+  - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
 
@@ -52,7 +54,9 @@ The validator reads it with the standard library module `tomllib`.
 | `check_kind` | List of `R` (repository files), `A` (GitHub API), `E` (external system) |
 | `needs_admin` | `true` when the check reads a setting that only an admin can read |
 | `applies_to` | `all`, or `asf` for the `H-ASF-*` measures |
-| `default_priority` | `high`, `medium` or `low` |
+| `priority` | `1` (critical) to `5` (exemplary): see [Hardening levels](../../docs/repo-health/hardening-levels.md) |
+| `asf_priority` | Optional: the priority under the `asf` profile, where ASF-wide rules change what the measure is worth |
+| `ctr_priority` | Optional, branch measures only: the priority under the `asf` profile when the project records `review_policy: ctr` |
 | `detect` | What the check reads |
 | `zizmor_audits` | zizmor audits that cover the measure |
 | `routes` | `asf`, `self-admin` and `delegated`: how the change is made under each management model |
@@ -108,7 +112,8 @@ It refuses:
 - duplicate IDs, and IDs that do not match `^H-(BR|WF|SC|CL|DP|RL|CC|MN|ASF)-\d{2}$`;
 - a `category` that differs from the ID prefix;
 - missing or unknown fields, and fields of the wrong type;
-- `check_kind`, `applies_to` or `default_priority` values outside the lists above;
+- `check_kind` or `applies_to` values outside the lists above, and a `priority`, `asf_priority` or `ctr_priority` that is not a whole number from 1 to 5;
+- a `ctr_priority` on a measure outside the `BR` category;
 - zizmor audit names that are not in the allowlist kept in the validator (`ZIZMOR_AUDITS`);
 - `applies_to = "asf"` on an ID other than `H-ASF-*`, and the reverse;
 - missing routes;
@@ -281,6 +286,15 @@ S3 `MFADelete` is recorded by the versioning read but is not modeled separately 
 Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
 An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
 
+### Azure adapter
+
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
+Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
+Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
+Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
+
 ## Results, summary and state
 
 `repo-hardening-report` combines the check results of one run, applies the opt-outs, prints the summary as Markdown and records the run.
@@ -309,14 +323,40 @@ Every check command writes the same result file, and `--results` takes one or mo
   An opt-out (per measure, or per category from `opt_out_categories`) makes the measure `OPTED-OUT` and keeps the checked status beside it.
   It holds through its `until` day (judged on `--today`, default today in UTC); after that the checked status applies again and the opt-out is listed as expired.
   Opt-outs from the personal layer are marked as personal.
-- Measures are listed by `priority_overrides` (1 first), then `default_priority`, then catalogue order.
-- The summary has a table of PASS, GAP, UNKNOWN and OPTED-OUT counts per category, then per category the GAP and UNKNOWN rows (evidence, what to confirm, route) and the opted-out measures with their reason.
-- The requests section lists the GAP and UNKNOWN measures whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
+- Each measure gets a priority level: the catalogue's `priority`; under `asf`, its `asf_priority`, and its `ctr_priority` when the config records `review_policy: ctr`;
+  and above all of them, the config's `priority_overrides` entry (a number from 1 to 5 or a level name).
+  `--review-policy rtc|ctr` passes an answer the maintainer gave during the run; it applies only when none is recorded, and the summary asks to record it.
+  Measures are listed by level, then catalogue order.
+- The target level is the config's `target_level`, else the one its `project_type` suggests, else the one the type in `--project-type` (the `repo-hardening-project-type --out` file) suggests.
+  With none of them, every measure is in scope.
+- The summary starts with the project type and target level and what they mean, the five levels, and counts per level and per category.
+  Then, per category, the GAP and UNKNOWN rows within the target (priority, evidence, what to confirm, route) and the opted-out measures with their reason;
+  then the open measures beyond the target, listed apart.
+- The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](../../plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
   The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, or from `--preflight-dir`.
   A state file that does not load is left as it is, and the summary says so.
 
-`--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
+`--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Project type
+
+`repo-hardening-project-type` infers what kind of project the repository is and the target level that suits it; read-only:
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-project-type \
+  --repo . --config <scratch>/hardening-config.json --out <scratch>/hardening-type.json
+```
+
+- `infrastructure` when a workflow logs in to a cloud account or runs a job on a self-hosted runner, or the config sets up a cloud provider;
+  else `publishing` when a workflow publishes (publishing actions, or commands such as `twine upload`, `npm publish`, `mvn deploy`, `docker push`, `gh release upload`);
+  else `active` when the local git history of the last year has at least 24 commits, 3 authors or one tag, or cannot be read;
+  else `quiet`.
+- It prints the `project_type`, what it `means`, the `target_level` it suggests, the evidence (`signals` as `file:line` lines, `activity`, `notes`),
+  the type `recorded` in the config and whether it `differs_from_recorded`, and `guidance`: every level and type in one line each, for the maintainer choosing.
+
+The types suggest `essential` (quiet), `standard` (active) and `advanced` (publishing, infrastructure).
+[Hardening levels](../../docs/repo-health/hardening-levels.md) explains the levels and types for maintainers.
 
 ## File recipes
 
@@ -342,7 +382,6 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 | H-BR-06 | Appends `CODEOWNERS` rules for `.github/`, the settings files and the release scripts, with `--owners` or the owners of the file's last rule; a file name that is not a plain path (`[A-Za-z0-9._/-]`) is listed under `manual`, never written. |
 | H-CC-01 | Adds the private contact (`--contact`, else GitHub's private form for `--repository`) and the answer time (`--response-days`) to `SECURITY.md`, or creates it. |
 | H-ASF-01 | Under `asf` only: removes `bypass_teams` and `Team` entries from `.asf.yaml`, and adds the `check-asf-yaml-no-teams` hook (a `pygrep` hook, no script) to the pre-commit configuration. |
-| H-ASF-02 | Under `asf` only: removes `github.oidc_subject` from `.asf.yaml`. |
 
 - **Selection.** Without `--measure`, every GAP measure of the summary that has a recipe; with it, only the measures named.
   The `H-ASF-*` recipes are refused under any other profile, and no other recipe opens `.asf.yaml` there.

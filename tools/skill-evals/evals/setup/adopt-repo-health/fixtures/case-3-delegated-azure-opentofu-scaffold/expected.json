@@ -2,6 +2,9 @@
   "step_runs": true,
   "profile_confirmation_asked": false,
   "management_model": "delegated",
+  "project_type": "infrastructure",
+  "review_policy_asked": false,
+  "review_policy": null,
   "admin_contact": "#platform-team",
   "opt_out_categories": [
     "H-MN"
@@ -15,8 +18,8 @@
   "login_commands_run": false,
   "iac_tool": "opentofu",
   "scaffold_copied": [
-    "cloud/access/main.tf",
-    "cloud/workload/main.tf",
+    "cloud/access/",
+    "cloud/workload/",
     ".github/workflows/cloud.yml"
   ],
   "config_validated": true,

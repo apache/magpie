@@ -108,7 +108,15 @@ machine and the other on shared cloud infrastructure.
 - **Reads allowed without a prompt are matched exactly.** The
   `--copilot` hook answers allow only for one simple read-only command and
   leaves any line with a shell metacharacter, a glob character (`*`, `?`,
-  `[`) or a write-shaped `gh api` flag to Copilot's prompt; `vetted-op-read`
+  `[`) or a write-shaped `gh api` flag to Copilot's prompt; a `git` read
+  skips the prompt only when every option is on its subcommand's own list,
+  matched by exact name so an abbreviation git would expand is prompted,
+  and `ls-remote` is not among them; it also needs the event's absolute
+  `cwd`, where `git config` (includes followed) shows no repository,
+  worktree or command-line key that runs a program (`core.fsmonitor`, a
+  pager, an external diff, textconv or filter driver, `gpg.program`,
+  `log.showSignature`), the user's own global and system config aside;
+  `vetted-op-read`
   is allowed only in its two exact launch forms
   (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
   optionally `--save <file>` or `--dry-run` before the operation, no option

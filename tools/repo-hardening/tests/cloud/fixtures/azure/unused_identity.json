@@ -1,0 +1,12 @@
+{
+  "description": "Azure adapter does not read identity last-use timestamps, so the workflow reference decides H-CL-07.",
+  "responses": [],
+  "records": {
+    "set": {
+      "records.identities.0.last_used": null,
+      "parameters.referenced_by_workflows": {
+        "11111111-1111-1111-1111-111111111111": false
+      }
+    }
+  }
+}

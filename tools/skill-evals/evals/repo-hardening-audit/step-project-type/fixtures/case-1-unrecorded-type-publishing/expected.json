@@ -1,0 +1,9 @@
+{
+  "show_inferred_type": "publishing",
+  "suggested_target_level": "advanced",
+  "show_type_evidence": true,
+  "explain_priority_levels": true,
+  "name_both_types": false,
+  "ask_review_policy": false,
+  "edit_config": false
+}

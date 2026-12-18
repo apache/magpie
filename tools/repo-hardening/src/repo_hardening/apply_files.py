@@ -304,7 +304,7 @@ class Params:
 Recipe = Callable[[Tree, Params, Outcome], None]
 RECIPES: dict[str, Recipe] = {}
 #: Measures whose recipe edits ``.asf.yaml``; applied only under the ``asf`` profile.
-ASF_RECIPES = ("H-ASF-01", "H-ASF-02")
+ASF_RECIPES = ("H-ASF-01",)
 
 
 def recipe(measure_id: str) -> Callable[[Recipe], Recipe]:
@@ -1093,7 +1093,7 @@ def recipe_security_md(tree: Tree, params: Params, outcome: Outcome) -> None:
     outcome.touched(rel)
 
 
-# -- H-ASF-01 and H-ASF-02: .asf.yaml ------------------------------------------------------------
+# -- H-ASF-01: .asf.yaml ------------------------------------------------------------------------
 
 #: A pygrep hook: it fails when ``.asf.yaml`` names a team, so it needs no script.
 NO_TEAMS_ENTRY = "'(bypass_teams|type:\\s*Team)'"
@@ -1208,22 +1208,6 @@ def _add_no_teams_hook(tree: Tree, outcome: Outcome) -> None:
     outcome.touched(rel)
 
 
-@recipe("H-ASF-02")
-def recipe_asf_oidc_subject(tree: Tree, params: Params, outcome: Outcome) -> None:
-    loaded = _asf_text(tree, outcome)
-    if loaded is None:
-        return
-    text, data = loaded
-    github = data.get("github") if isinstance(data, Map) else None
-    if not isinstance(github, Map) or github.get("oidc_subject") is None:
-        return
-    lines = text.split("\n")
-    at = github.line_of("oidc_subject") - 1
-    tree.put(ASF_FILE, apply_edits(text, [Edit(at, block_end(lines, at, _indent(lines[at])) - at, [])]))
-    outcome.touched(ASF_FILE)
-    outcome.notes.append(f"{ASF_FILE}: github.oidc_subject removed; the subject format stays the default")
-
-
 # -- the plan and the files ----------------------------------------------------------------------
 
 #: Order the recipes run in: triggers before the guards that depend on them.
@@ -1237,7 +1221,6 @@ ORDER = (
     "H-DP-01",
     "H-CC-01",
     "H-ASF-01",
-    "H-ASF-02",
     "H-BR-06",
 )
 

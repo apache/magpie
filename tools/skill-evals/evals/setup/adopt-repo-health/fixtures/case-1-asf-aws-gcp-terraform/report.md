@@ -27,3 +27,8 @@ repository `acme/infra`, access path `cloud/access`, workload path
 decline scaffolding the template files now. The hardening config is
 written, passes the validator and is staged. The baseline
 `repo-hardening-audit` run is started and reports its counts.
+
+The project-type command infers `infrastructure` from an AWS login in
+`.github/workflows/deploy.yml`, suggesting the `advanced` target level, and
+the maintainer confirms it. Asked how changes land, the maintainer says the
+project works commit-then-review.

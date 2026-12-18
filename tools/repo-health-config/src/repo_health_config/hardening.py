@@ -44,6 +44,12 @@ CONTACT_MODELS = ("asf", "delegated")
 #: Measure categories of the catalogue, in its order.
 CATEGORIES = ("H-BR", "H-WF", "H-SC", "H-CL", "H-DP", "H-RL", "H-CC", "H-MN", "H-ASF")
 IAC_TOOLS = ("terraform", "opentofu")
+#: What the project is, as `repo-hardening-project-type` infers it; each suggests a target level.
+PROJECT_TYPES = ("quiet", "active", "publishing", "infrastructure")
+#: Priority levels, most important first: priority N is LEVELS[N - 1] (the catalogue's list).
+LEVELS = ("critical", "essential", "standard", "advanced", "exemplary")
+#: How an ASF project lands changes: review-then-commit or commit-then-review.
+REVIEW_POLICIES = ("rtc", "ctr")
 DEFAULT_CHECK_INTERVAL_DAYS = 28
 
 _MEASURE_ID = re.compile(r"^(H-[A-Z]+)-(\d{2,})$")
@@ -67,6 +73,9 @@ TOP_KEYS = (
     "opt_out",
     "opt_out_categories",
     "priority_overrides",
+    "project_type",
+    "target_level",
+    "review_policy",
     "cloud",
 )
 #: The only keys a personal-layer copy contributes.
@@ -159,6 +168,9 @@ class HardeningConfig:
     opt_out: dict[str, OptOut] = field(default_factory=dict)
     opt_out_categories: list[CategoryOptOut] = field(default_factory=list)
     priority_overrides: dict[str, int] = field(default_factory=dict)
+    project_type: str | None = None
+    target_level: int | None = None
+    review_policy: str | None = None
     cloud: CloudConfig = field(default_factory=CloudConfig)
 
     def expired_opt_outs(self, today: date) -> list[str]:
@@ -174,6 +186,9 @@ class HardeningConfig:
             "opt_out": {measure: entry.as_dict() for measure, entry in sorted(self.opt_out.items())},
             "opt_out_categories": [entry.as_dict() for entry in self.opt_out_categories],
             "priority_overrides": dict(sorted(self.priority_overrides.items())),
+            "project_type": self.project_type,
+            "target_level": self.target_level,
+            "review_policy": self.review_policy,
             "cloud": self.cloud.as_dict(),
         }
 
@@ -350,11 +365,23 @@ def _validate_priorities(check: _Checker, raw: Any) -> dict[str, int]:
         path = f"priority_overrides.{measure}"
         if not _measure_ok(check, measure, path):
             continue
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            check.error(path, f"must be a whole number of 1 or more (1 is listed first), got {_kind(value)}")
+        level = parse_level(value)
+        if level is None:
+            check.error(path, f"must be a priority level: 1 to 5 or {', '.join(LEVELS)}, got {_kind(value)}")
             continue
-        found[measure] = value
+        found[measure] = level
     return found
+
+
+def parse_level(value: Any) -> int | None:
+    """A priority from 1 to 5, given as that number or as a level name; `None` when it is neither."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 1 <= value <= len(LEVELS) else None
+    if isinstance(value, str) and value.strip().lower() in LEVELS:
+        return LEVELS.index(value.strip().lower()) + 1
+    return None
 
 
 def _validate_iac(check: _Checker, raw: Any) -> IacConfig | None:
@@ -471,6 +498,13 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
     config.opt_out = _validate_opt_out(check, fields.get("opt_out"))
     config.opt_out_categories = _validate_categories(check, fields.get("opt_out_categories"))
     config.priority_overrides = _validate_priorities(check, fields.get("priority_overrides"))
+    config.project_type = check.choice(fields.get("project_type"), "project_type", PROJECT_TYPES)
+    target = fields.get("target_level")
+    if target is not None:
+        config.target_level = parse_level(target)
+        if config.target_level is None:
+            check.error("target_level", f"must be a priority level: 1 to 5 or {', '.join(LEVELS)}, got {_kind(target)}")
+    config.review_policy = check.choice(fields.get("review_policy"), "review_policy", REVIEW_POLICIES)
     config.cloud = _validate_cloud(check, fields.get("cloud"))
     return config, check.errors
 
@@ -561,6 +595,9 @@ def merge_personal(committed: HardeningConfig, personal_raw: Any, personal: Hard
         opt_out=dict(committed.opt_out),
         opt_out_categories=list(committed.opt_out_categories),
         priority_overrides=dict(committed.priority_overrides),
+        project_type=committed.project_type,
+        target_level=committed.target_level,
+        review_policy=committed.review_policy,
         cloud=committed.cloud,
     )
     keys = personal_raw if isinstance(personal_raw, dict) else {}
