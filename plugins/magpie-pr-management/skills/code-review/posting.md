@@ -150,7 +150,7 @@ say something specific.
 
 Every body ends with one of four verbatim blocks (Golden rule 5), shipped as templates in [`tools/pr-management`](../../../../tools/pr-management/src/pr_management/code_review/templates/): `approve`, `request-changes`, `comment-maintainer`, `comment-role-neutral`.
 `APPROVE` and `REQUEST_CHANGES` always carry the maintainer-confirmed wording — GitHub refuses them without write access. `COMMENT` has no such gate, so it uses the maintainer-confirmed variant only when the permission read returned `admin`, `maintain` or `write`, and the role-neutral one otherwise (including a `COMMENT` posted after the dry-run warning).
-Only `<PROJECT>` and the contributing-docs URL are substituted; with no URL configured, the last two lines are dropped rather than linking to a guess. `render` verifies the footer before it offers the post command; never paraphrase it, never let an edit drop it.
+Only `<PROJECT>` (with its article fitted to the name: *a Magpie*, *an Apache Magpie*) and the contributing-docs URL are substituted; with no URL configured, the last two lines are dropped rather than linking to a guess. `render` verifies the footer, with the project name it rendered, before it offers the post command; never paraphrase it, never let an edit drop it.
 
 ---
 
