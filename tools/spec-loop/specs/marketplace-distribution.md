@@ -162,6 +162,15 @@ adopter-facing page.
   the marketplace entries, which also inherit `author`, `homepage`,
   `repository`, and `license`.
 
+- **Release-time AP1 family materialisation.** `check-family-plugins.py
+  --materialize-dir DIR` writes one self-contained `magpie-<family>/`
+  directory per family from the same `family:` frontmatter and root AP1
+  manifest, with a closed-field `plugin.json`, real skill copies and no
+  symlinks. The output is deterministic, idempotent, never committed source,
+  and refused when the destination contains unexpected entries or a skill
+  source contains a symlink. Publishing and live AP1 client installation stay
+  tracked in #1087.
+
 - **Between releases the version carries a moving dev suffix, and it is
   load-bearing.** The manifests read `0.9.0.dev<YYYYMMDDHHMM>` (the base moved
   from `0.2.0` to `0.9.0` in #1389), never a bare `0.9.0` — a bare version
