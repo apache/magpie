@@ -57,4 +57,6 @@ The remedy is `setup-isolated-setup-install` Step V.1; shape and rationale: [`do
 **Fifth, the policy grants what the installed skills now use.**
 A framework update adds vetted operations (the `git-*` publishing steps, `pr-add-label`), and a skill that uses one the policy does not grant falls back to commands the user pastes.
 Run the caller-grant comparison of [`setup reconcile` check 3a](../setup/reconcile.md#the-sweep), with its label discovery for callers that label their pull requests, and report each missing grant or label as a proposal with its TOML diff.
-The policy is `Edit`-denied to the agent: the user applies the diff, then copies the policy into `~/.config/apache-magpie/vetted-ops/` again, since the approved copy is stale after any change.
+The policy is `Edit`-denied to the agent.
+Missing grants for callers the policy declares, in an approved policy whose installed vetted-ops has `vetted-op-grant`, are reported as the one `vetted-op-grant add <caller>:<op> …` command check 3a builds, with each grant's reason: it adds them and approves the result behind its own prompt, and [`setup-upgrade`](../upgrade/SKILL.md) offers it as a plan item.
+For anything else the user applies the diff, then copies the policy into `~/.config/apache-magpie/vetted-ops/` again, since the approved copy is stale after any change.

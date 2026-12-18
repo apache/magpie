@@ -462,8 +462,10 @@ committed version with drift detection.
   it runs uv alone with `TMPDIR=/tmp` when `/tmp` is writable,
   and the Python it starts inherits the environment unchanged.
   Hard lines, never crossed even with approval: never write the vetted-ops
-  policy; never edit a committed file (`.claude/settings.json`, `.gitignore`,
-  `.apache-magpie.lock`, `.apache-magpie-overrides/**`); never weaken a deny
+  policy (except the framework's own grants for declared callers, through
+  `vetted-op-grant add` behind its prompt); never edit a committed file (`.claude/settings.json`, `.gitignore`,
+  `.apache-magpie.lock`, `.apache-magpie-overrides/**`; `add` may change a
+  committed policy in the working tree, which the user commits); never weaken a deny
   rule or remove a sandbox restriction; never read credential files.
   It never commits and never runs `adopt`/`unadopt`; staging committed
   files happens only inside the `setup update` flow of phase 1.
@@ -802,6 +804,11 @@ committed version with drift detection.
   #1982).
   A missing grant or label is a finding, proposed as a minimal diff the user
   saves; setup never writes the policy itself, and never creates a missing one.
+  The exception is missing grants for callers an approved policy declares:
+  they are one `vetted-op-grant add` command (taken from `vetted-op-grant plan
+  --json`, after the example's backend conditions), which adds them and
+  approves the result behind its own permission prompt; `setup-upgrade` offers
+  it as an **Add** plan item, never `[bypass]`.
   A skill is stamped clean only after re-reading the saved policy proves the
   grants and labels are there; a declined, unapplied or unreadable one stays
   unresolved.
