@@ -99,6 +99,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   `last_checked_at`, `last_suggested_at`, the catalogue version, the fingerprint and per-measure results are kept in `repo-health-state.json`; only the date and counts may be shared in the repository, when `share_state` is on.
 - **Optional CI.**
   `plugins/magpie-setup/templates/workflows/repo-hardening.yml` runs the pinned `tools/repo-hardening/action.yml` weekly with `contents: read`.
+  On a project's first `magpie-repo-health` adoption, `setup adopt` offers the workflow once: it reads the latest published `apache/magpie` release when its tag commit contains the action through the `magpie-hardening-release` vetted read under the `setup` caller, previews the new `.github/workflows/repo-hardening.yml` with the release tag and full commit SHA, and stages it only on explicit approval.
+  An existing workflow is left unchanged, a failed or unavailable read skips the offer, and the step never commits the file or triggers a run.
   The action runs the file checks and offline zizmor on the checkout.
   The job has a 15-minute timeout.
   After project opt-outs, the step summary shows the number of file gaps and active zizmor findings.

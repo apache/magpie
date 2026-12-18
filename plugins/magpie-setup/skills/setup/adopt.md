@@ -684,7 +684,55 @@ as they are and are not re-asked.
    `.apache-magpie-overrides/repo-health-config.md` and any scaffolded
    cloud files; never commit.
 
-8. **Baseline audit.**
+8. **Weekly hardening workflow.**
+
+   For a non-GitHub repository, skip this step without offering a
+   workflow. For a GitHub repository, offer the opt-in weekly workflow
+   when `.github/workflows/repo-hardening.yml` does not exist yet. If
+   the file already exists, leave it unchanged, say so in one line in
+   the recap, and do not offer or write another workflow.
+
+   To pin the workflow to a reviewed commit, run the vetted read:
+
+   ```bash
+   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup magpie-hardening-release
+   ```
+
+   It returns `{"tag": "<release>", "sha": "<full commit SHA>", "committed": "<date>"}`
+   for the latest published `apache/magpie` release when its tag commit
+   contains `tools/repo-hardening/action.yml`, and fails when that
+   release does not contain the action or there is no published
+   release. Treat the commit as verified only when the command exits
+   `0`, the JSON parses, `tag` is non-empty, and `sha` is a full
+   40-character lowercase hexadecimal commit SHA. Any failure, a missing
+   or malformed value, or a read the policy does not grant means the
+   commit cannot be verified: say so in one line, do not offer or write
+   the workflow, and continue to the baseline audit without changing any
+   workflow. Never query GitHub directly or use a SHA supplied by the
+   maintainer or memory in place of this verified read.
+
+   When the commit is verified, preview the change without writing it:
+   read `templates/workflows/repo-hardening.yml` from the `magpie-setup`
+   plugin (two directories above this file; on a snapshot install, from
+   `<snapshot-dir>/projects/_template/workflows/repo-hardening.yml`),
+   replace `<MAGPIE_COMMIT_SHA>` with the verified full commit SHA and
+   the `# vX.Y.Z` note with the release tag (`# v<tag>`), and keep the
+   weekly schedule, manual `workflow_dispatch` trigger, read-only
+   permissions, concurrency and job unchanged. Show the full diff for
+   the new `.github/workflows/repo-hardening.yml` together with the
+   release tag and full commit SHA, and ask one structured question
+   whether to stage it. Explain that it runs the repository-hardening
+   file checks and offline zizmor weekly and on manual dispatch, honours
+   the project opt-outs, opens nothing, and fails visibly on gaps.
+   Skipping is the default: do not pre-select installation.
+
+   Only on an explicit yes, write `.github/workflows/repo-hardening.yml`
+   with that rendered content and `git add` it. On a decline or any
+   other outcome, write nothing. Never overwrite an existing workflow,
+   never commit it, and never trigger a run. Continue to the baseline
+   audit either way.
+
+9. **Baseline audit.**
 
    After the configuration is staged, run `repo-hardening-audit` once as
    the baseline before Step 5, and report its PASS, GAP, UNKNOWN and
@@ -903,8 +951,11 @@ Tell the user, in this order:
 1e. **Repo-health adoption** (when the step ran) — the confirmed
    profile and management model, the chosen cloud providers and
    infrastructure tool, whether scaffolding was copied (with its paths),
-   and the baseline audit counts, plus any cloud login step the
-   maintainer still has to run.
+   whether the weekly workflow was staged (with its release tag and full
+   commit SHA), declined, skipped because the file already existed, or
+   skipped because no verified Magpie release commit was available, and
+   the baseline audit counts, plus any cloud login step the maintainer
+   still has to run.
 2. **What the floor means** — a minimum, not a pin. Contributors on a
    newer Magpie are fine and will be told nothing; contributors behind
    it are brought up to it by the pre-flight in any skill they run.

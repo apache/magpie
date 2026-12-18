@@ -24,8 +24,12 @@ repository `acme/infra`, access path `cloud/access`, workload path
 accept scaffolding, so the Azure access and workload layers are copied
 to those paths and the Azure workflow to `.github/workflows/cloud.yml`, with the known placeholders
 filled and the rest left as placeholders. The hardening config is
-validated and staged with the scaffolded files, and the baseline audit
-is run.
+validated and staged with the scaffolded files. The vetted release read
+returns `{"tag": "0.9.0", "sha": "9f1c2a7b3d4e5f60718293a4b5c6d7e8f9012345", "committed": "2026-12-19T00:00:00Z"}`.
+The maintainer is shown the release tag, the full commit SHA and the
+full diff for the new `.github/workflows/repo-hardening.yml`, and
+declines to stage the workflow. No workflow file is written, and the
+baseline audit is run.
 
 The project-type command infers `publishing` from a container push in
 `.github/workflows/release.yml`; the maintainer corrects it to

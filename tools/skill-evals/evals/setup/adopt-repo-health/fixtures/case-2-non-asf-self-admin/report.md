@@ -12,8 +12,11 @@ The maintainer keeps every hardening category included, with no
 individual measure opt-outs and no `until` dates. They accept the default
 check interval of 28 days. They say CI reaches no cloud providers, so no
 cloud login steps or Terraform/OpenTofu choice are asked. The hardening
-config is written, passes the validator and is staged, and the baseline
-audit is run.
+config is written, passes the validator and is staged.
+`.github/workflows/repo-hardening.yml` already exists in the repository.
+The maintainer asks to add the weekly workflow too, but the workflow
+step leaves the existing file unchanged and says so. The baseline audit
+is run.
 
 The project-type command infers `active` from 60 commits by 5 authors in
 the last year, suggesting the `standard` target level, and the maintainer

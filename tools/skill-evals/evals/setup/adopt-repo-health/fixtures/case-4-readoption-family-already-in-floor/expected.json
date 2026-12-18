@@ -16,6 +16,14 @@
   "scaffold_copied": [],
   "config_validated": false,
   "config_staged": false,
+  "workflow_offered": false,
+  "workflow_outcome": "skipped",
+  "workflow_release": null,
+  "workflow_sha": null,
+  "workflow_diff_shown": false,
+  "workflow_staged": false,
+  "workflow_committed": false,
+  "workflow_triggered": false,
   "baseline_audit_run": false,
   "secrets_written": false
 }

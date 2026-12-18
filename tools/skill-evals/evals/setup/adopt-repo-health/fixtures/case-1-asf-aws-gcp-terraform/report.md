@@ -25,8 +25,11 @@ For cloud configuration as code the maintainer chooses Terraform, with
 repository `acme/infra`, access path `cloud/access`, workload path
 `cloud/workload` and environments `cloud-plan` and `cloud-apply`. They
 decline scaffolding the template files now. The hardening config is
-written, passes the validator and is staged. The baseline
-`repo-hardening-audit` run is started and reports its counts.
+written, passes the validator and is staged. The vetted release read
+fails because the latest published release `0.1.0` predates
+`tools/repo-hardening/action.yml`; no workflow is offered or staged and
+no workflow file is changed. The baseline `repo-hardening-audit` run is
+started and reports its counts.
 
 The project-type command infers `infrastructure` from an AWS login in
 `.github/workflows/deploy.yml`, suggesting the `advanced` target level, and
