@@ -23,7 +23,8 @@ acceptance:
   - Every family skill is read-only or propose-before-post; none
     transitions, promotes, or announces without explicit maintainer
     confirmation.
-  - The contributor-to-committer path has at least one skill per stage:
+  - >-
+    The contributor-to-committer path has at least one skill per stage:
     first contact, activity tracking, nomination brief, post-vote onboarding.
   - All family skills validate under skill-and-tool-validate with no
     errors.

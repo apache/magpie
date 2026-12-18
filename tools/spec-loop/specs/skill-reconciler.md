@@ -18,7 +18,8 @@ source: >
   plugins/magpie-utilities/skills/skill-reconciler/ with an eval suite
   under tools/skill-evals/evals/skill-reconciler/.
 acceptance:
-  - The reconciler is read-only: it produces a structured diff and a
+  - >-
+    The reconciler is read-only: it produces a structured diff and a
     reconciliation proposal; it never rewrites either skill without human
     confirmation.
   - Divergence in the safety baseline (untrusted-content-is-never-

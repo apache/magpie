@@ -81,8 +81,13 @@ mode: Triage           # Triage | Mentoring | Drafting | Pairing | infra
 source: <MISSION.md clause / code paths this area is grounded in>
 acceptance:
   - <verifiable criterion>
+  - >-
+    <a criterion holding ": " or " #", folded so YAML reads it as text>
 ---
 ```
+
+The front matter is YAML, and the site and other readers parse it as such.
+An acceptance item that holds `: ` or ` #`, or starts with a YAML indicator such as a backtick, is written as a folded block scalar (`- >-`) or quoted; `spec-validate` reports a plain one.
 
 Body sections: **What it does**, **Where it lives**, **Behaviour &
 contract**, **Out of scope**, **Acceptance criteria**, **Validation**,
