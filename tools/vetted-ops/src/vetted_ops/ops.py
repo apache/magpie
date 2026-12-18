@@ -3108,6 +3108,39 @@ _register(
     )
 )
 
+#: Fixed to apache/magpie: `setup adopt` offers the weekly repository-hardening
+#: workflow pinned to the action at `tools/repo-hardening/action.yml`, and the
+#: adopters' policy `upstream` is their own project, not Magpie. The file probe
+#: resolves inside the release's tag commit, so a missing action (releases
+#: before 0.9.0) is a failed read, not a commit the workflow could pin to.
+_MAGPIE_HARDENING_RELEASE_QUERY = (
+    'query{repository(owner:"apache",name:"magpie"){latestRelease{tagName tagCommit{'
+    'oid committedDate file(path:"tools/repo-hardening/action.yml"){oid}}}}}'
+)
+
+_register(
+    Op(
+        name="magpie-hardening-release",
+        params=(),
+        summary="Latest published apache/magpie release when its tag commit contains tools/repo-hardening/action.yml.",
+        build=lambda cfg: [
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            f"query={_MAGPIE_HARDENING_RELEASE_QUERY}",
+            "--jq",
+            (
+                ".data.repository.latestRelease "
+                '| if . == null then error("no published release") '
+                'elif (.tagCommit.oid | test("^[0-9a-f]{40}$") | not) '
+                'then error("release has no full commit SHA") '
+                "else {tag: .tagName, sha: .tagCommit.oid, committed: .tagCommit.committedDate} end"
+            ),
+        ],
+    )
+)
+
 _register(
     Op(
         name="release-view",

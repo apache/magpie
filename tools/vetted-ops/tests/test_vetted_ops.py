@@ -312,6 +312,25 @@ def test_cve_check_published_builder(policy: config.Config) -> None:
     assert req["url"] == "https://cveawg.mitre.org/api/cve/CVE-2023-1234"
 
 
+def test_magpie_hardening_release_is_fixed_to_apache_magpie(policy: config.Config) -> None:
+    op = ops.resolve("magpie-hardening-release")
+    assert op.params == ()
+    assert not op.writes
+    params, _ = cli._validate_params(op, [], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert argv[:5] == ["gh", "api", "graphql", "-f", argv[4]]
+    query = argv[4].removeprefix("query=")
+    assert 'repository(owner:"apache",name:"magpie")' in query
+    assert "latestRelease" in query
+    assert 'file(path:"tools/repo-hardening/action.yml")' in query
+    assert "mutation" not in query
+    assert "acme/product" not in " ".join(argv)
+    jq = argv[argv.index("--jq") + 1]
+    assert "^[0-9a-f]{40}$" in jq
+    assert "{tag: .tagName, sha: .tagCommit.oid" in jq
+
+
 @pytest.mark.parametrize(
     "valid_id",
     [
