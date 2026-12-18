@@ -32,6 +32,7 @@ HOOKS = [
     ("plugins/magpie-agent-guard/hooks/hooks.json", "command"),
     ("tools/agent-isolation/antigravity/hooks.json", "command"),
     ("plugins/magpie-setup/templates/grok-agent-guard-hook.json", "command"),
+    ("plugins/magpie-setup/templates/kiro-agent-guard-hook.json", "command"),
     (".github/hooks/magpie.json", "bash"),
 ]
 #: Hooks whose harness blocks on exit 2. Antigravity treats every non-zero exit
@@ -49,6 +50,8 @@ POSIX_SH = pytest.mark.skipif(
 def _command(path: str, key: str) -> str:
     data = json.loads((REPO_ROOT / path).read_text(encoding="utf-8"))
     hooks = data["hooks"] if "hooks" in data else data["magpie-agent-guard"]
+    if isinstance(hooks, list):  # Kiro V3 standalone hook: a list of {"action": {"command": …}}
+        return hooks[0]["action"][key]
     if "preToolUse" in hooks:
         return hooks["preToolUse"][0][key]
     return hooks["PreToolUse"][0]["hooks"][0][key]
@@ -81,6 +84,7 @@ def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
         "HOME": str(tmp_path),
         "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugins" / "magpie-agent-guard"),
         "GROK_WORKSPACE_ROOT": str(REPO_ROOT),
+        "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE),
     }
     result = subprocess.run(
         ["/bin/sh", "-c", _command(path, key)],
@@ -226,6 +230,50 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
     assert f"install -m 0755 {copy} ~/.local/bin/magpie-python" in result.stderr
 
 
+(KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
+
+
+def _kiro_hook(env: dict[str, str], command: str) -> subprocess.CompletedProcess[str]:
+    """Run the shipped Kiro V3 hook on a ``PreToolUse`` event for the shell tool."""
+    event = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "execute_bash",
+        "tool_input": {"command": command},
+        "cwd": str(REPO_ROOT),
+    }
+    return subprocess.run(
+        ["/bin/sh", "-c", _command(*KIRO_HOOK)],
+        cwd=REPO_ROOT,
+        env=env,
+        input=json.dumps(event),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_kiro_hook_with_the_launcher_denies_no_verify_and_allows_status(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+) -> None:
+    env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
+    denied = _kiro_hook(env, "git commit --no-verify -m x")
+    assert denied.returncode == 2, denied.stderr
+    assert "agent-guard[no-verify]" in denied.stderr
+    allowed = _kiro_hook(env, "git status --short")
+    assert allowed.returncode == 0, allowed.stderr
+
+
+@POSIX_SH
+def test_kiro_hook_without_the_engine_path_blocks_with_exit_2(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+) -> None:
+    env = {k: v for k, v in launcher_env(dict(os.environ)).items() if k != "MAGPIE_AGENT_GUARD_SRC"}
+    result = _kiro_hook(env, "git status --short")
+    # Kiro lets a call through on any non-zero exit other than 2, so this must be 2.
+    assert result.returncode == 2
+    assert "MAGPIE_AGENT_GUARD_SRC is not set" in result.stderr
+
+
 def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
 ) -> None:
@@ -235,7 +283,7 @@ def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
         "toolArgs": json.dumps({"command": f"git commit -m x --trailer '{trailer}'"}),
     }
     result = subprocess.run(
-        ["/bin/sh", "-c", _command(*HOOKS[3])],
+        ["/bin/sh", "-c", _command(*HOOKS[-1])],
         cwd=REPO_ROOT,
         env=launcher_env(dict(os.environ)),
         input=json.dumps(payload),

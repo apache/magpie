@@ -133,7 +133,9 @@ test_harness_command_construction() {
     spec_loop_launch_agent kiro "$TMPDIR_TEST/kiro-cli" /repo "$TMPDIR_TEST/prompt.md" "" text
     wait "$SPEC_LOOP_AGENT_PID"
     assert_contains "$TMPDIR_TEST/kiro.log" "<chat>"
+    assert_contains "$TMPDIR_TEST/kiro.log" "<--v3>"
     assert_contains "$TMPDIR_TEST/kiro.log" "<--no-interactive>"
+    assert_contains "$TMPDIR_TEST/kiro.log" "<--trust-all-tools>"
     assert_contains "$TMPDIR_TEST/kiro.log" "<PROMPT BODY>"
     assert_not_contains "$TMPDIR_TEST/kiro.log" "<--model>"
     assert_not_contains "$TMPDIR_TEST/kiro.log" "<--effort>"

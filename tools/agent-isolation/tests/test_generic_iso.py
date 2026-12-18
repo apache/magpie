@@ -615,7 +615,7 @@ class TestGenericIsoSourced:
             "claude": "claude-iso",
             "opencode": "opencode-iso",
             "grok": "grok-iso",
-            "kiro": "kiro-iso",
+            "kiro-cli": "kiro-iso",
             "junie": "junie-iso",
             "codex": "codex-iso",
             "cursor-agent": "cursor-agent-iso",
