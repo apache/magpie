@@ -293,4 +293,4 @@ When the user accepted the isolated-setup offer, hand off to [`setup-isolated-se
 
 ## Other harnesses
 
-On Codex, Antigravity, Pi, Goose or Copilot CLI, read [`other-harnesses.md`](other-harnesses.md): no `[bypass]` item is applied there.
+On a harness other than Claude Code, read [`other-harnesses.md`](other-harnesses.md): no `[bypass]` item is applied there.

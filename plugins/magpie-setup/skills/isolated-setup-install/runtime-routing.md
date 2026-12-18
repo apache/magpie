@@ -5,6 +5,8 @@
 
 Read from `SKILL.md` § *Runtime routing* when the selected harness is not Claude Code.
 
+A harness with no paragraph in this file is not routed yet: stop and report that, and do not continue with the Claude-specific procedure.
+
 Determine the active harness from the session metadata and executable. When it
 is Codex, follow the install lifecycle in
 [docs/adapters/harnesses/codex.md](https://magpie.apache.org/docs/adapters/harnesses/codex/#install), including the
@@ -45,3 +47,17 @@ Also propose the per-user install of Python 3.14 and `magpie-python` ([`launcher
 Never grant or reset Grok trust on the operator's behalf, and do not require or write Claude configuration.
 Then guide two live probes through the active Grok session: one command Magpie permits, such as `git status`, and one known guard denial, such as `git commit --no-verify --dry-run`, which the guard refuses with an `agent-guard[no-verify]` reason.
 After completing the Grok branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#deterministic-guard-rules): propose registering the guard hook from the [agent-guard Kiro recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#kiro-cli), with `MAGPIE_AGENT_GUARD_SRC` set to the engine's `src` directory, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)); without either, the hook blocks every shell call.
+Then guide the [clean-environment wrapper](https://magpie.apache.org/docs/adapters/harnesses/kiro/#clean-environment-wrapper): source `~/.config/apache-magpie/agent-iso.sh` and launch Kiro with `kiro-iso`.
+Magpie adds no OS-level sandbox for Kiro: say that filesystem isolation needs a sandbox the operator runs around the whole agent.
+Do not require or write Claude configuration.
+Then guide two live probes through the active Kiro session: `git status --short`, which Magpie permits, and `git commit --dry-run --no-verify -m hook-probe`, which the guard refuses with an `agent-guard[no-verify]` reason.
+After completing the Kiro branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.md](https://magpie.apache.org/docs/adapters/harnesses/opencode/#deterministic-guard-rules): propose one symlink, never a copy, of `tools/agent-guard/opencode/plugin.js` from the framework checkout, either to `.opencode/plugin/agent-guard.js` for this project or to `~/.config/opencode/plugin/agent-guard.js` for every project, never both, and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the plugin blocks every shell call.
+Then guide the [clean-environment wrapper](https://magpie.apache.org/docs/adapters/harnesses/opencode/#clean-environment-wrapper): source `~/.config/apache-magpie/agent-iso.sh` and launch OpenCode with `opencode-iso`.
+Magpie adds no OS-level sandbox for OpenCode: say that filesystem isolation needs a sandbox the operator runs around the whole agent.
+Offer `sandbox-lint --opencode opencode.json` for the `permission` policy, and do not require or write Claude configuration.
+Then guide the same two live probes through the active OpenCode session.
+After completing the OpenCode branch, stop before the Claude-specific procedure below.
