@@ -68,10 +68,10 @@ def _git_config(repo: Path, key: str, value: str) -> None:
         "git blame -L10,+5 README.md",
         "git diff -U3",
         "git diff -- --stat",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --save pr.json pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --dry-run list-ops",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --save pr.json pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --dry-run list-ops",
     ],
 )
 def test_read_only_commands_are_allowed(command: str, repo: Path) -> None:
@@ -122,15 +122,15 @@ def test_other_commands_are_not_allowed(command: str) -> None:
     assert not copilot.copilot_read_only(command)
 
 
-_VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+_VETTED_READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 @pytest.mark.parametrize(
     "command",
     [
         # the old check looked only for the program name among the first words
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read",
         f"{_VETTED_READ} --caller",
         f"{_VETTED_READ} --caller pr-triage",
         f"{_VETTED_READ} pr-view 12",
@@ -178,9 +178,9 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uv run --project tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller pr-triage git-push-branch",
-        "/usr/bin/uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller pr-triage git-push-branch",
+        "/usr/bin/~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
         "pipx run --spec ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
     ],
 )

@@ -245,7 +245,7 @@ uv run --project <framework>/tools/pr-management pr-management reviewer-routing 
 It asks, under `needs`, for each read it lacks — the item, each changed path's recent committers, each roster member's open review requests, the `CODEOWNERS` file (GitHub's order: `.github/CODEOWNERS`, then `CODEOWNERS`, then `docs/CODEOWNERS`) — as `vetted-op-read --save` reads:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller reviewer-routing --save <save> <op> <params…>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller reviewer-routing --save <save> <op> <params…>
 ```
 
 Run them and call `propose` again. When a CODEOWNERS read fails (no such file), pass `--codeowners-missing <path>` for it and `propose` asks for the next location; once all three are missing it routes without CODEOWNERS (`--no-codeowners` skips the lookup altogether).

@@ -268,7 +268,7 @@ Then check what the tool cannot see:
 1. **Planning issue found**: `--planning-issue <url>`, or a planning issue on `<upstream>` with `<version>` in its title.
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
 3. **RC tag does not exist.** Read the upstream tags with
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller release-rc-cut tags <version>-<rcN>`,
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <version>-<rcN>`,
    save what it printed to `<scratch>/rc-tags.txt`, and decide with
    `uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags.txt <version>-<rcN>`.
    The read lists every tag starting with the prefix (`rc1` also lists `rc10`); the command matches exactly.
@@ -369,7 +369,7 @@ How Step 2b outcomes and convenience artefacts are recorded: [`reproducibility-s
 
 Present `comment` to the RM and ask for confirmation before posting (Golden rule 4).
 If the RM confirms, write it to `<scratch>/rc-cut-comment.md` (the record `vote-draft` reads later), copy it to `<workspace>/rc-cut-comment.md`, and post that copy with
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller release-rc-cut repo-issue-comment <planning-issue-number> <workspace>/rc-cut-comment.md`
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller release-rc-cut repo-issue-comment <planning-issue-number> <workspace>/rc-cut-comment.md`
 (every write still asks; the dispatcher deletes the posted copy once the comment is up).
 Without the secure setup (no `vetted-op` dispatcher), read [`without-secure-setup.md`](without-secure-setup.md) for this call and Step 0's tag read.
 

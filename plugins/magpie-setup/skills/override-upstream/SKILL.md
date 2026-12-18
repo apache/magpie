@@ -231,7 +231,7 @@ When no `[git]` values are configured there, hand the user the equivalent comman
 
 5. Write the PR body to `<workspace>/override-pr-body.md`, then open the PR and add the labels:
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller setup-override-upstream git-pr-create \
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller setup-override-upstream git-pr-create \
      <worktree> feat/<short-description> "<title>" <workspace>/override-pr-body.md
    ```
    then `gh pr edit <N> --repo apache/magpie --add-label "family:<family>" --add-label "capability:<capability>"`.

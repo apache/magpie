@@ -99,7 +99,7 @@ If the policy has changed since approval, those writes exit `3`.
 Check before the sweep:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read approval-status
 ```
 
 - `"approved": true` → nothing to do.
@@ -115,7 +115,7 @@ uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
 One read, one check:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
 uv run --project <framework>/tools/pr-management pr-management triage preflight --saved-dir <workspace>/saved
 ```
 

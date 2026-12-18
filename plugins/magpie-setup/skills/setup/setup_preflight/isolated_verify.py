@@ -104,10 +104,8 @@ GH_EXCLUSION = "gh *"
 GH_CATCH_ALL = frozenset({"Bash(gh *)", "Bash(gh:*)", "Bash(gh)", "Bash(gh*)"})
 EVALS_EXCLUSION = "~/.claude/scripts/magpie-run-evals.sh *"
 VETTED_OPS_CONFIG = Path(".apache-magpie-overrides/tools/vetted-ops/config.toml")
-CLOUD_COMMANDS = (
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-)
+#: The launcher form only: it runs uv on the protected cache (docs/designs/2026-12-08-vetted-ops-uv-cache.md).
+CLOUD_COMMANDS = ("~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",)
 CLOUD_DIRS = ("~/.config/apache-magpie/cloud", "~/.aws", "~/.config/gcloud", "~/.azure")
 _VERSION_RE = re.compile(r"(\d+(?:\.\d+)+)")
 

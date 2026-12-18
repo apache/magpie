@@ -83,7 +83,7 @@ That evidence comment stands in for the import's reporter-material comment: a sc
   reads archives and messages in memory, and splits over GitHub's 65,536-character limit into as many comments as needed, so nothing is dropped.
 - **One comment per tracker per source** (or its numbered parts); never fold the material into the issue body. Before posting, check the tracker's comments for the marker: material already there is not posted again.
 - Copy each file it wrote into `<workspace>` and post it with the calling skill's `issue-comment` vetted operation, e.g.
-  `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<id>-1.md`.
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<id>-1.md`.
 - Record each post in the status rollup: the source, the comment link, the counts the tool printed (`redacted`, `not_quoted`), or why there was none.
 
 **Safety.**

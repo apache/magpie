@@ -34,9 +34,9 @@ from security_management.shared import cve_json
 from security_management.shell import dq, w
 
 CALLER = "--caller security-cve-allocate"
-TRACKER_OP = f"uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker {CALLER}"
-READ_OP = f"uv run --project ~/.claude/magpie/vetted-ops vetted-op-read {CALLER}"
-WRITE_OP = f"uv run --project ~/.claude/magpie/vetted-ops vetted-op {CALLER}"
+TRACKER_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker {CALLER}"
+READ_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read {CALLER}"
+WRITE_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op {CALLER}"
 
 
 def plan(data: Mapping[str, Any]) -> dict[str, Any]:

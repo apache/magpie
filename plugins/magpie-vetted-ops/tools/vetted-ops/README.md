@@ -201,8 +201,8 @@ advisory rather than enforced.
 **This is not a substitute for the sandbox.** It reduces prompt volume at Layer 3.
 Layers 0–2 are unchanged and still carry the load.
 
-**The uv cache is still a shared boundary.** The parent `uv run`/`uvx` and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-The stable path carries a `vetted-op` launcher that uses [a protected uv cache](#the-protected-uv-cache) instead; moving the remaining settings and skill call sites to it is tracked in [the design](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-08-vetted-ops-uv-cache.md).
+**The uv cache is kept out of the sandbox's reach.** A plain `uv run`/`uvx` and the tools it starts would reuse `~/.cache/uv`, which the sandbox can write.
+Every dispatcher therefore starts through the `vetted-op` launcher, which uses [a protected uv cache](#the-protected-uv-cache) instead ([design](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-08-vetted-ops-uv-cache.md)).
 
 ## Configuration
 
@@ -679,7 +679,7 @@ an approved policy gains nothing.
 Approve a policy in your own terminal, from the checkout, after every change to it:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve
 ```
 
 It finds the policy the way the write entry points do, validates it, shows it in full the first time
@@ -788,7 +788,7 @@ Skills handle exit `5` with the shared
 ### Where do the dispatchers start from?
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read source
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read source
 # {"stable": "~/.claude/magpie/vetted-ops", "kind": "plugin", "resolves_to": "/Users/me/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/0.9.0/tools/vetted-ops"}
 ```
 
@@ -812,9 +812,9 @@ That would let a sandboxed command influence the environment an outside-sandbox 
 The stable path carries a `vetted-op` launcher that sets `UV_CACHE_DIR` to the protected cache and then starts uv:
 
 ```bash
-~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller pr-management-triage pr-view 12
-~/.claude/magpie/vetted-ops/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
-~/.claude/magpie/vetted-ops/vetted-op --caller security-issue-sync issue-comment 212 <workspace>/comment.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage pr-view 12
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
+~/.claude/magpie/vetted-ops/launcher/vetted-op --caller security-issue-sync issue-comment 212 <workspace>/comment.md
 ```
 
 The first argument selects the console script. Without one, the write dispatcher `vetted-op` runs.
@@ -824,15 +824,14 @@ A missing or unwritable cache fails closed with the directory to create; the lau
 A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
 The launcher imposes the same check on the `uv` it resolves from `PATH`.
 
-> [!NOTE]
-> The skills and the permission rules still spell the `uv run --project` and `uvx --from` forms in this release.
-> Moving every call site to the launcher is the remaining half of [#2176](https://github.com/apache/magpie/issues/2176); the launcher and the protected cache are in place first so the migration can land in one mechanical change.
+The skills, the permission rules and the sandbox exclusions all name this launcher, and nothing else: the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms are no longer allowed or excluded.
+Because the rules match the bare launcher command line, a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of it runs inside the sandbox and fails there.
 
 ### Is the policy approved?
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
-# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve", "note": null}
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read approval-status
+# {"policy": "/work/repo/.apache-magpie-overrides/tools/vetted-ops/config.toml", "approved": false, "approved_dir": "/Users/me/.config/apache-magpie/vetted-ops", "approve_command": "cd /work/repo && ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve", "note": null}
 ```
 
 `approval-status` tells a sandboxed session whether the entry points would act on the policy it works with.
@@ -858,7 +857,7 @@ A new framework version often grants a skill one more operation in the [`[caller
 # In the sandbox: what the example grants the policy's callers and the policy lacks, and why.
 uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan [--json]
 # Outside the sandbox, behind its prompt: add exactly these pairs and approve.
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<operation> [<caller>:<operation> …]
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add <caller>:<operation> [<caller>:<operation> …]
 ```
 
 `plan` prints each missing grant with the comment the example gives for it, the callers the example grants only in some policies (not compared), and the `add` command that grants the rest.
@@ -1129,10 +1128,10 @@ Every operation addresses the policy's `upstream`; none takes a repository, and 
 They live in [`ops_repo_settings.py`](src/vetted_ops/ops_repo_settings.py).
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit ruleset-list
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit --save env-production.json environment-get production
-uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply ruleset-create <workspace>/ruleset.json
-uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply repo-set-pr-option delete_branch_on_merge true
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit ruleset-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit --save env-production.json environment-get production
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply ruleset-create <workspace>/ruleset.json
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply repo-set-pr-option delete_branch_on_merge true
 ```
 
 | Operation | Kind | Parameters | REST call |
@@ -1238,11 +1237,11 @@ These operations are the same procedures as reviewed catalogue entries:
 | `body-field-get` | read | `number field` | `github-body-field get` |
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-append 212 "Sync" <workspace>/entry.md
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-amend-latest 212 "Sync" <workspace>/entry.md
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-cve-allocate body-field-set 212 "CVE tool link" <workspace>/value.md
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync body-field-get 212 "Severity"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-append 212 "Sync" <workspace>/entry.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-amend-latest 212 "Sync" <workspace>/entry.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold 212 2890012345 "Legacy status"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-cve-allocate body-field-set 212 "CVE tool link" <workspace>/value.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync body-field-get 212 "Severity"
 ```
 
 Skills run the four writes through **`vetted-op-tracker`**, a third entry point
@@ -1304,9 +1303,9 @@ so these operations clone it, and the write commits and pushes.
 | `wiki-page-list` | read | — | `{"reports": [{"name", "url"}]}`. |
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put scan-2026-11 <workspace>/title.txt <workspace>/report.md
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-get scan-2026-11
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put scan-2026-11 <workspace>/title.txt <workspace>/report.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan wiki-page-get scan-2026-11
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan wiki-page-list
 ```
 
 - `name` is a slug, `[a-z0-9-]{1,80}`: no `/`, no `..`, no uppercase.
@@ -1364,10 +1363,10 @@ the closed set of git commands and the pinned configuration.
 | `release-plan-list` | read | — | `{"release_plans": [{"plan", "url"}]}`, sorted by plan. |
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> release-plan-put 3.0.0 <workspace>/plan.md
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller <skill-name> --expected-block-hash <hash-from-get> --update-only release-plan-put 3.0.0 <workspace>/plan.md
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-get 3.0.0
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller <skill-name> release-plan-put 3.0.0 <workspace>/plan.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller <skill-name> --expected-block-hash <hash-from-get> --update-only release-plan-put 3.0.0 <workspace>/plan.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <skill-name> release-plan-get 3.0.0
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <skill-name> release-plan-list
 ```
 
 What differs from the report pages:
@@ -1403,7 +1402,7 @@ and its body carries a `release-plan` block of `cut_date` and `release_manager`.
 | `release-plan-issue-get` | read | `plan` | `{"plan", "url", "cut_date", "release_manager", "milestone": {"title", "url", "due_on", "open_issues", "closed_issues"}}`: the plan's fields, the issue URL and the milestone's progress. |
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller <skill-name> release-plan-issue-get 3.0.0
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <skill-name> release-plan-issue-get 3.0.0
 ```
 
 - **One fixed GraphQL document, never a raw query operation.**
@@ -1463,10 +1462,10 @@ Each entry is one operation and its positional parameters, exactly as a single c
 Then, each as a command line of its own:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync batch-check <workspace>/batch-sync.json
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> <workspace>/batch-sync.json
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync batch-check <workspace>/batch-sync.json
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch --caller security-issue-sync --expect <digest> <workspace>/batch-sync.json
 # after a stop, from the entry the report names:
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch --caller security-issue-sync --expect <digest> --start-at <n> <workspace>/batch-sync.stopped-at-<n>.json
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch --caller security-issue-sync --expect <digest> --start-at <n> <workspace>/batch-sync.stopped-at-<n>.json
 ```
 
 1. `batch-check` runs nothing and never prompts.
@@ -1553,8 +1552,9 @@ The guarantees above carry over, because the translation lives in reviewed code
 - **The program and its code are fixed.** The backend runs from the tool
   directory installed beside vetted-ops itself — `tools/local-tracker` or
   `tools/jira` in a checkout, the same siblings inside the installed
-  `magpie-vetted-ops` plugin — never from a path a policy names. Under
-  `uvx --from` the module runs from a wheel in a cache the agent can write to,
+  `magpie-vetted-ops` plugin — never from a path a policy names. When the
+  dispatcher runs from a wheel (the launcher starts the read dispatcher with
+  `uv tool run --from`), the module sits in uv's cache, not beside its siblings,
   so the backend is then taken from beside the protected
   `~/.claude/magpie/vetted-ops` link instead. A policy can be
   picked with `--config`, so a policy that could name code would let whoever
@@ -1725,7 +1725,7 @@ uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-checks ~/co
 ```
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller <skill> git-push-branch \
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller <skill> git-push-branch \
   ~/code/project fix-thing fork fix-thing 0123…(40 hex)
 ```
 
@@ -1981,7 +1981,7 @@ A provider the table leaves out cannot be called, a storage target it does not l
 `vetted-op-cloud list-ops` prints each operation with its parameters.
 The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
 Its [agent-guard PreToolUse hook](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#guards) refuses direct provider commands and requires the installed dispatcher to run alone in the current checkout, without a directory or policy override.
-For example, to inspect the catalogue run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud list-ops`.
+For example, to inspect the catalogue run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud list-ops`.
 Keep the provider folders and the dedicated cloud folder in both the file tool and sandbox deny rules.
 
 ## Wiring it into settings
@@ -1993,30 +1993,23 @@ anything still invoked directly:
 "permissions": {
   // Only the READ dispatcher is allowlisted. Allowlisting `vetted-op` itself
   // would grant every write in the catalogue, since --caller is argv.
-  // Both launchers: skills use `uv run --project`, gatherer agents `uvx --from`.
-  // Per machine, add the same two rules with $HOME resolved (see below).
+  // One launcher form for skills and gatherer agents alike: it points uv at
+  // the protected cache, so a sandboxed command cannot change what it runs.
   "allow": [
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
   ],
   "ask": [
     // The write dispatchers. Excluded from the sandbox below, so never `allow`.
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op *)",
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",
     // The private-tracker batches (see "Batches of private-tracker writes"): never allow.
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",
     // The unprompted twin runs only a `none` policy. An adopter whose policy sets
-    // private_tracker_writes = "none" may move these two, and only these, to allow.
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
+    // private_tracker_writes = "none" may move this one, and only this one, to allow.
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",
     // Cloud reads use separate credentials. Always ask.
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)"
   ],
   "deny": [
     // `Edit(path)` is the path rule for every file-writing tool — Write and
@@ -2046,7 +2039,7 @@ anything still invoked directly:
 The read dispatcher also needs a `sandbox.excludedCommands` entry, or the
 `allow` rule above buys nothing. The framework already excludes bare `gh *`
 because a sandboxed `gh` cannot verify TLS — on macOS it fails with
-`x509: OSStatus -26276`. A `gh` spawned *inside* `uv run … vetted-op-read` is
+`x509: OSStatus -26276`. A `gh` spawned *inside* `vetted-op-read` is
 not a bare `gh` invocation, so it stays sandboxed and every read operation
 fails the same way:
 
@@ -2054,20 +2047,13 @@ fails the same way:
 "sandbox": {
   "excludedCommands": [
     "gh *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op *"
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *"
   ]
 }
 ```
@@ -2088,7 +2074,7 @@ dispatcher that has lost its `ask` rule.
 `vetted-op-tracker-batch-unprompted` is the one exception, and only by the adopter's choice.
 It runs nothing but a checked manifest of private-tracker writes, on a tracker the forge confirms is private,
 and only under a policy that sets `[approval] private_tracker_writes = "none"`,
-so a project whose approved policy says `none` may move its two rules from `ask` to `allow`.
+so a project whose approved policy says `none` may move its rule from `ask` to `allow`.
 `vetted-op-tracker-batch` never moves: it also runs `batch` policies, whose adopters asked for a prompt.
 `sandbox-lint` accepts `ask` or `allow` for the unprompted dispatcher, fails it excluded with neither,
 and treats `vetted-op-tracker-batch` like every other write dispatcher.

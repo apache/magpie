@@ -117,8 +117,8 @@ machine and the other on shared cloud infrastructure.
   pager, an external diff, textconv or filter driver, `gpg.program`,
   `log.showSignature`), the user's own global and system config aside;
   `vetted-op-read`
-  is allowed only in its two exact launch forms
-  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  is allowed only in its one exact launch form, through the launcher
+  (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
   optionally `--save <file>` or `--dry-run` before the operation, no option
   after it) with the launch words unquoted (#2718).
 - **The sourced launcher is the default command.** Sourcing

@@ -240,8 +240,9 @@ The skills handle pre-disclosure CVE content, so an agent with open access to `~
 
 **Golden rule — launch vetted operations with the literal `~` path, never an expanded one.**
 Run the dispatchers exactly as the skills spell them:
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`),
-`uvx --from ~/.claude/magpie/vetted-ops …`, and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`)
+and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
+The launcher points uv at a protected cache the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
 Never substitute `/Users/<you>/…`, `/home/<you>/…` or `$HOME/…`, and never fall back to a checkout path such as `tools/vetted-ops`.
 The sandbox exclusions name only the `~` spelling, so an expanded path runs sandboxed and fails;
 a checkout path runs code the agent can edit, which must never leave the sandbox.

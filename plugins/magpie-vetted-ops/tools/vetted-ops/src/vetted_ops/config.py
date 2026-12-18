@@ -406,7 +406,7 @@ def _discover_optional(base: Path) -> tuple[Path, bytes] | None:
 
 #: The approval command, run from the checkout in the user's own terminal. The
 #: literal `~` is for their shell; it names the same stable path every skill uses.
-APPROVE_ENTRY = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
+APPROVE_ENTRY = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve"
 
 
 def approval_command(base: Path) -> str:

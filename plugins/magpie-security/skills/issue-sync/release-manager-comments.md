@@ -252,7 +252,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   `<saved-path>` is the `saved` path the read prints:
 
   ```bash
-  uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
   tr -d '\n' < <saved-path> | base64 --decode | grep -F -- '<string>'
   ```
 
