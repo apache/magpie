@@ -217,7 +217,7 @@ def test_default_runner_launches_the_dispatcher_with_its_real_argv(monkeypatch: 
 
     assert_adapter_conforms(lambda _: adapter, _scenario("pinned_trust"))
 
-    prefix = ["uvx", "--from", os.path.expanduser("~/.claude/magpie/vetted-ops"), "vetted-op-cloud"]
+    prefix = [os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op"), "vetted-op-cloud"]
     prefix += ["--caller", "repo-hardening-audit", "--scope", "acme-widget"]
     assert all(argv[: len(prefix)] == prefix for argv in fake.argvs)
     assert [*prefix, "gcp-wif-providers-list", "pool=github"] in fake.argvs
@@ -228,7 +228,7 @@ def test_default_runner_launches_the_dispatcher_with_its_real_argv(monkeypatch: 
 
 def test_runner_without_project_lets_the_policy_pick_its_only_scope() -> None:
     argv = gcp.VettedOpCloudRunner().argv("gcp-wif-pools-list", {})
-    assert argv[4:] == ["--caller", "repo-hardening-audit", "gcp-wif-pools-list"]
+    assert argv[2:] == ["--caller", "repo-hardening-audit", "gcp-wif-pools-list"]
 
 
 @pytest.mark.parametrize(

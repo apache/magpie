@@ -30,7 +30,7 @@ Do not re-run `gh issue view` on the same tracker with a different `--json` set,
 ```bash
 gh issue view <N> --repo <tracker> \
   --json number,title,state,labels,milestone,assignees,author,createdAt,updatedAt,closedAt,comments,closedByPullRequestsReferences
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save sync-issue-<N>.json issue-view <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --save sync-issue-<N>.json issue-view <N>
 ```
 
 A `Could not resolve to an issue` error here is the Step 0 *selector resolves* failure: stop and ask which issue the user meant.
@@ -64,7 +64,7 @@ Also read the tracker's **project-board status**, when [`<project-config>/projec
 every issue has exactly one `Status` option, and when it drifts from the label-derived state the sync proposes a move.
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync board-item <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync board-item <N>
 ```
 
 It prints `{node_id, item}`: record `node_id` (to add a missing item), and from `item` the `item_id`, the current `status` and `archived`.
@@ -89,7 +89,7 @@ gh search prs "#<N>"          --repo <tracker>    --json number,title,state,url,
 A gatherer limited to vetted reads runs the upstream search under this skill's own caller (open and closed in one call; its hits carry no milestone or merge state, so report them as candidates for the orchestrator to read):
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync repo-pr-search "<tracker>#<N>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync repo-pr-search "<tracker>#<N>"
 ```
 
 In bulk mode a subagent keeps to the [search budget](bulk-mode.md#orchestrator-responsibilities): it skips both searches when 1a already names the fix PR.

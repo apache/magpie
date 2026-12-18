@@ -5,7 +5,7 @@ Running: `/magpie-setup:setup install` (marketplace, Claude Code), in a repo tha
 
 While wiring the secure setup, the agent ran:
 
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage viewer`
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage viewer`
 
 It exited 3 with:
 

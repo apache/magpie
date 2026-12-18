@@ -123,7 +123,7 @@ def test_branch_moving_commands_are_asked_about(tmp_path, command, op):
     reason = ask(root, home, command)
     assert reason and "agent-guard[vetted-git-redirect]" in reason
     assert op in reason
-    assert "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller <skill>" in reason
+    assert "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller <skill>" in reason
     assert "read-only" in reason and "MAGPIE_ALLOW_SANDBOXED_GIT=1" in reason
 
 
@@ -153,7 +153,7 @@ def test_branch_moving_commands_are_asked_about(tmp_path, command, op):
         "git fetch upstream main",
         "git restore README.md",
         "git commit -m x",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller x git-rebase /wt "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller x git-rebase /wt "
         + "a" * 40
         + " "
         + "b" * 40,

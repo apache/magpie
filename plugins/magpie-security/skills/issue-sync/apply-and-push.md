@@ -19,7 +19,7 @@ Use:
 - **Labels:** `gh issue edit <N> --repo <tracker> --add-label "..." --remove-label "..."`
 - **Milestone (existing):** `gh issue edit <N> --repo <tracker> --milestone "<title>"`
 - **Milestone (create then assign):** run the create call from 2b, then the edit. The create call mirrors `due_on` from the matching upstream milestone when available — see the *Read the due date from upstream* rule in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#read-the-due-date-from-upstream).
-- **Milestone (close):** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync milestone-close <ms-number>`,
+- **Milestone (close):** `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync milestone-close <ms-number>`,
   with `<ms-number>` the milestone's number (not its title) from the Step 1a fetch
   (without vetted-ops: `gh api -X PATCH repos/<tracker>/milestones/<ms-number> -f state=closed`). Only when the last open tracker on that milestone just closed via Step 15 (cve.org PUBLISHED). See the condition set in [`<project-config>/milestones.md`](../../../../<project-config>/milestones.md#closing-the-milestone).
   GitHub tracker only: on another `tracker.platform` milestones are never closed (vetted-ops refuses `milestone-close`), so skip the item.
@@ -28,7 +28,7 @@ Use:
   Write the new value to `<workspace>/field-<N>-<slug>.md` with the Write tool, then:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync body-field-set <N> "<Field>" <workspace>/field-<N>-<slug>.md
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync body-field-set <N> "<Field>" <workspace>/field-<N>-<slug>.md
   ```
 
   This covers every Step 2b body-field item — CWE, Severity, Affected versions,
@@ -48,7 +48,7 @@ Use:
   to `<workspace>/rollup-entry-<N>.md` with the Write tool, then:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-append <N> "Sync (<short headline>)" <workspace>/rollup-entry-<N>.md
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-append <N> "Sync (<short headline>)" <workspace>/rollup-entry-<N>.md
   ```
 
   The tool adds the envelope and ruler, and creates the rollup with its marker on a legacy tracker that has none yet; the rollup body never enters context.
@@ -76,7 +76,7 @@ Use:
   before the pass's own `rollup-append`:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-fold <N> <comment-id> "<Action>"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold <N> <comment-id> "<Action>"
   ```
 
   The tool appends the legacy body as an entry under its original date and author,
@@ -90,25 +90,25 @@ Use:
 - **Advisory close-out items:** when the confirmed items include the *Advisory archived on `<users-list>`* combined apply
   (the wrap-up comment, the record left at `publish-ready` and never moved to `public`, the short-summary extraction) or an advisory-records update,
   read [`advisory-closeout-apply.md`](advisory-closeout-apply.md) and apply those items from it.
-- **Close / reopen:** `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-close <N> completed`
+- **Close / reopen:** `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync issue-close <N> completed`
   (or `"not planned"`; the reason must be one of the policy's `close_reasons`).
   Without vetted-ops: `gh issue close <N> --repo <tracker> --reason completed`; reopen with `gh issue reopen <N> --repo <tracker>`.
   On a GitHub-backed tracker that uses a project board, **always** follow a successful close with
-  `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-archive-item <item_id>`
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync board-archive-item <item_id>`
   (the *Archive a board item* mutation in [`tools/github/project-board.md`](../../../../tools/github/project-board.md#archive-a-board-item--terminal-state-cleanup) without vetted-ops)
   — otherwise a reopened tracker resurfaces on its old column and board sweeps still see it.
   Archive on every close, whatever the reason (terminal Step 15, or `invalid` / `duplicate` / `wontfix`); the mutation is idempotent.
-- **Project-board column:** `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-set-status <item_id> "<Column>"`,
+- **Project-board column:** `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync board-set-status <item_id> "<Column>"`,
   with the `item_id` from Step 1a's `board-item` read and a column the policy declares
   (on exit `5`, a column or other value the policy does not list, follow [unlisted-value-ask.md](unlisted-value-ask.md)).
-  For a tracker with no item yet, first `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-add-item <node_id>` (it prints the new item id), then set its column.
+  For a tracker with no item yet, first `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync board-add-item <node_id>` (it prints the new item id), then set its column.
   For each field on in `tracker.board_fields`, set the item's value from its labels:
   *Product* from the scope label (`scope_detection.labels.<label>.product`, or `product.name` when scope detection is off),
   *Area* from the first label, in `tracker.area_labels` order, that the map names.
   When it differs from the `product` / `area` that `board-item` read, propose
-  `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-set-product <item_id> "<Product>"`
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync board-set-product <item_id> "<Product>"`
   (or `board-set-area <item_id> "<Area>"`); when the labels no longer give a value and the item still has one, propose
-  `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync board-clear-field <item_id> product` (or `area`).
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync board-clear-field <item_id> product` (or `area`).
   Without vetted-ops, the `updateProjectV2ItemFieldValue` and orphan-issue recipes in
   [`tools/github/project-board.md`](../../../../tools/github/project-board.md#write--move-a-tracker-to-a-different-column) do the same,
   and its introspection query re-fetches option IDs when a write starts returning `not found`.
@@ -208,7 +208,7 @@ For each tracker:
    **Every closed tracker** still on the board, whatever it closed as (announced, invalid, duplicate, not affected, hardening),
    is **archived off the board** with `board-archive-item`, not recoloured.
    **The board holds security trackers only.** Once per run, also read every item with
-   `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync board-items`
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync board-items`
    and propose archiving each one that is not an issue in `<tracker>` carrying the `tracker.labels.security_marker` label
    (pull requests, draft items, issues from another repository, the rejections ledger, an unlabelled stray).
    List them by number and title in the proposal; archiving is reversible from the board's *Archived items* view.

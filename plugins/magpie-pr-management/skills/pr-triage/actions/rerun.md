@@ -8,15 +8,15 @@ Use the [action recording protocol](../recovery.md#action-recording-protocol) ar
 Refresh the liveness read with the runs: `guard` checks the head against any saved copy, so a stale one reports a head move that never happened.
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
 uv run --project <framework>/tools/pr-management pr-management triage guard rerun --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
 - `rerun_failed` → rerun only the failed jobs of each run (`run-rerun` reruns the whole workflow — expensive and unnecessary):
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun-failed <run_id>
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage run-rerun-failed <run_id>
   ```
 
   If the operation is refused or fails, report the error for that run.
@@ -26,7 +26,7 @@ uv run --project <framework>/tools/pr-management pr-management triage guard reru
 
   ```bash
   gh run cancel <run_id> --repo <upstream>
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage run-rerun <run_id>
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage run-rerun <run_id>
   ```
 
   If the rerun is refused or fails, report the error for that run; never retry it with plain `gh`.

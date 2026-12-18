@@ -271,8 +271,8 @@ See `docs/adapters/harnesses/junie.md`.
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) so reads never
   prompt and leaves anything else to Copilot's own permission flow;
   a line with a glob character (`*`, `?`, `[`) is left to that flow, and
-  `vetted-op-read` matches only its two exact launch forms
-  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  `vetted-op-read` matches only its exact launcher form
+  (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
   with an optional `--save <file>` or `--dry-run` before the operation and
   no option after it) with the launch words unquoted (#2718); and a
   `--junie` adapter for JetBrains Junie's Early Access `PreToolUse` hook
@@ -759,14 +759,19 @@ The reference model is four layers, layered:
      `ask`).
    - the vetted-ops **read** dispatcher, which spawns `gh` and so
      inherits the same need; it alone is also `allow`ed, never
-     `vetted-op` itself, because `--caller` is argv. Both invocation
-     forms are excluded and allowed — `uv run --project … vetted-op-read`
-     and the `uvx --from … vetted-op-read` form the read-only gatherer
-     agents use (#1393) — and both name the fixed path
-     `~/.claude/magpie/vetted-ops` rather than a versioned plugin-cache
-     glob (#1406; see [`vetted-command-surface.md`](vetted-command-surface.md)).
-   - the vetted-ops **tracker** dispatcher, `vetted-op-tracker`, in both
-     forms (#1448).
+     `vetted-op` itself, because `--caller` is argv. It is excluded and
+     allowed in its launcher form,
+     `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`,
+     which the read-only gatherer agents use too (#1393). The launcher
+     runs uv from a cache the sandbox cannot write (#2176), and it sits
+     under the fixed path `~/.claude/magpie/vetted-ops` rather than a
+     versioned plugin-cache glob (#1406; see
+     [`vetted-command-surface.md`](vetted-command-surface.md)).
+     A direct `uv run --project` / `uvx --from` launch of a dispatcher
+     reuses `~/.cache/uv`, so it is neither excluded nor allowed, and
+     sandbox-lint reports such a rule.
+   - the vetted-ops **tracker** dispatcher, `vetted-op-tracker`, through
+     the launcher (#1448).
      The status-rollup and body-field writes need a `gh` that can verify
      TLS, and `tools/github-rollup` / `tools/github-body-field` call `gh`
      from a `uv run` subprocess, so every skill using them failed in the
@@ -776,7 +781,7 @@ The reference model is four layers, layered:
      outside `repos/<tracker>/`.
      It is on `ask` and never `allow`, so each write keeps its
      confirmation.
-   - the vetted-ops write dispatcher `vetted-op`, in both forms (#1952):
+   - the vetted-ops write dispatcher `vetted-op`, through the launcher (#1952):
      inside the sandbox it cannot read `~/.claude/magpie/` to start, and
      its `gh` could not verify TLS.
      Every operation is a fixed `gh` argv with no shell and bodies read
@@ -788,18 +793,18 @@ The reference model is four layers, layered:
      `~/.config/apache-magpie/vetted-ops/` (home from the password
      database, not `$HOME`), so an agent-written or renamed-into-place
      policy cannot widen the body workspace or re-target the writes.
-     sandbox-lint's `expected.json` carries both write dispatchers in both
-     forms in `excludedCommands` and `ask`; its tests assert each is
+     sandbox-lint's `expected.json` carries both write dispatchers in their
+     launcher form in `excludedCommands` and `ask`; its tests assert each is
      excluded and asked but not allowed, and its invariants fail an
      excluded or allowed write dispatcher that no `ask` rule matches.
    - the private-tracker batch dispatchers `vetted-op-tracker-batch` and
      `vetted-op-tracker-batch-unprompted`, and the git dispatcher
-     `vetted-op-git`, each in both forms and on `ask`
+     `vetted-op-git`, each through the launcher and on `ask`
      (`tools/sandbox-lint/expected.json`); sandbox-lint accepts an `allow`
      for `vetted-op-tracker-batch-unprompted` alone, which runs only a policy
      set to `private_tracker_writes = "none"` (#2369; see
      [`vetted-command-surface.md`](vetted-command-surface.md)).
-   - the cloud dispatcher `vetted-op-cloud`, in both forms and on `ask` by default (#2893).
+   - the cloud dispatcher `vetted-op-cloud`, through the launcher and on `ask` by default (#2893).
      Cloud reads run outside the sandbox with separate credentials.
      The file tools and sandbox deny access to `~/.aws`, `~/.config/gcloud`,
      `~/.azure` and `~/.config/apache-magpie/cloud`.
