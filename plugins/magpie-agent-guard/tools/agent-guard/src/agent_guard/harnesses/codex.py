@@ -76,7 +76,7 @@ def _toml_commands(node: object) -> list[str]:
     return found
 
 
-def _codex_event(event: object) -> int:
+def codex_event(event: object) -> int:
     """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
 
     Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
@@ -109,4 +109,4 @@ def codex_main() -> int:
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return ALLOW_EXIT
-    return _codex_event(event)
+    return codex_event(event)

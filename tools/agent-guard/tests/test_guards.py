@@ -2066,7 +2066,7 @@ def test_codex_refuses_what_claude_would_ask_about(monkeypatch, capsys, tmp_path
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     event = {"tool_name": "Bash", "tool_input": {"command": READ}}
-    assert codex._codex_event(event) == 0
+    assert codex.codex_event(event) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "MAGPIE_ALLOW_VETTED_PATH=1" in payload["hookSpecificOutput"]["permissionDecisionReason"]

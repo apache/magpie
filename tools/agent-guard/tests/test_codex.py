@@ -124,6 +124,60 @@ def test_committed_registration_runs_from_a_subdirectory(
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def _run_committed_registration(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], cwd: Path, command: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the framework checkout's committed hook command, as Codex would, from ``cwd``."""
+    import tomllib
+
+    root = Path(__file__).resolve().parents[3]
+    config = tomllib.loads((root / ".codex/config.toml").read_text())
+    hook = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    return subprocess.run(
+        hook,
+        shell=True,
+        cwd=cwd,
+        env=launcher_env({**os.environ, "GIT_CEILING_DIRECTORIES": str(cwd.parent)}),
+        input=json.dumps(event(command, cwd=str(cwd))),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_committed_registration_blocks_when_the_engine_cannot_run(
+    tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+):
+    """A git root without tools/agent-guard cannot import the engine: exit 2, not Codex's fail-open exit 1."""
+    other = tmp_path / "other"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    result = _run_committed_registration(launcher_env, other, "git status --short")
+    assert result.returncode == 2
+    assert "the guard engine failed to run" in result.stderr
+
+
+def test_committed_registration_blocks_outside_a_git_checkout(
+    tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    result = _run_committed_registration(launcher_env, plain, "git status --short")
+    assert result.returncode == 2
+    assert "not inside the framework checkout" in result.stderr
+
+
+def test_committed_registration_denies_and_allows_through_the_engine(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+):
+    root = Path(__file__).resolve().parents[3]
+    denied = _run_committed_registration(launcher_env, root, "git commit --no-verify -m x")
+    assert denied.returncode == 0
+    assert json.loads(denied.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    allowed = _run_committed_registration(launcher_env, root, "git status --short")
+    assert (allowed.returncode, allowed.stdout) == (0, "")
+
+
 def test_snapshot_hook_works_in_a_snapshot_adopter(
     tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
 ):

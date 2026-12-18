@@ -413,7 +413,7 @@ def test_codex_transcripts_are_not_read(skills, tmp_path, capsys):
         "transcript_path": t,
         "tool_input": {"command": LAUNCH.format(caller="security-issue-sync")},
     }
-    assert codex._codex_event(event) == 0
+    assert codex.codex_event(event) == 0
     assert "vetted-ops-caller" not in capsys.readouterr().out
 
 

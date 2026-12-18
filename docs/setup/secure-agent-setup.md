@@ -168,7 +168,7 @@ changes for explicit approval before applying — nothing
 privilege-elevating runs without you saying so.
 
 With Codex, start the repository through `agent-iso codex`, invoke the
-same skills by their `$magpie-*` names, and follow the Codex branch they
+same skills by their `$magpie-<family>:<alias>` names, and follow the Codex branch they
 select. The end state and verification commands are documented in the
 [Codex adapter](../adapters/harnesses/codex.md#setup-isolated-lifecycle).
 

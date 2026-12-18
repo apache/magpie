@@ -332,9 +332,11 @@ Under an older `python3` it cannot parse the engine at all and exits 1, which Cl
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
 Register `PYTHONPATH=<engine-src> magpie-python -m agent_guard --codex` in `.codex/config.toml`.
-In the framework checkout `<engine-src>` is `tools/agent-guard/src` under the git root; this repository's [`.codex/config.toml`](../../.codex/config.toml) is that form, failing closed when the launcher is missing.
+In the framework checkout `<engine-src>` is `tools/agent-guard/src` under the git root; this repository's [`.codex/config.toml`](../../.codex/config.toml) is that form.
+It blocks (exit 2, reason on stderr) when the launcher is missing, when the working directory is not inside a git checkout, and when the engine exits non-zero, because Codex runs the command after a hook exit of 1.
 A snapshot install registers the `codex` entry of [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead, which loads the [staged guard engine](../../docs/setup/staged-guard-engine.md) for the snapshot's version and fails closed without it.
-The marketplace plugin’s existing Claude-compatible hook also works in Codex without a second registration.
+The marketplace plugin's hook also works in Codex without a second registration; it runs the engine without `--codex`, and an event carrying both `turn_id` and `model`, the fields only Codex sends, is answered like `--codex`, so it never answers `ask`, which Codex does not support.
+The plugin route has no wrapper around the engine, so a crash there still fails open.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.
 
