@@ -18,7 +18,7 @@ when_to_use: |
   `security-issue-import`.
 argument-hint: "[pr-number] [repo:owner/name]"
 capability: capability:intake
-surface_hash: sha256:26be912ca52168e5
+surface_hash: sha256:4f0786aec4a9bb3d
 license: Apache-2.0
 ---
 
@@ -256,22 +256,7 @@ It strips test files and maps each remaining path to the label whose `path_prefi
 
 ## Step 3 — Propose milestone
 
-The milestone depends on the scope: the per-scope formats, and which scopes ride the PR's own milestone versus a release-train wave, come from
-[`<project-config>/milestones.md`](../../../../<project-config>/milestones.md) and [`<project-config>/release-trains.md`](../../../../<project-config>/release-trains.md).
-When the mapping is ambiguous, ask the user to pick.
-
-The typical cascade is:
-
-- **Core / single-release scopes** — propose the PR's own milestone.
-  If the PR has no milestone, ask the user to pick the next core release; do not invent one.
-- **Release-train scopes** — propose the next dated wave from [`release-trains.md`](../../../../<project-config>/release-trains.md).
-  The PR's own milestone (if any) is the **wrong** signal for a release-train scope — that wave ships on a separate cadence.
-  If the PR is already merged and the next wave's date is unclear, surface the question and let the user pick.
-
-Validate that the proposed milestone exists on `<tracker>`: list the titles with `gh api repos/<tracker>/milestones --paginate --jq '.[].title'`,
-write `{"proposed", "titles"}` to `<scratch>/milestone.json` and run `<sm> milestone-check --input <scratch>/milestone.json`.
-It matches exactly; `exists: false` is a blocker (`near_matches` shows another spelling, never a substitute) —
-milestone creation is a manual project-board action, not part of this skill.
+Full procedure: [`milestone.md`](milestone.md).
 
 ---
 
@@ -368,63 +353,7 @@ and the explicit confirmation lets the user catch a wrong scope before any track
 
 ## Step 7 — Apply
 
-Sequenced. Each step depends on the previous one's output.
-
-### 7a — Create the tracker through vetted-ops
-
-Write the confirmed title, with the Write tool, to `<workspace>/import-pr-<N>-title.txt`
-and the confirmed `render-body` text to
-`<workspace>/import-pr-<N>-body.md`.
-
-Serialize the exact Step 5c labels into a JSON array, `<labels-json>` below.
-Do not invent or discard scope, PR-state, or security-marker labels.
-
-For a GitHub tracker:
-
-```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-pr issue-create-labeled <workspace>/import-pr-<N>-title.txt <workspace>/import-pr-<N>-body.md '<labels-json>'
-```
-
-The title derives from the attacker-controlled PR title, so it travels as a file: the dispatcher reads and validates it, and the shell never sees it.
-The labels come from configuration, so they are written in the command.
-Keep the command bare, with no `$(…)`, or it runs inside the sandbox and fails.
-The report body travels through stdin.
-All labels must be approved by the vetted-ops policy and are applied at creation.
-On exit `5` (a label the policy does not list), follow [unlisted-value-ask.md](unlisted-value-ask.md).
-
-Capture `number`, `node_id`, and `url` from the JSON response.
-
-Stop on failure; never fall back to raw GitHub creation.
-
-For non-GitHub trackers, use the existing `issue-create`
-backend operation.
-
-### 7b — Apply labels
-
-Folded into 7a: the labels are set at creation, so there is no separate label call.
-
-### 7c — Set milestone
-
-`gh issue edit <new-issue-number> --repo <tracker> --milestone '<milestone>'`, unless the user chose to leave it unset.
-
-### 7d — Pin to the `Assessed` board column
-
-Run the orphan-issue path with the new issue's `node_id`, then set `Status` to `Assessed`, per [`backends/project-board.md`](backends/project-board.md#step-7d--pin-the-new-issue).
-
-### 7e — Post the status-rollup comment
-
-Write the Step 5e `text` to `<workspace>/import-pr-<N>-rollup.md` with the Write tool, then:
-
-```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-pr rollup-append <new-issue-number> "Import from PR (<scope>, <upstream>#<N>)" <workspace>/import-pr-<N>-rollup.md
-```
-
-Without the secure setup, see [`backends/vetted-ops.md`](backends/vetted-ops.md).
-It prints the rollup comment's URL (`…#issuecomment-<id>`); keep it for Step 8.
-
-### 7f — Cleanup
-
-Delete the title, body and rollup files under `<workspace>/import-pr-<N>-*`; they would otherwise accumulate.
+Full procedure: [`apply.md`](apply.md).
 
 ---
 

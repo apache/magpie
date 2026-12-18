@@ -53,7 +53,7 @@ First write `{labels}` and run `<sm> tracker-plan`: on `kind: defense-in-depth`,
 
 4. **Maintain milestones and labels** — see the next section.
 
-5. **Status update to the reporter** — if the `<tracker>` issue has an identified external reporter who has not yet been told about the fix PR, re-run `security-issue-sync` as a skill (under Claude Code, through the `Skill` tool), as in [Step 1](SKILL.md#step-1--sync-the-issue-first), with a pointer to the new PR (its "Status update to the reporter" category).
+5. **Status update to the reporter** — if the `<tracker>` issue has an identified external reporter who has not yet been told about the fix PR, re-run `security-issue-sync` as a skill (under Claude Code, through the `Skill` tool), as in [Step 1](pre-implementation.md#step-1--sync-the-issue-first), with a pointer to the new PR (its "Status update to the reporter" category).
    Do **not** draft the reporter email in this skill.
 
 ### Defense-in-depth trackers — hardening without a CVE

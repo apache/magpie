@@ -3,7 +3,7 @@
 
 # Settings items
 
-Read from [`SKILL.md` → Plan](SKILL.md#plan), [Apply](SKILL.md#apply) and [Re-check and record](SKILL.md#re-check-and-record) when the plan has a settings item (a write to a worktree's `.claude/settings.local.json` or to `~/.claude/settings.json`), or `local_families candidates` asks a keep-or-hide question or answers `user-settings-unreadable`.
+Read from [`SKILL.md` → Plan](SKILL.md#plan), [Apply](SKILL.md#apply) and [Re-check and record](record-and-summary.md#re-check-and-record) when the plan has a settings item (a write to a worktree's `.claude/settings.local.json` or to `~/.claude/settings.json`), or `local_families candidates` asks a keep-or-hide question or answers `user-settings-unreadable`.
 
 ## Plan: settings items
 
@@ -54,6 +54,6 @@ The plan item carries that checksum; the one bypassed call re-verifies it and co
 
 ## Re-check and record: keep-or-hide answers
 
-One of the stamps [`SKILL.md` → Re-check and record](SKILL.md#re-check-and-record) writes, when the run asked a keep-or-hide question:
+One of the stamps [`record-and-summary.md` → Re-check and record](record-and-summary.md#re-check-and-record) writes, when the run asked a keep-or-hide question:
 
 - Each family's keep-or-hide answer through `setup_preflight.local_families record`, as [`setup update` → Reconcile the local agent settings](../setup/update.md#reconcile-the-local-agent-settings) defines it: `keep` for each family the user chose to keep, even when no settings item was applied; `disable` only for a hide whose settings item was applied; `restored` only for a removal whose settings item was applied.

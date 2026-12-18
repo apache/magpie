@@ -3,7 +3,7 @@
 
 # security-issue-invalidate — Step 5b closing comment
 
-Read from [`SKILL.md` Step 5b](../SKILL.md#5b--closing-comment-on-the-tracker); `<sm> render-close` renders it.
+Read from [`proposal.md` Step 5b](../proposal.md#5b--closing-comment-on-the-tracker); `<sm> render-close` renders it.
 
 Brief, process-shaped. Examples:
 

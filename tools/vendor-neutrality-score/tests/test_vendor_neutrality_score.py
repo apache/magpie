@@ -270,6 +270,19 @@ def test_prose_mention_is_not_usage() -> None:
     assert s.verdict == "capability-pure"
 
 
+def test_load_skills_reads_sibling_markdown(tmp_path) -> None:
+    """A backend named in a step a skill moved to a sibling file still counts."""
+    skill = tmp_path / "skills" / "demo"
+    (skill / "outcomes").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\n---\nStep 1: see apply.md.\n", encoding="utf-8")
+    (skill / "apply.md").write_text("Run `gh pr view` here.\n", encoding="utf-8")
+    (skill / "outcomes" / "note.md").write_text("Nested detail.\n", encoding="utf-8")
+    ((name, org, body),) = vns.load_skills(tmp_path)
+    assert (name, org) == ("demo", "agnostic")
+    assert "Step 1" in body and "gh pr view" in body and "Nested detail" in body
+    assert "name: demo" not in body
+
+
 # ---------------------------------------------------------------------------
 # Rendering + CLI + integration
 # ---------------------------------------------------------------------------
