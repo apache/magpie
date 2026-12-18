@@ -279,6 +279,21 @@ class TestExtractSectionHeadings:
         headings = extract_section_headings(text)
         assert "Section A" in headings
 
+    @pytest.mark.parametrize("fence", ["```", "~~~"])
+    def test_ignores_headings_inside_fences(self, fence: str) -> None:
+        text = f"## What it does\n\n{fence}markdown\n## Where it lives\n{fence}\n\n## Validation\n"
+        headings = extract_section_headings(text)
+        assert headings == {"What it does", "Validation"}
+
+    def test_longer_fence_keeps_inner_shorter_fence_open(self) -> None:
+        text = "## What it does\n\n````markdown\n```\n## Hidden\n```\n````\n\n## Validation\n"
+        headings = extract_section_headings(text)
+        assert headings == {"What it does", "Validation"}
+
+    def test_unclosed_fence_hides_following_headings(self) -> None:
+        text = "## What it does\n\n```markdown\n## Hidden\n"
+        assert extract_section_headings(text) == {"What it does"}
+
 
 class TestGetSectionBody:
     def test_returns_section_content(self) -> None:
@@ -293,6 +308,19 @@ class TestGetSectionBody:
         body = get_section_body(_VALID_SPEC, "What it does")
         assert body is not None
         assert "Where it lives" not in body
+
+    @pytest.mark.parametrize("fence", ["```", "~~~"])
+    def test_fenced_heading_stays_in_section(self, fence: str) -> None:
+        text = f"## Validation\n\n{fence}markdown\n## Known gaps\n{fence}\n\n```bash\npytest\n```\n"
+        body = get_section_body(text, "Validation")
+        assert body is not None
+        assert f"## Known gaps\n{fence}" in body
+        assert "pytest" in body
+        assert validation_has_code_block(text) is True
+
+    def test_fenced_heading_does_not_start_section(self) -> None:
+        text = "## What it does\n\n```markdown\n## Validation\n```\n"
+        assert get_section_body(text, "Validation") is None
 
 
 class TestValidationHasCodeBlock:
@@ -529,6 +557,22 @@ class TestValidateBody:
         text = _make_spec()
         p = tmp_path / "spec.md"
         assert validate_body(p, text) == []
+
+    @pytest.mark.parametrize("fence", ["```", "~~~"])
+    def test_fenced_heading_does_not_satisfy_required_section(self, tmp_path: Path, fence: str) -> None:
+        text = _make_spec().replace(
+            "## Where it lives\n\nContent.",
+            f"{fence}markdown\n## Where it lives\n{fence}\n\nContent.",
+        )
+        violations = validate_body(tmp_path / "spec.md", text)
+        assert any("missing required section: '## Where it lives'" in v.message for v in violations)
+
+    def test_validation_code_block_after_fenced_heading_is_found(self, tmp_path: Path) -> None:
+        text = _make_spec().replace(
+            "## Validation\n\n```bash\npytest\n```",
+            "## Validation\n\n~~~markdown\n## Known gaps\n~~~\n\n```bash\npytest\n```",
+        )
+        assert validate_body(tmp_path / "spec.md", text) == []
 
 
 # ---------------------------------------------------------------------------
@@ -814,6 +858,23 @@ class TestGapPredicates:
         bullets = known_gap_bullets(text)
         assert [b.splitlines()[0] for _line, b in bullets] == ["- **First.** Line one", "- **Second.**"]
         assert "path-exists:a" in bullets[0][1]
+
+    def test_fenced_heading_does_not_end_known_gaps(self) -> None:
+        text = _spec_with_gaps(
+            """\
+            - **First.** <!-- gap-closes-when: none (narrative) -->
+
+            ~~~markdown
+            ## Known gaps
+            ~~~
+
+            - **Second.** <!-- gap-closes-when: none (narrative) -->
+            """
+        )
+        bullets = known_gap_bullets(text)
+        assert len(bullets) == 2
+        assert bullets[0][1].startswith("- **First.**")
+        assert bullets[1][1].startswith("- **Second.**")
 
     @pytest.mark.parametrize(
         ("predicate", "state"),

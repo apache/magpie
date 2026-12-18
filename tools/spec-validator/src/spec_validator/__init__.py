@@ -162,20 +162,19 @@ def known_gap_bullets(text: str) -> list[tuple[int, str]]:
     """
     lines = text.splitlines()
     in_section = False
-    fence = False
+    fence: tuple[str, int] | None = None
     bullets: list[tuple[int, list[str]]] = []
     for number, line in enumerate(lines, start=1):
+        was_in_fence = fence is not None
+        fence = _fence_state_after(line, fence)
+        if was_in_fence or fence is not None:
+            continue
         if line.startswith("## "):
             if in_section:
                 break
             in_section = line[3:].strip() == "Known gaps"
             continue
         if not in_section:
-            continue
-        if re.match(r"^ {0,3}(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
             continue
         if line.startswith("- "):
             bullets.append((number, [line]))
@@ -557,24 +556,59 @@ def _spec_body(text: str) -> str:
     return text[bounds[1] + 5 :]
 
 
+def _fence_state_after(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    """Return the fence state after ``line``: ``(marker, length)`` inside a fence, else ``None``.
+
+    An opening fence is three or more backticks or tildes indented up to three
+    spaces, with no backtick in a backtick fence's info string. A closing fence
+    is a run of the same character at least as long as the opening run, followed
+    only by spaces or tabs.
+    """
+    if fence is None:
+        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if not match:
+            return None
+        marker, info = match.group(1), match.group(2)
+        if marker[0] == "`" and "`" in info:
+            return None
+        return marker[0], len(marker)
+    indent = len(line) - len(line.lstrip(" "))
+    if indent <= 3:
+        match = re.match(r"^(`{3,}|~{3,})[ \t]*$", line[indent:])
+        if match:
+            run = match.group(1)
+            if run[0] == fence[0] and len(run) >= fence[1]:
+                return None
+    return fence
+
+
 def extract_section_headings(text: str) -> set[str]:
-    """Return the text of every ## heading in the spec body."""
+    """Return the text of every real ## heading in the spec body, ignoring fenced code."""
     body = _spec_body(text)
     headings: set[str] = set()
+    fence: tuple[str, int] | None = None
     for line in body.splitlines():
+        was_in_fence = fence is not None
+        fence = _fence_state_after(line, fence)
+        if was_in_fence or fence is not None:
+            continue
         if line.startswith("## "):
             headings.add(line[3:].strip())
     return headings
 
 
 def get_section_body(text: str, section: str) -> str | None:
-    """Return the content of a named ## section, or None."""
+    """Return the content of a named ## section, or None; fenced lines stay in the section."""
     body = _spec_body(text)
     lines = body.splitlines()
     collecting = False
     collected: list[str] = []
+    fence: tuple[str, int] | None = None
     for line in lines:
-        if line.startswith("## "):
+        was_in_fence = fence is not None
+        fence = _fence_state_after(line, fence)
+        in_fence = was_in_fence or fence is not None
+        if not in_fence and line.startswith("## "):
             heading = line[3:].strip()
             if heading == section:
                 collecting = True
