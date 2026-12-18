@@ -6,7 +6,7 @@
 - [`audit-record-schema.md`](audit-record-schema.md) — canonical required-field schema and privacy boundary for audit records;
   the schema-validation step in Step 2 reads from here.
 - [`docs/release-management/process.md`](../../../../docs/release-management/process.md) — Step 13 context.
-- [`docs/release-management/spec.md`](../../../../docs/release-management/spec.md) — `release-audit-report` per-skill specification and privacy boundary.
+- [`tools/spec-loop/specs/release-management-skills.md`](../../../../tools/spec-loop/specs/release-management-skills.md) — `release-audit-report` per-skill specification and privacy boundary.
 - [`<project-config>/release-management-config.md`](../../../magpie-setup/templates/release-management-config.md) —
   `audit_log_path` and `release_approver_roster_path` keys this skill reads.
 - [`<project-config>/pmc-roster.md`](../../../magpie-setup/templates/pmc-roster.md) — authoritative handle source for binding-voter citations.

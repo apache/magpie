@@ -153,7 +153,7 @@ exits without posting. The agent's silence is a feature, not a
 failure.
 
 The full spec — scope, register, hand-off rules, adopter knobs
-— lives in [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md).
+— lives in [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md).
 Everything that is a rule — the config check, the hand-off triggers, the maintainer-engaged check, the templates, the tone rules that are phrase lists or counts — runs in [`tools/pr-management`](../../../../tools/pr-management/README.md).
 You choose the intervention, write the hand-off's one-line open question, and apply the tone rules the checker cannot see.
 Each command's output names the [classification](classifications/) documents to read (`docs`); read those and no others.
@@ -234,7 +234,7 @@ Per-project values live in `<project-config>/mentoring-config.md` (template: [`m
 
 ## Cross-references
 
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) —
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) —
   the full spec this skill implements.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) —
   family overview + status.

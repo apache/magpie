@@ -137,7 +137,7 @@ Three notes on the boundaries:
   proposes an `svn mv` sequence, `release-audit-report` proposes
   an audit-log append. None of them flip state labels or
   publish artefacts, see
-  [`docs/release-management/spec.md` § Cross-cutting commitments](release-management/spec.md#cross-cutting-commitments).
+  [`tools/spec-loop/specs/release-management-skills.md` § Cross-cutting commitments](../tools/spec-loop/specs/release-management-skills.md#cross-cutting-commitments).
 
 ## Mentoring
 
@@ -163,7 +163,7 @@ choices were reviewable independently from the runtime behaviour.
 | Doc | Purpose |
 |---|---|
 | [`docs/mentoring/README.md`](mentoring/README.md) | Family overview, current status, planned shape. |
-| [`docs/mentoring/spec.md`](mentoring/spec.md) | Full spec: scope, triggers, register, hand-off, adopter knobs. |
+| [`tools/spec-loop/specs/mentoring-mode.md`](../tools/spec-loop/specs/mentoring-mode.md) | Full spec: scope, triggers, register, hand-off, adopter knobs. |
 | [`projects/_template/mentoring-config.md`](../plugins/magpie-setup/templates/mentoring-config.md) | Adopter-config scaffold (required before running the skill). |
 
 The prototype ships flagged `mode: Mentoring` + `experimental`. Shape
@@ -219,7 +219,7 @@ spanning Agentic Drafting (Steps 1–5, 7, 10–11, 14) and Agentic Triage (Step
 12–13). All ten have now shipped `experimental`. They share the
 security family's discipline that every state-changing action is a
 *proposal* the human executes — see
-[`docs/release-management/spec.md` § Cross-cutting commitments](release-management/spec.md#cross-cutting-commitments).
+[`tools/spec-loop/specs/release-management-skills.md` § Cross-cutting commitments](../tools/spec-loop/specs/release-management-skills.md#cross-cutting-commitments).
 
 For security-class Agentic Drafting PRs, the public surface strips CVE
 and private context per the project's disclosure policy, so the

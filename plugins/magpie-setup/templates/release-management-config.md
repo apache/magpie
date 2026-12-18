@@ -32,7 +32,7 @@ framework yet (the family is proposed per
 [`docs/release-management/README.md`](../../../docs/release-management/README.md)
 and [`docs/modes.md`](../../../docs/modes.md#drafting)). The keys
 below match the
-[release-management spec](../../../docs/release-management/spec.md#adopter-contract)
+[release-management spec](../../../tools/spec-loop/specs/release-management-skills.md#adopter-contract)
 and are the values the future skills will read. New adopters
 should copy this file into their own
 `<project-config>/release-management-config.md` and replace every
@@ -167,7 +167,7 @@ for the phase-by-phase flow. ATR is in beta; until a PMC ratifies it,
 
 Non-ASF adopters set the values their workflow uses; the skills
 emit backend-shaped paste-ready commands per
-[spec § Per-skill specifications](../../../docs/release-management/spec.md#per-skill-specifications).
+[spec § Per-skill specifications](../../../tools/spec-loop/specs/release-management-skills.md#per-skill-specifications).
 The state-change boundaries are backend-independent.
 
 ## Distribution URLs
@@ -216,7 +216,7 @@ A `keys_file_url` on GitHub (`https://github.com/<org>/<repo>/blob/<branch>/<pat
 is read as the first segment after `blob/` for the branch and the rest for the path,
 so `KEYS` may sit in a sub-directory; set `keys_file_branch` when the branch itself contains `/`.
 See
-[spec § Boundary 1](../../../docs/release-management/spec.md#boundary-1-agent-never-holds-the-rms-signing-key).
+[spec § Boundary 1](../../../tools/spec-loop/specs/release-management-skills.md#boundary-1-agent-never-holds-the-rms-signing-key).
 
 ### Automated release signing (🪶 ASF-specific, optional)
 

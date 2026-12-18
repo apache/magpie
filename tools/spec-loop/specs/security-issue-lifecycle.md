@@ -35,6 +35,7 @@ publication, with a human gate and an audit-log entry at every step.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-security/`, the security family, with its docs in `docs/security/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skills: `security-issue-import` (+ `-from-pr`, `-from-md`,
   `-from-scan`, `-via-forwarder`),
   `security-issue-triage`, `security-issue-deduplicate`,

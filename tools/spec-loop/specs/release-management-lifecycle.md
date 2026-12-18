@@ -10,7 +10,8 @@ source: >
   MISSION.md § Initial Goals ("cut a first Apache release through the
   standard process within 3 months of resolution adoption"). README.md
   § Skill families (release-management, proposed). Designed spec-first in
-  docs/release-management/ (README.md, process.md, spec.md) plus the
+  docs/release-management/ (README.md, process.md) and the per-skill
+  contract now in release-management-skills.md, plus the
   adopter scaffold plugins/magpie-setup/templates/release-management-config.md
   (reached as projects/_template/, #1410).
   All ten skills have since shipped (release-prepare, release-keys-sync,
@@ -51,10 +52,11 @@ code lands.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-release-management/`, the release-management family, with its docs in `docs/release-management/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Design docs (present today): `docs/release-management/README.md`
   (family overview + skill table), `docs/release-management/process.md`
   (14-step lifecycle, Mermaid flow, label reference),
-  `docs/release-management/spec.md` (per-skill scope and state-change
+  `tools/spec-loop/specs/release-management-skills.md` (per-skill scope and state-change
   boundary), plus the operator runbooks
   `docs/release-management/atr-release-runbook.md`,
   `docs/release-management/svn-release-runbook.md`,
@@ -429,7 +431,7 @@ code lands.
 ## Validation
 
 ```bash
-test -f docs/release-management/spec.md
+test -f tools/spec-loop/specs/release-management-skills.md
 test -f docs/release-management/process.md
 test -f plugins/magpie-setup/templates/release-management-config.md
 test -L projects/_template

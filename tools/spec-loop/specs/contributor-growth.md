@@ -63,6 +63,7 @@ state change for human sign-off.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-contributor-growth/`, the contributor-growth family, with its docs in `docs/contributor-growth/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 Skills ship in two plugins, each reachable through a `skills/<dir>`
 symlink:
 `plugins/magpie-contributor-growth/skills/<alias>/SKILL.md`
