@@ -42,6 +42,7 @@ For every `.md` file that carries a YAML frontmatter block:
 6. **Required body sections** — `## What it does`, `## Where it lives`,
    `## Behaviour & contract`, `## Out of scope`, `## Acceptance criteria`,
    `## Validation`.
+   Headings inside fenced code blocks are ignored.
 7. **Validation section has a fenced code block** — at least one `` ```…``` ``
    block so build-loop backpressure commands are always explicit.
 8. **Known-gap close conditions** — a `## Known gaps` bullet may carry

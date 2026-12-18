@@ -279,6 +279,38 @@ class TestExtractSectionHeadings:
         headings = extract_section_headings(text)
         assert "Section A" in headings
 
+    def test_backtick_fenced_heading_is_ignored(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```\n"
+        assert "Hidden" not in extract_section_headings(text)
+
+    def test_tilde_fenced_heading_is_ignored(self) -> None:
+        text = "# Title\n\n~~~markdown\n## Hidden\n~~~\n"
+        assert "Hidden" not in extract_section_headings(text)
+
+    def test_other_fence_character_does_not_close_fence(self) -> None:
+        text = "# Title\n\n~~~markdown\n```\n## Hidden\n~~~\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_shorter_fence_does_not_close_fence(self) -> None:
+        text = "# Title\n\n````markdown\n```\n## Hidden\n````\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_closing_fence_may_have_trailing_spaces(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```  \n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_backtick_in_info_string_is_not_a_fence(self) -> None:
+        text = "# Title\n\n```foo`bar\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_heading_after_closed_fence_is_found(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_unclosed_fence_runs_to_end_of_document(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n"
+        assert "Hidden" not in extract_section_headings(text)
+
 
 class TestGetSectionBody:
     def test_returns_section_content(self) -> None:
@@ -293,6 +325,28 @@ class TestGetSectionBody:
         body = get_section_body(_VALID_SPEC, "What it does")
         assert body is not None
         assert "Where it lives" not in body
+
+    def test_fenced_headings_do_not_end_section(self) -> None:
+        text = """# Title
+
+## Validation
+
+~~~markdown
+## Known gaps
+## X
+~~~
+
+```bash
+pytest
+```
+
+## Known gaps
+"""
+        body = get_section_body(text, "Validation")
+        assert body is not None
+        assert "## Known gaps\n## X" in body
+        assert "pytest" in body
+        assert validation_has_code_block(text) is True
 
 
 class TestValidationHasCodeBlock:
@@ -517,6 +571,20 @@ class TestValidateBody:
         p = tmp_path / "spec.md"
         violations = validate_body(p, text_no_section)
         assert any(section in v.message for v in violations)
+
+    @pytest.mark.parametrize(
+        "fence",
+        ["```markdown", "~~~markdown"],
+        ids=["backtick-fence", "tilde-fence"],
+    )
+    def test_required_heading_only_in_fence_is_missing(self, tmp_path: Path, fence: str) -> None:
+        closing_fence = fence[:3]
+        text = _make_spec().replace(
+            "## Where it lives\n\nContent.",
+            f"## Example\n\n{fence}\n## Where it lives\n{closing_fence}",
+        )
+        violations = validate_body(tmp_path / "spec.md", text)
+        assert any("Where it lives" in violation.message for violation in violations)
 
     def test_validation_without_code_block(self, tmp_path: Path) -> None:
         text = _make_spec()
