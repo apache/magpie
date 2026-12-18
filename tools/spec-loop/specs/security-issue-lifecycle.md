@@ -949,7 +949,7 @@ publication, with a human gate and an audit-log entry at every step.
   In bulk mode, when at least `nudge_summary_threshold` trackers (default 5; `off` never) would get one, none does:
   `issue-sync nudge-summary` collapses them and the run proposes one plain-text state-summary email instead, grouped as needs a decision, fix work needed, in flight, waiting on the release manager, and upcoming deadlines.
   It goes only to the private `<security-list>` (a missing or public address is refused), as a new thread, never sent;
-  it is rendered after the apply, the end-of-sync sweep and the bulk chain (import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
+  it is rendered after the apply, the end-of-sync sweep and the bulk chain (an allocation batch, import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
   confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates, and each reviewed fix PR's URL with its review outcome.
   Each chained skill keeps its own confirmations, every review comment on a fix PR is posted only on the operator's confirmation, and a declined stage ends the chain cleanly.
   A handle in the operator's `do_not_ping` (the personal `user.md`, never committed config) is never named, and nothing shows that anyone was left out.
@@ -981,6 +981,14 @@ publication, with a human gate and an audit-log entry at every step.
   agent-guard refuses a caller the running skill's files do not name, and `--policy-from` needs the operator file the sandbox cannot read.
   It makes at most two GitHub search calls, none when the tracker already names its fix PR, prefers the tracker's own cross-references and `repo-file` on the default branch,
   and reports a rate-limited search as a blocker instead of retrying.
+- **A bulk sync allocates its waiting CVEs as one batch (#2988).**
+  The `security-issue-sync` bulk chain (`bulk-mode.md` step 5b) opens with an allocation stage, before import, triage and the fix-PR review:
+  every tracker in the run that the team decided is valid, has no CVE yet and is not `defense-in-depth` goes to `security-cve-allocate` as one batch, split into batches of up to 20, each confirmed once.
+  A declined batch stops the chain like any other stage; nothing to allocate is recorded as *none*, not a decline.
+  Trackers still waiting for an ID (declined, dropped out, pending, or settled as valid by the triage stage) are listed together in the recap under one `cve-allocate <N>, <N>, …` command per group of up to 20, never one command per tracker (`next-step.md`).
+- **Chained skills run through the `Skill` tool under Claude Code (#3058).**
+  The bulk chain's allocation, import and triage stages, the triage fast-track's sibling (`security-issue-invalidate` or `security-issue-deduplicate`) and the `cve-allocate` batch's hand-off to one bulk `security-issue-sync` each invoke the target skill as a skill (`magpie-security:<skill>`, or `magpie-security-<skill>` on a pinned snapshot), never by running its steps inline:
+  while the session shows only the calling skill running, agent-guard refuses the chained skill's vetted operations, which pass the chained skill's own caller.
 - **Small always-on footprint (#1447).**
   Each security skill's `description` and `when_to_use`, which load in
   every session, state only its purpose, main trigger phrases and where

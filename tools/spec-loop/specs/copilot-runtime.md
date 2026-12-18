@@ -111,7 +111,11 @@ machine and the other on shared cloud infrastructure.
   `[`) or a write-shaped `gh api` flag to Copilot's prompt; a `git` read
   skips the prompt only when every option is on its subcommand's own list,
   matched by exact name so an abbreviation git would expand is prompted,
-  and `ls-remote` is not among them; it also needs the event's absolute
+  and `ls-remote` is not among them;
+  a short option with its value attached (`-n5`, `-U3`, `-L10,20`) counts
+  only where the subcommand lists the option and only when the value is a
+  count or a line range, so `-nfoo` or `-L:main` is prompted (#3053);
+  it also needs the event's absolute
   `cwd`, where `git config` (includes followed) shows no repository,
   worktree or command-line key that runs a program (`core.fsmonitor`, a
   pager, an external diff, textconv or filter driver, `gpg.program`,

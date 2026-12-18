@@ -764,6 +764,18 @@ committed version with drift detection.
   checklist contributors can point at to demand promotion). An explicit,
   quoted risk acceptance overrides the refusal and is recorded as a lock
   comment; the family's configuration still stays in the personal layer.
+- **Adopting `magpie-repo-health` walks the hardening configuration once**
+  (#3019).
+  When Step 1 adds `magpie-repo-health` to the floor on this run, `adopt` runs its repo-health hardening step; when the lock already listed the family, it says so and re-asks nothing.
+  An `apache/` remote, a root `.asf.yaml` or `organization: ASF` only proposes the ASF profile, which the maintainer confirms before `organization: ASF` is written.
+  Otherwise the management model comes from `vetted-op-read --caller setup repo-viewer-permissions`, a caller granted only that read (#3066): `admin: true` is `self-admin`, anything else or a failed read is `delegated`, never the maintainer's word alone.
+  It asks for the admin contact under `asf` and `delegated`, walks the catalogue's categories once for opt-outs (each with a required reason and an optional `until`), the check interval (default 28), and the cloud providers CI reaches, collecting only the identifiers of the `hardening.cloud` template, never a secret, and showing the single sign-on login steps of `docs/repo-health/cloud-login.md` for the maintainer to run in their own terminal.
+  With a provider selected, it records `cloud.iac` (Terraform or OpenTofu, repository, layer directories, plan and apply environments) and, on a separate yes, scaffolds the provider's whole access and workload layers from the `hardening-apply` templates and its workflow to `.github/workflows/cloud.yml`, keeping only the chosen tool's version file (#3064).
+  It writes the answers over the templates' default directories and environments in the workflow's `paths:`, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines, and into a new access-layer `terraform.tfvars` (`github_repository`, `plan_environment`, `apply_environment`), and no other value (#3079).
+  It never runs `terraform`, `tofu`, a cloud login, plan or apply.
+  It edits the `hardening` block of `.apache-magpie-overrides/repo-health-config.md` in place, stages it only once `repo-health-config hardening` passes, then runs `repo-hardening-audit` once as the baseline and reports its counts in the recap.
+  Skipping the step on re-adoption still stages Step 4b's own writes (#3065).
+  Eval suite: `tools/skill-evals/evals/setup/adopt-repo-health/`.
 - **The lock is harness-neutral; the wiring is not.** The lock is
   written on every client. `.claude/settings.json` is derived from it
   and written only where the harness can express it.

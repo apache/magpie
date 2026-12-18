@@ -278,11 +278,28 @@ See `docs/adapters/harnesses/junie.md`.
   `--junie` adapter for JetBrains Junie's Early Access `PreToolUse` hook
   (`~/.junie/config.json`, #1666; guide in `docs/adapters/harnesses/junie.md`), which blocks with exit `2` and a
   `decision` JSON, the one signal Junie honours, because Junie ignores the
-  Claude-shaped `hookSpecificOutput` deny; inspects every shell command
+  Claude-shaped `hookSpecificOutput` deny; and a `--freehand` adapter for
+  Microsoft Freehand's user-only `pre_bash` hook (`~/.freehand/config.json`,
+  #3014; guide in `docs/adapters/harnesses/freehand.md`), which shares the
+  `{"command", "cwd"}` transport of `--opencode`, writes the deny reason to
+  stdout and exits `2`, and is Freehand's only action guard since it has no
+  sandbox or approval prompt; the documented hook entry exits `2`, so
+  Freehand refuses every command, while `magpie-python` is missing or
+  `MAGPIE_AGENT_GUARD_SRC` is unset; inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
   harness-agnostic `evaluate()` core so every wired harness enforces
-  an identical rule set. Git guards resolve the subcommand by walking
+  an identical rule set.
+  Each harness adapter is its own module under `agent_guard/harnesses/`,
+  which the `cli()` router selects by flag (#2959); what only a harness
+  knows (its settings, its sandbox, its configuration directory) stays in
+  its module and reaches the core as an `evaluate()` argument, such as the
+  `sandbox=` description only the Claude Code adapter passes or Codex's
+  `extra_vetted_read_roots=`, never as a branch on the harness name, and
+  the Claude Code and Codex adapters share the `PreToolUse` schema through
+  `harnesses/pretooluse.py`; `tests/test_adapter_boundary.py` checks that
+  adapters and core use only each other's public names (#2996).
+  Git guards resolve the subcommand by walking
   past git's global options (`git -C <dir> commit`, `git -c k=v commit`,
   `git --no-pager commit`), never by a fixed argv slice, and
   `GuardContext.git_subcommand()` gives contributed guards the same
@@ -344,7 +361,7 @@ See `docs/adapters/harnesses/junie.md`.
   plugins cached beside `magpie-agent-guard`, each at the engine's own
   version, else its most recently installed one (#1762).
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
-  template, Copilot, Codex, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
+  template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
   `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
   `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
   commands that install it, and the agent-guard and vetted-ops plugins
