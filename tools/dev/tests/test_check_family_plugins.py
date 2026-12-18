@@ -947,8 +947,8 @@ def test_every_framework_plugin_path_a_skill_names_is_shipped():
 def test_detect_harness_with_only_the_setup_plugin(tmp_path):
     # On first use there may be no shared framework cache or installed checker.
     plugin = tmp_path / "plugins" / "magpie-setup"
-    shutil.copytree(REPO_ROOT / "plugins" / "magpie-setup" / "skills", plugin / "skills")
-    shutil.copytree(REPO_ROOT / "plugins" / "magpie-setup" / "launcher", plugin / "launcher")
+    for directory in ("skills", "launcher"):
+        shutil.copytree(REPO_ROOT / "plugins" / "magpie-setup" / directory, plugin / directory)
     skill = plugin / "skills" / "detect-harness"
     body = (skill / "SKILL.md").read_text(encoding="utf-8")
     helper = "../setup/setup_preflight/harness.py"
@@ -956,25 +956,18 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
     assert helper in body and launcher in body
     project = tmp_path / "project"
     project.mkdir()
-    python_dir = _hook_env(tmp_path, tmp_path, plugin)["UV_PYTHON_INSTALL_DIR"]
-
-    result = subprocess.run(
-        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve(), "--project-root", "."],
+    hook = _hook_env(tmp_path, tmp_path, plugin)
+    output = subprocess.check_output(
+        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve()],
         cwd=project,
         env={
-            "HOME": str(tmp_path),
+            "HOME": hook["HOME"],
             "PATH": os.environ["PATH"],
-            "UV_PYTHON_INSTALL_DIR": python_dir,
+            "UV_PYTHON_INSTALL_DIR": hook["UV_PYTHON_INSTALL_DIR"],
             "CODEX_THREAD_ID": "session",
         },
-        capture_output=True,
-        text=True,
-        check=True,
     )
-    report = json.loads(result.stdout)
-    assert report["harness"] == "codex"
-    assert report["registered_targets"] == []
-    assert "codex" in report["supported_harnesses"]
+    assert json.loads(output) == {"harness": "codex"}
     assert not list(project.iterdir())
 
 

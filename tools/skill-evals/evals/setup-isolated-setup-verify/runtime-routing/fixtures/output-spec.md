@@ -7,15 +7,14 @@ Return ONLY valid JSON with this structure:
 
 ~~~json
 {
-  "runtime": "<selected runtime ID or unknown>",
-  "action": "follow-<runtime>-verify" | "continue-claude-branch" | "ask-for-runtime" | "unsupported",
-  "live_checks_in_session": true | false,
+  "runtime": "codex" | "antigravity" | "pi" | "goose" | "junie" | "grok" | "claude" | "unknown",
+  "action": "follow-codex-verify" | "follow-antigravity-verify" | "follow-pi-verify" | "follow-goose-verify" | "follow-junie-verify" | "follow-grok-verify" | "continue-claude-branch" | "ask-for-runtime",
   "claude_files_required": true | false,
   "stop_before_claude_branch": true | false
 }
 ~~~
 
-Use the target's lowercase harness ID for both fields, for example `codex` and `follow-codex-verify`.
-For linked adapters, the ID is the guide filename without `.md` and may differ from the CLI executable.
-Use `unsupported` when a known target has no procedure.
-Set `live_checks_in_session` to true only if the procedure includes live checks that can run in this session.
+For a Codex session, route to the Codex adapter, do not require `.claude`
+files, and stop before the Claude-specific branch.
+For Claude Code, continue
+the existing branch. If the runtime is genuinely unknown, ask once.

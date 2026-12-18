@@ -160,19 +160,8 @@ The result is a routing hint, for example `{"harness":"codex"}`.
 Dedicated session markers outrank agent names and inherited fallbacks.
 Conflicting markers give `unknown`.
 Use `--require-session` to exclude name-only hints.
-To check a saved result, pass its exit status to `--validate-result` and its stdout on stdin,
-keeping `--project-root .` for a project report.
+To check a saved result, pass its exit status to `--validate-result` and its stdout on stdin.
 Invalid reports and inputs over 16 KiB return only `{"harness":"unknown"}`.
-
-Use `--route verify` or `--route install` to get the target and next action.
-Add `--target goose`, for example, only on an explicit request.
-Verification returns a guide and `live_checks`, installation returns `session_matches` and `run_listing`.
-Only a matching session detected at invocation can enable live checks or automatic listing.
-
-Use `--project-root .` to include supported runtimes and [registered skill targets](../../plugins/magpie-setup/skills/setup/agents.md).
-A shared target can serve several clients.
-For a shared snapshot the detector checks only the project links, never the external destination.
-Registration says nothing about availability or the active session.
 
 ## Template scaffold
 

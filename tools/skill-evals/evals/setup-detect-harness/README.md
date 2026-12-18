@@ -4,4 +4,4 @@
 # setup-detect-harness evals
 
 [Step 1](../../../../plugins/magpie-setup/skills/detect-harness/SKILL.md#step-1--identify-the-active-harness) must preserve valid helper output and reject failed or malformed responses.
-Run with `--exact` so extra fields and omitted `null` values fail.
+Run with `--exact` so extra fields fail.

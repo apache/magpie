@@ -320,7 +320,7 @@ contributor threads on their own. The always-on `setup` and
 | [`setup-override-upstream`](../plugins/magpie-setup/skills/override-upstream/SKILL.md) | Promote an adopter's local override into a framework PR. |
 | [`setup-shared-config-sync`](../plugins/magpie-setup/skills/shared-config-sync/SKILL.md) | Sync shared configuration across worktrees. |
 | [`setup-isolated-setup-doctor`](../plugins/magpie-setup/skills/isolated-setup-doctor/SKILL.md) | In-session functional health check of the secure-agent sandbox: probes SSH agent / Yubikey reachability, localhost port access, and filesystem restrictions. |
-| [`setup-detect-harness`](../plugins/magpie-setup/skills/detect-harness/SKILL.md) | Identify the active harness for routing and optionally list supported runtimes and project skill targets. |
+| [`setup-detect-harness`](../plugins/magpie-setup/skills/detect-harness/SKILL.md) | Identify the active harness from local session markers. |
 | [`setup-status`](../plugins/magpie-setup/skills/status/SKILL.md) | Render a Markdown adoption dashboard: install method and pin, drift, and which skills are wired in the current repo. |
 | [`setup-welcome-guide`](../plugins/magpie-setup/skills/welcome-guide/SKILL.md) | Show a Magpie welcome guide on demand — the general one or a family's — and turn a dismissed one back on. |
 | [`setup-upgrade`](../plugins/magpie-setup/skills/upgrade/SKILL.md) | Upgrade Magpie in one run ("upgrade magpie"): move to the new version with `setup update` when needed, check this machine and project, apply one approved plan, re-check, and print exact commands for what is out of reach. |

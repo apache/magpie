@@ -23,10 +23,8 @@ Also shipped as a standalone, standard-library-only command for detect-harness.
 import argparse
 import json
 import os
-import stat
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Literal, NamedTuple
 
 # Session markers take precedence over names a child can inherit from a
@@ -71,7 +69,7 @@ _ALIASES = {
 
 
 class HarnessDetection(NamedTuple):
-    """Only a session marker can select a plugin-listing command."""
+    """Distinguish a confirmed session from a name hint or conflicting evidence."""
 
     name: str | None
     source: Literal["session", "hint", "ambiguous", "absent"]
@@ -135,88 +133,9 @@ def session_detection(env: Mapping[str, str]) -> HarnessDetection:
 
 
 def detect_harness(env: Mapping[str, str], *, require_session: bool = False) -> str | None:
-    """Return a routing hint, optionally requiring a matching session marker."""
+    """Identify the harness, optionally requiring a session marker."""
     detected = session_detection(env)
     return detected.name if not require_session or detected.source == "session" else None
-
-
-# This command also ships as a single file. The registry test compares
-# these project targets with setup/agents.md via the status collector.
-PROJECT_TARGETS = {
-    "universal": ".agents/skills",
-    "claude-code": ".claude/skills",
-    "github": ".github/skills",
-    "windsurf": ".windsurf/skills",
-    "kiro": ".kiro/skills",
-    "grok": ".grok/skills",
-}
-
-
-def _project_mode(root: Path, path: Path) -> int:
-    """Inspect a known entry without following redirects in the project."""
-    try:
-        parent = root
-        for part in path.parent.relative_to(root).parts:
-            parent /= part
-            if not stat.S_ISDIR(parent.lstat().st_mode) or parent.is_junction():
-                return 0
-        return path.lstat().st_mode
-    except FileNotFoundError, NotADirectoryError:
-        return 0
-
-
-def _canonical_entries(root: Path) -> list[Path]:
-    """Find the committed bootstrap and the independently wired detector."""
-    canonical = Path(PROJECT_TARGETS["universal"])
-    entries = []
-    for skill, alias in (("setup", "setup"), ("setup-detect-harness", "detect-harness")):
-        entry = canonical / f"magpie-{skill}"
-        path = root / entry
-        if stat.S_ISLNK(_project_mode(root, path)):
-            destination = path.readlink()
-            source = Path("plugins/magpie-setup/skills") / alias
-            if destination == Path("../..") / source:
-                path = root / source
-            elif skill != "setup" and destination == Path("../../.apache-magpie/skills") / skill:
-                # Worktrees can predate adoption and share a snapshot.
-                # Inspect the registration without traversing that link.
-                snapshot = root / ".apache-magpie"
-                mode = _project_mode(root, snapshot)
-                if stat.S_ISLNK(mode):
-                    target = Path(os.path.abspath(root / snapshot.readlink()))
-                    if target.name == snapshot.name and target != Path(os.path.abspath(snapshot)):
-                        entries.append(entry)
-                    continue
-                path = snapshot / "skills" / skill
-                if stat.S_ISLNK(_project_mode(root, path)) and path.readlink() == Path("..") / source:
-                    path = snapshot / source
-            else:
-                continue
-        elif skill != "setup":
-            continue
-        if stat.S_ISREG(_project_mode(root, path / "SKILL.md")):
-            entries.append(entry)
-    return entries
-
-
-def registered_targets(project_root: Path) -> list[str]:
-    """Return project targets wired to either canonical Magpie entry."""
-    if not stat.S_ISDIR(project_root.stat().st_mode):
-        raise NotADirectoryError(project_root)
-    entries = _canonical_entries(project_root)
-    if not entries:
-        return []
-
-    targets = ["universal"]
-    for target, directory in PROJECT_TARGETS.items():
-        if target == "universal":
-            continue
-        for entry in entries:
-            relay = project_root / directory / entry.name
-            if stat.S_ISLNK(_project_mode(project_root, relay)) and relay.readlink() == Path("../..") / entry:
-                targets.append(target)
-                break
-    return sorted(targets)
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -226,131 +145,28 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def _ids(value: object, allowed: tuple[str, ...]) -> bool:
-    return (
-        isinstance(value, list)
-        and all(isinstance(item, str) and item in allowed for item in value)
-        and len(set(value)) == len(value)
-    )
-
-
-def _checked_report(value: object, *, project: bool) -> dict[str, object]:
-    """Reject the entire report rather than salvaging an ID or exposing unexpected fields."""
-    unknown = {"harness": "unknown"}
-    if not isinstance(value, dict):
-        return unknown
-    active = value.get("harness")
-    if active != "unknown" and active not in SUPPORTED_HARNESSES:
-        return unknown
-    if not project:
-        return value if value.keys() == {"harness"} else unknown
-    if value.keys() != {"harness", "supported_harnesses", "registered_targets"}:
-        return unknown
-    supported = value["supported_harnesses"]
-    targets = value["registered_targets"]
-    if not supported or not _ids(supported, SUPPORTED_HARNESSES):
-        return unknown
-    if active != "unknown" and active not in supported:
-        return unknown
-    if targets is not None and (
-        not _ids(targets, tuple(PROJECT_TARGETS)) or (targets and "universal" not in targets)
-    ):
-        return unknown
-    return value
-
-
-# Even a report with every supported ID and registration is under 1 KiB.
 _MAX_REPORT_BYTES = 16 * 1024
 
 
-def validate_result(status: int, stdout: bytes, *, project: bool) -> dict[str, object]:
-    """Validate a completed command's output. A transcript cannot confirm a live session."""
+def validate_result(status: int, stdout: bytes) -> dict[str, object]:
+    """Validate a completed command's output. Reject malformed or unexpected fields."""
     if status == 0 and len(stdout) <= _MAX_REPORT_BYTES:
         try:
             value = json.loads(stdout.decode("utf-8"), object_pairs_hook=_unique_keys)
         except ValueError, RecursionError:
             pass
         else:
-            return _checked_report(value, project=project)
+            if (
+                isinstance(value, dict)
+                and value.keys() == {"harness"}
+                and value["harness"] in SUPPORTED_HARNESSES
+            ):
+                return value
     return {"harness": "unknown"}
-
-
-def _report(project_root: Path | None, *, require_session: bool) -> dict[str, object]:
-    active = detect_harness(os.environ, require_session=require_session)
-    report: dict[str, object] = {"harness": active or "unknown"}
-    if project_root is not None:
-        report["supported_harnesses"] = list(SUPPORTED_HARNESSES)
-        try:
-            report["registered_targets"] = registered_targets(project_root)
-        except OSError:
-            report["registered_targets"] = None
-    return _checked_report(report, project=project_root is not None)
-
-
-# These are the sections of isolated-setup-verify/runtime-routing.md, not all
-# detectable harnesses. The standalone command cannot assume the guide is installed.
-VERIFY_GUIDES = frozenset({"antigravity", "claude", "codex", "copilot", "goose", "grok", "junie", "pi"})
-_LISTING_CLIENTS = frozenset({"antigravity", "codex", "goose", "pi"})
-# Step M2 also handles clients that need the snapshot path.
-_INSTALL_CLIENTS = frozenset(
-    {
-        "aider",
-        "antigravity",
-        "claude",
-        "codex",
-        "copilot",
-        "copilot-vscode",
-        "cursor",
-        "goose",
-        "grok",
-        "junie",
-        "kiro",
-        "microsoft/apm",
-        "opencode",
-        "pi",
-        "windsurf",
-    }
-)
-
-
-def route(
-    operation: Literal["verify", "install"], requested: str | None, env: Mapping[str, str]
-) -> dict[str, object]:
-    """Pick a target and gate session-only work from one local observation."""
-    detected = session_detection(env)
-    confirmed = detected.name if detected.source == "session" else None
-    if requested is None:
-        target = detected.name if operation == "verify" else confirmed
-    else:
-        key = requested.strip().lower().replace(" ", "-")
-        target = _ALIASES.get(key, key)
-        if target not in SUPPORTED_HARNESSES and not (operation == "install" and target in _INSTALL_CLIENTS):
-            target = None
-
-    matches = target is not None and target == confirmed
-    fallback = "ask" if requested is None and target is None else "unsupported"
-    if operation == "install":
-        return {
-            "target": target,
-            "action": "inspect" if target in _INSTALL_CLIENTS else fallback,
-            "session_matches": matches,
-            "run_listing": matches and target in _LISTING_CLIENTS,
-        }
-
-    guide = f"runtime-routing.md#{target}" if target in VERIFY_GUIDES else None
-    return {
-        "target": target,
-        "action": "verify" if guide else fallback,
-        "guide": guide,
-        "live_checks": matches and guide is not None,
-    }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument(
-        "--project-root", type=Path, help="Also report supported harnesses and project skill targets"
-    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--require-session",
@@ -360,29 +176,16 @@ def main() -> None:
     mode.add_argument(
         "--validate-result", type=int, metavar="STATUS", help="Validate a prior report on stdin"
     )
-    mode.add_argument("--route", choices=("verify", "install"), help="Decide how to handle this request")
-    parser.add_argument(
-        "--target",
-        metavar="ID",
-        help="Requested harness ID: "
-        + ", ".join(SUPPORTED_HARNESSES)
-        + ". Installation also accepts microsoft/apm.",
-    )
     args = parser.parse_args()
-    if args.target is not None and not args.route:
-        parser.error("--target requires --route")
-    if args.route:
-        if args.project_root is not None:
-            parser.error("--route cannot use project registrations")
-        report = route(args.route, args.target, os.environ)
-    elif args.validate_result is not None:
+    if args.validate_result is not None:
         try:
             stdout = sys.stdin.buffer.read(_MAX_REPORT_BYTES + 1) if args.validate_result == 0 else b""
         except OSError:
             stdout = b""
-        report = validate_result(args.validate_result, stdout, project=args.project_root is not None)
+        report = validate_result(args.validate_result, stdout)
     else:
-        report = _report(args.project_root, require_session=args.require_session)
+        active = detect_harness(os.environ, require_session=args.require_session)
+        report = {"harness": active or "unknown"}
     print(json.dumps(report, separators=(",", ":")))
 
 

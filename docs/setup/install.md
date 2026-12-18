@@ -36,7 +36,7 @@ Dismiss it, or hide it for good, from its last line;
 
 ## The first run
 
-Ask [`setup-detect-harness`](../../plugins/magpie-setup/skills/detect-harness/SKILL.md) “Which harness am I running in?” or “Which agents are registered here?”
+Ask [`setup-detect-harness`](../../plugins/magpie-setup/skills/detect-harness/SKILL.md) “Which harness am I running in?”
 It works before project setup.
 
 This family is what the other nine defer to. `/magpie-setup:setup` (`/magpie-setup`

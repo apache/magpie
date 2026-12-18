@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Active harness detection and the standalone JSON command."""
+"""Standalone harness detection."""
 
 import json
 import subprocess
@@ -94,6 +94,31 @@ def test_supported_harnesses_round_trip_as_agent_names() -> None:
         assert harness.detect_harness(env, require_session=True) is None
 
 
+@pytest.fixture
+def cli(tmp_path: Path):
+    """The marketplace copy must work alone, outside a checkout or configured home."""
+    script = tmp_path / "harness.py"
+    script.write_bytes(Path(harness.__file__).read_bytes())
+    project = tmp_path / "first-run"
+    project.mkdir()
+
+    def run(*args: str, env: dict[str, str] | None = None, stdin: str = "") -> dict[str, object]:
+        result = subprocess.run(
+            [sys.executable, "-I", script, *args],
+            cwd=project,
+            env={"HOME": str(project), **(env or {})},
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stderr == ""
+        return json.loads(result.stdout)
+
+    yield run
+    assert not any(project.iterdir())
+
+
 @pytest.mark.parametrize(
     ("env", "active", "confirmed"),
     [
@@ -104,37 +129,9 @@ def test_supported_harnesses_round_trip_as_agent_names() -> None:
         ({"AI_AGENT": "claude-code", "CLAUDECODE": "1", "AGENT_SESSION_ID": "s"}, "claude", "unknown"),
     ],
 )
-def test_standalone_command(tmp_path: Path, env: dict[str, str], active: str, confirmed: str) -> None:
-    # The framework copy on a marketplace install carries this file alone.
-    script = tmp_path / "harness.py"
-    script.write_bytes(Path(harness.__file__).read_bytes())
-    project = tmp_path / "first-run"
-    project.mkdir()
-    for args, expected in [([], active), (["--require-session"], confirmed)]:
-        result = subprocess.run(
-            [sys.executable, "-I", str(script), *args],
-            env={**env, "HOME": str(project)},
-            cwd=project,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert result.stderr == ""
-        assert json.loads(result.stdout) == {"harness": expected}
-    assert not list(project.iterdir())
-
-
-def _command(*args: str, env: dict[str, str] | None = None, stdin: str = "") -> dict[str, object]:
-    result = subprocess.run(
-        [sys.executable, "-I", harness.__file__, *args],
-        env=env or {},
-        input=stdin,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert result.stderr == ""
-    return json.loads(result.stdout)
+def test_standalone_command(cli, env: dict[str, str], active: str, confirmed: str) -> None:
+    assert cli(env=env) == {"harness": active}
+    assert cli("--require-session", env=env) == {"harness": confirmed}
 
 
 @pytest.mark.parametrize(
@@ -151,107 +148,5 @@ def _command(*args: str, env: dict[str, str] | None = None, stdin: str = "") -> 
         ("0", '{"harness":["codex"]}', "unknown"),
     ],
 )
-def test_validate_result(status: str, output: str, expected: str) -> None:
-    assert _command("--validate-result", status, stdin=output) == {"harness": expected}
-
-
-@pytest.mark.parametrize(("active", "targets"), [("codex", None), ("codex", []), ("unknown", ["universal"])])
-def test_validate_project_report(active: str, targets: list[str] | None) -> None:
-    report = {"harness": active, "supported_harnesses": ["claude", "codex"], "registered_targets": targets}
-    assert _command("--validate-result", "0", "--project-root", ".", stdin=json.dumps(report)) == report
-
-
-@pytest.mark.parametrize(
-    "output",
-    [
-        {"harness": "codex", "registered_targets": []},
-        {"harness": "unknown", "supported_harnesses": [], "registered_targets": []},
-        {"harness": "codex", "supported_harnesses": ["codex"], "registered_targets": ["github"]},
-        {"harness": "codex", "supported_harnesses": ["pi"], "registered_targets": []},
-        {"harness": "codex", "supported_harnesses": ["codex", "private"], "registered_targets": []},
-        {"harness": "codex", "supported_harnesses": ["codex"], "registered_targets": ["codex"]},
-    ],
-)
-def test_invalid_project_report_discards_every_field(output: dict[str, object]) -> None:
-    assert _command("--validate-result", "0", "--project-root", ".", stdin=json.dumps(output)) == {
-        "harness": "unknown"
-    }
-
-
-@pytest.mark.parametrize(
-    ("env", "args", "target", "action", "live"),
-    [
-        ({}, [], None, "ask", False),
-        ({"AI_AGENT": "junie-cli"}, [], "junie", "verify", False),
-        ({"CLAUDECODE": "1"}, [], "claude", "verify", True),
-        ({"COPILOT_CLI": "1"}, ["--target", "copilot-cli"], "copilot", "verify", True),
-        ({}, ["--target", "goose"], "goose", "verify", False),
-        ({"CODEX_THREAD_ID": "s"}, ["--target", "goose"], "goose", "verify", False),
-        ({"CODEX_THREAD_ID": "s", "PI_SESSION_ID": "t"}, ["--target", "pi"], "pi", "verify", False),
-        ({"GEMINI_CLI": "1"}, [], "gemini", "unsupported", False),
-        ({"CODEX_THREAD_ID": "s"}, ["--target", "other"], None, "unsupported", False),
-    ],
-)
-def test_verify_route(
-    env: dict[str, str], args: list[str], target: str | None, action: str, live: bool
-) -> None:
-    assert _command("--route", "verify", *args, env=env) == {
-        "target": target,
-        "action": action,
-        "guide": f"runtime-routing.md#{target}" if action == "verify" else None,
-        "live_checks": live,
-    }
-
-
-def test_verification_guides_match_runtime_sections() -> None:
-    guide = Path(harness.__file__).resolve().parents[2] / "isolated-setup-verify" / "runtime-routing.md"
-    sections = {line[3:] for line in guide.read_text(encoding="utf-8").splitlines() if line.startswith("## ")}
-    assert set(harness.VERIFY_GUIDES) == sections
-    assert sections <= set(harness.SUPPORTED_HARNESSES)
-
-
-@pytest.mark.parametrize(
-    ("env", "args", "target", "action", "matches", "listing"),
-    [
-        ({"AI_AGENT": "codex"}, [], None, "ask", False, False),
-        ({"CODEX_THREAD_ID": "s", "PI_SESSION_ID": "t"}, [], None, "ask", False, False),
-        ({}, ["--target", "codex"], "codex", "inspect", False, False),
-        ({}, ["--target", "microsoft/apm"], "microsoft/apm", "inspect", False, False),
-        ({"GEMINI_CLI": "1"}, [], "gemini", "unsupported", True, False),
-        ({}, ["--target", "windsurf"], "windsurf", "inspect", False, False),
-        ({"CODEX_THREAD_ID": "s"}, ["--target", "goose"], "goose", "inspect", False, False),
-        ({"CODEX_THREAD_ID": "s"}, ["--target", "other"], None, "unsupported", False, False),
-        ({"CLAUDECODE": "1"}, [], "claude", "inspect", True, False),
-        ({"CODEX_THREAD_ID": "s"}, ["--target", "codex"], "codex", "inspect", True, True),
-        ({"ANTIGRAVITY_CONVERSATION_ID": "s"}, [], "antigravity", "inspect", True, True),
-        ({"PI_SESSION_ID": "s"}, [], "pi", "inspect", True, True),
-        ({"GOOSE_TERMINAL": "1", "AGENT": "goose"}, [], "goose", "inspect", True, True),
-    ],
-)
-def test_install_route(
-    env: dict[str, str], args: list[str], target: str | None, action: str, matches: bool, listing: bool
-) -> None:
-    assert _command("--route", "install", *args, env=env) == {
-        "target": target,
-        "action": action,
-        "session_matches": matches,
-        "run_listing": listing,
-    }
-
-
-@pytest.mark.parametrize("operation", ["verify", "install"])
-def test_route_does_not_accept_a_session_from_stdin(operation: str) -> None:
-    assert _command("--route", operation, stdin='{"harness":"codex"}')["action"] == "ask"
-
-
-@pytest.mark.parametrize("args", [["--validate-result", "0"], ["--project-root", "."], ["--require-session"]])
-def test_route_rejects_detection_options(args: list[str]) -> None:
-    result = subprocess.run(
-        [sys.executable, "-I", harness.__file__, "--route", "verify", *args],
-        env={},
-        input='{"harness":"codex"}',
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert not result.stdout
+def test_validate_result(cli, status: str, output: str, expected: str) -> None:
+    assert cli("--validate-result", status, stdin=output) == {"harness": expected}

@@ -5,11 +5,11 @@ name: detect-harness
 family: setup
 mode: Meta
 description: >-
-  Return the active harness as JSON, optionally including supported runtimes and project registrations.
+  Identify the active harness from local session markers and return its ID as JSON.
 when_to_use: >-
-  To identify this session, list registered skill targets or select an adapter guide.
+  To find out which harness is running the current session.
 capability: capability:platform
-surface_hash: sha256:4dcbfa108d7a11da
+surface_hash: sha256:3b82d6a8784d4197
 license: Apache-2.0
 ---
 
@@ -65,21 +65,11 @@ Use absolute paths.
 sh "<this skill's directory>/../../launcher/magpie-python" -I "<this skill's directory>/../setup/setup_preflight/harness.py"
 ```
 
-Return the helper's JSON unchanged.
-By default `harness` is the only field.
+A valid detection result contains exactly one field, `harness`.
+Return it unchanged.
 Use `--require-session` to exclude name-only hints.
-Use `--project-root .` for `supported_harnesses` and `registered_targets` as well, even for an unknown harness.
-These targets are shared skill locations wired to setup or this skill, `[]` for none and `null` if inaccessible.
 
 To validate a previous invocation, pass its actual exit status to `--validate-result` and its unmodified stdout on stdin.
-Include `--project-root .` only for a project report.
 A nonzero exit, invalid JSON or any missing, extra, duplicate or invalid field rejects the entire report.
 Return only `{"harness":"unknown"}` on rejection or if the helper cannot run.
 Never repair a response, expose session values or infer a harness from the model, examples, installed tools or registrations.
-
-## Using the result
-
-Callers can run this helper directly with `--route verify` or `--route install`.
-Append `--target` with a canonical harness ID only when the user requested a specific harness.
-Routing reads the current session itself.
-A previous report cannot authorize live checks or a plugin listing.

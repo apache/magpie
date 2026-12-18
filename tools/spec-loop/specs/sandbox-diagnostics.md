@@ -227,8 +227,7 @@ error, and two skills that probe or verify the setup on demand.
   body keeps each one's condition and its **n/a** answer, so a run
   that meets none of the conditions reads none of them (#1334).
   The ✗ / ⚠ follow-up map is in `remediation.md`, read only when a check
-  needs one. Follow the section of `runtime-routing.md` selected by `--route verify`.
-  When `live_checks` is false, inspect files only and mark live checks unverified.
+  needs one, and the non-Claude harness routing in `runtime-routing.md`.
   Mirrors the "Via a Claude Code prompt" checklist in
   `docs/setup/secure-agent-setup.md`, which is the canonical list.
 - `docs/setup/secure-agent-setup.md` § Sandbox-error hint hook — the

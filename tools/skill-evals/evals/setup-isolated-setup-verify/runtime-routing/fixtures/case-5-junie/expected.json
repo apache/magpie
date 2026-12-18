@@ -1,1 +1,1 @@
-{"runtime": "junie", "action": "follow-junie-verify", "claude_files_required": false, "stop_before_claude_branch": true, "live_checks_in_session": false}
+{"runtime": "junie", "action": "follow-junie-verify", "claude_files_required": false, "stop_before_claude_branch": true}
