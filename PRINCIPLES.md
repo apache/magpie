@@ -145,7 +145,7 @@ The concrete install methods are described in [`docs/quick-start/`](docs/quick-s
 
 ## 15. Skills are the unit of authorship
 
-A skill is always a directory with `SKILL.md` as its entrypoint, even when the workflow fits in a single file: in this repository `plugins/magpie-<family>/skills/<alias>/`, which the flat `skills/<skill-name>` tree links to. `SKILL.md` stays under 500 lines, and its body within 24,000 bytes, the smallest known skill body a supported harness loads in full (a harness drops the tail of a longer one); reference material beyond that moves into sibling markdown linked one level deep, with no unreferenced siblings. Skills are code in every meaningful sense: reviewed in PRs, versioned, signed by the same release process as the rest of the framework. Refactor at the skill boundary, never below it.
+A skill is always a directory with `SKILL.md` as its entrypoint, even when the workflow fits in a single file: in this repository `plugins/magpie-<family>/skills/<alias>/`, which the flat `skills/<skill-name>` tree links to. `SKILL.md` stays small enough that every supported harness loads it whole and a reader can follow it; reference material beyond that moves into sibling markdown linked one level deep, with no unreferenced siblings. The concrete size limits are working rules, not principles: they live in the agent instructions and the validator, and change as harnesses and optimisation goals do. Skills are code in every meaningful sense: reviewed in PRs, versioned, signed by the same release process as the rest of the framework. Refactor at the skill boundary, never below it.
 
 ## 16. Tracker identifiers are public-safe; tracker contents are not
 

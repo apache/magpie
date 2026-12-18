@@ -126,7 +126,7 @@ skills/:
     are advisories — the check warns without failing the run so legacy
     adapters can be brought into compliance deliberately.
 19. SKILL.md line-length limit (SOFT) — ``SKILL.md`` entrypoint files
-    must stay under ``SKILL_LINE_LIMIT`` (500) lines per PRINCIPLES.md §15.
+    must stay under ``SKILL_LINE_LIMIT`` (500) lines (AGENTS.md, Reusable skills).
     Reference material beyond that limit should move into sibling
     markdown files linked one level deep, with no unreferenced siblings.
     Advisory only — existing skills that pre-date this check are flagged
@@ -3795,7 +3795,7 @@ def validate_branch_name_confidentiality(path: Path, text: str) -> Iterable[Viol
 def validate_skill_line_limit(path: Path, text: str) -> Iterable[Violation]:
     """SOFT advisory: SKILL.md entrypoint files must stay under SKILL_LINE_LIMIT lines.
 
-    PRINCIPLES.md requires SKILL.md to stay under 500 lines; reference material
+    AGENTS.md requires SKILL.md to stay under 500 lines; reference material
     beyond that limit moves into sibling markdown files linked one level deep, with
     no unreferenced siblings.  Reported as SOFT so existing over-limit skills can be
     migrated deliberately without blocking unrelated changes.
@@ -3809,7 +3809,7 @@ def validate_skill_line_limit(path: Path, text: str) -> Iterable[Violation]:
             path,
             SKILL_LINE_LIMIT,
             f"skill-line-limit: SKILL.md is {line_count} lines, not under the "
-            f"{SKILL_LINE_LIMIT}-line limit (PRINCIPLES.md §15) — move reference "
+            f"{SKILL_LINE_LIMIT}-line limit (AGENTS.md) — move reference "
             f"material into sibling markdown files linked one level deep; "
             f"no unreferenced siblings",
             category=SKILL_LINE_LIMIT_CATEGORY,

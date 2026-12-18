@@ -508,6 +508,8 @@ filtering the CVE-tool and `<tracker>` URLs out of `references[]`.
 When adding a new skill, scaffold it with [`write-skill`](skills/write-skill/SKILL.md), which covers its placement in the family plugin, the frontmatter the validator requires, and making every state-changing action a *proposal* the user confirms. Also:
 
 - avoid agent-specific syntax so the skill remains portable across tools;
+- keep `SKILL.md` under 500 lines and its body (after the frontmatter) within 24,000 bytes, the smallest body a supported harness loads in full;
+  `skill-and-tool-validate` checks both, and [`optimize-skill`](skills/optimize-skill/SKILL.md) moves whole steps into siblings to get there;
 - **ship a behavioural eval suite** under [`tools/skill-evals/evals/<skill-name>/`](tools/skill-evals/) — see [Keeping evals and mode-economics in sync](#keeping-evals-and-mode-economics-in-sync). A skill PR without a matching eval suite is incomplete.
 
 ### Reviewing pull requests
