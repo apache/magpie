@@ -152,6 +152,7 @@ code lands.
   `values`) and the Step 1 config metadata (`release-config load`), with
   shared rules (version / RC format, approver roster, ASF identity,
   automated-signing offer, archive destination) implemented once.
+  A config path it reports relative to the project root is written with `/` on every platform, Windows included (#3020).
   `render_dist_url` fills `<project>` in `release_dist_url_template` from
   `project_dist_name`, so preflight's `staging_url` / `target_url` carry no
   literal placeholder (#2451).

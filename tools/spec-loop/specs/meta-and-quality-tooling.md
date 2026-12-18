@@ -16,7 +16,7 @@ source: >
   tools/dev/bump-hook-npm-pins.py,
   tools/dev/refresh-reconciled-stamp.py,
   tools/dev/ci-pytest-batches.py, tools/dev/generate-shipped-hashes.py,
-  tools/dev/check-script-inventory.py, and
+  tools/dev/check-script-inventory.py, tools/dev/check-doc-sync.py, and
   the write-skill / list-skills utility skills.
 acceptance:
   - Skill definitions are validated (frontmatter keys name/description/
@@ -186,6 +186,7 @@ trustworthy as it grows.
   not only a value off the `YYYY-MM-DD` shape (#2286).
   A `#` comment line at column 0 and a trailing ` # comment` on a `key:` line
   are ignored, as in YAML, so a report keeps the template's frontmatter comments.
+  A complete single-line quoted `profile` or `date` value is checked without its quotes (#3031).
   Pilot reports are the primary
   evidence source for advancing a skill from `experimental` to `stable`.
   Capability: `substrate:framework-dev`. Stdlib-only, offline.
@@ -305,6 +306,7 @@ trustworthy as it grows.
   - `hooks/report-issue-guard.ts` (#2806) is a `tool.call` guard on Bash.
     It refuses a `gh issue create` whose `--title` / `-t`, `--body` / `-b` or `--body-file` / `-F` content still matches a `report-framework-issue` Step 2 category: `cve-id`, `secret`, `private-endpoint` or `local-path`.
     A relative body file is resolved from the session's working directory.
+    A double-quoted option value is read up to its closing quote, past any backslash-escaped quote inside it, so text after an escaped quote is still scanned (#3022).
     The refusal starts with `magpie-utilities:` and names the categories found, never the matched text.
     `MAGPIE_ALLOW_PUBLIC_SCRUB=1` is the explicit override.
     Both Bash guards return `{ deny: reason }`, the only shape the mod engine acts on (#2967).
@@ -357,6 +359,8 @@ trustworthy as it grows.
   whole file (#2759).
   `tools/dev/check-setup-no-improvised-code.py` (the `check-setup-no-improvised-code` hook) fails when an instruction under `plugins/magpie-setup/skills/` tells the agent to write a file itself, compose a script, hand-write a file or use inline code, so every setup write goes through a shipped operation (#2837).
   A prohibition passes only when its negator sits in the imperative's own clause (after the last `,`, `;` or `:`); inline code and fenced blocks are quotations and are skipped.
+  `tools/dev/check-doc-sync.py` (the `check-doc-sync` hook) runs on every commit without a path filter and discovers its own inputs, so a deleted or renamed family page fails it even when no matching path is in the diff;
+  it scans tracked and new documents, leaving gitignored local drafts out (#3042).
 
 ## Behaviour & contract
 
@@ -597,6 +601,10 @@ trustworthy as it grows.
   the run, so a rename updates the list.
   A dev bump is preceded by a local spec sync, since the sync needs an agent
   and the workflow has none.
+- **CI syncs the workspace against the committed lock.**
+  Both workspace sync steps in `.github/workflows/pre-commit.yml` run
+  `uv sync --locked --all-packages --group dev`, so a missing or stale
+  `uv.lock` fails the run instead of being re-resolved silently (#2981).
 - **Workspace pytest runs only the affected members, batched.**
   `tools/dev/ci-pytest-batches.py` picks the members that get pytest (a
   `[tool.pytest.ini_options]` section and no `[tool.magpie.checks]` opt-out,

@@ -7,7 +7,7 @@ status: proposed
 kind: feature
 mode: Triage
 source: >
-  Design docs/designs/2026-12-12-repo-hardening.md and its plan.
+  Design docs/designs/2026-12-12-repo-hardening.md; the task list is apache/magpie#2885.
   Extends repo-health-family.md with a catalogue of repository-setup measures,
   a read-only audit, a drafting skill, a scheduled suggestion and per-measure opt-outs.
 acceptance:
@@ -31,12 +31,14 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 ## Where it lives
 
 - Design: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md); the task list is the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
-- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; `scripts/cloud/` is planned) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
+- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks and the combined report have shipped; no step runs the cloud adapters yet) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
 - Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
 - Cloud draft recipes: `tools/repo-hardening/src/repo_hardening/apply_cloud.py` (`repo-hardening-apply-cloud`) and `plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`, tested against the shared conformance scenarios under `tools/repo-hardening/tests/cloud/`.
 - Cloud contract: `tools/repo-hardening/src/repo_hardening/cloud/contract.py`, with the shared recorded conformance scenarios and adapter harness under `tools/repo-hardening/tests/cloud/conformance/`.
+- Cloud adapters: `cloud/aws.py` (#2969), `cloud/gcp.py` and `cloud/azure.py` (#2970) in the same package, each with recorded fixtures under `tools/repo-hardening/tests/cloud/fixtures/<provider>/`.
+- Family documentation: the hardening sections, the `repo_health.hardening` block of the adopter contract and the `.asf.yaml` routes in `docs/repo-health/README.md`, `docs/repo-health/hardening-levels.md`, and the `.asf.yaml` capability table beside the design's catalogue (#3069).
 - Configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`, loaded and validated by `tools/repo-health-config/` (`repo-health-config hardening`, exit 1 on errors); a personal-layer copy may only add opt-outs, marked personal (#2917).
 - State: `repo-health-state.json` in the checkout's personal layer, next to `reconciled.json`, written by `repo-hardening-report` through `setup_preflight.repo_health_state` (atomic write, mode `0600`, listed in `BOOKKEEPING` so it never makes a layer look configured; #2919, #2935).
 - Cloud login guides: `docs/repo-health/cloud-login.md` (per provider, #2928), `docs/setup/aws-identity-center-access.md` (administrator side: Identity Center permission sets, `aws-vault`, the read-only `aws-ro` wrapper, #2960) and `docs/setup/aws-access-guide.md` (maintainer walkthrough, #2961).
@@ -48,6 +50,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - **Catalogue as data.**
   Every measure has a stable ID, a category, a title saying what it does, a check kind (repository files, GitHub API, external system), `applies_to` (`all` or `asf`), routes per management model and its origin.
   Each measure has a reference page in `plugins/magpie-repo-health/skills/hardening-audit/checks/<ID>.md` with its purpose, evidence by source, change routes and pitfalls.
+  The design lists every measure as one line grouped by what it protects, each ID linking to its check page; `test_catalogue` holds the list and the links to the catalogue (#3023).
+  A retired measure keeps its ID out of use and the others keep their numbers: H-ASF-02 was retired because `github.oidc_subject` in `.asf.yaml` works, so no check or recipe flags or removes it (#3076).
   The catalogue hook uses `--pages-dir` to reject missing pages alongside duplicate IDs, missing routes, unknown zizmor audit names and ASF wording outside the ASF route of generic entries.
 - **Management model.**
   `asf` only when `project.md` declares `organization: ASF`.
@@ -108,8 +112,11 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   File checks marked UNKNOWN show what to confirm without blocking the run.
   It opens nothing and keeps audit state off the checkout.
 - **Cloud providers.**
-  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so has the Google Cloud adapter (`cloud/gcp.py`); the AWS and Azure adapters remain planned. Adapters use read-only calls through vetted ops and the maintainer's read-only login, and report UNKNOWN for anything they could not read.
-  The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 remain with the configuration-as-code work in T20b.
+  The provider-neutral contract for identity discovery, trust, static credentials, permissions, session limit, storage protection and last use, and its shared conformance suite, have shipped, and so have the AWS, Google Cloud and Azure adapters, each passing the shared scenarios with recorded fixtures.
+  Adapters take an injected runner that calls only the provider's reads in the closed `vetted-op-cloud` catalogue under the maintainer's read-only login, and report UNKNOWN for anything they could not read.
+  A refused, denied or unparsable read, or a `vetted-op-cloud` launcher that cannot start, is a field-specific UNKNOWN, never a crash or an empty pass (#3013).
+  Facts the catalogue has no read for stay UNKNOWN: for AWS, bucket and IAM user policies, so a version-delete capability is proven only by a role grant, and a response marked truncated; for Azure, deny assignments, token lifetime policies, last use and storage lifecycle or immutability rules.
+  The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 are checked from the infrastructure code by `repo-hardening-check-files`, H-CL-11 finding a GAP for a root module with no remote state backend and leaving the backend's locking, versioning, encryption and identity access to confirm (#3036).
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
   H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
@@ -118,6 +125,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   H-CL-05 requires per-identity evidence that the cloud change was applied before the relying workflow: false is a GAP, while missing, unreadable or invalid evidence is UNKNOWN; definite duration gaps still win.
   A maximum passes only when `longest_job_seconds <= max_seconds <= max(longest_job_seconds, provider floor)`; AWS defaults to a 3600-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, pending confirmation that the provider permits a lower lifetime.
   H-CL-06's lifecycle owner hint names the one configuration place for that storage target, not a global owner shared by all targets.
+  Its retention is how long an earlier version stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no rule expires them, which passes; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and `None` (not recorded by the provider) is UNKNOWN (#3018).
   H-CL-07 compares cloud identities with the identities current workflows log in as: false workflow-reference evidence is a GAP, true passes the identity check, and missing or unreadable evidence is UNKNOWN with a request to confirm that a workflow still logs in as the identity; identity last use remains supporting evidence only.
   Static credentials retain the time rule: last use before the cutoff is a GAP, while explicit `NeverUsed` is a GAP when created before the cutoff and passes when created on or after it; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
   H-CL-08 validates every actual and expected subject as a wildcard-free default or customized repository/environment subject before set equality can PASS; equal empty, malformed, wildcarded or wrong-repository sets are GAPs.
@@ -129,6 +137,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 - **Cloud configuration as code.**
   Cloud changes are drafted as Terraform or OpenTofu (`cloud.iac.tool`), split into an access layer (federation, plan and apply identities, state backend) applied by an administrator through single sign-on, and a workload layer applied by CI.
   The workflow template plans in an environment with a required reviewer and applies the saved plan from the default branch through a second environment with required reviewers, passing the plan between the jobs only encrypted to a key that the apply environment alone holds; plan and apply use separate identities, each trusting one environment through GitHub OIDC, pinned by subject and numeric repository and owner IDs where the provider allows.
+  The templates' layer directories (`cloud/access`, `cloud/workload`) and environments (`cloud-plan`, `cloud-apply`) are defaults, changed only in the copied workflow's `paths:` filters, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines and in the access layer's `github_repository`, `plan_environment` and `apply_environment` inputs; no workflow step names a directory (#3079).
   `repo-hardening-apply-cloud plan` drafts the provider's recipes for every H-CL GAP measure of a summary into a drafts directory, each marked as an access or workload layer target with an apply order; every access layer draft precedes the workload layer drafts, and H-CL-06 and H-CL-09 carry drafts for both layers.
   Magpie never runs `plan` or `apply`.
 - **Secrets.**
@@ -177,8 +186,12 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 
 ## Known gaps
 
-- **Cloud implementation remains.**
-  The catalogue, configuration block, state file, audit, apply skill's file and settings steps, cloud draft recipes, provider-neutral cloud contract and conformance suite, and both eval suites have shipped; so have the Google Cloud adapter and the apply skill's cloud configuration templates; the AWS and Azure adapters remain proposed, tracked in [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
+- **The audit does not run the cloud adapters yet.**
+  The AWS, Google Cloud and Azure adapters have shipped, but no command-line entry point or skill step calls `evaluate_cloud` with one (`tools/repo-hardening/pyproject.toml` has no cloud script, and `hardening-audit/SKILL.md` names none), so the audit has no cloud-read path for H-CL-01 through H-CL-08; the AWS adapter's `iam_users_by_identity` input is not yet wired from adopter configuration.
+  <!-- gap-closes-when: none (narrative) -->
+- **No pilot has run.**
+  The catalogue, configuration block, state file, audit, apply skill's file, settings and cloud draft steps (#3068), the cloud templates, the adopt flow, the documentation (#3069) and both eval suites have shipped; the pilots on an ASF, a `self-admin` and a `delegated` repository are tracked in [apache/magpie#2914](https://github.com/apache/magpie/issues/2914), and the status stays `proposed` until they run ([apache/magpie#2885](https://github.com/apache/magpie/issues/2885)).
+  <!-- gap-closes-when: none (narrative) -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.
   <!-- gap-closes-when: none (narrative) -->
