@@ -37,10 +37,13 @@
 Agent-assisted audits and fixes that address repository health signals
 a human would otherwise have to detect by hand: runner label obsolescence,
 Actions workflow security issues, stale or vulnerable dependencies,
-license/NOTICE drift, flaky-test patterns, and wasted CI runner capacity. Every skill in this family
+license/NOTICE drift, flaky-test patterns, wasted CI runner capacity, and
+repository hardening against a catalogue of branch, workflow, secret, cloud,
+dependency, release, disclosure and monitoring measures. Every skill in this family
 produces a human-readable report and proposes remedies. The
-`audit-finding-fix` skill can then prepare a fix for a selected finding.
-The maintainer reviews and confirms every mutation.
+`audit-finding-fix` skill can then prepare a fix for a selected finding,
+and `hardening-apply` drafts or applies the changes the hardening audit
+surfaced. The maintainer reviews and confirms every mutation.
 
 The family lives under `mode: Triage` in the framework taxonomy — the same
 classify-and-propose discipline the security and PR-management triage skills
@@ -258,31 +261,43 @@ policy: <https://www.apache.org/legal/resolved.html>.
 ### `hardening-audit` (experimental)
 
 Checks how a GitHub repository is set up against the repository-hardening catalogue
-([design](../designs/2026-12-12-repo-hardening.md)).
+([design](../designs/2026-12-12-repo-hardening.md), [plan](../designs/2026-12-12-repo-hardening-plan.md), [spec](../../tools/spec-loop/specs/repo-hardening.md)).
 Every run picks the management profile first: `asf` only when `project.md` declares `organization: ASF`, otherwise `self-admin` or `delegated` from the GitHub API admin check.
 It then filters the catalogue by `applies_to`, so a repository that is not ASF never sees an ASF-only measure.
 Every measure has a priority level from `critical` to `exemplary`, and the project type (`quiet`, `active`, `publishing`, `infrastructure`) suggests how far to go:
 [Hardening levels](hardening-levels.md) explains both and how to choose.
 
-This version selects the profile and the measures and shows them; the checks per measure are not part of it yet.
-Read-only: it changes no file, setting or configuration.
+The file checks read the local checkout through `repo-hardening-check-files` ([tool](../../tools/repo-hardening/README.md#file-checks)), the GitHub settings checks read saved vetted-ops reads through `repo-hardening-check-api` ([tool](../../tools/repo-hardening/README.md#api-checks)), and the cloud checks use the provider-neutral contract and adapters through `vetted-op-cloud` ([tool](../../tools/repo-hardening/README.md#cloud-contract)).
+`workflow-security-audit --hardening-json` supplies the zizmor workflow evidence.
+`repo-hardening-report` combines the results with opt-outs and priorities, prints the summary and the requests grouped by recipient, and records the run in `repo-health-state.json` ([tool](../../tools/repo-hardening/README.md#results-summary-and-state)).
+The shared pre-flight suggests the next audit when the interval or the hardening fingerprint calls for one, and the optional CI template runs the file checks and zizmor weekly without opening anything.
+Read-only: it changes no file, setting or configuration, and reads, prints and sets no secret value.
+
+Under `asf`, `.asf.yaml` is read as the declared state beside the GitHub API and differences are listed on H-ASF-03.
+The [`.asf.yaml` capability table](../designs/2026-12-12-repo-hardening.md#what-asfyaml-manages) lists what `.asf.yaml` can express and what goes through an INFRA ticket instead; the design's [catalogue](../designs/2026-12-12-repo-hardening.md#catalogue) links the per-measure check pages.
 
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
-(`repo_health.hardening`) for the recorded management model, opt-outs and priorities,
-and `<project-config>/project.md` for `organization`.
-The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller.
+(`repo_health.hardening`) for the recorded management model, opt-outs, priorities and configured cloud providers,
+and `<project-config>/project.md` for `organization` and `<upstream>`.
+The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller, and cloud reads use the `repo-hardening-audit` caller's cloud grant.
 
 ---
 
 <a id="repo-hardening-apply-experimental"></a>
 ### `hardening-apply` (experimental)
 
-Turns the GAP measures of a `repo-hardening-audit` summary into changes.
-For the measures that live in files it edits the workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under the `asf` profile, through the recipes of `repo-hardening-apply-files` ([tool](../../tools/repo-hardening/README.md#file-recipes)).
-It shows the full diff first, writes the files and makes one local commit through `vetted-op-git` after the user approves, and drafts the pull request title and body for the user to confirm before anything is pushed.
-Under `asf`, after an `.asf.yaml` change merges, it reminds the user to check the commits@ list for the tooling's error mail.
+Turns the GAP measures of a `repo-hardening-audit` summary into changes, following the route of the management profile.
 
-**Adopter contract**: reads the audit summary of the same session and `<project-config>/project.md` for `<upstream>`; the git steps run under the `repo-hardening-apply` caller.
+- **File changes.** For the measures that live in files it edits the workflows, `dependabot.yml`, `CODEOWNERS`, `SECURITY.md`, and `.asf.yaml` under the `asf` profile, through the recipes of `repo-hardening-apply-files` ([tool](../../tools/repo-hardening/README.md#file-recipes)).
+  It shows the full diff first, writes the files and makes one local commit through `vetted-op-git` after the user approves, and drafts the pull request title and body for the user to confirm before anything is pushed.
+  Under `asf`, after an `.asf.yaml` change merges, it reminds the user to check the commits@ list for the tooling's error mail.
+- **Repository settings.** Through `repo-hardening-apply-settings` ([tool](../../tools/repo-hardening/README.md#settings-changes)), under `self-admin` it turns API-routed gaps into an ordered plan of vetted writes and read-backs, shown in full and confirmed once, then run one command at a time with the first failure stopping the run.
+  Under `asf` it drafts one INFRA ticket per measure group, and under `delegated` one request per recipient and measure group on the channel in `admin_contact`; the user files or sends them.
+- **Cloud configuration templates and drafts.** It ships [Terraform and OpenTofu access and workload templates](../../plugins/magpie-repo-health/skills/hardening-apply/templates/cloud/README.md) with a reviewed plan-and-apply workflow and drafts the provider recipes for each H-CL gap through `repo-hardening-apply-cloud` ([tool](../../tools/repo-hardening/README.md)).
+  Each draft is marked as the access or workload layer with the apply order: an administrator applies the access layer through single sign-on first, then the reviewed workflow applies the workload layer.
+  Magpie never runs `terraform` or `tofu plan` or `apply`, and the cloud drafts follow the same confirmed commit and pull-request steps as file changes.
+
+**Adopter contract**: reads the audit summary of the same session, `<project-config>/project.md` for `<upstream>`, and `<project-config>/repo-health-config.md` for `repo_health.hardening.cloud` (provider, tool, paths and environments); the settings and git steps run under the `repo-hardening-apply` caller.
 
 ---
 
@@ -351,7 +366,54 @@ repo_health:
     include_transitive: true
     # What to do when a dependency's license cannot be resolved: flag | ignore.
     unknown_license_action: flag
+
+  hardening:
+    # asf | self-admin | delegated; the audit records the admin check here.
+    management_model: null
+    # Where INFRA tickets and delegated requests go.
+    admin_contact: null
+    # Days between scheduled pre-flight suggestions; 0 turns them off.
+    check_interval_days: 28
+    # Share only the date and PASS/GAP counts in the next hardening PR.
+    share_state: false
+    # Opt-outs require a reason and may carry an until date (YYYY-MM-DD).
+    opt_out: {}
+    opt_out_categories: []
+    priority_overrides: {}
+    # quiet | active | publishing | infrastructure: suggests the target level.
+    project_type: null
+    # Only to aim above or below what project_type suggests: 1 to 5 or a level name.
+    target_level: null
+    # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
+    review_policy: null
+    # Cloud providers CI reaches, checked read-only through single sign-on.
+    # Example:
+    #   cloud:
+    #     iac:
+    #       tool: opentofu                    # terraform | opentofu
+    #       repository: "example/infra"
+    #       access_path: "cloud/access"
+    #       workload_path: "cloud/workload"
+    #       environments: {plan: "cloud-plan", apply: "cloud-apply"}
+    #     aws:
+    #       accounts: ["123456789012"]
+    #       sso_profile: "magpie-audit"
+    #       identities: []
+    #       storage: ["s3://example-docs-live"]
+    #     gcp:
+    #       projects: ["example-project"]
+    #       impersonate: "magpie-audit@example-project.iam.gserviceaccount.com"
+    #       identities: []
+    #       storage: ["gs://example-docs-live"]
+    #     azure:
+    #       subscriptions: ["00000000-0000-0000-0000-000000000000"]
+    #       tenant: "00000000-0000-0000-0000-000000000000"
+    #       identities: []
+    #       storage: ["https://exampledocs.blob.core.windows.net/live"]
+    cloud: {}
 ```
+
+The hardening block is loaded and validated by `repo-health-config hardening`; its full commented template is in [`repo-health-config.md`](../../plugins/magpie-setup/templates/repo-health-config.md).
 
 ---
 
