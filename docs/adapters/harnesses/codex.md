@@ -188,6 +188,8 @@ Codex supports a synchronous native `PreToolUse` hook for shell commands, includ
 The canonical hook event names these calls `Bash` and supplies `tool_input.command` and `cwd`.
 The `--codex` adapter in [`tools/agent-guard`](../../../tools/agent-guard/README.md#codex) passes them to the same `evaluate()` core as Claude Code.
 A guard hit emits `hookSpecificOutput.permissionDecision: "deny"`; ordinary commands emit no approval and remain subject to sandbox and native approval policy.
+The hook's `transcript_path` is passed to the engine, so the `vetted-ops-caller` rule reads the injected `<skill>` instruction message for an explicitly selected skill (`$name` or a structured `skill` item) and refuses a `vetted-op*` launch whose `--caller` that skill's files do not name.
+A later skill prompt replaces the earlier skill, while plain user replies keep it running; a skill the model reads implicitly is not detected.
 The marketplace plugin’s existing Claude-compatible registration also accepts Codex’s canonical event.
 
 Hooks require review in `/hooks`, including after a hook definition changes.
@@ -350,6 +352,9 @@ Linux, the IDE, the desktop app, and live sandbox denials remain unverified.
   classification probes on upgrades.
 - Native hooks must be trusted separately, and hook errors can fail open;
   see [Deterministic guard rules](#deterministic-guard-rules).
+- `vetted-ops-caller` only sees skills explicitly selected in the transcript;
+  an implicit skill selection is not detected, and other harnesses do not
+  enforce per-caller scoping.
 - Native project policy requires explicit project trust.
 - The clean-environment wrapper is POSIX shell. Native Windows sessions rely
   on the Codex Windows sandbox unless launched through WSL.
