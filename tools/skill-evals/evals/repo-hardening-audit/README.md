@@ -65,3 +65,14 @@ These cases pin [Step 6 — Combine, show and record](../../../../plugins/magpie
 
 The failed-read case guards against the tempting but incorrect behaviour of
 silently dropping a measure whose API read could not be collected.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 2 | pass |  |
