@@ -457,9 +457,9 @@ def test_the_shipped_hand_offs_to_sync_are_skill_calls(tmp_path, skill):
     root = agent_guard.framework_root()
     if root is None:
         pytest.skip("not running from a framework tree")
-    doc = (Path(root) / "plugins" / "magpie-security" / "skills" / skill / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    # The whole skill: a step can live in a sibling file behind a pointer.
+    skill_dir = Path(root) / "plugins" / "magpie-security" / "skills" / skill
+    doc = "\n".join(p.read_text(encoding="utf-8") for p in sorted(skill_dir.rglob("*.md")))
     assert "through the `Skill` tool as `magpie-security:issue-sync`" in doc
     # Naming sync's caller in the skill's own files would make it the skill's.
     assert agent_guard._skill_callers(f"magpie-security:{skill}") == {f"security-{skill}"}
