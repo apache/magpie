@@ -24,6 +24,10 @@ Checks every .md file that carries a YAML frontmatter block:
 3. Valid ``kind`` value  — feature | fix | docs | chore.
 4. Valid ``mode`` value  — Triage | Mentoring | Drafting | Pairing | infra.
 5. Non-empty ``acceptance`` list — at least one ``- item`` entry.
+   Every front-matter list item must also read as written under a real
+   YAML parser (``frontmatter_plain_scalar_hazards``): a plain item holding
+   ``: ``, `` #`` or a reserved first character is HARD; write it as a
+   folded block scalar (``- >-``) or quote it.
 6. Required body sections — What it does, Where it lives,
    Behaviour & contract, Out of scope, Acceptance criteria, Validation,
    Known gaps.
@@ -543,6 +547,64 @@ def has_acceptance_items(text: str) -> bool:
     return False
 
 
+_FM_LIST_ITEM_RE = re.compile(r"^(\s+)- (.*)$")
+# Characters YAML reserves at the start of a plain scalar (indicators).
+_YAML_PLAIN_RESERVED_FIRST = frozenset("@`*&!%?{}[],")
+
+
+def _plain_scalar_hazard(item: str) -> str | None:
+    """Return why a plain (unquoted, non-block) scalar does not parse as written, or None."""
+    if item[:1] in ('"', "'") or item in _YAML_BLOCK_SCALAR_HEADERS:
+        return None
+    if ": " in item or item.endswith(":"):
+        return "': ' makes a YAML parser read the text before it as a mapping key"
+    if " #" in item or "\t#" in item:
+        return "' #' starts a YAML comment, which cuts the item short"
+    if item[:1] in _YAML_PLAIN_RESERVED_FIRST:
+        return f"'{item[0]}' is a reserved YAML indicator at the start of a plain scalar"
+    return None
+
+
+def frontmatter_plain_scalar_hazards(text: str) -> list[tuple[int, str]]:
+    """Return (file line, reason) for each front-matter list item a YAML parser rejects or misreads.
+
+    The validator reads the front matter with its own line parser, which tolerates
+    plain multi-line list items that a real YAML parser does not (a ``: `` inside the
+    item, a `` #`` that YAML takes as a comment).  The site and any other reader parse
+    the front matter as YAML, so such an item must be a folded block scalar (``- >-``)
+    or quoted.
+    """
+    bounds = _frontmatter_bounds(text)
+    if bounds is None:
+        return []
+    first_line = text[: bounds[0]].count("\n") + 1
+    lines = text[bounds[0] : bounds[1]].split("\n")
+    hazards: list[tuple[int, str]] = []
+    k = 0
+    while k < len(lines):
+        match = _FM_LIST_ITEM_RE.match(lines[k])
+        if match is None:
+            k += 1
+            continue
+        start, indent = k, len(match.group(1))
+        parts = [match.group(2).strip()]
+        k += 1
+        while (
+            k < len(lines)
+            and lines[k].strip()
+            and lines[k].startswith(" " * (indent + 2))
+            and _FM_LIST_ITEM_RE.match(lines[k]) is None
+        ):
+            parts.append(lines[k].strip())
+            k += 1
+        if parts[0] in _YAML_BLOCK_SCALAR_HEADERS:
+            continue
+        reason = _plain_scalar_hazard(" ".join(parts))
+        if reason is not None:
+            hazards.append((first_line + start, reason))
+    return hazards
+
+
 # ---------------------------------------------------------------------------
 # Body section validation
 # ---------------------------------------------------------------------------
@@ -640,6 +702,16 @@ def validate_frontmatter(path: Path, text: str) -> list[Violation]:
     if "acceptance" in fm and not has_acceptance_items(text):
         violations.append(
             Violation(path, 1, "acceptance key is present but has no list items (expected '  - ...')")
+        )
+
+    for line_no, reason in frontmatter_plain_scalar_hazards(text):
+        violations.append(
+            Violation(
+                path,
+                line_no,
+                f"front-matter list item is not valid YAML as a plain scalar: {reason}; "
+                "write it as a folded block scalar ('- >-' with the text on the next lines) or quote it",
+            )
         )
 
     return violations

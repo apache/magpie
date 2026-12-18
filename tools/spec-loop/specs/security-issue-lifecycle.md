@@ -14,7 +14,8 @@ source: >
 acceptance:
   - The flow runs import → triage → dedupe → CVE allocate → fix → sync →
     invalidate, each step a confirm-before-apply skill.
-  - Tracker contents stay private; only stable identifiers (URLs, #NNN)
+  - >-
+    Tracker contents stay private; only stable identifiers (URLs, #NNN)
     are public-safe. Public PRs are scrubbed pre-disclosure.
   - Every applied state change is audit-logged.
   - Every drafted email answers exactly one inbound thread; replies to

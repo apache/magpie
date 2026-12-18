@@ -23,7 +23,8 @@ acceptance:
     Cursor, Antigravity CLI, OpenCode, Kiro, Grok Build, Pi, and Goose.
   - The update marker `tools/spec-loop/.last-sync` is owned by the runner,
     not by the prompt.
-  - At most one loop runs per checkout: a second start while a lock is
+  - >-
+    At most one loop runs per checkout: a second start while a lock is
     held prints `already_running` and exits 0, so a scheduler records a
     skipped run rather than a failure.
 ---

@@ -217,7 +217,9 @@ trustworthy as it grows.
   the same replay file always gives the same decisions (#2325, #2335).
   Capability: `substrate:analytics`.
 - `tools/spec-validator/` — validates spec-loop spec frontmatter
-  (required keys, valid `status`/`kind`/`mode` values, body-section
+  (required keys, valid `status`/`kind`/`mode` values, front-matter list
+  items that a real YAML parser reads as written, so a plain item holding
+  `: ` or ` #` must be a folded `- >-` scalar or quoted, body-section
   presence, `Known gaps` section required in functional specs,
   SPDX-License-Identifier header before the frontmatter's opening `---`,
   so a marker quoted later in the file does not count (#2303),

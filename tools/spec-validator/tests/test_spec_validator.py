@@ -34,6 +34,7 @@ from spec_validator import (
     extract_section_headings,
     family_count_claims,
     find_repo_root,
+    frontmatter_plain_scalar_hazards,
     get_section_body,
     has_acceptance_items,
     known_gap_bullets,
@@ -491,6 +492,66 @@ class TestValidateFrontmatter:
         p = tmp_path / "spec.md"
         violations = [v for v in validate_frontmatter(p, text) if "acceptance" in v.message]
         assert violations == []
+
+
+# ---------------------------------------------------------------------------
+# frontmatter_plain_scalar_hazards — items a real YAML parser rejects
+# ---------------------------------------------------------------------------
+
+
+def _fm(*acceptance: str) -> str:
+    """A spec head whose acceptance list is the given raw lines; front matter starts on line 4."""
+    items = "\n".join(acceptance)
+    return (
+        "<!-- SPDX-License-Identifier: Apache-2.0\n"
+        "     https://www.apache.org/licenses/LICENSE-2.0 -->\n\n"
+        f"---\ntitle: T\nacceptance:\n{items}\n---\n\n## What it does\n"
+    )
+
+
+class TestFrontmatterPlainScalarHazards:
+    def test_clean_items_pass(self) -> None:
+        text = _fm("  - A plain item", "    continued on the next line.", "  - Another, with (parens).")
+        assert frontmatter_plain_scalar_hazards(text) == []
+
+    def test_colon_space_in_continuation_is_reported_on_the_item_line(self) -> None:
+        text = _fm("  - First item.", "  - A floor, never a ceiling", "    rule: it does not limit.")
+        hazards = frontmatter_plain_scalar_hazards(text)
+        assert [line for line, _ in hazards] == [8]
+        assert "mapping key" in hazards[0][1]
+
+    def test_trailing_colon(self) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm("  - One skill per stage:", "    first, then next."))
+
+    def test_hash_after_space_starts_a_comment(self) -> None:
+        hazards = frontmatter_plain_scalar_hazards(_fm("  - Only identifiers (URLs, #NNN) are public."))
+        assert hazards and "comment" in hazards[0][1]
+
+    def test_hash_inside_a_word_is_fine(self) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm("  - Links use issue#123 and C# names.")) == []
+
+    @pytest.mark.parametrize("first", ["`", "@", "*", "&", "!", "%", "["])
+    def test_reserved_first_character(self, first: str) -> None:
+        hazards = frontmatter_plain_scalar_hazards(_fm(f"  - {first}config` writes only the personal layer."))
+        assert hazards and "reserved" in hazards[0][1]
+
+    def test_folded_block_scalar_is_fine(self) -> None:
+        text = _fm("  - >-", "    A floor, never a ceiling: it does", "    not limit (URLs, #NNN).")
+        assert frontmatter_plain_scalar_hazards(text) == []
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_quoted_item_is_fine(self, quote: str) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm(f"  - {quote}A rule: quoted.{quote}")) == []
+
+    def test_validate_frontmatter_reports_it_as_hard(self, tmp_path: Path) -> None:
+        text = _fm("  - Mentorship is intrinsic: the agent reviews.")
+        text = text.replace("title: T\n", "title: T\nstatus: stable\nkind: feature\nmode: infra\nsource: x\n")
+        violations = validate_frontmatter(tmp_path / "s.md", text)
+        assert [(v.line, v.hard) for v in violations] == [(11, True)]
+        assert "- >-" in violations[0].message
+
+    def test_no_frontmatter(self) -> None:
+        assert frontmatter_plain_scalar_hazards("# Just a README\n") == []
 
 
 # ---------------------------------------------------------------------------

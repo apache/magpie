@@ -21,7 +21,8 @@ acceptance:
   - The family's design (14-step process, per-skill state-change
     boundaries, adopter contract) is reviewable independently of any
     runtime skill; it already is, in docs/release-management/.
-  - Each release-* skill, when it lands, ships flagged `experimental` and
+  - >-
+    Each release-* skill, when it lands, ships flagged `experimental` and
     carries `mode: Drafting` or `mode: Triage` per the skill table.
   - The agent never holds, invokes, or proxies the Release Manager's
     signing key, and never publishes the release; steps 3, 4, 10, 11 emit

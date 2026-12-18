@@ -16,7 +16,8 @@ acceptance:
   - At least one Agentic Pairing skill exists and validates (v1 goal).
   - Agentic Pairing skills run in the developer's OWN dev loop and make no state
     change on behalf of the project (read-only / hand-back).
-  - Mentorship is intrinsic: the agent handles implementation-detail
+  - >-
+    Mentorship is intrinsic: the agent handles implementation-detail
     review so the human conversation stays on design and reasoning.
 ---
 
