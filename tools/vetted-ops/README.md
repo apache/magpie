@@ -16,6 +16,7 @@
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [Adding the framework's grants in one step](#adding-the-frameworks-grants-in-one-step)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
@@ -369,6 +370,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
+# `setup adopt`'s repo-health step: the admin check that picks the management model.
+"setup"                 = ["repo-viewer-permissions"]
 # The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
 "pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
@@ -845,6 +848,35 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### Adding the framework's grants in one step
+
+A new framework version often grants a skill one more operation in the [`[callers]` example](#configuration) (a new `git-*` step, say).
+`vetted-op-grant` adds such grants to the policy and approves the result, behind one confirmation:
+
+```bash
+# In the sandbox: what the example grants the policy's callers and the policy lacks, and why.
+uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan [--json]
+# Outside the sandbox, behind its prompt: add exactly these pairs and approve.
+uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<operation> [<caller>:<operation> …]
+```
+
+`plan` prints each missing grant with the comment the example gives for it, the callers the example grants only in some policies (not compared), and the `add` command that grants the rest.
+`add` writes the policy in place and the same bytes to its approved copy, and prints the diff and the reasons.
+It refuses, and writes nothing, unless all of these hold:
+
+- the policy on disk is byte for byte its approved copy, so it never approves a change you have not reviewed (a teammate's merged policy edit, say: approve that with `vetted-op-approve` first);
+- every pair is in the example of the installed package `add` runs from, for that caller, and not already granted;
+- the caller is one the policy declares, and one the example grants without a condition (a caller under `# Only in a policy whose …` is granted by hand, as is a new caller);
+- the edit only inserts lines (or one comma after an array's last element), and the result parses to the old policy plus exactly those operations;
+- the policy has not changed since `add` read it, so an edit saved meanwhile is never overwritten.
+
+If writing the approved copy fails, the policy is put back as it was, so a failed `add` leaves both files untouched.
+
+The example is shipped inside the package as `caller_grants.toml`, a copy of the README's first `[callers]` block that a test keeps equal, so neither the repository nor an argument decides what may be added.
+`add` belongs in `sandbox.excludedCommands` and `permissions.ask`, never `allow`: its prompt is your approval, and the agent-guard and `sandbox-lint` checks hold it there.
+Under an auto-approving permission mode that prompt is answered by the mode, not by you; the byte-for-byte rule still limits what it can approve to the framework's own example.
+A committed policy is left as a working-tree change: commit it so every checkout gets the grants.
 
 ### One resolution, also used by the guard
 
@@ -1780,7 +1812,11 @@ What makes running git unsandboxed acceptable here:
   `url.*.insteadOf`, `filter.*`, `core.fsmonitor`, `core.hooksPath` or
   `include.path` can be planted in a repository's own config; the operation
   refuses to run while the local or worktree config holds any key outside a
-  short list of inert ones (remotes, branch tracking, `user.name`, …). Global
+  short list of inert ones (remotes, branch tracking, `user.name`, …,
+  and `lfs.repositoryformatversion` with, for an `http(s)` endpoint,
+  `lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`: Git LFS
+  writes them into any repository its commands or hooks run in, and only Git
+  LFS, which nothing here runs, reads them). Global
   and system configuration are the user's own and stay in effect, so an SSH
   wrapper or touch overlay configured there keeps working. The check covers
   every working tree the operation runs git in, and runs again right before
@@ -1805,8 +1841,10 @@ What makes running git unsandboxed acceptable here:
   `required=false`; the list is read again for every git call, so no filter
   runs from the user's own attributes file, or from a driver and a
   `.git/info/attributes` that appear after the check. A repository that uses
-  Git LFS is refused: an `lfs` store in its git directory, or `filter=lfs` in a
-  `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
+  Git LFS is refused: a non-empty `lfs/objects` store in its git directory
+  (an empty `lfs/objects`, and the `lfs/tmp` and `lfs/cache`, which Git LFS
+  leaves in any repository its commands or hooks run in, do not count), or `filter=lfs`
+  in a `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
   since a file would be staged whole and a push would not upload its objects.
   Submodules are not entered (`submodule.recurse=false`, and the clean-tree
   check passes `--ignore-submodules=dirty`), and a partial clone fetches no

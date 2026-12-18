@@ -14,7 +14,9 @@ The schema-1 audit summary has profile `self-admin` and this GAP row:
   "confirm": "",
   "source": "api",
   "route": "security_and_analysis through the API",
-  "priority": "medium",
+  "priority": 1,
+  "level": "critical",
+  "priority_source": "catalogue",
   "opt_out": null
 }
 ```

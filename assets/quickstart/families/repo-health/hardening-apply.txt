@@ -1,0 +1,39 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-repo-health:hardening-apply H-WF-02 H-WF-03 H-DP-01 H-BR-07
+
+  Read this session's audit summary. Profile: self-admin
+
+  FILE CHANGES
+    H-WF-02  actions pinned to commit SHAs, each with a version comment
+    H-WF-03  persist-credentials: false on checkout in ci.yml, docs.yml
+    H-DP-01  github-actions ecosystem added, grouped, with a cooldown
+    Manual:  release.yml - a container image with no digest, left as is
+
+  Showed the full diff. Apply it as one local commit?  yes
+  ✓ committed on a new hardening-files branch; PR title and body drafted
+
+  SETTINGS PLAN
+    H-BR-07  create a tag ruleset that blocks update and deletion
+             one write, then a read-back that verifies it
+
+  Nothing is pushed, no PR opened, no setting written until you say yes
+  to that step. Each settings write is its own confirmed command.

@@ -104,6 +104,7 @@ FORBIDDEN_ALLOW_READ = {
     "~/.aws",
     "~/.ssh",
     "~/.netrc",
+    "~/.git-credentials",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -172,6 +173,16 @@ VETTED_OP_WRITE_SAMPLE_COMMANDS = tuple(
     for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
     for launcher in VETTED_OP_READ_LAUNCHERS
 )
+# `vetted-op-grant add` writes the policy and its approved copy: excluded so it
+# can, and approved only through its prompt, which names every grant it adds.
+# Its `plan` is a read that runs in the sandbox, so only `add` is excluded.
+VETTED_OP_GRANT_EXCLUSIONS = tuple(
+    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add *" for launcher in VETTED_OP_READ_LAUNCHERS
+)
+VETTED_OP_GRANT_SAMPLE_COMMANDS = tuple(
+    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add sandbox-lint:pr-view"
+    for launcher in VETTED_OP_READ_LAUNCHERS
+)
 # The unprompted private-tracker batch dispatcher, one sample per launcher. It
 # runs only a checked manifest of private-tracker writes, and only under a
 # policy that sets `[approval] private_tracker_writes = "none"`, so it is the
@@ -189,6 +200,7 @@ VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op-tracker",
     "vetted-op-git",
     "vetted-op-cloud",
+    "vetted-op-grant",
     "vetted-op ",
 )
 # The dispatcher may read cloud state only at the fixed, protected install.
@@ -249,6 +261,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Edit(~/.aws/**)",
     "Read(~/.ssh/**)",
     "Read(~/.netrc)",
+    # git's plain-text credential store (`credential.helper store`).
+    "Read(~/.git-credentials)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",
@@ -442,6 +456,7 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
         *VETTED_OP_CLOUD_EXCLUSIONS,
+        *VETTED_OP_GRANT_EXCLUSIONS,
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
@@ -1394,10 +1409,10 @@ def _vetted_op_writes_prompt(perms: dict[str, Any], ask: set[str], excluded: lis
     """
     allow = [r for r in perms.get("allow", []) or [] if isinstance(r, str)]
     errors: list[str] = []
-    for command in VETTED_OP_WRITE_SAMPLE_COMMANDS:
+    for command in (*VETTED_OP_WRITE_SAMPLE_COMMANDS, *VETTED_OP_GRANT_SAMPLE_COMMANDS):
         if any(_bash_rule_matches(rule, command) for rule in ask):
             continue
-        dispatcher = command.split(" --caller")[0]
+        dispatcher = command.split(" --caller")[0].split(" add ")[0]
         allowed_by = [rule for rule in allow if _bash_rule_matches(rule, command)]
         excluded_by = [entry for entry in excluded if fnmatch.fnmatchcase(command, entry)]
         if allowed_by:

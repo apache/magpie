@@ -88,6 +88,22 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A list-skills run grouping the installed skills by family, each with the name to invoke it by and the first sentence of its description](../../assets/quickstart/families/utilities/list-skills.svg)
 
+**Prepare a repository for agents.**
+
+```text
+/magpie-utilities:prepare-for-agents
+```
+
+![A prepare-for-agents run that scored the repository's agent readiness check by check, from adoption to an AI-contribution policy, and planned one phase per commit, each handed to an existing skill and waiting for confirmation](../../assets/quickstart/families/utilities/prepare-for-agents.svg)
+
+**Make AGENTS.md cheaper to load.**
+
+```text
+/magpie-utilities:optimize-agents-md
+```
+
+![An optimize-agents-md run that set up an eval baseline for the file, pinned its high-stakes sections, and proposed three passes, each proved by a rule inventory and the evals before it is kept](../../assets/quickstart/families/utilities/optimize-agents-md.svg)
+
 **Author a new skill.**
 
 ```text
@@ -95,6 +111,30 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A write-skill run that scaffolded a new skill in its family plugin, passed the validator, and flagged a description over its always-on budget](../../assets/quickstart/families/utilities/write-skill.svg)
+
+**Make a skill leaner.**
+
+```text
+/magpie-utilities:optimize-skill
+```
+
+![An optimize-skill run that measured a skill over both token budgets, listed the smells with the pass for each, and left the choice of passes to the maintainer, each validated before and after](../../assets/quickstart/families/utilities/optimize-skill.svg)
+
+**Reconcile two copies of a skill.**
+
+```text
+/magpie-utilities:skill-reconciler skills/changelog fork/changelog
+```
+
+![A skill-reconciler run comparing a framework skill with a fork: one safety-baseline difference to fix, one drift to port, three allowed differences left in place, and neither copy edited](../../assets/quickstart/families/utilities/skill-reconciler.svg)
+
+**Sweep the framework before a release.**
+
+```text
+/magpie-utilities:pre-release-sweep
+```
+
+![A pre-release-sweep run: findings by area, each re-read on main, a plan of one small PR per concern with the spec sync last, issue close-outs drafted, and nothing branched until the plan is approved](../../assets/quickstart/families/utilities/pre-release-sweep.svg)
 
 **Report a framework bug upstream.**
 

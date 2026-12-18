@@ -8,7 +8,7 @@ import json
 import pytest
 
 import agent_guard
-from agent_guard.harnesses import copilot
+from agent_guard.harnesses import codex, copilot
 
 ROOT = "~/.claude/magpie/vetted-ops"
 CLOUD = f"uvx --from {ROOT} vetted-op-cloud"
@@ -97,12 +97,12 @@ def test_cloud_dispatcher_cannot_redirect_policy_or_skip_prompt(command):
 
 def test_codex_uses_only_its_absolute_prompted_root(monkeypatch, tmp_path):
     root = str(tmp_path / "installed")
-    monkeypatch.setattr(agent_guard, "_codex_stable_roots", lambda: {root})
+    monkeypatch.setattr(codex, "codex_stable_roots", lambda: {root})
     command = f"uvx --from {root} vetted-op-cloud {READ}"
-    assert agent_guard.dispatch(command, extra_vetted_read_roots=agent_guard._codex_stable_roots()) is None
+    assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
     assert agent_guard.dispatch(command)
     assert agent_guard.dispatch(
-        command.replace(root, root + "-other"), extra_vetted_read_roots=agent_guard._codex_stable_roots()
+        command.replace(root, root + "-other"), extra_vetted_read_roots=codex.codex_stable_roots()
     )
     assert not copilot.copilot_read_only(f"{CLOUD} {READ}")
 

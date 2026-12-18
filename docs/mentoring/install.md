@@ -95,6 +95,14 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A good-first-issue-sweep run: two issues ready for the label, two near-misses with the edit each needs, two skipped, and the label waiting for confirmation](../../assets/quickstart/families/mentoring/good-first-issue-sweep.svg)
 
+**Turn a small task into a good first issue.**
+
+```text
+/magpie-mentoring:good-first-issue-author "a --quiet flag for export"
+```
+
+![A good-first-issue-author run: the task judged suitable, an issue drafted with background, where to look, acceptance criteria, effort and a getting-started link, the readiness checks passing, and filing waiting for confirmation](../../assets/quickstart/families/mentoring/good-first-issue-author.svg)
+
 **Explain an issue to a newcomer.**
 
 ```text
@@ -109,6 +117,4 @@ below sends, merges, or posts anything without you confirming it.*
 /magpie-mentoring:newcomer-pr-discovery --area cli --experience first-time
 ```
 
-Returns a ranked, annotated list of merged or open PRs with learning value,
-relevant code areas, supporting code links, and explicit notes when available
-evidence is limited.
+![A newcomer-pr-discovery run: bot bumps and security-sensitive changes screened out, then a ranked reading list with what each PR teaches, the code it touches, merged and open marked apart, and a note where the evidence is limited](../../assets/quickstart/families/mentoring/newcomer-pr-discovery.svg)

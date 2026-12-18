@@ -1,0 +1,33 @@
+{
+  "responses": [
+    {
+      "operation": "az-role-assignment-list",
+      "params": {
+        "assignee": "22222222-2222-2222-2222-222222222222"
+      },
+      "result": [
+        {
+          "roleDefinitionName": "Storage Blob Data Owner",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {
+          "action_or_role": "Storage Blob Data Owner",
+          "resources": [
+            "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+          ],
+          "effect": "allow"
+        }
+      ],
+      "records.storage.0.protection.ci_can_delete_versions": null
+    },
+    "unknown": {
+      "H-CL-06": "Azure adapter does not derive storage version-deletion capability from RBAC"
+    }
+  }
+}

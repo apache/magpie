@@ -1,0 +1,38 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-pr-management:shepherd
+
+  main is green. 3 open PRs are yours, 4 are other people's.
+
+  YOUR PRS
+    #1470  conflicts with main               -> rebase
+    #1472  lint fails in a file it changed   -> fix-failure
+    #1475  all green, no open comment        -> enable-auto-merge
+
+  #1472  ruff E501 at src/widget/cli.py:57, a line this PR added
+    Fixed locally; the whole-tree check passed.
+    Push to cli-flags, with a lease on its last head? [y/N]
+
+  OTHERS' PRS
+    4 handed to /magpie-pr-management:code-review, one at a time
+
+  Every push, rerun, comment and auto-merge is proposed first.
+  It never merges: the gh pr merge command is printed for you.

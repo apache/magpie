@@ -221,10 +221,19 @@ repo_health:
     # H-BR, H-WF, H-SC, H-CL, H-DP, H-RL, H-CC, H-MN, H-ASF.
     opt_out_categories: []
 
-    # Listing order of measures, keyed by measure ID: 1 is listed first.
+    # Moves a measure to another priority level, keyed by measure ID:
+    # 1 (critical) to 5 (exemplary), or the level name.
     # A measure is hidden only by opting out, never by priority.
-    # Example: {H-MN-01: 1}
+    # Example: {H-BR-08: standard}
     priority_overrides: {}
+
+    # quiet | active | publishing | infrastructure: suggests the target level
+    # (essential, standard, advanced, advanced). See docs/repo-health/hardening-levels.md.
+    project_type: null
+    # Only to aim above or below what project_type suggests: 1 to 5 or a level name.
+    target_level: null
+    # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
+    review_policy: null
 
     # Cloud providers CI reaches, checked read-only through single sign-on.
     # A provider left out is not checked; its measures are asked as questions.

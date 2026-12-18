@@ -84,6 +84,14 @@ says which file is missing.
 *Illustrative shapes, not real transcripts — your output will differ. Nothing
 below sends, merges, or posts anything without you confirming it.*
 
+**Answer a newcomer's contribution question.**
+
+```text
+/magpie-contributor-growth:onboarding-concierge "How do I run the tests?"
+```
+
+![An onboarding-concierge run: the question classified as workflow, the matching CONTRIBUTING.md excerpt, and a short answer drafted for the maintainer to post, with security and design questions handed off instead](../../assets/quickstart/families/contributor-growth/onboarding-concierge.svg)
+
 **Sweep recent contributor activity.**
 
 ```text
@@ -91,6 +99,38 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![An activity-sweep run: three months of authored PRs, reviews, issues and comments for one contributor, with a note that mailing lists and release votes are not on the card](../../assets/quickstart/families/contributor-growth/activity-sweep.svg)
+
+**Derive the reference levels from past nominations.**
+
+```text
+/magpie-contributor-growth:calibrate
+```
+
+![A calibrate run: the privacy gate passed, past nomination threads read into scratch, relaxed committer floors proposed with evidence-only and not-collected metrics marked, and a numbers-only diff waiting for confirmation before it goes to the personal layer](../../assets/quickstart/families/contributor-growth/calibrate.svg)
+
+**Brief one contributor against the reference levels.**
+
+```text
+/magpie-contributor-growth:contributor-to-committer lee-ann
+```
+
+![A contributor-to-committer run: raw and adjusted activity next to relaxed reference levels with the difference for each, a reminder that it is not a ranking or a readiness verdict, and nothing posted or sent](../../assets/quickstart/families/contributor-growth/contributor-to-committer.svg)
+
+**Screen recent contributors for a committer discussion.**
+
+```text
+/magpie-contributor-growth:candidate-screen target:committer
+```
+
+![A candidate-screen run: the report repository checked as private and its readers confirmed, the long tail dropped and logged, candidates listed alphabetically with no score or ranking, and the report committed only on a yes](../../assets/quickstart/families/contributor-growth/candidate-screen.svg)
+
+**Map a contributor's handles across channels.**
+
+```text
+/magpie-contributor-growth:identity-map nadia-p
+```
+
+![An identity-map run: one row per channel with its source and evidence grade, the maintainer deciding each row, and only confirmed rows recorded in the personal layer as an approved diff](../../assets/quickstart/families/contributor-growth/identity-map.svg)
 
 **Draft a nomination brief.**
 
@@ -107,3 +147,11 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A committer-onboarding run: the vote validated, the ICLA and account request done, and the remaining steps pending, each shown for confirmation before it goes out](../../assets/quickstart/families/contributor-growth/committer-onboarding.svg)
+
+**Check contributor sentiment against a baseline.**
+
+```text
+/magpie-contributor-growth:sentiment window:6m
+```
+
+![A sentiment run: thread tone, time to first reply, first-PR retention and reviewer load compared with the previous window, one signal failing its threshold, and the promotion decision left to the maintainer](../../assets/quickstart/families/contributor-growth/sentiment.svg)

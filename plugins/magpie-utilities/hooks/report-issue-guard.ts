@@ -63,6 +63,7 @@ const CHECKS: ReadonlyArray<Check> = [
 
 const ISSUE_CREATE = /\bgh\s+issue\s+create\b/;
 const ALLOW_OVERRIDE = /\bMAGPIE_ALLOW_PUBLIC_SCRUB=1\b/;
+const SHELL_VALUE = String.raw`(?:"(?:\\.|[^"\\])*")|(?:'[^']*')|(?:\S+)`;
 
 /**
  * Reports the Step 2 public-disclosure categories still present in a title or body.
@@ -96,9 +97,9 @@ function stripQuotes(value: string): string {
 function optionValue(command: string, names: ReadonlyArray<string>): string | null {
   for (const name of names) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const attached = new RegExp(`(?:^|\\s)${escaped}=((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
+    const attached = new RegExp(`(?:^|\\s)${escaped}=(${SHELL_VALUE})`).exec(command);
     if (attached?.[1]) return stripQuotes(attached[1]);
-    const spaced = new RegExp(`(?:^|\\s)${escaped}\\s+((?:"[^"]*")|(?:'[^']*')|(?:\\S+))`).exec(command);
+    const spaced = new RegExp(`(?:^|\\s)${escaped}\\s+(${SHELL_VALUE})`).exec(command);
     if (spaced?.[1]) return stripQuotes(spaced[1]);
   }
   return null;

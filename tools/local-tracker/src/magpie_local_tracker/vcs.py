@@ -88,9 +88,14 @@ _SAFE_LOCAL_KEY = re.compile(
     r"|push\.(?:default|autosetupremote|followtags)|pull\.(?:rebase|ff)|fetch\.prune"
     r"|init\.defaultbranch|commit\.gpgsign|tag\.gpgsign|gpg\.format"
     r"|index\.(?:version|threads|skiphash)|feature\.(?:manyfiles|experimental)"
-    # git-lfs writes this version marker on its first run; only git-lfs reads it,
-    # and every filter driver, git-lfs included, is switched off here.
+    # Written by git-lfs into a repository that does not use it, when one of its
+    # commands (`git lfs status`, `fetch`, ...) or its hooks run there: its
+    # version marker, and the authentication mode and lock-check setting the
+    # pre-push hook records for an http(s) endpoint. Only git-lfs reads them,
+    # and every filter driver, git-lfs included, is switched off here and no
+    # hook runs.
     r"|lfs\.repositoryformatversion"
+    r"|lfs\.https?://\S+/info/lfs\.(?:access|locksverify)"
     r")$",
     re.IGNORECASE,
 )

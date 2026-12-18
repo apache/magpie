@@ -68,9 +68,8 @@ already sitting in the backlog.
   `gh issue edit`).
 - Mod (Claude Code, additive): `plugins/magpie-mentoring/hooks/gfi-sweep-pane.ts`, the plugin's first mod (#2793).
   It is wired through `hooks/hooks.json` `modules`, with `"types": "./hooks/types.d.ts"` in the manifest, and Codex reads an empty `hooks/codex-hooks.json` through `.codex-plugin/plugin.json`.
-  It hydrates a pane from the JSON issue list a Bash command matching `good-first-issue` or `gfi` prints, with READY / NEAR-MISS / SKIP buckets.
-  The maintainer marks each issue include, skip or undecided and can filter by bucket.
-  On `Enter` the pane writes `gfi-sweep-decisions.json` (`confirmed`, `include`, `skip`) to the working directory; no label is applied from the pane.
+  It hydrates a read-only pane from the Step 2 candidates file the skill writes, or from the earlier JSON issue list a Bash command matching `good-first-issue` or `gfi` prints, with READY / NEAR-MISS / SKIP buckets and gap notes.
+  The pane draws `Box` and `Text` only: no `Button`, no key handler, and no decisions file; confirmation stays in the chat.
 
 ## Behaviour & contract
 
@@ -107,6 +106,19 @@ already sitting in the backlog.
   The skill echoes the candidate count and waits for confirmation
   before classifying. It caps at 30 issues per session (`--limit`,
   default 30); a larger pool is sent back to be narrowed.
+- **Read-only curation pane and candidates file.** When the
+  `magpie-mentoring` mod is available, Step 2 writes the classification to
+  the gitignored `.magpie-mentoring-gfi-candidates.json` with
+  `schema_version: 1` and a `candidates` array carrying `issue_number`,
+  `title`, `classification`, and `failing_criteria`. The mod picks up that
+  Write (and GFI sweep output from a watched Bash call) and opens the
+  `magpie-gfi-sweep` pane, which shows the per-bucket counts and each
+  candidate's classification and gap note. The pane is review-only: it
+  draws no `Button`, handles no keys, and writes no decisions file. The
+  maintainer's answer to the READY question in the chat is the
+  confirmation Step 4 uses. The skill deletes
+  `.magpie-mentoring-gfi-candidates.json` when the recap prints or the
+  maintainer cancels.
 
 ## Out of scope
 
@@ -149,7 +161,4 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/good-first
   sections (code pointer, acceptance criteria) in-session before re-scoring.
   `SKILL.md` § Hard rules still says the skill proposes NEAR-MISS edits and
   never applies them.
-  <!-- gap-closes-when: none (narrative) -->
-- **The sweep pane's decisions are not read back.**
-  `gfi-sweep-decisions.json` lands in the working directory and the skill does not read it yet; label writes still go through the skill's own confirmation (#2793).
   <!-- gap-closes-when: none (narrative) -->

@@ -1,0 +1,38 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-security:issue-import-from-scan reports/widget-core
+
+  1 scan folder, 12 findings. Read the index and every evidence entry,
+  then triaged each one against the security model and the tracker
+
+  BUCKETS
+    Import-as-tracker   1   crosses the archive-input trust boundary
+    PR-worth            2   real bugs below the CVE bar
+    Defense-in-depth    1   outside the model's adversary
+    By-design           5   each cites a model section or precedent
+    Duplicate           1   scratch/tracker#218
+    Already-fixed       2   fixed on main since the scan's commit
+
+  Report kept local: scan-processing-report.md (no report store set)
+
+  Decide one by one, or: all / 3,5 / bucket:pr-worth / skip / cancel.
+  Only import-as-tracker can create a tracker, and only on your yes.
+  No PR is opened and nothing is posted until you confirm it.

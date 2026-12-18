@@ -1,0 +1,37 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-release-management:audit-report 1.4.0
+
+  Read the planning issue, the VOTE, RESULT and ANNOUNCE archives.
+  Public sources only; voters named from the PMC roster
+
+  AUDIT RECORD
+    ✓ candidate       1.4.0-rc2, artefacts with signatures and sha512
+    ✓ vote            3 binding +1, no binding -1, thread linked
+    ✓ promote         svn revision of the move to dist/release
+    ✓ announce        archive URL of the [ANNOUNCE]
+    ⚠ result thread   MISSING - not on the planning issue, not guessed
+
+  Proposed PR: append the record to the audit log. Open it?  [y/N]
+
+  Read-only on every release surface; the PR is the only write, and a
+  committer merges it. Add the missing URL to the planning issue and
+  rerun to fill it in.

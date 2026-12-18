@@ -50,7 +50,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=6
+MAGPIE_PYTHON_LAUNCHER_VERSION=7
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -61,13 +61,27 @@ fi
 # The launch directory, home and every sandbox-writable directory, resolved
 # once, in one subshell: the launcher sits in front of every hook call, and a
 # subshell per directory per check would cost more than uv and Python together.
-# Line 1 is the launch directory, line 2 home, the rest the writable places
-# (each resolved, or as given when it does not exist).
+# Line 1 is the launch directory, line 2 home, the rest the writable places.
+# A sandbox can let `cd -P` in yet deny getcwd (macOS Seatbelt hiding a
+# parent directory): `pwd -P` then prints nothing in bash, an empty line with
+# status 0 in dash, and, with status 0, `.` in a zsh started there or the
+# directory it was in before the `cd` in one that moved there. So lines 1 and
+# 2 are each exactly one line, a launch directory that is not an absolute path
+# refused below, and home resolved only when the result is home itself (`-ef`:
+# same device and inode), else as given (empty when HOME is unset, empty or
+# `/`); and each writable place is listed as given and, where it resolves,
+# resolved too, so one that cannot be read back is never dropped from the list
+# (a stale zsh answer only adds a directory already listed).
 _resolved=$(
-  pwd -P
-  for dir in "${HOME%/}" "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME:-}"; do
+  _d=$(pwd -P 2>/dev/null) || _d=
+  printf '%s\n' "$_d"
+  _d=
+  [ -z "${HOME%/}" ] || { _d=$(cd -P -- "${HOME%/}" 2>/dev/null && pwd -P 2>/dev/null) && [ "$_d" -ef "${HOME%/}" ]; } || _d=
+  printf '%s\n' "${_d:-${HOME%/}}"
+  for dir in "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME:-}"; do
     [ -n "$dir" ] || continue
-    if cd -P -- "${dir%/}" 2>/dev/null; then pwd -P; else printf '%s\n' "${dir%/}"; fi
+    printf '%s\n' "${dir%/}"
+    if cd -P -- "${dir%/}" 2>/dev/null; then pwd -P 2>/dev/null; fi
   done
 )
 nl='
@@ -77,15 +91,32 @@ _rest=${_resolved#*"$nl"}
 home=${_rest%%"$nl"*}
 writable=${_rest#*"$nl"}
 
+case $here in
+  /*) ;;
+  *)
+    echo "magpie-python: the directory it was started in cannot be resolved (it was removed, or a sandbox denies reading a directory above it), so it cannot tell which Pythons the agent can write." >&2
+    echo "Start the session in a project directory the sandbox can read, then retry." >&2
+    exit 2
+    ;;
+esac
+
 # The sandbox can write the directory a session starts in. Started in home, or
 # above it, that is all of home, ~/.local/bin included, so no interpreter under
 # it can be trusted and the exemption below for home's own directories would
-# pass a planted one. Refuse rather than guess.
+# pass a planted one. Refuse rather than guess. Started in /, it refuses
+# whatever HOME is: an unset, empty or `/` HOME leaves nothing to exempt, and
+# the message names the root rather than a home there may not be.
 case $here in
-  / | "$home") _home_writable=1 ;;
-  *) case "$home/" in "$here"/*) _home_writable=1 ;; *) _home_writable= ;; esac ;;
+  /) _home_writable=root ;;
+  "$home") _home_writable=home ;;
+  *) case "$home/" in "$here"/*) _home_writable=home ;; *) _home_writable= ;; esac ;;
 esac
-if [ -n "$_home_writable" ] && [ -n "$home" ]; then
+if [ "$_home_writable" = root ]; then
+  echo "magpie-python: started in /, the root of the file system: an agent sandboxed there can write every Python on this machine." >&2
+  echo "Start the session in a project directory instead, then retry." >&2
+  exit 2
+fi
+if [ -n "$_home_writable" ]; then
   echo "magpie-python: started in $here, which holds your home directory: an agent sandboxed there can write every Python under home." >&2
   echo "Start the session in a project directory instead, then retry." >&2
   exit 2
@@ -157,11 +188,27 @@ if _sandbox_writable "$uv"; then
   exit 2
 fi
 
+# Even with --no-cache uv makes a temporary directory, in TMPDIR or, with it
+# unset or empty, the system's per-user one (/var/folders/… on macOS), which a
+# sandbox can deny; macOS sets TMPDIR to that per-user one, so a set TMPDIR
+# can be denied too. With TMPDIR unset, empty, or not a directory the launcher
+# can write, uv alone gets /tmp when that is one (a place the list above
+# already counts as writable); the Python run below keeps the environment it
+# was given. Both tests are needed: under a read denial `-w` still answers
+# true and only `-d` fails, under a write denial `-d` passes and `-w` fails.
+_uv() {
+  if { [ -z "${TMPDIR:-}" ] || ! { [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]; }; } && [ -d /tmp ] && [ -w /tmp ]; then
+    TMPDIR=/tmp "$uv" "$@"
+  else
+    "$uv" "$@"
+  fi
+}
+
 # Fast path: uv's own first choice (no virtualenv, no config), when it is
 # trusted. Only when it is not does the launcher walk every installed one.
 # `--color never` on both: with FORCE_COLOR set (CI sets it) uv wraps the
 # listed paths in colour codes, and no such path exists.
-first=$("$uv" python find --no-config --no-cache --color never --system "$required" 2>/dev/null) &&
+first=$(_uv python find --no-config --no-cache --color never --system "$required" 2>/dev/null) &&
   first=$(realpath "$first" 2>/dev/null) &&
   ! _sandbox_writable "$first" &&
   exec "$first" ${safe:+"$safe"} "$@"
@@ -172,8 +219,8 @@ skipped=
 # again for its error, so a warning on a successful run never reaches the
 # list parsed below.
 uv_error=
-listed=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>/dev/null) || {
-  uv_error=$("$uv" python list --only-installed --no-config --no-cache --color never "$required" 2>&1 >/dev/null)
+listed=$(_uv python list --only-installed --no-config --no-cache --color never "$required" 2>/dev/null) || {
+  uv_error=$(_uv python list --only-installed --no-config --no-cache --color never "$required" 2>&1 >/dev/null)
   listed=
 }
 # One "<key>  <path>[ -> <link target>]" line per interpreter, best first.

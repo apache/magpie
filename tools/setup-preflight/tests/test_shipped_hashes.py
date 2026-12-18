@@ -144,7 +144,7 @@ def test_core_unreadable_copy_without_stale_copy_is_gated_by_reminder(tmp_path: 
         "unreadable": [".claude/scripts/claude-term-bg.sh"],
     }
 
-    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    isolated.record(framework, "reminder", today=date.today())
     assert core.isolated_setup_findings(framework) == []
 
 
@@ -158,7 +158,7 @@ def test_core_changed_unreadable_set_re_raises(tmp_path: Path, monkeypatch) -> N
     _isolated_home(monkeypatch, home)
 
     assert len(core.isolated_setup_findings(framework)) == 1
-    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    isolated.record(framework, "reminder", today=date.today())
     assert core.isolated_setup_findings(framework) == []
 
     denied.add(second)
@@ -178,11 +178,11 @@ def test_core_unreadable_set_cleared_then_reappearing_re_raises(tmp_path: Path, 
     _isolated_home(monkeypatch, home)
 
     assert len(core.isolated_setup_findings(framework)) == 1
-    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    isolated.record(framework, "reminder", today=date.today())
     assert core.isolated_setup_findings(framework) == []
 
     denied.clear()
-    block = isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    block = isolated.record(framework, "reminder", today=date.today())
     assert "acknowledged_unreadable_copies" not in block
 
     denied.add(denied_copy)
@@ -199,8 +199,8 @@ def test_record_update_acknowledges_current_unreadable_set(tmp_path: Path, monke
     _deny_reads(monkeypatch, {denied})
     _isolated_home(monkeypatch, home)
 
-    isolated.record(framework, "reminder", today=date(2026, 12, 10))
-    block = isolated.record(framework, "update", today=date(2026, 12, 10))
+    isolated.record(framework, "reminder", today=date.today())
+    block = isolated.record(framework, "update", today=date.today())
 
     assert block["acknowledged_unreadable_copies"] == [".claude/scripts/claude-term-bg.sh"]
     assert core.isolated_setup_findings(framework) == []
@@ -213,11 +213,11 @@ def test_record_update_clears_acknowledged_unreadable_set_when_empty(tmp_path: P
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
 
-    seeded = isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    seeded = isolated.record(framework, "reminder", today=date.today())
     assert seeded["acknowledged_unreadable_copies"] == [".claude/scripts/claude-term-bg.sh"]
 
     denied.clear()
-    block = isolated.record(framework, "update", today=date(2026, 12, 10))
+    block = isolated.record(framework, "update", today=date.today())
 
     assert "acknowledged_unreadable_copies" not in block
 
@@ -234,7 +234,7 @@ def test_changed_unreadable_set_does_not_relist_acknowledged_stale_copies(
     _deny_reads(monkeypatch, denied)
     _isolated_home(monkeypatch, home)
 
-    isolated.record(framework, "reminder", today=date(2026, 12, 10))
+    isolated.record(framework, "reminder", today=date.today())
     denied.add(second)
 
     [finding] = core.isolated_setup_findings(framework)

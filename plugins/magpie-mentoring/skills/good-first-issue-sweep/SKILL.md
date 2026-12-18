@@ -290,6 +290,13 @@ The output per issue:
 issues; it is `[]` for READY issues and for SKIP issues (where
 `skip_reason` carries the blocking code instead).
 
+Before Step 3, when the `magpie-mentoring` mod is available, write the
+classification to `.magpie-mentoring-gfi-candidates.json` with the Write tool,
+as `{"schema_version": 1, "candidates": [{"issue_number": 123, "title": "...",
+"classification": "READY" | "NEAR-MISS" | "SKIP", "failing_criteria": ["G1", "G3"]}]}`,
+so the read-only curation pane shows the sweep. Confirmation stays in the
+chat.
+
 ---
 
 ## Step 3 — Present proposals
@@ -304,6 +311,9 @@ For each READY issue, show:
 - The label that will be applied: `good_first_issue_label`
 
 Ask: `Apply the '${good_first_issue_label}' label to these N issues? [all / 1,3 / none]`
+
+The curation pane is read-only; the maintainer's answer in this chat is
+the only confirmation Step 4 accepts.
 
 ### NEAR-MISS
 
@@ -375,6 +385,9 @@ After the apply loop, print a recap:
 - For NEAR-MISS issues: a reminder of the suggested edits (the G-code
   list from Step 3).
 - For SKIP issues: count only, grouped by skip reason.
+
+Delete `.magpie-mentoring-gfi-candidates.json` when the recap is printed
+or the maintainer cancels.
 
 ---
 

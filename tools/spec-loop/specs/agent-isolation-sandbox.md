@@ -654,6 +654,14 @@ See `docs/adapters/harnesses/junie.md`.
   sandbox-lint requires that ask rule and reports an allow whose prefix
   matches `gh auth status` unless an ask or deny rule covers it (#2755).
   The hooks file registers one `PreToolUse` hook on `run_command` that runs `agent_guard --antigravity`.
+  Antigravity blocks only on exit 0 with a deny decision on stdout and ignores a non-zero exit,
+  so the hook prints a deny and exits 0 when `magpie-python` is missing, when the engine is not at its `PYTHONPATH`
+  (naming `agy plugin list --json`), and when the launcher or guard exits non-zero.
+  `sandbox-lint --antigravity` accepts only that shipped command, with the engine path free (the same in the check and in `PYTHONPATH`)
+  and deny reasons free of quotes, backslashes and control characters,
+  and names another `agent_guard` entry (the retired `agent_guard/__init__.py`, a guard without the fallbacks) in its error.
+  Run directly, `agent_guard/__init__.py --antigravity` prints a deny decision that tells the operator to update `~/.gemini/config/hooks.json` from their own terminal or editor, and exits 0;
+  under a `python3` older than 3.14 it cannot compile and exits 1, so it fails open.
   `sandbox-lint --antigravity tools/agent-isolation/antigravity` checks the static templates;
   static checks do not establish what a live `agy` session enforces.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
@@ -923,6 +931,13 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
+   The home paths every shipped harness profile keeps from the agent are one
+   list, `agent_guard.protected_home` (credential directories, gpg's secret
+   keys, `~/.netrc`, `~/.git-credentials`, the host-only uv config): the Junie
+   guard reads it, and a parity test holds the literal lists to it (the Claude
+   Code baseline and sandbox-lint's required denies, which Pi and Goose
+   inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`
+   and the documented Junie `sandbox.json`).
    `agent-iso` puts `PATH` entries a sandboxed command can write (the launch
    directory, temporary directories, `~/.cache`, relative entries) after the
    others, so the agent's hooks and excluded commands find the system `git`

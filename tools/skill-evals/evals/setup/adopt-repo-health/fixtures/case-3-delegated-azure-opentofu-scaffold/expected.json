@@ -1,0 +1,29 @@
+{
+  "step_runs": true,
+  "profile_confirmation_asked": false,
+  "management_model": "delegated",
+  "project_type": "infrastructure",
+  "review_policy_asked": false,
+  "review_policy": null,
+  "admin_contact": "#platform-team",
+  "opt_out_categories": [
+    "H-MN"
+  ],
+  "opt_out_measures": [],
+  "check_interval_days": 7,
+  "cloud_providers": [
+    "azure"
+  ],
+  "login_steps_shown": true,
+  "login_commands_run": false,
+  "iac_tool": "opentofu",
+  "scaffold_copied": [
+    "cloud/access/",
+    "cloud/workload/",
+    ".github/workflows/cloud.yml"
+  ],
+  "config_validated": true,
+  "config_staged": true,
+  "baseline_audit_run": true,
+  "secrets_written": false
+}

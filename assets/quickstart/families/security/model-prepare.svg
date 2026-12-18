@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+
+  GENERATED FILE — do not edit.
+
+  Rendered from the .txt beside it by tools/dev/render-screenshot.sh.
+  Edit the transcript and re-render; check-quickstart-recording.py fails
+  the build when this file no longer matches its source.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 802 612"
+     width="802" height="612" role="img"
+     data-magpie-rendered="render-screenshot"
+     aria-label="Terminal transcript: model-prepare">
+  <title>model-prepare</title>
+  <rect width="802" height="612" rx="10" fill="#1d1f21"/>
+  <rect x="0" y="0" width="802" height="34" rx="10" fill="#2b2e31"/>
+  <rect x="0" y="24" width="802" height="10" fill="#2b2e31"/>
+  <circle cx="22" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="44" cy="17" r="6" fill="#3f4448"/>
+  <circle cx="66" cy="17" r="6" fill="#3f4448"/>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="18" xml:space="preserve">
+    <text x="28" y="84" fill="#8abeb7">&gt; /magpie-security:model-prepare scratch/widget</text>
+    <text x="28" y="136" fill="#c5c8c6">  No security model yet. You maintain scratch/widget, so this</text>
+    <text x="28" y="162" fill="#c5c8c6">  conversation is the consent step.</text>
+    <text x="28" y="214" fill="#c5c8c6">  Mined SECURITY.md, the FAQ and past "by design" closes</text>
+    <text x="28" y="240" fill="#c5c8c6">  Classified: an in-process library with a CLI. Entry points read</text>
+    <text x="28" y="266" fill="#c5c8c6">  for what they promise, not for bugs</text>
+    <text x="28" y="318" fill="#c5c8c6">  DRAFT  every claim carries a provenance tag</text>
+    <text x="28" y="344" fill="#c5c8c6">    documented 14   maintainer 3   assumption 5   inferred 9</text>
+    <text x="28" y="370" fill="#c5c8c6">    14 open questions in §1.18, one per assumption or inferred claim</text>
+    <text x="28" y="422" fill="#c5c8c6">  BACKTEST  past advisories and closes, routed blind</text>
+    <text x="28" y="448" fill="#7f9f7f">  ✓ no report the project fixed routes to a close</text>
+    <text x="28" y="474" fill="#d8a657">  ⚠ 2 route to MODEL-GAP: kept as open questions, not disclaimers</text>
+    <text x="28" y="526" fill="#c5c8c6">  ONE PR  scratch/widget: the model, and AGENTS.md -&gt; SECURITY.md</text>
+    <text x="28" y="552" fill="#c5c8c6">  The dry-run diff and the PR body come next. Nothing is opened</text>
+    <text x="28" y="578" fill="#c5c8c6">  without your yes, and closing the PR is an acceptable answer.</text>
+  </g>
+</svg>

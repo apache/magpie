@@ -1,0 +1,39 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+> /magpie-pr-management:merge-candidates
+
+  Quick-merge candidates · all gates green · review & act yourself
+
+  READY TO MERGE — 1 PR
+   [A] #1481  @omar-t  +6/-2   1 file  Tier A (docs)   clean
+         docs/config.md
+         gates: CI ✓  threads 0  approvals: 1
+         merge:  gh pr merge 1481 --squash --repo scratch/widget
+
+  NEEDS YOUR APPROVAL, THEN MERGE — 1 PR
+   [B] #1484  @iris-p  +14/-0  1 file  Tier B (tests)  blocked
+         tests/test_parse.py
+         gates: CI ✓  threads 0  approvals: 0
+         action:  [A]pprove 1484, then gh pr merge 1484 --squash
+
+  [V]NN view diff   [A]pprove NN   [O]pen NN   [D]one
+
+  Never merges. Approve is one PR at a time, after you view its diff.

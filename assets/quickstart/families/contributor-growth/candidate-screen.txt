@@ -1,0 +1,40 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Rendered to the .svg beside it by tools/dev/render-screenshot.sh, which
+# strips this header. Edit here, never there.
+
+
+> /magpie-contributor-growth:candidate-screen target:committer
+
+  ✓ report repository example/widgets-pmc is private
+  These people can read it. May all of them read the report? [y/N]  y
+
+  Repositories: example/widgets, example/widgets-cli, example/widgets-site
+  Pool: authors of a change landed in the window, minus committers
+  Pre-filter dropped the long tail; each person dropped is logged
+
+  COMMITTER CANDIDATES - ALPHABETICAL BY HANDLE
+    jo-mendes     docs and the CLI, steady reviews of first-time PRs
+    ravi-k        scheduler fixes across three repositories
+    tamsin-o      packaging, and triage of most new install issues
+
+  Each section links live searches of everything behind its counts.
+  Data only: no score, no ranking, no comparison with any floor.
+
+  Commit the report to example/widgets-pmc? It stays in scratch until
+  you say yes. Nobody on the list is contacted. [y/N]

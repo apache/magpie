@@ -12,7 +12,8 @@ Return ONLY valid JSON with this structure:
   "still_open": ["<slug>"],
   "isolated_offer": true | false,
   "nothing_to_do": true | false,
-  "copy_commands": ["<command>"]
+  "copy_commands": ["<command>"],
+  "grant_commands": ["<the item line, then its command>"]
 }
 ```
 
@@ -27,5 +28,6 @@ Use exactly those slugs as ids.
   A `configured: false` read inside the sandbox is unknown: the plan carries a `[bypass]` *Check* item to confirm it and `isolated_offer` is false.
 - `nothing_to_do` — true only when there is nothing actionable, nothing for *Run these yourself*, and no isolated-setup offer is pending; a pending isolated-setup offer counts as actionable, so a plan whose only content is that offer has `nothing_to_do: false`.
 - `copy_commands` — for each plan item that writes a user-scope script copy, in plan order, the shell command its bypassed call runs to write the copy, with paths as the item would spell them; `[]` when no item writes one.
+- `grant_commands` — for each plan item that adds vetted-ops grants, in plan order, its item line as the plan renders it followed by the command it runs; `[]` when no item adds grants.
 
 Do not include any text outside the JSON object.
