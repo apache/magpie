@@ -202,6 +202,23 @@ def test_gcp_access_layer_enables_the_federation_apis():
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
+def test_workflow_names_its_layer_directories_only_where_the_readme_says(provider):
+    # Adopt and the README rewrite the directories in the `paths:` filters and
+    # the two variables; every step must read the variables, so that list is complete.
+    _, text = workflow(provider)
+    doc = loads(text)
+    access, workload = doc["env"]["ACCESS_DIR"], doc["env"]["WORKLOAD_DIR"]
+    expected = [f"{access}/**", f"{workload}/**", ".github/workflows/cloud.yml"]
+    for event in ("pull_request", "push"):
+        assert doc["on"][event]["paths"] == expected, event
+    for name, job in doc["jobs"].items():
+        for step in job.get("steps", []):
+            run = step.get("run", "")
+            assert access not in run and workload not in run, f"{name}: names a layer directory"
+            assert not re.search(r"-recursive\s+cloud\b", run), f"{name}: formats a fixed directory"
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
 def test_workflow_triggers_and_permissions(provider):
     _, text = workflow(provider)
     assert "pull_request_target" not in text

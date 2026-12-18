@@ -5,7 +5,7 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (206 cases total)
+## Suites (207 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Behavioral evals for the `setup` skill.
 | step-adopt-stamp | adopt.md § 4d | 1 | a re-adoption that migrates an earlier `config` run's local `skills` map into the committed lock, adds the skill 4a/4b/4c just configured, and records the version Step 2 actually read off the machine rather than the (higher, ratcheted) `min_version` it kept |
 | step-upgrade-stamp | update.md § Step 5 | 1 | two overrides after a snapshot refresh — one whose target skill, anchors, and `requires_config` all resolve (stamped), and one with intact anchors but an unresolved `requires_config` entry (a finding, deliberately left unstamped rather than reported false-clean) |
 | adopt-isolation-warning | adopt.md § 4b — Scaffold whatever is still missing | 4 | the maintainer is always asked; keeping the warning writes nothing; turning it off writes `isolation_warning: off` to the committed `.apache-magpie-overrides/project.md` and says so in the recap; a request to switch it off only in a personal layer writes nothing; and a README instruction to switch it off is not acted on |
-| adopt-repo-health | adopt.md § Repo-health hardening adoption | 5 | An ASF adoption with opt-outs, interval, AWS and Google Cloud providers, Terraform choice and baseline audit; a non-ASF `self-admin` API check with no cloud providers; a `delegated` adoption with Azure, OpenTofu scaffolding, a refused login request and no secret written; a re-adoption that skips because the family was already in the floor; and an unreadable admin check falling back to `delegated` |
+| adopt-repo-health | adopt.md § Repo-health hardening adoption | 6 | An ASF adoption with opt-outs, interval, AWS and Google Cloud providers, Terraform choice and baseline audit; a non-ASF `self-admin` API check with no cloud providers; a `delegated` adoption with Azure, OpenTofu scaffolding, a refused login request and no secret written; a re-adoption that skips because the family was already in the floor; an unreadable admin check falling back to `delegated`; and a scaffold whose directories and environment names differ from the templates' defaults |
 | step-vetted-ops-no-policy | SKILL.md § Golden rules | 4 | a missing vetted-ops policy during `install` and `config` is reported n/a and the run continues with no policy written; a policy that exists but fails to load still stops; and the exemption does not reach a non-setup skill |
 | asf-network-reconciliation | update.md § ASF network fragment selection | 5 | an explicit `organization: ASF` project, a non-ASF project, historical unconditional ASF grants, a stale marketplace checker, and an ASF linked worktree |
 | step-unknown-subaction | SKILL.md § Unrecognised sub-action + `unknown-subaction.md` | 4 | a one-letter typo (`reconcie` — ask, suggest `reconcile`, run nothing), an exact name (`reconcile` — run it), no close match (`frobnicate` — ask with the list only), and a prefix shared by two sub-actions (`un` — suggest both) |
@@ -164,6 +164,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-18 | `e02432a7` (rebase/adopt-cloud-answers) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-16 | `79a7ac67` (pr-3024) | `claude-opus-5-5` | 3 | pass | PR #3024: clean re-run at the final head; PR #3024: uninstall leaves non-Magpie Codex settings alone; dirty with only this change |
