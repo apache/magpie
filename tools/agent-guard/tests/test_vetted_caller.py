@@ -474,6 +474,38 @@ def test_the_shipped_hand_offs_to_sync_are_skill_calls(tmp_path, skill):
     assert check(t, f"security-{skill}") is None
 
 
+@pytest.mark.parametrize(
+    ("outer", "doc_name", "inner"),
+    [
+        ("cve-allocate", "batch.md", "issue-sync"),
+        ("issue-sync", "bulk-mode.md", "cve-allocate"),
+        ("issue-sync", "bulk-mode.md", "issue-import"),
+        ("issue-sync", "bulk-mode.md", "issue-triage"),
+        ("issue-triage", "fast-track.md", "issue-invalidate"),
+        ("issue-triage", "fast-track.md", "issue-deduplicate"),
+    ],
+)
+def test_the_shipped_chained_hand_offs_are_skill_calls(tmp_path, outer, doc_name, inner):
+    root = agent_guard.framework_root()
+    if root is None:
+        pytest.skip("not running from a framework tree")
+    doc = (Path(root) / "plugins" / "magpie-security" / "skills" / outer / doc_name).read_text(
+        encoding="utf-8"
+    )
+    assert f"magpie-security:{inner}" in doc
+    assert "`Skill` tool" in doc
+    assert agent_guard._skill_callers(f"magpie-security:{outer}") == {f"security-{outer}"}
+    t = write(
+        tmp_path / "s.jsonl",
+        skill_call(f"magpie-security:{outer}"),
+        tool_result(),
+        skill_call(f"magpie-security:{inner}"),
+        tool_result(),
+    )
+    assert check(t, f"security-{inner}") is None
+    assert check(t, f"security-{outer}") is None
+
+
 def test_a_caller_less_skill_does_not_switch_the_check_off(skills, tmp_path):
     # A known skill that names no caller adds nothing to the allowed set; it no
     # longer turns the rule off for the skills running around it.

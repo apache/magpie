@@ -106,10 +106,16 @@ with a `**Decided disposition: <CLASS>.**` line (a proposal reader never
 matches these markers), the reason, the basis, why it was not held for
 discussion, the `sibling` command, and how to object: *reply here if you
 disagree — the tracker is reopened and re-triaged*. Post it through the same
-`issue-comment` operation as a proposal, then run the sibling skill on that
+`issue-comment` operation as a proposal, then invoke the sibling skill on that
 tracker in the same pass: `security-issue-invalidate` (pass
 `fast_tracked: true` to its `render-close`, so the closing comment cites this
 decision rather than a team consensus) or `security-issue-deduplicate`.
+Under Claude Code, invoke it through the `Skill` tool as
+`magpie-security:issue-invalidate` or `magpie-security:issue-deduplicate`
+(`magpie-security-issue-invalidate` or `magpie-security-issue-deduplicate` on a
+pinned snapshot), and do not run its steps without that call: while the session
+shows only `security-issue-triage` running, agent-guard refuses the sibling
+skill's writes, which pass its own caller.
 Each keeps its own confirmation gates — the reporter reply draft, the closing
 comment, the label and board changes. A declined sibling leaves the tracker
 open in `needs triage` with the decision comment; say so in the recap.
