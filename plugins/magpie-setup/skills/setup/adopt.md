@@ -532,6 +532,8 @@ Ask for those reviewers' addresses, and never guess them.
 A non-empty answer is written as one list in `.apache-magpie-overrides/project.md` that repeats `security@apache.org` and adds the confirmed addresses, because a project value replaces the organization default rather than merging with it.
 An empty answer leaves the key absent, so the inherited address stays in effect.
 
+`git add` the store; do not commit.
+
 #### Repo-health hardening adoption
 
 Run this once, when Step 1 added `magpie-repo-health` to the floor on
@@ -659,8 +661,6 @@ as they are and are not re-asked.
    recap. The audit writes only its state file and never applies a
    change. If the maintainer declined the baseline run, say it was
    skipped and why.
-
-`git add` the store; do not commit.
 
 ### 4c — Review the project's existing process
 
