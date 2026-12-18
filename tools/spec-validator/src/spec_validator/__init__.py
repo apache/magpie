@@ -160,25 +160,20 @@ def known_gap_bullets(text: str) -> list[tuple[int, str]]:
     """Every top-level bullet of the ``## Known gaps`` section, with its line.
 
     A bullet runs from its ``- `` line to the next top-level bullet or the end
-    of the section. Fenced code inside the section is skipped, so an example
-    predicate quoted in a code block is never read as a real one.
+    of the section. CommonMark fenced code is skipped, so fenced headings do
+    not delimit the section and fenced predicates are never read as real ones.
     """
-    lines = text.splitlines()
     in_section = False
-    fence = False
     bullets: list[tuple[int, list[str]]] = []
-    for number, line in enumerate(lines, start=1):
+    for number, (line, in_fence) in enumerate(_lines_with_fence_state(text), start=1):
+        if in_fence:
+            continue
         if line.startswith("## "):
             if in_section:
                 break
             in_section = line[3:].strip() == "Known gaps"
             continue
         if not in_section:
-            continue
-        if re.match(r"^ {0,3}(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
             continue
         if line.startswith("- "):
             bullets.append((number, [line]))

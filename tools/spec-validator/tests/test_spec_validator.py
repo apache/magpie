@@ -865,6 +865,40 @@ def _spec_with_gaps(gaps: str, body_extra: str = "") -> str:
 
 
 class TestGapPredicates:
+    def test_fenced_known_gaps_heading_before_real_section_is_ignored(self) -> None:
+        text = _VALID_SPEC.replace(
+            "```bash\npytest\n```",
+            "```markdown\n## Known gaps\n\n- **Fenced example.**\n```",
+        )
+        assert known_gap_bullets(text) == [(46, "- `stable`; no gaps at this time.")]
+
+    def test_fenced_heading_inside_known_gaps_does_not_end_section(self) -> None:
+        text = _spec_with_gaps(
+            """\
+            - **First.**
+
+            ```markdown
+            ## Foo
+            ```
+
+            - **Second.**
+            """
+        )
+        assert known_gap_bullets(text) == [(46, "- **First.**"), (52, "- **Second.**")]
+
+    def test_fenced_content_inside_bullet_is_excluded(self) -> None:
+        text = _spec_with_gaps(
+            """\
+            - **Gap.** Before the example.
+              ````markdown
+              ```
+              fenced continuation
+              ````
+              After the example.
+            """
+        )
+        assert known_gap_bullets(text) == [(46, "- **Gap.** Before the example.\n  After the example.")]
+
     def test_bullets_are_split_and_fenced_examples_skipped(self) -> None:
         text = _spec_with_gaps(
             """\

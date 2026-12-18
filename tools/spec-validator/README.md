@@ -50,6 +50,7 @@ For every `.md` file that carries a YAML frontmatter block:
    `path-exists:<path>`, `symbol-called:<path>::<name>` (a call from
    non-test code, not counting recursion), `skill-count:<family>=<n>`, or
    `none (narrative)`.
+   Only unfenced headings and bullet content are considered.
    A predicate that now holds, or one that is malformed or unresolvable, is HARD;
    a bullet with no predicate is a SOFT advisory.
 9. **Cross-spec family counts** — an "N-skill family" claim that disagrees
