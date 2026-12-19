@@ -554,7 +554,7 @@ as they are and are not re-asked.
    For a non-ASF repository, run the API admin check:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup repo-viewer-permissions
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup repo-viewer-permissions
    ```
 
    `admin: true` sets `management_model: self-admin`. Anything else, or a
