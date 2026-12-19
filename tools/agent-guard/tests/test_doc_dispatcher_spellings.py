@@ -20,6 +20,8 @@ _DISPATCHER = re.compile(r"\bvetted-op(?:-[a-z]+)*\b")
 _INLINE_CODE = re.compile(r"`([^`\n]+)`")
 # Prose naming the refused forms with an elided path ("uv run --project … vetted-op-read").
 _ELIDED = re.compile(r"(?:--project|--from)\s+…")
+# Usage notation, not part of the command: optional `[--json]` groups and a trailing `…`.
+_USAGE = re.compile(r"\s+\[[^\]]*\]|\s+…$")
 
 
 def _markdown_files() -> list[Path]:
@@ -44,7 +46,7 @@ def _uv_dispatcher_commands(text: str) -> list[tuple[int, str]]:
                 continue
             if _ELIDED.search(command):
                 continue
-            found.append((number, command))
+            found.append((number, _USAGE.sub("", command)))
     return found
 
 

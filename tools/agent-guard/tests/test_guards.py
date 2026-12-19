@@ -1565,6 +1565,11 @@ def test_vetted_op_grant_plan_keeps_its_in_sandbox_uv_launch():
         "uv run --project '~/.cache/apache-magpie/vetted-ops/current' vetted-op-grant plan",
         "env uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
         "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant --x plan",
+        # Nothing else on the line: no other uv option, no argument but --json.
+        "uv run --isolated --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current --with x vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json extra",
+        "X=1 uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
     ],
 )
 def test_vetted_op_grant_other_uv_launches_name_the_launcher(command):
