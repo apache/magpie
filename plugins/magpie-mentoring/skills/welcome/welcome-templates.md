@@ -84,6 +84,6 @@ Our [community norms](<code_of_conduct_url>) are also worth a quick read.
   minimal: the contributing guide is the authoritative source; the welcome
   points there and steps aside.
 - The tone follows the Agentic Mentoring spec:
-  [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md#teaching-register--tone-guide).
+  [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md#teaching-register--tone-guide).
   Patient, specific, short. No praise, no hedging, no AI self-reference
   outside the footer.

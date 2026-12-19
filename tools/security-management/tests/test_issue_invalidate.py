@@ -36,7 +36,7 @@ from security_management.cli import main
 TRACKER = "airflow-s/airflow-s"
 SCOPES = ["airflow", "providers", "chart"]
 ROSTER = ["triager-a", "triager-b", "triager-c"]
-VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
+VETTED = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate"
 
 
 def label_commands(number: int, add: list[str], remove: list[str]) -> list[str]:
@@ -316,8 +316,8 @@ def test_apply_plan_runs_each_write_through_the_dispatcher_that_accepts_it(capsy
     commands = []
     for step in out["steps"]:
         commands += step.get("commands") or [step["command"]]
-    vetted = [c for c in commands if c.startswith("uv run --project ~/.claude/magpie/vetted-ops ")]
-    assert {c.split()[7] for c in vetted} >= {
+    vetted = [c for c in commands if c.startswith("~/.claude/magpie/vetted-ops/launcher/vetted-op ")]
+    assert {c.split()[4] for c in vetted} >= {
         "rollup-append",
         "issue-comment",
         "issue-add-label",
@@ -327,7 +327,7 @@ def test_apply_plan_runs_each_write_through_the_dispatcher_that_accepts_it(capsy
         "rollup-amend-latest",
     }
     for command in vetted:
-        dispatcher, operation = command.split()[4], command.split()[7]
+        dispatcher, operation = command.split()[1], command.split()[4]
         expected = "vetted-op-tracker" if operation in TRACKER_PROCEDURES else "vetted-op"
         assert dispatcher == expected, command
 

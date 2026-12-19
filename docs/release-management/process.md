@@ -38,7 +38,7 @@ The authoritative reference for the 14-step release lifecycle and
 the label-lifecycle state diagram the [release-management
 skills](../../skills/) execute against. The
 [family README](README.md) lists the skills; this document is the
-process they share. The [spec](spec.md) defines per-skill scope,
+process they share. The [spec](../../tools/spec-loop/specs/release-management-skills.md) defines per-skill scope,
 state-change boundary, and adopter knobs.
 
 The lifecycle is described in **ASF terminology by default**
@@ -67,7 +67,7 @@ against changes.
 
 Each `release-*` skill consults the relevant key and emits
 backend-shaped paste-ready commands. The state-change boundaries
-([spec § Cross-cutting commitments](spec.md#cross-cutting-commitments))
+([spec § Cross-cutting commitments](../../tools/spec-loop/specs/release-management-skills.md#cross-cutting-commitments))
 do not change: the agent still emits a recipe; the human still
 runs it. Swapping `svn` for `gh release upload` swaps the
 backend, not the boundary.
@@ -470,7 +470,7 @@ The `dist/release/` tree is PMC-write-only by default
 If the RM is a committer but not a PMC member, the `svn mv` will
 fail; the skill checks PMC membership against the roster and emits
 an "ask a PMC member to publish" hand-off instead of the command
-set (see [`release-promote` § hand-off](spec.md#release-promote)).
+set (see [`release-promote` § hand-off](../../tools/spec-loop/specs/release-management-skills.md#release-promote)).
 
 > [!NOTE]
 > Per [release-distribution](https://infra.apache.org/release-distribution.html),
@@ -613,7 +613,7 @@ state machine participant.
 ## Cross-references
 
 - [`README.md`](README.md), family overview, skill table.
-- [`spec.md`](spec.md), per-skill scope, state-change boundary,
+- [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md), per-skill scope, state-change boundary,
   hand-off protocol, adopter knobs.
 - [`projects/_template/release-management-config.md`](../../plugins/magpie-setup/templates/release-management-config.md), adopter contract scaffold.
 - [`reproducibility.md`](reproducibility.md), the reproducible source

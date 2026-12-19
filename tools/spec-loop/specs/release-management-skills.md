@@ -1,60 +1,60 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
+---
+title: Release-management skill contracts
+status: experimental
+kind: feature
+mode: Drafting
+source: >
+  The release-management family's harness contract, first written as
+  tools/spec-loop/specs/release-management-skills.md before any release-* skill shipped
+  and moved here so the spec-loop keeps it current. MISSION.md § Initial
+  Goals; docs/release-management/process.md for the lifecycle.
+acceptance:
+  - No release-* skill holds or invokes the Release Manager's signing key.
+  - No release-* skill publishes a release, mails a project list, or flips
+    a state label on its own.
+  - Every release-* skill reads its knobs from release-management-config.md
+    and refuses, naming the key, when a required one is missing.
+---
 
-- [Release-management (spec)](#release-management-spec)
-  - [Status](#status)
-  - [Cross-cutting commitments](#cross-cutting-commitments)
-    - [Boundary 1: Agent never holds the RM's signing key](#boundary-1-agent-never-holds-the-rms-signing-key)
-    - [Boundary 2: Agent never publishes the release](#boundary-2-agent-never-publishes-the-release)
-    - [Boundary 3: Agent never sends mail to `dev@`, `users@`, `announce@`](#boundary-3-agent-never-sends-mail-to-dev-users-announce)
-    - [Boundary 4: Agent never auto-flips state labels](#boundary-4-agent-never-auto-flips-state-labels)
-  - [Per-skill specifications](#per-skill-specifications)
-    - [`release-prepare`](#release-prepare)
-    - [`release-keys-sync`](#release-keys-sync)
-    - [`release-rc-cut`](#release-rc-cut)
-    - [`release-verify-rc`](#release-verify-rc)
-    - [`release-vote-draft`](#release-vote-draft)
-    - [`release-vote-tally`](#release-vote-tally)
-    - [`release-promote`](#release-promote)
-    - [`release-announce-draft`](#release-announce-draft)
-    - [`release-archive-sweep`](#release-archive-sweep)
-    - [`release-audit-report`](#release-audit-report)
-  - [Adopter contract](#adopter-contract)
-  - [Eval](#eval)
-  - [Open questions](#open-questions)
-  - [Cross-references](#cross-references)
+# Release-management skill contracts
 
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+## What it does
 
-<!-- SPDX-License-Identifier: Apache-2.0
-     https://www.apache.org/licenses/LICENSE-2.0 -->
+States the harness contract every `release-*` skill satisfies:
+the cross-cutting boundaries the agent never crosses,
+each skill's scope, triggers, inputs, outputs, state-change limits and hand-off conditions,
+and the adopter configuration the skills read.
+The lifecycle the skills execute against is in [`process.md`](../../../docs/release-management/process.md),
+the family overview in [`README.md`](../../../docs/release-management/README.md),
+and the end-to-end view in [`release-management-lifecycle.md`](release-management-lifecycle.md).
+The contract was written before the skills, as [Mentoring](mentoring-mode.md) was,
+so the boundaries and adopter knobs were reviewable independently of skill code.
 
-# Release-management (spec)
+This spec is binding on PRs that change `release-*` skill code.
+A skill PR that violates a cross-cutting commitment below is a review-blocker, not a style nit.
 
-## Status
+## Where it lives
 
-**Experimental.** All ten `release-*` skills are shipped. This document
-defines the harness contract those skills satisfy. The lifecycle they
-execute against is in [`process.md`](process.md); the family overview is
-in [`README.md`](README.md). The pattern matches
-[Mentoring](../mentoring/spec.md), spec lands first so the contract,
-state-change boundaries, and adopter knobs are reviewable
-independently from skill code.
+- Skills: `plugins/magpie-release-management/skills/`, reached as `skills/release-<name>` symlinks.
+- Skills: `release-prepare`, `release-keys-sync`, `release-rc-cut`, `release-verify-rc`, `release-vote-draft`, `release-vote-tally`, `release-promote`, `release-announce-draft`, `release-archive-sweep`, `release-audit-report`.
+- Family docs: `docs/release-management/` (overview, process, runbooks, reproducibility).
+- Adopter contract scaffold: `plugins/magpie-setup/templates/release-management-config.md`.
+- Deterministic helpers: `tools/release-management/`, `tools/release-config/`, `tools/release-verify/`.
 
-This spec is binding on future PRs that add `release-*` skill code.
-A skill PR that violates a cross-cutting commitment below is a
-review-blocker, not a style nit.
+## Behaviour & contract
 
-## Cross-cutting commitments
+The boundaries apply to every skill in the family;
+the per-skill sections narrow them, never widen them.
+
+### Cross-cutting commitments
 
 Every skill in this family inherits the four boundaries below. They
 are non-negotiable.
 
-### Boundary 1: Agent never holds the RM's signing key
+#### Boundary 1: Agent never holds the RM's signing key
 
 The agent does not load, hold in memory, proxy, or invoke the
 Release Manager's GPG private key, the GPG passphrase, the
@@ -64,10 +64,10 @@ a signature emit a paste-ready command sequence; the RM runs every
 their own machine, as themselves.
 
 This mirrors
-[`security-cve-allocate`](../../plugins/magpie-security/skills/cve-allocate/SKILL.md):
+[`security-cve-allocate`](../../../plugins/magpie-security/skills/cve-allocate/SKILL.md):
 the skill emits the Vulnogram URL + paste-ready JSON, the human
 submits the record. It satisfies
-[RFC-AI-0004 Principle 1](../rfcs/RFC-AI-0004.md#principle-1--human-in-the-loop-on-every-state-change).
+[RFC-AI-0004 Principle 1](../../../docs/rfcs/RFC-AI-0004.md#principle-1--human-in-the-loop-on-every-state-change).
 
 Practical consequences:
 
@@ -97,9 +97,9 @@ Practical consequences:
   key material and no signing step; the RM still signs the tag; and
   the policy's bit-by-bit validation on trusted hardware is a
   committer's `release-verify-rc` run, not the agent's. See
-  [`reproducibility.md`](reproducibility.md#automated-release-signing--asf-specific-optional).
+  [`reproducibility.md`](../../../docs/release-management/reproducibility.md#automated-release-signing--asf-specific-optional).
 
-### Boundary 2: Agent never publishes the release
+#### Boundary 2: Agent never publishes the release
 
 The two operations that constitute publication are:
 
@@ -119,7 +119,7 @@ by destination path (`dist/release/`) and is on a hard skill-side
 denylist, not a permission denylist. Removing it requires editing
 the skill, not the permission set.
 
-### Boundary 3: Agent never sends mail to `dev@`, `users@`, `announce@`
+#### Boundary 3: Agent never sends mail to `dev@`, `users@`, `announce@`
 
 Agentic Drafting skills (`release-vote-draft`, `release-announce-draft`,
 `release-vote-tally` for the `[RESULT]` reply) emit email bodies as
@@ -136,28 +136,28 @@ The boundary is read-side too: skills may *read* mail archives
 project's PonyMail archive does not extend to a write-mail
 capability anywhere.
 
-### Boundary 4: Agent never auto-flips state labels
+#### Boundary 4: Agent never auto-flips state labels
 
 The planning issue's status label (see
-[`process.md` § Label reference](process.md#label-reference)) is
+[`process.md` § Label reference](../../../docs/release-management/process.md#label-reference)) is
 moved by the RM, not the skill. Every skill *proposes* the next
 label transition in its output (e.g.
 `release-vote-tally` proposes `vote-passed` or `rc-rolled`); the
 RM applies it on the issue. This mirrors the security family's
 discipline that
-[`security-issue-triage`](../../plugins/magpie-security/skills/issue-triage/SKILL.md)
+[`security-issue-triage`](../../../plugins/magpie-security/skills/issue-triage/SKILL.md)
 opens a discussion comment, never flips the label.
 
 Rationale: labels are the lifecycle's audit trail. A label flip
 the RM cannot defend after the fact is worse than a slow flip.
 
-## Per-skill specifications
+### Per-skill specifications
 
 Each spec below names: scope, triggers, inputs, outputs, state-
 change boundary specifics, hand-off conditions, and adopter knobs
 the skill reads.
 
-### `release-prepare`
+#### `release-prepare`
 
 **Mode:** Agentic Drafting. **Steps owned:** 1, 2, 14.
 
@@ -197,13 +197,13 @@ PR.
   shipped file links to is stripped, plus the
   `export_ignore_reviewed: <version>` marker. Later releases get a
   drift check only. See
-  [`reproducibility.md`](reproducibility.md#the-first-release-gitattributes-review).
+  [`reproducibility.md`](../../../docs/release-management/reproducibility.md#the-first-release-gitattributes-review).
 - A post-release bump PR (third invocation), unlabelled.
 - 🪶 ASF-specific, `automated-signing` sub-command (version-less,
   offered only under `organization: ASF`): an Infra Jira ticket
   draft requesting the CI signing key, a Security Team notification
   draft, a reproducible-build workflow PR rendered from
-  [`projects/_template/workflows/release-candidate.yml`](../../plugins/magpie-setup/templates/workflows/release-candidate.yml),
+  [`projects/_template/workflows/release-candidate.yml`](../../../plugins/magpie-setup/templates/workflows/release-candidate.yml),
   and the `release-management-config.md § Signing` diff — gated on the
   build being demonstrably reproducible. Nothing is filed or sent.
 
@@ -232,7 +232,7 @@ ticket and never sends mail.
 | `category_x_dependencies` | Pinned list of Category-X identifiers; skill refuses if any appear. |
 | `version_manifest_files` | Files the version bump touches (e.g. `pom.xml`, `pyproject.toml`). |
 
-### `release-keys-sync`
+#### `release-keys-sync`
 
 **Mode:** Agentic Drafting. **Steps owned:** 3.
 
@@ -289,7 +289,7 @@ The skill never operates on the private key half.
 | `keys_file_branch` | Optional. The branch of a GitHub-hosted `keys_file_url`, for branch names containing `/`; unset means the first path segment after `blob/` is the branch and the rest (which may include subdirectories) is the KEYS path. |
 | `rm_key_fingerprint` | Set per-RM (often in `.apache-magpie-overrides/user.md`, not project config). |
 
-### `release-rc-cut`
+#### `release-rc-cut`
 
 **Mode:** Agentic Drafting. **Steps owned:** 4, 5.
 
@@ -298,7 +298,7 @@ build artefacts, sign each artefact, generate checksums, and stage
 to the adopter's distribution backend (default `svn import` to
 `dist/dev/<project>/<version>-rcN/`; alternatives resolved from
 `release_dist_backend` per
-[`process.md` § Adopter backends](process.md#adopter-backends)).
+[`process.md` § Adopter backends](../../../docs/release-management/process.md#adopter-backends)).
 
 **Triggers.**
 
@@ -374,7 +374,7 @@ own ASF credentials.
 
 **Adopter knobs.** Inherits `<project-config>/release-build.md`
 verbatim, see the
-[`projects/_template/release-build.md`](../../plugins/magpie-setup/templates/release-build.md)
+[`projects/_template/release-build.md`](../../../plugins/magpie-setup/templates/release-build.md)
 scaffold. Convenience artefacts — anything the project ships besides
 the source — are project-specific by nature and are declared one by
 one under `§ Convenience artefacts` (`build_command`, `staging` /
@@ -383,7 +383,7 @@ one under `§ Convenience artefacts` (`build_command`, `staging` /
 own build and staging commands under the tag's `SOURCE_DATE_EPOCH`
 and never assumes an artefact the config does not declare.
 
-### `release-verify-rc`
+#### `release-verify-rc`
 
 **Mode:** Agentic Triage / Agentic Pairing. **Steps owned:** 6.
 
@@ -461,7 +461,7 @@ including `§ Convenience artefacts` (per-artefact `build_command`
 and `reproducibility` mode) and `§ Source-tree validators` (the
 project's own integrity checks Step 7 runs; none are assumed).
 
-### `release-vote-draft`
+#### `release-vote-draft`
 
 **Mode:** Agentic Drafting. **Steps owned:** 7.
 
@@ -521,7 +521,7 @@ explicit RM confirmation.
 | `vote_subject_template` | Subject-line template (`[VOTE] Release <project> <version>-rcN`). |
 | `vote_dev_list` | Mailing list (`dev@<project>.apache.org`). |
 
-### `release-vote-tally`
+#### `release-vote-tally`
 
 **Mode:** Agentic Triage. **Steps owned:** 9.
 
@@ -598,7 +598,7 @@ classification is the agent's; the decision is the RM's.
 | `vote_pass_rule_overrides` | Optional stricter rule (e.g. require five binding +1); never weakens the ASF baseline. |
 | `result_subject_template` | Subject line for `[RESULT] [VOTE]` (`[RESULT] [VOTE] Release <project> <version>-rcN`). |
 
-### `release-promote`
+#### `release-promote`
 
 **Mode:** Agentic Drafting. **Steps owned:** 10.
 
@@ -665,7 +665,7 @@ hard skill-side denylist; removing it requires a skill PR.
   step has not happened
   ([Infra § Automated release signing](https://infra.apache.org/release-signing.html#automated-release-signing)).
 
-### `release-announce-draft`
+#### `release-announce-draft`
 
 **Mode:** Agentic Drafting. **Steps owned:** 11.
 
@@ -722,7 +722,7 @@ draft; the agent never marks ready and never merges.
   unreachable), the skill drafts from the default template and
   flags the missing-precedent on the planning issue.
 
-### `release-archive-sweep`
+#### `release-archive-sweep`
 
 **Mode:** Agentic Triage. **Steps owned:** 12.
 
@@ -765,7 +765,7 @@ runs `svn mv`. The RM executes.
   hands off; the RM decides whether the orphan stays, archives,
   or gets reconciled into a train.
 
-### `release-audit-report`
+#### `release-audit-report`
 
 **Mode:** Agentic Triage (read-only dashboard). **Steps owned:** 13.
 
@@ -802,7 +802,7 @@ Write-side limited to opening a PR on the adopter repo's audit
 log; the PR is reviewed and merged by a committer.
 
 **Privacy boundary (per
-[RFC-AI-0004 Principle 6](../rfcs/RFC-AI-0004.md#principle-6--privacy-by-design)).**
+[RFC-AI-0004 Principle 6](../../../docs/rfcs/RFC-AI-0004.md#principle-6--privacy-by-design)).**
 The audit log is committed to the adopter repo and is public by
 default. The skill MUST NOT include:
 
@@ -830,11 +830,11 @@ decide whether to widen the audit-log scope.
 If a required input is missing, the report includes a `MISSING`
 flag for that field and continues.
 
-## Adopter contract
+### Adopter contract
 
 Per-project values live in
 `<project-config>/release-management-config.md`. See the template at
-[`projects/_template/release-management-config.md`](../../plugins/magpie-setup/templates/release-management-config.md).
+[`projects/_template/release-management-config.md`](../../../plugins/magpie-setup/templates/release-management-config.md).
 
 Required keys (cross-skill):
 
@@ -860,7 +860,7 @@ the file, fall back to documented defaults if a key is missing,
 and refuse to proceed if a *required* key is missing (refusal
 text names the key). Backend-specific required keys (per the
 backend table in
-[`projects/_template/release-management-config.md`](../../plugins/magpie-setup/templates/release-management-config.md))
+[`projects/_template/release-management-config.md`](../../../plugins/magpie-setup/templates/release-management-config.md))
 are required only when the corresponding backend is selected.
 
 Releases of an ASF project (`project.md` → `organization: ASF`) are
@@ -873,14 +873,40 @@ and `release_announce_backend = announce-list` (mandatory per
 ASF release against any other value; non-ASF adopters set the
 keys their workflow uses (and may not use `announce-list`).
 
-## Eval
+## Out of scope
+
+- The order of the release steps and the labels between them:
+  [`process.md`](../../../docs/release-management/process.md) and [`release-management-lifecycle.md`](release-management-lifecycle.md) own those.
+- Publication to language package indexes or container registries alongside `dist/release/` (see Known gaps).
+- Agentic Autonomous runs of any step, including the mechanical `-SNAPSHOT` bump.
+
+## Acceptance criteria
+
+1. No `release-*` skill loads, holds, proxies or invokes the Release Manager's signing key or passphrase.
+2. No `release-*` skill publishes a release, sends mail to a project list, or flips a state label on its own.
+3. Each skill reads its knobs from `<project-config>/release-management-config.md`,
+   falls back to the documented defaults,
+   and refuses with the key's name when a required key is missing.
+4. An ASF release is pinned to `release_approval_mechanism = dev-list-vote` and `release_announce_backend = announce-list`.
+
+## Validation
+
+```bash
+test -f plugins/magpie-setup/templates/release-management-config.md
+uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
+uv run --project tools/release-management --group dev pytest
+uv run --project tools/release-config python -m pytest
+uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-vote-tally/
+```
+
+### Eval expectations
 
 Skill behaviour in this family is probabilistic; correctness lives
 in distributions, not unit tests. Every skill in this family
 ships with eval cases and a grading methodology *before* it
 leaves `experimental`. A skill without an eval is unreleased,
 regardless of how well it performs in a demo. This complements
-[RFC-AI-0004 Principle 4](../rfcs/RFC-AI-0004.md#principle-4--conversational-correctable-agentic-skills)
+[RFC-AI-0004 Principle 4](../../../docs/rfcs/RFC-AI-0004.md#principle-4--conversational-correctable-agentic-skills)
 on conversational correctability.
 
 Eval expectations per skill:
@@ -904,10 +930,9 @@ fixtures from their own release history. The framework ships a
 seed corpus per skill (synthetic but realistic) so a new adopter
 can run a baseline eval before recording their own.
 
-## Open questions
+## Known gaps
 
-Surfaced here so reviewers can weigh in before any skill is
-built.
+Open design questions the shipped skills leave unresolved.
 
 - **Should `release-verify-rc` ship as an Agentic Pairing skill from day
   one, or land as Agentic Triage and graduate later?** Current draft: ship
@@ -915,7 +940,7 @@ built.
   (`/release-verify-rc --pairing`) so the same code path serves
   the RM's project-side self-check and the voter's developer-side
   pre-flight. The framework's Agentic Pairing-mode definition is still
-  proposed ([`docs/modes.md` § Pairing](../modes.md#pairing)); this
+  proposed ([`docs/modes.md` § Pairing](../../../docs/modes.md#pairing)); this
   question is best resolved alongside the Agentic Pairing spec, not in
   isolation.
 - **Where do non-ASF adopters' release-distribution analogues
@@ -937,7 +962,7 @@ built.
   (Step 14)?** Current draft: not eligible. The Step 14 PR is
   mechanical (`<version>-SNAPSHOT` bump on a single manifest
   file) but per
-  [`docs/modes.md` § Agentic Autonomous](../modes.md#agentic-autonomous),
+  [`docs/modes.md` § Agentic Autonomous](../../../docs/modes.md#agentic-autonomous),
   Agentic Autonomous is off until Agentic Pairing has run stable for two
   quarters. Revisit when Agentic Autonomous sequencing changes; the
   bump is a plausible first eligible class given its mechanical
@@ -952,15 +977,15 @@ built.
 
 ## Cross-references
 
-- [`README.md`](README.md), [`process.md`](process.md), within
+- [`README.md`](../../../docs/release-management/README.md), [`process.md`](../../../docs/release-management/process.md), within
   this family.
-- [`projects/_template/release-management-config.md`](../../plugins/magpie-setup/templates/release-management-config.md), adopter contract scaffold.
-- [`docs/modes.md` § Drafting](../modes.md#drafting), [§ Triage](../modes.md#triage), modes the skills inhabit.
-- [`docs/security/README.md`](../security/README.md), precedent
+- [`projects/_template/release-management-config.md`](../../../plugins/magpie-setup/templates/release-management-config.md), adopter contract scaffold.
+- [`docs/modes.md` § Drafting](../../../docs/modes.md#drafting), [§ Triage](../../../docs/modes.md#triage), modes the skills inhabit.
+- [`docs/security/README.md`](../../../docs/security/README.md), precedent
   for a multi-skill ASF-process family with shared state-change
   discipline.
-- [`docs/mentoring/spec.md`](../mentoring/spec.md), precedent for
+- [`mentoring-mode.md`](mentoring-mode.md), precedent for
   spec-before-code.
-- [`docs/rfcs/RFC-AI-0004.md`](../rfcs/RFC-AI-0004.md), the
+- [`docs/rfcs/RFC-AI-0004.md`](../../../docs/rfcs/RFC-AI-0004.md), the
   principles every boundary inherits.
 - [ASF release policy](https://www.apache.org/legal/release-policy.html), [ASF release distribution](https://infra.apache.org/release-distribution.html), [ASF release signing](https://infra.apache.org/release-signing.html), [ASF licensing-howto](https://www.apache.org/legal/resolved.html), [Apache RAT](https://creadur.apache.org/rat/), canonical foundation references.

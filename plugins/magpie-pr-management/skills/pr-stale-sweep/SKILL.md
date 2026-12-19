@@ -220,7 +220,7 @@ A non-null `error` (for example `warn` not below `close`) stops the run: show it
 Otherwise echo the thresholds and their `source`, and save every read in `reads`:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-stale-sweep --save <save> <op> [<params…>]
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-stale-sweep --save <save> <op> [<params…>]
 ```
 
 **Step 1–3 — classify:**

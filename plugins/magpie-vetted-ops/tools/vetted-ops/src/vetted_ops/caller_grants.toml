@@ -54,7 +54,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 # [values.board_products]               # product name -> single-select option id
 # "Acme Product" = "8d0e4b17"
 
-[callers]                        # caller -> operations it may run
+[callers]                        # caller -> operations it may run; callers are not authenticated, so the policy limits the agent as a whole
 "security-issue-sync"   = ["issue-view", "issue-comments", "issue-add-label",
                            # Step 5: the saved issue and roster the generator reads,
                            # and the body it writes back.

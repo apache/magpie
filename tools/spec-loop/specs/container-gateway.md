@@ -29,7 +29,8 @@ acceptance:
     unconfined security option, or a bind mount outside the project
     root and any `--extra-bind-root` is refused with HTTP 403 and a
     one-line reason.
-  - A writable bind mount whose source is, contains or sits under a
+  - >-
+    A writable bind mount whose source is, contains or sits under a
     write-protected path is refused with HTTP 403; the same bind
     read-only is allowed. A writable bind of a checkout root (the project
     root, an extra bind root, or a directory holding a `.git`) is split
@@ -52,7 +53,8 @@ acceptance:
     parameter the gateway has not learned is refused with HTTP 403;
     the create body, the exec body, the update body and the build
     query are all allow-lists.
-  - Every rule reads request keys through one canonicalisation step
+  - >-
+    Every rule reads request keys through one canonicalisation step
     (`canonical.py`): a JSON object repeating a key, or spelling one
     key two ways, is refused; a key the gateway reads must be spelled
     canonically; the fully-modelled levels refuse unknown keys; a query

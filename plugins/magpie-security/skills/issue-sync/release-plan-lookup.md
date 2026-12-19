@@ -23,9 +23,9 @@ A milestone title that is not a valid plan name (lowercase letters, digits, `.` 
 
 ```bash
 # github-wiki: the page in the private tracker's wiki
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync release-plan-get <plan>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync release-plan-get <plan>
 # upstream-issue: the public planning issue on <upstream> labelled release-planning, in milestone <plan>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync release-plan-issue-get <plan>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync release-plan-issue-get <plan>
 ```
 
 - The refusal "no release plan" means this source has nothing for the release: go to the next source in the lookup.
@@ -55,7 +55,7 @@ When the sync proposes or applies a milestone for a release that has a plan in t
    - Fresh `changed: true`: write the fresh `block` verbatim with the Write tool to `<scratch>/release-plan-<plan>.md` and run
 
      ```bash
-     uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync --expected-block-hash <block_hash-from-the-fresh-get> --update-only release-plan-put <plan> <scratch>/release-plan-<plan>.md
+     ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync --expected-block-hash <block_hash-from-the-fresh-get> --update-only release-plan-put <plan> <scratch>/release-plan-<plan>.md
      ```
 
      It asks for permission again.

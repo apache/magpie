@@ -8,8 +8,8 @@ The express-lane case: a trivial, all-green PR with no approval yet. The approve
 1. **Fresh reads**, then the protocol check:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save express-one-NN.json gql-pr-express-one NN
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates --save live-NN.json pr-live-state NN
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-merge-candidates --save express-one-NN.json gql-pr-express-one NN
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-merge-candidates --save live-NN.json pr-live-state NN
    uv run --project <framework>/tools/pr-management pr-management quick-merge approve-check --saved-dir <workspace>/saved --pr NN --head <head_sha> \
      --session <scratch>/quick-merge-session.json [--out-dir <scratch> --viewer <viewer>]
    ```

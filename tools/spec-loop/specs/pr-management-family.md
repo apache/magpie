@@ -61,6 +61,7 @@ is listed here for navigability since its domain is PR threads.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-pr-management/`, the pr-management family, with its docs in `docs/pr-management/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 Every skill ships in the `magpie-pr-management` plugin under
 `plugins/magpie-pr-management/skills/<alias>/`, and the repository name
 `skills/<name>` is a link to it.

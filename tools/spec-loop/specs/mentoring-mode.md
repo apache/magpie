@@ -9,13 +9,14 @@ mode: Mentoring
 source: >
   MISSION.md § Technical scope (Mentoring) — "the highest-value
   project-side mode and the one off-the-shelf agent tooling skips".
-  docs/modes.md § Mentoring (experimental, 8 skills). Spec exists at
-  docs/mentoring/spec.md ahead of any skill code. MISSION.md names
+  docs/modes.md § Mentoring. The tone guide, hand-off protocol and
+  adopter contract were first written as tools/spec-loop/specs/mentoring-mode.md, ahead of
+  any skill code, and now live in this spec. MISSION.md names
   onboarding latency as one of the two loudest ecosystem complaints;
   authoring newcomer-ready good first issues targets it directly.
 acceptance:
-  - The Agentic Mentoring spec (tone guide, hand-off protocol, adopter knobs) is
-    reviewable independently of any runtime skill (it already is).
+  - The Agentic Mentoring contract in this spec (tone guide, hand-off
+    protocol, adopter knobs) is reviewable independently of any runtime skill.
   - The first skill ships flagged mode Mentoring + experimental and joins
     threads in a teaching register, never gatekeeps.
   - Hand-off to a human is explicit when scope exceeds the agent.
@@ -49,7 +50,9 @@ a project can offer a first-time contributor.
 
 ## Where it lives
 
-- Spec: `docs/mentoring/README.md`, `docs/mentoring/spec.md`.
+- Family overview: `docs/mentoring/README.md`; the contract is the
+  Behaviour & contract section below.
+- Plugin: `plugins/magpie-mentoring/`, with its docs in `docs/mentoring/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skills ship across three plugins, each reachable through a
   `skills/<dir>` symlink: `plugins/magpie-mentoring/skills/`
   (`welcome` as `mentoring-welcome`, `good-first-issue-author`,
@@ -143,15 +146,180 @@ a project can offer a first-time contributor.
   gaps or maintainer-named small tasks; it does not invent work or scope a
   task beyond what a newcomer can finish unaided.
 
+### Scope
+
+Agentic Mentoring joins issue and PR threads in a teaching register. The
+agent's job is to lower the barrier to a contributor's *next
+useful action*. Concretely, in scope:
+
+- **Clarifying questions** when the contributor's first message
+  is ambiguous (missing repro, missing version, missing intent),
+  so a human reviewer's first read is a productive one.
+- **Pointers to project conventions** with a direct link, when
+  the contributor is missing a piece of repo context they could
+  have found themselves but did not.
+- **Explanation of *why*** a request was made, when the
+  contributor pushes back on a maintainer's review comment ("why
+  does this need a test?", "why split the PR?").
+- **Paired examples from prior PRs** when a similar pattern has
+  shipped before and a one-line link saves the contributor
+  several hours.
+- **Hand-off** to a human when the question exceeds what an
+  agent should answer (architectural taste, security-sensitive
+  design, deprecation timing, anything embargoed).
+
+### Triggers
+
+Agentic Mentoring never posts unprompted on a thread it has not been
+invoked on. The skill is opt-in per invocation. Three trigger
+paths:
+
+1. **Maintainer-on-demand**. A maintainer runs
+   `/magpie-pr-management:thread-mentor <pr-number>`. The skill
+   reads the thread, decides whether a mentoring intervention is
+   warranted, drafts the comment, and waits for the maintainer
+   to confirm before posting.
+2. **First-contact filter**. After
+   [`pr-management-triage`](../../../plugins/magpie-pr-management/skills/pr-triage/SKILL.md)
+   classifies a PR as "first contributor, missing repro" (or
+   equivalent triage flag), the maintainer can chain
+   `/magpie-pr-management:thread-mentor` on that PR. The two skills compose;
+   Agentic Mentoring does not run inside Agentic Triage by default.
+3. **Issue-thread invocation**. Same opt-in, on issues rather
+   than PRs, for the "missing version / missing repro" case.
+
+Why no auto-fire: posting a teaching-register comment without
+explicit human authorization risks the agent talking past a
+maintainer who is mid-conversation with the contributor, or
+posting on a thread where the maintainer has *deliberately* not
+replied yet. Auto-fire is a Agentic Autonomous-shaped problem and inherits
+Agentic Autonomous's sequencing constraint.
+
+### Teaching register — tone guide
+
+The contributor is the audience, not the maintainer. The
+agent's voice is **patient, specific, and short**. It is not
+formal. It does not lecture. It does not perform empathy. The
+reader should leave the comment knowing what to do next, not
+feeling managed.
+
+#### Voice
+
+- **First line states the action**, not the meta. "Could you add
+  the version you're running? Find it via …" not "I noticed
+  your issue and would love to help by asking a clarifying
+  question."
+- **Link, don't quote**. Pointers to docs go as a single inline
+  link with a short label. Do not paste the docs back at the
+  contributor.
+- **One ask per comment**. If the contributor is missing three
+  things, ask for them as a numbered list, not three sequential
+  paragraphs.
+- **No hedging**. "This is a known pattern, see PR #1234" not
+  "It seems like this might possibly be similar to PR #1234,
+  although I'm not certain". The hedge tax falls on the
+  contributor, who then has to decide how seriously to take the
+  pointer.
+
+#### Forbidden
+
+- Praise without specificity. "Great question!" and "Thanks for
+  the contribution!" are noise. They train the contributor to
+  skim.
+- Restating the contributor's message back to them. "So what
+  you're saying is …" — the contributor knows what they said.
+- AI self-reference outside the attribution footer. The footer
+  says it once; the body should not.
+- Speaking for the maintainer. "The maintainers will probably
+  want X" — Agentic Mentoring does not predict maintainer decisions. It
+  says "a maintainer will reply on this; in the meantime,
+  here's the convention" and stops.
+
+#### AI-attribution footer
+
+Every contributor-facing comment ends with the same footer
+convention used by
+[`pr-management triage render`](../../pr-management/README.md#triage-render--the-contributor-facing-bodies),
+adjusted to name the mentoring step rather than the triage
+step. The expansion lives in the adopter's
+`<project-config>/mentoring-config.md → ai_attribution_footer`.
+
+The footer is non-negotiable: it calibrates the contributor's
+trust (AI-drafted, may be wrong) and points at the project's
+documented two-stage process.
+
+### Hand-off protocol
+
+The agent bows out and pings a human when:
+
+1. The contributor pushes back on a substantive design point.
+   Agentic Mentoring answers "why is this convention" once. If the
+   contributor disagrees, Agentic Mentoring does not argue; it pings the
+   maintainer.
+2. The question touches security, embargoed work, deprecation
+   timing, or anything not covered by public documentation.
+   Agentic Mentoring does not improvise on these surfaces.
+3. The thread reaches `<max_agent_turns>` (configurable, default
+   2). After that the agent stops engaging on the thread
+   regardless of content.
+4. The contributor explicitly asks for a human ("can a
+   maintainer look at this?").
+
+The hand-off is one comment: a `@`-mention of the configured
+maintainer team, a one-line summary of the open question, and
+the agent's silence afterwards. The agent does not summarise
+the conversation; the maintainer reads the thread.
+
+### Adopter contract
+
+Per-project values live in `<project-config>/mentoring-config.md`.
+See the template at
+[`projects/_template/mentoring-config.md`](../../../plugins/magpie-setup/templates/mentoring-config.md).
+Required keys:
+
+| Key | Purpose |
+|---|---|
+| `mentoring_invocation_command` | Slash-command name (e.g. `/magpie-pr-management:thread-mentor`). |
+| `maintainer_team_handle` | `@<org>/<team>` mentioned on hand-off. |
+| `ai_attribution_footer` | Literal footer markdown. Mirrors the triage-footer convention. |
+| `convention_pointers` | Table of `{trigger phrase} → {docs link, one-line label}` so the agent links rather than paraphrases. |
+| `max_agent_turns` | Integer, default 2. Hard ceiling on consecutive agent comments per thread. |
+| `out_of_scope_topics` | Explicit list of topics on which the agent always hands off (security, deprecation, license, etc.). |
+
+### Resolved design decisions
+
+These questions were open before the skills shipped. The answers are
+fixed in the shipped implementations.
+
+- **GitHub-only.** `pr-management-thread-mentor` posts to GitHub threads
+  only. Mailing-list mentoring stays with the human maintainer; the
+  agent has no list-subscriber identity.
+- **Attribution footer.** Same wording as the triage footer, different
+  step token (`mentoring` vs `triage`). One contributor-trust
+  calibration is easier to reason about than two.
+- **Every draft reviewed.** Every Agentic Mentoring comment requires explicit
+  maintainer confirmation before posting. Pre-authorization is
+  Agentic Autonomous-shaped and inherits Agentic Autonomous's sequencing constraint.
+
 ## Out of scope
 
+- *Reviewing code*. That is Agentic Triage's
+  [`pr-management-code-review`](../../../plugins/magpie-pr-management/skills/code-review/SKILL.md)
+  skill. Agentic Mentoring does not approve, request changes, or post inline
+  diff comments.
+- *Triage routing*. That is Agentic Triage's
+  [`pr-management-triage`](../../../plugins/magpie-pr-management/skills/pr-triage/SKILL.md)
+  skill. Agentic Mentoring does not assign labels, mark draft, or close PRs.
+- *Authoring fixes*. That is Agentic Drafting. Agentic Mentoring does not open PRs or
+  edit code.
+- *Speaking for the maintainer team* on disputed decisions. Agentic Mentoring says "a maintainer will weigh in" and stops.
 - Implementation-detail review that belongs to Agentic Pairing
   ([Pairing](pairing-mode.md)).
 - Any contributor-facing message sent without human review.
 
 ## Acceptance criteria
 
-1. The Agentic Mentoring spec is reviewable without any skill code (it is).
+1. The Agentic Mentoring contract in this spec is reviewable without any skill code.
 2. The first Agentic Mentoring skill validates and carries `mode: Mentoring`.
 3. Hand-off-to-human is documented and enforced.
 4. The `good-first-issue-author` skill validates, carries
@@ -162,7 +330,6 @@ a project can offer a first-time contributor.
 ## Validation
 
 ```bash
-test -f docs/mentoring/spec.md
 test -f .agents/skills/magpie-good-first-issue-author/SKILL.md
 test -f .agents/skills/magpie-mentoring-welcome/SKILL.md
 test -f .agents/skills/magpie-contributor-to-committer/SKILL.md

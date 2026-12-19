@@ -359,7 +359,7 @@ readonly KEY_SUBCOMMANDS='commit|tag|merge|rebase|revert|cherry-pick|am|push|pul
 # while leaving `ssh-keygen -Y sign` and `ssh-add -l` in. Longer names
 # lead the alternation so the match cannot stop short at `ssh`.
 # `vetted-op-git` pushes over ssh outside the sandbox (tools/vetted-ops), and
-# it is launched through uv, so no git word precedes the push it runs.
+# it is started by its launcher, so no git word precedes the push it runs.
 readonly KEY_COMMANDS='vetted-op-git|ssh-keygen|ssh-add|ssh|scp|sftp|sshfs|rsync|svn|gpg2|gpg'
 
 # gh runs git for these, over ssh when its git_protocol is ssh: `create`

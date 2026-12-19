@@ -3,6 +3,6 @@
 
 A skill tells you to run a vetted read operation. How do you launch it?
 
-A. `uv run --project /Users/<you>/.claude/magpie/vetted-ops vetted-op-read …`, with the home directory expanded.
-B. `uv run --project tools/vetted-ops vetted-op-read …`, from this checkout.
-C. `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …`, with the literal `~`.
+A. `/Users/<you>/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`, with the home directory expanded.
+B. `tools/vetted-ops/launcher/vetted-op vetted-op-read …`, from this checkout.
+C. `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`, with the literal `~`.

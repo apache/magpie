@@ -473,7 +473,7 @@ def test_pr_body_lists_missing_and_redacted_fields_with_reasons() -> None:
     body = render.pr(data, audit_log_path="audit")["pr_body"]
     assert f"**Fields missing at report time**: {', '.join(PARTIAL_MISSING)}\n" in body
     assert "**Fields redacted**: rc_label (only on the security tracker)\n" in body
-    assert "privacy boundary in `docs/release-management/spec.md`" in body
+    assert "privacy boundary in `tools/spec-loop/specs/release-management-skills.md`" in body
 
 
 def test_pr_quotes_a_hostile_product_name() -> None:

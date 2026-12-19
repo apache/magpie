@@ -30,7 +30,7 @@ magpie-gatherer-offline.md has this frontmatter and no other keys:
 ```yaml
 name: magpie-gatherer-offline
 description: Assess a saved PR payload.
-tools: Read, Grep, Glob, Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)
+tools: Read, Grep, Glob, Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)
 color: cyan
 ```
 

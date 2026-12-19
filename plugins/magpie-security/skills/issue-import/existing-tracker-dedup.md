@@ -15,7 +15,7 @@ vetted-ops policy and its `security-issue-import` caller to read the complete
 bounded GitHub tracker index:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops \
+~/.claude/magpie/vetted-ops/launcher/vetted-op \
   vetted-op-read --caller security-issue-import \
   --save security-import-index.json issue-list-with-bodies
 ```
@@ -56,7 +56,7 @@ follow-up thread noted in the body, a GHSA id in the references), one read
 covers every candidate at once, open and closed:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-body-contains "<threadId>,<threadId>,<GHSA-ID>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-body-contains "<threadId>,<threadId>,<GHSA-ID>"
 ```
 
 It takes up to 50 comma-separated literal ids (a GHSA id, or 8 to 200 of

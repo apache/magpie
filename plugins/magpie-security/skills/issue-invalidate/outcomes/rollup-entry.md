@@ -3,7 +3,7 @@
 
 # security-issue-invalidate — Step 5e rollup entry
 
-Read from [`SKILL.md` Step 5e](../SKILL.md#5e--status-rollup-entry); `<sm> render-rollup` renders it.
+Read from [`proposal.md` Step 5e](../proposal.md#5e--status-rollup-entry); `<sm> render-rollup` renders it.
 
 Each `quotes` item is `{author, quote, comment}`, with `comment` the source comment's URL or id.
 `notification` carries `case` and that case's values: `draft_id`, `thread_id` and `message_id` for `direct`;
