@@ -39,7 +39,7 @@ on:
       - '.github/workflows/skill-token-count.yml'
       - '.github/workflows/pre-commit.yml'
   push:
-    branches: [main]
+    branches: [main, 'v*-test', 'v*-stable']
     paths: *measurement_paths
 permissions: {}
 concurrency:
