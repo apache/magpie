@@ -16,10 +16,11 @@
 # under the License.
 
 """Engine + bundled-guard tests. The relocated skill-owned guards (mention,
-mark-ready, security-language) are tested in test_skill_guards.py through the
+mark-ready, public-surface) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -38,10 +39,28 @@ def _clear_env(monkeypatch):
         "MAGPIE_ALLOW_NO_VERIFY",
         "MAGPIE_ALLOW_MENTIONS",
         "MAGPIE_ALLOW_MARK_READY",
-        "MAGPIE_ALLOW_SECURITY_LANG",
+        "MAGPIE_ALLOW_EMBARGO_TERMS",
         "MAGPIE_ALLOW_VETTED_PATH",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def bundled_only(monkeypatch):
+    """Only the bundled guards: the skill-owned ones the framework checkout also
+    discovers (the public-surface scrub refuses a commit message it cannot read
+    ahead, for one) are tested in test_skill_guards.py."""
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: [])
+
+
+@pytest.fixture
+def without_public_surface(monkeypatch):
+    """Every discovered guard but the public-surface scrub, which refuses a
+    commit in an `eval` string as dynamic input before a later guard reads it."""
+    found = [
+        g for g in agent_guard.discover_guards() if "public_surface" not in getattr(g[0], "__module__", "")
+    ]
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: found)
 
 
 def fake_run(handler):
@@ -308,7 +327,7 @@ def test_commit_message_file_follows_the_convention(tmp_path):
         "git commit -F -",  # stdin: nothing to read ahead of time
     ],
 )
-def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
+def test_commit_message_file_without_coauthor_allowed(bundled_only, tmp_path, command):
     repo = _attribution_repo(tmp_path)
     (repo / "msg.txt").write_text("subject\n\nGenerated-by: Claude Code\n")
     assert dispatch(command, cwd=str(repo)) is None
@@ -448,16 +467,48 @@ def test_empty_rebase_still_denied_in_the_repository_git_c_names(monkeypatch):
 @pytest.mark.parametrize(
     "command",
     [
-        # The guard cannot tell these apart from the segments alone: the first
-        # pushes from /wt, the second from the hook's directory.
-        "cd /wt && git push --force origin HEAD:mybranch",
-        "(cd /wt); git push --force origin HEAD:mybranch",
+        "cd {wt} && git push --force origin HEAD:mybranch",
+        "cd wt\ngit push --force origin HEAD:mybranch",
+        "cd {wt}; git -C . push --force origin HEAD:mybranch",
+        # the push runs only if the `cd` did
+        "git fetch && cd ./wt && git push --force origin HEAD:mybranch",
     ],
 )
-def test_empty_rebase_does_not_follow_cd_and_names_git_c(monkeypatch, command):
-    _two_checkouts(monkeypatch, main="/", worktree="/wt")
-    reason = dispatch(command, cwd="/")
+def test_empty_rebase_follows_a_cd_earlier_on_the_line(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    assert dispatch(command.format(wt=tmp_path / "wt"), cwd=str(tmp_path)) is None
+    assert seen and all(Path(c) == tmp_path / "wt" for c in seen)
+
+
+def test_empty_rebase_reads_the_hook_directory_after_a_subshell_cd(monkeypatch, tmp_path):
+    # The `cd` runs in a subshell: the push runs from where the line started.
+    (tmp_path / "wt").mkdir()
+    _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch("(cd wt); git push --force origin HEAD:mybranch", cwd=str(tmp_path))
     assert reason and "0 commits" in reason and "git -C <dir> push" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # a `cd` to a directory that does not exist fails: the push runs here
+        "cd wt-typo\ngit push --force origin HEAD:mybranch",
+        "cd wt-typo; git push --force origin HEAD:mybranch",
+        # the directory is unknown: the guard only refuses, so it reads the
+        # one the line starts in
+        "cd $WT && git push --force origin HEAD:mybranch",
+        "cd wt | cat; git push --force origin HEAD:mybranch",
+        "source .venv/bin/activate && git push --force origin HEAD:mybranch",
+        "false || cd wt; git push --force origin HEAD:mybranch",
+    ],
+)
+def test_empty_rebase_reads_the_line_directory_where_its_own_is_unknown(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch(command, cwd=str(tmp_path))
+    assert reason and "0 commits" in reason
+    assert seen and all(Path(c) == tmp_path for c in seen)
 
 
 def test_plain_refspec_push_not_guarded_as_force(monkeypatch):
@@ -492,6 +543,95 @@ def test_no_verify_guard_denied_past_a_global_flag():
     # had it too, so a global flag used to skip calling guard() at all.
     reason = dispatch('git -C /tmp commit -m "x" --no-verify')
     assert reason and "no-verify" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # `&>` ends the word before it, so the flag is a word of its own
+        "git commit -m x --no-verify&>/dev/null",
+        "git commit -m x --no-verify&>>log",
+        # bash closes the descriptor at the `-` and starts a new word
+        "git commit -m x 2>&---no-verify",
+        "git commit -m x <&- --no-verify",
+        # bash ends the word before zsh's numeric glob
+        "git commit -m x --no-verify<-> /dev/null",
+        # `<\<newline><<-` is `<<<` and `-`, no heredoc
+        "git commit -m x <\\\n<<- --no-verify",
+        # a redirection before the subcommand is no subcommand
+        "git 2>/dev/null commit --no-verify -m x",
+        "git -C . 2> /dev/null commit -n -m x",
+        "git -C 2>/dev/null . commit -n -m x",
+    ],
+)
+def test_no_verify_guard_sees_the_words_the_shell_passes(command):
+    # the guard itself: the public-surface scrub refuses some of these too
+    guard = runpy.run_path(str(Path(agent_guard.__file__).parent / "guards.d" / "no_verify_commit.py"))[
+        "guard"
+    ]
+    seg = agent_guard.split_segments(command)[-1]
+    assert "git:commit" in agent_guard.command_kinds(seg)
+    reason = guard(agent_guard.GuardContext(seg))
+    assert reason and "no-verify" in reason
+    assert dispatch(command) is not None
+
+
+def test_redirections_before_the_subcommand_are_skipped():
+    seg = agent_guard.split_segments("git -C 2>/dev/null sub --git-dir 2> e .git commit -m x")[-1]
+    idx = agent_guard.git_subcommand_index(seg.argv, seg.redirections)
+    assert idx is not None and seg.argv[idx] == "commit"
+    assert agent_guard._git_start_dir(seg.argv, idx, "/r", seg.redirections) == Path("/r/sub")
+    seg = agent_guard.split_segments("gh pr 2>/dev/null create -b x")[-1]
+    assert agent_guard.gh_subcommand(seg.argv, seg.redirections) == ("pr", "create")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the shell passes `commit` on; the word reads as `<<<` alone
+        "git <<<'' commit --no-verify -m x",
+        'gh pr <<<"" comment 1 -b x',
+        # zsh passes the descriptor on as an argument
+        "gh pr merge 10>/dev/null",
+        "git commit -m x 2\\\n>/dev/null",
+        "gh pr comment 1 -F - < clean.md 0\\\n<notes.md",
+        # bash 3.2 does
+        "gh pr comment 1 -F - < clean.md {fd}<notes.md",
+    ],
+)
+def test_a_redirection_the_shells_read_differently_on_git_or_gh_is_refused(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[parse]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<<'' x",
+        "cat 10>x",
+        "git status 2>/dev/null",
+        "git status \\\n2>&1",
+        "gh pr list 2>&1 >/dev/null",
+    ],
+)
+def test_a_redirection_both_shells_read_alike_is_allowed(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c alias.ci=commit 2>/dev/null ci --no-verify -m x",
+        # a redirection between `-c` and its value is no value
+        "git -c 2>/dev/null alias.ci=commit ci --no-verify -m x",
+        "git -c 2>&1 alias.ci=commit ci -n",
+    ],
+)
+def test_an_alias_behind_a_redirection_before_the_subcommand_is_refused(command):
+    # the alias expansion would read a redirection as the subcommand
+    # or as the value of `-c`
+    reason = dispatch(command)
+    assert reason and "agent-guard[wrapper]" in reason
 
 
 @pytest.mark.parametrize("head", ["/usr/bin/git", "/mingw64/bin/git.exe", "git.exe"])
@@ -643,10 +783,11 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         f"! time -p -- {{ {_TRAILER_COMMIT}; }}",
         f"coproc {{ {_TRAILER_COMMIT}; }}",
         f"coproc c {{ {_TRAILER_COMMIT}; }}",
-        # ANSI-C escapes decode as bash decodes them.
+        # ANSI-C escapes every shell reads alike decode as they do.
         """$'\\x67it' commit -m "x\nCo-Authored-By: a\"""",
         """$'\\147it' commit -m "x\nCo-Authored-By: a\"""",
-        """$'\\u0067it' commit -m "x\nCo-Authored-By: a\"""",
+        f"eval $'true \\x3b {_TRAILER_COMMIT}'",
+        f"eval $'true \\73 {_TRAILER_COMMIT}'",
         # A brace is a group only in command position; elsewhere it is a word
         # and does not move a command boundary.
         f"echo {{ x\n{_TRAILER_COMMIT}\n}}",
@@ -656,7 +797,6 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         # A NUL from a `$'…'` escape truncates the word in bash.
         """$'git\\0x' commit -m "x\nCo-Authored-By: a\"""",
         """$'git\\x00x' commit -m "x\nCo-Authored-By: a\"""",
-        """$'git\\u0000x' commit -m "x\nCo-Authored-By: a\"""",
         # `case` behind any prefix inside a substitution.
         f'echo "$(time case x in x) echo;; esac; {_TRAILER_COMMIT})"',
         f'echo "$(time -p case x in x) echo;; esac; {_TRAILER_COMMIT})"',
@@ -682,6 +822,7 @@ def test_every_command_of_a_line_is_checked(command):
         "cat <<'EOF' > notes.md\ngit commit -m x\nCo-Authored-By: a\nEOF",
         "echo hi # git commit -m x Co-Authored-By: a",
         "for f in a b; do echo $f; done",
+        r"""echo $'a\tb\n\x41\101\\ \' \" \? \e \E \a \b \f \r \v \x7f'""",
     ],
 )
 def test_quoted_and_redirection_text_is_not_a_command(command):
@@ -721,11 +862,137 @@ def test_heredoc_body_stays_on_the_commit_it_feeds():
         "/usr/bin/g*t push --force ; echo 'oops",
         "/usr/bin/g[i]t push --force ; echo 'oops",
         "/usr/bin/g{i,}t push --force ; echo 'oops",
+        # A `$'…'` escape outside those the guard decodes, which bash 3.2,
+        # bash 5 and zsh read differently, or one decoding to NUL or to
+        # bytes that are not UTF-8.
+        *(
+            f"eval $'true {escape} git commit --no-verify -m x'"
+            for escape in (
+                "\\x{3b}",
+                "\\u003b",
+                "\\U0000003b",
+                "\\;",
+                "\\ ",
+                "\\$",
+                "\\z",
+                "\\x",
+                "\\xg",
+                "\\0",
+                "\\08",
+                "\\400",
+                "\\x00",
+                "\\M-a",
+                "\\C-a",
+                "\\cA",
+                "\\xff",
+                "\\377",
+                "\\xc3",
+                "\\xc3\\x28",
+            )
+        ),
+        "$'\\xff'git commit --no-verify -m x",
+        "git push --force origin $'\\xffb'",
+        "git commit -m $'\\xc3'$'\\xa9'",
+        "$'\udcffgit' commit --no-verify -m x",  # a lone surrogate from a JSON escape
+        """$'\\u0067it' commit -m x""",
+        """$'git\\u0000x' commit -m x""",
     ],
 )
 def test_untokenisable_command_naming_a_guarded_head_is_refused(command):
     reason = dispatch(command)
     assert reason and "agent-guard[parse]" in reason
+
+
+def test_the_parse_refusal_names_bytes_that_are_not_utf8():
+    reason = dispatch("git commit -m $'\\xff'")
+    assert reason and "decodes to bytes that are not UTF-8" in reason
+
+
+@pytest.mark.parametrize("escape", ["\\073", "\\x3b", "\\473"])
+def test_an_ansi_c_octal_or_hex_escape_is_decoded(without_public_surface, escape):
+    # `\0nn` octal and values past `\377` (their low byte) read alike in
+    # bash 3.2, bash 5 and zsh
+    reason = dispatch(f"eval $'true {escape} git commit --no-verify -m x'")
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("$'\\033[1m'", "\x1b[1m"),
+        ("$'\\01\\0101\\0377'", "\x01\x081\x1f7"),
+        ("$'\\xc3\\xa9t\\xc3\\xa9 \\303\\251t\\303\\251 été'", "été été été"),
+    ],
+)
+def test_an_ansi_c_string_decodes_to_the_bytes_the_shells_produce(source, expected):
+    segments = agent_guard.split_segments(f"printf %s {source}; git status")
+    assert segments[0].argv == ["printf", "%s", expected]
+    assert dispatch(f"printf {source}; git status") is None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # an unquoted operator, alone or with its file, after a descriptor
+        ("gh pr comment 1 -b x 2>/dev/null > out.md", {6, 7}),
+        ("gh gist create {fd}<a.md 3< b.md &>log", {3, 4, 6}),
+        ("env FOO=1 git commit -m x < msg.txt", {4}),
+        # a quoted or escaped look-alike is an argument
+        ("gh pr edit 1 --body \"<!-- x -->\" --title '>' \\< x", set()),
+        # a process substitution is an argument
+        ("gh gist create <(cat a.md) >(cat)", set()),
+        # an unquoted `<` / `>` ends the word before it, unless that word, as
+        # written, is its descriptor
+        ("x ''<a.md b<c.md", {2, 4}),
+        ('x "0"<a.md 0<b.md -q>c.md', {2, 3, 5}),
+        ("x 0\\\n<a.md", {1}),
+        ("x 2>>a 2<>b {fd}>&- &>>c <&0<d", {1, 2, 3, 4, 5, 6}),
+        # zsh's numeric glob is an argument
+        ("x <-> 2<1-9> a<->", set()),
+        # `&>` ends the word before it; bash closes at the `-` after `>&`
+        ("x >&--t a&>b", {1, 4}),
+    ],
+)
+def test_a_segment_knows_which_words_are_redirections(command, expected):
+    seg = agent_guard.split_segments(command)[-1]
+    assert seg.redirections == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # `<` and `>` are metacharacters, as `;` and `|` are
+        ("x ''<a.md b<c.md", ["x", "", "<a.md", "b", "<c.md"]),
+        ("x a=b>c <&0<d", ["x", "a=b", ">c", "<&0", "<d"]),
+        ("x 0\\\n<a.md 2>>b", ["x", "0<a.md", "2>>b"]),
+        # zsh's numeric glob continues its word, where bash reads two
+        # redirections: the word ends as in bash, the glob is a word of its
+        # own, and a command name keeps it
+        ("x <-> a<1-9>b", ["x", "<->", "a", "<1-9>b"]),
+        ("x --no-verify<-> t 2<-> u", ["x", "--no-verify", "<->", "t", "2<->", "u"]),
+        ("gi<-> t", ["gi<->", "t"]),
+        ("x {fd}<1-5>1 t 2\\\n<-> u", ["x", "{fd}", "<1-5>1", "t", "2", "<->", "u"]),
+        # a line continuation inside an operator joins it, as bash reads it
+        ("x a<\\\n<<- t", ["x", "a", "<<<-", "t"]),
+        ("A=1 gi<-> t", ["gi<->", "t"]),
+        # `&>` takes no descriptor, in bash and zsh alike
+        ("x a&>b c&>>d 2&>e", ["x", "a", "&>b", "c", "&>>d", "2", "&>e"]),
+        # bash reads a `-` after `>&` / `<&`, blanks or not, as the close and
+        # starts a new word after it
+        ("x >&--t y", ["x", ">&-", "-t", "y"]),
+        ("x 2>& -X <&-\\\n-y", ["x", "2>&-", "X", "<&-", "-y"]),
+        ("x >&\\\n -z >&2 <&0", ["x", ">&-", "z", ">&2", "<&0"]),
+    ],
+)
+def test_an_unquoted_redirection_operator_ends_the_word_before_it(command, expected):
+    assert agent_guard.split_segments(command)[-1].argv == expected
+
+
+def test_a_segment_whose_words_were_rewritten_has_no_known_redirections():
+    # the alias expansion rewrites argv, so its words no longer map to the line's
+    seg = agent_guard.split_segments("git -c alias.ci=commit ci -m x 2>/dev/null")[-1]
+    assert seg.argv[3] == "commit"
+    assert seg.redirections is None
 
 
 @pytest.mark.parametrize(
@@ -1950,11 +2217,11 @@ def test_shell_dash_c_string_reaches_the_bundled_guards(command):
         "nohup ./build.sh",
     ],
 )
-def test_wrappers_and_shells_still_allow_clean_commands(command):
+def test_wrappers_and_shells_still_allow_clean_commands(bundled_only, command):
     assert agent_guard.dispatch(command) is None
 
 
-def test_shell_dash_c_inherits_inline_per_guard_overrides():
+def test_shell_dash_c_inherits_inline_per_guard_overrides(bundled_only):
     command = "MAGPIE_ALLOW_COAUTHOR=1 bash -c 'git commit -m \"x\n\nCo-Authored-By: a\"'"
     assert agent_guard.dispatch(command) is None
 

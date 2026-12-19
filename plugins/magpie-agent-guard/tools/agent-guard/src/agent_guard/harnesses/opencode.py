@@ -19,7 +19,7 @@
 import json
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate
 
 
 def opencode_main() -> int:
@@ -48,6 +48,6 @@ def opencode_main() -> int:
     verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        sys.stdout.write(reason + "\n")
+        emit("stdout", reason + "\n")
         return DENY_EXIT
     return ALLOW_EXIT

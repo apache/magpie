@@ -6,7 +6,8 @@
 Source of truth: `DEFAULT_TERMS`, `FRAMEWORK_REPO`, `FRAMEWORK_IDENTIFIERS`,
 `ALWAYS_SCANNED_TERMS` and `FRAMEWORK_ALLOWED_TERMS` in
 `tools/vcs/src/magpie_vcs/publication.py`.
-Output targets: `plugins/magpie-security/hooks/forbidden-terms.ts` and
+Output targets: `tools/agent-guard/src/agent_guard/forbidden_terms.py`
+(the public-surface guard scans with it) and
 `tools/vetted-ops/src/vetted_ops/forbidden_terms.py`
 
 Usage:
@@ -21,7 +22,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 VCS_SRC = REPO_ROOT / "tools" / "vcs" / "src"
-TARGET_TS = REPO_ROOT / "plugins" / "magpie-security" / "hooks" / "forbidden-terms.ts"
+# The agent-guard engine runs as a stdlib-only package and cannot import
+# magpie_vcs, so its public-surface scan reads a generated copy.
+TARGET_GUARD = REPO_ROOT / "tools" / "agent-guard" / "src" / "agent_guard" / "forbidden_terms.py"
 # vetted-op-git's pull-request text check reads the same list (it runs outside
 # the sandbox, where the guard does not see the files it publishes).
 TARGET_PY = REPO_ROOT / "tools" / "vetted-ops" / "src" / "vetted_ops" / "forbidden_terms.py"
@@ -42,8 +45,9 @@ PY_HEADER = '''# Licensed to the Apache Software Foundation (ASF) under one
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Terms never published before disclosure, matched case-insensitively, and the
-framework names a text aimed at the framework repository may carry.
+"""Terms never published before disclosure (DEFAULT_TERMS, which every consumer
+compiles with re.IGNORECASE | re.ASCII), and the framework names a text aimed at
+the framework repository may carry.
 
 Generated from tools/vcs/src/magpie_vcs/publication.py by
 tools/dev/sync-forbidden-terms.py. Do not edit.
@@ -67,36 +71,6 @@ except ImportError as err:
     sys.stderr.write(f"sync-forbidden-terms: failed to import magpie_vcs: {err}\n")
     sys.exit(1)
 
-TS_HEADER = """// SPDX-License-Identifier: Apache-2.0
-//
-// Licensed to the Apache Software Foundation (ASF) under one
-// or more contributor license agreements.  See the NOTICE file
-// distributed with this work for additional information
-// regarding copyright ownership.  The ASF licenses this file
-// to you under the Apache License, Version 2.0 (the
-// "License"); you may not use this file except in compliance
-// with the License.  You may obtain a copy of the License at
-//
-//   http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing,
-// software distributed under the License is distributed on an
-// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-// KIND, either express or implied.  See the License for the
-// specific language governing permissions and limitations
-// under the License.
-
-// Generated from tools/vcs/src/magpie_vcs/publication.py by tools/dev/sync-forbidden-terms.py. Do not edit.
-
-export interface CanonicalForbiddenTerm {
-  name: string;
-  pattern: string;
-  flags: string;
-}
-
-export const CANONICAL_FORBIDDEN_TERMS: ReadonlyArray<CanonicalForbiddenTerm> = [
-"""
-
 
 def check_framework_allowed_terms() -> None:
     """Refuse an allowed label that is not a term, or that must be scanned everywhere."""
@@ -111,33 +85,8 @@ def check_framework_allowed_terms() -> None:
 
 def generate_terms_data() -> list[dict[str, str]]:
     """Convert DEFAULT_TERMS into canonical serializable objects."""
-    terms: list[dict[str, str]] = []
-    for label, pattern in DEFAULT_TERMS:
-        terms.append(
-            {
-                "name": label,
-                "pattern": pattern,
-                "flags": "i",
-            }
-        )
-    return terms
+    return [{"name": label, "pattern": pattern} for label, pattern in DEFAULT_TERMS]
 
-
-TS_FRAMEWORK = """
-/** The framework's own repository: the only target where `FRAMEWORK_IDENTIFIERS` are ignored. */
-export const FRAMEWORK_REPO = {repo};
-
-/** Exact framework names cut out of a text aimed at `FRAMEWORK_REPO` before the scan. */
-export const FRAMEWORK_IDENTIFIERS: ReadonlyArray<string> = [
-{identifiers}
-];
-
-/** Terms scanned on the text as written, framework names included, on every repository. */
-export const ALWAYS_SCANNED_TERMS: ReadonlyArray<string> = [{always}];
-
-/** Term labels a text aimed at `FRAMEWORK_REPO` may carry as plain words; never an always-scanned one. */
-export const FRAMEWORK_ALLOWED_TERMS: ReadonlyArray<string> = [{allowed}];
-"""
 
 PY_FRAMEWORK = """
 #: The framework's own repository: the only target where the names below are ignored.
@@ -154,25 +103,6 @@ ALWAYS_SCANNED_TERMS: tuple[str, ...] = ({always})
 #: Term labels a text aimed at FRAMEWORK_REPO may carry as plain words; never an always-scanned one.
 FRAMEWORK_ALLOWED_TERMS: tuple[str, ...] = ({allowed})
 """
-
-
-def generate_ts_content(terms: list[dict[str, str]]) -> str:
-    lines = [TS_HEADER]
-    for term in terms:
-        name_esc = json.dumps(term["name"])
-        pat_esc = json.dumps(term["pattern"])
-        flags_esc = json.dumps(term["flags"])
-        lines.append(f"  {{ name: {name_esc}, pattern: {pat_esc}, flags: {flags_esc} }},")
-    lines.append("];")
-    lines.append(
-        TS_FRAMEWORK.format(
-            repo=json.dumps(FRAMEWORK_REPO),
-            identifiers="\n".join(f"  {json.dumps(name)}," for name in FRAMEWORK_IDENTIFIERS),
-            always=", ".join(json.dumps(label) for label in ALWAYS_SCANNED_TERMS),
-            allowed=", ".join(json.dumps(label) for label in FRAMEWORK_ALLOWED_TERMS),
-        )
-    )
-    return "\n".join(lines)
 
 
 def generate_py_content(terms: list[dict[str, str]]) -> str:
@@ -207,19 +137,21 @@ def main() -> int:
 
     check_framework_allowed_terms()
     data = generate_terms_data()
-    targets = {TARGET_TS: generate_ts_content(data), TARGET_PY: generate_py_content(data)}
+    content = generate_py_content(data)
+    targets = {TARGET_GUARD: content, TARGET_PY: content}
 
     if args.check:
         for target, content in targets.items():
+            name = target.relative_to(REPO_ROOT) if target.is_relative_to(REPO_ROOT) else target
             if not target.exists():
                 sys.stderr.write(
-                    f"sync-forbidden-terms: {target.name} does not exist. "
+                    f"sync-forbidden-terms: {name} does not exist. "
                     "Run 'python tools/dev/sync-forbidden-terms.py' to generate.\n"
                 )
                 return 1
             if target.read_text(encoding="utf-8") != content:
                 sys.stderr.write(
-                    f"sync-forbidden-terms: {target.name} has drifted from DEFAULT_TERMS. "
+                    f"sync-forbidden-terms: {name} has drifted from DEFAULT_TERMS. "
                     "Run 'python tools/dev/sync-forbidden-terms.py' to synchronize.\n"
                 )
                 return 1
@@ -228,7 +160,7 @@ def main() -> int:
     for target, content in targets.items():
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        print(f"Synchronized {len(data)} canonical forbidden terms to {target.name}")
+        print(f"Synchronized {len(data)} canonical forbidden terms to {target.relative_to(REPO_ROOT)}")
     return 0
 
 
