@@ -984,6 +984,67 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
         assert (link / "pyproject.toml").is_file(), f"{name}: the plugin does not carry the tool"
 
 
+@pytest.mark.parametrize(
+    ("plugin", "hook", "links", "cache"),
+    [
+        ("magpie-vetted-ops", mod.VETTED_OPS_LINK_HOOK, ("vetted-ops", "skill-lock"), "vetted-ops"),
+        ("magpie-security-tools", mod.SECURITY_TOOLS_LINK_HOOK, ("security-tools",), "framework"),
+        ("magpie-adversarial-review", mod.ADVERSARIAL_REVIEW_LINK_HOOK, ("adversarial-review",), None),
+    ],
+)
+def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plugin, hook, links, cache):
+    home = tmp_path / "home"
+    home.mkdir()
+    stable = home / ".claude" / "magpie"
+    # Use the shipped hook and a cache whose directory names do not sort like its manifests.
+    shipped = REPO_ROOT / "plugins" / plugin
+    versions = ["0.9.0.dev202612141412", "0.9.0.dev202612191418", "0.9.0", "0.10.0"]
+    roots = []
+    for index, version in enumerate(versions):
+        root = tmp_path / "plugin cache" / f"install-{len(versions) - index}"
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}, indent=2))
+        for name in links:
+            (root / "tools" / name).mkdir(parents=True)
+        for path in (hook, mod.PLUGIN_LINKS):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shipped / path, root / path)
+        roots.append(root)
+
+    def run(index):
+        subprocess.run(
+            ["bash", str(roots[index] / hook)],
+            cwd=tmp_path,
+            env=_hook_env(tmp_path, home, roots[index]),
+            input="",
+            text=True,
+            check=True,
+        )
+
+    def check(expected):
+        for name in links:
+            target = roots[expected] / "tools"
+            if name != "security-tools":
+                target /= name
+            assert (stable / name).readlink() == target
+        if cache:
+            base = home / ".cache" / "apache-magpie" / cache
+            assert (base / "current").readlink() == base / versions[expected]
+
+    for index in range(1, len(versions)):
+        run(index)
+        check(index)
+        run(index - 1)
+        check(index)
+
+    # A removed plugin or an incomplete copy must not pin a broken target.
+    shutil.rmtree(roots[-1])
+    if cache:
+        (home / ".cache" / "apache-magpie" / cache / versions[-1] / ".complete").unlink()
+    run(0)
+    check(0)
+
+
 def test_the_security_tools_plugin_ships_the_forwarder_registry():
     copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
     assert "tools/forwarder-relay/README.md" in copies

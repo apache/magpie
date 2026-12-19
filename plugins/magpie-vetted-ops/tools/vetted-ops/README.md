@@ -2082,8 +2082,10 @@ What `none` gives up is in [the batch design note](https://github.com/apache/mag
 
 Every rule names the fixed path `~/.claude/magpie/vetted-ops`, not the
 versioned plugin-cache directory. The plugin's `SessionStart` hook
-([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at
-the installed version each session, so an upgrade changes no rule. Do not glob
+([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances that path on upgrade.
+A session pinned to an older version leaves the newer link and the sandbox copy at
+`~/.cache/apache-magpie/vetted-ops/current` in place.
+Do not glob
 the version instead (`…/magpie-vetted-ops/*/tools/vetted-ops …`): a `*` also
 matches spaces, so it approves a command with extra `uv` options spliced in at
 that position (`--with <any package>`, a second `--from`), and the exclusion
