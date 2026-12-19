@@ -1545,6 +1545,33 @@ def test_vetted_op_checks_keeps_its_in_sandbox_uv_launch():
     assert agent_guard.dispatch("uvx --from ~/.claude/magpie/vetted-ops vetted-op-checks /wt /ws/p") is None
 
 
+def test_vetted_op_grant_plan_keeps_its_in_sandbox_uv_launch():
+    # `plan` is a read that runs inside the sandbox, from the copy vetted-op-checks uses.
+    for command in (
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json",
+    ):
+        assert agent_guard.dispatch(command) is None, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # `add` writes the policy: it stays on the launcher.
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant add x:y",
+        # Only the documented in-sandbox spelling of `plan`.
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant plan --json",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-grant plan --json",
+        "uv run --project '~/.cache/apache-magpie/vetted-ops/current' vetted-op-grant plan",
+        "env uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant --x plan",
+    ],
+)
+def test_vetted_op_grant_other_uv_launches_name_the_launcher(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason, command
+
+
 @pytest.mark.parametrize(
     "command",
     [

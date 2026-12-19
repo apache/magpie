@@ -3691,16 +3691,42 @@ def _launcher_spelling(
     )
 
 
+#: The sandbox-readable copy of vetted-ops that `vetted-op-checks` also starts from.
+VETTED_OPS_SANDBOX_COPY = "~/.cache/apache-magpie/vetted-ops/current"
+
+
+def _in_sandbox_grant_plan(seg: Segment, option: str, base: str, entry: str, index: int) -> bool:
+    """Whether ``seg`` is `vetted-op-grant plan` started inside the sandbox, as documented.
+
+    `plan` only reads the policy and the installed example, and it runs inside the
+    sandbox, where the launcher's protected cache is not writable. No exclusion names
+    a uv launch, so the uv cache it reuses cannot steer code outside the sandbox:
+    the risk the launcher rule guards against does not arise. `add`, which writes,
+    stays on the launcher. Only the one spelling the docs give is let through.
+    """
+    return (
+        entry == "vetted-op-grant"
+        and seg.argv[:2] == ["uv", "run"]
+        and option == "--project"
+        and base.rstrip("/") == VETTED_OPS_SANDBOX_COPY
+        and _bare_base(seg.command, option, VETTED_OPS_SANDBOX_COPY)
+        and seg.argv[index + 1 : index + 2] == ["plan"]
+        and not seg.wrapped
+    )
+
+
 def guard_vetted_ops_spelling(
     seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
 ) -> str | None:
     launch = _vetted_launch(seg.argv, seg.head)
     if launch is None:
         return None
-    option, base, entry, _index = launch
+    option, base, entry, index = launch
     tool = VETTED_ENTRY_POINTS[entry]
     if option == LAUNCHER_OPTION:
         return _launcher_spelling(seg, base, entry, cwd, extra_vetted_read_roots)
+    if _in_sandbox_grant_plan(seg, option, base, entry, index):
+        return None
     if tool == "vetted-ops":
         # A dispatcher started by uv directly reuses `~/.cache/uv`, which the
         # sandbox can write, so a sandboxed command could change the code that

@@ -20,9 +20,6 @@ _DISPATCHER = re.compile(r"\bvetted-op(?:-[a-z]+)*\b")
 _INLINE_CODE = re.compile(r"`([^`\n]+)`")
 # Prose naming the refused forms with an elided path ("uv run --project … vetted-op-read").
 _ELIDED = re.compile(r"(?:--project|--from)\s+…")
-# `plan` runs inside the sandbox, where the launcher cannot use its protected cache;
-# its in-sandbox spelling is settled separately.
-_PENDING = ("vetted-op-grant plan",)
 
 
 def _markdown_files() -> list[Path]:
@@ -45,7 +42,7 @@ def _uv_dispatcher_commands(text: str) -> list[tuple[int, str]]:
             command = span.strip().split(" #", 1)[0]
             if not command.startswith(("uv run", "uvx")) or not _DISPATCHER.search(command):
                 continue
-            if _ELIDED.search(command) or any(p in command for p in _PENDING):
+            if _ELIDED.search(command):
                 continue
             found.append((number, command))
     return found
@@ -68,7 +65,10 @@ def test_the_scan_sees_a_refused_launch():
     assert "agent-guard[vetted-ops-spelling]" in (agent_guard.dispatch(command) or "")
 
 
-def test_the_scan_skips_elided_prose_and_in_sandbox_checks():
-    text = "`uv run --project … vetted-op-read`\n```\nuvx --from ~/.claude/magpie/vetted-ops vetted-op-checks /wt /ws\n```\n"
+def test_the_scan_skips_elided_prose_and_passes_in_sandbox_launches():
+    text = (
+        "`uv run --project … vetted-op-read`\n```\nuvx --from ~/.claude/magpie/vetted-ops vetted-op-checks /wt /ws\n"
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json\n```\n"
+    )
     for _, command in _uv_dispatcher_commands(text):
         assert agent_guard.dispatch(command) is None
