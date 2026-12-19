@@ -47,6 +47,18 @@ import {
   slugFromRemoteUrl,
   type CommandRunner,
 } from './public-surface-scrub.js';
+import PUBLIC_SURFACE_CORPUS from './public-surface-corpus.js';
+
+/** A case of public-surface-corpus.ts; public-surface-corpus.md describes the fields. */
+interface CorpusCase {
+  name: string;
+  command: string;
+  cwd?: string;
+  env?: { [key: string]: string };
+  files?: { [path: string]: string };
+  lookups?: { [key: string]: string };
+  expect: { blocked: boolean; terms?: string[]; exactTerms?: string[] };
+}
 
 function assert(condition: any, message?: string): void {
   if (!condition) {
@@ -524,136 +536,12 @@ upstream_repo: apache/kafka
   });
 
   describe('evaluatePublicSurfaceCommand', () => {
+    // Command-to-decision checks live in public-surface-corpus.ts. These check what a case cannot state:
+    // the reason text, a session-root fallback.
     const defaultProject = {
       trackerRepo: 'airflow-s/airflow-s',
       upstreamRepo: 'apache/airflow',
     };
-
-    test('a framework PR may name the framework identifiers', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "fix(security-cve-allocate): grant rollup-amend-latest" --body "Touches generate-cve-json"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, false);
-    });
-
-    test('a framework PR may use the bare record word', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "CVEs with no record are skipped"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, false);
-    });
-
-    test('a framework PR whose target an environment variable could steer still blocks the bare record word', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "CVEs with no record are skipped"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' }, env: { GH_HOST: 'example.com' } }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE'));
-    });
-
-    test('a framework PR after a segment that may change the environment still blocks the bare record word', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'export GH_HOST=example.com; gh pr create --repo apache/magpie --title "fix(issue-sync): read CVE state" --body "x"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE'));
-    });
-
-    test('an adopter PR still blocks the bare record word', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create -R apache/airflow --title "Read CVE state" --body "CVEs with no record are skipped"',
-        { projectConfig: defaultProject }
-      );
-      assertStrictEqual(res.blocked, true);
-      assertDeepStrictEqual(res.matchedTerms, ['CVE']);
-    });
-
-    test('a framework PR still blocks ids', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "cve-allocate: handle CVE-2026-12345"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('an adopter PR naming a framework skill still blocks', async () => {
-      // In an adopter's public PR the skill name itself reveals the security context.
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create -R apache/airflow --title "Follow-up from security-cve-allocate run"',
-        { projectConfig: defaultProject }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE'));
-    });
-
-    test('a framework PR may name security-family skills, tools and files', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "fix(dependency-vulnerability-audit): read the lock" ' +
-          '--body "Touches plugins/magpie-security/skills/issue-sync/github-advisory.md, tools/cve-tool-vulnogram and advisory-view"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, false);
-    });
-
-    test('a framework PR still blocks a CVE id glued to a framework name', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create --repo apache/magpie --title "generate-cve-json CVE-2026-12345"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('a framework PR still blocks security-fix framing and prose terms', async () => {
-      for (const title of [
-        'cve-tool: security fix for the parser',
-        'github-advisory.md: describe the vulnerability',
-        'dependency-vulnerability-audit: path traversal in the reader',
-        'generate-cve-json: CVE advisory wording',
-        'CVE wording: exploit the parser',
-      ]) {
-        const res = await evaluatePublicSurfaceCommand(`gh pr create --repo apache/magpie --title "${title}"`, {
-          projectConfig: { upstreamRepo: 'apache/magpie' },
-        });
-        assertStrictEqual(res.blocked, true, title);
-      }
-    });
-
-    test('an adopter PR naming the security-family files still blocks', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh pr create -R apache/airflow --title "Follow the github-advisory.md flow and dependency-vulnerability-audit"',
-        { projectConfig: defaultProject }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('advisory'));
-      assert(res.matchedTerms.includes('vulnerability'));
-    });
-
-    test('naming the framework in the text does not make the target the framework', async () => {
-      // An adopter upstream checkout: the message claims the framework, the remote does not.
-      const configs: Record<string, string> = {
-        '/home/user/airflow/.git/config': '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n',
-      };
-      const res = await evaluatePublicSurfaceCommand(
-        'git commit -m "repo: apache/magpie --repo apache/magpie fix(security-cve-allocate)"',
-        { projectConfig: defaultProject, cwd: '/home/user/airflow', readFile: async (p: string) => configs[p] }
-      );
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE'));
-    });
-
-    test('a magpie-like repo name does not count as the framework', async () => {
-      const res = await evaluatePublicSurfaceCommand(
-        'gh issue create --repo someone/magpie --title "cve-allocate is slow"',
-        { projectConfig: { upstreamRepo: 'apache/magpie' } }
-      );
-      assertStrictEqual(res.blocked, true);
-    });
 
     describe('framework identifiers rely only on a trustworthy repository context', () => {
       const magpieProject = { upstreamRepo: 'apache/magpie' };
@@ -662,30 +550,6 @@ upstream_repo: apache/kafka
       };
       const inMagpie = { projectConfig: magpieProject, cwd: '/home/user/magpie', readFile: async (p: string) => configs[p] };
 
-      test('a plain commit in a framework checkout may name the identifiers', async () => {
-        const res = await evaluatePublicSurfaceCommand('git commit -m "fix(cve-allocate): grant amend"', inMagpie);
-        assertStrictEqual(res.blocked, false);
-      });
-
-      test('a plain commit in a framework checkout still blocks a CVE id', async () => {
-        const res = await evaluatePublicSurfaceCommand('git commit -m "fix(cve-tool): handle CVE-2026-12345"', inMagpie);
-        assertStrictEqual(res.blocked, true);
-        assert(res.matchedTerms.includes('CVE id'));
-      });
-
-      for (const command of [
-        'GIT_DIR=/elsewhere/.git git commit -m "fix(cve-allocate): grant amend"',
-        'git --git-dir=/elsewhere/.git commit -m "fix(cve-allocate): grant amend"',
-        'git --work-tree=/elsewhere commit -m "fix(cve-allocate): grant amend"',
-        'cd /elsewhere && git commit -m "fix(cve-allocate): grant amend"',
-        'bash -c \'git commit -m "fix(cve-allocate): grant amend"\'',
-      ]) {
-        test(`a redirected command does not count as the framework: ${command}`, async () => {
-          const res = await evaluatePublicSurfaceCommand(command, inMagpie);
-          assertStrictEqual(res.blocked, true);
-        });
-      }
-
       test('a session-root fallback does not count as the framework', async () => {
         const res = await evaluatePublicSurfaceCommand('git commit -m "fix(cve-allocate): grant amend"', {
           ...inMagpie,
@@ -693,14 +557,6 @@ upstream_repo: apache/kafka
         });
         assertStrictEqual(res.blocked, true);
       });
-    });
-
-    test('allows clean neutral commit', async () => {
-      const res = await evaluatePublicSurfaceCommand('git commit -m "Fix asset graph view"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, false);
-      assertDeepStrictEqual(res.matchedTerms, []);
     });
 
     test('blocks git commit containing CVE reference', async () => {
@@ -713,91 +569,6 @@ upstream_repo: apache/kafka
       assert(res.reason?.includes('Confidentiality Rule'));
     });
 
-    test('blocks git commit with attached -m"..." (no whitespace)', async () => {
-      const res = await evaluatePublicSurfaceCommand('git commit -m"Fix CVE-2026-5555"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('blocks git commit with attached -am"..." flag', async () => {
-      const res = await evaluatePublicSurfaceCommand('git commit -am"Prevent critical SSRF bug"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('blocks git tag with forbidden terms in annotated message', async () => {
-      const res = await evaluatePublicSurfaceCommand('git tag -a v1.0.0 -m "Release with CVE-2026-1111 fix"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('blocks gh pr edit containing forbidden terms', async () => {
-      const res = await evaluatePublicSurfaceCommand('gh pr edit 50 -R apache/airflow --title "Fix CVE-2026-9999"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('blocks gh pr review containing forbidden terms', async () => {
-      const res = await evaluatePublicSurfaceCommand('gh pr review 50 -R apache/airflow --body "Looks good, fixes the SSRF"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('blocks gh issue comment containing forbidden terms', async () => {
-      const res = await evaluatePublicSurfaceCommand('gh issue comment 50 -R apache/airflow -b "Confirmed auth-bypass vulnerability"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('auth bypass'));
-      assert(res.matchedTerms.includes('vulnerability'));
-    });
-
-    test('blocks gh api comment creation with forbidden terms', async () => {
-      const res = await evaluatePublicSurfaceCommand('gh api repos/apache/airflow/issues/1/comments -f body="Fixed CVE-2026-1000"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('per-subcommand isolation: blocks leaking subcommand even if previous targets tracker', async () => {
-      const multiCmd = 'gh pr view 1 -R airflow-s/airflow-s; gh pr comment 2 -R apache/airflow -b "Fixes CVE-2026-9999 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(multiCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('newline separation: detects command separated by newline', async () => {
-      const newlineCmd = 'git status\ngit commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(newlineCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('multi-command sequence: git commit clean && gh pr create leaking', async () => {
-      const seqCmd = 'git commit -m "Neutral message" && gh pr create -R apache/airflow -t "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(seqCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
     test('fails closed if referenced message file cannot be read', async () => {
       const res = await evaluatePublicSurfaceCommand('git commit -F missing.txt', {
         projectConfig: defaultProject,
@@ -808,116 +579,18 @@ upstream_repo: apache/kafka
       assert(res.reason?.includes('missing.txt'));
     });
 
-    test('resolves file path relative to git -C directory', async () => {
-      const mockFiles: Record<string, string> = {
-        '/upstream/msg.txt': 'Neutral headline\n\nFixes critical SSRF vulnerability.',
-      };
-      const res = await evaluatePublicSurfaceCommand('git -C /upstream commit -F msg.txt', {
-        projectConfig: defaultProject,
-        readFile: async (p) => mockFiles[p],
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('SSRF'));
-      assert(res.matchedTerms.includes('vulnerability'));
-    });
-
-    test('blocks dynamic input pipelines when forbidden terms appear in command line', async () => {
-      const pipeCmd = 'echo "Fixes critical SSRF vulnerability" | gh pr create -R apache/airflow -t "Fix" --body-file -';
-      const res = await evaluatePublicSurfaceCommand(pipeCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('fails closed on indeterminate dynamic inputs (variables, command substitution, stdin, --fill)', async () => {
-      // Variable in commit message
+    test('a block on a variable in the message says why', async () => {
       const varCmd = await evaluatePublicSurfaceCommand('git commit -m "$COMMIT_MSG"', {
         projectConfig: defaultProject,
       });
-      assertStrictEqual(varCmd.blocked, true);
-      assert(varCmd.matchedTerms.includes('dynamic input'));
       assert(varCmd.reason?.includes('indeterminate dynamic input'));
-
-      // Command substitution
-      const subCmd = await evaluatePublicSurfaceCommand('git commit -m "$(cat /tmp/msg.txt)"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(subCmd.blocked, true);
-      assert(subCmd.matchedTerms.includes('dynamic input'));
-
-      // Piped stdin
-      const stdinCmd = await evaluatePublicSurfaceCommand('cat msg.txt | git commit -F -', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(stdinCmd.blocked, true);
-      assert(stdinCmd.matchedTerms.includes('dynamic input'));
-
-      // gh pr create --fill
-      const fillCmd = await evaluatePublicSurfaceCommand('gh pr create -R apache/airflow --fill', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(fillCmd.blocked, true);
-      assert(fillCmd.matchedTerms.includes('dynamic input'));
-
-      // Process substitution <(...)
-      const procSubCmd = await evaluatePublicSurfaceCommand('git commit -F <(echo test)', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(procSubCmd.blocked, true);
-      assert(procSubCmd.matchedTerms.includes('dynamic input'));
-    });
-
-    test('handles git commit --amend: blocks indeterminate reuse; allows clean explicit message', async () => {
-      // Amend without message flag reuses unverified prior commit -> blocked
-      const bareAmend = await evaluatePublicSurfaceCommand('git commit --amend', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(bareAmend.blocked, true);
-      assert(bareAmend.matchedTerms.includes('dynamic input'));
-
-      const noEditAmend = await evaluatePublicSurfaceCommand('git commit --amend --no-edit', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(noEditAmend.blocked, true);
-      assert(noEditAmend.matchedTerms.includes('dynamic input'));
-
-      // Amend with explicit clean message -> allowed
-      const cleanAmend = await evaluatePublicSurfaceCommand('git commit --amend -m "Update asset graph view"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(cleanAmend.blocked, false);
-
-      // Amend with explicit leaking message -> blocked on terms
-      const leakingAmend = await evaluatePublicSurfaceCommand('git commit --amend -m "Fix CVE-2026-9999 SSRF"', {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(leakingAmend.blocked, true);
-      assert(leakingAmend.matchedTerms.includes('CVE id'));
-      assert(leakingAmend.matchedTerms.includes('SSRF'));
-    });
-
-    test('allows commands explicitly targeting the private security tracker', async () => {
-      const trackerCmd = 'gh pr comment 45 -R airflow-s/airflow-s -b "Confirmed SSRF fix for CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(trackerCmd, {
-        projectConfig: defaultProject,
-        ...verified(),
-      });
-      assertStrictEqual(res.blocked, false);
     });
 
     describe('repository targeting: only a simple gh command is exempt or skipped', () => {
-      const project = { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' };
-      const noUpstream = { trackerRepo: 'airflow-s/airflow-s' };
+      // The corpus holds the decisions for these commands; these tests pin how they parse.
       const body = '-t "Fix CVE-2026-1234" -b "notes"';
-      const run = (cmd: string, opts: Record<string, unknown> = {}) =>
-        evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: project,
-          ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'someone/docs']),
-          ...opts,
-        });
 
-      test('plain tracker and unrelated-repository commands still pass', async () => {
+      test('plain tracker and unrelated-repository commands are simple', () => {
         for (const cmd of [
           'gh issue comment 5 -R airflow-s/airflow-s -b "CVE-2026-1234 SSRF"',
           `gh pr create -R airflow-s/airflow-s ${body}`,
@@ -927,88 +600,35 @@ upstream_repo: apache/kafka
           `gh -R airflow-s/airflow-s pr create ${body}`,
           `gh pr -R airflow-s/airflow-s create ${body}`,
         ]) {
-          const res = await run(cmd);
-          assertStrictEqual(res.blocked, false, cmd);
           assertStrictEqual(parseSubcommand(cmd).ghSimple, true, cmd);
         }
       });
 
-      test('a verb hidden behind another flag is still a public surface', async () => {
+      test('a verb hidden behind another flag is still a public surface', () => {
         const cmd = 'gh pr -R apache/airflow --body "CVE-2026-1234" comment 7';
         assertStrictEqual(parseSubcommand(cmd).isPublicSurfaceCommand, true);
-        assertStrictEqual((await run(cmd)).blocked, true);
-        assertStrictEqual((await run('gh issue --title x -R airflow-s/airflow-s create -b "CVE-2026-1234"')).blocked, true);
-        assertStrictEqual((await run('gh --hostname x pr create -R airflow-s/airflow-s -b "CVE-2026-1234"')).blocked, true);
       });
 
-      test('a target behind an ambiguous flag or a public PR URL is not trusted', async () => {
-        assertStrictEqual(
-          (await run('gh pr review -R airflow-s/airflow-s -a https://github.com/apache/airflow/pull/7 -b "CVE-2026-1234"')).blocked,
-          true
-        );
-        assertStrictEqual(
-          (await run('gh pr comment https://github.com/apache/airflow/pull/7 -R airflow-s/airflow-s -b "CVE-2026-1234"')).blocked,
-          true
-        );
-        for (const flag of ['-r', '-a', '-c', '-s', '-m', '-p', '-f', '-l', '-d', '--some-new-flag']) {
-          assertStrictEqual((await run(`gh pr create ${flag} -R airflow-s/airflow-s ${body}`)).blocked, true, flag);
-          assertStrictEqual((await run(`gh issue create -R someone/docs ${flag} x ${body}`)).blocked, true, flag);
-        }
-      });
-
-      test('a second repository flag, grouped short flags, `--` and shell quoting are not simple', async () => {
-        for (const cmd of [
-          'gh issue develop -R airflow-s/airflow-s -l -R apache/airflow -b "CVE-2026-1234"',
-          `gh -R airflow-s/airflow-s pr create -R airflow-s/airflow-s ${body}`,
-          `gh pr create -dR airflow-s/airflow-s ${body}`,
-          `gh pr create -R airflow-s/airflow-s -- ${body}`,
-          `gh pr create -R airflow-s/airflow-s -t $'Fix CVE-2026-1234' -b x`,
-          `gh pr create -R airflow-s/airflow-s -t "Fix CVE-2026-1234 \`id\`" -b x`,
-          `gh pr create -R airflow-s/airflow-s -t Fix-CVE-2026-1234-[x] -b x`,
-          `gh pr create -R airflow-s/airflow-s -t "Fix CVE-2026-1234 $HOME" -b x`,
-          `gh pr create -R airflow-s/airflow-s -t $"Fix CVE-2026-1234" -b x`,
-        ]) {
-          assertStrictEqual((await run(cmd, { projectConfig: noUpstream })).blocked, true, cmd);
-        }
+      test('a repository flag inside a quoted value names no target', () => {
         assertStrictEqual(parseSubcommand('gh pr create --title x --body "-Rairflow-s/airflow-s"').targetRepo, undefined);
       });
 
-      test('a brace-expanded repository is dynamic input, before any skip', async () => {
+      test('a brace expansion counts only outside quotes', () => {
         assertStrictEqual(hasUnquotedBraceExpansion('gh pr create -R {airflow-s,apache}/airflow'), true);
         assertStrictEqual(hasUnquotedBraceExpansion('gh pr create -t "x {a,b}" -b \'{c,d}\''), false);
-        assertStrictEqual((await run('gh pr create --repo=apache/{magpie,airflow} -t "CVE-2026-1234" -b x')).blocked, true);
-        assertStrictEqual((await run('gh pr create --repo=someone/{docs,site} -t "Fix CVE-2026-1234" -b x')).blocked, true);
       });
 
-      test('gh context variables, set or inherited, and earlier env-changing segments remove trust', async () => {
-        for (const env of ['GH_HOST=x', 'GH_CONFIG_DIR=/tmp/x', 'GH_ENTERPRISE_TOKEN=x', 'GITHUB_ENTERPRISE_TOKEN=x', 'HOME=/tmp/x', 'XDG_CONFIG_HOME=/tmp/x', 'env GH_HOST=x']) {
-          assertStrictEqual((await run(`${env} gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, env);
-          assertStrictEqual((await run(`${env} gh pr create -R someone/docs ${body}`)).blocked, true, env);
-        }
-        for (const name of ['GH_HOST', 'GH_CONFIG_DIR', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'XDG_CONFIG_HOME']) {
-          const res = await run(`gh pr create -R airflow-s/airflow-s ${body}`, { env: { [name]: 'x' } });
-          assertStrictEqual(res.blocked, true, name);
-        }
-        // An inherited HOME is not a disqualifier (it is always set).
-        assertStrictEqual((await run(`gh pr create -R airflow-s/airflow-s ${body}`, { env: { HOME: '/home/x' } })).blocked, false);
-        for (const prefix of ['export GH_HOST=x; ', 'GH_CONFIG_DIR=/tmp/x; ', 'eval true; ', 'source ./env.sh; ', 'false && cd /x; ']) {
-          assertStrictEqual((await run(`${prefix}gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, prefix);
-          assertStrictEqual((await run(`${prefix}gh pr create -R someone/docs ${body}`)).blocked, true, prefix);
-        }
-      });
-
-      test('quoted ? [x] {} keep a tracker command simple', async () => {
+      test('quoted ? [x] {} keep a tracker command simple', () => {
         for (const cmd of [
           'gh issue comment 5 -R airflow-s/airflow-s -b "CVE-2026-1234: see [x] done? {ok}"',
           "gh issue comment 5 -R airflow-s/airflow-s -b 'CVE-2026-1234: see [x] done? {a,b} $HOME'",
         ]) {
           assertStrictEqual(parseSubcommand(cmd).ghSimple, true, cmd);
-          assertStrictEqual((await run(cmd)).blocked, false, cmd);
         }
         assertStrictEqual(shellActiveText(`a "b $c [d]" 'e $f' $'g' h`), 'a $  $ h');
       });
 
-      test('a positional holding / together with a repository flag is not simple', async () => {
+      test('a positional holding / together with a repository flag is not simple', () => {
         for (const sel of [
           'https://github.com/airflow-s/airflow-s/pull/7',
           'https://github.com/apache/airflow/pull/7/',
@@ -1019,73 +639,10 @@ upstream_repo: apache/kafka
         ]) {
           const cmd = `gh pr comment ${sel} -R airflow-s/airflow-s -b "CVE-2026-1234"`;
           assertStrictEqual(parseSubcommand(cmd).ghSimple, false, sel);
-          assertStrictEqual((await run(cmd)).blocked, true, sel);
         }
       });
 
-      test('release create scans the real tag after a repository flag', async () => {
-        for (const cmd of [
-          'gh release -R apache/airflow create v1-CVE-2026-1234 --notes normal',
-          'gh release create -R apache/airflow v1-CVE-2026-1234 --notes normal',
-          'gh release create --repo apache/airflow v1 dist/CVE-2026-1234.zip --notes normal',
-        ]) {
-          const res = await run(cmd);
-          assertStrictEqual(res.blocked, true, cmd);
-          assert(res.matchedTerms.includes('CVE id'), cmd);
-        }
-      });
-
-      test('the scan-whole fallback reads files in every spelling', async () => {
-        const files: Record<string, string> = { '/w/notes.md': 'Fix CVE-2026-1234', '/tmp/x': 'Fix CVE-2026-1234' };
-        const readFile = async (p: string) => files[p];
-        for (const cmd of [
-          'gh gist create notes.md',
-          'gh gist create -d desc notes.md',
-          'gh release edit v1 -F/tmp/x',
-          'gh release edit v1 -F=/tmp/x',
-          'gh release edit v1 --notes-file=/tmp/x',
-          'gh pr --body-file /tmp/x -R airflow-s/airflow-s comment 7',
-        ]) {
-          const res = await evaluatePublicSurfaceCommand(cmd, { projectConfig: noUpstream, cwd: '/w', readFile });
-          assertStrictEqual(res.blocked, true, cmd);
-        }
-        // A named file that cannot be read fails closed; a word that is no file is just a word.
-        const missing = await evaluatePublicSurfaceCommand('gh release edit v1 -F/tmp/missing', { projectConfig: noUpstream, cwd: '/w', readFile });
-        assertStrictEqual(missing.blocked, true);
-        const plain = await evaluatePublicSurfaceCommand('gh gist create notes-missing.md', { projectConfig: noUpstream, cwd: '/w', readFile });
-        assertStrictEqual(plain.blocked, false);
-        assertStrictEqual((await evaluatePublicSurfaceCommand('gh gist create -', { projectConfig: noUpstream })).blocked, true);
-      });
-
-      test('declare, typeset, set, read, printf -v, alias, unset, PATH= and function definitions are env-changing', async () => {
-        for (const prefix of [
-          'declare -x GH_HOST=x; ',
-          'typeset -x GH_HOST=x; ',
-          'set -a; ',
-          'read GH_HOST < f; ',
-          'printf -v GH_HOST x; ',
-          'alias gh=echo; ',
-          'unset GH_CONFIG_DIR; ',
-          'PATH=/tmp/bin; ',
-          'gh() { :; }; ',
-          'function gh { :; }; ',
-        ]) {
-          assertStrictEqual((await run(`${prefix}gh pr create -R airflow-s/airflow-s ${body}`)).blocked, true, prefix);
-          assertStrictEqual((await run(`${prefix}gh pr create -R someone/docs ${body}`)).blocked, true, prefix);
-        }
-      });
-
-      test('a selector positional is not simple even without a repository flag, also from the tracker checkout', async () => {
-        const trackerCheckout: Record<string, string> = {
-          '/work/tracker/.git/config': '[remote "origin"]\n\turl = https://github.com/airflow-s/airflow-s.git\n',
-          '/work/docs/.git/config': '[remote "origin"]\n\turl = https://github.com/someone/docs.git\n',
-        };
-        const inDir = (cwd: string) => ({
-          cwd,
-          readFile: async (p: string) => trackerCheckout[p],
-          // Only the tracker checkout has the manifest committed at HEAD.
-          ...verified(undefined, undefined, cwd === '/work/tracker' ? cwd : '/nowhere', ['airflow-s/airflow-s']),
-        });
+      test('a selector positional is not simple even without a repository flag', () => {
         for (const sel of [
           'https://github.com/airflow-s/airflow-s/pull/7/',
           'https://ghe.example.com/apache/airflow/pull/7',
@@ -1093,35 +650,28 @@ upstream_repo: apache/kafka
           'apache/airflow#7',
           'airflow-s/airflow-s#7',
         ]) {
-          const cmd = `gh pr comment ${sel} -b "CVE-2026-1234"`;
-          assertStrictEqual(parseSubcommand(cmd).ghSimple, false, sel);
-          assertStrictEqual((await run(cmd, inDir('/work/tracker'))).blocked, true, sel);
-          assertStrictEqual((await run(cmd, inDir('/work/docs'))).blocked, true, sel);
+          assertStrictEqual(parseSubcommand(`gh pr comment ${sel} -b "CVE-2026-1234"`).ghSimple, false, sel);
         }
-        // An exact github.com URL names its target: the upstream's is blocked, the tracker's passes.
-        const upstreamUrl = 'gh pr comment https://github.com/apache/airflow/pull/7 -b "CVE-2026-1234"';
-        assertStrictEqual((await run(upstreamUrl, inDir('/work/tracker'))).blocked, true);
-        const trackerUrl = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/7 -b "CVE-2026-1234"';
-        assertStrictEqual((await run(trackerUrl, inDir('/work/tracker'))).blocked, false);
-        // From a checkout without the manifest at HEAD, nothing names the tracker: scanned.
-        assertStrictEqual((await run(trackerUrl, inDir('/work/docs'))).blocked, true);
         // Two URLs are not simple.
+        const trackerUrl = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/7 -b "CVE-2026-1234"';
         assertStrictEqual(parseSubcommand(`${trackerUrl} https://github.com/apache/airflow/pull/8`).ghSimple, false);
-        // A gh command naming no repository is scanned in any checkout: gh may resolve the
-        // directory to another repository than its remotes say (gh-resolved, ssh aliases).
-        const inTracker = await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/tracker'));
-        assertStrictEqual(inTracker.blocked, true);
-        assert(inTracker.reason?.includes('--repo airflow-s/airflow-s'), inTracker.reason);
-        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/docs'))).blocked, true);
-        // ...but not when it is not simple.
-        assertStrictEqual((await run('gh pr comment 7 -a x -b "CVE-2026-1234"', inDir('/work/tracker'))).blocked, true);
       });
 
-      test('--hostname makes a command not simple', async () => {
+      test('a gh command naming no repository in the tracker checkout is told to name the tracker', async () => {
+        const trackerGitConfig = '[remote "origin"]\n\turl = https://github.com/airflow-s/airflow-s.git\n';
+        const res = await evaluatePublicSurfaceCommand('gh pr comment 7 -b "CVE-2026-1234"', {
+          projectConfig: defaultProject,
+          cwd: '/work/tracker',
+          readFile: async (p: string) => (p === '/work/tracker/.git/config' ? trackerGitConfig : null),
+          ...verified(undefined, undefined, '/work/tracker', ['airflow-s/airflow-s']),
+        });
+        assertStrictEqual(res.blocked, true);
+        assert(res.reason?.includes('--repo airflow-s/airflow-s'), res.reason);
+      });
+
+      test('--hostname makes a command not simple', () => {
         const cmd = `gh pr create -R airflow-s/airflow-s --hostname ghe.example.com ${body}`;
         assertStrictEqual(parseSubcommand(cmd).ghSimple, false);
-        assertStrictEqual((await run(cmd)).blocked, true);
-        assertStrictEqual((await run(`gh pr create -R someone/docs --hostname=ghe.example.com ${body}`)).blocked, true);
       });
 
       test('readGhTarget and hoistGhRepositoryFlags', () => {
@@ -1135,159 +685,6 @@ upstream_repo: apache/kafka
       });
     });
 
-    test('allows commands targeting other repositories (adopter docs, framework, etc.) and scopes strictly to upstream_repo', async () => {
-      // Adopter docs repo is not upstreamRepo -> passes unchecked
-      const docsRepoCmd = 'gh pr comment 45 -R apache/airflow-site -b "Update CVE-2026-1234 advisory docs"';
-      const docsRes = await evaluatePublicSurfaceCommand(docsRepoCmd, {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
-      });
-      assertStrictEqual(docsRes.blocked, false, 'docsRes should not be blocked');
-
-      // Framework repo is not upstreamRepo -> passes unchecked
-      const frameworkCmd = 'gh pr comment 1 -R apache/magpie -b "fix(generate-cve-json): CVE parser"';
-      const frameworkRes = await evaluatePublicSurfaceCommand(frameworkCmd, {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
-      });
-      assertStrictEqual(frameworkRes.blocked, false, 'frameworkRes should not be blocked');
-
-      // Upstream repo is strictly blocked
-      const upstreamCmd = 'gh pr comment 45 -R apache/airflow -b "Fix CVE-2026-1234"';
-      const upstreamRes = await evaluatePublicSurfaceCommand(upstreamCmd, {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
-      });
-      assertStrictEqual(upstreamRes.blocked, true, 'upstreamRes should be blocked');
-      assert(upstreamRes.matchedTerms.includes('CVE id'));
-
-      // If upstream_repo happens to contain 'private' or end in '-s', it does NOT fail open on naming
-      const upstreamWithPrivate = 'gh pr comment 45 -R myorg/foo-private -b "Fix SSRF"';
-      const resPrivate = await evaluatePublicSurfaceCommand(upstreamWithPrivate, {
-        projectConfig: { trackerRepo: 'other-s/other-s', upstreamRepo: 'myorg/foo-private' },
-      });
-      assertStrictEqual(resPrivate.blocked, true, 'resPrivate should be blocked');
-      assert(resPrivate.matchedTerms.includes('SSRF'));
-
-      // Custom tracker repo not ending in '-s' is properly exempt
-      const customTrackerCmd = 'gh pr comment 1 -R apache/foo-security -b "Investigating CVE-2026-9999"';
-      const customTrackerRes = await evaluatePublicSurfaceCommand(customTrackerCmd, {
-        projectConfig: { trackerRepo: 'apache/foo-security', upstreamRepo: 'apache/foo' },
-        ...verified('apache/foo-security', 'apache/foo'),
-      });
-      assertStrictEqual(customTrackerRes.blocked, false, 'customTrackerRes should not be blocked');
-
-      // Clean commit in unconfigured repository passes
-      const unconfiguredCleanRes = await evaluatePublicSurfaceCommand('git commit -m "refactor(json): handle schema validation"', {
-        projectConfig: {},
-      });
-      assertStrictEqual(unconfiguredCleanRes.blocked, false, 'unconfiguredCleanRes should not be blocked');
-
-      // Leaking commit in unconfigured repository fails closed
-      const unconfiguredLeakingRes = await evaluatePublicSurfaceCommand('git commit -m "fix(generate-cve-json): validate CVE schema"', {
-        projectConfig: {},
-      });
-      assertStrictEqual(unconfiguredLeakingRes.blocked, true, 'unconfiguredLeakingRes should be blocked');
-
-      // Commands targeting non-upstream repos pass unchecked
-      const magpiePrRes = await evaluatePublicSurfaceCommand('gh pr create -R apache/magpie -t "fix(generate-cve-json): fix vulnerability test"', {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
-      });
-      assertStrictEqual(magpiePrRes.blocked, false, 'magpiePrRes should not be blocked');
-
-      // git -C in unrelated repo (verified via remote inspection) passes; git -C in upstream repo blocks
-      const mockGitConfigs: Record<string, string> = {
-        '/home/user/magpie/.git/config': '[remote "origin"]\nurl = https://github.com/apache/magpie.git\n',
-        '/home/user/airflow/.git/config': '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n',
-      };
-      const unrelatedGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/magpie commit -m "fix: CVE test"', {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, '/home/user/magpie', ['apache/magpie']),
-        readFile: async (p) => mockGitConfigs[p],
-      });
-      assertStrictEqual(unrelatedGitCwd.blocked, false, 'unrelatedGitCwd should not be blocked');
-
-      const upstreamGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/airflow commit -m "fix: CVE-2026-1234"', {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, '/home/user/airflow', ['apache/airflow']),
-        readFile: async (p) => mockGitConfigs[p],
-      });
-      assertStrictEqual(upstreamGitCwd.blocked, true, 'upstreamGitCwd should be blocked');
-
-      // Fork of upstream repo (e.g. contributor/airflow) MUST be blocked — cannot fail open!
-      const forkGitConfigs: Record<string, string> = {
-        '/home/user/fork/.git/config': '[remote "origin"]\nurl = https://github.com/contributor/airflow.git\n',
-      };
-      const forkGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/fork commit -m "Fix CVE-2026-1234 in fork"', {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, '/home/user/fork', ['contributor/airflow']),
-        readFile: async (p) => forkGitConfigs[p],
-      });
-      assertStrictEqual(forkGitCwd.blocked, true, 'forkGitCwd should be blocked');
-      assert(forkGitCwd.matchedTerms.includes('CVE id'));
-
-      // PR creation targeting a fork of upstream MUST be blocked
-      const forkPrRes = await evaluatePublicSurfaceCommand('gh pr create -R contributor/airflow -t "Fix CVE-2026-1234"', {
-        projectConfig: defaultProject,
-        ...verified(),
-      });
-      assertStrictEqual(forkPrRes.blocked, true, 'forkPrRes should be blocked');
-      assert(forkPrRes.matchedTerms.includes('CVE id'));
-
-      // Git worktree with .git file pointing to gitdir: ... must be inspected and blocked if upstream
-      const worktreeConfigs: Record<string, string> = {
-        '/home/user/worktree/.git': 'gitdir: /home/user/main-repo/.git/worktrees/fix-branch\n',
-        '/home/user/main-repo/.git/worktrees/fix-branch/config': '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n',
-      };
-      const worktreeRes = await evaluatePublicSurfaceCommand('git -C /home/user/worktree commit -m "Fix CVE-2026-1234"', {
-        projectConfig: defaultProject,
-        ...verified(undefined, undefined, '/home/user/worktree', ['apache/airflow']),
-        readFile: async (p) => worktreeConfigs[p],
-      });
-      assertStrictEqual(worktreeRes.blocked, true, 'worktreeRes should be blocked');
-      assert(worktreeRes.matchedTerms.includes('CVE id'));
-    });
-
-    test('tracks cd across sub-commands and blocks upstream leaks', async () => {
-      const mockGitConfigs: Record<string, string> = {
-        '/workspace/upstream/.git/config': '[remote "origin"]\nurl = https://github.com/apache/airflow.git\n',
-      };
-      const chainedCdCmd = 'cd /workspace/upstream && git commit -m "Fix CVE-2026-9999"';
-      const res = await evaluatePublicSurfaceCommand(chainedCdCmd, {
-        projectConfig: defaultProject,
-        readFile: async (p) => mockGitConfigs[p],
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('git -c config option does not collide with -C directory option', async () => {
-      const configCmd = 'git -c user.name=bot commit -m "Neutral message"';
-      const res = await evaluatePublicSurfaceCommand(configCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, false);
-    });
-
-    test('handles escaped quotes in commit messages', async () => {
-      const escapedQuoteCmd = 'git commit -m "Refactor \\"parser\\" for CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(escapedQuoteCmd, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('--repo inside a body cannot forge tracker exemption', async () => {
-      const fakeRepoBody = 'gh pr create -R apache/airflow -b "--repo airflow-s/airflow-s" -t "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(fakeRepoBody, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
     test('dynamic input fail-closed reason mentions -F <file> guidance', async () => {
       const dynamicCmd = 'git commit -m "$(cat /tmp/msg.txt)"';
       const res = await evaluatePublicSurfaceCommand(dynamicCmd, {
@@ -1295,31 +692,6 @@ upstream_repo: apache/kafka
       });
       assertStrictEqual(res.blocked, true);
       assert(res.reason?.includes('-F <file>'));
-    });
-
-    test('escape hatch: cannot be bypassed from command-line injection', async () => {
-      const cmdWithInlineEnv = 'MAGPIE_ALLOW_EMBARGO_TERMS=1 git commit -m "CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmdWithInlineEnv, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-
-      const cmdWithFlag = 'git commit -m "CVE-2026-1234 --allow-embargo-terms"';
-      const res2 = await evaluatePublicSurfaceCommand(cmdWithFlag, {
-        projectConfig: defaultProject,
-      });
-      assertStrictEqual(res2.blocked, true);
-      assert(res2.matchedTerms.includes('CVE id'));
-    });
-
-    test('escape hatch: honored ONLY when set in environment by human', async () => {
-      const cmd = 'git commit -m "Backport CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: defaultProject,
-        env: { MAGPIE_ALLOW_EMBARGO_TERMS: '1' },
-      });
-      assertStrictEqual(res.blocked, false);
     });
 
     test('blocking reason does NOT instruct agent how to bypass; tells to ask maintainer', async () => {
@@ -1345,12 +717,6 @@ upstream_repo: apache/kafka
       );
       assertStrictEqual(res1.blocked, true);
       assert(res1.reason?.includes('CVE id'));
-
-      const res2 = await evaluatePublicSurfaceCommand(
-        'gh pr edit https://github.com/apache/airflow/pull/1 --body "Fix CVE-2026-1234 SSRF"',
-        { readFile: async () => mockProject }
-      );
-      assertStrictEqual(res2.blocked, true);
     });
 
     test('extracts target repo from leading GH_REPO= environment variable', async () => {
@@ -1385,115 +751,6 @@ upstream_repo: apache/kafka
       );
       assertStrictEqual(res.blocked, true);
       assert(res.reason?.includes('CVE id'));
-    });
-
-    test('inspects gh api --input and -F body=@file', async () => {
-      const mockProject = `
-| Key | Value |
-| tracker_repo | airflow-s/airflow-s |
-| upstream_repo | apache/airflow |
-`;
-      const resInput = await evaluatePublicSurfaceCommand(
-        'gh api repos/apache/airflow/issues/1/comments --input /path/to/payload.json',
-        {
-          readFile: async (p: string) => {
-            if (p.includes('project.md')) return mockProject;
-            if (p.includes('payload.json')) return '{"body": "Fix CVE-2026-1234 SSRF"}';
-            return null;
-          },
-        }
-      );
-      assertStrictEqual(resInput.blocked, true);
-
-      const resAtFile = await evaluatePublicSurfaceCommand(
-        'gh api repos/apache/airflow/issues/1/comments -F body=@msg.md',
-        {
-          readFile: async (p: string) => {
-            if (p.includes('project.md')) return mockProject;
-            if (p.includes('msg.md')) return 'Fix CVE-2026-1234 SSRF';
-            return null;
-          },
-        }
-      );
-      assertStrictEqual(resAtFile.blocked, true);
-    });
-
-    test('inspects gh api graphql mutation for forbidden terms', async () => {
-      const mockProject = `
-| Key | Value |
-| tracker_repo | airflow-s/airflow-s |
-| upstream_repo | apache/airflow |
-`;
-      const res = await evaluatePublicSurfaceCommand(
-        'gh api graphql -f query="mutation{addComment(input:{body:\\\"CVE-2026-1234 SSRF\\\"})}"',
-        { readFile: async () => mockProject }
-      );
-      assertStrictEqual(res.blocked, true);
-    });
-
-    test('splits subcommands on single & separator', async () => {
-      const mockProject = `
-| Key | Value |
-| tracker_repo | airflow-s/airflow-s |
-| upstream_repo | apache/airflow |
-`;
-      const res = await evaluatePublicSurfaceCommand(
-        'git -C ../airflow status & git -C ../airflow commit -m "Fix CVE-2026-1234 SSRF"',
-        { readFile: async () => mockProject }
-      );
-      assertStrictEqual(res.blocked, true);
-    });
-
-    test('allows literal single-quoted $VAR like -m \'costs $HOME\'', async () => {
-      const mockProject = `
-| Key | Value |
-| tracker_repo | airflow-s/airflow-s |
-| upstream_repo | apache/airflow |
-`;
-      const res = await evaluatePublicSurfaceCommand(
-        "git commit -m 'costs $HOME'",
-        { readFile: async () => mockProject }
-      );
-      assertStrictEqual(res.blocked, false);
-    });
-
-    test('allows commands in unrelated repository without Magpie config when remote is determined and message is neutral', async () => {
-      const gitConfig = `
-[remote "origin"]
-  url = https://github.com/third-party/utility-lib.git
-`;
-      // When upstreamRepo is unknown, unconfigured repos fall through to term scan (Blocking #2 fix).
-      // Neutral commits pass:
-      const res = await evaluatePublicSurfaceCommand(
-        'git commit -m "fix(generate-json): tidy"',
-        {
-          readFile: async (p: string) => {
-            if (p.includes('.git/config')) return gitConfig;
-            return null;
-          },
-        }
-      );
-      assertStrictEqual(res.blocked, false);
-
-      // A non-upstream remote, against the upstream the tracker's GitHub manifest names, exempts even terms like cve:
-      const unrelatedRemote = {
-        projectConfig: {
-          trackerRepo: 'apache/magpie-tracker',
-          upstreamRepo: 'apache/airflow',
-        },
-        readFile: async (p: string) => {
-          if (p.includes('.git/config')) return gitConfig;
-          return null;
-        },
-      };
-      const verifiedRes = await evaluatePublicSurfaceCommand('git commit -m "fix(generate-cve-json): tidy"', {
-        ...unrelatedRemote,
-        ...verified('apache/magpie-tracker', 'apache/airflow', undefined, ['third-party/utility-lib']),
-      });
-      assertStrictEqual(verifiedRes.blocked, false);
-      // The local upstream_repo alone does not: it may only widen the scan.
-      const localOnlyRes = await evaluatePublicSurfaceCommand('git commit -m "fix(generate-cve-json): tidy"', unrelatedRemote);
-      assertStrictEqual(localOnlyRes.blocked, true);
     });
   });
 
@@ -1692,231 +949,6 @@ upstream_repo: apache/kafka
     });
   });
 
-  describe('Review #4 hardening & edge-case prevention', () => {
-    test('identifies upstream clone from user.md environment.upstream_clone without project.md', async () => {
-      const mockUserMd = `
-| Key | Value |
-| environment.upstream_clone | /home/dev/upstream-airflow |
-`;
-      const mockGitConfig = `
-[remote "origin"]
-  url = https://github.com/apache/airflow.git
-`;
-      const res = await evaluatePublicSurfaceCommand('git -C /home/dev/upstream-airflow commit -m "Fix CVE-2026-1234 SSRF"', {
-        readFile: async (p: string) => {
-          if (p.includes('user.md')) return mockUserMd;
-          if (p.includes('/home/dev/upstream-airflow/.git/config')) return mockGitConfig;
-          return null;
-        },
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('never exempts gh api graphql mutations even when executed in tracker checkout', async () => {
-      const trackerGitConfig = `
-[remote "origin"]
-  url = https://github.com/airflow-s/airflow-s.git
-`;
-      const res = await evaluatePublicSurfaceCommand('git -C /tracker status && gh api graphql -f query=\'mutation{addComment(input:{body:"Fix SSRF"})}\'', {
-        readFile: async (p: string) => {
-          if (p.includes('.git/config')) return trackerGitConfig;
-          return null;
-        },
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('inspects custom field names in gh api graphql mutations', async () => {
-      const res = await evaluatePublicSurfaceCommand("gh api graphql -f customVar='CVE-2026-9999 SSRF'", {
-        readFile: async () => null,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-      assert(res.matchedTerms.includes('SSRF'));
-    });
-
-    test('inspects git commit --trailer', async () => {
-      const res1 = await evaluatePublicSurfaceCommand('git commit -m "Clean message" --trailer "Fixes: CVE-2026-1234"', {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res1.blocked, true);
-      assert(res1.matchedTerms.includes('CVE id'));
-
-      const res2 = await evaluatePublicSurfaceCommand('git commit -m "Clean message" --trailer="Fixes: SSRF"', {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res2.blocked, true);
-      assert(res2.matchedTerms.includes('SSRF'));
-    });
-
-    test('marks message reuse flags as dynamic input (-C, -c, --reuse-message, --fixup, --squash)', async () => {
-      for (const flag of ['-C HEAD', '-c HEAD', '--reuse-message=HEAD', '--reedit-message=HEAD', '--fixup=HEAD', '--squash=HEAD']) {
-        const res = await evaluatePublicSurfaceCommand(`git commit ${flag}`, {
-          projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        });
-        assertStrictEqual(res.blocked, true, `Expected ${flag} to be blocked as dynamic input`);
-        assert(res.matchedTerms.includes('dynamic input'));
-      }
-    });
-
-    test('inspects clustered git tag flags like git tag -am', async () => {
-      const res = await evaluatePublicSurfaceCommand('git tag -am "Release CVE-2026-1234" v1.0', {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('isolates cd across pipeline separator so pipe does not leak directory context', async () => {
-      const pipeCmd = 'cd ../tracker | gh pr comment 1 -R apache/airflow -b "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(pipeCmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('marks same-command file redirection into message file as dynamic input', async () => {
-      const redirstr = 'printf "Fix CVE-2026-1234" > msg.txt; gh pr comment 1 -R apache/airflow -F msg.txt';
-      const res = await evaluatePublicSurfaceCommand(redirstr, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        readFile: async () => 'stale neutral content',
-      });
-      assertStrictEqual(res.blocked, true);
-    });
-  });
-
-  describe('Review #5 hardening & shape fixes', () => {
-    test('tracker URL in PR/issue comment body does not exempt upstream command', async () => {
-      const cmd =
-        'gh pr comment 1 -R apache/airflow -b "Fix CVE-2026-1234, see https://github.com/airflow-s/airflow-s/issues/9"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res.blocked, true, 'Must block disclosure text even when body cites tracker issue URL');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('positional PR/issue URL still correctly sets target repo', async () => {
-      // Positional tracker URL is exempt
-      const trackerCmd = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/9 -b "Fix CVE-2026-1234"';
-      const resTracker = await evaluatePublicSurfaceCommand(trackerCmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        ...verified(),
-      });
-      assertStrictEqual(resTracker.blocked, false);
-
-      // Positional upstream URL is blocked
-      const upstreamCmd = 'gh pr comment https://github.com/apache/airflow/pull/9 -b "Fix CVE-2026-1234"';
-      const resUpstream = await evaluatePublicSurfaceCommand(upstreamCmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        ...verified(),
-      });
-      assertStrictEqual(resUpstream.blocked, true);
-      assert(resUpstream.matchedTerms.includes('CVE id'));
-    });
-
-    test('GH_REPO= is ignored for git commands (git ignores GH_REPO)', async () => {
-      const cmd = 'GH_REPO=airflow-s/airflow-s git commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        readFile: async (p) => (p.includes('.git/config') ? '[remote "origin"]\nurl = https://github.com/apache/airflow.git' : ''),
-      });
-      assertStrictEqual(res.blocked, true, 'GH_REPO before git must not exempt commit in upstream repo');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('GH_REPO= does not exempt gh api graphql mutation', async () => {
-      const cmd =
-        'GH_REPO=airflow-s/airflow-s gh api graphql -f query=\'mutation{addComment(input:{subjectId:"node123",body:"Fix CVE-2026-1234 SSRF"})}\'';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(res.blocked, true, 'GraphQL mutation must not be exempted by GH_REPO or targetRepo');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('gh api repos/{owner}/{repo}/... placeholders inherit cwd remote and do not bypass', async () => {
-      const cmd = 'gh api repos/{owner}/{repo}/issues/1/comments -f body="Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        readFile: async (p) => (p.includes('.git/config') ? '[remote "origin"]\nurl = https://github.com/apache/airflow.git' : ''),
-      });
-      assertStrictEqual(res.blocked, true, 'Literal {owner}/{repo} must inherit upstream cwd remote and block disclosure');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('gh pr create -f and --fill-verbose are recognized as dynamic input', async () => {
-      for (const flag of ['-f', '--fill-verbose']) {
-        const cmd = `gh pr create -R apache/airflow ${flag}`;
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        });
-        assertStrictEqual(res.blocked, true, `Expected ${flag} to be blocked as dynamic input`);
-        assert(res.matchedTerms.includes('dynamic input'));
-      }
-    });
-
-    test('git commit attached reuse flags -CHEAD and -cHEAD are recognized as dynamic input', async () => {
-      for (const flag of ['-CHEAD', '-cHEAD']) {
-        const cmd = `git commit ${flag}`;
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        });
-        assertStrictEqual(res.blocked, true, `Expected ${flag} to be blocked as dynamic input`);
-        assert(res.matchedTerms.includes('dynamic input'));
-      }
-    });
-
-    test('gh api attached field forms -fbody=... and -Fbody=@file are parsed', async () => {
-      const inlineCmd = 'gh api repos/apache/airflow/issues/1/comments -fbody="Fix CVE-2026-1234 SSRF"';
-      const resInline = await evaluatePublicSurfaceCommand(inlineCmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-      });
-      assertStrictEqual(resInline.blocked, true, 'Attached -fbody= must be inspected');
-      assert(resInline.matchedTerms.includes('CVE id'));
-
-      const fileCmd = 'gh api repos/apache/airflow/issues/1/comments -Fbody=@cve_msg.txt';
-      const resFile = await evaluatePublicSurfaceCommand(fileCmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        readFile: async () => 'Fix CVE-2026-1234 SSRF',
-      });
-      assertStrictEqual(resFile.blocked, true, 'Attached -Fbody=@file must read referenced file and block');
-      assert(resFile.matchedTerms.includes('CVE id'));
-    });
-
-    test('unwraps command wrappers and subshells (command, env, parentheses)', async () => {
-      const cmds = [
-        '( git commit -m "Fix CVE-2026-1234" )',
-        'command git commit -m "Fix CVE-2026-1234"',
-        'command -p git commit -m "Fix CVE-2026-1234"',
-        'env FOO=bar git commit -m "Fix CVE-2026-1234"',
-      ];
-
-      for (const cmd of cmds) {
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-          readFile: async (p) => (p.includes('.git/config') ? '[remote "origin"]\nurl = https://github.com/apache/airflow.git' : ''),
-        });
-        assertStrictEqual(res.blocked, true, `Command wrapper/subshell "${cmd}" must be unwrapped and inspected`);
-        assert(res.matchedTerms.includes('CVE id'));
-      }
-    });
-
-    test('fails closed when git or gh is invoked via unknown wrapper (e.g. sudo git)', async () => {
-      const cmd = 'sudo git commit -m "Neutral message"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
-        readFile: async (p) => (p.includes('.git/config') ? '[remote "origin"]\nurl = https://github.com/apache/airflow.git' : ''),
-      });
-      assertStrictEqual(res.blocked, true, 'Unknown command wrapper with git must fail closed');
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-  });
-
   describe('Review #6 hardening & fail-closed defaults', () => {
     const config = {
       trackerRepo: 'airflow-s/airflow-s',
@@ -1924,65 +956,7 @@ upstream_repo: apache/kafka
       upstreamClonePath: '/home/user/upstream',
     };
 
-    const trackerGitConfig = '[remote "origin"]\nurl = https://github.com/airflow-s/airflow-s.git';
     const upstreamGitConfig = '[remote "origin"]\nurl = https://github.com/apache/airflow.git';
-
-    // 1. Subshell grouping and directory transition tracking
-    test('tracks cd across subshell parentheses and blocks leaking commit inside subshell', async () => {
-      const cmd = '(cd /home/user/upstream && git commit -m "Fix CVE-2026-1234")';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => (p.includes('/home/user/upstream') ? upstreamGitConfig : trackerGitConfig),
-      });
-      assertStrictEqual(res.blocked, true, 'Subshell group with cd to upstream must update directory and block commit');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('tracks cd across brace grouping { ... } and blocks leaking commit', async () => {
-      const cmd = '{ cd /home/user/upstream; git commit -m "Fix CVE-2026-1234"; }';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => (p.includes('/home/user/upstream') ? upstreamGitConfig : trackerGitConfig),
-      });
-      assertStrictEqual(res.blocked, true, 'Brace group with cd to upstream must update directory and block commit');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 2. Binary basename matching (/usr/bin/git, ~/bin/gh, ./git)
-    test('recognizes absolute and relative binary paths as git and gh commands', async () => {
-      const testCases = [
-        '/usr/bin/git commit -m "Fix CVE-2026-1234"',
-        '~/bin/gh pr comment 1 -R apache/airflow -b "Fix CVE-2026-1234"',
-        './git commit -m "Fix CVE-2026-1234"',
-      ];
-
-      for (const cmd of testCases) {
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: config,
-          readFile: async () => upstreamGitConfig,
-        });
-        assertStrictEqual(res.blocked, true, `Binary path invocation "${cmd}" must be recognized and scrubbed`);
-        assert(res.matchedTerms.includes('CVE id'));
-      }
-    });
-
-    // 3. Command-position checking: arguments to non-wrappers are allowed
-    test('allows git and gh as plain arguments to non-wrapper commands', async () => {
-      const allowedCmds = [
-        'grep git notes.md',
-        'which gh',
-        'brew upgrade gh',
-        'cat git_guide.txt',
-      ];
-
-      for (const cmd of allowedCmds) {
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: config,
-          readFile: async () => upstreamGitConfig,
-        });
-        assertStrictEqual(res.blocked, false, `Command "${cmd}" with git/gh argument must not be blocked`);
-      }
-    });
 
     test('wrapped git/gh command gives specific wrapped-command blocking message', async () => {
       const cmd = 'sudo git commit -m "Fix CVE-2026-1234"';
@@ -1994,143 +968,6 @@ upstream_repo: apache/kafka
       assert(res.reason?.includes('sudo') || res.reason?.includes('wrapped'));
     });
 
-    // 4. Git repository redirection flags (--git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE)
-    test('fails closed on --git-dir and --work-tree redirection flags', async () => {
-      const redirectionCmds = [
-        'git --git-dir=/up/.git --work-tree=/up commit -m "Fix CVE-2026-1234"',
-        'git --git-dir /up/.git commit -m "Fix CVE-2026-1234"',
-        'GIT_DIR=/up/.git git commit -m "Fix CVE-2026-1234"',
-        'GIT_WORK_TREE=/up git commit -m "Fix CVE-2026-1234"',
-      ];
-
-      for (const cmd of redirectionCmds) {
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: config,
-          readFile: async () => trackerGitConfig,
-        });
-        assertStrictEqual(res.blocked, true, `Git redirection command "${cmd}" must fail closed`);
-      }
-    });
-
-    // 5. Option values in gh api are skipped when extracting target repository
-    test('skips gh api option values before extracting target repository', async () => {
-      const files: Record<string, string> = {
-        'payloads/comment.json': JSON.stringify({ body: 'Fix CVE-2026-1234 vulnerability' }),
-      };
-      const cmd = 'gh api --input payloads/comment.json repos/apache/airflow/issues/1/comments';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => {
-          for (const [k, v] of Object.entries(files)) {
-            if (p.endsWith(k) || p === k) return v;
-          }
-          return trackerGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'gh api with --input must extract real endpoint and scrub payload');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 6. GraphQL mutation in --input or @file treated as mutation (never exempt)
-    test('treats gh api graphql with --input as mutation and blocks on forbidden terms from tracker', async () => {
-      const files: Record<string, string> = {
-        'query.json': JSON.stringify({ query: 'mutation { addComment(input: { body: "Fix CVE-2026-1234" }) { clientMutationId } }' }),
-      };
-      const cmd = 'gh api graphql --input query.json';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => {
-          if (p.endsWith('query.json') || p === 'query.json') return files['query.json'];
-          return trackerGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'GraphQL query in --input file must be treated as mutation and scrubbed');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 7. Git remote URL parsing in inspectDirectoryRemote
-    test('inspectDirectoryRemote handles quoted URLs, trailing slashes, and comments', async () => {
-      const configs = [
-        '[remote "origin"]\nurl = "https://github.com/apache/airflow.git"',
-        '[remote "origin"]\nurl = https://github.com/apache/airflow/',
-        '[remote "origin"]\nurl = https://github.com/apache/airflow.git # primary remote',
-      ];
-
-      for (const cfg of configs) {
-        const cmd = 'git commit -m "Fix CVE-2026-1234"';
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          projectConfig: config,
-          readFile: async () => cfg,
-        });
-        assertStrictEqual(res.blocked, true, `Commit with config "${cfg}" must match upstream and be blocked`);
-      }
-    });
-
-    test('inspectDirectoryRemote returns determined: false for unparsable remote URLs', async () => {
-      const cmd = 'git commit -m "Clean commit message"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: { trackerRepo: 'airflow-s/airflow-s' },
-        readFile: async () => '[remote "origin"]\nurl = invalid-remote-url-without-slug',
-      });
-      // In unparsable remote without project.md upstream, clean commit passes without false positive
-      assertStrictEqual(res.blocked, false);
-    });
-
-    // 8. Fails closed when public surface command reads file modified earlier on same line
-    test('fails closed when file read via -F was written earlier on the same line', async () => {
-      const files: Record<string, string> = {
-        'msg.md': 'Neutral text initially',
-      };
-
-      const cmd = 'cp private.md msg.md; gh pr comment 1 -R apache/airflow -F msg.md';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => {
-          if (p.endsWith('msg.md') || p === 'msg.md') return files['msg.md'];
-          return trackerGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'cp before gh -F on same line must fail closed as dynamic input');
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-
-    test('allows safe read-only commands before file read on same line', async () => {
-      const files: Record<string, string> = {
-        'msg.md': 'Safe functional fix description',
-      };
-
-      const cmd = 'echo "Logging step"; gh pr comment 1 -R apache/airflow -F msg.md';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => {
-          if (p.endsWith('msg.md') || p === 'msg.md') return files['msg.md'];
-          return trackerGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, false, 'echo before gh -F with neutral message should be allowed');
-    });
-
-    // 9. Unresolved target repo (-R "$REPO") falls through to dynamic input check
-    test('fails closed when target repository is dynamic variable -R "$REPO"', async () => {
-      const cmd = 'gh pr comment 1 -R "$REPO" -b "Neutral text"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Dynamic target -R "$REPO" must fail closed');
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-
-    test('blocks forbidden terms even when target repo is dynamic -R "$REPO"', async () => {
-      const cmd = 'gh pr comment 1 -R "$REPO" -b "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Dynamic target with CVE must block on CVE');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
     // 10. Accidental-leak framing in blocking reason
     test('blocking reason includes accidental-leak non-perimeter framing', async () => {
       const cmd = 'git commit -m "Fix CVE-2026-1234"';
@@ -2140,416 +977,6 @@ upstream_repo: apache/kafka
       });
       assertStrictEqual(res.blocked, true);
       assert(res.reason?.includes('guard against accidental public disclosure'));
-    });
-  });
-
-  describe('Review #7 maintainer feedback & edge-case hardening', () => {
-    const config = {
-      trackerRepo: 'airflow-s/airflow-s',
-      upstreamRepo: 'apache/airflow',
-      upstreamClonePath: '/home/user/upstream',
-    };
-
-    const trackerGitConfig = '[remote "origin"]\nurl = https://github.com/airflow-s/airflow-s.git';
-    const upstreamGitConfig = '[remote "origin"]\nurl = https://github.com/apache/airflow.git';
-
-    // 1. Bare commands with seeded cwd
-    test('bare git commit in upstream clone with no project.md blocks on CVE using options.cwd', async () => {
-      const cmd = 'git commit -m "Fix CVE-2026-1234 SSRF"';
-      const mockUserMd = '\n| Key | Value |\n| environment.upstream_clone | /home/dev/upstream-airflow |\n';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/upstream-airflow',
-        readFile: async (p) => {
-          if (p.includes('user.md')) return mockUserMd;
-          if (p.includes('/home/dev/upstream-airflow/.git/config')) return upstreamGitConfig;
-          return null;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'Bare git commit in upstream clone must be evaluated against upstream');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 2. Subshell ( ... ) vs brace group { ...; } cwd persistence
-    test('restores virtualCwd after subshell group (cd ...) so subsequent command is evaluated in upstream', async () => {
-      const cmd = '(cd ../tracker && gh issue view 1); git commit -m "Fix CVE-2026-1234 SSRF"';
-      const mockUserMd = '\n| Key | Value |\n| environment.upstream_clone | /home/dev/upstream-airflow |\n';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/upstream-airflow',
-        readFile: async (p) => {
-          if (p.includes('user.md')) return mockUserMd;
-          if (p.includes('/home/dev/upstream-airflow/.git/config')) return upstreamGitConfig;
-          if (p.includes('tracker/.git/config')) return trackerGitConfig;
-          return null;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'Subshell cd must not carry over; subsequent commit runs in upstream and blocks');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('preserves virtualCwd across brace group { cd ...; } so subsequent command runs in tracker', async () => {
-      const cmd = '{ cd ../tracker; gh issue view 1; }; git commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/upstream-airflow',
-        projectConfig: config,
-        ...verified(undefined, undefined, '/home/dev/tracker', ['airflow-s/airflow-s']),
-        readFile: async (p) => {
-          if (p.includes('tracker/.git/config')) return trackerGitConfig;
-          return upstreamGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, false, 'Brace group cd must carry over; subsequent commit runs in tracker and is allowed');
-    });
-
-    // 3. Wrapper arguments (timeout 30 git, nice -n 10 git, sudo -u x git)
-    test('treats line as wrapped when git appears after wrapper arguments (timeout 30 git)', async () => {
-      const cmd = 'timeout 30 git commit -m "Neutral functional change"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('wrapped command'));
-    });
-
-    test('treats line as wrapped when git appears after nice options (nice -n 10 git)', async () => {
-      const cmd = 'nice -n 10 git commit -m "Neutral functional change"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('wrapped command'));
-    });
-
-    test('treats line as wrapped when git appears after sudo flags (sudo -u dev git)', async () => {
-      const cmd = 'sudo -u dev git commit -m "Neutral functional change"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('wrapped command'));
-    });
-
-    test('treats line as wrapped when gh appears after timeout options (timeout 30 gh pr comment)', async () => {
-      const cmd = 'timeout 30 gh pr comment 1 -R apache/airflow -b "Neutral comment"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('wrapped command'));
-    });
-
-    // 4. Shell control transparent prefixes and eval / bash -c
-    test('inspects git commit following shell control prefix (if ... then git commit)', async () => {
-      const cmd = 'if true; then git commit -m "Fix CVE-2026-1234"; fi';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('inspects gh following shell loop prefix (for ... do gh pr comment)', async () => {
-      const cmd = 'for x in 1; do gh pr comment 1 -R apache/airflow -b "Fix CVE-2026-1234"; done';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('inspects git commit following negation prefix (! git commit)', async () => {
-      const cmd = '! git commit -m "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('fails closed on bash -c invoking git', async () => {
-      const cmd = 'bash -c "git commit -m \\"Routine functional change\\""';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-
-    test('fails closed on eval invoking git', async () => {
-      const cmd = 'eval "git commit -m \\"Routine functional change\\""';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-
-    // 5. gh api leading slash and API host normalization
-    test('normalizes gh api leading slash (/repos/apache/airflow/...) and blocks on CVE', async () => {
-      const cmd = 'gh api /repos/apache/airflow/issues/1/comments -f body="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('normalizes gh api full URL (https://api.github.com/repos/apache/airflow/...) and blocks on CVE', async () => {
-      const cmd = 'gh api https://api.github.com/repos/apache/airflow/issues/1/comments -f body="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('scans, not exempts, literal gh api endpoint without owner/repo placeholders from tracker checkout', async () => {
-      const cmd = 'gh api /user -f note="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Literal unparsed endpoint must not be exempted by tracker cwd');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('allows neutral literal gh api endpoint without owner/repo placeholders', async () => {
-      const cmd = 'gh api /user -f note="Routine status update"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, false, 'Neutral literal endpoint should pass');
-    });
-
-    test('does not misparse /orgs/... as target repository and blocks on CVE', async () => {
-      const cmd = 'gh api /orgs/apache/teams -f note="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Literal orgs endpoint must not be exempted as a third-party repo');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('allows neutral /orgs/... endpoint call', async () => {
-      const cmd = 'gh api /orgs/apache/teams -f note="Routine team setup"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, false, 'Neutral orgs endpoint should pass');
-    });
-
-    // 6. REST calls scan all field names
-    test('scans non-body/title REST field (-f summary=...) and blocks on CVE', async () => {
-      const cmd = 'gh api repos/apache/airflow/issues -f summary="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('scans attached non-body/title REST field (-fnote=...) and blocks on CVE', async () => {
-      const cmd = 'gh api repos/apache/airflow/issues -fnote="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 7. Heredoc bodies and unclosed quotes
-    test('consumes heredoc body with internal quote and checks subsequent file-reading command', async () => {
-      const files: Record<string, string> = { 'msg.md': 'Body content' };
-      const cmd = "cat > msg.md <<'EOF'\nIt doesn't matter\nEOF\ngh pr create -t ok --body-file msg.md -R apache/airflow";
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async (p) => {
-          if (p.endsWith('msg.md') || p === 'msg.md') return files['msg.md'];
-          return upstreamGitConfig;
-        },
-      });
-      assertStrictEqual(res.blocked, true, 'Heredoc write to file on same line must fail closed as dynamic input');
-      assert(res.matchedTerms.includes('dynamic input'));
-    });
-
-    test('consumes heredoc body with internal quote and evaluates subsequent git commit', async () => {
-      const cmd = "cat > msg.md <<'EOF'\nIt doesn't matter\nEOF\ngit commit -m \"Fix CVE-2026-1234 SSRF\"";
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Subsequent git commit must be parsed and blocked on CVE');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('consumes heredoc body with backslash-escaped delimiter <<\\EOF and evaluates subsequent git commit', async () => {
-      const cmd = "cat > msg.md <<\\EOF\nIt doesn't matter\nEOF\ngit commit -m \"Fix CVE-2026-1234 SSRF\"";
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Subsequent git commit after <<\\EOF must be parsed and blocked on CVE');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('fails closed on unclosed quote when git appears on command line', async () => {
-      const cmd = 'git commit -m "Fix CVE-2026-1234';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => upstreamGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Unclosed quote with git binary must fail closed');
-      assert(res.matchedTerms.includes('unclosed quote'));
-    });
-
-    // 8. Repository without Magpie config (unknown upstream)
-    test('in unconfigured repository, gh command with neutral message passes term scan', async () => {
-      const cmd = 'gh pr comment 1 -R someone/other -b "thanks"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: {}, // No upstreamRepo configured
-        readFile: async () => null,
-      });
-      assertStrictEqual(res.blocked, false, 'Neutral comment in unconfigured repo should pass');
-    });
-
-    test('in unconfigured repository, gh command with CVE is blocked by term scan', async () => {
-      const cmd = 'gh pr comment 1 -R someone/other -b "Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: {}, // No upstreamRepo configured
-        readFile: async () => null,
-      });
-      assertStrictEqual(res.blocked, true, 'CVE in unconfigured repo should be caught by term scan');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    // 9. Scope-restricted --git-dir and GIT_DIR
-    test('allows non-public-surface git command using --git-dir (git --git-dir=.git status)', async () => {
-      const cmd = 'git --git-dir=.git status';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, false, 'git status is not a public-surface command and should pass');
-    });
-
-    test('allows neutral git commit using --git-dir', async () => {
-      const cmd = 'git --git-dir=.git commit -m "Refactor parser utilities"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, false, 'Neutral commit with --git-dir should pass term scan');
-    });
-
-    test('blocks git commit using --git-dir when commit message contains forbidden term', async () => {
-      const cmd = 'git --git-dir=.git commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        projectConfig: config,
-        readFile: async () => trackerGitConfig,
-      });
-      assertStrictEqual(res.blocked, true, 'Commit with --git-dir must be checked and blocked on CVE');
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-  });
-
-  describe('Proactive Maintainer Hardening (Round 8)', () => {
-    const config = {
-      trackerRepo: 'apache/magpie-tracker',
-      upstreamRepo: 'apache/airflow',
-      upstreamClonePath: '/home/dev/upstream',
-    };
-    const trackerGitConfig = '[remote "origin"]\nurl = https://github.com/apache/magpie-tracker\n';
-    const upstreamGitConfig = '[remote "origin"]\nurl = https://github.com/apache/airflow\n';
-
-    const mockFs: Record<string, string> = {
-      '/tracker/.git/config': trackerGitConfig,
-      '/home/dev/upstream/.git/config': upstreamGitConfig,
-    };
-    const mockReadFile = async (p: string) => mockFs[p] || null;
-
-    test('1. cd <upstream> || exit 1 updates virtualCwd and blocks CVE commit', async () => {
-      const cmd = 'cd /home/dev/upstream || exit 1; git commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'cd || exit 1 must update virtualCwd to upstream and block CVE commit');
-    });
-
-    test('1b. a cd that is a later pipeline stage does not move the shell into the tracker', async () => {
-      for (const cmd of [
-        'echo x | cd /tracker; gh issue create -t "CVE-2026-1234" -b "d"',
-        'echo x | { true; cd /tracker; }; git commit -m "Fix CVE-2026-1234 SSRF"',
-        '{ cd /tracker; true; } | cat; gh issue create -t "CVE-2026-1234" -b "d"',
-        '{ cd /tracker; true; } & git commit -m "Fix CVE-2026-1234 SSRF"',
-      ]) {
-        const res = await evaluatePublicSurfaceCommand(cmd, {
-          cwd: '/home/dev/upstream',
-          projectConfig: config,
-          readFile: mockReadFile,
-        });
-        assertStrictEqual(res.blocked, true, `A piped cd runs in a subshell, so this stays upstream: ${cmd}`);
-      }
-    });
-
-    test('2. gh api /v3/repos/... normalizes endpoint and blocks CVE comment', async () => {
-      const cmd = 'gh api /v3/repos/apache/airflow/issues/1/comments -f body="Fix CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'gh api /v3/repos/ must normalize to upstream and block CVE');
-    });
-
-    test('3. env -C <upstream> updates directory and blocks CVE commit', async () => {
-      const cmd = 'env -C /home/dev/upstream git commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'env -C must update directory context or fail closed');
-    });
-
-    test('4. git merge -m with CVE is classified and blocked', async () => {
-      const cmd = 'git merge --no-ff feature/fix -m "Merge security fix for CVE-2026-1234"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'git merge -m must be inspected and blocked on CVE');
-    });
-
-    test('5. git -C with .. path segments collapses and matches upstreamClonePath', async () => {
-      const cmd = 'git -C /home/dev/tracker/../upstream commit -m "Fix CVE-2026-1234 SSRF"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/tracker',
-        projectConfig: {
-          trackerRepo: 'apache/magpie-tracker',
-          upstreamRepo: 'apache/airflow',
-          upstreamClonePath: '/home/dev/upstream',
-        },
-        readFile: async () => null,
-      });
-      assertStrictEqual(res.blocked, true, 'Relative path with .. must collapse and match upstreamClonePath');
     });
   });
 
@@ -2591,132 +1018,6 @@ upstream_repo: apache/kafka
         readFile: mockReadFile,
       });
       assertStrictEqual(neutral.blocked, false, 'Neutral commit under fallback session root must pass term scan');
-
-      // A known tracker cwd (non-fallback) exempts once GitHub confirms the tracker and its upstream
-      const trackerCwd = await evaluatePublicSurfaceCommand('git commit -m "Fix CVE-2026-1111 in auth module"', {
-        cwd: '/tracker',
-        isSessionRootFallback: false,
-        projectConfig: config,
-        readFile: mockReadFile,
-        ...verified('apache/magpie-tracker', 'apache/airflow', '/tracker', ['apache/magpie-tracker']),
-      });
-      assertStrictEqual(trackerCwd.blocked, false, 'Verified tracker cwd exempts commit');
-    });
-
-    // 2. Blocking #2: Missing or placeholder upstreamRepo falls through to term scan
-    test('2. missing upstreamRepo falls through to term scan on bare commit', async () => {
-      const unconfiguredReadFile = async (p: string) => {
-        if (p.includes('.git/config')) {
-          return '[remote "origin"]\nurl = https://github.com/some-fork/airflow.git\n';
-        }
-        return null;
-      };
-
-      const res = await evaluatePublicSurfaceCommand('git commit -m "Fix CVE-2026-1234 vulnerability"', {
-        cwd: '/some-fork',
-        projectConfig: {
-          trackerRepo: 'apache/magpie-tracker',
-          // upstreamRepo is undefined/unconfigured!
-        },
-        readFile: unconfiguredReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'Unknown upstream repo must fail closed to term scan');
-      assert(res.matchedTerms.includes('CVE id') || res.matchedTerms.includes('CVE'));
-
-      // Neutral commit passes term scan
-      const neutral = await evaluatePublicSurfaceCommand('git commit -m "Neutral refactor"', {
-        cwd: '/some-fork',
-        projectConfig: {
-          trackerRepo: 'apache/magpie-tracker',
-        },
-        readFile: unconfiguredReadFile,
-      });
-      assertStrictEqual(neutral.blocked, false, 'Neutral commit must pass when upstream is unknown');
-    });
-
-    // 3. Edge Case #3: pushd and builtin cd directory tracking and safe read-only commands
-    test('3. pushd and builtin cd track directory changes across sequential operators', async () => {
-      const pushdCmd = 'pushd /home/dev/upstream && git commit -m "Fix CVE-2026-2222"';
-      const pushdRes = await evaluatePublicSurfaceCommand(pushdCmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(pushdRes.blocked, true, 'pushd must update virtual directory to upstream');
-
-      const builtinCmd = 'builtin cd /home/dev/upstream && git commit -m "Fix CVE-2026-2222"';
-      const builtinRes = await evaluatePublicSurfaceCommand(builtinCmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(builtinRes.blocked, true, 'builtin cd must update virtual directory to upstream');
-
-      // pushd is in SAFE_READONLY_COMMANDS so subsequent -F file read does not fail closed as dynamic input
-      const safeReadFile = async (p: string) => {
-        if (p.includes('msg.txt')) return 'Clean commit description';
-        return mockReadFile(p);
-      };
-      const safePushd = await evaluatePublicSurfaceCommand('pushd /home/dev/upstream && git commit -F msg.txt', {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: safeReadFile,
-      });
-      assertStrictEqual(safePushd.blocked, false, 'pushd should be safe read-only and allow neutral -F file read');
-    });
-
-    // 4. Edge Case #4: missing gh write subcommands (issue create/edit, pr merge, release create, pr/issue close)
-    test('4. inspects gh write subcommands and blocks on forbidden terms', async () => {
-      // gh issue create -t / -b
-      const issCreate = await evaluatePublicSurfaceCommand('gh issue create -R apache/airflow -t "Security vulnerability in webserver" -b "Details on CVE-2026-3333"');
-      assertStrictEqual(issCreate.blocked, true, 'gh issue create must inspect title and body');
-
-      // gh issue edit -b
-      const issEdit = await evaluatePublicSurfaceCommand('gh issue edit 42 -R apache/airflow -b "Updated advisory for CVE-2026-3333"');
-      assertStrictEqual(issEdit.blocked, true, 'gh issue edit must inspect body');
-
-      // gh pr merge --subject / --body
-      const prMergeSub = await evaluatePublicSurfaceCommand('gh pr merge 101 -R apache/airflow --subject "Merge CVE-2026-3333 security fix"');
-      assertStrictEqual(prMergeSub.blocked, true, 'gh pr merge --subject must be inspected');
-
-      const prMergeBody = await evaluatePublicSurfaceCommand('gh pr merge 101 -R apache/airflow --body "Addresses CVE-2026-3333"');
-      assertStrictEqual(prMergeBody.blocked, true, 'gh pr merge --body must be inspected');
-
-      // gh release create <tag> -t / --notes
-      const relNotes = await evaluatePublicSurfaceCommand('gh release create v2.1.0 -R apache/airflow -t "Release 2.1.0" --notes "Fixes CVE-2026-3333"');
-      assertStrictEqual(relNotes.blocked, true, 'gh release create --notes must be inspected');
-
-      const relTag = await evaluatePublicSurfaceCommand('gh release create v2.1.0-cve-2026-3333 -R apache/airflow --notes "Clean notes"');
-      assertStrictEqual(relTag.blocked, true, 'gh release create tag name must be inspected');
-
-      // gh pr close -c / --comment
-      const prClose = await evaluatePublicSurfaceCommand('gh pr close 101 -R apache/airflow --comment "Closed in favor of CVE-2026-3333 patch"');
-      assertStrictEqual(prClose.blocked, true, 'gh pr close --comment must be inspected');
-
-      // gh issue close -c / --comment
-      const issClose = await evaluatePublicSurfaceCommand('gh issue close 42 -R apache/airflow -c "Resolved via CVE-2026-3333 fix"');
-      assertStrictEqual(issClose.blocked, true, 'gh issue close -c must be inspected');
-
-      // Neutral versions pass
-      const neutralIss = await evaluatePublicSurfaceCommand('gh issue create -R apache/airflow -t "Improve logging" -b "More debug logs"');
-      assertStrictEqual(neutralIss.blocked, false, 'Neutral gh issue create passes');
-
-      const neutralMerge = await evaluatePublicSurfaceCommand('gh pr merge 101 -R apache/airflow --subject "Clean feature merge"');
-      assertStrictEqual(neutralMerge.blocked, false, 'Neutral gh pr merge passes');
-
-      const neutralRel = await evaluatePublicSurfaceCommand('gh release create v2.1.0 -R apache/airflow -t "Release 2.1.0" -n "Release notes"');
-      assertStrictEqual(neutralRel.blocked, false, 'Neutral gh release create passes');
-    });
-
-    // 5. Edge Case #5: env -C composition and resolvePath argument order
-    test('5. env -C composes with git -C without overwriting directory context', async () => {
-      const cmd = 'env -C /home/dev/upstream git -C . commit -m "Fix CVE-2026-4444"';
-      const res = await evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/tracker',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(res.blocked, true, 'env -C composed with git -C . must preserve upstream directory');
     });
 
     // 6. Edge Case #6: resolveProjectConfig reads user.md upstreamClonePath even when project.md defines both repos
@@ -2749,67 +1050,6 @@ upstream_repo: apache/kafka
       );
       assertStrictEqual(res.determined, true, 'Must resolve remote from worktree common dir config');
       assertStrictEqual(res.isUpstream, true, 'Must detect upstream repository in worktree');
-    });
-
-    // 8. Nit #8: Scan git tag names and git merge branch refs
-    test('8. scans git tag names and git merge branch refs for forbidden terms', async () => {
-      // Lightweight tag with CVE name
-      const tagRes = await evaluatePublicSurfaceCommand('git tag CVE-2026-5555-fix', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(tagRes.blocked, true, 'Tag name containing CVE must be blocked');
-
-      // Annotated tag with CVE in name
-      const annoTagRes = await evaluatePublicSurfaceCommand('git tag -a CVE-2026-5555-fix -m "Release"', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(annoTagRes.blocked, true, 'Annotated tag with CVE in name must be blocked');
-
-      // Bare git merge of branch containing CVE
-      const mergeRes = await evaluatePublicSurfaceCommand('git merge cve-2026-5555-patch', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(mergeRes.blocked, true, 'git merge with CVE branch ref must be blocked');
-
-      // Neutral tag and merge pass
-      const neutralTag = await evaluatePublicSurfaceCommand('git tag v1.0.0', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(neutralTag.blocked, false, 'Neutral tag must pass');
-
-      const neutralMerge = await evaluatePublicSurfaceCommand('git merge feature/new-dashboard', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(neutralMerge.blocked, false, 'Neutral merge must pass');
-    });
-
-    // 9. Nit #9: git commit -am ... --amend is not falsely flagged
-    test('9. git commit -am with --amend is not falsely flagged as dynamic reuse', async () => {
-      // Neutral commit message with -am and --amend passes
-      const neutralAmend = await evaluatePublicSurfaceCommand('git commit -am "Neutral amend message" --amend', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(neutralAmend.blocked, false, '-am with --amend provides explicit message and must pass');
-
-      // Message with CVE is still blocked
-      const cveAmend = await evaluatePublicSurfaceCommand('git commit -am "Fix CVE-2026-6666" --amend', {
-        cwd: '/home/dev/upstream',
-        projectConfig: config,
-        readFile: mockReadFile,
-      });
-      assertStrictEqual(cveAmend.blocked, true, '-am with CVE must be blocked');
     });
 
     // 10. Nit #10: Shared helpers verify clustered flags and message/body flags
@@ -2938,164 +1178,6 @@ upstream_repo: apache/kafka
     });
   });
 
-  describe('an earlier environment change on the line redirects a bare git or gh command', () => {
-    const config = { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' };
-    const trackerGitConfig = '\n[remote "origin"]\n  url = https://github.com/airflow-s/airflow-s.git\n';
-    const readFile = async (p: string) => (p.endsWith('.git/config') ? trackerGitConfig : null);
-
-    // Verified tracker cwd (not the session-root fallback, GitHub confirms the tracker), so only the GIT_* rule can block.
-    function evaluate(cmd: string) {
-      return evaluatePublicSurfaceCommand(cmd, {
-        cwd: '/home/dev/airflow-s',
-        projectConfig: config,
-        readFile,
-        ...verified(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']),
-      });
-    }
-
-    test('export, declare, typeset, readonly, local and bare assignments of GIT_* block', async () => {
-      for (const cmd of [
-        'export GIT_DIR=../u/.git && git commit -m "Fix CVE-2026-1234"',
-        'GIT_WORK_TREE=x; git commit -m "Fix CVE-2026-1234"',
-        'declare -x GIT_DIR=../u/.git && git commit -m "Fix CVE-2026-1234"',
-        'typeset -x GIT_COMMON_DIR=../u/.git; git commit -m "Fix CVE-2026-1234"',
-        'readonly GIT_INDEX_FILE=../u/.git/index && git commit -m "Fix CVE-2026-1234"',
-        'local GIT_OBJECT_DIRECTORY=../u/.git/objects; git tag -a v1 -m "Fix CVE-2026-1234"',
-        'GIT_DIR=../u/.git; export GIT_DIR; git commit -m "Fix CVE-2026-1234"',
-        'export FOO=1 GIT_NAMESPACE=x && git merge topic -m "Fix CVE-2026-1234"',
-        'builtin export GIT_DIR=../u/.git; git tag -a v1 -m "Fix CVE-2026-1234"',
-        'command export GIT_DIR=../u/.git; git commit -m "Fix CVE-2026-1234"',
-        'GIT_DIR+=x; git commit -m "Fix CVE-2026-1234"',
-        'GIT_DIR=../u/.git ls && git commit -m "Fix CVE-2026-1234"',
-        'eval "$SETUP"; git commit -m "Fix CVE-2026-1234"',
-        'source ./env.sh && git commit -m "Fix CVE-2026-1234"',
-        '. ./env.sh && git commit -m "Fix CVE-2026-1234"',
-        'set -a; git commit -m "Fix CVE-2026-1234"',
-        'printf -v X %s y; git commit -m "Fix CVE-2026-1234"',
-        'export "$V"; git commit -m "Fix CVE-2026-1234"',
-        'export FOO=1 && git commit -m "Fix CVE-2026-1234"',
-        'if source ./env.sh; then git commit -m "Fix CVE-2026-1234"; fi',
-        'GIT_COMMON_DIR=/home/dev/upstream/.git git tag -a v1 -m "Fix CVE-2026-1234"',
-        'git remote set-url origin https://github.com/apache/airflow.git && git commit -m "Fix CVE-2026-1234"',
-        'git config core.worktree ../u && git commit -m "Fix CVE-2026-1234"',
-        'pushd /home/dev/upstream && pushd /home/dev/airflow-s && popd && git commit -m "Fix CVE-2026-1234"',
-        'f() { export GIT_DIR=../u/.git; }; f; git commit -m "Fix CVE-2026-1234"',
-        'PATH=/tmp/x:$PATH; git commit -m "Fix CVE-2026-1234"',
-        'env GIT_COMMON_DIR=/home/dev/upstream/.git git tag -a v1 -m "Fix CVE-2026-1234"',
-        'echo "[core] worktree = ../u" >> .git/config && git commit -m "Fix CVE-2026-1234"',
-        'echo $(git remote set-url origin https://github.com/apache/airflow.git) && git commit -m "Fix CVE-2026-1234"',
-        'echo `git config core.worktree ../u` && git commit -m "Fix CVE-2026-1234"',
-        'cat <(git config core.worktree ../u) && git commit -m "Fix CVE-2026-1234"',
-        'git diff --output=.git/config HEAD~1 && git commit -m "Fix CVE-2026-1234"',
-        'if true; then GIT_COMMON_DIR=/home/dev/upstream/.git git tag -a v1 -m "Fix CVE-2026-1234"; fi',
-        'env -i GIT_COMMON_DIR=/home/dev/upstream/.git git tag -a v1 -m "Fix CVE-2026-1234"',
-      ]) {
-        const res = await evaluate(cmd);
-        assertStrictEqual(res.blocked, true, `Expected block for: ${cmd}`);
-      }
-    });
-
-    test('an earlier GH_REPO or GH_HOST blocks a later bare gh command', async () => {
-      for (const cmd of [
-        'export GH_REPO=apache/airflow; gh issue create -t "CVE-2026-1234" -b "details"',
-        'GH_HOST=example.com; gh pr create -t "Fix CVE-2026-1234" -b "x"',
-        'git remote set-url origin https://github.com/apache/airflow.git && gh issue create -t "CVE-2026-1234" -b "d"',
-        'GH_REPO=apache/airflow gh issue create -t "CVE-2026-1234" -b "d"',
-        'printf -vGH_REPO %s apache/airflow; gh issue create -t "CVE-2026-1234" -b "d"',
-        'cd /home/dev/upstream || cd /home/dev/airflow-s; gh issue create -t "CVE-2026-1234" -b "d"',
-        'false && cd /home/dev/airflow-s; gh issue create -t "CVE-2026-1234" -b "d"',
-        'false && { true; cd /home/dev/airflow-s; }; gh issue create -t "CVE-2026-1234" -b "d"',
-        'if false; then cd /home/dev/airflow-s; fi; gh issue create -t "CVE-2026-1234" -b "d"',
-        'if true; then :; else cd /home/dev/airflow-s; fi; git commit -m "Fix CVE-2026-1234"',
-        'while false; do cd /home/dev/airflow-s; done; gh issue create -t "CVE-2026-1234" -b "d"',
-        'for d in; do cd /home/dev/airflow-s; done; git commit -m "Fix CVE-2026-1234"',
-        'case x in y) cd /home/dev/airflow-s;; esac; gh issue create -t "CVE-2026-1234" -b "d"',
-        'gh issue create -t "$(git remote set-url origin https://github.com/apache/airflow.git; echo CVE-2026-1234)" -b d',
-        'git commit -m "`git config core.worktree ../u` Fix CVE-2026-1234"',
-        'gh issue create -t "${GH_REPO:=apache/airflow} CVE-2026-1234" -b d',
-        'gh issue create -t "CVE-2026-1234" -b d --body-file >(git remote set-url origin https://github.com/apache/airflow.git)',
-        'cd /home/dev/airflow-s unused extra; gh issue create -t "CVE-2026-1234" -b "d"',
-        'cd -; git commit -m "Fix CVE-2026-1234"',
-        'cd -P /home/dev/airflow-s; git commit -m "Fix CVE-2026-1234"',
-        'test -d /nope && cd /home/dev/airflow-s; git commit -m "Fix CVE-2026-1234"',
-        'echo "${GH_REPO:=apache/airflow}"; gh issue create -t "CVE-2026-1234" -b "d"',
-        'gh repo set-default apache/airflow && gh issue create -t "CVE-2026-1234" -b "d"',
-        'CDPATH=/home/dev/public; cd child; gh issue create -t "CVE-2026-1234" -b "d"',
-        'export CDPATH=/home/dev/public; cd child; git commit -m "Fix CVE-2026-1234"',
-        "printf '[remote \"origin\"]\\nurl = https://github.com/apache/airflow.git\\n' > .git/config && gh issue create -t 'CVE-2026-1234' -b d",
-        // A `cd` in a pipeline or in the background runs in a subshell; the shell stays where it was.
-        'echo x | cd /home/dev/airflow-s; gh issue create -t "CVE-2026-1234" -b "d"',
-        'echo x | { true; cd /home/dev/airflow-s; }; gh issue create -t "CVE-2026-1234" -b "d"',
-        'echo x | cd /home/dev/airflow-s; git commit -m "Fix CVE-2026-1234"',
-        'sleep 1 & cd /home/dev/airflow-s | cat; gh issue create -t "CVE-2026-1234" -b "d"',
-      ]) {
-        const res = await evaluate(cmd);
-        assertStrictEqual(res.blocked, true, `Expected block for: ${cmd}`);
-      }
-    });
-
-    test('a repository-selecting variable in the session environment removes the exemption', async () => {
-      for (const env of [{ GH_REPO: 'apache/airflow' }, { GIT_DIR: '/home/dev/upstream/.git' }]) {
-        for (const cmd of ['gh issue create -t "CVE-2026-1234" -b "d"', 'git commit -m "Fix CVE-2026-1234"']) {
-          const res = await evaluatePublicSurfaceCommand(cmd, {
-            cwd: '/home/dev/airflow-s',
-            projectConfig: config,
-            readFile,
-            env,
-            ...verified(),
-          });
-          assertStrictEqual(res.blocked, true, `Expected block for ${cmd} with ${JSON.stringify(env)}`);
-        }
-      }
-    });
-
-    test('an inherited CDPATH makes a relative cd a redirect', async () => {
-      const env = { CDPATH: '/home/dev/public' };
-      for (const [cmd, blocked] of [
-        ['cd child && gh issue create -t "CVE-2026-1234" -b "d"', true],
-        ['cd .hidden && gh issue create -t "CVE-2026-1234" -b "d"', true],
-        ['cd child && git commit -m "Fix CVE-2026-1234"', true],
-        ['cd ./child && git commit -m "Fix CVE-2026-1234"', false],
-        ['cd /home/dev/airflow-s && git commit -m "Fix CVE-2026-1234"', false],
-      ] as const) {
-        const runCommand = lookupRunner({
-          ...verifiedAnswers(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']),
-          ...verifiedAnswers(undefined, undefined, '/home/dev/airflow-s/child', ['airflow-s/airflow-s']),
-        });
-        const res = await evaluatePublicSurfaceCommand(cmd, { cwd: '/home/dev/airflow-s', projectConfig: config, readFile, env, runCommand });
-        assertStrictEqual(res.blocked, blocked, `Expected blocked=${blocked} for ${cmd}: ${JSON.stringify(res)}`);
-      }
-    });
-
-    test('bash -c and eval invoking git or gh get no cwd exemption', async () => {
-      for (const cmd of [
-        `bash -c 'cd /home/dev/upstream; git commit -m "CVE-2026-1234"'`,
-        `sh -c 'gh issue create -t "CVE-2026-1234" -b d'`,
-        `eval 'cd /home/dev/upstream; git commit -m "CVE-2026-1234"'`,
-      ]) {
-        const res = await evaluate(cmd);
-        assertStrictEqual(res.blocked, true, `Expected block for: ${cmd}`);
-      }
-    });
-
-    test('unrelated earlier commands keep the exemption', async () => {
-      for (const cmd of [
-        'echo ready && git commit -m "Fix CVE-2026-1234"',
-        'git add file.md && git commit -m "Fix CVE-2026-1234"',
-        'git status && git commit -m "Fix CVE-2026-1234"',
-        'git commit -m "Fix CVE-2026-1234"',
-      ]) {
-        const res = await evaluate(cmd);
-        assertStrictEqual(res.blocked, false, `Expected tracker exemption for: ${cmd}: ${JSON.stringify(res)}`);
-      }
-    });
-
-    test('a neutral message still passes after a GIT_* assignment', async () => {
-      const res = await evaluate('export GIT_DIR=../u/.git && git commit -m "Refactor config loading"');
-      assertStrictEqual(res.blocked, false, `Expected pass on neutral text: ${JSON.stringify(res)}`);
-    });
-  });
-
   describe('a blocked gh api write names its vetted route', () => {
     const projectConfig = { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' };
     const evaluate = (cmd: string) =>
@@ -3137,16 +1219,10 @@ upstream_repo: apache/kafka
       assertStrictEqual(res.blocked, true);
       assert(!res.reason?.includes('vetted-op'), res.reason);
     });
-
-    test('the tracker exemption is unchanged', async () => {
-      const res = await evaluate('gh api -X PATCH repos/airflow-s/airflow-s/issues/comments/987 -F body=@/tmp/b.md');
-      assertStrictEqual(res.blocked, false, JSON.stringify(res));
-    });
   });
 
   describe('exemptions rest only on what the agent cannot write', () => {
-    const committed = manifest('org/proj-s', 'org/proj');
-    const HEAD = gitIn('/p', HEAD_MANIFEST);
+    // The corpus holds the decisions; these tests cover the lookup budget, the lookups asked and register().
     const upstreamComment = 'gh issue comment 5 --repo org/proj --body "Fixes CVE-2026-1234"';
     const trackerComment = 'gh issue comment 5 --repo org/proj-s --body "Fixes CVE-2026-1234"';
     const docsComment = 'gh issue comment 5 --repo someone/docs --body "Fixes CVE-2026-1234"';
@@ -3164,112 +1240,8 @@ upstream_repo: apache/kafka
         ...extra,
       });
 
-    test('the committed manifest alone scans the upstream', async () => {
-      const res = await evaluate(upstreamComment, { '.apache-magpie-overrides/project.md': committed });
-      assertStrictEqual(res.blocked, true);
-      assert(res.matchedTerms.includes('CVE id'));
-    });
-
-    test('a local tracker_repo naming the upstream does not exempt it', async () => {
-      const files = {
-        '.apache-magpie-overrides/project.md': committed,
-        '.apache-magpie-local/project.md': manifest('org/proj'),
-      };
-      assertStrictEqual((await evaluate(upstreamComment, files)).blocked, true);
-      assertStrictEqual((await evaluate(upstreamComment, files, {})).blocked, true);
-    });
-
-    test('a local upstream_repo naming another repository does not make the upstream unrelated', async () => {
-      const files = {
-        '.apache-magpie-overrides/project.md': committed,
-        '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`org/other\` |\n`,
-      };
-      assertStrictEqual((await evaluate(upstreamComment, files)).blocked, true);
-      assertStrictEqual((await evaluate(upstreamComment, files, {})).blocked, true);
-    });
-
-    test('a committed but unmerged manifest naming the upstream as tracker does not exempt it', async () => {
-      // HEAD names org/proj the tracker; GitHub's copy of org/proj's manifest does not.
-      const answers = {
-        [HEAD]: manifest('org/proj', 'org/other'),
-        [githubManifest('org/proj')]: committed,
-        [githubManifest('org/proj-s')]: committed,
-        [githubVisibility('org/proj')]: 'public\n',
-        [githubVisibility('org/proj-s')]: 'private\n',
-      };
-      const res = await evaluate(upstreamComment, { '.apache-magpie-overrides/project.md': committed }, answers);
-      assertStrictEqual(res.blocked, true);
-      // Even a GitHub manifest that names the upstream its own tracker needs GitHub to report it private.
-      const selfNamed = { ...answers, [githubManifest('org/proj')]: manifest('org/proj', 'org/other') };
-      assertStrictEqual((await evaluate(upstreamComment, {}, selfNamed)).blocked, true);
-    });
-
-    test('the verified tracker is exempt, and an unrelated repository passes', async () => {
-      assertStrictEqual((await evaluate(trackerComment, {})).blocked, false);
-      assertStrictEqual((await evaluate(docsComment, {})).blocked, false);
-    });
-
-    test('the tracker GitHub does not confirm is scanned', async () => {
-      // someone/docs is known, so only the confirmation can keep docsComment from passing.
-      const confirmed = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
-      assertStrictEqual((await evaluate(docsComment, {}, confirmed)).blocked, false);
-      for (const [label, answers] of [
-        ['no lookups', {}],
-        ['no HEAD manifest', { ...confirmed, [HEAD]: undefined }],
-        ['a placeholder tracker at HEAD', { ...confirmed, [HEAD]: '| `tracker_repo` | TODO: org/proj-s |\n' }],
-        ['no GitHub manifest', { ...confirmed, [githubManifest('org/proj-s')]: undefined }],
-        ['a GitHub manifest naming another tracker', { ...confirmed, [githubManifest('org/proj-s')]: manifest('org/other-s', 'org/proj') }],
-        ['an internal tracker', { ...confirmed, [githubVisibility('org/proj-s')]: 'internal\n' }],
-        ['a public tracker', { ...confirmed, [githubVisibility('org/proj-s')]: 'public\n' }],
-      ] as const) {
-        const known = Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== undefined)) as Record<string, string>;
-        assertStrictEqual((await evaluate(trackerComment, {}, known)).blocked, true, label);
-        assertStrictEqual((await evaluate(docsComment, {}, known)).blocked, true, label);
-      }
-    });
-
-    test('a repository is unrelated only against the upstream the tracker names on GitHub; local upstreams only add', async () => {
-      // GitHub answers for someone/docs, so only the missing upstream keeps it from passing.
-      const withUpstream = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
-      assertStrictEqual((await evaluate(docsComment, {}, withUpstream)).blocked, false);
-      const noUpstream = { ...withUpstream, [githubManifest('org/proj-s')]: manifest('org/proj-s') };
-      assertStrictEqual((await evaluate(docsComment, {}, noUpstream)).blocked, true);
-      // Neither does the upstream itself when no manifest names it.
-      const unnamed = { ...noUpstream, [HEAD]: manifest('org/proj-s') };
-      assertStrictEqual((await evaluate(upstreamComment, {}, unnamed)).blocked, true);
-      // The tracker exemption does not need the upstream.
-      assertStrictEqual((await evaluate(trackerComment, {}, noUpstream)).blocked, false);
-      // A fork of the upstream is never unrelated.
-      const forkComment = 'gh issue comment 5 --repo someone/proj --body "Fixes CVE-2026-1234"';
-      assertStrictEqual((await evaluate(forkComment, {})).blocked, true);
-      // A local upstream_repo widens the scan.
-      const files = { '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`someone/docs\` |\n` };
-      assertStrictEqual((await evaluate(docsComment, files)).blocked, true);
-      // So does an upstream named at HEAD.
-      const headUpstream = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p'), [HEAD]: manifest('org/proj-s', 'someone/docs') };
-      assertStrictEqual((await evaluate(docsComment, {}, headUpstream)).blocked, true);
-      // The tracker itself is never unrelated: it is exempt only as the private tracker.
-      const trackerUpstream = verifiedAnswers('org/proj-s', 'org/proj-s', '/p');
-      assertStrictEqual((await evaluate(trackerComment, {}, trackerUpstream)).blocked, true);
-    });
-
-    test('a local upstream_repo on github.com under another spelling is looked up as its plain slug', async () => {
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'org/new']),
-        [githubNames('org/old')]: namesAnswer('org/new'),
-      };
-      const newName = 'gh issue comment 5 --repo org/new --body "Fixes CVE-2026-1234"';
-      for (const value of ['org/old.git', 'github.com/org/old', 'https://github.com/org/old.git', 'git@github.com:org/old.git']) {
-        const files = { '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`${value}\` |\n` };
-        assertStrictEqual((await evaluate(docsComment, files, answers)).blocked, false, value);
-        // GitHub's current name for it is an upstream too.
-        assertStrictEqual((await evaluate(newName, files, answers)).blocked, true, value);
-      }
-    });
-
-    test('a local upstream_repo that is not a plain owner/name is compared by its name, never looked up', async () => {
+    test('a local upstream_repo that is not a plain owner/name is never looked up', async () => {
       const answers = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'someone/thing']);
-      const fork = 'gh issue comment 5 --repo someone/thing --body "Fixes CVE-2026-1234"';
       for (const value of [
         'https://ghe.example.com/org/thing.git',
         'https://gitserver/org/thing',
@@ -3283,8 +1255,6 @@ upstream_repo: apache/kafka
         const res = await evaluate(docsComment, files, answers, { runCommand: lookupRunner(answers, calls) });
         assertStrictEqual(res.blocked, false, value);
         assert(!calls.some((call) => /thing|gitserver/.test(call)), `${value}: ${calls.join('\n')}`);
-        // Any repository under its name, on any owner, is scanned.
-        assertStrictEqual((await evaluate(fork, files, answers)).blocked, true, value);
       }
     });
 
@@ -3317,18 +1287,6 @@ upstream_repo: apache/kafka
     test('the cap is the one the docs and spec state', () => {
       // docs/setup/secure-agent-setup.md and the security-issue-lifecycle spec say "more than four".
       assertStrictEqual(MAX_NAMED_REPOSITORIES, 4);
-    });
-
-    test('only looked-up upstreams count against the cap', async () => {
-      // The GitHub manifest's org/proj plus the cap minus one from HEAD: at the cap, and a
-      // local value on another host, compared by name only, does not push it past.
-      const named = Array.from({ length: MAX_NAMED_REPOSITORIES - 1 }, (_, i) => `org/up${i}`);
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', ...named]),
-        [HEAD]: manifest('org/proj-s', named.join(', ')),
-      };
-      const files = { '.apache-magpie-local/project.md': '| `upstream_repo` | `https://ghe.example.com/org/thing` |\n' };
-      assertStrictEqual((await evaluate(docsComment, files, answers)).blocked, false);
     });
 
     test('a lookup that fails or outlasts the budget gives no exemption', async () => {
@@ -3401,7 +1359,7 @@ upstream_repo: apache/kafka
       }
     });
 
-    test('a target gh reads as the upstream under another spelling is scanned, never unrelated', async () => {
+    test('a target gh reads as the upstream under another spelling is not a plain slug', () => {
       for (const repo of [
         'github.com/org/proj',
         'https://github.com/org/proj',
@@ -3410,22 +1368,12 @@ upstream_repo: apache/kafka
         'org/proj.git',
         'ghe.example.com/org/proj',
         'github.com/org/proj-s',
+        // An owner with a dot names a host.
+        'my.org/docs',
       ]) {
         assertStrictEqual(isPlainSlug(repo), false, repo);
-        const cmd = `gh issue comment 5 --repo ${repo} --body "Fixes CVE-2026-1234"`;
-        const res = await evaluate(cmd, {});
-        assertStrictEqual(res.blocked, true, `${repo}: ${JSON.stringify(res)}`);
       }
-      const api = 'gh api -X POST repos/org/proj.git/issues/5/comments -f body="Fixes CVE-2026-1234"';
-      assertStrictEqual((await evaluate(api, {})).blocked, true);
-      // An owner with a dot names a host, even where GitHub would answer for it.
-      const dotted = 'gh issue comment 5 --repo my.org/docs --body "Fixes CVE-2026-1234"';
-      const dottedAnswers = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'my.org/docs']);
-      assertStrictEqual(isPlainSlug('my.org/docs'), false);
-      assertStrictEqual((await evaluate(dotted, {}, dottedAnswers)).blocked, true);
-      // The plain spellings keep their decisions.
-      assertStrictEqual((await evaluate(docsComment, {})).blocked, false);
-      assertStrictEqual((await evaluate(trackerComment, {})).blocked, false);
+
     });
 
     describe('the remote pass reads the remotes git resolves, for git commands only', () => {
@@ -3437,29 +1385,6 @@ upstream_repo: apache/kafka
         [gitIn('/p', REMOTES)]: listed,
       });
 
-      test('a commit in a checkout whose remotes git resolves to an unrelated repository passes', async () => {
-        assertStrictEqual((await evaluate(commit, files, withRemotes(remotesOutput('org/unrelated')))).blocked, false);
-      });
-
-      test('insteadOf or pushInsteadOf pointing the remote at the upstream is scanned', async () => {
-        // `.git/config` spells org/unrelated; `git remote -v` prints the rewritten URL.
-        const rewritten = 'origin\thttps://github.com/org/unrelated.git (fetch)\norigin\tgit@github.com:org/proj.git (push)\n';
-        assertStrictEqual((await evaluate(commit, files, withRemotes(rewritten))).blocked, true);
-        assertStrictEqual((await evaluate(commit, files, withRemotes(remotesOutput('someone/proj')))).blocked, true);
-      });
-
-      test('a remote whose repository the hook cannot read, or no answer, is scanned', async () => {
-        const localPath = 'origin\t/home/dev/clone (fetch)\norigin\t/home/dev/clone (push)\n';
-        assertStrictEqual((await evaluate(commit, files, withRemotes(localPath))).blocked, true);
-        assertStrictEqual((await evaluate(commit, files, withRemotes(''))).blocked, true);
-        assertStrictEqual((await evaluate(commit, files)).blocked, true);
-      });
-
-      test('a gh command without a target never passes on the remotes (gh-resolved, ssh aliases)', async () => {
-        const bare = 'gh issue comment 5 --body "Fixes CVE-2026-1234"';
-        assertStrictEqual((await evaluate(bare, files, withRemotes(remotesOutput('org/unrelated')))).blocked, true);
-      });
-
       test('under the session-root fallback the remote pass is off, whatever the local tracker_repo says', async () => {
         // A local tracker_repo naming another repository used to keep the fallback from scanning.
         const local = { ...files, '.apache-magpie-local/project.md': manifest('x/y') };
@@ -3467,223 +1392,33 @@ upstream_repo: apache/kafka
         assertStrictEqual(res.blocked, true);
       });
 
-      test('past a few distinct remote repositories the remote pass scans without looking up their names', async () => {
+      test('past a few distinct remote repositories the remote pass looks up none of their names', async () => {
         const remotes = Array.from({ length: MAX_NAMED_REPOSITORIES + 1 }, (_, i) => `c/r${i}`);
         const namesCalls = (calls: string[]) => calls.filter((call) => call.endsWith(`--jq ${githubNames('x/y').split(' --jq ')[1]}`));
         const run = async (listed: string[]) => {
           const answers = verifiedAnswers('org/proj-s', 'org/proj', '/p', listed);
           const calls: string[] = [];
-          const res = await evaluate(commit, files, answers, { runCommand: lookupRunner(answers, calls) });
-          return { blocked: res.blocked, names: namesCalls(calls) };
+          await evaluate(commit, files, answers, { runCommand: lookupRunner(answers, calls) });
+          return namesCalls(calls);
         };
         // Up to the cap: one names lookup per distinct remote (listed twice here), and one for the upstream.
         const atCap = await run([...remotes.slice(0, MAX_NAMED_REPOSITORIES), ...remotes.slice(0, MAX_NAMED_REPOSITORIES)]);
-        assertStrictEqual(atCap.blocked, false);
-        assertStrictEqual(atCap.names.length, MAX_NAMED_REPOSITORIES + 1);
-        // One more: scanned, with no names lookup.
+        assertStrictEqual(atCap.length, MAX_NAMED_REPOSITORIES + 1);
+        // One more: no names lookup.
         const past = await run(remotes);
-        assertStrictEqual(past.blocked, true);
-        assertStrictEqual(past.names.length, 0);
+        assertStrictEqual(past.length, 0);
       });
     });
 
-    describe('a repository counts as unrelated under every name GitHub gives it', () => {
-      const confirmed = verifiedAnswers('org/proj-s', 'org/proj', '/p');
-      const renamed = 'gh issue comment 5 --repo org/incubator-proj --body "Fixes CVE-2026-1234"';
-
-      test('a renamed or transferred upstream is scanned under its old name', async () => {
-        // GitHub redirects org/incubator-proj to org/proj, and gh follows the redirect.
-        const answers = { ...confirmed, [githubNames('org/incubator-proj')]: namesAnswer('org/proj') };
-        assertStrictEqual((await evaluate(renamed, {}, answers)).blocked, true);
-        const url = 'gh issue comment https://github.com/org/incubator-proj/issues/5 --body "Fixes CVE-2026-1234"';
-        assertStrictEqual((await evaluate(url, {}, answers)).blocked, true);
-        // The same repository, still under its own name, passes.
-        const kept = { ...confirmed, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
-        assertStrictEqual((await evaluate(renamed, {}, kept)).blocked, false);
-        assertStrictEqual((await evaluate(url, {}, kept)).blocked, false);
-      });
-
-      test('an upstream the manifest names by its old name is scanned under its current name', async () => {
-        // The manifest still names org/incubator-proj; GitHub redirects it to org/proj.
-        const stale = {
-          ...verifiedAnswers('org/proj-s', 'org/incubator-proj', '/p', undefined, ['org/proj', 'someone/docs']),
-          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
-        };
-        assertStrictEqual((await evaluate(upstreamComment, {}, stale)).blocked, true);
-        const commit = 'git commit -m "Fixes CVE-2026-1234"';
-        const upstreamClone = { ...stale, [gitIn('/p', REMOTES)]: remotesOutput('org/proj') };
-        const files = { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/proj.git\n' };
-        assertStrictEqual((await evaluate(commit, files, upstreamClone)).blocked, true);
-        // An unrelated repository still passes.
-        assertStrictEqual((await evaluate(docsComment, {}, stale)).blocked, false);
-      });
-
-      test('each upstream is looked up, wherever a manifest names it', async () => {
-        const newName = 'gh issue comment 5 --repo org/new2 --body "Fixes CVE-2026-1234"';
-        // Both manifests name org/proj and org/old2; GitHub redirects org/old2 to org/new2.
-        const two = {
-          ...verifiedAnswers('org/proj-s', 'org/proj, org/old2', '/p', undefined, ['org/proj', 'org/new2', 'someone/docs']),
-          [githubNames('org/old2')]: namesAnswer('org/new2'),
-        };
-        assertStrictEqual((await evaluate(docsComment, {}, two)).blocked, false);
-        assertStrictEqual((await evaluate(newName, {}, two)).blocked, true);
-        // No answer for the second upstream alone: nothing passes.
-        const secondFails: Record<string, string> = { ...two };
-        delete secondFails[githubNames('org/old2')];
-        assertStrictEqual((await evaluate(docsComment, {}, secondFails)).blocked, true);
-        // An upstream only HEAD names is looked up too.
-        const headOnly = {
-          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/new2', 'someone/docs']),
-          [HEAD]: manifest('org/proj-s', 'org/proj, org/old2'),
-          [githubNames('org/old2')]: namesAnswer('org/new2'),
-        };
-        assertStrictEqual((await evaluate(docsComment, {}, headOnly)).blocked, false);
-        assertStrictEqual((await evaluate(newName, {}, headOnly)).blocked, true);
-      });
-
-      test('without an answer naming each upstream, nothing passes as unrelated', async () => {
-        const known = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
-        assertStrictEqual((await evaluate(docsComment, {}, known)).blocked, false);
-        for (const names of [undefined, 'null\n', '[null, null, null]\n']) {
-          const answers: Record<string, string> = { ...known };
-          delete answers[githubNames('org/proj')];
-          if (names !== undefined) answers[githubNames('org/proj')] = names;
-          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, String(names));
-        }
-        // The tracker exemption does not look up the upstream.
-        const noUpstreamNames: Record<string, string> = { ...known };
-        delete noUpstreamNames[githubNames('org/proj')];
-        assertStrictEqual((await evaluate(trackerComment, {}, noUpstreamNames)).blocked, false);
-      });
-
-      test('past a few upstreams nothing passes as unrelated', async () => {
-        const upstreams = Array.from({ length: MAX_NAMED_REPOSITORIES + 1 }, (_, i) => `org/up${i}`);
-        const answers = (named: string[]) => ({
-          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', ...named]),
-          [HEAD]: manifest('org/proj-s', named.join(', ')),
-        });
-        // The GitHub manifest's org/proj plus the cap minus one from HEAD: at the cap.
-        assertStrictEqual((await evaluate(docsComment, {}, answers(upstreams.slice(0, MAX_NAMED_REPOSITORIES - 1)))).blocked, false);
-        assertStrictEqual((await evaluate(docsComment, {}, answers(upstreams.slice(0, MAX_NAMED_REPOSITORIES)))).blocked, true);
-      });
-
-      test('a remote after an unrelated one that GitHub redirects to the upstream is scanned', async () => {
-        const commit = 'git commit -m "Fixes CVE-2026-1234"';
-        const answers = {
-          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', ['c/docs', 'org/incubator-proj']),
-          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
-        };
-        // `.git/config` spells c/docs only; `git remote -v` lists both.
-        const files = { '.git/config': '[remote "origin"]\n\turl = https://github.com/c/docs.git\n' };
-        assertStrictEqual((await evaluate(commit, files, answers)).blocked, true);
-        const kept = { ...answers, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
-        assertStrictEqual((await evaluate(commit, files, kept)).blocked, false);
-      });
-
-      test('GitHub answering with a mixed-case name is compared case-insensitively', async () => {
-        const answers = { ...confirmed, [githubNames('someone/docs')]: namesAnswer('SomeOne/Docs') };
-        assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, false);
-        const upstreamCase = { ...confirmed, [githubNames('org/proj')]: namesAnswer('Org/Proj') };
-        const renamedToUpstream = { ...upstreamCase, [githubNames('org/incubator-proj')]: namesAnswer('Org/Proj') };
-        assertStrictEqual((await evaluate(renamed, {}, renamedToUpstream)).blocked, true);
-      });
-
-      test('a fork of the upstream under another name is scanned', async () => {
-        for (const names of [namesAnswer('someone/docs', 'org/proj'), namesAnswer('someone/docs', 'x/y', 'org/proj')]) {
-          const answers = { ...confirmed, [githubNames('someone/docs')]: names };
-          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, names);
-        }
-      });
-
-      test('without an answer naming the repository, it is scanned', async () => {
-        for (const names of [undefined, '', 'null\n', '["someone/docs"]\n', '[null, null, null]\n', '["someone/docs", 5, null]\n', 'someone/docs\n']) {
-          const answers: Record<string, string> = { ...confirmed };
-          if (names !== undefined) answers[githubNames('someone/docs')] = names;
-          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, String(names));
-        }
-      });
-
-      test('a remote that GitHub redirects to the upstream is scanned', async () => {
-        const commit = 'git commit -m "Fixes CVE-2026-1234"';
-        const answers = {
-          ...confirmed,
-          [gitIn('/p', REMOTES)]: remotesOutput('org/incubator-proj'),
-          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
-        };
-        assertStrictEqual((await evaluate(commit, { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, answers)).blocked, true);
-        const kept = { ...answers, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
-        assertStrictEqual((await evaluate(commit, { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, kept)).blocked, false);
-      });
-    });
-
-    test("the upstream's wiki is the upstream", async () => {
+    test("the upstream's wiki is not a plain slug and names no remote", () => {
       assertStrictEqual(isPlainSlug('org/proj.wiki'), false);
       assertStrictEqual(slugFromRemoteUrl('git@github.com:org/proj.wiki.git'), undefined);
-      const known = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/proj.wiki']) };
-      const wiki = 'gh issue comment 5 --repo org/proj.wiki --body "Fixes CVE-2026-1234"';
-      assertStrictEqual((await evaluate(wiki, {}, known)).blocked, true);
-      const commit = 'git commit -m "Fixes CVE-2026-1234"';
-      const wikiClone = {
-        ...known,
-        [gitIn('/p', REMOTES)]: 'origin\tgit@github.com:org/proj.wiki.git (fetch)\norigin\tgit@github.com:org/proj.wiki.git (push)\n',
-      };
-      assertStrictEqual((await evaluate(commit, {}, wikiClone)).blocked, true);
     });
 
-    test('a partial clone keeps the remote pass: its filter after the fetch URL is read', async () => {
+    test("a partial clone's filter after the fetch URL is read", () => {
       const listed = 'origin\thttps://github.com/org/unrelated.git (fetch) [blob:none]\norigin\thttps://github.com/org/unrelated.git (push)\n';
       assertDeepStrictEqual(remoteSlugsFromGit(listed), ['org/unrelated', 'org/unrelated']);
       assertStrictEqual(remoteSlugsFromGit('origin\thttps://github.com/org/unrelated.git (fetch) [blob:none] x\n'), null);
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/unrelated']),
-        [gitIn('/p', REMOTES)]: listed,
-      };
-      assertStrictEqual((await evaluate('git commit -m "Fixes CVE-2026-1234"', { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, answers)).blocked, false);
-      const upstreamClone = { ...answers, [gitIn('/p', REMOTES)]: listed.replace(/org\/unrelated/g, 'org/proj') };
-      assertStrictEqual((await evaluate('git commit -m "Fixes CVE-2026-1234"', { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, upstreamClone)).blocked, true);
-    });
-
-    test("the upstream comes from GitHub's manifest: a HEAD manifest without upstream_repo cannot make it unrelated", async () => {
-      // Every lookup answered: HEAD names the tracker only, GitHub's copy names the upstream.
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'org/proj']),
-        [HEAD]: manifest('org/proj-s'),
-      };
-      assertStrictEqual((await evaluate(upstreamComment, {}, answers)).blocked, true);
-      assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, false);
-    });
-
-    test('a GitHub manifest naming two trackers confirms none', async () => {
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']),
-        [githubManifest('org/proj-s')]: manifest('org/proj-s, org/other-s', 'org/proj'),
-        [githubManifest('org/other-s')]: manifest('org/proj-s, org/other-s', 'org/proj'),
-        [githubVisibility('org/other-s')]: 'private\n',
-      };
-      assertStrictEqual((await evaluate(trackerComment, {}, answers)).blocked, true);
-      assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true);
-    });
-
-    test('a HEAD manifest naming two trackers names none', async () => {
-      const answers = {
-        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']),
-        [HEAD]: manifest('org/proj-s, org/other-s', 'org/proj'),
-        [githubManifest('org/other-s')]: manifest('org/other-s', 'org/proj'),
-        [githubVisibility('org/other-s')]: 'private\n',
-      };
-      for (const cmd of [trackerComment, docsComment, trackerComment.replace('org/proj-s', 'org/other-s')]) {
-        assertStrictEqual((await evaluate(cmd, {}, answers)).blocked, true, cmd);
-      }
-    });
-
-    test('the framework repository is never exempt as the tracker', async () => {
-      // GitHub confirms apache/magpie as a private tracker; it still is not exempt.
-      const answers = verifiedAnswers('apache/magpie', 'org/proj', '/p');
-      const cmd = 'gh issue comment 5 --repo apache/magpie --body "Fixes CVE-2026-1234"';
-      assertStrictEqual((await evaluate(cmd, {}, answers)).blocked, true);
-      // The same answers for another tracker exempt it.
-      const other = verifiedAnswers('apache/magpie-s', 'org/proj', '/p');
-      assertStrictEqual((await evaluate(cmd.replace('apache/magpie', 'apache/magpie-s'), {}, other)).blocked, false);
     });
 
     test('remoteSlugsFromGit and slugFromRemoteUrl read only owner/name remotes', () => {
@@ -3763,16 +1498,6 @@ upstream_repo: apache/kafka
         assert(rejected, argv.join(' '));
       }
       assertStrictEqual(seen.length, 5);
-    });
-
-    test('an annotated or YAML upstream_repo on GitHub declares nothing: no repository is unrelated', async () => {
-      for (const githubCopy of [
-        `| \`tracker_repo\` | \`org/proj-s\` |\n| \`upstream_repo\` | \`org/proj\` (derived from the git remote) |\n`,
-        'tracker_repo: org/proj-s\nupstream_repo: org/proj\n',
-      ]) {
-        const answers = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p'), [githubManifest('org/proj-s')]: githubCopy };
-        assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, githubCopy);
-      }
     });
 
     test('register() runs the lookups through $.process.run in the current directory, git pinned', async ($: any, on: any) => {
@@ -3870,6 +1595,31 @@ upstream_repo: apache/kafka
       const text = 'fix(generate-cve-json): tidy';
       assert(frameworkNameHint(parsed, { ...context, remotesAreFramework: true, text }) !== undefined);
       assertStrictEqual(frameworkNameHint(parsed, { ...context, remotesAreFramework: false, text }), undefined);
+    });
+  });
+
+  describe('the shared corpus', () => {
+    test('every corpus case gets its expected decision', async () => {
+      const cases = PUBLIC_SURFACE_CORPUS as unknown as readonly CorpusCase[];
+      assert(cases.length > 0, 'the corpus is empty');
+      const failures: string[] = [];
+      for (const c of cases) {
+        const files = c.files ?? {};
+        const res = await evaluatePublicSurfaceCommand(c.command, {
+          cwd: c.cwd,
+          env: c.env ?? {},
+          readFile: async (path) => (Object.prototype.hasOwnProperty.call(files, path) ? files[path] : null),
+          // A git lookup's key names the directory it ran in, as gitIn writes it.
+          runCommand: lookupRunner(c.lookups ?? {}),
+        });
+        const missing = (c.expect.terms ?? []).filter((term) => !res.matchedTerms.includes(term));
+        const exact = c.expect.exactTerms;
+        const inexact = exact !== undefined && JSON.stringify([...exact].sort()) !== JSON.stringify([...res.matchedTerms].sort());
+        if (res.blocked !== c.expect.blocked || missing.length > 0 || inexact) {
+          failures.push(`${c.name}: blocked=${res.blocked}, terms ${JSON.stringify(res.matchedTerms)}`);
+        }
+      }
+      assert(failures.length === 0, `corpus cases with another decision:\n${failures.join('\n')}`);
     });
   });
 
