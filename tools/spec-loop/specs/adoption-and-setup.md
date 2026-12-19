@@ -668,7 +668,7 @@ committed version with drift detection.
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
   the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488); a pinned snapshot uses
+  with exit 2 when the launcher is missing (#2488) or the engine exits with anything but 0 or 2 (#3106); a pinned snapshot uses
   the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
 - **Staged guard engine on snapshot installs.** Every snapshot-install guard
   registration (the Claude Code `settings.local.json` hook, Codex, Copilot

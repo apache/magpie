@@ -280,7 +280,7 @@ adopter-facing page.
   share one registration.
   The hook starts the engine as `PYTHONPATH=<engine src> magpie-python -m
   agent_guard` and, when the launcher is not on `PATH`, blocks with exit 2 and
-  prints `uv python install 3.14` and the install command (#2488);
+  prints `uv python install 3.14` and the install command (#2488), and turns any engine exit other than 0 or 2 into a block with exit 2 (#3106);
   `magpie-agent-guard` and `magpie-vetted-ops` each carry
   `launcher/magpie-python`, a copy of `plugins/magpie-setup/launcher/magpie-python`, for
   that message to name (vetted-ops' session hook also runs through it);

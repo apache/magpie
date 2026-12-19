@@ -287,7 +287,9 @@ The plugin's
 [`hooks/hooks.json`](../../plugins/magpie-agent-guard/hooks/hooks.json)
 registers the `PreToolUse` hook and resolves the engine from the plugin root
 with `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, so the guard runs out of
-the installed plugin. **No
+the installed plugin.
+The hook fails closed: a missing `magpie-python` launcher, or a guard engine that exits with anything but `0` or `2`, blocks the call with exit `2` (#3106).
+**No
 file is copied into any repository, no `settings.local.json` entry is written,
 and a git worktree needs no seeding** — it is an ordinary checkout, and the
 guard is active in it the moment the plugin is installed.

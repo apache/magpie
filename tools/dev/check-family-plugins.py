@@ -351,9 +351,13 @@ _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
 # install commands itself, since the blocked agent cannot run a skill for them.
 # Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
 _LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
+# Fail closed on an engine failure too: Claude Code and Codex run the command on any
+# exit but 2, so only the engine's own 0 or 2 passes and anything else blocks (#3106).
+_ENGINE_FAILED = "rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s)\\n' \"$rc\" >&2; exit 2"
 AGENT_GUARD_HOOK_COMMAND = (
     _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/launcher/magpie-python")
-    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" exec magpie-python -m agent_guard'
+    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" magpie-python -m agent_guard; '
+    + _ENGINE_FAILED
 )
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
 # from a skill's Bash call — but it is a substrate plugin for the *other* half of
