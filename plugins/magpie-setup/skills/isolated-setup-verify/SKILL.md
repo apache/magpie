@@ -113,11 +113,11 @@ The canonical list lives in
 Walk each in order.
 
 **Run the checker first.** Checks 1 to 6, the static parts of 8, 9 and 19, and 11 are mechanical, and so are the conditions that make 9, 10, 12, 13, 15, 16, 17 and 19 apply; a read-only checker decides them.
-Run it in the sandbox from the project root, with every skill's pre-flight `PYTHONPATH`:
+Get the [`host-probes`](../isolated-setup-update/host-probes.md) report first, then run it in the sandbox from the project root, with every skill's pre-flight `PYTHONPATH`:
 
 ```bash
 PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-  magpie-python -P -m setup_preflight.isolated_verify check --project-root .
+  magpie-python -P -m setup_preflight.isolated_verify check --project-root . --host-probes <file>
 ```
 
 In the framework checkout put `plugins/magpie-setup/skills/setup` on `PYTHONPATH` instead, and on a pinned snapshot `.apache-magpie/tools/setup-preflight/src`.
@@ -234,7 +234,7 @@ At or above the floor, suggest `@latest` if it is not already the newest, as a n
 19. **Host-only uv and prek state** (the checker, static half).
     Only when the sandbox is enabled; otherwise **n/a**.
     The checker decides 19a–19e from the merged settings, `~/.config/uv/uv.toml` and the pnpm home on disk ([rules](manual-checks.md#check-19--host-only-uv-and-prek-state)).
-    Report its finding with the evidence; `~/.config/uv/uv.toml` is read-denied in the sandbox, so 19b usually comes back `unknown`: read it with the file-reading tool and finish 19b from those rules.
+    Report its finding with the evidence; `~/.config/uv/uv.toml` is read-denied in the sandbox, so 19b takes its `cache-dir` from `--host-probes`, and without that comes back `unknown`: then read it with the file-reading tool and finish 19b from those rules.
     Then run the probes it lists under `manual` (19c's `uv cache dir`, 19d's write probe and dispatcher rule) as standalone Bash calls, judged by the same rules: a probe that reaches the host cache or `~/.cache/prek` is ✗.
     [Why](https://magpie.apache.org/docs/setup/secure-agent-setup/#host-only-uv-state).
 

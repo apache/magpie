@@ -2569,7 +2569,7 @@ def test_a_read_cannot_probe_an_unlisted_directory(
         assert "is not a checkout your" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("operation", ["approval-status", "source"])
+@pytest.mark.parametrize("operation", ["approval-status", "source", "host-probes"])
 def test_policy_from_is_refused_where_it_would_be_ignored(
     operation: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

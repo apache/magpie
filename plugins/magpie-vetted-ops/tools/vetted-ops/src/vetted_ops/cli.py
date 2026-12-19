@@ -63,7 +63,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, discussions, procedures, tracker_backends, transient, trust, wiki
+from . import cve_tool, discussions, host_probes, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
 from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
 from .safe_read import unlink_regular_file
@@ -79,6 +79,8 @@ EXIT_UNLISTED = 5
 #: The `vetted-op-read` subcommand that reports whether the discovered policy is approved.
 APPROVAL_STATUS = "approval-status"
 SOURCE = "source"
+#: The `vetted-op-read` subcommand that reports the secure-setup facts the sandbox hides (host_probes.py).
+HOST_PROBES = "host-probes"
 #: The `vetted-op-read` subcommand that checks a tracker-write batch (see batch.py).
 BATCH_CHECK = "batch-check"
 
@@ -376,7 +378,7 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         "operation",
         nargs="?",
         help="operation name, or 'list-ops' / 'policy'"
-        + (" / 'approval-status' / 'source' / 'batch-check'" if read_only else ""),
+        + (" / 'approval-status' / 'source' / 'host-probes' / 'batch-check'" if read_only else ""),
     )
     parser.add_argument("params", nargs="*", help="operation parameters, positionally")
     args = parser.parse_args(argv)
@@ -389,13 +391,15 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
             print(f"{kind}  {name:<22} {' '.join(op.params)}\n        {op.summary}")
         return EXIT_OK
 
-    if args.policy_from is not None and args.operation in (APPROVAL_STATUS, SOURCE):
+    if args.policy_from is not None and args.operation in (APPROVAL_STATUS, SOURCE, HOST_PROBES):
         print(f"{prog}: refused: {args.operation} takes no --policy-from", file=sys.stderr)
         return EXIT_USAGE
     if read_only and args.operation == APPROVAL_STATUS:
         return _approval_status(args, prog)
     if read_only and args.operation == SOURCE:
         return _source(args, prog)
+    if read_only and args.operation == HOST_PROBES:
+        return _host_probes(args, prog)
 
     # Every entry point runs outside the sandbox, so a policy it acts on must
     # be one the agent cannot write. `--config` names any file, including one
@@ -583,6 +587,27 @@ def _source(args: argparse.Namespace, prog: str) -> int:
         print(f"{prog}: refused: {SOURCE} takes no options or parameters", file=sys.stderr)
         return EXIT_USAGE
     print(json.dumps(stable_source()))
+    return EXIT_OK
+
+
+def _host_probes(args: argparse.Namespace, prog: str) -> int:
+    """Print the secure-setup facts the sandbox hides, as one JSON object (see host_probes.py).
+
+    Like `source`, it takes nothing: the files it reads are fixed, so it cannot
+    be aimed at another one, and it prints derived facts, never a file's content.
+    """
+    if (
+        args.config is not None
+        or args.caller is not None
+        or args.save is not None
+        or args.dry_run
+        or args.expected_block_hash is not None
+        or args.update_only
+        or args.params
+    ):
+        print(f"{prog}: refused: {HOST_PROBES} takes no options or parameters", file=sys.stderr)
+        return EXIT_USAGE
+    print(json.dumps(host_probes.probe()))
     return EXIT_OK
 
 
