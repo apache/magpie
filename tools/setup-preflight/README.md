@@ -150,6 +150,19 @@ In the framework checkout, the same thing through the workspace:
 uv run --directory tools/setup-preflight --project . setup-preflight --skill … --hash …
 ```
 
+[`setup-detect-harness`](../../plugins/magpie-setup/skills/detect-harness/SKILL.md) also runs independently of pre-flight.
+
+```bash
+magpie-python -I <framework>/plugins/magpie-setup/skills/setup/setup_preflight/harness.py
+```
+
+The result is a routing hint, for example `{"harness":"codex"}`.
+Dedicated session markers outrank agent names and inherited fallbacks.
+Conflicting markers give `unknown`.
+Use `--require-session` to exclude name-only hints.
+To check a saved result, pass its exit status to `--validate-result` and its stdout on stdin.
+Invalid reports and inputs over 16 KiB return only `{"harness":"unknown"}`.
+
 ## Template scaffold
 
 `setup install` Step 9 scaffolds `.apache-magpie-overrides/` from the shipped
