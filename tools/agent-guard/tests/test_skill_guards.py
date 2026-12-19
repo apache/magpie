@@ -130,6 +130,50 @@ def test_mention_others_pr_still_denied_when_operator_known(monkeypatch):
     assert reason and "bob" in reason and "mention" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        'GH_REPO=apache/up gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'export GH_REPO=apache/up; gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'cd "$D" && gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'echo 5 | xargs gh pr comment --body "<!-- pr-triage --> @maint ping"',
+    ],
+)
+def test_mention_author_is_unverifiable_where_the_default_repository_is_unknown(monkeypatch, command):
+    # Without `--repo`, `gh pr view 5` here would read the PR of this
+    # directory's default repository, while the comment may land on another:
+    # the own-PR exemption must not widen from that answer.
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        return "alice"
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch(command)
+    assert reason and "could not be verified" in reason and "--repo" in reason
+    assert not any(args[:3] == ["gh", "pr", "view"] for args in calls)
+
+
+def test_mention_named_repository_resolves_the_author_where_the_directory_is_unknown(monkeypatch):
+    monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice", operator="alice")))
+    command = 'cd "$D" && gh pr comment 5 --repo apache/up --body "<!-- pr-triage --> @maint ping"'
+    assert dispatch(command) is None
+    url = 'cd "$D" && gh pr comment https://github.com/apache/up/pull/5 --body "<!-- pr-triage --> @maint"'
+    assert dispatch(url) is None
+
+
+def test_mention_body_file_where_the_directory_is_unknown_is_uninspectable(monkeypatch, tmp_path):
+    # The relative file `gh` opens is in a directory the guard cannot know;
+    # one of the same name here is not it.
+    (tmp_path / "note.md").write_text("plain text", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice")))
+    reason = dispatch('cd "$D" && gh pr comment 5 --body-file note.md')
+    assert reason and "cannot be inspected" in reason
+    assert dispatch("gh pr comment 5 --body-file note.md") is None
+
+
 def test_mention_app_author_allowed(monkeypatch):
     # `gh pr view --json author` reports a GitHub App author as `app/<slug>`,
     # while its @-mention handle is `<slug>`: `@dependabot rebase` on a
@@ -183,7 +227,6 @@ def test_mention_override(monkeypatch):
 
 
 def test_graphql_review_payload_is_scanned(tmp_path):
-    import json
 
     payload = tmp_path / "review.json"
     payload.write_text(
@@ -204,7 +247,6 @@ def test_graphql_review_payload_is_scanned(tmp_path):
 
 def test_any_graphql_write_is_scanned_not_just_reviews(tmp_path):
     """No mutation list: any GraphQL call sending an @-mention is refused."""
-    import json
 
     payload = tmp_path / "q.json"
     payload.write_text(
@@ -449,7 +491,6 @@ def test_a_body_edit_without_a_fold_may_mention_anyone():
 
 
 def test_api_text_without_a_triage_marker_may_mention_anyone(tmp_path):
-    import json
 
     payload = tmp_path / "review.json"
     payload.write_text(
@@ -883,7 +924,63 @@ def test_mark_ready_denies_a_gh_write_whose_repository_is_unknown(monkeypatch, t
     reason = in_checkout(tmp_path, monkeypatch, handler)(
         'gh pr edit 5 --add-label "ready for maintainer review"'
     )
-    assert reason and "could not resolve the repository" in reason
+    assert reason and "could not resolve it" in reason
+
+
+def test_mark_ready_gh_form_resolves_the_default_where_a_cd_moved_it(monkeypatch, tmp_path):
+    # `cd sub && gh pr edit <N>` writes to sub's default repository: the guard
+    # asks gh there, not in the directory the line started in.
+    seen = []
+
+    def stub(args, cwd=None):
+        seen.append((args[:3], cwd))
+        if args[:3] == ["gh", "repo", "view"]:
+            return "fork/checkout"
+        if args[:3] == ["gh", "pr", "view"]:
+            return "deadbeefcafebabe1234"
+        if args[:2] == ["gh", "api"]:
+            return "0"
+        return None
+
+    monkeypatch.setattr(agent_guard, "_run", stub)
+    (tmp_path / "sub").mkdir()
+    command = 'cd sub && gh pr edit 5 --add-label "ready for maintainer review"'
+    assert agent_guard.dispatch(command, cwd=str(tmp_path)) is None
+    assert (["gh", "repo", "view"], os.path.join(str(tmp_path), "sub")) in seen
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'cd "$PR_DIR" && gh pr edit 5 --add-label "ready for maintainer review"',
+        'false || cd sub; gh pr edit 5 --add-label "ready for maintainer review"',
+        'echo --repo other/x | xargs gh pr edit 5 --add-label "ready for maintainer review"',
+        'GH_REPO=other/repo gh pr edit 5 --add-label "ready for maintainer review"',
+        'export GH_REPO=other/repo; gh pr edit 5 --add-label "ready for maintainer review"',
+    ],
+)
+def test_mark_ready_gh_form_refuses_where_the_default_repository_is_unknown(monkeypatch, tmp_path, command):
+    # The directory is unknown, or the environment may repoint gh: the default
+    # `gh repo view` reports would be a guess, so the label stays off.
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        return "fork/checkout"
+
+    reason = in_checkout(tmp_path, monkeypatch, handler)(command)
+    assert reason and "repository this command writes to is unknown" in reason
+    assert calls == []
+
+
+def test_mark_ready_vetted_form_refuses_where_the_directory_is_unknown(monkeypatch, tmp_path):
+    # The policy, and so the upstream the label goes to, is read from the
+    # directory the dispatcher runs in.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))("cd $DIR && " + VETTED_READY)
+    assert reason and "the directory it runs in is unknown" in reason
+    assert calls == []
 
 
 def test_mark_ready_gh_form_keeps_the_checkout_default(monkeypatch, tmp_path):
@@ -1269,7 +1366,7 @@ def test_security_language_asks_github_only_when_needed(private_world):
 
 
 def _ctx():
-    return agent_guard.GuardContext(agent_guard.split_segments("true")[0], None)
+    return agent_guard.GuardContext(agent_guard.split_segments("true", cwd=os.getcwd())[0])
 
 
 def test_private_destination_tracker_and_private_repos_entry(private_world):
@@ -1662,10 +1759,19 @@ def test_private_destination_local_manifest_cannot_drop_the_github_upstream(monk
 
 
 def test_private_destination_reads_the_head_manifest_in_the_context_cwd(private_world, tmp_path):
-    ctx = agent_guard.GuardContext(agent_guard.split_segments("true")[0], str(tmp_path))
+    ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
     assert ctx.private_destination(PRIVATE) is True
     assert private_world.calls[0][:2] == ["git", "show"]
     assert private_world.cwds == [str(tmp_path)] * len(private_world.calls)
+
+
+@pytest.mark.parametrize("command", ["true", "GH_REPO=apache/airflow true", "export GIT_DIR=/x; true"])
+def test_private_destination_refuses_an_unknown_or_redirected_directory(private_world, tmp_path, command):
+    cwd = None if command == "true" else str(tmp_path)
+    ctx = agent_guard.GuardContext(agent_guard.split_segments(command, cwd=cwd)[-1])
+    assert ctx.cwd is None or ctx.repository_redirected
+    assert ctx.private_destination(TRACKER) is False
+    assert private_world.calls == []
 
 
 def test_private_destination_budget_is_below_every_shipped_hook_timeout():
@@ -1735,6 +1841,15 @@ def test_security_language_tracker_must_confirm_itself_on_github(monkeypatch):
     manifests = {"__local__": _manifest(upstream=None), TRACKER: _manifest(upstream="airflow-s/airflow-s")}
     monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
     assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+def test_security_language_reads_no_tracker_from_a_redirected_repository(private_world, monkeypatch, name):
+    # An inherited GIT_DIR points `git show HEAD:` at another repository's manifest.
+    monkeypatch.setenv(name, "/elsewhere/.git")
+    reason = dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}")
+    assert reason and "security-language" in reason
+    assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == []
 
 
 @pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])

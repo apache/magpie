@@ -160,7 +160,13 @@ def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
     # Both channels share one rule: only the PR/issue author may be @-mentioned.
     # Resolve the author from the target PR/issue number.
     author = None
-    if target:
+    # Without `--repo` or a URL, `gh` resolves the number in the default
+    # repository of the directory it runs in. With that directory unknown, or
+    # an environment that may point gh elsewhere (`GH_REPO`, an earlier
+    # `cd` it cannot follow), the author read here may be another PR's: it
+    # counts as unverifiable.
+    named = bool(repo_flag) or (target or "").lower().startswith(("https://", "http://"))
+    if target and (named or (ctx.cwd is not None and not ctx.repository_redirected)):
         author = ctx.run(
             ["gh", view, "view", target, *repo_flag, "--json", "author", "--jq", ".author.login"]
         )
@@ -170,7 +176,7 @@ def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
             f"agent-guard[mention]: this {surface} @-mentions "
             f"{sorted(set(mentions))} but the PR/issue author could not be verified, "
             "so the guard cannot confirm they are not a maintainer. Re-run once the "
-            "author is known, drop the @-mentions (use backticked `login`), or override "
+            "author is known (name the repository with `--repo`), drop the @-mentions (use backticked `login`), or override "
             "with MAGPIE_ALLOW_MENTIONS=1 if the mention is intentional."
         )
     # Operator's own PR/issue: when the target's author is the authenticated gh
