@@ -263,6 +263,20 @@ def _render(value: Any, version: str | None, rc: str | None = None) -> Any:
     return out.replace("<version>", version)
 
 
+def _resolve_release_branch(value: Any, version: str | None) -> Any:
+    """Resolve `{X}` / `{Y}` / `{Z}` (and `<version>`) in `release_branch_base` for a release version."""
+    if not isinstance(value, str) or version is None:
+        return value
+    base = version.removesuffix("-incubating")
+    parts = base.split(".")
+    out = value
+    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+        out = out.replace("{X}", parts[0]).replace("{Y}", parts[1])
+        if len(parts) >= 3 and parts[2].isdigit():
+            out = out.replace("{Z}", parts[2])
+    return _render(out, version)
+
+
 # --------------------------------------------------------------------------- per skill
 
 
@@ -289,6 +303,10 @@ def check_rc_cut(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
             if not {"sha256", "sha512"} & set(build.digest_set):
                 result.block(f"digest_set {build.digest_set} contains neither sha256 nor sha512")
     _require_keys(result, cfg, ("release_dist_backend", "release_dist_url_template"))
+    raw_branch = args.release_branch or cfg.raw.get("release_branch_base")
+    resolved_branch = _resolve_release_branch(raw_branch, version)
+    if version is not None and isinstance(resolved_branch, str) and ("{X}" in resolved_branch or "{Y}" in resolved_branch):
+        result.block(f"release_branch_base {raw_branch!r} could not resolve {{X}}/{{Y}} from version {version!r}")
     if build.source_archive_method == "custom":
         archive_reviewed = True
     else:
@@ -630,6 +648,10 @@ def check_prepare(cfg: Loaded, args: argparse.Namespace, result: Result) -> None
     else:
         version = _source_version(result, args, 0 if sub == "plan" else 1)
     _require_keys(result, cfg, ("release_branch_base", "version_manifest_files"))
+    raw_branch = args.release_branch or cfg.raw.get("release_branch_base")
+    resolved_branch = _resolve_release_branch(raw_branch, version)
+    if version is not None and isinstance(resolved_branch, str) and ("{X}" in resolved_branch or "{Y}" in resolved_branch):
+        result.block(f"release_branch_base {raw_branch!r} could not resolve {{X}}/{{Y}} from version {version!r}")
     lines: list[str] = []
     if _require_file(result, cfg, TRAINS):
         lines = cfg.release_lines()
@@ -637,7 +659,7 @@ def check_prepare(cfg: Loaded, args: argparse.Namespace, result: Result) -> None
         {
             "sub_command": sub,
             "version": version,
-            "release_branch_base": args.release_branch or cfg.raw.get("release_branch_base"),
+            "release_branch_base": resolved_branch,
             "previous_tag": args.previous_tag,
             "release_lines": lines,
             "organization": cfg.organization,
@@ -733,7 +755,7 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
             "vote_backend": cfg.get("release_vote_backend"),
             "staging_url": _staging_url(cfg, version, rc),
             "signing_key_fingerprint": fingerprint or "",
-            "release_branch": args.release_branch or cfg.raw.get("release_branch_base"),
+            "release_branch": _resolve_release_branch(args.release_branch or cfg.raw.get("release_branch_base"), version),
             "git_upstream_remote": args.remote or cfg.get("git_upstream_remote"),
             "source_archive_method": build.source_archive_method,
             "source_archive_format": build.as_dict()["source_archive_format"],
