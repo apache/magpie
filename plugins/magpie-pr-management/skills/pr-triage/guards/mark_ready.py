@@ -51,6 +51,8 @@ def _policy(ctx):
     write through — the one outcome rule 1b must not have here. A resolution
     failure is turned into the ``error`` the deny reason quotes.
     """
+    if ctx.cwd is None:
+        return {"error": "the directory it runs in is unknown (an earlier `cd` the guard cannot follow)"}
     try:
         return ctx.vetted_policy() or {}
     except Exception as exc:
@@ -98,8 +100,9 @@ def _target_unknown(spelling, policy):
             "operator's checkout list) and retry. Override: MAGPIE_ALLOW_MARK_READY=1."
         )
     return (
-        "agent-guard[mark-ready]: `gh` could not resolve the repository this command writes "
-        "to, so the PR head and its workflow-approval state cannot be checked. Nothing was "
+        "agent-guard[mark-ready]: the repository this command writes to is unknown (`gh` "
+        "could not resolve it, or a `cd` or environment change earlier on the line may "
+        "repoint it), so the PR head and its workflow-approval state cannot be checked. Nothing was "
         "labelled: name it with `--repo OWNER/REPO` (or fix the checkout's default remote) "
         "and retry. Override: MAGPIE_ALLOW_MARK_READY=1."
     )
@@ -114,10 +117,11 @@ def guard(ctx):
         return None
 
     target, repo, spelling, policy = added
-    if spelling == "gh" and not repo:
+    if spelling == "gh" and not repo and ctx.cwd is not None and not ctx.repository_redirected:
         # `gh pr edit <N>` without `--repo` writes to the checkout's default
         # repository, which `gh repo view` reports for the same working
-        # directory: the resolution gh itself makes, not a guess.
+        # directory: the resolution gh itself makes, not a guess. With the
+        # directory unknown, or an environment that may repoint gh, it is one.
         repo = ctx.run(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])
     if not repo:
         return _target_unknown(spelling, policy)

@@ -215,20 +215,23 @@ def vetted_git_ask(
     policy is approved and configures git operations, so the vetted operation
     it names is one that can run here.
     """
-    found: list[tuple[Segment, str, str]] = []
-    for seg in split_segments(command):
+    found: list[tuple[Segment, str, str, str]] = []
+    line_cwd = cwd or str(Path.cwd())
+    for seg in split_segments(command, cwd=line_cwd):
         if not seg.argv or guarded_head(seg.argv) != "git":
             continue
-        op = _vetted_git_op(seg, cwd)
+        # Each command's own directory, after any `cd` earlier on the line;
+        # the check only asks, so an unknown one falls back to the line's.
+        seg_cwd = seg.cwd if seg.cwd is not None else line_cwd
+        op = _vetted_git_op(seg, seg_cwd)
         if op is not None and not seg.override(VETTED_GIT_OVERRIDE):
-            found.append((seg, *op))
+            found.append((seg, seg_cwd, *op))
     if not found or not sandbox.runs_inside(command):
         return None
     root_home = Path(home or os.path.expanduser("~"))
-    base = Path(cwd) if cwd else Path.cwd()
-    for seg, plain, vetted in found:
+    for seg, seg_cwd, plain, vetted in found:
         idx = git_subcommand_index(seg.argv, seg.redirections)
-        start = _git_start_dir(seg.argv, idx, cwd, seg.redirections) if idx is not None else base
+        start = _git_start_dir(seg.argv, idx, seg_cwd, seg.redirections) if idx is not None else Path(seg_cwd)
         root = find_repo_root(start)
         if root is None or not _approved_git_policy(root, root_home):
             continue

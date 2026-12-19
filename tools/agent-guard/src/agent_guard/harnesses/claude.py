@@ -185,9 +185,7 @@ def claude_event(event: object) -> int:
         transcript_path=transcript if isinstance(transcript, str) else None,
         sandbox=claude_sandbox(tool_input, cwd),
     )
-    if verdict:
-        emit_decision(verdict.decision, verdict.reason)
-    return ALLOW_EXIT
+    return emit_decision(verdict.decision, verdict.reason) if verdict else ALLOW_EXIT
 
 
 def main() -> int:
