@@ -1,0 +1,207 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Opens cherry-pick backport PRs for commits merged to `main` whose PR carries
+# a `backport-to-vX-Y-test` label. Runs on `push` to `main` (never
+# `pull_request_target`), or via `workflow_dispatch` for an already-merged PR.
+#
+# Each backport PR is opened as a draft because GitHub raises no `pull_request`
+# events for PRs created by `GITHUB_TOKEN`: marking the draft ready fires
+# `pull_request: ready_for_review`, starting all required CI checks.
+---
+name: backport
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Merged PR number on main to backport"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.pr_number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Find backport targets
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.find.outputs.pr_number }}
+      commit_sha: ${{ steps.find.outputs.commit_sha }}
+      targets: ${{ steps.find.outputs.targets }}
+    steps:
+      - name: Inspect merged PR and backport labels
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_SHA: ${{ github.sha }}
+          INPUT_PR: ${{ github.event.inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ ! "$INPUT_PR" =~ ^[0-9]+$ ]]; then
+              echo "::error::pr_number must be a positive integer (got '$INPUT_PR')."
+              exit 1
+            fi
+            pr_json=$(gh pr view "$INPUT_PR" --repo "$REPO" \
+              --json number,state,baseRefName,mergeCommit,labels)
+            state=$(jq -r '.state' <<< "$pr_json")
+            base=$(jq -r '.baseRefName' <<< "$pr_json")
+            commit_sha=$(jq -r '.mergeCommit.oid // empty' <<< "$pr_json")
+            if [[ "$state" != "MERGED" || "$base" != "main" || -z "$commit_sha" ]]; then
+              echo "::error::PR #$INPUT_PR must be merged into main (state=$state, base=$base)."
+              exit 1
+            fi
+            pr_number="$INPUT_PR"
+            targets=$(jq -c '[.labels[].name | capture("^backport-to-(?<branch>v[0-9]+-[0-9]+-test)$").branch] | unique' <<< "$pr_json")
+          else
+            prs_json=$(gh api "repos/$REPO/commits/$PUSH_SHA/pulls")
+            pr_json=$(jq -c '[.[] | select(.state == "closed" and .merged_at != null and .base.ref == "main")] | first // empty' <<< "$prs_json")
+            if [[ -z "$pr_json" ]]; then
+              echo "No merged PR associated with $PUSH_SHA; nothing to backport."
+              echo "pr_number=" >> "$GITHUB_OUTPUT"
+              echo "commit_sha=$PUSH_SHA" >> "$GITHUB_OUTPUT"
+              echo "targets=[]" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            pr_number=$(jq -r '.number' <<< "$pr_json")
+            commit_sha="$PUSH_SHA"
+            targets=$(jq -c '[.labels[].name | capture("^backport-to-(?<branch>v[0-9]+-[0-9]+-test)$").branch] | unique' <<< "$pr_json")
+          fi
+
+          echo "pr_number=$pr_number" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$commit_sha" >> "$GITHUB_OUTPUT"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "PR #${pr_number} (${commit_sha}): targets=${targets}"
+
+  backport:
+    name: Cherry-pick to release branch
+    needs: discover
+    if: needs.discover.outputs.targets != '[]' && needs.discover.outputs.pr_number != ''
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Cherry-pick and open backport PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.discover.outputs.pr_number }}
+          COMMIT_SHA: ${{ needs.discover.outputs.commit_sha }}
+          TARGETS_JSON: ${{ needs.discover.outputs.targets }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+
+          raw_title=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq '.title')
+          pr_title=$(printf '%s' "$raw_title" | tr '\r\n' '  ')
+
+          mapfile -t targets < <(jq -r '.[]' <<< "$TARGETS_JSON")
+          failed=0
+
+          for target in "${targets[@]}"; do
+            if ! git ls-remote --exit-code --heads origin "$target" >/dev/null 2>&1; then
+              echo "::warning::Target branch $target does not exist on origin; skipping."
+              {
+                echo "Automatic backport to \`$target\` skipped because branch \`$target\` does not exist yet."
+                echo
+                echo "See [the backport run]($RUN_URL)."
+              } > "$RUNNER_TEMP/comment-${target}.md"
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$RUNNER_TEMP/comment-${target}.md"
+              failed=1
+              continue
+            fi
+
+            head_branch="backport/pr-${PR_NUMBER}-to-${target}"
+            existing=$(gh pr list --repo "$REPO" --state all --base "$target" --head "$head_branch" \
+              --json number,state,url --jq '[.[] | select(.state == "OPEN" or .state == "MERGED")] | first // empty')
+            if [[ -n "$existing" ]]; then
+              existing_url=$(jq -r '.url' <<< "$existing")
+              echo "Backport PR for $target already exists: $existing_url"
+              continue
+            fi
+
+            git fetch origin "$target"
+            git fetch origin "$head_branch" 2>/dev/null || true
+            git checkout -B "$head_branch" "origin/$target"
+
+            if ! git cherry-pick -x --allow-empty "$COMMIT_SHA"; then
+              git cherry-pick --abort || true
+              {
+                echo "Automatic backport of #${PR_NUMBER} (\`${COMMIT_SHA}\`) to \`${target}\` failed due to merge conflicts."
+                echo
+                echo "Run locally to resolve:"
+                echo
+                echo '```bash'
+                echo "git fetch origin"
+                echo "git checkout -b ${head_branch} origin/${target}"
+                echo "git cherry-pick -x ${COMMIT_SHA}"
+                echo '```'
+                echo
+                echo "See [the backport run]($RUN_URL)."
+              } > "$RUNNER_TEMP/conflict-${target}.md"
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$RUNNER_TEMP/conflict-${target}.md"
+              failed=1
+              continue
+            fi
+
+            if git diff --quiet "origin/${target}" HEAD; then
+              echo "Cherry-pick to $target produced no diff; skipping PR."
+              continue
+            fi
+
+            git push --force-with-lease origin "$head_branch"
+
+            {
+              echo "Automatic cherry-pick of #${PR_NUMBER} (\`${COMMIT_SHA}\`) onto \`${target}\`."
+              echo
+              echo "Refs #${PR_NUMBER}."
+              echo
+              echo "**Press *Ready for review* to start the required CI checks** (GitHub raises no \`pull_request\` events for PRs opened by \`GITHUB_TOKEN\`)."
+              echo
+              echo "Opened by [\`backport.yml\`](.github/workflows/backport.yml) ([run]($RUN_URL))."
+            } > "$RUNNER_TEMP/body-${target}.md"
+
+            url=$(gh pr create --repo "$REPO" --base "$target" --head "$head_branch" --draft \
+              --title "[Backport ${target}] #${PR_NUMBER}: ${pr_title}" \
+              --body-file "$RUNNER_TEMP/body-${target}.md")
+            echo "Opened backport PR for ${target}: ${url}" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          exit "$failed"
