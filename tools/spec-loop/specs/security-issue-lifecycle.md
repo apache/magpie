@@ -72,7 +72,7 @@ publication, with a human gate and an audit-log entry at every step.
   credit-extract, and routing rules declared in
   `tools/forwarder-relay/`; never mutates tracker state on its own.
 - **Local security triage queue pane (additive, Claude Code):** `plugins/magpie-security/hooks/security-triage-queue-pane.ts` provides a local-only `/magpie-security-queue` command (`$.fs.read` + `$.ui.open`) and interactive `Pane` UI with `[Sync]`, `[Allocate CVE]`, and `[Triage]` launcher buttons that stage commands to `.magpie-security-triage-action.json` under strict workspace confinement (Part 1; skill-side emission of `.magpie-security-triage-queue.json` is deferred to Part 2). On other harnesses or when the mod is absent, security triage skills continue normally. When writing the action file is refused or fails, the pane shows a warning instead of its "Staged" footer, so it never claims a command was staged (#2398).
-- **Scan curation pane (additive, Claude Code):** `plugins/magpie-security/hooks/scan-curation-pane.ts`, registered from `public-surface-scrub.ts` (#2781), hydrates a `magpie-scan-curation` pane from the JSON findings list a Bash command matching `scan`, `asvs` or `import-from-scan` prints.
+- **Scan curation pane (additive, Claude Code):** `plugins/magpie-security/hooks/scan-curation-pane.ts`, registered from `security-panes.ts` (#2781), hydrates a `magpie-scan-curation` pane from the JSON findings list a Bash command matching `scan`, `asvs` or `import-from-scan` prints.
   The maintainer marks each finding import-as-tracker, pr-or-skip, skip or undecided, and can filter by bucket.
   On `Enter` the pane writes `scan-curation-decisions.json` to the working directory, best effort, and stages nothing else.
   Runtimes without mods triage the scan unchanged.
@@ -565,11 +565,9 @@ publication, with a human gate and an audit-log entry at every step.
   A `<tracker>` link is also allowed in the public PR body, as a bare
   identifier with no security framing around it; the skill's description
   and golden rules no longer forbid linking back to the tracker (#1447).
-  The agent-guard `security-language` guard is a backstop on
-  `gh pr create` / `gh pr edit`, not a replacement: it covers a subset of
-  the list and never sees the commit message, branch name, or
-  newsfragment (#1444).
-  It refuses a title or body it cannot read: standard input, or `--fill`.
+  The agent-guard `public-surface` guard (below) is a backstop, not a
+  replacement: it never sees the branch name or a newsfragment, and text
+  it passes can still describe the vulnerability in other words (#1444).
 - **Subversion projects fix through a private patch, then a gated
   commit.** `security-issue-fix` picks its flow with
   `magpie-vcs fix-flow --declared <Tools enabled → Source control>`:
@@ -583,17 +581,26 @@ publication, with a human gate and an audit-log entry at every step.
   paths outside the agreed file list, and print the commands, and
   `commit --scrub` / `new-branch --scrub` repeat the scrub before the
   VCS runs (exit `3` on a hit).
-- **A deterministic public-surface scrub mod backs the skill's own check
-  (#1676).** In Claude Code with the `magpie-security` plugin enabled,
-  `plugins/magpie-security/hooks/public-surface-scrub.ts` intercepts Bash
-  calls to `git commit` / `tag` / `merge`, `gh pr`, `gh issue`,
-  `gh release create` and `gh api`, reads the message or body they carry
-  (`-m`, `-F`, `--body-file`, heredocs and pipelines included), and blocks
-  the call on a forbidden term, at zero token cost when the text is clean.
-  It keeps no list of its own: `forbidden-terms.ts` is generated from
-  `magpie_vcs.publication.DEFAULT_TERMS` by
+- **A deterministic public-surface scrub backs the skill's own check
+  (#1676).** In every harness agent-guard covers, with the `magpie-security`
+  plugin installed, the agent-guard guard
+  `plugins/magpie-security/skills/issue-fix/guards/public_surface.py`
+  intercepts `git commit` / `tag` / `merge`, `gh pr`, `gh issue`,
+  `gh release create`, `gh api` and every other `gh` write, reads the
+  message or body they carry (`-m`, `-F`, `--body-file`, `@file`) and the
+  files `gh gist` and `gh release` upload, fails
+  closed on text it cannot read ahead (stdin, a heredoc, a variable, a
+  wrapper), and blocks the call on a forbidden term, at zero token cost
+  when the text is clean. It replaces the earlier Claude Code mod and the
+  narrower `security-language` guard; the shared corpus
+  `tools/agent-guard/tests/public-surface-corpus.json` holds the decisions
+  it must reach.
+  It keeps no list of its own: agent-guard's `forbidden_terms.py` is
+  generated from `magpie_vcs.publication.DEFAULT_TERMS` by
   `tools/dev/sync-forbidden-terms.py`, which a pre-commit hook checks.
-  A command aimed at `tracker_repo` by an explicit `--repo` is exempt;
+  A command aimed at `tracker_repo`, or at a private repository the tracker
+  lists in `private_repos` (its manifest naming `upstream_repo`), by an
+  explicit `--repo` or a pull request or issue URL is exempt;
   one aimed at `upstream_repo` or run in an upstream working tree is
   scanned, and unrelated repositories pass unchecked.
   Both the exemption and the pass rest only on what the agent cannot write:
@@ -623,12 +630,40 @@ publication, with a human gate and an audit-log entry at every step.
   upstreams means the command is scanned.
   A `git commit` / `tag` / `merge` with no target passes on the
   checkout's remotes as `git remote -v` resolves them, on the same terms;
-  a `gh` command with no target never passes on remotes, and under the
-  session-root fallback nothing does. The hook's `git` lookups carry
-  agent-guard's `-c` pins, `protocol.ext.allow=never`,
-  `protocol.file.allow=never`, `--no-lazy-fetch` and
-  `GIT_NO_LAZY_FETCH=1`, through `scrubLookupRunner`, which runs nothing
-  else.
+  a `gh` command with no target never passes on remotes, and neither does
+  a command whose harness named no directory (the line then starts where
+  the session started). The `git` lookups carry agent-guard's `-c` pins,
+  `protocol.ext.allow=never`, `protocol.file.allow=never`,
+  `--no-lazy-fetch` and `GIT_NO_LAZY_FETCH=1`, and every lookup of one
+  command shares one wall-clock budget.
+  A file the command names is read only when it is a regular file of at
+  most 1 MiB; the command's own input under any name (`-`, `/dev/stdin`,
+  `/dev/fd/N`, `/proc/<pid>/fd/N`) is dynamic input, unless it is a `-`
+  the command reads as its input and `<` redirections name the files it
+  comes from, which are then read: every one of them, since bash reads the
+  last and zsh each in turn, and a heredoc, a here-string or `<&` among them
+  is dynamic input; a FIFO, a device or a larger file is
+  unreadable, so the command is blocked.
+  Where `gh` opens a file named `-` (a release asset, `gh gist edit -a -`),
+  that file is read instead.
+  Flags are read as `gh` reads them, a cluster of short flags (`-pd`)
+  and the value of a flag the guard does not read included, after the
+  shell's redirections are taken out: the words the shell reads as one,
+  written with an unquoted operator, which are scanned all the same.
+  An unquoted `<` or `>` ends the word written before it unless that word
+  is the operator's descriptor, so
+  `-R org/proj<notes.md` is an argument followed by a redirection, and so
+  does an `&` that starts `&>` or `&>>` (`notes.md&>/dev/null`).
+  Where bash and zsh split a line differently, the guard reads the words
+  of both: the descriptor rule is bash's, and a descriptor zsh or bash 3.2
+  reads as an argument (`10<`, one a line continuation joins to its
+  operator, `{fd}<`) is refused, or dynamic input behind a wrapper; a `-`
+  after `>&` or `<&` is the
+  close bash reads, and a new word starts after it; zsh's numeric glob
+  (`<->`, `<1-9>`) ends the word before it, as bash reads it, and is
+  dynamic input.
+  A quoted word that only looks like a redirection (`"<!-- x -->"`) is an
+  argument like any other.
   On a command provably aimed at the framework repository itself,
   `apache/magpie` (an explicit `--repo`, or a trusted checkout whose remote
   is the upstream; never the text), the exact names in
@@ -641,17 +676,11 @@ publication, with a human gate and an audit-log entry at every step.
   not reported (#2828); a CVE id and security-fix framing are still
   matched on the text as written, every other term still blocks, and on
   every other repository the names and the bare word block as before.
-  In a framework checkout reached through the session-root fallback, a
-  `git commit` / `tag` / `merge` or `gh pr` / `gh issue` block caused only
-  by those names says so and suggests a neutral rewording, naming no other
-  route. Everywhere else, adopter sessions and the private tracker
-  included, the block stays plain.
-  `MAGPIE_ALLOW_EMBARGO_TERMS=1` is the maintainer's escape hatch after
-  disclosure, and the block message does not tell the agent how to
-  bypass it.
-  It fails closed (#2071): a throw while evaluating a command blocks it
-  unless that escape hatch is set, and a blocked evaluation with no reason
-  still blocks, under a fallback reason.
+  `MAGPIE_ALLOW_EMBARGO_TERMS=1` (exactly `1`), set in the environment the
+  agent starts with, is the maintainer's escape hatch after disclosure; on
+  the command line it does nothing, and any other value leaves the scrub on.
+  It fails closed (#2071): an error while evaluating a command blocks it
+  unless that escape hatch is set.
   When a blocked `gh api` write has a vetted route, the reason names the
   exact operation (#2057): a POST to an advisory's comments endpoint maps to
   `advisory-comment`, a PATCH to `issues/comments/<id>` to `comment-update`
@@ -707,7 +736,7 @@ publication, with a human gate and an audit-log entry at every step.
   record, with `vetted-op --caller <skill> issue-comment <N> <file>`, the body written to the vetted-ops
   workspace; never raw `gh issue comment` or `gh api …/comments`, which the agent guard blocks.
   That workspace is the policy's own `workspace`, which `vetted-op-read policy` prints, not a fixed
-  path, and the scrub mod's block message names it the same way (#2396).
+  path, and the scrub's block message names it the same way (#2396).
   The import adds a new tracker to the board with `board-item`, then `board-add-item` only when it is not
   already there, and `board-set-status … "Needs triage"`.
   A refusal naming the caller means the policy lacks that grant: the skill names the grant to add and never

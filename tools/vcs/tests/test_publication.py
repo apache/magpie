@@ -90,6 +90,21 @@ def test_scrub_message_terms() -> None:
     assert {"CVE id", "CVE", "security fix", "XSS", "vulnerability"} <= terms
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("修复CVE-2026-1234漏洞", {"CVE id", "CVE"}),
+        ("SSRF를 막음", {"SSRF"}),
+        ("XSS対策", {"XSS"}),
+        ("path traversal을 수정", {"path traversal"}),
+        ("Correctif CVE-2026-1234é", {"CVE id", "CVE"}),
+    ],
+)
+def test_scrub_finds_a_term_next_to_a_non_ascii_letter(message: str, expected: set[str]) -> None:
+    # Word boundaries are ASCII: a CJK, Hangul or accented letter does not hide a term.
+    assert {h["term"] for h in scrub(message=message)["hits"]} == expected
+
+
 def test_scrub_neutral_message_is_clean() -> None:
     result = scrub(message="Reject request paths that leave the document root\n\nSee SEC-0012.")
     assert result == {"clean": True, "hits": []}
@@ -126,6 +141,19 @@ def test_scrub_extra_term_and_allow() -> None:
     assert scrub(message="Touch advisory.c", allow=["advisory"])["clean"] is True
     hits = scrub(message="Credit to Jane Example", extra_terms=["Jane Example"])["hits"]
     assert [h["term"] for h in hits] == ["Jane Example"]
+
+
+@pytest.mark.parametrize(
+    ("message", "term"),
+    [
+        ("Thanks to MÜLLER", "Müller"),
+        ("Thanks to müller", "MÜLLER"),
+        ("спасибо ИРИНА", "Ирина"),
+    ],
+)
+def test_scrub_extra_term_matches_a_non_ascii_name_in_any_case(message: str, term: str) -> None:
+    # Only the default terms are ASCII-only; a reporter's name folds in every script.
+    assert [h["term"] for h in scrub(message=message, extra_terms=[term])["hits"]] == [term]
 
 
 def test_scrub_verbatim_private_text_on_message_only() -> None:

@@ -59,6 +59,11 @@ minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
 
+[tool.magpie.checks]
+# Repository files consumed by this member's tests (paths are repo-relative):
+# the skill-owned guards test_skill_guards.py and the corpus test run.
+reads = ["plugins/*/skills/*/guards/*.py"]
+
 [dependency-groups]
 # The shared toolchain (mypy, pytest, ruff) comes from `magpie-dev`
 # (tools/dev), declared once for the whole workspace. The checks run each tool

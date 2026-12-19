@@ -37,7 +37,7 @@
     - [Extensible — any skill can contribute a guard](#extensible--any-skill-can-contribute-a-guard)
     - [Install](#install)
     - [Verify](#verify-1)
-  - [Public-surface scrub mod (Claude Code plugin / hook)](#public-surface-scrub-mod-claude-code-plugin--hook)
+  - [Public-surface scrub (agent-guard guard)](#public-surface-scrub-agent-guard-guard)
     - [Term canonicalization](#term-canonicalization)
     - [Scoping and fail-closed gates](#scoping-and-fail-closed-gates)
     - [Trade-offs and runtime characteristics](#trade-offs-and-runtime-characteristics)
@@ -2095,12 +2095,15 @@ ships **mention** (on a body triage rendered, never `@`-ping a non-author in an 
 `gh pr comment`/`gh issue comment`; never `@`-mention anyone in a
 `gh pr edit --body` fold; other skills' posts pass) and **mark-ready** (never add `ready for
 maintainer review` while CI awaits approval); `skills/security-issue-fix/guards/`
-ships **security-language** (no CVE / security-fix wording in a public
-`gh pr create|edit` title/body).
+ships **public-surface** (no CVE id, vulnerability class or security-fix
+wording in a public commit, tag, pull request, issue, comment, release or
+`gh api` write; see [Public-surface scrub](#public-surface-scrub-agent-guard-guard)).
 
 Each guard is overridable per command by a visible inline env
 assignment (`MAGPIE_ALLOW_MENTIONS=1 gh pr comment …`, etc.) — the
-deny message names the override — or disabled wholesale with
+deny message names the override — except **public-surface**, whose one
+override, `MAGPIE_ALLOW_EMBARGO_TERMS=1`, counts only in the environment
+the agent starts with; every guard can be disabled wholesale with
 `MAGPIE_GUARD_OFF=1` in the hook's own environment (never inline in a
 command). The dispatcher is stdlib-only and invoked as
 `magpie-python …/agent-guard.py`, fast-pathing everything that is not a
@@ -2175,35 +2178,38 @@ an AI co-author trailer
 (`git commit -m x --trailer "Co-Authored-By: An Agent"`): the
 `commit-trailer` guard denies it before it runs, and nothing is committed.
 
-## Public-surface scrub mod (Claude Code plugin / hook)
+## Public-surface scrub (agent-guard guard)
 
-For Claude Code harnesses using plugins (such as `magpie-security`),
-a deterministic TypeScript mod hook
-([`plugins/magpie-security/hooks/public-surface-scrub.ts`](../../plugins/magpie-security/hooks/public-surface-scrub.ts))
-intercepts `Bash` tool calls (`git commit`, `git tag`, `git merge`, `gh pr create|edit|review|comment|merge|close`, `gh issue create|edit|comment|close`, `gh release create`, `gh api`)
-before execution to prevent accidental early disclosure of security vulnerabilities on public surfaces.
+The `magpie-security` plugin ships the agent-guard guard
+[`skills/issue-fix/guards/public_surface.py`](../../plugins/magpie-security/skills/issue-fix/guards/public_surface.py),
+which agent-guard runs before every shell command in each harness it covers
+(`git commit`, `git tag`, `git merge`, `gh pr create|edit|review|comment|merge|close`, `gh issue create|edit|comment|close`, `gh release create`, `gh api`, and every other `gh` write)
+to prevent accidental early disclosure of security vulnerabilities on public surfaces.
+The commands it must block and pass are the shared corpus
+[`tools/agent-guard/tests/public-surface-corpus.json`](../../tools/agent-guard/tests/public-surface-corpus.json).
 
 ### Term canonicalization
 
-The mod does not maintain a private list of forbidden terms. The forbidden
+The guard does not maintain a private list of forbidden terms. The forbidden
 disclosure terms and regex patterns are derived directly from the canonical
 single source of truth: `magpie_vcs.publication.DEFAULT_TERMS`
-in `tools/vcs/src/magpie_vcs/publication.py` (via `tools/dev/sync-forbidden-terms.py`
-and tracked by the pre-commit sync check).
+in `tools/vcs/src/magpie_vcs/publication.py`. `tools/dev/sync-forbidden-terms.py`
+generates the copy the engine scans with (`agent_guard/forbidden_terms.py`, read
+through `ctx.forbidden_terms`), and the pre-commit sync check keeps it current.
 
 ### Scoping and fail-closed gates
 
 - **Exemptions come only from what the agent cannot write**:
   Anything that lets a command through unscanned is read from the tracker's committed manifest on GitHub, never from a local file.
-  The hook takes the candidate tracker from `tracker_repo` of the manifest committed at `HEAD` of the checkout the command runs in
+  The guard takes the candidate tracker from `tracker_repo` of the manifest committed at `HEAD` of the checkout the command runs in
   (`git show HEAD:.apache-magpie-overrides/project.md`, never the working tree),
   and accepts it only when the tracker's own `.apache-magpie-overrides/project.md` on its default branch on GitHub names itself `tracker_repo`
   and GitHub reports the tracker's `visibility` as `private`.
   The upstream is `upstream_repo` of that GitHub manifest.
   The `HEAD` manifest, `.apache-magpie-local/project.md`, the working-tree manifest, `user.md` and parent directories may only add upstreams
   (and `upstream_clone` marks a directory as upstream), never remove one.
-  The lookups run through `$.process.run` only when a command would otherwise be blocked,
-  and share one wall-clock budget.
+  The lookups run only when a command would otherwise be blocked,
+  and every lookup of one command shares one wall-clock budget.
   They run on the host, outside the sandbox, as the user:
   `git show` and `git remote -v` in the directory the command runs in,
   with agent-guard's `-c` pins (no fsmonitor, hooks, ssh command or submodules from the repository's config, only the https and ssh transports),
@@ -2212,18 +2218,16 @@ and tracked by the pre-commit sync check).
   and `gh api` reads of the tracker, of each upstream and of each repository about to pass as unrelated, authenticated as the user,
   on `gh`'s default host, as the `gh` command itself uses.
   `git` before 2.44 does not know `--no-lazy-fetch` and exits with an error, so with it no command is exempt.
-  The mod hands `$.process.run` only to `scrubLookupRunner`, which refuses any other command
-  and passes on only the directory, the time limit and the environment,
-  and `/magpie-mod-doctor` reports that exact call, in that file, as vetted.
-  The lookups are skipped when the session inherits a variable that repoints `git` or `gh` (`GH_HOST`, `GH_REPO`, `GIT_DIR`, ...).
+  The lookups are skipped when the command's directory is unknown or a variable may repoint `git` or `gh` (`GH_HOST`, `GH_REPO`, `GIT_DIR`, ...).
   A lookup that fails, times out or returns anything else means no exemption, so the command is scanned.
-  It follows the trust rule of agent-guard's `security-language` guard for where the tracker and the upstream come from;
-  unlike that guard, which exempts only a destination GitHub reports private,
-  this hook also lets through a public repository unrelated to the upstream (see below).
-- **Private tracker exemption**: A command explicitly targeting the verified tracker (e.g. `-R airflow-s/airflow-s`) is exempt, unless the tracker is also an upstream.
-  A command without a repository flag gets no tracker exemption of its own:
-  tracker commands that mention a CVE id name `--repo <tracker_repo>`,
-  and when the directory looks like the tracker checkout, the block message says so.
+  The engine implements the rule once, as `ctx.private_destination(repo)`, `ctx.verified_upstreams()`,
+  `ctx.remote_repositories()` and `ctx.repository_names(repo)`
+  ([agent-guard README](../../tools/agent-guard/README.md#contributing-guards)).
+- **Private destination exemption**: A command explicitly targeting the verified tracker (e.g. `-R airflow-s/airflow-s`) is exempt, unless the tracker is also an upstream,
+  as is one targeting a private repository the tracker's GitHub manifest lists in `private_repos`
+  when that manifest also names `upstream_repo`.
+  A command that names no repository (by a repository flag or a pull request or issue URL) gets no exemption of its own unless it is a `git` command whose checkout's remotes are unrelated (below):
+  tracker commands that mention a CVE id name `--repo <tracker_repo>`.
   The tracker is named by the manifest committed at `HEAD` of the directory the command runs in,
   so a tracker command run from any other directory (an upstream clone, a worktree without that commit, a scratch directory) is scanned.
 - **Upstream repository protection**: Subcommands targeting the public codebase (`upstream_repo`),
@@ -2270,7 +2274,8 @@ and tracked by the pre-commit sync check).
   A partial clone's `git remote -v` filter note (`(fetch) [blob:none]`) is read like any other line.
   A `gh` command without a repository flag never passes this way:
   `gh` also picks its repository from `remote.<name>.gh-resolved` and ssh host aliases in agent-writable config.
-  Under the `$.session.root()` fallback (the current directory unknown) there is no remote pass at all.
+  Where the harness names no directory for the command, the line starts in the hook's own directory,
+  which is only where the session started, so there is no remote pass at all.
 - **What the exemptions cost**: Because nothing local can exempt a command,
   a user without read access to the tracker on GitHub gets no exemption and no unrelated-repository pass,
   and a tracker manifest on GitHub whose `tracker_repo` or `upstream_repo` cell holds anything besides `owner/name` slugs
@@ -2282,7 +2287,7 @@ and tracked by the pre-commit sync check).
   so a remote on another host, or behind an ssh host alias, is scanned, like a `gh` target on another host.
   With `git` older than 2.44 nothing is exempt.
 - **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
-  only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
+  only to a *simple* `gh` command, one the guard reads exactly as `gh` will; every other
   command is scanned (a scan blocks only when a forbidden term is present). Simple means:
   the group and verb are known and only `-R` / `--repo` came before the verb (`gh -R x pr
   create`, `gh pr -R x create`); at most one repository flag; no `--`; none of
@@ -2294,19 +2299,24 @@ and tracked by the pre-commit sync check).
   `https://github.com/<owner>/<repo>/(pull|issues)/<n>` URL (another host, a trailing path,
   `owner/repo#7` or `owner/repo` disqualify); no `GH_HOST`,
   `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `HOME` or
-  `XDG_CONFIG_HOME` set for the command, none of them but `HOME` inherited by the session
-  (an inherited `XDG_CONFIG_HOME` included, deliberately), and no earlier segment of the
-  line that may have changed the environment (anything but a short list of read-only
-  commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
-  definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
-  never read as a repository flag (`--body "-Rx/y"` is text).
+  `XDG_CONFIG_HOME` set for the command, none of them but `HOME` inherited by the agent
+  (an inherited `XDG_CONFIG_HOME` included, deliberately), no earlier segment of the
+  line that may have changed the environment or the repository's configuration
+  (agent-guard's `ctx.repository_redirected`: anything but a short list of read-only
+  commands, so `export`, `declare`, `read`, `alias`, an assignment, `eval` and `source`
+  all count), and no wrapper (`env`, `command`, `sudo`, `nohup`, ...).
+  A flag's value is never read as a repository flag (`--body "-Rx/y"` is text).
   A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
   flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
   create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
   names in any spelling (`-F x`, `-Fx`, `--body-file=x`, `--notes-file=x`; unreadable fails
-  closed), and every word that names a readable file. Only `view`, `list`, `status` and
+  closed), and every word that names a file (one that exists but cannot be read fails
+  closed). Only `view`, `list`, `status` and
   `diff` are left alone. `gh release create` scans its tag and asset names, after any
-  repository flag. An unquoted brace expansion (`{a,b}`, `{1..3}`) in a `gh` command is
+  repository flag, and reads its assets.
+  An alias `gh` lists for a publishing verb
+  (`gh pr new`, `gh issue new`, `gh release new`, `gh gist new`, `gh repo new`)
+  is read as that verb. An unquoted brace expansion (`{a,b}`, `{1..3}`) in a `gh` command is
   dynamic input and fails closed.
 - **Framework names on the framework repository**: On a command provably aimed at
   `apache/magpie` itself (an explicit `--repo apache/magpie`, or a checkout whose remote
@@ -2326,8 +2336,18 @@ and tracked by the pre-commit sync check).
   still blocks, and on any other repository the same names and the bare word block as
   before. `vetted-op-git git-pr-create` applies the same rule when the approved policy's
   upstream is `apache/magpie`.
-- **`cd <dir>` transition tracking**: Tracks working directory transitions across
-  composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
+- **`cd <dir>` transition tracking**: Each command runs in the directory agent-guard
+  tracks for it (`ctx.cwd`).
+  A plain `cd` moves the commands after it,
+  and a `cd` inside an `&&` chain moves the commands that chain still joins
+  (`cd ../upstream && git commit -m "..."`, `true && cd ../upstream && git commit -m "..."`).
+  Where the shell may disagree, the directory is unknown:
+  a `cd` that may not run (after an `||`, or past the end of its `&&` chain),
+  one that may fail (`cd x || exit`), one in a pipeline, inside a `{ … }` group,
+  after `pushd`, `eval` or `source`, and the other cases the
+  [agent-guard README](../../tools/agent-guard/README.md) lists.
+  A command whose directory is unknown gets no exemption,
+  and a relative file it would upload cannot be read, so it blocks.
 - **Deterministic git remote verification**: Repository scope is determined by
   reading `.git/config` remotes rather than directory-name substring heuristics;
   a remote read this way only widens the scan (an upstream remote), and the remote pass reads `git remote -v`.
@@ -2342,6 +2362,11 @@ and tracked by the pre-commit sync check).
 - **Fail-closed on unreadable files**: Invocations referencing message files
   (`-F <file>` / `--file` / `--body-file`) fail closed if the referenced file cannot
   be read.
+  So do the files `gh` uploads (`gh gist create|edit`, `gh release create|upload` assets).
+  A plain upload name with no file behind it is skipped, since `gh` then fails before it uploads anything;
+  a pattern the shell or `gh` expands (`*`, `?`, `[`), a name starting with `~`
+  and a relative name in an unknown directory fail closed.
+  So does any other word of a command scanned whole that names a file that exists but cannot be read.
 - **Fail-closed on dynamic input**: Commands constructing commit or PR content
   dynamically via variables (`$VAR`), command substitution (`$(...)`), stdin pipes
   (`-`), or automatic reuse (`git commit --amend` without an explicit message,
@@ -2351,18 +2376,18 @@ and tracked by the pre-commit sync check).
 
 ### Trade-offs and runtime characteristics
 
-The public-surface scrub mod is a deterministic guard against **accidental**
+The public-surface scrub is a deterministic guard against **accidental**
 public disclosure of embargoed security information, not a boundary against
 deliberate circumvention. A command running in a shell can always write to
 temporary files, pipe through external helpers, or execute dynamic subshells
-that cannot be fully predicted before execution. The hook documents these
+that cannot be fully predicted before execution. The guard documents these
 boundaries rather than chasing dynamic time-of-check-to-time-of-use (TOCTOU)
 scenarios: it fails closed on unresolvable shapes and indeterminate inputs,
 while relying on collaborator review for anything outside its deterministic
 static scope.
 
-- **Unsandboxed execution**: Claude Code mods and hooks execute directly in the
-  local Node runtime outside the container sandbox.
+- **Unsandboxed execution**: agent-guard runs as the harness's pre-command hook,
+  outside the sandbox the command itself runs in.
 - **Another readable tracker decides what is unrelated**: The tracker is the one the manifest committed at `HEAD`
   of the command's directory names.
   In a checkout the agent made itself, or after a local commit in the real one,
@@ -2371,18 +2396,75 @@ static scope.
   Its `upstream_repo` then decides what is unrelated,
   so the real upstream passes as unrelated, both as a `gh` target and in the remote pass.
   Only the unrelated-repository pass is affected:
-  the tracker exemption then covers only that other private tracker.
-  agent-guard's `security-language` guard takes the tracker the same way,
-  but exempts only a destination GitHub reports private,
+  the private-destination exemption exempts only a destination GitHub reports private,
   so there the same `HEAD` manifest lets text reach only another private repository.
-- **File inspection**: The hook inspects message files specified by `-F <file>`
-  via the Claude Code plugin filesystem capability (`$.fs.read()`).
+- **File inspection**: The guard reads the message files a command names
+  (`-F <file>`, `--body-file`, `--notes-file`, `gh api` `@file` and `--input`)
+  and the files `gh gist` and `gh release` upload
+  from the command's directory before the command runs; a file an earlier
+  command on the same line may have written (a command other than a short read-only list,
+  or any output redirection outside quotes, `>/tmp/msg printf ...`, `2>`, `3>`, `&>` included)
+  is dynamic input.
+  The command's own input under any name (`-`, `/dev/stdin`, `/dev/fd/N`, `/proc/<pid>/fd/N`) is dynamic input:
+  the hook's input is not the command's.
+  A `gh gist create` that names no file uploads its input, so it is dynamic input too.
+  Where a `<` redirection names the file that input comes from,
+  a `-` the command reads as its input (`-F -`, `--body-file -`, `--notes-file -`, the file of a `gh gist create|edit`)
+  and a `gh gist create` that names no file read that file instead
+  (`gh gist create --desc "<desc>" - < /tmp/body.md`; `/dev/null` reads as empty).
+  When more than one `<` feeds that input, bash reads the last file and zsh reads every one in turn,
+  so the guard reads them all;
+  a heredoc, a here-string or `<&` among them is dynamic input.
+  A `<` on another descriptor (`3<`) is not that input.
+  The descriptor rule is bash's:
+  zsh reads a descriptor of more than one digit (`10<`) or one a line continuation joins to its operator as an argument,
+  and bash 3.2 has no `{fd}`, so agent-guard refuses such a redirection on a `git` or `gh` command,
+  and the guard reads one behind a wrapper as dynamic input.
+  Where `gh` opens a file named `-` (a release asset, `gh gist edit -a -`), that file is read.
+  The shell's redirections are taken out of the command before its flags are read:
+  each word written with an unquoted operator (`2>/dev/null`, `< body.md`), and the file after an operator that stands alone.
+  Their words are scanned all the same.
+  An unquoted `<` or `>` ends the word written before it,
+  unless that word is the operator's descriptor (`2>`, `{fd}<`, a `0` that a line continuation joins to its `<`),
+  so `-R org/proj<notes.md` and `-m ''<notes.md` are each an argument followed by a redirection.
+  So does an `&` that starts `&>` or `&>>`, in bash and zsh alike (`notes.md&>/dev/null`).
+  Where bash and zsh split a line differently, the guard reads the words of both.
+  After `>&` or `<&`, bash reads a `-` as the close it names and starts a new word after it
+  (`>&--t` is `>&-` and `-t`), where zsh reads one redirection to a file.
+  zsh's numeric glob (`<->`, `<1-9>`) continues its word, where bash reads two redirections:
+  the word before it ends as bash reads it,
+  and the glob is a file name the guard cannot know, which is dynamic input.
+  A quoted word that only looks like one (`--body "<!-- pr-triage -->"`, `'>'`) is an argument like any other.
+  Flags are read as `gh` reads them: in a cluster of short flags (`-pd`, `-dt`),
+  the first that takes a value takes the rest of the word or the next word,
+  and a lone short flag that takes a value takes the next word,
+  whether the guard reads that flag or not (`-H feat`, `-l bug`).
+  On `gh pr|issue create|edit|comment`, the `--attach` value is scanned whole:
+  `gh` adds the image to the body under the alt text after its `#`, or under its file name when there is none.
+  Only a regular file of at most 1 MiB is read, opened without blocking;
+  a FIFO, a device, a directory or a larger file counts as unreadable, which blocks.
 - **Human-only escape hatch**: When legitimate post-coordinated-disclosure
   maintenance requires mentioning CVE IDs or vulnerability terms on public surfaces,
   a human maintainer sets `MAGPIE_ALLOW_EMBARGO_TERMS=1` in the environment
-  before starting the session. The escape hatch serves as a zero-token deterministic
+  before starting the session; any value but exactly `1` leaves the scrub on. The escape hatch serves as a zero-token deterministic
   guard against accidental leaks; inline environment variables passed to the command
-  line (e.g. `MAGPIE_ALLOW_EMBARGO_TERMS=1 git commit ...`) are ignored by the hook.
+  line (e.g. `MAGPIE_ALLOW_EMBARGO_TERMS=1 git commit ...`) are ignored by the guard.
+- **Command names in any letter case**: On a case-insensitive filesystem (macOS, Windows),
+  `GIT commit` and `Gh pr create` run `git` and `gh`,
+  so agent-guard reads `git`, `gh` and the opaque wrappers in any letter case as those commands for every guard.
+- **Word boundaries are ASCII**: The default terms are matched with `re.IGNORECASE | re.ASCII`,
+  so a CJK, Hangul or accented letter right next to a term is a boundary (`修复CVE-2026-1234漏洞` blocks).
+- **Known limits**: The guard does not read these shapes, a gap the Claude Code mod it replaces had too:
+  - git long-option abbreviations (`--mess`, `--fil=`) are not expanded, so their text is not read;
+  - a wrapper that takes its command as one string (`script -c`, `su -c`, `ssh host`)
+    or that agent-guard neither looks through nor tags as opaque hides the command;
+  - a `gh` group word that comes from an expansion (a shell function `gh "$@"`) is not read;
+  - `gh label create`, `gh project item-create` and `gh workflow run -f` values are not scanned;
+  - label values and `--head` branch names are not scanned,
+    nor are the other values that name what already exists on GitHub
+    (`--base`, `--milestone`, `--project`, `--reviewer`, `--assignee`, `gh release create --target`);
+  - `--template`, `--recover` and `--editor` are not read, since `gh` takes them only at a terminal.
+  Each is a way to write a term deliberately, which the guard does not claim to stop.
 
 ## Review findings curation mod (Claude Code plugin / hook)
 

@@ -550,7 +550,7 @@ See `docs/adapters/harnesses/junie.md`.
   `GuardContext` exposes both as `cwd` and `repository_redirected`;
   a guard that widens what it allows from where a command runs does not widen when the directory is unknown,
   so the commit-attribution convention falls back to the default there,
-  and `security-language` reads no tracker from the checkout there, or where the command is repository-redirected;
+  and `ctx.private_destination` and the lookups beside it read no tracker or remote from the checkout there, or where the command is repository-redirected;
   relative files a command names are read from its directory and are unreadable where it is unknown;
   `empty-rebase`, which only refuses, reads the directory the line starts in there;
   a contributed guard that raises while the directory is unknown refuses the command, naming the exception.

@@ -3423,7 +3423,7 @@ def _forbidden_hits(text: str, *, framework: bool = False) -> list[str]:
         label
         for label, pattern in DEFAULT_TERMS
         if label not in allowed
-        and re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE)
+        and re.search(pattern, text if label in ALWAYS_SCANNED_TERMS else scanned, re.IGNORECASE | re.ASCII)
     ]
 
 

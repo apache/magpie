@@ -78,8 +78,8 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   - **Otherwise**, the eleven `magpie-vcs` and `gh` commands of the site working copy: the clean check, the branch check (the base branch), `update`, `new-branch`,
     the planner re-run with `--apply` (it also writes the pull-request body file), `stage`, `diff`, `commit`, `push` to the operator's fork,
     `switch` back to the base branch, and `gh pr create` against the site repository.
-    `gh pr create` carries `MAGPIE_ALLOW_SECURITY_LANG=1`, agent-guard's exemption for a disclosure that is already public;
-    keep it — the planner prints the command only past its publication gate.
+    `gh pr create` names the CVE in its title and body: agent-guard's public-surface scrub lets it through only to a site repository
+    unrelated to the project's upstream, and has no inline override; when it refuses, hand the command to the user.
     Under the secure setup the site checkout is out of the sandbox's reach: hand these to the user, and name what `setup config` proposes to enable the vetted route.
 
   **Guard.** Never run a command the user has not confirmed, never edit the page or the JSON file by hand,

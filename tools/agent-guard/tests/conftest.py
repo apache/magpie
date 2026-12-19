@@ -31,6 +31,9 @@ is refused, a missing file is `None`. On POSIX this file changes nothing.
 Every test also starts without the inherited variables the guards read as the
 shell's own (see `split_segments`): a developer's exported function,
 `SHELLOPTS`, `CDPATH` or `GH_REPO` would otherwise change what a line runs.
+It also starts without the variables that move `gh`'s configuration
+(`XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, ...), which the public-surface guard
+reads as removing trust; CI runners set `XDG_CONFIG_HOME`.
 """
 
 from __future__ import annotations
@@ -101,6 +104,10 @@ def _shell_environment(monkeypatch):
         "BASH_ENV",
         "ENV",
         "SHELLOPTS",
+        "GH_CONFIG_DIR",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "XDG_CONFIG_HOME",
         *(name for name in os.environ if name.startswith("BASH_FUNC_")),
     ):
         monkeypatch.delenv(name, raising=False)

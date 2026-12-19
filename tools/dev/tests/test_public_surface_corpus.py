@@ -17,7 +17,7 @@
 
 """The public-surface scrub corpus keeps its fixed layout, so any harness can read it.
 
-`plugins/magpie-security/hooks/public-surface-corpus.md` describes the layout and the fields.
+`tools/agent-guard/tests/public-surface-corpus.md` describes the layout and the fields.
 """
 
 import json
@@ -27,9 +27,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-CORPUS = REPO_ROOT / "plugins" / "magpie-security" / "hooks" / "public-surface-corpus.ts"
-PREFIX = "export default "
-HEADER = "// SPDX-License-Identifier: Apache-2.0"
+CORPUS = REPO_ROOT / "tools" / "agent-guard" / "tests" / "public-surface-corpus.json"
 # A gh lookup's key is its argv joined with spaces; a git one adds ` @ ` and the absolute
 # directory it ran in, or `(session directory)` when the command names none.
 LOOKUP_KEY = re.compile(r"gh \S.*|git \S.* @ (/.*|\(session directory\))")
@@ -45,17 +43,20 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
     return dict(pairs)
 
 
+def _refuse_constant(name: str) -> object:
+    raise ValueError(f"`{name}` is not strict JSON")
+
+
 def parse_corpus(text: str) -> list:
-    """The cases of a corpus file, or ValueError when the file is anything but the fixed layout."""
-    header, blank, rest = text.partition("\n\n")
-    lines = header.split("\n")
-    if not blank or lines[0] != HEADER or not all(line.startswith("//") for line in lines):
-        raise ValueError("the file must start with the license comment block and one empty line")
-    if not rest.startswith(PREFIX) or not rest.endswith("\n"):
-        raise ValueError(f"the license block must be followed by `{PREFIX.strip()}` and the array")
-    cases = json.loads(rest[len(PREFIX) : -1].removesuffix(";"), object_pairs_hook=_unique_keys)
+    """The cases of a corpus file, or ValueError when the file is anything but the fixed layout:
+    a strict JSON array, written with two-space indentation, non-ASCII as is, and a final newline."""
+    cases = json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_refuse_constant)
     if not isinstance(cases, list) or not cases:
         raise ValueError("the corpus must be a non-empty JSON array")
+    if text != json.dumps(cases, indent=2, ensure_ascii=False) + "\n":
+        raise ValueError(
+            "the corpus must be written as `json.dumps(cases, indent=2, ensure_ascii=False)` and a newline"
+        )
     return cases
 
 
@@ -84,7 +85,10 @@ def check_cases(cases: list) -> None:
         env = case.get("env", {})
         assert _is_str_map(env) and all(env), name
         files = case.get("files", {})
-        assert _is_str_map(files), name
+        # A null file exists but cannot be read (a FIFO, a device, a larger file).
+        assert isinstance(files, dict) and all(
+            isinstance(path, str) and (text is None or isinstance(text, str)) for path, text in files.items()
+        ), name
         # `~` is not expanded for a file read, so such a path names nothing.
         assert not any(path.startswith("~") for path in files), name
         lookups = case.get("lookups", {})
@@ -110,6 +114,7 @@ VALID_CASE = {
     "command": "git commit -m x",
     "cwd": "/p",
     "env": {"HOME": "/home/x"},
+    "files": {"/p/msg.txt": "x", "/p/fifo": None},
     "lookups": {
         "git show HEAD:.apache-magpie-overrides/project.md @ /p": "x",
         "git remote -v @ (session directory)": "x",
@@ -132,6 +137,7 @@ def test_the_field_check_accepts_a_documented_case() -> None:
         pytest.param({"cwd": "p"}, id="relative-cwd"),
         pytest.param({"env": {"": "x"}}, id="empty-env-name"),
         pytest.param({"files": {"~/.config/apache-magpie/user.md": "x"}}, id="home-path"),
+        pytest.param({"files": {"/p/msg.txt": 1}}, id="non-string-file"),
         pytest.param({"lookups": {"git remote -v @ p": "x"}}, id="relative-git-directory"),
         pytest.param({"lookups": {"git remote -v": "x"}}, id="git-key-without-directory"),
         pytest.param({"lookups": {"gh api x": 1}}, id="non-string-answer"),
@@ -156,37 +162,29 @@ def test_the_field_check_refuses_repeated_names() -> None:
         check_cases([VALID_CASE, VALID_CASE])
 
 
-VALID_BODY = 'export default [\n  {"name": "a", "command": "git status", "expect": {"blocked": false}}\n];\n'
-SINGLE_QUOTED = VALID_BODY.replace('"a"', "'a'")
-TRAILING_COMMA = VALID_BODY.replace("}}", "}},")
-COMMENTED = VALID_BODY.replace("[", "[ // a case", 1)
-DUPLICATE_KEY = VALID_BODY.replace('"command": "git status"', '"command": "git status", "command": "git log"')
+VALID = '[\n  {\n    "name": "a",\n    "command": "git status",\n    "expect": {\n      "blocked": false\n    }\n  }\n]\n'
+
+
+def test_the_layout_check_accepts_the_documented_layout() -> None:
+    assert parse_corpus(VALID)[0]["name"] == "a"
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param(f"{HEADER}\n\n{VALID_BODY}", id="with-semicolon"),
-        pytest.param(f"{HEADER}\n//\n// More.\n\n{VALID_BODY.replace('];', ']')}", id="without-semicolon"),
-    ],
-)
-def test_the_layout_check_accepts_the_documented_layout(text: str) -> None:
-    assert parse_corpus(text)[0]["name"] == "a"
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        pytest.param(VALID_BODY, id="no-license-block"),
-        pytest.param(f"{HEADER}\n{VALID_BODY}", id="no-empty-line"),
-        pytest.param(f"{HEADER}\n\n\n{VALID_BODY}", id="two-empty-lines"),
-        pytest.param(f"{HEADER}\n\nconst x = 1;\n{VALID_BODY}", id="other-code"),
-        pytest.param(f"{HEADER}\n\n{TRAILING_COMMA}", id="trailing-comma"),
-        pytest.param(f"{HEADER}\n\n{COMMENTED}", id="comment"),
-        pytest.param(f"{HEADER}\n\n{SINGLE_QUOTED}", id="single-quotes"),
-        pytest.param(f"{HEADER}\n\n{VALID_BODY}export const y = 1;\n", id="code-after"),
-        pytest.param(f"{HEADER}\n\nexport default [];\n", id="empty-array"),
-        pytest.param(f"{HEADER}\n\n{DUPLICATE_KEY}", id="duplicate-key"),
+        pytest.param(VALID.replace("}\n]", "},\n]"), id="trailing-comma"),
+        pytest.param(VALID.replace("[", "[ // a case", 1), id="comment"),
+        pytest.param(VALID.replace('"a"', "'a'"), id="single-quotes"),
+        pytest.param(VALID.replace("false", "NaN"), id="non-strict-constant"),
+        pytest.param(VALID.rstrip("\n"), id="no-final-newline"),
+        pytest.param(VALID.replace("  ", "    "), id="other-indentation"),
+        pytest.param("export default " + VALID, id="code-around"),
+        pytest.param("[]\n", id="empty-array"),
+        pytest.param('{"name": "a"}\n', id="not-an-array"),
+        pytest.param(
+            VALID.replace('"command": "git status"', '"command": "git status",\n    "command": "git log"'),
+            id="duplicate-key",
+        ),
     ],
 )
 def test_the_layout_check_refuses_anything_else(text: str) -> None:

@@ -64,7 +64,12 @@ DECLARED_ALIASES: dict[str, str] = {
 FLOW_PULL_REQUEST = "pull-request"
 FLOW_PATCH_THEN_COMMIT = "patch-then-commit"
 
-#: (label, pattern) pairs, matched case-insensitively.
+#: (label, pattern) pairs, matched case-insensitively with ASCII classes
+#: (``re.IGNORECASE | re.ASCII``): ``\b`` and ``\d`` then treat a CJK, Hangul
+#: or accented letter next to a term as a boundary, so ``修复CVE-2026-1234漏洞``
+#: still matches. Every consumer compiles these terms with both flags; a term
+#: a caller adds (a reporter's name) is compiled with ``re.IGNORECASE`` alone,
+#: so it matches in any letter case in every script.
 DEFAULT_TERMS: tuple[tuple[str, str], ...] = (
     ("CVE id", r"\bCVE-\d{4}-\d{4,}\b"),
     ("CVE", r"\bCVEs?\b"),
@@ -229,7 +234,7 @@ def fix_flow(detected: str | None, distributed: bool | None, declared: str | Non
 
 def _compile_terms(extra: Sequence[str], allow: Sequence[str]) -> list[tuple[str, re.Pattern[str]]]:
     allowed = {a.strip().lower() for a in allow}
-    terms = [(label, re.compile(rx, re.IGNORECASE)) for label, rx in DEFAULT_TERMS]
+    terms = [(label, re.compile(rx, re.IGNORECASE | re.ASCII)) for label, rx in DEFAULT_TERMS]
     terms += [(t, re.compile(re.escape(t), re.IGNORECASE)) for t in extra if t.strip()]
     return [(label, rx) for label, rx in terms if label.lower() not in allowed]
 
