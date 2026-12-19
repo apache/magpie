@@ -58,6 +58,7 @@
   - [Hardware security keys — signing and authentication](#hardware-security-keys--signing-and-authentication)
     - [Configure the key to require a touch](#configure-the-key-to-require-a-touch)
     - [Point git and ssh at the key](#point-git-and-ssh-at-the-key)
+    - [Choose where the touch goes](#choose-where-the-touch-goes)
     - [Agent side: never blind-run a signing commit](#agent-side-never-blind-run-a-signing-commit)
   - [Hardware-key touch overlay](#hardware-key-touch-overlay)
     - [Install (user-scope)](#install-user-scope-2)
@@ -3097,6 +3098,61 @@ the overlay below tells you when it is waiting. `git fetch`, `git pull`
 and `git push` go through without a touch, unless `aut` carries a
 policy (as it must with `gpg.format=ssh`).
 
+### Choose where the touch goes
+
+The signing format decides which slot signs;
+the touch policies decide which operations wait for your finger.
+The combinations that make sense:
+
+| Setup | `gpg.format` | `sig` | `aut` | Touch on |
+|---|---|---|---|---|
+| Touch on signing (recommended) | `openpgp` | `cached` | `off` | every commit, tag and rebase burst |
+| Touch on signing, ssh signatures | `ssh` | any | `cached` | every signature **and** every ssh fetch, pull and push |
+| Touch on push only | `openpgp` | `off` | `cached`, with an https fetch URL | every push over ssh |
+| Transport only, no signing | — (`commit.gpgsign false`) | any | `cached`, with an https fetch URL | every push over ssh |
+
+**Touch on push only** moves the one human check from each signature to the moment the work leaves the machine:
+commits are signed without a touch, and a push waits for one.
+It trades the per-commit check for fewer touches, so it is the operator's choice, not the recommendation:
+a commit made in your name by a prompt-injected agent is signed without you,
+and only the push stops it.
+Set the signature slot off and the authentication slot to `cached`, sign with OpenPGP,
+and fetch over https so reads never ask the key:
+
+```sh
+ykman openpgp keys set-touch sig off
+ykman openpgp keys set-touch aut cached
+git config --global gpg.format openpgp
+git config --global user.signingkey <key id>!    # the signing subkey, from gpg --list-secret-keys
+git config --global --unset gpg.ssh.program      # only if you signed with ssh before
+# per repository: read over https, write over ssh
+git remote set-url origin https://github.com/<owner>/<repo>.git
+git remote set-url --push origin git@github.com:<owner>/<repo>.git
+```
+
+Two caveats.
+The touch gates only pushes that go over ssh:
+an https push authenticated by a stored credential (`gh auth setup-git`, a credential helper with a token that can write) never reaches the key,
+so for the touch to gate every push, the https credential has to be read-only or absent.
+And the `!` after the key id pins git to that exact subkey, so gpg cannot pick another one, such as a software key with the same user ID.
+
+**Switching between the formats** is a git configuration change and a matching upload on the forge, nothing else:
+both keys live on the same card.
+To OpenPGP: upload the card's public key (`gpg --armor --export <key id>`) as a *GPG key*,
+then set `gpg.format openpgp` and `user.signingkey <key id>!` as above.
+To ssh: upload the `ssh-add -L` key as a *Signing key*, then set `gpg.format ssh` and `user.signingkey` to the public-key file.
+Re-check the touch policies after a switch, since the signing slot moved;
+commits signed before the switch keep verifying as long as the old key stays on your forge account.
+
+**The overlay follows the setup.**
+It reads `gpg.format`, `user.signingkey` and the `commit.gpgsign` / `tag.gpgsign` settings of the repository a command runs in,
+and the touch policy of each slot from the card,
+and watches only the operations that reach a slot that asks for a touch:
+with the recommended setup a commit raises it and a push does not;
+with touch on push only, the reverse;
+in a repository that does not sign, a commit never raises it.
+A FIDO2 (`sk-`) signing key asks for a touch on every signature, so its signatures are always watched.
+
 ### Agent side: never blind-run a signing commit
 
 The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-conventions) points to before an agent runs a signing git operation.
@@ -3135,9 +3191,10 @@ The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-convent
   around the agent's git commands, and as git's own signing program
   and ssh command (`gpg.ssh.program` / `gpg.program`,
   `core.sshCommand`) for the ones the operator runs by hand.
-  A key whose signature and authentication touch policies are both
-  `off` never waits for a touch, so the overlay stays out of the way
-  for it.
+  The overlay watches only an operation that reaches a slot with a
+  touch policy, per
+  [Choose where the touch goes](#choose-where-the-touch-goes),
+  so a key whose policies are all `off` never raises it.
   On `cached=-`, surface a dialogue naming the key and telling the
   operator to expect the prompt, or hand them the `git commit` line to run
   in their own terminal — do not run it and hope. On `cached=1`, commit
@@ -3193,10 +3250,17 @@ connection to the agent's socket — ssh opens one, asks, and closes it as
 soon as the answer is back — so the watcher counts the agent's
 connections against the number it saw when the command started.
 
-When **both** the signature and the authentication slot are `Off`, the key never waits for a touch, and the hook arms nothing: no watcher, no window.
+The hook arms only for an operation that reaches a slot with a touch policy, and nothing otherwise: no watcher, no window.
+Which slot an operation reaches comes from the repository it runs in:
+an OpenPGP signature uses `sig`;
+an ssh signature (`gpg.format=ssh`) and every ssh connection to a remote use `aut`;
+a FIDO2 (`sk-`) signing key always asks;
+and a commit, rebase or merge in a repository that does not sign (`commit.gpgsign` unset or false, no `-S`) reaches no slot at all.
+So with touch on signing only a push arms nothing, and with touch on push only a commit arms nothing
+([Choose where the touch goes](#choose-where-the-touch-goes)).
 It reads the two policies from `gpg --card-status --with-colons` (the `uif:` record, `0` for off) before the command runs, not from `ykman`, which needs PC/SC and competes with scdaemon for the card.
 `Cached` counts as a touch policy like `On`, because the first signature of each burst still waits.
-An `On` answer is kept for ten minutes, an `Off` answer for one, so turning touch on with `ykman openpgp keys set-touch` is noticed within a minute; a stale `Off` would leave a signature waiting for a touch with nothing on screen.
+The answer is kept per slot: an `On` for ten minutes, an `Off` for one, so turning touch on with `ykman openpgp keys set-touch` is noticed within a minute; a stale `Off` would leave a signature waiting for a touch with nothing on screen.
 To pick up a change at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
 No card, no gpg, or a token whose listing has no `uif:` record means the policy is unknown, and an unknown policy keeps the window.
 
@@ -3213,31 +3277,48 @@ that never prompts.
 pinentry does for the PIN: the desktop dims and a pulsing contact ring
 says which key is waiting. It closes itself the moment the touch lands.
 
-The window also names **what** the touch is for — the command that is
-blocked and the directory it runs in:
+The window also says **what** the touch is for, in words, and the directory it happens in:
 
 ```text
                      Touch your security key
              Your security key is waiting for a touch
 
-                  git commit -m 'fix the parser'
-                        in ~/code/magpie
+        Sign commit “Fix the parser” on fix/parser in magpie
+                     in ~/code/magpie.fix-parser
 ```
+
+A push reads `Push fix/parser to origin (github.com:apache/magpie)` in the same place.
+
+It names the operation, never the command line.
+What an agent runs is rarely a bare `git commit`:
+it is a `cd` chain, a commit message in a heredoc, a pipe into `tail`, or a vetted operation behind a launcher path,
+and none of that says which commit is being signed or where a push goes.
+[`gpg-touch-overlay-describe.py`](../../tools/agent-isolation/gpg-touch-overlay-describe.py) reads the command
+(git, the vetted git operations, `gh`, ssh, scp and rsync)
+and the repository it runs in, and says:
+which commit, by its subject, on which branch, in which repository (a linked worktree is named by its main repository);
+what is pushed, to which remote, and the host and path that remote points at;
+a force-push or a branch deletion as such;
+a vetted push to a pull request by the pull request's number.
+When git hands the signer the commit or tag itself, the signing wrapper records its subject or tag name too,
+so a rebase or an amend that names no commit on its command line still shows the one being signed.
+An operation it does not recognise shows a generic line rather than the command.
 
 That is the difference between a prompt you can answer and one you have
 to go and investigate. An agent session and a terminal can both be
 waiting on the same key, several worktrees of the same repository look
 alike from the outside, and a touch given to the wrong one is not
 recoverable — the key fires its OTP slot into whatever has focus. The
-two lines come from the hook payload of the command about to run
+command and directory come from the hook payload of the command about to run
 (`arm`), or from the wrapper's own `$PWD` and argv when git calls it
 directly (`wrap`); a second command arming into a session that is
-already watched replaces them, so the window always names the command
+already watched replaces them, and drops the previous command's signed object,
+so the window always names the operation
 actually blocked rather than the one that started the watcher.
 
 A password embedded in a URL — `git push https://user:token@host/repo`
-— is masked to `user:***@` before it is recorded. Nothing else is
-scrubbed: this is a full-screen window raised at an unpredictable
+— is masked to `user:***@` before it is recorded, and a remote is shown as host and path, without its user part. A commit subject is
+shown as written: this is a full-screen window raised at an unpredictable
 moment, so treat what it shows as visible to anyone who can see the
 screen.
 
@@ -3248,12 +3329,14 @@ mkdir -p ~/.claude/scripts
 cp tools/agent-isolation/gpg-touch-overlay.sh \
    tools/agent-isolation/gpg-touch-overlay-window.py \
    tools/agent-isolation/gpg-touch-overlay-window-macos.py \
+   tools/agent-isolation/gpg-touch-overlay-describe.py \
    ~/.claude/scripts/
 chmod +x ~/.claude/scripts/gpg-touch-overlay*
 ```
 
-Both files go in the same directory — the shell script finds the window
-next to itself. Then wire the two modes into `~/.claude/settings.json`,
+All the files go in the same directory — the shell script finds the window
+next to itself, and the window finds the describer that words what the
+touch is for. Then wire the two modes into `~/.claude/settings.json`,
 in the `Bash` matcher groups you already have:
 
 ```json

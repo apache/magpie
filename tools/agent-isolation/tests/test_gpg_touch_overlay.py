@@ -438,7 +438,7 @@ def test_the_touch_policy_is_cached_and_unknown_is_not(tmp_path: Path) -> None:
     assert _arm_with_card(tmp_path, str(gpg)) == ""
     assert calls.read_text().count("x") == 1
     cache = tmp_path / "run" / "magpie-gpg-touch" / "touch-policy"
-    assert cache.read_text().strip() == "off"
+    assert cache.read_text().strip() == "off off"
 
     cache.unlink()
     assert _arm_with_card(tmp_path, _card(tmp_path, None)) == "arm"
@@ -458,7 +458,7 @@ def test_a_cached_off_is_asked_again_after_a_minute(tmp_path: Path) -> None:
     _age(cache, 2)
 
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
-    assert cache.read_text().strip() == "on"
+    assert cache.read_text().strip() == "off on"
 
 
 def test_a_cached_on_is_trusted_for_ten_minutes(tmp_path: Path) -> None:
@@ -469,7 +469,7 @@ def test_a_cached_on_is_trusted_for_ten_minutes(tmp_path: Path) -> None:
     # The card now says off, but a five-minute-old `on` is still believed:
     # the worst a stale `on` does is show a window nobody needed.
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == "arm"
-    assert cache.read_text().strip() == "on"
+    assert cache.read_text().strip() == "off on"
 
 
 def test_wrap_runs_the_program_without_a_watcher_when_touch_is_off(
@@ -2910,10 +2910,10 @@ def test_a_symlinked_touch_policy_cache_is_not_read(tmp_path: Path) -> None:
     runtime = tmp_path / "run" / "magpie-gpg-touch"
     runtime.mkdir(parents=True)
     target = tmp_path / "target"
-    target.write_text("off\n")
+    target.write_text("off off\n")
     (runtime / "touch-policy").symlink_to(target)
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
-    assert target.read_text() == "off\n"
+    assert target.read_text() == "off off\n"
 
 
 def test_the_touch_policy_cache_is_written_through_a_temporary_file(
@@ -2929,7 +2929,7 @@ def test_the_touch_policy_cache_is_written_through_a_temporary_file(
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == ""
     assert target.read_text() == "keep\n"
     assert not cache.is_symlink()
-    assert cache.read_text().strip() == "off"
+    assert cache.read_text().strip() == "off off"
     assert [
         p.name for p in runtime.iterdir() if p.name.startswith(".touch-policy.")
     ] == []
@@ -2947,3 +2947,367 @@ def test_the_dismissal_marker_and_the_window_log_are_not_written_through_a_link(
     )
     overlay = text.split("\n_overlay() {", 1)[1].split("\n}\n", 1)[0]
     assert "{ [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null" in overlay
+
+
+# --- which slot an operation waits on -----------------------------------
+#
+# A card has one touch policy per slot. OpenPGP signing waits on `sig`;
+# the ssh transport and `gpg.format=ssh` signing wait on `aut`. The tests
+# below set the card to one slot on and the other off, and check that only
+# the operations reaching the "on" slot arm a watcher. `uif:<sig>:0:<aut>`.
+
+SIG_ON_AUT_OFF = "3:0:0"
+SIG_OFF_AUT_ON = "0:0:3"
+
+
+def _isolated_git_env() -> dict[str, str]:
+    """The environment without the operator's own git configuration.
+
+    A global `tag.gpgsign` or `gpg.format` on the machine running the suite
+    would otherwise decide what these repositories sign.
+    """
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _signing_repo(tmp_path: Path, **config: str) -> Path:
+    """A scratch repository with the given git config (dotted keys, `_` for `.`)."""
+    repo = tmp_path / "repo"
+    repo.mkdir(exist_ok=True)
+    env = _isolated_git_env()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    for key, value in config.items():
+        subprocess.run(
+            ["git", "-C", str(repo), "config", key.replace("_", "."), value],
+            check=True,
+            env=env,
+        )
+    return repo
+
+
+def _arm_in(tmp_path: Path, uif: str, command: str, cwd: Path | None) -> str:
+    """`arm` for ``command`` run in ``cwd``, against a card reporting ``uif``."""
+    payload: dict = {"tool_input": {"command": command}}
+    if cwd is not None:
+        payload["cwd"] = str(cwd)
+    env = _isolated_git_env()
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "arm"],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env={
+            **env,
+            "XDG_RUNTIME_DIR": str(tmp_path / "run"),
+            "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(uif)),
+            "MAGPIE_GPG_TOUCH_DRY_RUN": "1",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("uif", "command", "decision"),
+    [
+        # OpenPGP signing waits on `sig` only: with `sig` off the commit is
+        # silent even though `aut` asks, and the push is not.
+        (SIG_OFF_AUT_ON, "git commit -m x", ""),
+        (SIG_OFF_AUT_ON, "git push origin main", "arm"),
+        (SIG_OFF_AUT_ON, "git commit -m x && git push", "arm"),
+        (SIG_ON_AUT_OFF, "git commit -m x", "arm"),
+        (SIG_ON_AUT_OFF, "git push origin main", ""),
+        (SIG_ON_AUT_OFF, "git fetch origin", ""),
+        (SIG_ON_AUT_OFF, "git tag -s v1 -m v1", "arm"),
+        (SIG_ON_AUT_OFF, "gpg --detach-sign f", "arm"),
+        (SIG_OFF_AUT_ON, "gpg --detach-sign f", ""),
+        (SIG_OFF_AUT_ON, "ssh git@github.com", "arm"),
+        (SIG_ON_AUT_OFF, "ssh git@github.com", ""),
+    ],
+)
+def test_openpgp_signing_waits_on_the_signature_slot_only(
+    tmp_path: Path, uif: str, command: str, decision: str
+) -> None:
+    repo = _signing_repo(tmp_path, commit_gpgsign="true", tag_gpgsign="true")
+    assert _arm_in(tmp_path, uif, command, repo) == decision
+
+
+@pytest.mark.parametrize(
+    ("uif", "command", "decision"),
+    [
+        # `gpg.format=ssh` signs with the key the agent serves from `aut`,
+        # so the commit waits on the same slot as the push.
+        (SIG_OFF_AUT_ON, "git commit -m x", "arm"),
+        (SIG_ON_AUT_OFF, "git commit -m x", ""),
+        (SIG_OFF_AUT_ON, "git push", "arm"),
+    ],
+)
+def test_ssh_signing_waits_on_the_authentication_slot(
+    tmp_path: Path, uif: str, command: str, decision: str
+) -> None:
+    key = tmp_path / "card.pub"
+    key.write_text("ssh-rsa AAAAB3Nza cardno:000123\n")
+    repo = _signing_repo(
+        tmp_path, commit_gpgsign="true", gpg_format="ssh", user_signingkey=str(key)
+    )
+    assert _arm_in(tmp_path, uif, command, repo) == decision
+
+
+def test_a_fido_signing_key_always_asks(tmp_path: Path) -> None:
+    # An `sk-` key asks for its own touch on every signature, whatever the
+    # OpenPGP card's policies say -- even with both slots off.
+    key = tmp_path / "id_ed25519_sk.pub"
+    key.write_text("sk-ssh-ed25519@openssh.com AAAAGnNr user\n")
+    repo = _signing_repo(
+        tmp_path, commit_gpgsign="true", gpg_format="ssh", user_signingkey=str(key)
+    )
+    assert _arm_in(tmp_path, "0:0:0", "git commit -m x", repo) == "arm"
+
+
+@pytest.mark.parametrize(
+    ("command", "decision"),
+    [
+        # Signing is not configured: a commit never reaches the key...
+        ("git commit -m x", ""),
+        ("git rebase main", ""),
+        # ...unless the command asks for a signature itself.
+        ("git commit -S -m x", "arm"),
+        ("git -c commit.gpgsign=true commit -m x", "arm"),
+        ("git tag -s v1 -m v1", "arm"),
+        ("git tag v1", ""),
+    ],
+)
+def test_a_repository_that_does_not_sign_arms_nothing_for_a_commit(
+    tmp_path: Path, command: str, decision: str
+) -> None:
+    repo = _signing_repo(tmp_path, commit_gpgsign="false")
+    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, command, repo) == decision
+
+
+def test_no_gpg_sign_overrides_the_configuration(tmp_path: Path) -> None:
+    repo = _signing_repo(tmp_path, commit_gpgsign="true")
+    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit --no-gpg-sign -m x", repo) == ""
+
+
+def test_x509_signing_never_reaches_the_card(tmp_path: Path) -> None:
+    repo = _signing_repo(tmp_path, commit_gpgsign="true", gpg_format="x509")
+    assert _arm_in(tmp_path, "3:0:3", "git commit -m x", repo) == ""
+
+
+def test_a_leading_cd_moves_where_the_configuration_is_read(tmp_path: Path) -> None:
+    # The payload's directory signs nothing; the repository the command
+    # changes into does.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    repo = _signing_repo(tmp_path, commit_gpgsign="true")
+    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"cd {repo} && git commit -m x", elsewhere) == "arm"
+    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"git -C {repo} commit -m x", elsewhere) == "arm"
+
+
+def test_without_a_directory_both_slots_are_asked_about(tmp_path: Path) -> None:
+    # No payload cwd: the signing format is unknown, so a commit counts as
+    # reaching either slot -- the conservative answer.
+    assert _arm_in(tmp_path, SIG_OFF_AUT_ON, "git commit -m x", None) == "arm"
+    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit -m x", None) == "arm"
+
+
+@pytest.mark.parametrize(
+    ("program", "args", "uif", "watched"),
+    [
+        ("gpg", ["--status-fd=2", "-bsau", "KEY"], SIG_OFF_AUT_ON, False),
+        ("gpg", ["--status-fd=2", "-bsau", "KEY"], SIG_ON_AUT_OFF, True),
+        ("ssh-keygen", ["-Y", "sign", "-n", "git"], SIG_ON_AUT_OFF, False),
+        ("ssh-keygen", ["-Y", "sign", "-n", "git"], SIG_OFF_AUT_ON, True),
+        ("ssh", ["git@github.com"], SIG_ON_AUT_OFF, False),
+        ("ssh", ["git@github.com"], SIG_OFF_AUT_ON, True),
+    ],
+)
+def test_wrap_asks_about_the_slot_its_program_uses(
+    tmp_path: Path, program: str, args: list[str], uif: str, watched: bool
+) -> None:
+    runtime = tmp_path / "rt"
+    _executable(
+        tmp_path / program,
+        '#!/bin/sh\ncat >/dev/null\n[ -n "$MAGPIE_GPG_TOUCH_REGISTRATION" ] && echo watched || echo bare\n',
+    )
+    env = {
+        **_wrap_env(runtime),
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(uif)),
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", program, *args],
+        input="",
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ("watched" if watched else "bare")
+    assert _no_registrations(runtime)
+
+
+# --- what the window names --------------------------------------------
+
+COMMIT_OBJECT = (
+    "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n"
+    "author A U Thor <a@example.com> 1700000000 +0000\n"
+    "committer A U Thor <a@example.com> 1700000000 +0000\n"
+    "\n"
+    "Fix the vote tally & <escape> it\n"
+    "\n"
+    "Body line.\n"
+)
+
+
+def test_wrap_passes_gpg_the_exact_input_and_records_the_commit(tmp_path: Path) -> None:
+    """The object gpg signs is read to name it -- and still reaches gpg
+    byte for byte: a single byte lost or added is a signature over
+    something other than the commit."""
+    runtime = tmp_path / "rt"
+    seen = tmp_path / "seen"
+    summary = tmp_path / "summary"
+    # The fake gpg saves its stdin and the summary the wrapper recorded
+    # beside its own registration, while that still exists.
+    _executable(
+        tmp_path / "gpg",
+        "#!/bin/sh\n"
+        f"cat >'{seen}'\n"
+        'reg="$MAGPIE_GPG_TOUCH_REGISTRATION"\n'
+        'obj="${reg%/owners/*}/context/${reg##*/}.object"\n'
+        f"cat \"$obj\" >'{summary}' 2>/dev/null\n"
+        "echo SIG\n",
+    )
+    env = {
+        **_wrap_env(runtime),
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(SIG_ON_AUT_OFF)),
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "gpg", "--status-fd=2", "-bsau", "KEY"],
+        input=COMMIT_OBJECT.encode(),
+        capture_output=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == b"SIG\n"
+    assert seen.read_bytes() == COMMIT_OBJECT.encode()
+    assert summary.read_text() == "commit\tFix the vote tally & <escape> it\n"
+    # The private copy of the input is gone with the wrapper.
+    assert not [p for p in (runtime / "magpie-gpg-touch").iterdir() if p.name.startswith(".signed.")]
+    assert _no_registrations(runtime)
+
+
+def test_wrap_names_a_tag_from_the_file_ssh_keygen_signs(tmp_path: Path) -> None:
+    runtime = tmp_path / "rt"
+    buffer = tmp_path / "buffer"
+    buffer.write_text(
+        "object 4b825dc642cb6eb9a060e54bf8d69288fbee4904\ntype commit\ntag v0.9.0\n"
+        "tagger A <a@example.com> 1700000000 +0000\n\nRelease 0.9.0\n"
+    )
+    summary = tmp_path / "summary"
+    _executable(
+        tmp_path / "ssh-keygen",
+        "#!/bin/sh\n"
+        'reg="$MAGPIE_GPG_TOUCH_REGISTRATION"\n'
+        'obj="${reg%/owners/*}/context/${reg##*/}.object"\n'
+        f"cat \"$obj\" >'{summary}' 2>/dev/null\n",
+    )
+    env = {
+        **_wrap_env(runtime),
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(SIG_OFF_AUT_ON)),
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "ssh-keygen", "-Y", "sign", "-n", "git", "-f", "k.pub", str(buffer)],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert summary.read_text() == "tag\tv0.9.0\n"
+
+
+def test_standing_aside_still_tells_the_session_what_is_signed(tmp_path: Path) -> None:
+    """Inside an agent session the hook's watcher draws the window; the
+    wrapper runs the signer itself but leaves the commit's subject where
+    that watcher reads it, and gpg still gets every byte."""
+    hook_watcher = subprocess.Popen(["sleep", "30"])
+    owners = _owners_dir(tmp_path)
+    owners.mkdir(parents=True)
+    (owners / "s-sess-1").write_text(f"{os.getpid()} {hook_watcher.pid}\n")
+    seen = tmp_path / "seen"
+    _executable(tmp_path / "gpg", f"#!/bin/sh\ncat >'{seen}'\necho SIG\n")
+    try:
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "wrap", "gpg", "--status-fd=2", "-bsau", "KEY"],
+            input=COMMIT_OBJECT.encode(),
+            capture_output=True,
+            env={**_agent_env(tmp_path), "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == b"SIG\n"
+        assert seen.read_bytes() == COMMIT_OBJECT.encode()
+        context = tmp_path / "magpie-gpg-touch" / "context" / "s-sess-1.object"
+        assert context.read_text() == "commit\tFix the vote tally & <escape> it\n"
+    finally:
+        hook_watcher.kill()
+        hook_watcher.wait()
+
+
+def test_a_new_command_drops_the_previous_signed_object(tmp_path: Path) -> None:
+    """A commit's subject must not label the next command's window."""
+    context = tmp_path / "run" / "magpie-gpg-touch" / "context"
+    context.mkdir(parents=True)
+    stale = context / "s-sess-9.object"
+    stale.write_text("commit\tAn earlier commit\n")
+    try:
+        subprocess.run(
+            ["bash", str(SCRIPT), "arm"],
+            input=json.dumps(
+                {"session_id": "sess-9", "tool_input": {"command": "git push origin main"}}
+            ),
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                **NO_CARD,
+                "XDG_RUNTIME_DIR": str(tmp_path / "run"),
+                "MAGPIE_GPG_TOUCH_ASSUME_GUI": "1",
+            },
+            check=True,
+        )
+        assert not stale.exists()
+    finally:
+        subprocess.run(
+            ["bash", str(SCRIPT), "disarm"],
+            input=json.dumps({"session_id": "sess-9"}),
+            text=True,
+            env={**os.environ, "XDG_RUNTIME_DIR": str(tmp_path / "run")},
+            check=False,
+            capture_output=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("command", "signed", "line"),
+    [
+        ("cd /x && git commit -F - <<'EOF'\nmsg\nEOF", "commit\tFix it", 'Sign commit "Fix it"'),
+        ("git tag -s v1", "tag\tv1", "Sign tag v1"),
+        ("cd /x && git push origin main 2>&1 | tail -3", "", "Push to a remote"),
+        ("git rebase main", "", "Sign the commits git writes"),
+        ("ssh host", "", "Open an ssh connection"),
+        ("git commit -m x && git push", "", "2 operations: Sign a commit; then Push to a remote"),
+    ],
+)
+def test_the_zenity_box_names_the_operation_not_the_command(
+    command: str, signed: str, line: str
+) -> None:
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "_coarse_operation", command, signed],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == line
+    assert "&&" not in result.stdout and "2>&1" not in result.stdout

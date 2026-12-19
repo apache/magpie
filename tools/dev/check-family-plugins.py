@@ -451,6 +451,7 @@ USER_SCOPE_SCRIPTS = (
     "tools/agent-isolation/gpg-touch-overlay.sh",
     "tools/agent-isolation/gpg-touch-overlay-window.py",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
+    "tools/agent-isolation/gpg-touch-overlay-describe.py",
     "tools/agent-isolation/hook-manager-shim.sh",
     "tools/agent-isolation/sandbox-add-project-root.sh",
     "tools/agent-isolation/sandbox-bypass-warn.sh",
