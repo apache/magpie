@@ -16,7 +16,7 @@ an installation with older grants or an incomplete label allowlist goes through 
 
 **Batching the tracker writes.**
 With two or more confirmed imports, read `approval.private_tracker_writes` from
-`uvx --from ~/.claude/magpie/vetted-ops vetted-op-read policy`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy`.
 When it is `batch` or `none`, run the tracker writes below as [`apply-batched.md`](apply-batched.md) describes, instead of one call each.
 With `each`, a refusal saying batching is off, or a single import, run each write as its own call as below.
 
@@ -35,7 +35,7 @@ For each confirmed `Report` or forwarder-relayed candidate:
    Write `<scratch>/body-<threadId>.json` with the Write tool:
    `fields` keyed by role — `issue_description` (the redacted root body, verbatim), `affected_versions`, `mailing_thread` ([shape](outcomes/mailing-thread.md)), `reporter_credit`
    (for a forwarder-relayed candidate, only the value the user confirmed with `NN:reporter <text>`; omitted otherwise, per [`outcomes/credit-field.md`](outcomes/credit-field.md)),
-   the rest per the [Step 4 table](SKILL.md#step-4--extract-template-fields), empty ones omitted —
+   the rest per the [Step 4 table](extract-fields.md#step-4--extract-template-fields), empty ones omitted —
    `body_fields` from `<project-config>/project.md → tracker.body_fields`,
    `description_format` from `<project-config>/project.md → tracker.description_format` (omit for the `markdown` default),
    and `callout: true` only when the import-time prompt-injection flag fired
@@ -62,7 +62,7 @@ For each confirmed `Report` or forwarder-relayed candidate:
    For a GitHub tracker:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-create-labeled <workspace>/issue-title-<threadId>.txt <workspace>/issue-body-<threadId>.md '["needs triage","security issue"]'
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import issue-create-labeled <workspace>/issue-title-<threadId>.txt <workspace>/issue-body-<threadId>.md '["needs triage","security issue"]'
    ```
 
    The title comes from an attacker-controlled email subject, so it
@@ -82,7 +82,7 @@ For each confirmed `Report` or forwarder-relayed candidate:
 
    **Post the reporter's material** on the new tracker right after it is created, part of this confirmed import (nothing extra to ask):
    render it with `render-material` and post each comment with
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<threadId>-<k>.md`,
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<threadId>-<k>.md`,
    per [`attachments.md` → Reporter-material comments](attachments.md#reporter-material-comments).
    The full report text goes in even when the description already holds the root body: the comment is byte-exact and carries the reporter's later messages and attachments too.
    A post that fails does not undo the import: say so in the recap and the rollup, and leave the rendered files in `<workspace>` for a retry.
@@ -98,9 +98,9 @@ For each confirmed `Report` or forwarder-relayed candidate:
    Under the secure setup, run it through the vetted board operations, each as a command line of its own:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import board-item <N>
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import board-add-item <node_id>
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import board-set-status <item_id> "Needs triage"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import board-item <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import board-add-item <node_id>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import board-set-status <item_id> "Needs triage"
    ```
 
    - `board-item` returns the issue's `node_id` and, when the auto-add workflow already put it on the board, its `item_id`.
@@ -190,7 +190,7 @@ For each confirmed `Report` or forwarder-relayed candidate:
    the tool creates the rollup, with its marker line, because the tracker has none yet:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import rollup-append <N> <label_shell> <workspace>/import-<threadId>-rollup.md
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import rollup-append <N> <label_shell> <workspace>/import-<threadId>-rollup.md
    ```
 
    These run through vetted-ops' `vetted-op-tracker` entry point,

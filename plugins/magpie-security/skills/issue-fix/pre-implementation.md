@@ -1,7 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# issue-fix — pre-implementation checks (Steps 2–4)
+# issue-fix — pre-implementation checks (Steps 1–4)
+
+## Step 1 — Sync the issue first
+
+Invoke [`security-issue-sync`](../issue-sync/SKILL.md) as a skill on the same issue number, and apply the state corrections the user confirms there.
+Under Claude Code, invoke it through the `Skill` tool as `magpie-security:issue-sync` (`magpie-security-issue-sync` on a pinned snapshot), and do not run sync's steps from its `SKILL.md` without that call: while the session shows only this skill running, agent-guard refuses sync's writes, which pass sync's own caller.
+**Do not attempt a fix before the sync has completed**: a fix PR may already be linked (Step 2 decides whether to adopt, supersede, or stop), the fix may be premature (still under triage, awaiting reporter input, or waiting on a wider-audience discussion per [process step 4](../../../../docs/security/process.md#step-4--escalate-stalled-discussions)), a closed / advisory-published issue needs an erratum, not a new PR, and the scope label, milestone, assignees and fix PR URL may be stale until the sync corrects them.
+
+Capture the sync's final state and next-step recommendation — they are inputs to Steps 2 and 3.
+
+---
 
 ## Step 2 — Check for existing PRs
 
@@ -15,7 +25,7 @@ Run (in order, stop at the first that produces results):
 1. **Tracker body field** — read the "PR with the fix" field value:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
    ```
 
    If it contains a `<upstream>` PR URL or `#NNN` reference, that is the candidate.

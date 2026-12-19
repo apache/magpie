@@ -16,7 +16,8 @@ source: >
   docs/education/, docs/education/training/, and ai-tutors/.
 acceptance:
   - A docs/education/ landing page exists and is linked from docs/index.md.
-  - The landing page presents the material as an ordered learning
+  - >-
+    The landing page presents the material as an ordered learning
     progression: what agents are -> working with agents (conversational)
     -> choosing models -> your first skill -> writing safe skills ->
     debugging a skill -> writing portable skills -> eval-driven

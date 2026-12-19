@@ -55,6 +55,12 @@ Steps:
      are reflected).
    - **Removed functionality** → mark the spec or move it to a `Known
      gaps`/retired note; do not silently delete history.
+   - **Family specs** → every `plugins/magpie-<family>/` with skills has a
+     family spec whose *Where it lives* names the plugin directory and its
+     `docs/<family>/` pages; `spec-scope` also maps each skill's eval suite
+     there. A change anywhere in a family is a change to that spec: re-read
+     it against the family's skills and docs. A new family gets a new
+     family spec; `spec-family-coverage` fails until it has one.
 6. Update `specs/overview.md` and `specs/README.md` indexes if areas were
    added or renamed.
 7. `git add -A` then `git commit` with subject

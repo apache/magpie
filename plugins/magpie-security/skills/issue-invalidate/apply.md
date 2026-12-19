@@ -8,14 +8,14 @@
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
-`<workspace>` is the policy's vetted-ops workspace as the absolute path `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read policy` prints, never `<scratch>`: `rollup-append` and `rollup-amend-latest` read their body file only from there.
+`<workspace>` is the policy's vetted-ops workspace as the absolute path `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy` prints, never `<scratch>`: `rollup-append` and `rollup-amend-latest` read their body file only from there.
 
 Post the rollup first, so the closing comment can link to its permalink.
 Write the Step 5e entry body to `<workspace>/invalidate-<N>-rollup.md` with the Write tool and append it per the upsert recipe in
 [`status-rollup.md`](../../../../tools/github/status-rollup.md):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-append <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-invalidate rollup-append <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
 ```
 
 The action label is the Step 5e `label` (`Closed as invalid`, `Closed as defense-in-depth` or `Closed as info-only`;
@@ -35,7 +35,7 @@ Keep it: the closing comment's permalink uses that comment ID.
 ### 6b — Post the closing comment
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate issue-comment <N> <workspace>/invalidate-<N>-close.md
 ```
 
 Body is the Step 5b shape with comment IDs substituted. The file must be one the vetted operation's workspace can read.
@@ -47,8 +47,8 @@ Body is the Step 5b shape with comment IDs substituted. The file must be one the
 Run the `commands` `<sm> labels` prints, one per label:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate issue-add-label <N> '<reason-label>'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate issue-remove-label <N> '<scope-label>'
 ```
 
 One add per label of the close reason (`invalid`; `defense-in-depth` and `wontfix`; `info-only`; or the reason's `invalidate.reason_labels` entry).
@@ -59,7 +59,7 @@ A label, scope label or `reason_labels` value the policy does not list exits `5`
 ### 6d — Close the tracker
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate issue-close <N> 'not planned'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate issue-close <N> 'not planned'
 ```
 
 Use `not planned`, never `completed`, for every reason: the report was not resolved as a security fix.
@@ -71,7 +71,7 @@ A `defense-in-depth` `fix` skips 6d and 6e: the tracker stays open and on the bo
 Run the `archive.command` that `<sm> board` prints for the item, which is the vetted `board-archive-item` operation:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate board-archive-item <item_id>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate board-archive-item <item_id>
 ```
 
 Check that the operation succeeded and returned the item id, and record it in the rollup if it differs.
@@ -111,7 +111,7 @@ If 6a ran with a `<pending>` draft ID, GHSA comment URL or GHSA state in the *Re
 rewrite `<workspace>/invalidate-<N>-rollup.md` with the real values (re-run `<sm> render-rollup` with them) and run
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate rollup-amend-latest <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-invalidate rollup-amend-latest <N> "Closed as <reason>" <workspace>/invalidate-<N>-rollup.md
 ```
 
 It keeps the entry's date and author, and refuses if someone else's entry has landed after it.

@@ -29,7 +29,7 @@ Print each entry's fields as the screen gave them — number (clickable), author
 
 Keys:
 
-- `[V]NN` — show the full diff: `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates pr-diff NN`, then record the view (`uv run --project <framework>/tools/pr-management pr-management quick-merge session view --session <scratch>/quick-merge-session.json --pr NN --head <head_sha>`). **Read-only.**
+- `[V]NN` — show the full diff: `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-merge-candidates pr-diff NN`, then record the view (`uv run --project <framework>/tools/pr-management pr-management quick-merge session view --session <scratch>/quick-merge-session.json --pr NN --head <head_sha>`). **Read-only.**
 - `[A]pprove NN` — only when `approve_enabled`; [`approve.md`](approve.md). **The only mutation; one PR, confirmed.**
 - `[O]pen NN` — print the PR URL. **Read-only.**
 - `[D]one` / `[Q]uit` — finish with the summary.

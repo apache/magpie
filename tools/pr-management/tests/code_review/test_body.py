@@ -101,6 +101,60 @@ def test_footer_without_contributing_url_still_verifies(variant: str) -> None:
     assert result == {"footer_present": True, "variant": variant, "action": "post"}
 
 
+@pytest.mark.parametrize(
+    ("project", "phrase"),
+    [
+        ("Apache Foo", "an Apache Foo"),
+        ("Magpie", "a Magpie"),
+        ("Ozone", "an Ozone"),
+        ("Uniffle", "a Uniffle"),
+        ("Umbra", "an Umbra"),
+        ("Ubuntu", "an Ubuntu"),
+        ("Usergrid", "a Usergrid"),
+        ("Eureka", "a Eureka"),
+        ("OneDev", "a OneDev"),
+        ("OpenDAL", "an OpenDAL"),
+        ("HBase", "an HBase"),
+        ("UIMA", "a UIMA"),
+        ("Apache Foo (incubating)", "an Apache Foo (incubating)"),
+        ("Apache [Foo]", "an Apache [Foo]"),
+    ],
+)
+def test_footer_article_follows_the_project_name(project: str, phrase: str) -> None:
+    text = body.footer("comment-maintainer", project, URL)
+    assert f"by {phrase} maintainer" in text
+    assert body.verify_footer(_with(text), "comment-maintainer", project)["footer_present"]
+    assert body.verify_footer(_with(text), "comment-maintainer")["footer_present"]
+
+
+@pytest.mark.parametrize("pinned", [None, "Unomi"])
+def test_footer_with_the_article_corrected_by_hand_still_verifies(pinned: str | None) -> None:
+    """The article is a guess (`an Unomi`); a reviewer who corrects it must not be blocked."""
+    text = body.footer("comment-maintainer", "Unomi", URL)
+    assert "by an Unomi maintainer" in text
+    fixed = _with(text.replace("an Unomi", "a Unomi"))
+    assert body.verify_footer(fixed, "comment-maintainer", pinned)["action"] == "post"
+
+
+def test_footer_with_another_word_for_the_article_is_blocked() -> None:
+    text = _with(body.footer("comment-maintainer", "Apache Foo", URL).replace("an Apache", "the Apache"))
+    assert body.verify_footer(text, "comment-maintainer")["action"] == "block"
+
+
+def test_footer_naming_two_projects_is_blocked() -> None:
+    text = body.footer("request-changes", "Apache Foo", URL)
+    head, _, tail = text.rpartition("an Apache Foo")
+    mixed = _with(f"{head}an Apache Bar{tail}")
+    assert body.verify_footer(_with(text), "request-changes")["footer_present"]
+    assert body.verify_footer(mixed, "request-changes")["action"] == "block"
+
+
+def test_footer_pinned_to_a_project_rejects_another_name() -> None:
+    text = _with(body.footer("comment-maintainer", "The project", URL))
+    assert body.verify_footer(text, "comment-maintainer")["footer_present"]
+    assert body.verify_footer(text, "comment-maintainer", "Apache Magpie")["action"] == "block"
+
+
 def test_footer_without_contributing_url_truncated_is_blocked() -> None:
     text = body.footer("approve", "Foo", None).rsplit("\n", 1)[0]
     assert body.verify_footer(_with(text), "approve")["action"] == "block"

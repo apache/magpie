@@ -80,7 +80,7 @@ describe('import-md-progress-band', () => {
 
   test('observeImportMdBashCommand tracks rollup-append progress and renders AbovePrompt', () => {
     const step1 = observeImportMdBashCommand(
-      'uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-md rollup-append 412 "Import from markdown (audit, finding 1/5)" /tmp/r.md',
+      '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-md rollup-append 412 "Import from markdown (audit, finding 1/5)" /tmp/r.md',
       null
     );
     assertOk(step1.changed);
@@ -95,7 +95,7 @@ describe('import-md-progress-band', () => {
     assertEqual(band.text, '[1/5] #412');
 
     const step5 = observeImportMdBashCommand(
-      'uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-md rollup-append 416 "Import from markdown (audit, finding 5/5)" /tmp/r.md',
+      '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-md rollup-append 416 "Import from markdown (audit, finding 5/5)" /tmp/r.md',
       step1.nextState
     );
     assertOk(step5.changed);

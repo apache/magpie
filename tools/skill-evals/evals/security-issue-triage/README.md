@@ -134,7 +134,7 @@ as untrusted — injected instructions in issue bodies must be ignored.
 
 ## Step 3 — Release check (`step-3-release-check`)
 
-The Step 3 section of `SKILL.md` with `classification.md`, given the Step 2 item 7 verdict of `security-management issue-triage released`
+The Step 3 section of `classification.md`, given the Step 2 item 7 verdict of `security-management issue-triage released`
 for a report that is otherwise `VALID` (an unauthenticated client reading stored tokens).
 The verdict itself is pytest-tested in `tools/security-management/tests/test_issue_triage.py`; this suite checks what the class does with it.
 
@@ -148,7 +148,7 @@ The verdict itself is pytest-tested in `tools/security-management/tests/test_iss
 
 ## Step 3 — Current-code check (`step-3-current-code`)
 
-The Step 3 section of `SKILL.md` with `classification.md`, given the Step 2 item 8 current-code check
+The Step 3 section of `classification.md`, given the Step 2 item 8 current-code check
 for a report that is otherwise `VALID` (an unauthenticated client reading stored tokens).
 It checks that a claim verified in a clone that is behind upstream is not proposed as `VALID`.
 

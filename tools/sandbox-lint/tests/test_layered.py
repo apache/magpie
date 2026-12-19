@@ -288,19 +288,20 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
 @pytest.mark.parametrize(
     "command",
     [
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
         "gh *",
         "~/.claude/scripts/magpie-run-evals.sh *",
         "zizmor *",
         "uv --version",
         "gh auth status*",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
+        # The pinned uv forms are still judged by what they run; the
+        # exclusion check reports them separately as off the protected cache.
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         "npm --version",

@@ -45,7 +45,7 @@ CVE_FIELD = "CVE tool link"
 CVE_ALLOCATED = "cve allocated"
 DUPLICATE = "duplicate"
 NEEDS_TRIAGE = "needs triage"
-READ = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-cve-allocate"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-cve-allocate"
 # One batch is one proposal a human reads in full, so it stays short enough to read.
 MAX_BATCH = 20
 

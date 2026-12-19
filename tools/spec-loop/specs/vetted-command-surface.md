@@ -190,7 +190,7 @@ A third entry point, `vetted-op-tracker`, refuses every operation except the
 procedure ones before it reads the policy — the same shape as
 `vetted-op-read`'s write refusal. It is excluded from the sandbox, because the
 procedures' `gh` must verify TLS, and kept on `ask`, never `allow`.
-`vetted-op` is excluded too, in both launcher forms, and likewise never
+`vetted-op` is excluded too, through the launcher, and likewise never
 `allow`ed (#1956): a sandboxed `vetted-op` cannot read `~/.claude/magpie/` to
 start, and every operation is a fixed `gh` argv with no shell and bodies read
 only from the owner-only workspace, so it reaches less than the bare `gh *`
@@ -262,7 +262,7 @@ literally, which the read check cannot resolve, so every call prompts while
 the block is on, whatever the `allow` rules or working directories say.
 Read-only vetted ops must never prompt, because background gatherer agents
 cannot answer a prompt and each one becomes a silent denial. The required
-shape is `vetted-op-read` allowed and excluded for both launchers on the
+shape is `vetted-op-read` allowed and excluded through the launcher on the
 literal `~` base only, no `ask` rule matching a `vetted-op-read` command, the
 read block off in every scope, and the three vetted-ops `Edit` deny rules present.
 The install skill applies it (Step V.1), verify checks it (check 16), update
@@ -287,9 +287,12 @@ For the security bulk modes the orchestrator reads each tracker's mail
 dispatch, and inlines the results, since the agent has no mail tool.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
-`$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
-`vetted-op-tracker`, both batch dispatchers and `adversarial-review`, and
+`$HOME/…`, a quoted `~` or a relative checkout path for `vetted-op`, `vetted-op-read`,
+`vetted-op-tracker`, both batch dispatchers, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant` and `adversarial-review`, and
 names the `~` command.
+The vetted-ops dispatchers start only through the launcher, `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry> …`:
+the guard also refuses a `uv run --project` / `uvx --from` launch of one of them, since that reuses the sandbox-writable `~/.cache/uv`.
+`vetted-op-checks` runs inside the sandbox and keeps its uv launch.
 The `excluded-chain` guard covers the other half of the exclusion contract:
 a sandbox-excluded command (a `~/.claude/magpie/…` `uv run --project` /
 `uvx --from` launch, or an excluded user-scope script) runs outside the
@@ -380,8 +383,8 @@ supports it, the only other shipping runtime adapter is Codex
 (`experimental`), and the remaining runtimes are unimplemented extension points
 per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
 
-The uv cache is still a shared boundary: the parent `uv run` / `uvx` of a vetted operation and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790) ships: the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/` and the session hook publishes a versioned directory there. Moving the settings and skill call sites to the launcher is outstanding.
+The uv cache is protected (`docs/designs/2026-12-08-vetted-ops-uv-cache.md`, #2176, #2790): the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/`, which the sandbox cannot write, and the session hook publishes a versioned directory there.
+The settings, the skills' call sites, the agent-guard spelling rule and `sandbox-lint` use the launcher form only, so the parent `uv` of a vetted operation and the tools it starts no longer reuse the sandbox-writable `~/.cache/uv`.
 
 ## Future work
 
@@ -880,7 +883,7 @@ or a relative `~` directory). `--hook` prints a Codex-only PreToolUse hook that
 rewrites a command that is exactly one `vetted-op-read` call in the `~` spelling
 to the absolute path fixed at render time, before the rules evaluate it.
 The hook leaves cloud reads, writes and compound commands untouched.
-Both uv launchers allow only `vetted-op-read` and prompt for the other dispatchers,
+The launcher rules allow only `vetted-op-read` and prompt for the other dispatchers,
 including `vetted-op-cloud`. There is no general uv allowance or automatic policy edit.
 Codex escalation and native rules replace Claude's sandbox exclusions.
 

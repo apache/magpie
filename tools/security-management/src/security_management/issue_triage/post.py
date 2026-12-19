@@ -38,8 +38,8 @@ from security_management.shell import w
 CALLER = "security-issue-triage"
 APPROVALS = ("each", "batch", "none")
 MAX_ENTRIES = 200
-TRACKER = "uv run --project ~/.claude/magpie/vetted-ops"
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+TRACKER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 def plan(data: Mapping[str, Any]) -> dict[str, Any]:

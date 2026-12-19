@@ -197,7 +197,7 @@ one confirmed operation at a time, from a linked worktree of the site checkout.
 No sandboxed command reads the site checkout: what sync needs to know about the site comes from the forge or from a vetted operation.
 
 The proposal is planned from the forge. For each file the record touches (the JSON file, or each release-line page),
-sync reads the site's copy at the base branch with `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
+sync reads the site's copy at the base branch with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
 and runs the planner with `--vetted-git --from-saved <path>=<saved file>`, or `--site-absent <path>` for a 404 (the file is new);
 the planner refuses a path answered by neither, so an unread file is never taken as absent.
 `--policy-from` accepts only a checkout the operator's own `operator-git.toml` lists for the site repository:
@@ -221,7 +221,7 @@ The commit message file ends with the attribution trailer [`commit-attribution.m
 the project's convention (`--commit-trailer`, or `--no-commit-trailer` for none), else the framework's own `Generated-by: <agent name and version>` (`--agent`);
 the site repository has not adopted Magpie, so the tracker project's convention is the one that applies.
 The planner prints these with `--vetted-git`; every `vetted-op-git` call is spelled
-`uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller security-issue-sync --policy-from <site checkout> …`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller security-issue-sync --policy-from <site checkout> …`.
 Between steps 6 and 7 sync runs the adversarial review, as in the table above.
 After the pull request merges, `git-worktree-remove <worktree>` and `git-delete-fork-branch <site checkout> <branch> <head-sha>` clean up, each confirmed.
 

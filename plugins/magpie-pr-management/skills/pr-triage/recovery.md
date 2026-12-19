@@ -42,7 +42,7 @@ An interrupted running action on the same PR must be inspected and finished befo
 Read the current state, including the exact field about to change:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save recovery-<N>.json pr-triage-recovery-state <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save recovery-<N>.json pr-triage-recovery-state <N>
 ```
 
 Missing caller grants go through setup reconciliation; never widen policy or bypass vetted reads yourself.
@@ -81,7 +81,7 @@ Use a fresh `pr-triage-recovery-state` read for `live`, not the planned result.
 For a comment, capture the exact ID from the URL returned by `pr-comment`, then save its receipt:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save comment-<id>.json pr-triage-comment-receipt <id>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save comment-<id>.json pr-triage-comment-receipt <id>
 ```
 
 Put that **complete saved response** in the result event's `receipt` field.

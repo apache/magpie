@@ -61,6 +61,7 @@ is listed here for navigability since its domain is PR threads.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-pr-management/`, the pr-management family, with its docs in `docs/pr-management/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 Every skill ships in the `magpie-pr-management` plugin under
 `plugins/magpie-pr-management/skills/<alias>/`, and the repository name
 `skills/<name>` is a link to it.
@@ -709,6 +710,9 @@ same directory; the behaviour is unchanged.
   Review footers and the triage comment templates link the contributing
   guide through `<upstream_contributing_docs_url>` from `project.md`, not a
   fixed project's docs path (#1407).
+  They name the project from `project.md` → `project_name`, with the article fitted to the name;
+  without it, `render` and `slop-comment` name the project after the target repository (less an `incubator-` prefix) and return a `warnings` entry saying which file was missing or incomplete,
+  and `render` and `verify-footer` check the footer against the name it carries, accepting either article, since the fitted one is a guess a reviewer may correct (#3041).
 
 ## Out of scope
 

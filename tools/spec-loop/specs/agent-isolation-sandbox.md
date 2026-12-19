@@ -271,18 +271,35 @@ See `docs/adapters/harnesses/junie.md`.
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) so reads never
   prompt and leaves anything else to Copilot's own permission flow;
   a line with a glob character (`*`, `?`, `[`) is left to that flow, and
-  `vetted-op-read` matches only its two exact launch forms
-  (`uvx --from` / `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller <name> <operation>`,
+  `vetted-op-read` matches only its exact launcher form
+  (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
   with an optional `--save <file>` or `--dry-run` before the operation and
   no option after it) with the launch words unquoted (#2718); and a
   `--junie` adapter for JetBrains Junie's Early Access `PreToolUse` hook
   (`~/.junie/config.json`, #1666; guide in `docs/adapters/harnesses/junie.md`), which blocks with exit `2` and a
   `decision` JSON, the one signal Junie honours, because Junie ignores the
-  Claude-shaped `hookSpecificOutput` deny; inspects every shell command
+  Claude-shaped `hookSpecificOutput` deny; and a `--freehand` adapter for
+  Microsoft Freehand's user-only `pre_bash` hook (`~/.freehand/config.json`,
+  #3014; guide in `docs/adapters/harnesses/freehand.md`), which shares the
+  `{"command", "cwd"}` transport of `--opencode`, writes the deny reason to
+  stdout and exits `2`, and is Freehand's only action guard since it has no
+  sandbox or approval prompt; the documented hook entry exits `2`, so
+  Freehand refuses every command, while `magpie-python` is missing or
+  `MAGPIE_AGENT_GUARD_SRC` is unset; inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
   harness-agnostic `evaluate()` core so every wired harness enforces
-  an identical rule set. Git guards resolve the subcommand by walking
+  an identical rule set.
+  Each harness adapter is its own module under `agent_guard/harnesses/`,
+  which the `cli()` router selects by flag (#2959); what only a harness
+  knows (its settings, its sandbox, its configuration directory) stays in
+  its module and reaches the core as an `evaluate()` argument, such as the
+  `sandbox=` description only the Claude Code adapter passes or Codex's
+  `extra_vetted_read_roots=`, never as a branch on the harness name, and
+  the Claude Code and Codex adapters share the `PreToolUse` schema through
+  `harnesses/pretooluse.py`; `tests/test_adapter_boundary.py` checks that
+  adapters and core use only each other's public names (#2996).
+  Git guards resolve the subcommand by walking
   past git's global options (`git -C <dir> commit`, `git -c k=v commit`,
   `git --no-pager commit`), never by a fixed argv slice, and
   `GuardContext.git_subcommand()` gives contributed guards the same
@@ -344,7 +361,7 @@ See `docs/adapters/harnesses/junie.md`.
   plugins cached beside `magpie-agent-guard`, each at the engine's own
   version, else its most recently installed one (#1762).
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
-  template, Copilot, Codex, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
+  template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
   `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
   `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
   commands that install it, and the agent-guard and vetted-ops plugins
@@ -760,14 +777,19 @@ The reference model is four layers, layered:
      `ask`).
    - the vetted-ops **read** dispatcher, which spawns `gh` and so
      inherits the same need; it alone is also `allow`ed, never
-     `vetted-op` itself, because `--caller` is argv. Both invocation
-     forms are excluded and allowed — `uv run --project … vetted-op-read`
-     and the `uvx --from … vetted-op-read` form the read-only gatherer
-     agents use (#1393) — and both name the fixed path
-     `~/.claude/magpie/vetted-ops` rather than a versioned plugin-cache
-     glob (#1406; see [`vetted-command-surface.md`](vetted-command-surface.md)).
-   - the vetted-ops **tracker** dispatcher, `vetted-op-tracker`, in both
-     forms (#1448).
+     `vetted-op` itself, because `--caller` is argv. It is excluded and
+     allowed in its launcher form,
+     `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`,
+     which the read-only gatherer agents use too (#1393). The launcher
+     runs uv from a cache the sandbox cannot write (#2176), and it sits
+     under the fixed path `~/.claude/magpie/vetted-ops` rather than a
+     versioned plugin-cache glob (#1406; see
+     [`vetted-command-surface.md`](vetted-command-surface.md)).
+     A direct `uv run --project` / `uvx --from` launch of a dispatcher
+     reuses `~/.cache/uv`, so it is neither excluded nor allowed, and
+     sandbox-lint reports such a rule.
+   - the vetted-ops **tracker** dispatcher, `vetted-op-tracker`, through
+     the launcher (#1448).
      The status-rollup and body-field writes need a `gh` that can verify
      TLS, and `tools/github-rollup` / `tools/github-body-field` call `gh`
      from a `uv run` subprocess, so every skill using them failed in the
@@ -777,7 +799,7 @@ The reference model is four layers, layered:
      outside `repos/<tracker>/`.
      It is on `ask` and never `allow`, so each write keeps its
      confirmation.
-   - the vetted-ops write dispatcher `vetted-op`, in both forms (#1952):
+   - the vetted-ops write dispatcher `vetted-op`, through the launcher (#1952):
      inside the sandbox it cannot read `~/.claude/magpie/` to start, and
      its `gh` could not verify TLS.
      Every operation is a fixed `gh` argv with no shell and bodies read
@@ -789,18 +811,18 @@ The reference model is four layers, layered:
      `~/.config/apache-magpie/vetted-ops/` (home from the password
      database, not `$HOME`), so an agent-written or renamed-into-place
      policy cannot widen the body workspace or re-target the writes.
-     sandbox-lint's `expected.json` carries both write dispatchers in both
-     forms in `excludedCommands` and `ask`; its tests assert each is
+     sandbox-lint's `expected.json` carries both write dispatchers in their
+     launcher form in `excludedCommands` and `ask`; its tests assert each is
      excluded and asked but not allowed, and its invariants fail an
      excluded or allowed write dispatcher that no `ask` rule matches.
    - the private-tracker batch dispatchers `vetted-op-tracker-batch` and
      `vetted-op-tracker-batch-unprompted`, and the git dispatcher
-     `vetted-op-git`, each in both forms and on `ask`
+     `vetted-op-git`, each through the launcher and on `ask`
      (`tools/sandbox-lint/expected.json`); sandbox-lint accepts an `allow`
      for `vetted-op-tracker-batch-unprompted` alone, which runs only a policy
      set to `private_tracker_writes = "none"` (#2369; see
      [`vetted-command-surface.md`](vetted-command-surface.md)).
-   - the cloud dispatcher `vetted-op-cloud`, in both forms and on `ask` by default (#2893).
+   - the cloud dispatcher `vetted-op-cloud`, through the launcher and on `ask` by default (#2893).
      Cloud reads run outside the sandbox with separate credentials.
      The file tools and sandbox deny access to `~/.aws`, `~/.config/gcloud`,
      `~/.azure` and `~/.config/apache-magpie/cloud`.

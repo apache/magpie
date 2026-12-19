@@ -364,6 +364,48 @@ test_update_pathspec_sees_skill_and_doc_edits() {
         || fail "loop.sh does not use SPEC_LOOP_UPDATE_PATHSPEC"
 }
 
+# Every skill family's files must reach the update beat's diff, and from there a
+# family spec: the pathspec has to cover each plugins/magpie-<family>/ with
+# skills, its docs/<family>/ pages, the eval suites and the specs themselves.
+# spec-scope then maps a family change to the family spec (dry run below).
+test_update_pathspec_covers_every_family() {
+    local pathspec=() p covered entry family docs
+    while IFS= read -r p; do pathspec+=("$p"); done < <(spec_loop_update_pathspec)
+    covered() {
+        local path=$1 e
+        for e in "${pathspec[@]}"; do
+            case "$path" in "$e" | "$e"/*) return 0 ;; esac
+        done
+        return 1
+    }
+    for entry in "$ROOT"/plugins/magpie-*/skills; do
+        [ -d "$entry" ] || continue
+        family=${entry%/skills}
+        family=${family##*/magpie-}
+        covered "plugins/magpie-$family/skills/x/SKILL.md" || fail "pathspec misses plugins/magpie-$family/"
+        docs="docs/$family"
+        [ "$family" = issue ] && docs="docs/issue-management"
+        covered "$docs/README.md" || fail "pathspec misses $docs/"
+    done
+    covered "tools/skill-evals/evals/x/README.md" || fail "pathspec misses the eval suites"
+    covered "tools/spec-loop/specs/x.md" || fail "pathspec misses the specs"
+
+    # Dry run of the update selection: changed family paths go through the same
+    # spec-scope call loop.sh makes, and each must select its family spec.
+    command -v uv >/dev/null 2>&1 || { echo "skip: uv not on PATH"; return 0; }
+    local selected
+    selected="$(cd "$ROOT" && printf '%s\n' \
+        plugins/magpie-release-management/skills/rc-cut/SKILL.md \
+        docs/mentoring/README.md \
+        tools/skill-evals/evals/list-skills/README.md \
+        | uv run --quiet --project tools/spec-inventory spec-scope 2>/dev/null)"
+    printf '%s\n' "$selected" > "$TMPDIR_TEST/scope.out"
+    assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/release-management-lifecycle.md"
+    assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/release-management-skills.md"
+    assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/mentoring-mode.md"
+    assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/utilities-family.md"
+}
+
 test_single_flight_lock_helpers() {
     local lock="$TMPDIR_TEST/lock" host
     host="$(spec_loop_lock_host)"
@@ -599,6 +641,7 @@ test_prompt_assembly_build
 test_prompt_assembly_update
 test_prompts_carry_the_evidence_rule
 test_update_pathspec_sees_skill_and_doc_edits
+test_update_pathspec_covers_every_family
 test_harness_command_construction
 test_claude_allowed_tools_are_exact_prefixes
 test_last_sync_marker_helpers

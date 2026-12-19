@@ -9,14 +9,14 @@ Never on a conflicting PR: GitHub's update-branch side-merges the base and refus
 Guard on the live state:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
 uv run --project <framework>/tools/pr-management pr-management triage guard rebase --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
 - `proceed: true`:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-update-branch <N>
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-update-branch <N>
   ```
 
   On a policy refusal, surface it and stop this action.

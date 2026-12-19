@@ -5,7 +5,7 @@
 
 - [`docs/release-management/process.md`](../../../../docs/release-management/process.md) —
   Step 3 context.
-- [`docs/release-management/spec.md`](../../../../docs/release-management/spec.md) —
+- [`tools/spec-loop/specs/release-management-skills.md`](../../../../tools/spec-loop/specs/release-management-skills.md) —
   `release-keys-sync` per-skill specification.
 - [`<project-config>/release-management-config.md`](../../../magpie-setup/templates/release-management-config.md) —
   adopter keys this skill reads (`keys_file_url`, `keys_file_branch`, `keyserver`,
