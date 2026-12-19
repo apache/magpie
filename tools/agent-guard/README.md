@@ -155,7 +155,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie` (`ctx.private_destination`). Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -735,7 +735,60 @@ names.) A guard file is **import-free** — it defines:
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.repo_flag()`,
+  `ctx.private_destination(repo)` (see below),
   `ctx.run(args)`, `ctx.ready_label`.
+
+  `ctx.private_destination(repo)` is the way a guard widens a rule for a
+  private destination; a guard never reads the trust inputs itself.
+  A value that narrows a check comes only from what the agent cannot write,
+  so it answers `True` only when all of this holds:
+  - the checkout at `ctx.cwd`, the hook's working directory,
+    has a `.apache-magpie-overrides/project.md`
+    committed at HEAD (`git show`, never the working tree)
+    naming exactly one `tracker_repo`;
+  - that tracker's own `project.md`, as GitHub serves it from its default branch,
+    names itself `tracker_repo`;
+  - `repo` is that tracker, or is listed in `private_repos` of that GitHub manifest
+    (`repo`'s own manifest is never read, so a repository cannot list itself);
+  - `repo` is not `apache/magpie`, an `upstream_repo`
+    (from the GitHub manifest, plus any the local one adds),
+    or a fork of one (same name under another owner) outside the tracker's owner;
+  - GitHub reports `repo`'s `visibility` as `private` (not `internal`);
+  - every manifest cell used is wholly a list of `owner/name` slugs,
+    so a TODO note or a placeholder declares nothing.
+
+  It judges only the repository it is given.
+  The calling guard establishes that `repo` is exactly where the command acts:
+  one explicit repository,
+  no `GH_HOST`, `GH_REPO` or `GH_CONFIG_DIR` in the hook's environment,
+  and nothing earlier on the line that moves the command
+  to another checkout or host.
+
+  Every lookup of one command, across all its segments and guards,
+  runs before one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first)
+  in a daemon thread;
+  at the deadline the hook stops waiting
+  and itself kills every `git` or `gh` child whose start has completed by then,
+  on POSIX together with the process group the child leads,
+  so neither that child nor a process it started in that group outlives the hook.
+  Once the hook stops waiting, no lookup begins to start another child.
+  A child whose start was already under way then and completes later
+  is killed by the lookup that started it while the hook process still runs;
+  one still starting when the hook exits,
+  such as one whose `exec` stalls on a hung mount on `PATH`,
+  can outlive the hook.
+  The budget stays below the smallest hook timeout a shipped adapter sets
+  (Copilot CLI's `timeoutSec: 10`),
+  so these lookups alone never reach a hook timeout,
+  which some harnesses treat as allow;
+  other guards' own lookups are bounded separately.
+  Each answer, `False` included,
+  each read of the manifest committed at HEAD of a checkout,
+  and each manifest fetch from GitHub, failed ones included,
+  is kept for the rest of the command, so nothing is asked twice.
+  Any error, timeout or missing data answers `False`, and the guard keeps its strict rule.
+  Local values (`.apache-magpie-local/`, `user.md`, the working tree)
+  may only widen what a guard checks, never narrow it.
 
   `ctx.vetted_policy()` runs `policy_source.resolve` from
   [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of
