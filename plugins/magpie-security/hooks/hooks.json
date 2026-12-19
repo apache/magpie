@@ -1,8 +1,8 @@
 {
   "$schema": "https://code.claude.com/schemas/hooks.json",
-  "description": "Apache Magpie — Claude Code mods for deterministic public-surface scrub and local security triage queue pane.",
+  "description": "Apache Magpie — Claude Code mods for the local security triage queue pane, the scan curation pane and the import-md progress band.",
   "hooks": {},
   "modules": [
-    "./public-surface-scrub.ts"
+    "./security-panes.ts"
   ]
 }

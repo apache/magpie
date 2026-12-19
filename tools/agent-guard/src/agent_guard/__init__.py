@@ -67,7 +67,7 @@ that apply to every project:
 Domain-specific guards are **owned and contributed by the skills that need
 them** via the discovery mechanism below — e.g. the ``mention`` and
 ``mark-ready`` guards live in ``skills/pr-management-triage/guards/`` and the
-``security-language`` guard in ``skills/security-issue-fix/guards/``.
+``public-surface`` guard in ``skills/security-issue-fix/guards/``.
 
 The hook fires on *every* ``Bash`` call, so this package is **stdlib-only** and
 run as ``PYTHONPATH=<src> magpie-python -m agent_guard`` — never through
@@ -109,12 +109,14 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import string
 import subprocess
 import sys
 import threading
 import time
 import tomllib
+import types
 from collections.abc import Callable, Collection, Generator
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -164,6 +166,17 @@ try:
     from . import policy_source
 except Exception:  # any failure to load it must leave the other rules running
     policy_source = None
+
+#: The disclosure terms public text must not carry, and the framework names a
+#: text aimed at the framework repository may: generated from
+#: ``tools/vcs/src/magpie_vcs/publication.py`` by
+#: ``tools/dev/sync-forbidden-terms.py``. ``None`` when it cannot be imported:
+#: :func:`find_forbidden_terms` then raises, and a guard scanning text fails
+#: closed, while every other rule keeps running.
+try:
+    from . import forbidden_terms
+except Exception:  # any failure to load it must leave the other rules running
+    forbidden_terms = None
 
 # --------------------------------------------------------------------------- #
 # Configuration / constants
@@ -904,6 +917,10 @@ class Segment:
         #: The whole command line as written, before tokenising: the one place
         #: quoting is still visible (a quoted `~` is not expanded by the shell).
         self.command = command
+        #: This command's own words as written, quoting and expansions included
+        #: (the whole line when it could not be tokenised).
+        self.source = command if not tokens else ""
+        self.source_span: tuple[int, int] | None = None
         #: The indices in ``argv`` of the words the shell reads as a redirection,
         #: written with an unquoted operator (``>log``, ``2>&1``, ``{fd}<x``, or
         #: a lone ``<`` whose file is the next word); None when the words as
@@ -1521,7 +1538,8 @@ class _Command:
     inside a ``{ … }`` group or a ``case`` body, which the shell may run
     conditionally or in a subshell of its own; ``op_before_in_compound``
     when ``op_before`` was read there (not for the first command of a group,
-    whose ``op_before`` precedes the group's ``{``)."""
+    whose ``op_before`` precedes the group's ``{``). ``source`` is the
+    command's words as written, quoting and expansions included."""
 
     __slots__ = (
         "after",
@@ -1542,7 +1560,9 @@ class _Command:
         "reads_body",
         "scope",
         "sep",
+        "source",
         "sources",
+        "span",
         "substituted",
         "tokens",
         "top_level",
@@ -1552,6 +1572,9 @@ class _Command:
         self.tokens: list[str] = []
         #: Each token as written, quotes and expansions included.
         self.sources: list[str] = []
+        self.source: str = ""
+        #: Where the command's first word starts and its last word ends.
+        self.span: tuple[int, int] | None = None
         self.bodies: list[str] = []
         #: Whether the delimiter of each of ``bodies`` is quoted.
         self.quoted: list[bool] = []
@@ -1786,6 +1809,8 @@ class _Lexer:
                 closed = None
                 self.substituted = False
                 continued = False
+                if cur.span is not None:
+                    cur.source = text[cur.span[0] : cur.span[1]]
                 is_top = depth == 0 and closer is None and not cases
                 cur.top_level = is_top
                 cur.sep = next_sep if is_top else ""
@@ -1900,6 +1925,7 @@ class _Lexer:
                 close(_COMPOUND_CLOSE_WORDS[source])
             if was_glued:
                 cur.glued.append(len(cur.tokens))
+            cur.span = (cur.span[0] if cur.span and cur.tokens else word_start, i)
             cur.tokens.append(tok)
             cur.sources.append(source)
 
@@ -2063,6 +2089,7 @@ class _Lexer:
                 else:
                     fd = ""
                     end_word()
+                here = i - len(fd)
                 j = i + 2
                 strip_tabs = text.startswith("-", j)
                 if strip_tabs:
@@ -2074,6 +2101,7 @@ class _Lexer:
                 if found is None:
                     raise ValueError("a heredoc delimiter this parser does not read")
                 delim, quoted, i = found
+                cur.span = (cur.span[0] if cur.span and cur.tokens else here, i)
                 operator = "<<" + ("-" if strip_tabs else "") + delim
                 cur.tokens.append(fd.replace("\\\n", "") + operator)
                 cur.sources.append(fd + operator)
@@ -3518,6 +3546,8 @@ def _may_redirect_later(seg: Segment, cmd: _Command) -> bool:
         return True
     if cmd.reads_body or cmd.defines_function or any(_SIDE_EFFECT_RE.search(tok) for tok in cmd.tokens):
         return True
+    if any(_ELEMENT_ASSIGNMENT_RE.fullmatch(tok) for tok in cmd.tokens):
+        return True
     argv = seg.argv
     if not argv:
         return False
@@ -3928,6 +3958,8 @@ def split_segments(
         if cmd.bodies:
             raw += "\n" + "\n".join(cmd.bodies)
         seg = Segment(tokens, raw, command, cmd.sources[start:])
+        seg.source = cmd.source
+        seg.source_span = cmd.span
         seg.redirections = _redirection_indices(seg.argv, tokens, cmd.sources[start:])
         if seg.argv and seg.argv[1:] == tokens[len(tokens) - len(seg.argv) + 1 :]:
             seg.sources = cmd.sources[len(cmd.sources) - len(seg.argv) :]
@@ -5530,6 +5562,30 @@ def _ungroup_gh_shorts(argv: list[str]) -> list[str]:
     return out
 
 
+#: The largest file a command names that the guards read; a larger one is unreadable.
+COMMAND_FILE_MAX = 1024 * 1024
+
+
+def _read_command_file(path: Path, *, errors: str = "replace") -> str:
+    """The text of the regular file ``path``, read the way a guard may: opened
+    without blocking, and only when it is a regular file of at most
+    ``COMMAND_FILE_MAX`` bytes. Raises ``OSError`` for anything else (a FIFO,
+    a device, ``/dev/stdin``, a directory, a larger file): reading one could
+    hold the hook past its timeout, which some harnesses treat as allow, or
+    read input the command itself was meant to get."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > COMMAND_FILE_MAX:
+            raise OSError(f"{path}: not a regular file of at most {COMMAND_FILE_MAX} bytes")
+        data = os.read(fd, COMMAND_FILE_MAX + 1)
+        if len(data) > COMMAND_FILE_MAX:
+            raise OSError(f"{path}: larger than {COMMAND_FILE_MAX} bytes")
+    finally:
+        os.close(fd)
+    return data.decode("utf-8", errors=errors)
+
+
 #: Stands in the text of a posted body for a file that could not be read.
 UNREADABLE_BODY = "\x00UNREADABLE_BODY_FILE\x00"
 
@@ -5554,8 +5610,7 @@ def _posted_file_text(path: str, dirs: list[str] | None) -> str | None:
             full = os.path.join(directory, target)
             if not os.path.isfile(full):
                 return None
-            with open(full, encoding="utf-8", errors="replace") as fh:
-                texts.append(fh.read())
+            texts.append(_read_command_file(Path(full)))
         except OSError, ValueError:
             return None
     return "\n".join(texts)
@@ -5722,12 +5777,25 @@ _GIT_SAFE_CONFIG = (
     "protocol.https.allow=always",
     "-c",
     "protocol.ssh.allow=always",
+    # Explicitly, since a repository's own `protocol.<name>.allow` would
+    # otherwise re-enable them over `protocol.allow`.
+    "-c",
+    "protocol.ext.allow=never",
+    "-c",
+    "protocol.file.allow=never",
     "-c",
     "submodule.recurse=false",
 )
 
 # A partial clone does not fetch a missing object from its promisor remote.
 _GIT_SAFE_ENV = {"GIT_NO_LAZY_FETCH": "1"}
+
+#: The options of the ``git`` lookups that may narrow a check
+#: (:meth:`GuardContext.private_destination` and the lookups sharing its
+#: deadline), before the subcommand: ``--no-lazy-fetch`` as well as
+#: ``_GIT_SAFE_ENV``, since git before 2.44 ignores the variable but exits with
+#: an error on the option, so such a lookup fails and nothing is exempt.
+GIT_LOOKUP_OPTIONS = ("--no-lazy-fetch",)
 
 
 # Directories that hold installed programs, not a checkout, when the session
@@ -6214,8 +6282,7 @@ def _commit_message_file_text(seg: Segment, sub_index: int, cwd: str | None) -> 
         try:
             # opening a named pipe would wait for a writer, and the hook with it
             if target.is_file():
-                with open(target, encoding="utf-8", errors="replace") as fh:
-                    texts.append(fh.read(COMMIT_MESSAGE_FILE_MAX))
+                texts.append(_read_command_file(target))
         except OSError, ValueError:
             continue
     return "\n".join(texts)
@@ -8055,7 +8122,7 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
 # to every project regardless of which skills are installed. Domain-specific
 # guards are owned and contributed by the skills that need them (e.g. the
 # mention + mark-ready guards live in `skills/pr-management-triage/guards/`, the
-# security-language guard in `skills/security-issue-fix/guards/`); they are
+# public-surface guard in `skills/security-issue-fix/guards/`); they are
 # discovered at runtime, in place, without editing this file or re-wiring the
 # hook — see "Contributing guards" above.
 BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
@@ -8073,6 +8140,28 @@ BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
 # guard enforces, so moving the call into the operation must not move it out
 # of the guard's sight.
 GUARDED_HEADS = _DOCKER_HEADS | frozenset({"gh", "git", "lefthook"})
+
+# Wrappers the guards do not look through (they run their command as another
+# user, under a tracer, a lock or a scheduler, repeatedly, or once per input).
+# A segment of one that names `git` or `gh` as a word is tagged
+# `opaque-wrapper`, so a guard that must fail closed on a command it cannot
+# read sees it rather than letting it take the fast path.
+OPAQUE_WRAPPERS = frozenset(
+    {
+        "sudo",
+        "doas",
+        "strace",
+        "ltrace",
+        "watch",
+        "ionice",
+        "chrt",
+        "taskset",
+        "flock",
+        "unbuffer",
+        "find",
+        "parallel",
+    }
+)
 
 # Colon-separated extra guard directories, searched before the discovered ones.
 # Skill-owned guards no longer need it (``framework_root`` finds them in place);
@@ -8116,6 +8205,56 @@ def _github_config_args(repo: str, filename: str) -> list[str]:
     ]
 
 
+def _term_module() -> types.ModuleType:
+    """The generated ``forbidden_terms`` module; raises when it could not be imported."""
+    if forbidden_terms is None:
+        raise RuntimeError("the generated forbidden-term list could not be imported")
+    return forbidden_terms
+
+
+@functools.cache
+def _term_rules() -> tuple[tuple[tuple[str, re.Pattern[str]], ...], tuple[re.Pattern[str], ...]]:
+    """The compiled ``DEFAULT_TERMS``, and one pattern per framework identifier,
+    longest first, matching it only as a whole name."""
+    module = _term_module()
+    terms = tuple(
+        (label, re.compile(pattern, re.IGNORECASE | re.ASCII)) for label, pattern in module.DEFAULT_TERMS
+    )
+    names: list[str] = sorted(module.FRAMEWORK_IDENTIFIERS, key=len, reverse=True)
+    identifiers = tuple(
+        re.compile(rf"(?<![A-Za-z0-9_:-]){re.escape(name)}(?![A-Za-z0-9_-])") for name in names
+    )
+    return terms, identifiers
+
+
+def find_forbidden_terms(
+    text: str, *, framework_target: bool = False, framework_words: bool = False
+) -> list[str]:
+    """The labels of the disclosure terms in ``text`` (see :meth:`GuardContext.forbidden_terms`).
+
+    With ``framework_target`` the exact framework identifiers are replaced by a
+    space before the scan, except for the always-scanned terms; with
+    ``framework_words`` as well, the framework-allowed labels are skipped.
+    """
+    terms, identifiers = _term_rules()
+    if not text:
+        return []
+    scanned = text
+    if framework_target:
+        for rule in identifiers:
+            scanned = rule.sub(" ", scanned)
+    module = _term_module()
+    always = module.ALWAYS_SCANNED_TERMS
+    skipped = (
+        set(module.FRAMEWORK_ALLOWED_TERMS) - set(always) if framework_target and framework_words else set()
+    )
+    return [
+        label
+        for label, rule in terms
+        if label not in skipped and rule.search(text if label in always else scanned)
+    ]
+
+
 def _public_side(repo: str, upstreams: set[str], tracker: str, *, forks: bool = True) -> bool:
     """The framework repository, an upstream, or (with ``forks``) a fork of one:
     the same name under another owner, except under the tracker's own owner."""
@@ -8127,13 +8266,51 @@ def _public_side(repo: str, upstreams: set[str], tracker: str, *, forks: bool = 
     return any(name == up.split("/", 1)[1] for up in upstreams)
 
 
+#: The ``--jq`` filter of :meth:`GuardContext.repository_names`.
+REPOSITORY_NAMES_JQ = "[.full_name, .parent.full_name, .source.full_name]"
+
+
+def _plain_repo_slug(repo: str) -> bool:
+    """Whether ``repo`` is written as a plain, lowercase ``owner/name``: the only
+    form whose name a guard compares. ``HOST/OWNER/REPO``, a URL,
+    ``owner/name.git`` and the wiki ``owner/name.wiki`` name a repository under
+    another spelling, and an owner with a dot names a host, never a GitHub owner."""
+    return (
+        _REPO_SLUG.fullmatch(repo) is not None
+        and repo == repo.lower()
+        and "." not in repo.split("/", 1)[0]
+        and not repo.endswith((".git", ".wiki"))
+    )
+
+
+def _remote_url_slug(url: str) -> str | None:
+    """The ``owner/name`` of a remote URL on github.com (``https://github.com/owner/name``,
+    ``ssh://github.com/owner/name``, ``git://github.com/owner/name``,
+    ``user@github.com:owner/name``, any with ``.git``), or None for anything else,
+    such as a local path, or a name that is not a plain ``owner/name``
+    (:func:`_plain_repo_slug`). A remote on another host, or behind an ssh host
+    alias, is None too: the lookups ask github.com, which may hold another
+    repository of the same ``owner/name``."""
+    m = re.fullmatch(
+        r"(?:(?:https?|ssh|git)://(?:[^@/\s]+@)?([^/\s]+)/|[^@/\s]+@([^:/\s]+):)([^/\s]+/[^/\s]+?)(?:\.git)?/?",
+        url.strip().lower(),
+    )
+    if m is None or re.sub(r":\d*$", "", m.group(1) or m.group(2)) != "github.com":
+        return None
+    slug = m.group(3)
+    return slug if _plain_repo_slug(slug) else None
+
+
 class _PrivateLookups:
-    """What :meth:`GuardContext.private_destination` shares across one dispatched command.
+    """What :meth:`GuardContext.private_destination`,
+    :meth:`GuardContext.verified_upstreams`,
+    :meth:`GuardContext.remote_repositories` and
+    :meth:`GuardContext.repository_names` share across one dispatched command.
 
     One deadline, set by the first lookup, bounds every lookup of every
-    segment and guard together; each answer, ``False`` included, each HEAD
-    manifest read and each GitHub manifest fetch, failed ones included, is
-    kept, so nothing is asked twice. Every ``git`` / ``gh`` child of a lookup
+    segment and guard together; each answer, ``False`` included, each tracker
+    found from a HEAD manifest, each GitHub manifest fetch, each visibility
+    and each repository's names, failed ones included, is kept, so nothing is asked twice. Every ``git`` / ``gh`` child of a lookup
     is started through :meth:`spawn`, so :meth:`expire` can kill it from the
     thread that stopped waiting once its start has completed.
     """
@@ -8141,7 +8318,11 @@ class _PrivateLookups:
     def __init__(self) -> None:
         self.deadline: float | None = None
         self.answers: dict[tuple[str | None, str], bool] = {}
-        self.heads: dict[str | None, str | None] = {}
+        self.upstreams: dict[str | None, frozenset[str] | None] = {}
+        self.remotes: dict[str | None, frozenset[str] | None] = {}
+        self.trackers: dict[str | None, tuple[str, str, str] | None] = {}
+        self.visibility: dict[str, bool] = {}
+        self.names: dict[str, tuple[str, ...] | None] = {}
         self.manifests: dict[str, str | None] = {}
         self._lock = threading.Lock()
         self._children: list[subprocess.Popen[str]] = []
@@ -8207,12 +8388,28 @@ class GuardContext:
     that lets a command through because of where it runs (its checkout, its
     default repository) must not do so when ``cwd`` is None or
     ``repository_redirected`` is set. :meth:`run` runs in ``cwd``, or in the
-    hook's own directory when ``cwd`` is None.
+    hook's own directory when ``cwd`` is None. ``cwd_assumed`` is True when
+    the harness named no directory, so the line started in the hook's own
+    one, which is only where the session started. ``earlier`` holds the
+    segments that run before this one on the line, in order.
     """
 
-    def __init__(self, seg: Segment, lookups: _PrivateLookups | None = None) -> None:
+    def __init__(
+        self,
+        seg: Segment,
+        lookups: _PrivateLookups | None = None,
+        earlier: Collection[Segment] = (),
+        *,
+        cwd_assumed: bool = False,
+    ) -> None:
         self.seg = seg
+        # without_glued() shares the same span object with the other shell's
+        # reading of this command. Only distinct commands ran before it.
+        self.earlier: tuple[Segment, ...] = tuple(
+            prior for prior in earlier if seg.source_span is None or prior.source_span is not seg.source_span
+        )
         self.cwd = _command_dir(seg)
+        self.cwd_assumed = cwd_assumed
         self.repository_redirected = seg.repository_redirected
         self._policy: dict[str, object] | None = None
         # Shared by every context of one dispatched command.
@@ -8232,11 +8429,23 @@ class GuardContext:
         return self.seg.raw
 
     @property
+    def source(self) -> str:
+        """This command's words as written, quoting and expansions included."""
+        return self.seg.source
+
+    @property
     def ready_label(self) -> str:
         return os.environ.get(READY_LABEL_ENV, DEFAULT_READY_LABEL)
 
     def override(self, *names: str) -> bool:
         return self.seg.override(*names)
+
+    def hook_override(self, *names: str) -> bool:
+        """Whether one of ``names`` is set to exactly ``1`` in the hook's own
+        environment, or ``MAGPIE_GUARD_OFF`` is set truthy there: for an
+        override whoever starts the agent sets, never the command line
+        (inline assignments are ignored)."""
+        return any(os.environ.get(name) == "1" for name in names) or _hook_override(GLOBAL_OFF_ENV)
 
     def gh_subcommand(self) -> tuple[str, str] | None:
         return gh_subcommand(self.argv, self.seg.redirections)
@@ -8376,6 +8585,9 @@ class GuardContext:
           the local one, and only its ``private_repos`` lists other
           repositories. ``repo``'s own manifest is never read, so a repository
           cannot name itself the tracker or list itself;
+        - a repository ``private_repos`` lists counts only when that manifest
+          also names an ``upstream_repo`` and GitHub reports the tracker
+          ``private`` as well: a public tracker could list anything;
         - ``repo`` is not the framework repository, an ``upstream_repo``, or a
           fork of one (same name under another owner) unless it sits under the
           tracker's owner;
@@ -8390,8 +8602,11 @@ class GuardContext:
         command to another checkout or host.
 
         Every lookup of one dispatched command, across its segments and
-        guards, runs before one deadline ``PRIVATE_DESTINATION_BUDGET``
-        seconds after the first, in a daemon thread. The calling thread stops
+        guards (:meth:`verified_upstreams`, :meth:`remote_repositories`
+        and :meth:`repository_names` included),
+        runs before one deadline
+        ``PRIVATE_DESTINATION_BUDGET`` seconds after the first, in a daemon
+        thread. The calling thread stops
         waiting at the deadline and itself kills every ``git`` / ``gh`` child
         whose start has completed by then, on POSIX with the process group it
         leads, so neither that child nor a process it started in that group
@@ -8402,9 +8617,10 @@ class GuardContext:
         outlive the hook. The budget stays below the smallest hook timeout a shipped
         adapter sets, so these lookups alone
         never reach a hook timeout, which some harnesses treat as allow. Any
-        error, timeout or missing data answers False. Each answer, each HEAD
-        manifest read and each GitHub manifest fetch, failed ones included, is
-        kept for the rest of the command.
+        error, timeout or missing data answers False. Each answer, each
+        tracker found from a HEAD manifest, each GitHub manifest fetch and
+        each visibility, failed ones included, is kept for the rest of the
+        command.
         """
         if not isinstance(repo, str) or not _REPO_SLUG.fullmatch(repo):
             return False
@@ -8418,20 +8634,111 @@ class GuardContext:
         lookups = self._lookups
         key = (self.cwd, repo)
         if key not in lookups.answers:
-            lookups.answers[key] = self._bounded_private_destination(repo)
+            lookups.answers[key] = self._bounded(lambda: self._private_destination(repo)) is True
         return lookups.answers[key]
 
-    def _bounded_private_destination(self, repo: str) -> bool:
+    def verified_upstreams(self) -> frozenset[str] | None:
+        """The adopter's ``upstream_repo`` set, as only what the agent cannot write establishes it, or None.
+
+        The way a guard tells a repository unrelated to the project (neither
+        an upstream nor a fork of one) from one that may be the upstream. The
+        tracker is found and confirmed as :meth:`private_destination` finds it
+        (the manifest committed at HEAD of the checkout names it, its own
+        manifest on GitHub's default branch names itself), and GitHub must
+        report the tracker ``private``: a public repository can name itself a
+        tracker too. The set is the ``upstream_repo`` of that GitHub manifest
+        plus any the local HEAD manifest adds; None when the GitHub manifest
+        names none (any repository may then be the upstream), and on any
+        error, timeout or missing data. Shares the deadline and the caches of
+        :meth:`private_destination`.
+        """
+        lookups = self._lookups
+        if self.cwd not in lookups.upstreams:
+            answer = self._bounded(lambda: self._verified_list("upstream_repo"))
+            lookups.upstreams[self.cwd] = answer if isinstance(answer, frozenset) and answer else None
+        return lookups.upstreams[self.cwd]
+
+    def remote_repositories(self) -> frozenset[str] | None:
+        """Every ``owner/name`` the remotes of the checkout at ``cwd`` name, as git resolves them, or None.
+
+        Read from ``git remote -v`` (fetch and push URLs, after ``insteadOf``,
+        ``pushInsteadOf`` and ``pushurl``), never from ``.git/config`` as
+        written. None when ``cwd`` is None, ``repository_redirected`` is set,
+        the checkout has no remote, a remote's URL names no ``owner/name``
+        (a local path), or on any error or timeout. Shares the deadline of
+        :meth:`private_destination`.
+        """
+        if self.cwd is None or self.repository_redirected:
+            return None
+        lookups = self._lookups
+        if self.cwd not in lookups.remotes:
+            answer = self._bounded(self._remote_repositories)
+            lookups.remotes[self.cwd] = answer if isinstance(answer, frozenset) and answer else None
+        return lookups.remotes[self.cwd]
+
+    def _remote_repositories(self) -> frozenset[str] | None:
+        listed = self._lookup_run(["git", "remote", "-v"])
+        if listed is None:
+            return None
+        slugs: set[str] = set()
+        for line in listed.splitlines():
+            if not line.strip():
+                continue
+            # A partial clone's fetch line ends in its filter: `origin\t<url> (fetch) [blob:none]`.
+            m = re.fullmatch(r"\S+\t(\S+) \((?:fetch|push)\)(?: \[[^\]\s]+\])?", line.rstrip("\r"))
+            slug = _remote_url_slug(m.group(1)) if m else None
+            if slug is None:
+                return None
+            slugs.add(slug)
+        return frozenset(slugs)
+
+    def repository_names(self, repo: str) -> tuple[str, ...] | None:
+        """The names GitHub gives ``repo``, lowercased, or None.
+
+        Its own after any rename or transfer (GitHub redirects the old name,
+        and ``gh`` follows the redirect), and, for a fork, its parent's and its
+        source's: a guard comparing a repository with an upstream compares
+        these too, so neither a renamed upstream nor a fork under another name
+        passes as unrelated. None when ``repo`` is not a plain ``owner/name``,
+        when the answer is anything but those names, and on any error or
+        timeout. Shares the deadline and the caches of
+        :meth:`private_destination`.
+        """
+        if not isinstance(repo, str) or not _plain_repo_slug(repo):
+            return None
+        known = self._lookups.names
+        if repo not in known:
+            answer = self._bounded(lambda: self._repository_names(repo))
+            known[repo] = answer if isinstance(answer, tuple) else None
+        return known[repo]
+
+    def _repository_names(self, repo: str) -> tuple[str, ...] | None:
+        answer = self._lookup_run(["gh", "api", f"repos/{repo}", "--jq", REPOSITORY_NAMES_JQ])
+        if answer is None:
+            return None
+        try:
+            names = json.loads(answer)
+        except ValueError:
+            return None
+        if not isinstance(names, list) or len(names) != 3 or not isinstance(names[0], str):
+            return None
+        if any(name is not None and not isinstance(name, str) for name in names):
+            return None
+        return tuple(name.lower() for name in names if isinstance(name, str))
+
+    def _bounded(self, lookup: Callable[[], object]) -> object:
+        """``lookup()`` run in a daemon thread within what is left of the
+        command's one lookup budget; None on an error or when out of time."""
         remaining = self._lookups.remaining()
         if remaining <= 0:
-            return False
-        answer: list[bool] = []
+            return None
+        answer: list[object] = []
 
         def _lookup() -> None:
             try:
-                answer.append(self._private_destination(repo) is True)
+                answer.append(lookup())
             except Exception:
-                answer.append(False)
+                answer.append(None)
 
         try:
             worker = threading.Thread(target=_lookup, daemon=True)
@@ -8441,50 +8748,114 @@ class GuardContext:
                 # Killed here, not by the worker's own timer, which can fire
                 # only after this thread has returned and the hook has exited.
                 self._lookups.expire()
-                return False
+                return None
         except Exception:
             self._lookups.expire()
-            return False
-        return bool(answer) and answer[0] is True
+            return None
+        return answer[0] if answer else None
 
     def _lookup_run(self, args: list[str]) -> str | None:
         """``self.run`` for :meth:`private_destination`, killed at the command's deadline."""
         remaining = self._lookups.remaining()
         if remaining <= 0:
             return None
+        if args[:1] == ["git"]:
+            args = ["git", *GIT_LOOKUP_OPTIONS, *args[1:]]
         return _run(args, cwd=self.cwd, timeout=min(GUARD_TIMEOUT, remaining), spawn=self._lookups.spawn)
 
-    def _private_destination(self, repo: str) -> bool:
-        heads = self._lookups.heads
-        if self.cwd not in heads:
-            heads[self.cwd] = self._lookup_run(["git", "show", f"HEAD:{OVERRIDES_DIR}/{PROJECT_MANIFEST}"])
-        local = heads[self.cwd]
+    def _tracker_manifests(self) -> tuple[str, str, str] | None:
+        """``(tracker, local HEAD manifest, the tracker's GitHub manifest)``
+        when the tracker confirms itself on GitHub, else None."""
+        # The tracker candidate comes from the checkout this command runs in;
+        # where that directory is unknown or git may be repointed, there is none.
+        if self.cwd is None or self.repository_redirected:
+            return None
+        known = self._lookups.trackers
+        if self.cwd not in known:
+            known[self.cwd] = self._find_tracker()
+        return known[self.cwd]
+
+    def _find_tracker(self) -> tuple[str, str, str] | None:
+        local = self._lookup_run(["git", "show", f"HEAD:{OVERRIDES_DIR}/{PROJECT_MANIFEST}"])
         if local is None:
-            return False
+            return None
         trackers = _config_slugs(_config_cell(local, "tracker_repo"))
         if len(trackers) != 1:
-            return False
+            return None
         tracker = next(iter(trackers))
-        upstreams = _config_slugs(_config_cell(local, "upstream_repo"))
         manifests = self._lookups.manifests
         if tracker not in manifests:
             manifests[tracker] = self._lookup_run(_github_config_args(tracker, PROJECT_MANIFEST))
         text = manifests[tracker]
         if text is None:
-            return False
+            return None
         if _config_slugs(_config_cell(text, "tracker_repo")) != {tracker}:
+            return None
+        return tracker, local, text
+
+    def _is_private(self, repo: str) -> bool:
+        # `visibility`, not `private`: an `internal` repository on GitHub
+        # Enterprise also reports `private: true`, and is not private.
+        known = self._lookups.visibility
+        if repo not in known:
+            visibility = self._lookup_run(["gh", "api", f"repos/{repo}", "--jq", ".visibility"])
+            known[repo] = (visibility or "").strip() == "private"
+        return known[repo]
+
+    def _verified_list(self, key: str) -> frozenset[str] | None:
+        """``key`` of the confirmed tracker's GitHub manifest, the tracker private
+        on GitHub; for ``upstream_repo`` None when it names none, and with any
+        the local HEAD manifest adds."""
+        found = self._tracker_manifests()
+        if found is None:
+            return None
+        tracker, local, text = found
+        remote = _config_slugs(_config_cell(text, key))
+        if key == "upstream_repo" and not remote:
+            return None
+        if not self._is_private(tracker):
+            return None
+        if key == "upstream_repo":
+            remote |= _config_slugs(_config_cell(local, key))
+        return frozenset(remote)
+
+    def _private_destination(self, repo: str) -> bool:
+        found = self._tracker_manifests()
+        if found is None:
             return False
+        tracker, local, text = found
+        upstreams = _config_slugs(_config_cell(local, "upstream_repo"))
         upstreams |= _config_slugs(_config_cell(text, "upstream_repo"))
         if repo == tracker:
-            allowed = not _public_side(repo, upstreams, tracker, forks=False)
-        else:
-            allowed = repo in _config_slugs(_config_cell(text, "private_repos")) and not _public_side(
-                repo, upstreams, tracker
-            )
-        if not allowed:
-            return False
-        visibility = self._lookup_run(["gh", "api", f"repos/{repo}", "--jq", ".visibility"])
-        return (visibility or "").strip() == "private"
+            return not _public_side(repo, upstreams, tracker, forks=False) and self._is_private(repo)
+        # A listed repository rests on the tracker's manifest: only a private
+        # tracker whose manifest names its upstream may list one.
+        return (
+            repo in _config_slugs(_config_cell(text, "private_repos"))
+            and bool(_config_slugs(_config_cell(text, "upstream_repo")))
+            and not _public_side(repo, upstreams, tracker)
+            and self._is_private(tracker)
+            and self._is_private(repo)
+        )
+
+    def forbidden_terms(
+        self, text: str, *, target: str | None = None, trusted_target: bool = False
+    ) -> list[str]:
+        """The labels of the disclosure terms ``text`` holds, in the canonical
+        order (``DEFAULT_TERMS`` of ``tools/vcs/src/magpie_vcs/publication.py``).
+
+        With ``target`` the framework repository, its exact identifiers
+        (``FRAMEWORK_IDENTIFIERS``) are cut out first, except for the
+        ``ALWAYS_SCANNED_TERMS``, which are matched on the text as written; with
+        ``trusted_target`` as well (nothing could steer the command to another
+        repository), the ``FRAMEWORK_ALLOWED_TERMS`` words are not reported.
+        Raises when the generated term list is missing, so a guard fails closed.
+        """
+        return find_forbidden_terms(
+            text,
+            framework_target=isinstance(target, str) and target.lower() == _term_module().FRAMEWORK_REPO,
+            framework_words=trusted_target,
+        )
 
     def committed_config_value(self, filename: str, key: str) -> str | None:
         """The first backticked value of a `` | `key` | value | `` row of the config on the target repository's default branch."""
@@ -8681,6 +9052,12 @@ def command_name(head: str) -> str:
 
     :class:`Segment` stores ``argv[0]`` in this form, so the rules that key on
     a literal ``argv[0] == "git"`` see the same name :func:`guarded_head` does.
+
+    A guarded name (``GUARDED_HEADS``) or an opaque wrapper
+    (``OPAQUE_WRAPPERS``) in any letter case is lowercased: on a
+    case-insensitive filesystem (macOS, Windows) ``GIT`` and ``Gh`` run
+    ``git`` and ``gh``, and where it is not, reading them as the command
+    only adds a check.
     """
     base = head.replace("\\", "/").rsplit("/", 1)[-1]
     if base.lower().endswith(_WINDOWS_EXECUTABLE_SUFFIXES):
@@ -8688,7 +9065,7 @@ def command_name(head: str) -> str:
     # macOS and Windows find a program in any letter case
     lowered = base.lower()
     if (
-        lowered in GUARDED_HEADS | _CLOUD_HEADS | TOOL_LAUNCHERS | {"uvx", "vetted-op"}
+        lowered in GUARDED_HEADS | _CLOUD_HEADS | TOOL_LAUNCHERS | OPAQUE_WRAPPERS | {"uvx", "vetted-op"}
         or lowered in _PROJECT_RUNNERS
         or _starts_commands(_wrapper_name(lowered))
         or lowered.startswith("git-")
@@ -8959,6 +9336,11 @@ def command_kinds(seg: Segment) -> set[str]:
         return kinds
     head = guarded_head(seg.argv)
     if head is None:
+        if command_name(seg.argv[0]) in OPAQUE_WRAPPERS and any(
+            command_name(tok) in ("git", "gh") for tok in seg.argv[1:]
+        ):
+            kinds.add("opaque-wrapper")
+            return kinds
         call = vetted_op_call(seg.argv)
         if call is not None and call[0] in VETTED_GUARDED_OPS:
             kinds.add("vetted-op")
@@ -9551,6 +9933,9 @@ def dispatch(
     """
     if not command:
         return None
+    # The harness named no directory: the line starts in the hook's own one,
+    # which is only where the session started.
+    cwd_assumed = cwd is None
     if cwd is None:
         try:
             cwd = os.getcwd()
@@ -9560,7 +9945,7 @@ def dispatch(
     lookups = _PrivateLookups()
     segments = split_segments(command, cwd=cwd)
     renamed, words = _renamed_commands(segments)
-    for seg in segments:
+    for index, seg in enumerate(segments):
         if seg.untokenised and not seg.override():
             word = seg.parse_head
             if word:
@@ -9667,7 +10052,7 @@ def dispatch(
         # Contributed guards, discovered lazily once per command.
         if contributed is None:
             contributed = discover_guards()
-        ctx = GuardContext(seg, lookups)
+        ctx = GuardContext(seg, lookups, segments[:index], cwd_assumed=cwd_assumed)
         for fn, triggers in contributed:
             if triggers is not None and not (triggers & kinds):
                 continue
