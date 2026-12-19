@@ -16,7 +16,7 @@
 # under the License.
 
 """Engine + bundled-guard tests. The relocated skill-owned guards (mention,
-mark-ready, security-language) are tested in test_skill_guards.py through the
+mark-ready, public-surface) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
@@ -39,10 +39,28 @@ def _clear_env(monkeypatch):
         "MAGPIE_ALLOW_NO_VERIFY",
         "MAGPIE_ALLOW_MENTIONS",
         "MAGPIE_ALLOW_MARK_READY",
-        "MAGPIE_ALLOW_SECURITY_LANG",
+        "MAGPIE_ALLOW_EMBARGO_TERMS",
         "MAGPIE_ALLOW_VETTED_PATH",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def bundled_only(monkeypatch):
+    """Only the bundled guards: the skill-owned ones the framework checkout also
+    discovers (the public-surface scrub refuses a commit message it cannot read
+    ahead, for one) are tested in test_skill_guards.py."""
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: [])
+
+
+@pytest.fixture
+def without_public_surface(monkeypatch):
+    """Every discovered guard but the public-surface scrub, which refuses a
+    commit in an `eval` string as dynamic input before a later guard reads it."""
+    found = [
+        g for g in agent_guard.discover_guards() if "public_surface" not in getattr(g[0], "__module__", "")
+    ]
+    monkeypatch.setattr(agent_guard, "discover_guards", lambda: found)
 
 
 def fake_run(handler):
@@ -309,7 +327,7 @@ def test_commit_message_file_follows_the_convention(tmp_path):
         "git commit -F -",  # stdin: nothing to read ahead of time
     ],
 )
-def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
+def test_commit_message_file_without_coauthor_allowed(bundled_only, tmp_path, command):
     repo = _attribution_repo(tmp_path)
     (repo / "msg.txt").write_text("subject\n\nGenerated-by: Claude Code\n")
     assert dispatch(command, cwd=str(repo)) is None
@@ -547,7 +565,7 @@ def test_no_verify_guard_denied_past_a_global_flag():
     ],
 )
 def test_no_verify_guard_sees_the_words_the_shell_passes(command):
-    # the guard itself, so no other guard refusing the command hides a miss
+    # the guard itself: the public-surface scrub refuses some of these too
     guard = runpy.run_path(str(Path(agent_guard.__file__).parent / "guards.d" / "no_verify_commit.py"))[
         "guard"
     ]
@@ -891,7 +909,7 @@ def test_the_parse_refusal_names_bytes_that_are_not_utf8():
 
 
 @pytest.mark.parametrize("escape", ["\\073", "\\x3b", "\\473"])
-def test_an_ansi_c_octal_or_hex_escape_is_decoded(escape):
+def test_an_ansi_c_octal_or_hex_escape_is_decoded(without_public_surface, escape):
     # `\0nn` octal and values past `\377` (their low byte) read alike in
     # bash 3.2, bash 5 and zsh
     reason = dispatch(f"eval $'true {escape} git commit --no-verify -m x'")
@@ -2199,11 +2217,11 @@ def test_shell_dash_c_string_reaches_the_bundled_guards(command):
         "nohup ./build.sh",
     ],
 )
-def test_wrappers_and_shells_still_allow_clean_commands(command):
+def test_wrappers_and_shells_still_allow_clean_commands(bundled_only, command):
     assert agent_guard.dispatch(command) is None
 
 
-def test_shell_dash_c_inherits_inline_per_guard_overrides():
+def test_shell_dash_c_inherits_inline_per_guard_overrides(bundled_only):
     command = "MAGPIE_ALLOW_COAUTHOR=1 bash -c 'git commit -m \"x\n\nCo-Authored-By: a\"'"
     assert agent_guard.dispatch(command) is None
 

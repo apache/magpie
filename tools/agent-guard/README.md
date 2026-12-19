@@ -155,7 +155,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt; without `--repo` or a URL, the author counts as unverifiable where the directory is unknown or the command is repository-redirected. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established, which includes a `gh pr edit` without `--repo` whose directory is unknown or that is repository-redirected, and a `pr-add-label` whose directory is unknown; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie` (`ctx.private_destination`). Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; no exemption where that checkout is unknown or the command is repository-redirected (an inherited `GIT_DIR` …); an error anywhere in that check keeps the block | public-PR scrubbing |
+| `public-surface` | `security-issue-fix` | a disclosure term (`DEFAULT_TERMS` of `magpie_vcs.publication`: a CVE id, the word, a vulnerability class, security-fix framing) in public text: `git commit` / `tag` / `merge` messages and message files, `gh pr create|edit|review|comment|merge|close`, `gh issue create|edit|comment|close`, `gh release create`, `gh api` writes, and every word of another `gh pr|issue|release|gist|repo` write. Text it cannot read before the command runs (a variable, a substitution, stdin, `--fill`, `--amend` reuse, an unreadable or freshly written file, a wrapper such as `sudo` or `bash -c`) fails closed. A simple `gh` command (or one in a known, unredirected checkout) passes on a private destination (`ctx.private_destination`) or on a repository unrelated to the upstream that the tracker's GitHub manifest establishes (`ctx.verified_upstreams`): neither an upstream nor a fork of one under the name written or any name GitHub gives it or an upstream (`ctx.repository_names`), a few repositories at most; a `git commit|tag|merge` without a target is judged on its checkout's remotes as `git remote -v` resolves them (`ctx.remote_repositories`), never where the directory is unknown, the command is repository-redirected or the harness named no directory; on `apache/magpie` the framework's own names pass. The commands it must block and pass are [`tests/public-surface-corpus.json`](tests/public-surface-corpus.json) | Disclosure only after the coordinated release. Override: `MAGPIE_ALLOW_EMBARGO_TERMS=1` in the hook's environment only (set by whoever starts the agent; an inline one is ignored) |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -209,7 +209,8 @@ Where bash and zsh split a line differently, the guards get the words of both.
 The descriptor rule is bash's:
 zsh reads a descriptor of more than one digit (`10<`) or one a line
 continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
-so on a `git` or `gh` command such a redirection is refused as unparsable.
+so on a `git` or `gh` command such a redirection is refused as unparsable,
+and the public-surface scrub reads one behind a wrapper as dynamic input.
 After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
 not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
 where zsh reads one redirection to a file.
@@ -410,7 +411,6 @@ can consciously proceed:
 MAGPIE_ALLOW_MENTIONS=1     gh pr comment 123 --body "@reviewer please take another look"
 MAGPIE_ALLOW_COAUTHOR=1     git commit -m "…"            # not for AI co-authorship
 MAGPIE_ALLOW_MARK_READY=1   gh pr edit 123 --add-label "ready for maintainer review"
-MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --title "…"    # disclosure already public
 MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1 lefthook install --reset-hooks-path  # whole-user setup is being removed on purpose
 MAGPIE_ALLOW_EMPTY_PUSH=1   git push --force …
 MAGPIE_ALLOW_VETTED_PATH=1  uv run --project tools/vetted-ops vetted-op-read …  # developing the dispatcher
@@ -420,7 +420,7 @@ MAGPIE_ALLOW_SANDBOXED_GIT=1 git rebase upstream/main   # no harness file differ
 Each `MAGPIE_ALLOW_*` override is also honoured when it is set in the hook's own
 environment.
 
-`MAGPIE_ALLOW_ANY_CALLER=1` (the `vetted-ops-caller` guard) is the exception: it is read from the hook's environment only, like the kill switch below.
+`MAGPIE_ALLOW_ANY_CALLER=1` (the `vetted-ops-caller` guard) and `MAGPIE_ALLOW_EMBARGO_TERMS=1` (the `public-surface` guard, after a disclosure has shipped) are the exceptions: they are read from the hook's environment only, like the kill switch below.
 
 `MAGPIE_GUARD_OFF=1` disables every guard at once.
 The kill switch is read from the hook's environment only — the environment the
@@ -898,15 +898,27 @@ names.) A guard file is **import-free** — it defines:
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.repo_flag()`,
-  `ctx.private_destination(repo)` (see below),
+  `ctx.private_destination(repo)`, `ctx.verified_upstreams()`,
+  `ctx.remote_repositories()` and `ctx.repository_names(repo)` (see below),
+  `ctx.forbidden_terms(text, target=…, trusted_target=…)` (the labels of the disclosure terms in `text`;
+  with `target` the framework repository, its own names pass, see `forbidden_terms` below),
+  `ctx.hook_override(*names)` (whether one of `names` is exactly `1` in the hook's own environment,
+  or `MAGPIE_GUARD_OFF` is set there; never the command line),
+  `ctx.source` (this command's words as written, quoting and expansions included),
+  `ctx.earlier` (the segments that run before this one on the line),
   `ctx.run(args)`, `ctx.ready_label`,
   `ctx.cwd` (the directory this command runs in, after any `cd` earlier on the line, `env -C` and `git -C`, or `None` when it is unknown)
   and `ctx.repository_redirected`
-  (see the per-command context [above](#guards)).
+  (see the per-command context [above](#guards)),
+  and `ctx.cwd_assumed`
+  (the harness named no directory, so the line started in the hook's own one, only where the session started).
   `ctx.run` runs in `ctx.cwd`, or in the hook's own directory when that is `None`,
   so a guard that widens what it allows from a directory-dependent answer checks `ctx.cwd` (and `ctx.repository_redirected`) first.
   `ctx.vetted_policy()` is `None` when the directory is unknown,
   and `ctx.gh_body()`, `ctx.gh_api_posted_text()` and `ctx.gh_input_json()` read a relative file from `ctx.cwd`, treating it as unreadable when that is `None`.
+  They read only a regular file of at most 1 MiB, opened without blocking:
+  a FIFO, a device (`/dev/stdin`) or a larger file is unreadable,
+  so no file a command names can hold the hook past its timeout.
   `ctx.cwd` is `None` on many ordinary lines, so a guard must not assume a string there:
   a guard that raises while it is `None` refuses the command (`agent-guard[<guard file>]`, naming the exception) instead of being skipped,
   while one that raises on a known directory is still skipped, as before.
@@ -923,6 +935,8 @@ names.) A guard file is **import-free** — it defines:
     names itself `tracker_repo`;
   - `repo` is that tracker, or is listed in `private_repos` of that GitHub manifest
     (`repo`'s own manifest is never read, so a repository cannot list itself);
+    a listed repository counts only when that manifest also names an `upstream_repo`
+    and GitHub reports the tracker `private` too, since a public tracker could list anything;
   - `repo` is not `apache/magpie`, an `upstream_repo`
     (from the GitHub manifest, plus any the local one adds),
     or a fork of one (same name under another owner) outside the tracker's owner;
@@ -937,7 +951,28 @@ names.) A guard file is **import-free** — it defines:
   and nothing earlier on the line that moves the command
   to another checkout or host.
 
-  Every lookup of one command, across all its segments and guards,
+  `ctx.verified_upstreams()` is the way a guard tells a repository unrelated to
+  the project from one that may be its upstream: the tracker found and confirmed
+  as above, and private on GitHub, its GitHub manifest's `upstream_repo` plus any
+  the local HEAD manifest adds; `None` when that manifest names none or on any
+  failure, so a guard then treats every repository as a possible upstream.
+  `ctx.remote_repositories()` is every `owner/name` that `git remote -v` prints in `ctx.cwd`
+  (fetch and push URLs, after `insteadOf` and `pushurl`, a partial clone's filter aside),
+  or `None` when the directory is unknown, git may be repointed,
+  or a remote is not one whose plain `owner/name` can be read.
+  `ctx.repository_names(repo)` is the names GitHub gives a plain `owner/name`,
+  lowercased: its own after any rename or transfer,
+  and, for a fork, its parent's and its source's;
+  `None` on any other answer or failure.
+  A guard comparing a repository with an upstream compares these as well,
+  so neither a renamed upstream nor a fork under another name passes as unrelated.
+  Every `git` lookup of these methods runs with `--no-lazy-fetch`
+  as well as the engine's safe `git` configuration,
+  so a partial clone fetches nothing;
+  git before 2.44 rejects the option, so the lookup fails and nothing is exempt.
+
+  Every lookup of one command, across all its segments and guards
+  and all these methods,
   runs before one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first)
   in a daemon thread;
   at the deadline the hook stops waiting
@@ -963,6 +998,11 @@ names.) A guard file is **import-free** — it defines:
   Local values (`.apache-magpie-local/`, `user.md`, the working tree)
   may only widen what a guard checks, never narrow it.
 
+  `ctx.forbidden_terms` scans with
+  [`forbidden_terms.py`](src/agent_guard/forbidden_terms.py), generated from
+  `tools/vcs/src/magpie_vcs/publication.py` by `tools/dev/sync-forbidden-terms.py`
+  (and its pre-commit hook); a guard keeps no term list of its own.
+
   `ctx.vetted_policy()` runs `policy_source.resolve` from
   [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of
   `tools/vetted-ops/src/vetted_ops/policy_source.py`. The guard and the write
@@ -971,7 +1011,17 @@ names.) A guard file is **import-free** — it defines:
   pre-commit hook) carries it across.
 
 A guard file that fails to import is skipped (a broken contribution never breaks
-the shell). See `guards.d/no_verify_commit.py` for the template, and
+the shell), and so, where the directory is known, is a guard that raises;
+a guard that must fail closed catches its own errors and returns a reason.
+
+Commands behind a wrapper the engine does not look through (`sudo`, `doas`,
+`strace`, `ltrace`, `watch`, `ionice`, `chrt`, `taskset`, `flock`, `unbuffer`,
+`find`, `parallel`) that name `git` or `gh` as a word carry the `"opaque-wrapper"`
+family, so a guard that must refuse what it cannot read can list it in `TRIGGERS`.
+`git`, `gh` and those wrappers are read in any letter case (`GIT`, `Gh`):
+a case-insensitive filesystem runs them as the lowercase command.
+
+See `guards.d/no_verify_commit.py` for the template, and
 `skills/pr-management-triage/guards/` for real examples.
 
 ## Tests
@@ -982,3 +1032,7 @@ uv run --directory tools/agent-guard --group dev pytest
 
 Table-driven tests feed synthetic `PreToolUse` events to `dispatch()` and assert
 allow vs. deny. The `gh` / `git` lookups the guards make are monkeypatched.
+`tests/test_public_surface_corpus.py` runs every case of the shared corpus
+[`tests/public-surface-corpus.json`](tests/public-surface-corpus.json)
+([layout](tests/public-surface-corpus.md)) through `dispatch()` and the
+`public-surface` guard.

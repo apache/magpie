@@ -57,7 +57,7 @@ def _wire_skill_guards(monkeypatch):
         "MAGPIE_GUARD_OFF",
         "MAGPIE_ALLOW_MENTIONS",
         "MAGPIE_ALLOW_MARK_READY",
-        "MAGPIE_ALLOW_SECURITY_LANG",
+        "MAGPIE_ALLOW_EMBARGO_TERMS",
         "MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH",
     ):
         monkeypatch.delenv(name, raising=False)
@@ -94,7 +94,7 @@ def dispatch(command):
 def test_guard_files_exist():
     assert (TRIAGE_GUARDS / "mention.py").is_file()
     assert (TRIAGE_GUARDS / "mark_ready.py").is_file()
-    assert (SECURITY_GUARDS / "security_language.py").is_file()
+    assert (SECURITY_GUARDS / "public_surface.py").is_file()
     assert (SETUP_GUARDS / "lefthook_hooks_path.py").is_file()
 
 
@@ -527,6 +527,10 @@ def test_a_body_the_guard_cannot_read_is_refused_whoever_posts_it(monkeypatch, t
 
 def test_an_unreadable_body_passes_with_the_override(monkeypatch):
     monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice")))
+    # The public-surface scrub refuses an unreadable body on its own.
+    reason = dispatch("MAGPIE_ALLOW_MENTIONS=1 gh pr comment 5 --body-file -")
+    assert reason and "public-surface" in reason and "mention" not in reason.split(":")[0]
+    monkeypatch.setenv("MAGPIE_ALLOW_EMBARGO_TERMS", "1")
     assert dispatch("MAGPIE_ALLOW_MENTIONS=1 gh pr comment 5 --body-file -") is None
 
 
@@ -1109,19 +1113,22 @@ def test_mark_ready_ignores_the_vetted_reads(monkeypatch, tmp_path):
     assert calls == []
 
 
-# --- security-language guard (skill-owned) --------------------------------- #
+# --- public-surface guard (skill-owned) ------------------------------------ #
+# The whole command surface is exercised by the shared corpus in
+# test_public_surface_corpus.py; these pin the private-destination exemption
+# and the override, which the guard shares with ctx.private_destination.
 
 
-def test_security_cve_in_pr_create_denied():
+def test_public_surface_cve_in_pr_create_denied():
     reason = dispatch('gh pr create --title "Fix CVE-2026-1234" --body "patch"')
-    assert reason and "security" in reason.lower()
+    assert reason and "public-surface" in reason and "`CVE id`" in reason
 
 
-def test_security_keyword_in_pr_body_denied():
+def test_public_surface_keyword_in_pr_body_denied():
     assert dispatch('gh pr create --title "fix" --body "patches a SQL injection"') is not None
 
 
-def test_security_clean_pr_create_allowed():
+def test_public_surface_clean_pr_create_allowed():
     assert dispatch('gh pr create --title "Add retry policy" --body "implements an AIP"') is None
 
 
@@ -1132,21 +1139,214 @@ def test_security_clean_pr_create_allowed():
         "blocks path traversal in the log endpoint",
     ],
 )
-def test_security_class_names_denied(body):
-    # The vulnerability class is embargoed on a public PR (AGENTS.md); the
-    # skill's 5c list forbids the same names.
+def test_public_surface_class_names_denied(body):
     reason = dispatch(f'gh pr create --title "fix" --body "{body}"')
-    assert reason and "security-language" in reason
+    assert reason and "public-surface" in reason
 
 
-def test_security_language_in_comment_allowed():
-    # Comments are out of scope (avoids colliding with the triage security warning).
-    assert dispatch('gh pr comment 5 --body "this looks like a SQL injection risk"') is None
+def test_public_surface_scans_comments_too():
+    # A comment is as public as the PR it is on.
+    assert dispatch('gh pr comment 5 --body "this looks like a SQL injection risk"') is not None
 
 
-def test_security_override():
-    cmd = 'MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --title "Fix CVE-2026-1234" --body "x"'
+def test_public_surface_override_comes_only_from_the_hook_environment(monkeypatch):
+    cmd = 'gh pr create --title "Fix CVE-2026-1234" --body "x"'
+    assert dispatch(f"MAGPIE_ALLOW_EMBARGO_TERMS=1 {cmd}") is not None
+    monkeypatch.setenv("MAGPIE_ALLOW_EMBARGO_TERMS", "1")
     assert dispatch(cmd) is None
+
+
+def test_public_surface_fails_closed_on_an_internal_error(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(agent_guard, "find_forbidden_terms", broken)
+    reason = dispatch('gh pr create --title "Add retry policy" --body "x"')
+    assert reason and "could not check" in reason
+
+
+@pytest.mark.parametrize("value", ["0", "no", "off", "false", "true", "yes", "1 ", "01"])
+def test_public_surface_override_must_be_exactly_1(monkeypatch, value):
+    monkeypatch.setenv("MAGPIE_ALLOW_EMBARGO_TERMS", value)
+    assert dispatch('gh pr create --title "Fix CVE-2026-1234" --body "x"') is not None
+
+
+def _public_surface_module():
+    spec = importlib.util.spec_from_file_location(
+        "public_surface_reader", SECURITY_GUARDS / "public_surface.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_public_surface_reads_only_regular_files_of_bounded_size(tmp_path):
+    guard = _public_surface_module()
+    regular = tmp_path / "msg.txt"
+    regular.write_text("Fix CVE-2026-1234", encoding="utf-8")
+    assert guard._read_file(str(regular)) == "Fix CVE-2026-1234"
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    start = time.monotonic()
+    # No writer: a blocking open would hang the hook.
+    assert guard._read_file(str(fifo)) is None
+    assert time.monotonic() - start < 1
+    big = tmp_path / "big.txt"
+    big.write_bytes(b"x" * (guard.MAX_FILE_BYTES + 1))
+    assert guard._read_file(str(big)) is None
+    linked = tmp_path / "linked"
+    linked.symlink_to("/dev/zero")
+    assert guard._read_file(str(linked)) is None
+    assert guard._read_file(str(tmp_path)) is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_public_surface_blocks_a_fifo_message_file(tmp_path):
+    os.mkfifo(tmp_path / "msg")
+    start = time.monotonic()
+    reason = agent_guard.dispatch("git commit -F msg", cwd=str(tmp_path))
+    assert reason and "cannot be read" in reason
+    assert time.monotonic() - start < 2
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh gist create --public up",
+        "gh gist edit abc --add up",
+        "gh release upload v1 up -R org/proj",
+        "gh release create v1 up -R org/proj --notes x",
+        "gh issue develop 5 -R org/proj up",
+    ],
+)
+@pytest.mark.parametrize("kind", ["fifo", "large", "device"])
+def test_public_surface_blocks_a_file_word_it_cannot_read(tmp_path, command, kind):
+    # A word that names a file is read; one that exists but cannot be read blocks,
+    # whether gh uploads it or only the scan reads it.
+    target = tmp_path / "up"
+    if kind == "fifo":
+        os.mkfifo(target)
+    elif kind == "large":
+        target.write_text("x" * _public_surface_module().MAX_FILE_BYTES + " CVE-2026-1234", encoding="utf-8")
+    else:
+        target.symlink_to("/dev/zero")
+    start = time.monotonic()
+    reason = agent_guard.dispatch(command, cwd=str(tmp_path))
+    assert reason and "`up`, cannot be read" in reason
+    assert time.monotonic() - start < 2
+
+
+def test_public_surface_a_directory_blocks_only_where_gh_uploads_it(tmp_path):
+    # gh reads no plain word of `gh issue develop` as a file, so a directory there passes;
+    # a directory gh is asked to upload cannot be checked.
+    (tmp_path / "up").mkdir()
+    assert agent_guard.dispatch("gh issue develop 5 -R org/proj up", cwd=str(tmp_path)) is None
+    reason = agent_guard.dispatch("gh gist create --public up", cwd=str(tmp_path))
+    assert reason and "cannot be read" in reason
+
+
+def test_public_surface_lookups_share_one_deadline_across_segments(monkeypatch, tmp_path):
+    # Tracker comments whose exemption lookups are slow, then a public pull request:
+    # the line must be decided within one budget, and the public command blocked.
+    monkeypatch.chdir(tmp_path)
+    world = github({TRACKER: _manifest()}, {TRACKER})
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.5)
+    monkeypatch.setattr(agent_guard, "_run", _slow(world, 0.2))
+    line = " ; ".join(
+        [f'gh issue comment {i} -R {TRACKER} -b "CVE-2026-1234"' for i in range(4)]
+        + ['gh pr create -R apache/airflow -t "Fix CVE-2026-1234" -b x']
+    )
+    start = time.monotonic()
+    reason = agent_guard.dispatch(line, cwd=str(tmp_path))
+    assert time.monotonic() - start < 1.2
+    assert reason and "public-surface" in reason
+
+
+def _remote_world(remotes):
+    stub = github({TRACKER: _manifest()}, {TRACKER})
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
+        if _without_lookup_options(args) == ["git", "remote", "-v"]:
+            stub.calls.append(args)
+            return remotes
+        return stub(args, cwd, timeout)
+
+    run.calls = stub.calls
+    return run
+
+
+def _checkout(tmp_path, url):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {url}\n', encoding="utf-8")
+
+
+def test_public_surface_remote_pass_reads_git_remote(monkeypatch, tmp_path):
+    _checkout(tmp_path, "https://github.com/other/lib.git")
+    remotes = (
+        "origin\thttps://github.com/other/lib.git (fetch)\norigin\tgit@github.com:other/lib.git (push)\n"
+    )
+    monkeypatch.setattr(agent_guard, "_run", _remote_world(remotes))
+    assert agent_guard.dispatch('git commit -m "Fix CVE-2026-1234"', cwd=str(tmp_path)) is None
+    # git resolves the push URL to the upstream (`pushurl`, `insteadOf`): scanned.
+    pushes_upstream = (
+        "origin\thttps://github.com/other/lib.git (fetch)\norigin\tgit@github.com:apache/airflow (push)\n"
+    )
+    monkeypatch.setattr(agent_guard, "_run", _remote_world(pushes_upstream))
+    assert agent_guard.dispatch('git commit -m "Fix CVE-2026-1234"', cwd=str(tmp_path)) is not None
+    # A local-path remote names no repository: scanned.
+    monkeypatch.setattr(agent_guard, "_run", _remote_world("origin\t/srv/lib (fetch)\n"))
+    assert agent_guard.dispatch('git commit -m "Fix CVE-2026-1234"', cwd=str(tmp_path)) is not None
+
+
+def test_public_surface_no_remote_pass_where_the_harness_named_no_directory(monkeypatch, tmp_path):
+    _checkout(tmp_path, "https://github.com/other/lib.git")
+    monkeypatch.chdir(tmp_path)
+    world = _remote_world("origin\thttps://github.com/other/lib.git (fetch)\n")
+    monkeypatch.setattr(agent_guard, "_run", world)
+    # The hook's own directory is only where the session started.
+    assert dispatch('git commit -m "Fix CVE-2026-1234"') is not None
+    assert world.calls == []
+    assert agent_guard.dispatch('git commit -m "Fix CVE-2026-1234"', cwd=str(tmp_path)) is None
+
+
+def test_public_surface_no_remote_pass_for_gh(monkeypatch, tmp_path):
+    _checkout(tmp_path, "https://github.com/other/lib.git")
+    world = _remote_world("origin\thttps://github.com/other/lib.git (fetch)\n")
+    monkeypatch.setattr(agent_guard, "_run", world)
+    assert agent_guard.dispatch('gh pr create -t "Fix CVE-2026-1234" -b x', cwd=str(tmp_path)) is not None
+    assert world.calls == []
+
+
+def test_remote_repositories_parse_git_remote(monkeypatch, tmp_path):
+    lines = (
+        "a\thttps://github.com/Org/One.git (fetch)\n"
+        "a\tssh://git@github.com/org/two (push)\n"
+        "b\tgit@github.com:org/three.git (fetch)\n"
+        "c\tgit://example.com/org/four/ (fetch)\n"
+    )
+    monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None, timeout=None, spawn=None: lines)
+    ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
+    assert ctx.remote_repositories() == {"org/one", "org/two", "org/three", "org/four"}
+    for bad in ("", "a\t/srv/repo (fetch)\n", "a\thttps://github.com/org (fetch)\n", "garbage\n"):
+        monkeypatch.setattr(
+            agent_guard, "_run", lambda args, cwd=None, timeout=None, spawn=None, out=bad: out
+        )
+        ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
+        assert ctx.remote_repositories() is None, bad
+    seg = agent_guard.split_segments("GIT_DIR=/x true", cwd=str(tmp_path))[0]
+    assert agent_guard.GuardContext(seg).remote_repositories() is None
+
+
+@pytest.mark.parametrize("name", ["GIT", "Git", "Gh", "GH.EXE", "/usr/bin/GIT", "SUDO"])
+def test_command_name_reads_guarded_names_in_any_case(name):
+    assert agent_guard.command_name(name) == name.rsplit("/", 1)[-1].lower().removesuffix(".exe")
+
+
+def test_command_name_keeps_other_names_as_written():
+    assert agent_guard.command_name("Rscript") == "Rscript"
 
 
 def _manifest(tracker="airflow-s/airflow-s", private=None, upstream="apache/airflow"):
@@ -1158,6 +1358,14 @@ def _manifest(tracker="airflow-s/airflow-s", private=None, upstream="apache/airf
     return rows
 
 
+def _without_lookup_options(args):
+    """``args`` of a lookup's ``git`` command without the options every one carries."""
+    options = list(agent_guard.GIT_LOOKUP_OPTIONS)
+    if args[:1] == ["git"] and args[1 : 1 + len(options)] == options:
+        return ["git", *args[1 + len(options) :]]
+    return args
+
+
 def github(manifests, private_repos=()):
     """A `_run` stub for a GitHub that serves each repository's committed project.md
     (``manifests``: repo -> text, or an exception to raise) and reports
@@ -1166,6 +1374,7 @@ def github(manifests, private_repos=()):
     the tracker's manifest (the adopter's tracker checkout)."""
 
     def _stub(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
         _stub.calls.append(args)
         _stub.cwds.append(cwd)
         if args[:2] == ["git", "show"]:
@@ -1181,6 +1390,9 @@ def github(manifests, private_repos=()):
                 if isinstance(answer, BaseException):
                     raise answer
                 return answer
+        if args[:2] == ["gh", "api"] and args[-2:] == ["--jq", agent_guard.REPOSITORY_NAMES_JQ]:
+            # GitHub gives each repository its own name: no rename, not a fork.
+            return json.dumps([args[2][len("repos/") :], None, None])
         if args[:2] == ["gh", "api"] and "--jq" in args and args[2].startswith("repos/"):
             repo = args[2][len("repos/") :]
             return (
@@ -1197,15 +1409,21 @@ def github(manifests, private_repos=()):
 
 TRACKER = "airflow-s/airflow-s"
 PRIVATE = "airflow-s/airflow-private"
+#: A private repository the tracker lists whose name is the upstream's: the
+#: pass for an unrelated repository cannot let a command aimed at it through,
+#: so only the private-destination exemption can.
+MIRROR = "airflow-s/airflow"
 SECURITY_PR = '--title "Fix CVE-2026-1234" --body "backports the SSRF security fix"'
 
 
 @pytest.fixture
-def private_world(monkeypatch):
-    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
+def private_world(monkeypatch, tmp_path):
+    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
-    stub = github(manifests, {TRACKER, PRIVATE})
+    # A directory with no checkout: no remote names the repository a bare command acts on.
+    monkeypatch.chdir(tmp_path)
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`, `{MIRROR}`"), PRIVATE: _manifest()}
+    stub = github(manifests, {TRACKER, PRIVATE, MIRROR})
     monkeypatch.setattr(agent_guard, "_run", stub)
     return stub
 
@@ -1214,17 +1432,19 @@ def private_world(monkeypatch):
     "command",
     [
         f"gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"gh pr create -R {PRIVATE} {SECURITY_PR}",
-        f"gh pr create --repo={PRIVATE} --head fix-1 --draft -B main -l bug -a alice -r bob {SECURITY_PR}",
-        f"gh pr create -R {PRIVATE} --title=Fix --body-file notes.md --no-maintainer-edit -m 1 -p board",
+        f"gh pr create -R {MIRROR} {SECURITY_PR}",
+        f"gh pr create --repo={MIRROR} --head fix-1 --draft -B main --label bug --reviewer bob {SECURITY_PR}",
+        f"gh pr create -R {MIRROR} --title=Fix --body-file notes.md --no-maintainer-edit --milestone 1",
         f"gh pr edit 7 --repo {TRACKER} {SECURITY_PR}",
-        f"gh pr edit --repo {PRIVATE} 7 --add-label bug --remove-reviewer bob {SECURITY_PR}",
+        f"gh pr edit --repo {MIRROR} 7 --add-label bug --remove-reviewer bob {SECURITY_PR}",
+        f'gh pr comment 7 --repo {MIRROR} --body "CVE-2026-1234"',
+        f'gh issue create --repo {TRACKER} --title "CVE-2026-1234" --body "SSRF"',
+        f"gh --repo {TRACKER} pr create {SECURITY_PR}",
+        f"gh pr edit https://github.com/{TRACKER}/pull/7 {SECURITY_PR}",
+        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 (backport) {{a,b}}"',
     ],
 )
-def test_security_language_passes_a_plain_pr_on_a_private_destination(
-    private_world, tmp_path, monkeypatch, command
-):
-    monkeypatch.chdir(tmp_path)
+def test_public_surface_passes_a_simple_command_on_a_private_destination(private_world, tmp_path, command):
     (tmp_path / "notes.md").write_text("Fix CVE-2026-1234", encoding="utf-8")
     assert dispatch(command) is None
 
@@ -1232,104 +1452,83 @@ def test_security_language_passes_a_plain_pr_on_a_private_destination(
 @pytest.mark.parametrize(
     "command",
     [
-        f"env gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"command gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"bash -c 'gh pr create --repo {TRACKER} --title \"Fix CVE-2026-1234\"'",
-        f"FOO=1 gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"GH_HOST=ghe.example.com gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"true; gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"true && gh pr create --repo {TRACKER} {SECURITY_PR}",
-        f"true\ngh pr create --repo {TRACKER} {SECURITY_PR}",
-        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 {{a,b}}"',
-        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 $HOME"',
-        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234 (backport)"',
-        f'gh pr create --repo {TRACKER} --title "Fix CVE-2026-1234" > out.txt',
-        f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}",
-        f"gh pr create --repo {TRACKER} --repo {TRACKER} {SECURITY_PR}",
-        f"gh pr create --repo {TRACKER} -R {PRIVATE} {SECURITY_PR}",
-        f'gh pr create --body "-R{TRACKER}" --title "Fix CVE-2026-1234"',
-        f"gh pr create -dR {TRACKER} {SECURITY_PR}",
-        f"gh pr create --repo {TRACKER} extra {SECURITY_PR}",
-        f"gh pr edit https://github.com/{TRACKER}/pull/7 {SECURITY_PR}",
-        f"gh pr edit 7 8 --repo {TRACKER} {SECURITY_PR}",
-        f"gh --repo {TRACKER} pr create {SECURITY_PR}",
-        f"gh pr create --repo https://github.com/{TRACKER} {SECURITY_PR}",
-        f"gh pr create --repo {TRACKER}/x {SECURITY_PR}",
+        f"env gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"command gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"nohup gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"sudo gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"bash -c 'gh pr create --repo {MIRROR} --title \"Fix CVE-2026-1234\"'",
+        f"eval 'gh pr create --repo {MIRROR} --title \"Fix CVE-2026-1234\"'",
+        f"FOO=1 gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"GH_HOST=ghe.example.com gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f"export GH_REPO=apache/airflow; gh pr create --repo {MIRROR} {SECURITY_PR}",
+        f'gh pr create --repo {MIRROR} --title "Fix CVE-2026-1234 $HOME"',
+        f"gh pr create --repo {MIRROR} --repo {MIRROR} {SECURITY_PR}",
+        f"gh pr create --repo {MIRROR} -R {TRACKER} {SECURITY_PR}",
+        f'gh pr create --body "-R{MIRROR}" --title "Fix CVE-2026-1234"',
+        f"gh pr create -dR {MIRROR} {SECURITY_PR}",
+        f"gh pr create -l bug -R {MIRROR} {SECURITY_PR}",
+        f"gh pr create --repo {MIRROR} -- {SECURITY_PR}",
+        f"gh pr create --repo https://github.com/{MIRROR} {SECURITY_PR}",
+        f"gh pr create --repo {MIRROR}/x {SECURITY_PR}",
+        f"gh pr comment https://github.com/apache/airflow/pull/7 --repo {MIRROR} --body CVE-2026-1234",
         f"gh pr create {SECURITY_PR}",
     ],
 )
-def test_security_language_disqualifiers_keep_the_block(private_world, command):
+def test_public_surface_disqualifiers_keep_the_block(private_world, command):
     reason = dispatch(command)
-    assert reason and "security-language" in reason
+    assert reason and "public-surface" in reason
 
 
-def test_security_language_explicit_repo_refuses_wrapped_lines():
-    """`sudo` and `eval` lines never reach the guard as `gh pr` (agent-guard does
-    not unwrap them); the exemption's own parser refuses them as well."""
-    from types import SimpleNamespace
-
-    spec = importlib.util.spec_from_file_location(
-        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    def ctx(line, wrapped=False, env=None):
-        return SimpleNamespace(seg=SimpleNamespace(command=line, wrapped=wrapped, env=env or {}))
-
-    plain = f"gh pr create --repo {TRACKER} --title Fix"
-    assert module._explicit_repo(ctx(plain)) == TRACKER
-    for line in (f"sudo {plain}", f"eval {plain}", f"exec {plain}", f"nohup {plain}"):
-        assert module._explicit_repo(ctx(line)) is None, line
-    assert module._explicit_repo(ctx(plain, wrapped=True)) is None
-    assert module._explicit_repo(ctx(plain, env={"X": "1"})) is None
-
-
-@pytest.mark.parametrize("name", ["GH_HOST", "GH_REPO", "GH_CONFIG_DIR"])
-def test_security_language_gh_context_in_the_environment_keeps_the_block(private_world, monkeypatch, name):
+@pytest.mark.parametrize("name", ["GH_HOST", "GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "XDG_CONFIG_HOME"])
+def test_public_surface_gh_context_in_the_environment_keeps_the_block(private_world, monkeypatch, name):
     monkeypatch.setenv(name, "x")
     assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
 
 
-def test_security_language_repository_listing_itself_is_ignored(monkeypatch):
-    repo = "someone/public-repo"
-    manifests = {TRACKER: _manifest(), repo: _manifest(private=f"`{repo}`")}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
-    assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
-
-
-@pytest.mark.parametrize("repo", ["apache/airflow", "someone/airflow", "apache/magpie"])
-def test_security_language_never_exempts_upstream_fork_or_framework(monkeypatch, repo):
+@pytest.mark.parametrize("repo", ["apache/airflow", "someone/airflow"])
+def test_public_surface_never_exempts_an_upstream_or_a_fork(monkeypatch, tmp_path, repo):
+    monkeypatch.chdir(tmp_path)
     manifests = {TRACKER: _manifest(private=f"`{repo}`"), repo: _manifest()}
     monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
     assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
 
 
-def test_security_language_private_mirror_under_the_tracker_owner(monkeypatch):
-    mirror = "airflow-s/airflow"
-    manifests = {TRACKER: _manifest(private=f"`{mirror}`"), mirror: _manifest()}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, mirror}))
-    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is None
+def test_public_surface_private_mirror_needs_github_to_report_private(private_world, monkeypatch):
+    assert dispatch(f"gh pr create --repo {MIRROR} {SECURITY_PR}") is None
+    manifests = {TRACKER: _manifest(private=f"`{MIRROR}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "private", MIRROR: "internal"}))
+    assert dispatch(f"gh pr create --repo {MIRROR} {SECURITY_PR}") is not None
+
+
+# The pass for a repository unrelated to the upstream. It narrows the scan, so
+# the upstream set comes only from the tracker's manifest on GitHub (a local
+# manifest may add upstreams, never establish them), and GitHub must report the
+# tracker private.
+
+
+def test_public_surface_passes_an_unrelated_repository(private_world):
+    assert dispatch('gh issue create --repo someone/docs --title "CVE-2026-1234" --body "x"') is None
+
+
+def test_public_surface_unrelated_needs_the_upstream_from_github(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    command = 'gh issue create --repo someone/docs --title "CVE-2026-1234" --body "x"'
+    manifests = {"__local__": _manifest(), TRACKER: _manifest(upstream=None)}
     monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
-    assert dispatch(f"gh pr create --repo {mirror} {SECURITY_PR}") is not None
+    assert dispatch(command) is not None
+    # ...and a tracker GitHub reports private
+    manifests = {TRACKER: _manifest()}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "public"}))
+    assert dispatch(command) is not None
 
 
-def test_security_language_needs_github_to_report_private(monkeypatch):
-    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
+def test_public_surface_a_local_upstream_only_widens(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    manifests = {"__local__": _manifest(upstream="someone/docs"), TRACKER: _manifest()}
     monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
-    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
-    monkeypatch.setattr(agent_guard, "_run", github({"someone/x": _manifest(tracker="someone/x")}))
-    assert dispatch(f"gh pr create --repo someone/x {SECURITY_PR}") is not None
-
-
-@pytest.mark.parametrize(
-    "cell",
-    ["TODO: e.g. `foo-s/x`", "e.g. `foo-s/x`", "`<owner/name>`", "*TODO*", "`foo-s/x` (see notes)"],
-)
-def test_security_language_placeholder_cells_declare_nothing(monkeypatch, cell):
-    manifests = {TRACKER: _manifest(private=cell), "foo-s/x": _manifest()}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, "foo-s/x"}))
-    assert dispatch(f"gh pr create --repo foo-s/x {SECURITY_PR}") is not None
+    assert dispatch('gh issue create --repo someone/docs --title "CVE-2026-1234" --body "x"') is not None
+    assert dispatch('gh issue create --repo other/docs --title "CVE-2026-1234" --body "x"') is not None
+    assert dispatch('gh issue create --repo someone/site --title "CVE-2026-1234" --body "x"') is None
 
 
 @pytest.mark.parametrize(
@@ -1341,28 +1540,48 @@ def test_security_language_placeholder_cells_declare_nothing(monkeypatch, cell):
         ValueError("x"),
     ],
 )
-def test_security_language_unreadable_manifest_keeps_the_block(monkeypatch, failure):
-    manifests = {TRACKER: failure, PRIVATE: _manifest()}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
-    for repo in (TRACKER, PRIVATE):
+def test_public_surface_unreadable_manifest_keeps_the_block(monkeypatch, tmp_path, failure):
+    monkeypatch.chdir(tmp_path)
+    manifests = {TRACKER: failure, "__local__": _manifest(private=f"`{MIRROR}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, MIRROR}))
+    for repo in (TRACKER, MIRROR, "someone/docs"):
         reason = dispatch(f"gh pr create --repo {repo} {SECURITY_PR}")
-        assert reason and "security-language" in reason
+        assert reason and "public-surface" in reason
 
 
-def test_security_language_internal_visibility_is_not_private(monkeypatch):
-    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), PRIVATE: _manifest()}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "private", PRIVATE: "internal"}))
-    assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is not None
-    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is None
-
-
-def test_security_language_asks_github_only_when_needed(private_world):
+def test_public_surface_asks_github_only_when_needed(private_world):
     # No hits: nothing to exempt, nothing asked.
     assert dispatch(f'gh pr create --repo {TRACKER} --title "Add retry" --body "x"') is None
-    # Hits, but the command does not qualify (or names the framework): nothing asked.
-    assert dispatch(f"gh pr create --repo {TRACKER} --fill-first {SECURITY_PR}") is not None
-    assert dispatch(f"gh pr create --repo apache/magpie {SECURITY_PR}") is not None
+    # Hits, but the command does not qualify: nothing asked.
+    assert dispatch(f"gh pr create -l bug --repo {TRACKER} {SECURITY_PR}") is not None
+    assert dispatch(f"FOO=1 gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
     assert private_world.calls == []
+
+
+def test_public_surface_tracker_comes_from_the_local_checkout(monkeypatch, tmp_path):
+    # A private repository whose own manifest names itself the tracker is not exempt:
+    # the tracker is the one the local checkout's committed manifest names.
+    monkeypatch.chdir(tmp_path)
+    rogue = "someone/airflow"
+    manifests = {TRACKER: _manifest(), rogue: _manifest(tracker=rogue)}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+    # Run from the rogue repository's checkout, whose HEAD names itself, it is.
+    local = dict(manifests, __local__=_manifest(tracker=rogue))
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, rogue}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is None
+    # ...but a public one never is.
+    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER}))
+    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])
+def test_public_surface_no_local_tracker_no_exemption(monkeypatch, tmp_path, local):
+    monkeypatch.chdir(tmp_path)
+    manifests = {TRACKER: _manifest(private=f"`{MIRROR}`"), "__local__": local}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, MIRROR}))
+    for repo in (TRACKER, MIRROR, "someone/docs"):
+        assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
 
 
 def _ctx():
@@ -1429,6 +1648,7 @@ def _slow(stub, delay):
     """``stub`` answering only after ``delay`` seconds."""
 
     def _run(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
         time.sleep(delay)
         return stub(args, cwd)
 
@@ -1552,6 +1772,7 @@ def _late_timer(monkeypatch):
     real_run = agent_guard._run
 
     def run(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
         return real_run(args, cwd=cwd, timeout=60, spawn=spawn)
 
     monkeypatch.setattr(agent_guard, "_run", run)
@@ -1648,6 +1869,7 @@ def test_private_destination_refuses_a_late_visibility_answer(monkeypatch):
     world = github({TRACKER: _manifest(private=f"`{PRIVATE}`")}, {TRACKER, PRIVATE})
 
     def run(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
         answer = world(args, cwd)
         if "--jq" in args:
             time.sleep(1.5)
@@ -1696,7 +1918,11 @@ def test_private_destination_answers_once_per_dispatched_command(monkeypatch, pr
     world = github({TRACKER: _manifest(private=f"`{PRIVATE}`")}, {TRACKER})
     monkeypatch.setattr(agent_guard, "_run", world)
     assert dispatch(f"gh pr view 1 --repo {PRIVATE} ; gh pr view 2 --repo {PRIVATE.upper()}") is None
-    assert [a[:3] for a in world.calls if "--jq" in a] == [["gh", "api", f"repos/{PRIVATE}"]]
+    # The tracker's visibility as well: only a private tracker may list a repository.
+    assert [a[:3] for a in world.calls if "--jq" in a] == [
+        ["gh", "api", f"repos/{TRACKER}"],
+        ["gh", "api", f"repos/{PRIVATE}"],
+    ]
     # A failed manifest fetch is kept for the command too.
     world = github({TRACKER: None, "__local__": _manifest()}, {TRACKER, PRIVATE})
     monkeypatch.setattr(agent_guard, "_run", world)
@@ -1719,6 +1945,7 @@ def test_private_destination_failed_manifest_fetch_ends_with_the_command(monkeyp
     answers = [None, _manifest(private=f"`{PRIVATE}`")]
 
     def run(args, cwd=None, timeout=None, spawn=None):
+        args = _without_lookup_options(args)
         if args[:2] == ["git", "show"]:
             return _manifest()
         if "--jq" in args:
@@ -1796,7 +2023,29 @@ def test_private_destination_budget_is_below_every_shipped_hook_timeout():
     assert agent_guard.PRIVATE_DESTINATION_BUDGET < min(found)
 
 
-def test_security_language_reads_each_manifest_once(private_world):
+def test_verified_upstreams_come_from_the_tracker_manifest_on_github(monkeypatch):
+    manifests = {TRACKER: _manifest(), "__local__": _manifest(upstream="apache/airflow-site")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
+    # The local manifest adds to the set GitHub establishes.
+    assert _ctx().verified_upstreams() == {"apache/airflow", "apache/airflow-site"}
+    # GitHub's manifest names none: any repository may be the upstream.
+    manifests[TRACKER] = _manifest(upstream=None)
+    assert _ctx().verified_upstreams() is None
+    # A public repository can name itself a tracker too.
+    manifests[TRACKER] = _manifest()
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "public"}))
+    assert _ctx().verified_upstreams() is None
+
+
+def test_verified_upstreams_need_a_known_unredirected_directory(private_world):
+    seg = agent_guard.split_segments("true && cd x && gh pr view", cwd=os.getcwd())[-1]
+    assert agent_guard.GuardContext(seg).verified_upstreams() is None
+    seg = agent_guard.split_segments("GH_REPO=a/b gh pr view", cwd=os.getcwd())[-1]
+    assert agent_guard.GuardContext(seg).verified_upstreams() is None
+    assert private_world.calls == []
+
+
+def test_private_destination_reads_each_manifest_once(private_world):
     assert dispatch(f"gh pr create --repo {PRIVATE} {SECURITY_PR}") is None
     fetched = [a for a in private_world.calls if any("/contents/" in x for x in a)]
     # Only the tracker's manifest is fetched from GitHub; the target's is never read.
@@ -1812,52 +2061,6 @@ def test_security_language_reads_each_manifest_once(private_world):
     assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == [
         ["git", "show", "HEAD:.apache-magpie-overrides/project.md"]
     ]
-
-
-def test_security_language_tracker_comes_from_the_local_checkout(monkeypatch):
-    # A private repository whose own manifest names itself the tracker is not exempt:
-    # the tracker is the one the local checkout's committed manifest names.
-    rogue = "someone/private-thing"
-    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), rogue: _manifest(tracker=rogue)}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE, rogue}))
-    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
-    # Run from the rogue repository's checkout, whose HEAD names itself, it is.
-    local = dict(manifests, __local__=_manifest(tracker=rogue))
-    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE, rogue}))
-    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is None
-    # ...but a public one never is.
-    monkeypatch.setattr(agent_guard, "_run", github(local, {TRACKER, PRIVATE}))
-    assert dispatch(f"gh pr create --repo {rogue} {SECURITY_PR}") is not None
-
-
-def test_security_language_tracker_must_confirm_itself_on_github(monkeypatch):
-    # Local HEAD names X the tracker, but X's committed manifest on GitHub does not.
-    other = "someone/elsewhere"
-    for remote in (None, _manifest(tracker=other), "no table here"):
-        manifests = {"__local__": _manifest(), TRACKER: remote}
-        monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
-        assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
-    # An upstream named only in the tracker's GitHub manifest is refused as well.
-    manifests = {"__local__": _manifest(upstream=None), TRACKER: _manifest(upstream="airflow-s/airflow-s")}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
-    assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
-
-
-@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
-def test_security_language_reads_no_tracker_from_a_redirected_repository(private_world, monkeypatch, name):
-    # An inherited GIT_DIR points `git show HEAD:` at another repository's manifest.
-    monkeypatch.setenv(name, "/elsewhere/.git")
-    reason = dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}")
-    assert reason and "security-language" in reason
-    assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == []
-
-
-@pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])
-def test_security_language_no_local_tracker_no_exemption(monkeypatch, local):
-    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), "__local__": local}
-    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
-    for repo in (TRACKER, PRIVATE):
-        assert dispatch(f"gh pr create --repo {repo} {SECURITY_PR}") is not None
 
 
 @pytest.mark.parametrize("prefix", ["env ", "env -i ", "env FOO=1 ", "command ", "env command "])
@@ -1995,3 +2198,141 @@ def test_lefthook_framework_path_comparison_ignores_case(monkeypatch):
     monkeypatch.setattr(agent_guard, "_run", fake_run(hooks_path_stub(FRAMEWORK_HOOKS.upper())))
     reason = dispatch("lefthook install --force")
     assert reason and "lefthook-hooks-path" in reason
+
+
+# The rules the public-surface scrub shares with the corpus, where a case
+# cannot express them: the reason text, the lookups asked, the slug readers.
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("`Org/Proj`", "org/proj"),
+        ("org/proj.git", "org/proj"),
+        ("https://github.com/org/proj.git", "org/proj"),
+        ("git@github.com:org/proj.git", "org/proj"),
+        ("github.com/org/proj", "org/proj"),
+        ("https://ghe.example.com:8443/org/proj", "ghe.example.com/org/proj"),
+        ("git@ghe.example.com:proj", "ghe.example.com/proj"),
+        ("github.com/org", "github.com/org"),
+        ("org/proj/tree/main", "org/proj/tree/main"),
+        ("org/proj?tab=readme", "org/proj"),
+        ("https://gitserver/proj", None),
+        ("git@gitserver:proj", None),
+        ("org//proj", None),
+        ("see:", None),
+        ("TBD", None),
+        ("TODO: org/proj", None),
+        ("<owner>/<name>", None),
+    ],
+)
+def test_public_surface_reads_a_local_repository_value(raw, want):
+    assert _public_surface_module()._clean_slug(raw) == want
+
+
+@pytest.mark.parametrize(
+    ("repo", "plain"),
+    [
+        ("org/proj", True),
+        ("org/proj.js", True),
+        ("org.io/proj", False),
+        ("github.com/org", False),
+        ("org/proj.git", False),
+        ("org/proj.wiki", False),
+        ("-org/proj", False),
+        ("ghe.example.com/org/proj", False),
+    ],
+)
+def test_public_surface_compares_only_a_plain_slug(repo, plain):
+    assert _public_surface_module().plain_slug(repo) is plain
+    assert agent_guard._plain_repo_slug(repo) is plain
+
+
+def test_repository_names_reads_the_names_github_gives(monkeypatch, tmp_path):
+    answers = {
+        "org/one": '["Org/One", null, null]',
+        "org/fork": '["org/fork", "up/proj", "up/proj"]',
+        "org/short": '["org/short"]',
+        "org/num": '["org/num", 5, null]',
+        "org/bad": "not json",
+    }
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        assert args[-2:] == ["--jq", agent_guard.REPOSITORY_NAMES_JQ]
+        return answers.get(args[2].removeprefix("repos/"))
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
+    assert ctx.repository_names("org/one") == ("org/one",)
+    assert ctx.repository_names("org/fork") == ("org/fork", "up/proj", "up/proj")
+    for repo in ("org/short", "org/num", "org/bad", "org/missing", "org/proj.git", "Org/One"):
+        assert ctx.repository_names(repo) is None, repo
+
+
+def test_lookups_never_fetch_a_missing_object(monkeypatch, tmp_path):
+    calls = []
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        calls.append(args)
+        return None
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
+    assert ctx.private_destination(TRACKER) is False
+    assert ctx.remote_repositories() is None
+    git = [a for a in calls if a[0] == "git"]
+    assert git and all(a[1] == "--no-lazy-fetch" for a in git)
+    assert {"protocol.ext.allow=never", "protocol.file.allow=never"} <= set(agent_guard._GIT_SAFE_CONFIG)
+
+
+def _tracker_checkout(tmp_path, tracker):
+    _checkout(tmp_path, f"https://github.com/{tracker}.git")
+    local = tmp_path / ".apache-magpie-local"
+    local.mkdir()
+    (local / "project.md").write_text(
+        f"| Key | Value |\n|---|---|\n| `tracker_repo` | `{tracker}` |\n| `upstream_repo` | `apache/airflow` |\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.parametrize(
+    ("tracker", "hinted"), [(TRACKER, True), ("ghe.example.com/airflow-s/airflow-s", False)]
+)
+def test_public_surface_names_the_tracker_only_when_plain(monkeypatch, tmp_path, tracker, hinted):
+    _tracker_checkout(tmp_path, tracker)
+    monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None, timeout=None, spawn=None: None)
+    reason = agent_guard.dispatch('gh pr create -t "Fix CVE-2026-1234" -b x', cwd=str(tmp_path))
+    assert reason and "public-surface" in reason
+    assert ("name it explicitly: `--repo" in reason) is hinted
+    if hinted:
+        assert f"`--repo {tracker}`" in reason
+
+
+def test_public_surface_says_why_where_the_harness_named_no_directory(monkeypatch, tmp_path):
+    _tracker_checkout(tmp_path, TRACKER)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None, timeout=None, spawn=None: None)
+    reason = dispatch('git commit -m "Fix CVE-2026-1234"')
+    assert reason and "could not be determined" in reason and "--repo" not in reason
+    reason = dispatch('gh pr create -t "Fix CVE-2026-1234" -b x')
+    assert reason and f"`--repo {TRACKER}`" in reason
+    # Run where the harness named the directory, a git command is a remote-pass candidate instead.
+    reason = agent_guard.dispatch('git commit -m "Fix CVE-2026-1234"', cwd=str(tmp_path))
+    assert reason and "could not be determined" not in reason
+
+
+def test_public_surface_explains_a_framework_name_it_could_not_place(monkeypatch, tmp_path):
+    _checkout(tmp_path, "https://github.com/apache/magpie.git")
+    local = tmp_path / ".apache-magpie-local"
+    local.mkdir()
+    (local / "project.md").write_text(
+        "| Key | Value |\n|---|---|\n| `upstream_repo` | `apache/magpie` |\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_guard, "_run", lambda args, cwd=None, timeout=None, spawn=None: None)
+    reason = dispatch('git commit -m "fix(generate-cve-json): tidy"')
+    assert reason and "framework name" in reason
+    # Established as the framework, it passes; a real term gets no hint.
+    assert agent_guard.dispatch('git commit -m "fix(generate-cve-json): tidy"', cwd=str(tmp_path)) is None
+    reason = dispatch('git commit -m "Fix CVE-2026-1234"')
+    assert reason and "framework name" not in reason

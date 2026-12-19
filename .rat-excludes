@@ -82,6 +82,9 @@ tools/release-verify/tests/fixtures/gpg/*.tar.gz.asc
 plugins/magpie-setup/templates/grok-agent-guard-hook.json
 plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json
 plugins/magpie-agent-guard/hooks/hooks.json
+# The public-surface scrub corpus: strict JSON any harness reads (see
+# tools/agent-guard/tests/public-surface-corpus.md).
+tools/agent-guard/tests/public-surface-corpus.json
 
 # Data list read by tools/dev/refresh-reconciled-stamp.py (one skill name per
 # line); carries no licence header.

@@ -14,8 +14,9 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Terms never published before disclosure, matched case-insensitively, and the
-framework names a text aimed at the framework repository may carry.
+"""Terms never published before disclosure (DEFAULT_TERMS, which every consumer
+compiles with re.IGNORECASE | re.ASCII), and the framework names a text aimed at
+the framework repository may carry.
 
 Generated from tools/vcs/src/magpie_vcs/publication.py by
 tools/dev/sync-forbidden-terms.py. Do not edit.

@@ -1658,6 +1658,11 @@ def test_pr_create_on_an_adopter_still_refuses_the_bare_record_word(
         ("the CVE vulnerability", True, ["vulnerability"]),
         ("a CVE advisory", True, ["advisory"]),
         ("CVE exploit", True, ["exploit"]),
+        # Word boundaries are ASCII: a CJK, Hangul or accented letter does not hide a term.
+        ("修复CVE-2026-1234漏洞", True, ["CVE id"]),
+        ("SSRF를 막음", False, ["SSRF"]),
+        ("XSS対策", False, ["XSS"]),
+        ("Correctif CVE-2026-1234é", False, ["CVE id", "CVE"]),
     ],
 )
 def test_forbidden_hits_allows_only_the_bare_record_word_on_the_framework(

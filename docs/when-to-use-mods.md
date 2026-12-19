@@ -149,7 +149,7 @@ The following table summarizes candidate opportunities for additive mods across 
 |---|---|---|
 | **`family:setup`** | Instant lockfile drift notification on `session.start` (Pilot 1); zero-token `/magpie-status` command (Pilot 2); GPG hardware touch toast. | Skill pre-flight step performs comparison in prompt context; standard CLI status output. |
 | **`family:utilities`** | Zero-token `/magpie-skills` command; live token-usage band during skill authoring and evals. | Standard skill execution via model turn. |
-| **`family:security`** | Deterministic pre-commit/pre-push grep for unredacted CVE references; local tracker queue dashboard pane. | Explicit grep check instruction in `security-issue-fix` workflow step. |
+| **`family:security`** | Local tracker queue dashboard pane; scan curation pane; import progress band. (The pre-publication scan for unredacted CVE references is the agent-guard `public-surface` guard, which runs on every harness agent-guard covers, not a mod.) | Explicit grep check instruction in `security-issue-fix` workflow step. |
 | **`family:pr-management`** | Interactive review pane with accept/skip/edit buttons for code review findings; triage sweep progress band. | Sequential `AskUserQuestion` prompts or consolidated review summary markdown. |
 | **`family:issue`** | Issue backlog status pane; triage sweep progress indicator. | Standard terminal summary output. |
 | **`family:release-management`** | Live 72-hour vote tally countdown timer; step-by-step RC verification checklist pane. | Static markdown checklist rendered in terminal. |

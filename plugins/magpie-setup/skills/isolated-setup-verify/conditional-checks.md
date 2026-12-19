@@ -710,8 +710,4 @@ reading this file; read the section for a check whose condition holds.
 
 ## Additive Claude Code Mod Inspection
 
-When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls.
-In an official `magpie-*` plugin, a `$.process.run` call is vetted when it runs the `magpie-python` launcher,
-or when it is exactly `scrubLookupRunner((argv, init) => $.process.run(argv, init))` in the `magpie-security` plugin's `hooks/public-surface-scrub.ts`, which defines that function;
-the doctor checks that call's shape and place, not what the function runs (it runs only that mod's pinned `git` and `gh api` lookups).
-On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
