@@ -185,10 +185,10 @@ def test_git_checks_use_command_cwd_then_workspace(
         expected = str(tmp_path)
     elif cwd_kind == "missing":
         del event["workspacePaths"]
-        expected = None
+        expected = os.getcwd()  # the hook's own directory
     elif cwd_kind == "invalid":
         event["workspacePaths"] = [42]
-        expected = None
+        expected = os.getcwd()
     _feed(monkeypatch, event)
     assert agent_guard.antigravity_main() == agent_guard.ALLOW_EXIT
     assert seen == [expected] * 3

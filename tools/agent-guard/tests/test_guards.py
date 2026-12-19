@@ -448,16 +448,48 @@ def test_empty_rebase_still_denied_in_the_repository_git_c_names(monkeypatch):
 @pytest.mark.parametrize(
     "command",
     [
-        # The guard cannot tell these apart from the segments alone: the first
-        # pushes from /wt, the second from the hook's directory.
-        "cd /wt && git push --force origin HEAD:mybranch",
-        "(cd /wt); git push --force origin HEAD:mybranch",
+        "cd {wt} && git push --force origin HEAD:mybranch",
+        "cd wt\ngit push --force origin HEAD:mybranch",
+        "cd {wt}; git -C . push --force origin HEAD:mybranch",
+        # the push runs only if the `cd` did
+        "git fetch && cd ./wt && git push --force origin HEAD:mybranch",
     ],
 )
-def test_empty_rebase_does_not_follow_cd_and_names_git_c(monkeypatch, command):
-    _two_checkouts(monkeypatch, main="/", worktree="/wt")
-    reason = dispatch(command, cwd="/")
+def test_empty_rebase_follows_a_cd_earlier_on_the_line(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    assert dispatch(command.format(wt=tmp_path / "wt"), cwd=str(tmp_path)) is None
+    assert seen and all(Path(c) == tmp_path / "wt" for c in seen)
+
+
+def test_empty_rebase_reads_the_hook_directory_after_a_subshell_cd(monkeypatch, tmp_path):
+    # The `cd` runs in a subshell: the push runs from where the line started.
+    (tmp_path / "wt").mkdir()
+    _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch("(cd wt); git push --force origin HEAD:mybranch", cwd=str(tmp_path))
     assert reason and "0 commits" in reason and "git -C <dir> push" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # a `cd` to a directory that does not exist fails: the push runs here
+        "cd wt-typo\ngit push --force origin HEAD:mybranch",
+        "cd wt-typo; git push --force origin HEAD:mybranch",
+        # the directory is unknown: the guard only refuses, so it reads the
+        # one the line starts in
+        "cd $WT && git push --force origin HEAD:mybranch",
+        "cd wt | cat; git push --force origin HEAD:mybranch",
+        "source .venv/bin/activate && git push --force origin HEAD:mybranch",
+        "false || cd wt; git push --force origin HEAD:mybranch",
+    ],
+)
+def test_empty_rebase_reads_the_line_directory_where_its_own_is_unknown(monkeypatch, tmp_path, command):
+    (tmp_path / "wt").mkdir()
+    seen = _two_checkouts(monkeypatch, main=str(tmp_path), worktree=str(tmp_path / "wt"))
+    reason = dispatch(command, cwd=str(tmp_path))
+    assert reason and "0 commits" in reason
+    assert seen and all(Path(c) == tmp_path for c in seen)
 
 
 def test_plain_refspec_push_not_guarded_as_force(monkeypatch):
@@ -643,10 +675,11 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         f"! time -p -- {{ {_TRAILER_COMMIT}; }}",
         f"coproc {{ {_TRAILER_COMMIT}; }}",
         f"coproc c {{ {_TRAILER_COMMIT}; }}",
-        # ANSI-C escapes decode as bash decodes them.
+        # ANSI-C escapes every shell reads alike decode as they do.
         """$'\\x67it' commit -m "x\nCo-Authored-By: a\"""",
         """$'\\147it' commit -m "x\nCo-Authored-By: a\"""",
-        """$'\\u0067it' commit -m "x\nCo-Authored-By: a\"""",
+        f"eval $'true \\x3b {_TRAILER_COMMIT}'",
+        f"eval $'true \\73 {_TRAILER_COMMIT}'",
         # A brace is a group only in command position; elsewhere it is a word
         # and does not move a command boundary.
         f"echo {{ x\n{_TRAILER_COMMIT}\n}}",
@@ -656,7 +689,6 @@ _TRAILER_COMMIT = 'git commit -m "x\nCo-Authored-By: a"'
         # A NUL from a `$'…'` escape truncates the word in bash.
         """$'git\\0x' commit -m "x\nCo-Authored-By: a\"""",
         """$'git\\x00x' commit -m "x\nCo-Authored-By: a\"""",
-        """$'git\\u0000x' commit -m "x\nCo-Authored-By: a\"""",
         # `case` behind any prefix inside a substitution.
         f'echo "$(time case x in x) echo;; esac; {_TRAILER_COMMIT})"',
         f'echo "$(time -p case x in x) echo;; esac; {_TRAILER_COMMIT})"',
@@ -682,6 +714,7 @@ def test_every_command_of_a_line_is_checked(command):
         "cat <<'EOF' > notes.md\ngit commit -m x\nCo-Authored-By: a\nEOF",
         "echo hi # git commit -m x Co-Authored-By: a",
         "for f in a b; do echo $f; done",
+        r"""echo $'a\tb\n\x41\101\\ \' \" \? \e \E \a \b \f \r \v \x7f'""",
     ],
 )
 def test_quoted_and_redirection_text_is_not_a_command(command):
@@ -721,11 +754,72 @@ def test_heredoc_body_stays_on_the_commit_it_feeds():
         "/usr/bin/g*t push --force ; echo 'oops",
         "/usr/bin/g[i]t push --force ; echo 'oops",
         "/usr/bin/g{i,}t push --force ; echo 'oops",
+        # A `$'…'` escape outside those the guard decodes, which bash 3.2,
+        # bash 5 and zsh read differently, or one decoding to NUL or to
+        # bytes that are not UTF-8.
+        *(
+            f"eval $'true {escape} git commit --no-verify -m x'"
+            for escape in (
+                "\\x{3b}",
+                "\\u003b",
+                "\\U0000003b",
+                "\\;",
+                "\\ ",
+                "\\$",
+                "\\z",
+                "\\x",
+                "\\xg",
+                "\\0",
+                "\\08",
+                "\\400",
+                "\\x00",
+                "\\M-a",
+                "\\C-a",
+                "\\cA",
+                "\\xff",
+                "\\377",
+                "\\xc3",
+                "\\xc3\\x28",
+            )
+        ),
+        "$'\\xff'git commit --no-verify -m x",
+        "git push --force origin $'\\xffb'",
+        "git commit -m $'\\xc3'$'\\xa9'",
+        "$'\udcffgit' commit --no-verify -m x",  # a lone surrogate from a JSON escape
+        """$'\\u0067it' commit -m x""",
+        """$'git\\u0000x' commit -m x""",
     ],
 )
 def test_untokenisable_command_naming_a_guarded_head_is_refused(command):
     reason = dispatch(command)
     assert reason and "agent-guard[parse]" in reason
+
+
+def test_the_parse_refusal_names_bytes_that_are_not_utf8():
+    reason = dispatch("git commit -m $'\\xff'")
+    assert reason and "decodes to bytes that are not UTF-8" in reason
+
+
+@pytest.mark.parametrize("escape", ["\\073", "\\x3b", "\\473"])
+def test_an_ansi_c_octal_or_hex_escape_is_decoded(escape):
+    # `\0nn` octal and values past `\377` (their low byte) read alike in
+    # bash 3.2, bash 5 and zsh
+    reason = dispatch(f"eval $'true {escape} git commit --no-verify -m x'")
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("$'\\033[1m'", "\x1b[1m"),
+        ("$'\\01\\0101\\0377'", "\x01\x081\x1f7"),
+        ("$'\\xc3\\xa9t\\xc3\\xa9 \\303\\251t\\303\\251 été'", "été été été"),
+    ],
+)
+def test_an_ansi_c_string_decodes_to_the_bytes_the_shells_produce(source, expected):
+    segments = agent_guard.split_segments(f"printf %s {source}; git status")
+    assert segments[0].argv == ["printf", "%s", expected]
+    assert dispatch(f"printf {source}; git status") is None
 
 
 @pytest.mark.parametrize(

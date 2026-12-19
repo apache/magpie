@@ -131,8 +131,8 @@ dispatcher checks, on for every project):
 
 | Guard | Blocks | Rule it enforces |
 |---|---|---|
-| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
-| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
+| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` (read in the directory the commit runs in; the default when that is unknown) | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
+| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base, read in the directory the push runs in (the one the line starts in when that is unknown) | an empty push to a PR head auto-closes it + revokes write |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
 | `vetted-ops-spelling` | A vetted-ops dispatcher (`vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant`) started any way but the launcher `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry>`, including `uv run --project` / `uvx --from` of the stable path, which reuses the sandbox-writable `~/.cache/uv` (`vetted-op-checks`, which runs inside the sandbox, keeps its uv launch); the launcher, or `uv run --project` / `uvx --from` (options on either side of `run`) launching `adversarial-review`, from anything but the literal `~/.claude/magpie/…` path — an expanded home path, `$HOME/…`, a bare name found on `PATH`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~` (only the launch's own command word or `--project` / `--from` word counts, never the same text inside a quoted argument); the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
@@ -153,9 +153,9 @@ way — see [Contributing guards](#contributing-guards)):
 
 | Guard | Owner skill | Blocks | Rule it enforces |
 |---|---|---|---|
-| `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
-| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt; without `--repo` or a URL, the author counts as unverifiable where the directory is unknown or the command is repository-redirected. |
+| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established, which includes a `gh pr edit` without `--repo` whose directory is unknown or that is repository-redirected, and a `pr-add-label` whose directory is unknown; `MAGPIE_ALLOW_MARK_READY=1` overrides |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie` (`ctx.private_destination`). Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; no exemption where that checkout is unknown or the command is repository-redirected (an inherited `GIT_DIR` …); an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -194,6 +194,126 @@ and checked like a command line of its own, and inherits the inline
 assignments written before the shell. That goes one level deep: a `-c` string
 inside a `-c` string that names `git` or `gh` is refused (`agent-guard[wrapper]`).
 
+Every command is checked in its own context, not the line's.
+Its **directory** follows the line the way the shell runs it:
+a plain `cd <dir>` to a directory that exists moves the commands after it (`cd sub && gh …` runs in `sub`),
+a `cd` inside an `&&` chain moves the commands the chain still joins, which run only if it did
+(`git fetch && cd ../wt && git push` pushes from `../wt`;
+a newline after `&&`, `||` or `|` continues the chain or pipeline),
+`~` and `~/…` are read from the inherited `HOME` while nothing earlier on the line may have changed it,
+`env -C <dir>` and `git -C <dir>` move their own command,
+a subshell or a substitution starts where its parent is and leaves it there,
+and a heredoc body a shell reads runs where that shell does (after its own `env -C`).
+The directory is **unknown**, never known but wrong, wherever the shell may disagree with that reading:
+a `cd` that may not run (after an `||`, or past the end of the `&&` chain it is in),
+one that may fail (to a directory that does not exist when the hook runs, or with an `||` after it),
+a `cd` after an earlier command that may have removed or renamed its directory, except for the commands its `&&` chain still joins,
+one in a pipeline or the background (it runs in a subshell),
+everything after an and-or list of more than one command that holds a `cd` and ends in `&`
+(bash runs all of it in the background, zsh runs its first command in the shell itself),
+inside a `{ … }` group, a `case` or a control structure,
+with an option, no operand, more than one, a `+N` or `-N` directory-stack operand, or a `$`, `~user` or glob in it,
+a path with a leading `//`, which POSIX leaves to the shell,
+a `..` after a symlink or a path that is not a directory when the hook runs
+(`env -C` and `git -C` call `chdir()`, which takes it physically, as does a physical `cd`),
+for `git -C` any `..` in a repository-redirected command,
+and for `env -C` any `..` after an earlier command that may have changed the environment,
+behind a wrapper or with an environment of its own,
+a relative `cd` that `CDPATH` may send elsewhere (inherited, or set earlier on the line),
+everything after `pushd`, `popd` or zsh's `chdir` until a `cd` the tracking follows,
+everything from a command whose words zsh may run as a command:
+a sole `}` after its first word, which closes a group anywhere in zsh (`{ true } always { cd .. }`),
+or a word other than a redirection after the `]]` closing the `[[ … ]]` it starts with,
+which zsh runs as the body of a short `if`, `elif`, `while` or `until` (`if [[ -d x ]] { cd x }`, `if [[ -d x ]] cd x`),
+everything on the line after `eval`, `source`, `.`, `alias`,
+a function definition (the `function` keyword, or a word followed by `(` and `)` with only blanks, newlines or line continuations between them),
+a write to zsh's function table
+(an assignment to `functions` or `dis_functions`, `functions` and `unfunction` themselves,
+or, deny by default, any command but `[[`, `git`, `gh` and the other commands on the allow-list below
+with an argument holding `functions` anywhere, after an option letter too,
+or a `$` or backtick that may build the name,
+or, as written, a glob or brace character (`*`, `?`, `[`, `{`) outside quotes and not backslash-escaped,
+a `~` outside quotes at its start or after a `=` or `:`, or zsh's `=` at its start:
+`set -A functions`, `printf -v`, `print -v'functions[cd]'`, `zstyle -s`, `zformat -f`, `read "${x}[cd]"`,
+`zstyle -s :x y {fun,}ctions'[cd]'` and `zstyle -a :x y f*ns` all count),
+zsh's `autoload` and `zmodload`,
+zsh's precommand modifiers (`noglob`, `nocorrect`, `-`, `repeat`), `trap`, `shopt`, `enable`, `exec`,
+zsh's `setopt`, `unsetopt`, `emulate` and `disable`,
+or a `set` that may make `cd` physical (`set -P`, `set -o physical`, zsh's `set -w` and `set -o chase_links` / `chase_dots`),
+or a builtin zsh reads an argument of as arithmetic, where a name may assign through its value
+(the counts of `shift`, `return`, `break`, `continue` and `exit` unless they are literal numbers,
+a `printf` or `print -f` format with a numeric conversion or an expansion,
+`[[`'s arithmetic comparisons, and those of a `test` or `[` that holds `-t`, on anything but literal numbers,
+a `test` or `[` that holds `-v`, whose operand may be an array subscript (`[ -v 'a[x=1]' ]`, bash 4.2 and later and zsh)
+(other `test` and `[` operators are no arithmetic),
+a declaration with an integer or float attribute or a subscript, such as `typeset -i` or `export q[x]=1`,
+and `let`, `integer` and `float`),
+and, deny by default, everything from the first command the shell may run as another command, or that may run code or assign as its words expand:
+one whose command word, or a wrapper in front of it, is not a plain word as written
+(letters, digits and `_ . / + : @ % , -`, or `[` / `[[`,
+with no quote, backslash, expansion, substitution, brace, glob or `~`:
+`$x`, `${X:-cd}`, `$(echo cd)`, `{cd,}`, `'cd'` and a quoted reserved word such as `'!'` all count),
+one with a word holding an expansion other than a plain parameter
+(`$name`, `${name}`, `${#name}`, a positional or special parameter)
+or a command substitution
+(zsh's `$~name` and `${(e)…}`, which may run code, and `${x:=v}` and zsh's `${x::=v}`, which assign, count),
+or one with arithmetic other than digits, `+ - * / %` and parentheses
+(`(( x ))`, `$((x+1))`, `$((1<<2))`, zsh's `$a[x]`: a name may assign through its value),
+and from the first command of a subshell, group, loop, `if` or `case`
+whose redirection, here-string or heredoc holds such an expansion,
+or a command or process substitution
+(the shell expands it before the body runs: `( cd b && gh … ) > ${CDPATH:=x}`,
+and `( env -C b/.. gh … ) > "$(ln -sfn /x b)"` changes the `..` the body follows),
+and from a command whose unquoted heredoc body holds a command substitution, which runs before the command,
+everything from the first command that may run a function the hook inherited exported (`BASH_FUNC_<name>%%`):
+one whose command word, a wrapper in front of it, or the command that wrapper runs is that `<name>`,
+in a `-c` or `eval` string too,
+the whole line when the hook inherited an exported `command_not_found_handle`,
+which bash runs for any command it does not find,
+or a `SHELLOPTS` holding `keyword`, which makes any `NAME=value` argument an assignment,
+a heredoc body fed to a compound command or to a `cat` that pipes it on,
+and everything in a shell `-c` string that a startup file may run before
+(`zsh`, a login or interactive shell, an inherited or assigned `BASH_ENV` or `ENV`),
+that is repository-redirected (below),
+or that holds, as written,
+a `$` or backtick that is not inside single quotes or a `$'…'` string and not backslash-escaped,
+a glob or brace character (`*`, `?`, `[`, `{`) outside quotes and not backslash-escaped,
+a `~` outside quotes at the start of a word or after a `=` or `:`,
+or zsh's `=` at the start of a word,
+as does an `eval` argument
+(the shell reads the value, known only when it runs, as code:
+`eval "echo $x; gh …"`, and `eval echo x*\; gh …` where a file name holds a `;`);
+every command above that makes the rest of the line unknown also redirects it,
+so the string does not follow a `cd` that a function the line defined and exported may replace
+(`cd() { …; }; export -f cd; bash -c 'cd /abs && …'`).
+An inherited `SHELLOPTS` holding `physical` needs no rule of its own:
+a physical `cd` lands in the directory the tracking names, since no `..` it follows comes after a symlink.
+A command is **repository-redirected** when `git` or `gh` may act on another repository than its directory and arguments say:
+the hook inherited a variable that selects one
+(`GH_REPO`, `GH_HOST`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`)
+or an exported `command_not_found_handle` or a `SHELLOPTS` holding `keyword`,
+the command or one before it on the line may run a function the hook inherited exported (as above),
+the command sets an environment of its own (an assignment or an `env` that clears or unsets; the guards' own `MAGPIE_*` overrides aside),
+it runs behind `xargs` (which adds arguments, a `--repo` among them, the guards cannot see),
+it is a `git` with `--git-dir`, `--work-tree`, `--namespace`, `--bare`, `-c` or `--config-env` before its subcommand,
+a heredoc body of it is run or expanded,
+it is a shell `-c` string a startup file may run before,
+or an earlier command on the line may have changed the environment or the repository's configuration.
+That last test is an allow-list, failing closed:
+only `echo`, `test`, `[`, `true`, `false`, `:`, `pwd`, `ls`, `cat`, a plain `cd`,
+`git add` / `status` / `diff` / `log` / `show` without `--output`,
+and a `gh` command that only reads (`view`, `list`, `status`, `diff`)
+keep it clear, and only without an assignment, a wrapper, an output redirection, an expansion or a substitution.
+A guard that lets a command through because of where it runs
+(the commit-attribution convention of its checkout, the default repository `gh` resolves there)
+does not do so when the directory is unknown, or, for the default repository, when the command is repository-redirected.
+A file a command names by a relative path (`--body-file`, `gh api -F field=@file` / `--input`, `git commit -F`)
+is read from the command's own directory, and counts as unreadable where that is unknown.
+A guard that only refuses (`empty-rebase`, `vetted-ops-spelling`, the vetted-git ask)
+reads the directory the line starts in where the command's own is unknown:
+in `git fetch; cd /abs/repo; git push -f` the `cd` may fail, so `empty-rebase` reads the refs of the line's start directory,
+and `git -C /abs/repo push -f` names the repository it should read.
+
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
 backslash) is refused when it names `git` or `gh` as a word
 (`agent-guard[parse]`): the guards cannot see what it runs.
@@ -201,7 +321,14 @@ Quotes and backslashes are removed before that check, as bash removes them,
 so `g'i't` and `"g"h` count as `git` and `gh`; such a line holding `$`, a
 backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
 backslash-newline is refused too, since an expansion can build the word
-(`g$()it`, `$CMD`, `/usr/bin/gi?`). Simplify the
+(`g$()it`, `$CMD`, `/usr/bin/gi?`).
+A `$'…'` string cannot be parsed when it holds an escape outside those the guard decodes,
+which bash 3.2, bash 5 and zsh read alike:
+`\a \b \e \E \f \n \r \t \v \\ \' \" \?`, `\xHH` and an octal `\nnn`
+(`\u`, `\x{…}`, `\M-`, `\C-`, `\c`, `\;` all count,
+so `eval $'true \x{3b} git commit …'` is refused),
+or one that decodes to NUL, where bash cuts the word and zsh does not,
+or to bytes that are not UTF-8 (`$'\xff'`). Simplify the
 quoting, for example by passing a multi-line message with `-F <file>` /
 `--body-file <file>`. Any other unparsable line is allowed, as one command
 no guard matches (so it never counts as a sandbox-excluded command line).
@@ -692,6 +819,11 @@ Both modes use the same `evaluate()` core as the Claude Code and OpenCode
 adapters, so the guard decisions are identical regardless of which path you use.
 Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
 bounds any accidental wrapper recursion instead of looping forever).
+A deny never turns into an allow on the way out:
+a character the output stream cannot encode is written as a backslash escape
+(a lone surrogate, which a JSON `\udcff` escape in the event can put in a reason, always is),
+and when writing a deny still fails, every entry point and harness adapter exits 2,
+which blocks the call wherever the harness reads exit 2 as a block.
 
 Run the engine as `PYTHONPATH=<src> magpie-python -m agent_guard --check …` (or `--exec …`),
 where `<src>` is `tools/agent-guard/src` inside the framework checkout,
@@ -735,7 +867,70 @@ names.) A guard file is **import-free** — it defines:
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.repo_flag()`,
-  `ctx.run(args)`, `ctx.ready_label`.
+  `ctx.private_destination(repo)` (see below),
+  `ctx.run(args)`, `ctx.ready_label`,
+  `ctx.cwd` (the directory this command runs in, after any `cd` earlier on the line, `env -C` and `git -C`, or `None` when it is unknown)
+  and `ctx.repository_redirected`
+  (see the per-command context [above](#guards)).
+  `ctx.run` runs in `ctx.cwd`, or in the hook's own directory when that is `None`,
+  so a guard that widens what it allows from a directory-dependent answer checks `ctx.cwd` (and `ctx.repository_redirected`) first.
+  `ctx.vetted_policy()` is `None` when the directory is unknown,
+  and `ctx.gh_body()`, `ctx.gh_api_posted_text()` and `ctx.gh_input_json()` read a relative file from `ctx.cwd`, treating it as unreadable when that is `None`.
+  `ctx.cwd` is `None` on many ordinary lines, so a guard must not assume a string there:
+  a guard that raises while it is `None` refuses the command (`agent-guard[<guard file>]`, naming the exception) instead of being skipped,
+  while one that raises on a known directory is still skipped, as before.
+
+  `ctx.private_destination(repo)` is the way a guard widens a rule for a
+  private destination; a guard never reads the trust inputs itself.
+  A value that narrows a check comes only from what the agent cannot write,
+  so it answers `True` only when all of this holds:
+  - `ctx.cwd` is known, the command is not `repository_redirected`,
+    and the checkout there has a `.apache-magpie-overrides/project.md`
+    committed at HEAD (`git show`, never the working tree)
+    naming exactly one `tracker_repo`;
+  - that tracker's own `project.md`, as GitHub serves it from its default branch,
+    names itself `tracker_repo`;
+  - `repo` is that tracker, or is listed in `private_repos` of that GitHub manifest
+    (`repo`'s own manifest is never read, so a repository cannot list itself);
+  - `repo` is not `apache/magpie`, an `upstream_repo`
+    (from the GitHub manifest, plus any the local one adds),
+    or a fork of one (same name under another owner) outside the tracker's owner;
+  - GitHub reports `repo`'s `visibility` as `private` (not `internal`);
+  - every manifest cell used is wholly a list of `owner/name` slugs,
+    so a TODO note or a placeholder declares nothing.
+
+  It judges only the repository it is given.
+  The calling guard establishes that `repo` is exactly where the command acts:
+  one explicit repository,
+  no `GH_HOST`, `GH_REPO` or `GH_CONFIG_DIR` in the hook's environment,
+  and nothing earlier on the line that moves the command
+  to another checkout or host.
+
+  Every lookup of one command, across all its segments and guards,
+  runs before one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first)
+  in a daemon thread;
+  at the deadline the hook stops waiting
+  and itself kills every `git` or `gh` child whose start has completed by then,
+  on POSIX together with the process group the child leads,
+  so neither that child nor a process it started in that group outlives the hook.
+  Once the hook stops waiting, no lookup begins to start another child.
+  A child whose start was already under way then and completes later
+  is killed by the lookup that started it while the hook process still runs;
+  one still starting when the hook exits,
+  such as one whose `exec` stalls on a hung mount on `PATH`,
+  can outlive the hook.
+  The budget stays below the smallest hook timeout a shipped adapter sets
+  (Copilot CLI's `timeoutSec: 10`),
+  so these lookups alone never reach a hook timeout,
+  which some harnesses treat as allow;
+  other guards' own lookups are bounded separately.
+  Each answer, `False` included,
+  each read of the manifest committed at HEAD of a checkout,
+  and each manifest fetch from GitHub, failed ones included,
+  is kept for the rest of the command, so nothing is asked twice.
+  Any error, timeout or missing data answers `False`, and the guard keeps its strict rule.
+  Local values (`.apache-magpie-local/`, `user.md`, the working tree)
+  may only widen what a guard checks, never narrow it.
 
   `ctx.vetted_policy()` runs `policy_source.resolve` from
   [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of

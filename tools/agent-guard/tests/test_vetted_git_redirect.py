@@ -210,6 +210,16 @@ def test_git_C_reads_the_policy_of_the_repository_it_targets(tmp_path):
     assert ask(root, home, "git -C ../bare rebase upstream/main") is None
 
 
+def test_a_cd_reads_the_policy_of_the_repository_it_moves_to(tmp_path):
+    # `cd ../bare && git rebase` rebases bare, which configures no vetted git:
+    # the policy of the directory the line starts in does not apply to it.
+    root, home = _project(tmp_path)
+    (tmp_path / "bare" / ".git").mkdir(parents=True)
+    assert ask(root, home, "cd ../bare && git rebase upstream/main") is None
+    # with that directory unknown, the check asks about the line's own
+    assert ask(root, home, 'cd "$D" && git rebase upstream/main')
+
+
 def test_no_sandbox_is_not_asked_about(tmp_path):
     root, home = _project(tmp_path, sandbox={"sandbox": {"enabled": False}})
     assert ask(root, home, "git rebase upstream/main") is None

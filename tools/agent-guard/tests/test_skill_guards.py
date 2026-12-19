@@ -21,8 +21,12 @@ the dispatcher at the canonical plugin or skill guard directories in this repo, 
 these tests fail if a guard file is moved, renamed, or broken."""
 
 import importlib.util
+import json
 import os
+import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -126,6 +130,50 @@ def test_mention_others_pr_still_denied_when_operator_known(monkeypatch):
     assert reason and "bob" in reason and "mention" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        'GH_REPO=apache/up gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'export GH_REPO=apache/up; gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'cd "$D" && gh pr comment 5 --body "<!-- pr-triage --> @maint ping"',
+        'echo 5 | xargs gh pr comment --body "<!-- pr-triage --> @maint ping"',
+    ],
+)
+def test_mention_author_is_unverifiable_where_the_default_repository_is_unknown(monkeypatch, command):
+    # Without `--repo`, `gh pr view 5` here would read the PR of this
+    # directory's default repository, while the comment may land on another:
+    # the own-PR exemption must not widen from that answer.
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        return "alice"
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch(command)
+    assert reason and "could not be verified" in reason and "--repo" in reason
+    assert not any(args[:3] == ["gh", "pr", "view"] for args in calls)
+
+
+def test_mention_named_repository_resolves_the_author_where_the_directory_is_unknown(monkeypatch):
+    monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice", operator="alice")))
+    command = 'cd "$D" && gh pr comment 5 --repo apache/up --body "<!-- pr-triage --> @maint ping"'
+    assert dispatch(command) is None
+    url = 'cd "$D" && gh pr comment https://github.com/apache/up/pull/5 --body "<!-- pr-triage --> @maint"'
+    assert dispatch(url) is None
+
+
+def test_mention_body_file_where_the_directory_is_unknown_is_uninspectable(monkeypatch, tmp_path):
+    # The relative file `gh` opens is in a directory the guard cannot know;
+    # one of the same name here is not it.
+    (tmp_path / "note.md").write_text("plain text", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_guard, "_run", fake_run(gh_stub(author="alice")))
+    reason = dispatch('cd "$D" && gh pr comment 5 --body-file note.md')
+    assert reason and "cannot be inspected" in reason
+    assert dispatch("gh pr comment 5 --body-file note.md") is None
+
+
 def test_mention_app_author_allowed(monkeypatch):
     # `gh pr view --json author` reports a GitHub App author as `app/<slug>`,
     # while its @-mention handle is `<slug>`: `@dependabot rebase` on a
@@ -179,7 +227,6 @@ def test_mention_override(monkeypatch):
 
 
 def test_graphql_review_payload_is_scanned(tmp_path):
-    import json
 
     payload = tmp_path / "review.json"
     payload.write_text(
@@ -200,7 +247,6 @@ def test_graphql_review_payload_is_scanned(tmp_path):
 
 def test_any_graphql_write_is_scanned_not_just_reviews(tmp_path):
     """No mutation list: any GraphQL call sending an @-mention is refused."""
-    import json
 
     payload = tmp_path / "q.json"
     payload.write_text(
@@ -445,7 +491,6 @@ def test_a_body_edit_without_a_fold_may_mention_anyone():
 
 
 def test_api_text_without_a_triage_marker_may_mention_anyone(tmp_path):
-    import json
 
     payload = tmp_path / "review.json"
     payload.write_text(
@@ -879,7 +924,63 @@ def test_mark_ready_denies_a_gh_write_whose_repository_is_unknown(monkeypatch, t
     reason = in_checkout(tmp_path, monkeypatch, handler)(
         'gh pr edit 5 --add-label "ready for maintainer review"'
     )
-    assert reason and "could not resolve the repository" in reason
+    assert reason and "could not resolve it" in reason
+
+
+def test_mark_ready_gh_form_resolves_the_default_where_a_cd_moved_it(monkeypatch, tmp_path):
+    # `cd sub && gh pr edit <N>` writes to sub's default repository: the guard
+    # asks gh there, not in the directory the line started in.
+    seen = []
+
+    def stub(args, cwd=None):
+        seen.append((args[:3], cwd))
+        if args[:3] == ["gh", "repo", "view"]:
+            return "fork/checkout"
+        if args[:3] == ["gh", "pr", "view"]:
+            return "deadbeefcafebabe1234"
+        if args[:2] == ["gh", "api"]:
+            return "0"
+        return None
+
+    monkeypatch.setattr(agent_guard, "_run", stub)
+    (tmp_path / "sub").mkdir()
+    command = 'cd sub && gh pr edit 5 --add-label "ready for maintainer review"'
+    assert agent_guard.dispatch(command, cwd=str(tmp_path)) is None
+    assert (["gh", "repo", "view"], os.path.join(str(tmp_path), "sub")) in seen
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'cd "$PR_DIR" && gh pr edit 5 --add-label "ready for maintainer review"',
+        'false || cd sub; gh pr edit 5 --add-label "ready for maintainer review"',
+        'echo --repo other/x | xargs gh pr edit 5 --add-label "ready for maintainer review"',
+        'GH_REPO=other/repo gh pr edit 5 --add-label "ready for maintainer review"',
+        'export GH_REPO=other/repo; gh pr edit 5 --add-label "ready for maintainer review"',
+    ],
+)
+def test_mark_ready_gh_form_refuses_where_the_default_repository_is_unknown(monkeypatch, tmp_path, command):
+    # The directory is unknown, or the environment may repoint gh: the default
+    # `gh repo view` reports would be a guess, so the label stays off.
+    calls = []
+
+    def handler(args):
+        calls.append(args)
+        return "fork/checkout"
+
+    reason = in_checkout(tmp_path, monkeypatch, handler)(command)
+    assert reason and "repository this command writes to is unknown" in reason
+    assert calls == []
+
+
+def test_mark_ready_vetted_form_refuses_where_the_directory_is_unknown(monkeypatch, tmp_path):
+    # The policy, and so the upstream the label goes to, is read from the
+    # directory the dispatcher runs in.
+    write_policy(tmp_path, "apache/up")
+    calls = []
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))("cd $DIR && " + VETTED_READY)
+    assert reason and "the directory it runs in is unknown" in reason
+    assert calls == []
 
 
 def test_mark_ready_gh_form_keeps_the_checkout_default(monkeypatch, tmp_path):
@@ -1064,8 +1165,9 @@ def github(manifests, private_repos=()):
     command runs in has ``manifests["__local__"]`` committed at HEAD, by default
     the tracker's manifest (the adopter's tracker checkout)."""
 
-    def _stub(args, cwd=None):
+    def _stub(args, cwd=None, timeout=None, spawn=None):
         _stub.calls.append(args)
+        _stub.cwds.append(cwd)
         if args[:2] == ["git", "show"]:
             local = manifests.get("__local__", manifests.get(TRACKER))
             if isinstance(local, BaseException):
@@ -1089,6 +1191,7 @@ def github(manifests, private_repos=()):
         return None
 
     _stub.calls = []
+    _stub.cwds = []
     return _stub
 
 
@@ -1262,48 +1365,435 @@ def test_security_language_asks_github_only_when_needed(private_world):
     assert private_world.calls == []
 
 
-def _guard_module():
-    spec = importlib.util.spec_from_file_location(
-        "security_language_under_test", SECURITY_GUARDS / "security_language.py"
+def _ctx():
+    return agent_guard.GuardContext(agent_guard.split_segments("true", cwd=os.getcwd())[0])
+
+
+def test_private_destination_tracker_and_private_repos_entry(private_world):
+    ctx = _ctx()
+    assert ctx.private_destination(TRACKER) is True
+    assert ctx.private_destination(PRIVATE.upper()) is True
+    assert ctx.private_destination("airflow-s/unlisted") is False
+
+
+@pytest.mark.parametrize("repo", ["apache/airflow", "someone/airflow", "apache/magpie"])
+def test_private_destination_refuses_the_public_side(monkeypatch, repo):
+    manifests = {TRACKER: _manifest(private=f"`{repo}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, repo}))
+    assert _ctx().private_destination(repo) is False
+
+
+def test_private_destination_upstream_comes_from_both_manifests(monkeypatch):
+    # The local manifest may only add upstreams; the GitHub one keeps its own.
+    manifests = {
+        TRACKER: _manifest(private="`airflow-s/x`, `someone/x`"),
+        "__local__": _manifest(private=None, upstream="apache/x"),
+    }
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, "airflow-s/x", "someone/x"}))
+    assert _ctx().private_destination("someone/x") is False
+    assert _ctx().private_destination("airflow-s/x") is True
+
+
+def test_private_destination_needs_github_to_report_private(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`")}
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER: "private", PRIVATE: "public"}))
+    assert _ctx().private_destination(PRIVATE) is False
+
+
+def test_private_destination_needs_the_head_manifest(monkeypatch):
+    manifests = {TRACKER: _manifest(private=f"`{PRIVATE}`"), "__local__": None}
+    stub = github(manifests, {TRACKER, PRIVATE})
+    monkeypatch.setattr(agent_guard, "_run", stub)
+    assert _ctx().private_destination(TRACKER) is False
+    assert _ctx().private_destination(PRIVATE) is False
+    assert [a for a in stub.calls if a[:2] != ["git", "show"]] == []
+
+
+def test_private_destination_refuses_a_tracker_github_manifest_naming_another(monkeypatch):
+    manifests = {
+        TRACKER: _manifest(tracker="airflow-s/other", private=f"`{PRIVATE}`"),
+        "__local__": _manifest(),
+    }
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, PRIVATE}))
+    assert _ctx().private_destination(TRACKER) is False
+    assert _ctx().private_destination(PRIVATE) is False
+
+
+@pytest.mark.parametrize("repo", [None, "", "not-a-slug", "a/b/c", "https://github.com/a/b"])
+def test_private_destination_refuses_a_malformed_repo_without_asking(private_world, repo):
+    assert _ctx().private_destination(repo) is False
+    assert private_world.calls == []
+
+
+def _slow(stub, delay):
+    """``stub`` answering only after ``delay`` seconds."""
+
+    def _run(args, cwd=None, timeout=None, spawn=None):
+        time.sleep(delay)
+        return stub(args, cwd)
+
+    return _run
+
+
+def test_private_destination_refuses_a_true_answer_after_the_budget(monkeypatch):
+    world = github({TRACKER: _manifest(private=f"`{PRIVATE}`")}, {TRACKER, PRIVATE})
+    monkeypatch.setattr(agent_guard, "_run", _slow(world, 0))
+    assert _ctx().private_destination(PRIVATE) is True
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.2)
+    monkeypatch.setattr(agent_guard, "_run", _slow(world, 0.3))
+    start = time.monotonic()
+    assert _ctx().private_destination(PRIVATE) is False
+    assert time.monotonic() - start < 1
+
+
+POSIX_SH = pytest.mark.skipif(
+    os.name == "nt" or not Path("/bin/sh").exists(), reason="lookup children here run POSIX /bin/sh"
+)
+
+
+def _gone(pid, within):
+    """Whether process ``pid`` exits within ``within`` seconds; it is killed otherwise."""
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.02)
+    os.kill(pid, 9)
+    return False
+
+
+@POSIX_SH
+def test_private_destination_kills_a_lookup_at_the_deadline(monkeypatch, tmp_path):
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.3)
+    real_run = agent_guard._run
+    pidfile = tmp_path / "pid"
+
+    def run(args, cwd=None, timeout=agent_guard.GUARD_TIMEOUT, spawn=None):
+        # The child's own timer never fires: only the waiting thread can kill it.
+        return real_run(
+            ["sh", "-c", f'echo $$ > "{pidfile}"; exec sleep 5'], cwd=cwd, timeout=60, spawn=spawn
+        )
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    start = time.monotonic()
+    assert _ctx().private_destination(TRACKER) is False
+    assert time.monotonic() - start < 1
+    # Killed before `private_destination` returns; the grace is only for the
+    # kernel to tear the process down.
+    assert _gone(int(pidfile.read_text()), 0.2), "the lookup's child outlived the deadline"
+
+
+@POSIX_SH
+def test_private_destination_no_started_lookup_child_outlives_the_hook(tmp_path):
+    """The OpenCode hook in its own process, with a `gh` that has started but never answers in time."""
+    repo = tmp_path / "repo"
+    (repo / ".apache-magpie-overrides").mkdir(parents=True)
+    (repo / ".apache-magpie-overrides" / "project.md").write_text(_manifest(), encoding="utf-8")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "manifest"], check=True)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    pids = tmp_path / "pids"
+    (bindir / "gh").write_text(
+        f'#!/bin/sh\n[ "$1" = warm ] && exit 0\necho $$ >> "{pids}"\nexec sleep 20\n', encoding="utf-8"
     )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_security_language_lookups_share_one_budget(monkeypatch):
-    import threading
-    from types import SimpleNamespace
-
-    module = _guard_module()
-    monkeypatch.setattr(module, "LOOKUP_BUDGET", 0.2)
-    for name in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR"):
-        monkeypatch.delenv(name, raising=False)
-    release = threading.Event()
-
-    def slow_run(args):
-        release.wait(5)
-        return None
-
-    ctx = SimpleNamespace(
-        seg=SimpleNamespace(command=f"gh pr create --repo {TRACKER} --title x", wrapped=False, env={}),
-        run=slow_run,
+    (bindir / "gh").chmod(0o755)
+    # The first start of a new script can be slow (macOS assesses it), and
+    # a `gh` still starting at the deadline never writes its pid.
+    subprocess.run([bindir / "gh", "warm"], check=True, timeout=30)
+    gdir = tmp_path / "guards.d"
+    gdir.mkdir()
+    (gdir / "private.py").write_text(
+        'TRIGGERS = ["gh"]\n'
+        "def guard(ctx):\n"
+        "    return 'private' if ctx.private_destination(ctx.opt('-R', '--repo')) else None\n",
+        encoding="utf-8",
     )
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_HOST", "GH_REPO", "GH_CONFIG_DIR")}
+    env |= {
+        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+        "MAGPIE_GUARD_DIRS": str(gdir),
+        "PYTHONPATH": str(Path(agent_guard.__file__).parents[1]),
+    }
+    # `python -m agent_guard --opencode`, with a shorter budget so the test is quick.
+    hook = "import sys, agent_guard; agent_guard.PRIVATE_DESTINATION_BUDGET = 1.0; "
+    run = "sys.exit(agent_guard.opencode_main())"
+    # The child's own timer fires just after the deadline, a race against the
+    # hook's exit; with that timer pushed out, only the hook can kill the child.
+    late_timer = (
+        "real = agent_guard._run; agent_guard._run = lambda *a, **k: real(*a, **{**k, 'timeout': 60}); "
+    )
+    event = json.dumps({"command": f"gh pr view 1 --repo {TRACKER}", "cwd": str(repo)})
+    for script in (hook + run, hook + late_timer + run):
+        pids.unlink(missing_ok=True)
+        done = subprocess.run(
+            [sys.executable, "-c", script],
+            input=event,
+            text=True,
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            timeout=30,
+        )
+        assert done.returncode == 0, done
+        # The fake `gh` ran (the deadline was not spent before it) ...
+        assert pids.exists(), done
+        # ... and did not survive the hook.
+        for pid in pids.read_text().split():
+            assert _gone(int(pid), 0.2), "a lookup child outlived the hook"
+
+
+def _late_timer(monkeypatch):
+    """``_run`` with the child's own timer pushed out: only the deadline can kill it."""
+    real_run = agent_guard._run
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        return real_run(args, cwd=cwd, timeout=60, spawn=spawn)
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+
+
+@POSIX_SH
+def test_private_destination_does_not_wait_for_a_slow_child_start(monkeypatch, tmp_path):
+    """A child whose start stalls past the deadline, as on a hung mount on PATH,
+    does not hold up the answer, and while the process still runs it does not
+    survive it either."""
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.3)
+    _late_timer(monkeypatch)
+    real_popen = subprocess.Popen
+    children = []
+    started = threading.Event()
+
+    def slow_popen(args, **kwargs):
+        try:
+            time.sleep(1.5)
+            child = real_popen(["sh", "-c", "exec sleep 20"], **kwargs)
+            children.append(child)
+            return child
+        finally:
+            started.set()
+
+    monkeypatch.setattr(agent_guard.subprocess, "Popen", slow_popen)
+    start = time.monotonic()
+    assert _ctx().private_destination(TRACKER) is False
+    assert time.monotonic() - start < 0.8
+    assert started.wait(5)
+    (child,) = children
     try:
-        assert module._exempt(ctx) is False
+        # Started after the deadline, so killed by the lookup that started it.
+        assert child.wait(timeout=1) == -9
     finally:
-        release.set()
+        child.kill()
+        child.wait()
 
 
-def test_security_language_failed_manifest_fetch_is_not_cached():
-    from types import SimpleNamespace
+def test_private_destination_starts_no_child_after_the_deadline(monkeypatch):
+    """A lookup still in Python at the deadline starts no ``git`` / ``gh`` after it."""
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.2)
+    real_run = agent_guard._run
+    real_popen = subprocess.Popen
+    popened = []
+    done = threading.Event()
 
-    module = _guard_module()
-    answers = [None, "text"]
-    ctx = SimpleNamespace(run=lambda args: answers.pop(0))
-    assert module._manifest(ctx, TRACKER) is None
-    assert module._manifest(ctx, TRACKER) == "text"
-    assert module._manifest(ctx, TRACKER) == "text"
+    def popen(args, **kwargs):
+        popened.append(args)
+        return real_popen(args, **kwargs)
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        try:
+            time.sleep(0.5)
+            return real_run([sys.executable, "-c", ""], cwd=cwd, timeout=60, spawn=spawn)
+        finally:
+            done.set()
+
+    monkeypatch.setattr(agent_guard.subprocess, "Popen", popen)
+    monkeypatch.setattr(agent_guard, "_run", run)
+    assert _ctx().private_destination(TRACKER) is False
+    assert done.wait(5)
+    assert popened == []
+
+
+@POSIX_SH
+def test_private_destination_kills_what_a_wrapper_started_at_the_deadline(monkeypatch, tmp_path):
+    """A ``gh`` that runs the real tool without ``exec`` loses that process too."""
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.3)
+    real_run = agent_guard._run
+    pidfile = tmp_path / "pid"
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        return real_run(
+            ["sh", "-c", f'sleep 20 & echo $! > "{pidfile}"; wait'], cwd=cwd, timeout=60, spawn=spawn
+        )
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    assert _ctx().private_destination(TRACKER) is False
+    assert _gone(int(pidfile.read_text()), 0.5), "the wrapper's own child outlived the deadline"
+
+
+@POSIX_SH
+def test_lookup_timeout_kills_what_a_wrapper_started(tmp_path):
+    pidfile = tmp_path / "pid"
+    args = ["sh", "-c", f'sleep 20 & echo $! > "{pidfile}"; wait']
+    assert agent_guard._run(args, timeout=0.3, spawn=agent_guard._PrivateLookups().spawn) is None
+    assert _gone(int(pidfile.read_text()), 0.5), "the wrapper's own child outlived its timeout"
+
+
+def test_private_destination_refuses_a_late_visibility_answer(monkeypatch):
+    """Only the last lookup is slow; it ignores its timeout and then says private.
+    The wait for the lookup thread itself has to end at the deadline."""
+    world = github({TRACKER: _manifest(private=f"`{PRIVATE}`")}, {TRACKER, PRIVATE})
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        answer = world(args, cwd)
+        if "--jq" in args:
+            time.sleep(1.5)
+        return answer
+
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.2)
+    monkeypatch.setattr(agent_guard, "_run", run)
+    start = time.monotonic()
+    assert _ctx().private_destination(PRIVATE) is False
+    assert time.monotonic() - start < 1
+    assert [a for a in world.calls if "--jq" in a]
+
+
+@pytest.fixture
+def private_destination_guard(monkeypatch, tmp_path):
+    """Only a guard denying a ``gh`` segment whose one ``--repo`` is a private destination."""
+    gdir = tmp_path / "guards.d"
+    gdir.mkdir()
+    (gdir / "private.py").write_text(
+        'TRIGGERS = ["gh"]\n'
+        "def guard(ctx):\n"
+        "    repo = ctx.opt('-R', '--repo')\n"
+        "    if repo and ctx.private_destination(repo):\n"
+        "        return 'private ' + repo\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAGPIE_GUARD_DIRS", str(gdir))
+
+
+def test_private_destination_one_deadline_per_dispatched_command(monkeypatch, private_destination_guard):
+    # Every lookup succeeds, slowly; GitHub reports each repository public.
+    repos = [f"airflow-s/r{i}" for i in range(4)]
+    world = github({TRACKER: _manifest(private=", ".join(f"`{r}`" for r in repos))}, {TRACKER})
+    monkeypatch.setattr(agent_guard, "PRIVATE_DESTINATION_BUDGET", 0.5)
+    monkeypatch.setattr(agent_guard, "_run", _slow(world, 0.15))
+    start = time.monotonic()
+    assert dispatch(" ; ".join(f"gh pr view 1 --repo {r}" for r in repos)) is None
+    # A budget per context would let each segment's lookups run in turn.
+    assert time.monotonic() - start < 0.9
+    time.sleep(0.2)
+    assert len(world.calls) < 6
+
+
+def test_private_destination_answers_once_per_dispatched_command(monkeypatch, private_destination_guard):
+    world = github({TRACKER: _manifest(private=f"`{PRIVATE}`")}, {TRACKER})
+    monkeypatch.setattr(agent_guard, "_run", world)
+    assert dispatch(f"gh pr view 1 --repo {PRIVATE} ; gh pr view 2 --repo {PRIVATE.upper()}") is None
+    assert [a[:3] for a in world.calls if "--jq" in a] == [["gh", "api", f"repos/{PRIVATE}"]]
+    # A failed manifest fetch is kept for the command too.
+    world = github({TRACKER: None, "__local__": _manifest()}, {TRACKER, PRIVATE})
+    monkeypatch.setattr(agent_guard, "_run", world)
+    assert dispatch(f"gh pr view 1 --repo {PRIVATE} ; gh pr view 2 --repo {TRACKER}") is None
+    assert len([a for a in world.calls if any("/contents/" in x for x in a)]) == 1
+
+
+def test_private_destination_reads_the_head_manifest_once_per_dispatched_command(
+    monkeypatch, private_destination_guard
+):
+    world = github({TRACKER: _manifest(private="`airflow-s/r0`, `airflow-s/r1`")}, {TRACKER})
+    monkeypatch.setattr(agent_guard, "_run", world)
+    assert dispatch(" ; ".join(f"gh pr view 1 --repo airflow-s/r{i}" for i in range(3))) is None
+    assert len([a for a in world.calls if a[:2] == ["git", "show"]]) == 1
+    assert dispatch("gh pr view 1 --repo airflow-s/r0") is None
+    assert len([a for a in world.calls if a[:2] == ["git", "show"]]) == 2
+
+
+def test_private_destination_failed_manifest_fetch_ends_with_the_command(monkeypatch):
+    answers = [None, _manifest(private=f"`{PRIVATE}`")]
+
+    def run(args, cwd=None, timeout=None, spawn=None):
+        if args[:2] == ["git", "show"]:
+            return _manifest()
+        if "--jq" in args:
+            return "private"
+        # A third fetch would fail: the successful read must come from the cache.
+        return answers.pop(0) if answers else None
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    ctx = _ctx()
+    assert ctx.private_destination(PRIVATE) is False
+    assert ctx.private_destination(PRIVATE) is False
+    ctx = _ctx()
+    assert ctx.private_destination(PRIVATE) is True
+    assert answers == []
+    assert ctx.private_destination(TRACKER) is True
+    assert ctx._lookups.manifests == {TRACKER: _manifest(private=f"`{PRIVATE}`")}
+
+
+def test_private_destination_matches_ascii_before_lowercasing(monkeypatch):
+    # U+212A KELVIN SIGN lowercases to an ASCII "k".
+    kelvin = "airflow-s/\u212aafka"
+    world = github({TRACKER: _manifest(private="`airflow-s/kafka`")}, {TRACKER, "airflow-s/kafka"})
+    monkeypatch.setattr(agent_guard, "_run", world)
+    assert _ctx().private_destination("airflow-s/Kafka") is True
+    world.calls.clear()
+    assert _ctx().private_destination(kelvin) is False
+    assert world.calls == []
+    assert agent_guard._config_slugs(f"`{kelvin}`") == set()
+
+
+def test_private_destination_local_manifest_cannot_drop_the_github_upstream(monkeypatch):
+    manifests = {
+        TRACKER: _manifest(private="`someone/airflow`", upstream="apache/airflow"),
+        "__local__": _manifest(upstream="apache/x"),
+    }
+    monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER, "someone/airflow"}))
+    assert _ctx().private_destination("someone/airflow") is False
+
+
+def test_private_destination_reads_the_head_manifest_in_the_context_cwd(private_world, tmp_path):
+    ctx = agent_guard.GuardContext(agent_guard.split_segments("true", cwd=str(tmp_path))[0])
+    assert ctx.private_destination(PRIVATE) is True
+    assert private_world.calls[0][:2] == ["git", "show"]
+    assert private_world.cwds == [str(tmp_path)] * len(private_world.calls)
+
+
+@pytest.mark.parametrize("command", ["true", "GH_REPO=apache/airflow true", "export GIT_DIR=/x; true"])
+def test_private_destination_refuses_an_unknown_or_redirected_directory(private_world, tmp_path, command):
+    cwd = None if command == "true" else str(tmp_path)
+    ctx = agent_guard.GuardContext(agent_guard.split_segments(command, cwd=cwd)[-1])
+    assert ctx.cwd is None or ctx.repository_redirected
+    assert ctx.private_destination(TRACKER) is False
+    assert private_world.calls == []
+
+
+def test_private_destination_budget_is_below_every_shipped_hook_timeout():
+    def timeouts(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in ("timeout", "timeoutSec"):
+                    yield value
+                yield from timeouts(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from timeouts(value)
+
+    found = []
+    for path in (
+        REPO_ROOT / "plugins" / "magpie-agent-guard" / "hooks" / "hooks.json",
+        REPO_ROOT / "plugins" / "magpie-setup" / "templates" / "snapshot-agent-guard-hooks.json",
+        REPO_ROOT / "plugins" / "magpie-setup" / "templates" / "grok-agent-guard-hook.json",
+    ):
+        found += list(timeouts(json.loads(path.read_text(encoding="utf-8"))))
+    assert found
+    assert agent_guard.PRIVATE_DESTINATION_BUDGET < min(found)
 
 
 def test_security_language_reads_each_manifest_once(private_world):
@@ -1351,6 +1841,15 @@ def test_security_language_tracker_must_confirm_itself_on_github(monkeypatch):
     manifests = {"__local__": _manifest(upstream=None), TRACKER: _manifest(upstream="airflow-s/airflow-s")}
     monkeypatch.setattr(agent_guard, "_run", github(manifests, {TRACKER}))
     assert dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}") is not None
+
+
+@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"])
+def test_security_language_reads_no_tracker_from_a_redirected_repository(private_world, monkeypatch, name):
+    # An inherited GIT_DIR points `git show HEAD:` at another repository's manifest.
+    monkeypatch.setenv(name, "/elsewhere/.git")
+    reason = dispatch(f"gh pr create --repo {TRACKER} {SECURITY_PR}")
+    assert reason and "security-language" in reason
+    assert [a for a in private_world.calls if a[:2] == ["git", "show"]] == []
 
 
 @pytest.mark.parametrize("local", [None, "no table here", _manifest(tracker="TODO: e.g. `foo-s/foo-s`")])
