@@ -19,7 +19,7 @@
 import json
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate, writable
 
 
 def grok_event(event: object) -> int:
@@ -39,8 +39,7 @@ def grok_event(event: object) -> int:
     verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        json.dump({"decision": "deny", "reason": reason}, sys.stdout)
-        sys.stdout.write("\n")
+        emit("stdout", json.dumps({"decision": "deny", "reason": writable(reason)}) + "\n")
         return DENY_EXIT
 
     return ALLOW_EXIT

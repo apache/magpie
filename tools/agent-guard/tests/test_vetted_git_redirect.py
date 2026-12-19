@@ -116,6 +116,9 @@ def ask(root, home, command, tool_input=None, cwd=None, managed_dirs=()):
         ("git checkout -b topic", "git-switch-create"),
         ("git checkout -B topic upstream/main", "git-switch-create"),
         ("git checkout --orphan fresh", "git-switch-create"),
+        # a redirection is no file to restore
+        ("git checkout feature 2>/dev/null", "git-switch "),
+        ("git checkout --detach feature >/dev/null 2>&1", "git-switch "),
     ],
 )
 def test_branch_moving_commands_are_asked_about(tmp_path, command, op):
@@ -208,6 +211,16 @@ def test_git_C_reads_the_policy_of_the_repository_it_targets(tmp_path):
     root, home = _project(tmp_path)
     (tmp_path / "bare" / ".git").mkdir(parents=True)  # no policy there
     assert ask(root, home, "git -C ../bare rebase upstream/main") is None
+
+
+def test_a_cd_reads_the_policy_of_the_repository_it_moves_to(tmp_path):
+    # `cd ../bare && git rebase` rebases bare, which configures no vetted git:
+    # the policy of the directory the line starts in does not apply to it.
+    root, home = _project(tmp_path)
+    (tmp_path / "bare" / ".git").mkdir(parents=True)
+    assert ask(root, home, "cd ../bare && git rebase upstream/main") is None
+    # with that directory unknown, the check asks about the line's own
+    assert ask(root, home, 'cd "$D" && git rebase upstream/main')
 
 
 def test_no_sandbox_is_not_asked_about(tmp_path):

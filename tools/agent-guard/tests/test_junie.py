@@ -106,6 +106,27 @@ def test_native_file_tool_denies_sensitive_home_paths(
     assert "sensitive path" in captured.err
 
 
+def test_native_file_tool_deny_escapes_a_lone_surrogate_in_the_path(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    _feed(
+        monkeypatch,
+        '{"hook_event_name": "PreToolUse", "tool_name": "Read", '
+        f'"tool_input": {{"file_path": {json.dumps(str(home / ".ssh"))[:-1]}/id_\\udcff"}}}}',
+    )
+
+    assert agent_guard.junie_main() == agent_guard.DENY_EXIT
+
+    captured = capsys.readouterr()
+    reason = json.loads(captured.out)["reason"]
+    assert "id_\\udcff" in reason
+    reason.encode("utf-8")  # no lone surrogate reaches the harness
+    captured.err.encode("utf-8")
+
+
 def test_native_edit_denies_project_junie_configuration(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
