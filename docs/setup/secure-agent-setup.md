@@ -1760,8 +1760,11 @@ you run there. The global copy sits in `~/.config/apache-magpie/`,
 outside every workspace. Claude Code's sandboxed commands cannot write
 it, and the `Edit(~/.config/apache-magpie/**)` deny rule keeps it out
 of Claude Code's file tools. That rule is Claude Code's own: Codex,
-Goose, Antigravity, OpenCode and Kiro keep their writes inside the
-workspace with their own sandboxes, while Pi asks before a native write
+Goose and Antigravity keep their writes inside the
+workspace with their own sandboxes, OpenCode and Kiro rely on a sandbox the
+adopter runs around the whole agent (for Kiro, see the
+[clean-environment wrapper](../adapters/harnesses/kiro.md#clean-environment-wrapper)),
+while Pi asks before a native write
 outside the working folder, and Cursor, Copilot and Aider rely on their
 per-write approval prompt, so never approve a write to that folder
 there. Install it once, from the installed `magpie-security-tools` plugin

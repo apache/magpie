@@ -424,6 +424,22 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
 `--no-session` keeps the runs out of Pi's session history.
 Add `--model <provider/id>` to choose the model.
 
+#### Kiro CLI
+
+`kiro-cli chat --no-interactive` reads the prompt from stdin, so it needs no wrapper, and it prints plain text that the runner's JSON extraction handles.
+Pass `--v3`: a headless run without a harness flag runs V2.
+Use an empty `--cli-cwd`, as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "kiro-cli chat --v3 --no-interactive" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/ci-runner-audit/
+```
+
+Checked on the `local-smoke` cases of `ci-runner-audit` with Kiro CLI 3.12.1: 4 of 4 pass, as with `--cli "claude -p"`.
+No `--trust-all-tools` is needed, because the fixtures mock every tool call.
+
 ### Field-aware grading (default in `--cli` mode)
 
 Pure JSON-equality on `expected.json` is too strict for free-text fields

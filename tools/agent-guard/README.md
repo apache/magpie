@@ -59,9 +59,9 @@ so every wired harness enforces an identical rule set from one source of truth:
 - **Goose** — the Magpie Goose plugin's `PreToolUse` hook, which sends every
   `shell` call to `magpie-python -m agent_guard --goose` (the same transport)
   and blocks it on a deny or when the launcher cannot run. See [Goose](#goose).
-- **Kiro CLI** — a [`preToolUse`](https://kiro.dev/docs/cli/hooks) hook on the
-  `execute_bash` matcher, which blocks a call when the hook exits `2`
-  (`-m agent_guard --kiro`, reason on stderr). See [Wiring](#wiring).
+- **Kiro CLI** — a [`PreToolUse`](https://kiro.dev/docs/hooks/) hook in
+  `.kiro/hooks/` on the `shell` matcher, which blocks a call when the hook exits `2`
+  (`-m agent_guard --kiro`, reason on stderr). See [Kiro CLI](#kiro-cli).
 - **Antigravity** — a [`PreToolUse`](https://antigravity.google/docs/hooks/)
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
   stdout). The user-scope `~/.gemini/config/hooks.json` registers it once for
@@ -429,16 +429,28 @@ whole Goose process in an OS sandbox; see [the Goose harness](../../docs/adapter
 
 ### Kiro CLI
 
-The same engine backs [Kiro CLI](https://kiro.dev/docs/cli/hooks) via its
-`preToolUse` hook. Kiro pipes the hook event
-(`{"tool_name": "execute_bash", "tool_input": {"command": …}, "cwd": …}`) to
-the hook command on stdin and **blocks** the tool call when that command exits
-`2`, returning its stderr to the model — so `-m agent_guard --kiro` matches the
-shell tool, runs the shared core, and on a deny writes the reason to stderr and
-exits `2`, the Kiro equivalent of a Claude `PreToolUse` deny.
+The same engine backs [Kiro CLI](https://kiro.dev/docs/hooks/) via its `PreToolUse` hook.
+Kiro 3.x has two harnesses: interactive `kiro-cli` runs **V3** by default, and a headless (`--no-interactive`) run with no harness flag runs **V2** unless `--trust-all-tools` is passed.
+The V3 hook is the primary form.
 
-Register it in the agent configuration's `hooks` field
-([reference](https://kiro.dev/docs/cli/custom-agents/configuration-reference#hooks-field)):
+Copy [`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json) to `.kiro/hooks/magpie-agent-guard.json`.
+A standalone workspace hook applies to every agent in the workspace, so no agent file needs editing.
+Its `matcher` is `shell`, Kiro's built-in category for every shell tool, rather than the tool ID `execute_bash`:
+a hook whose matcher misses the shell tool never runs, so a renamed shell tool would turn the guard off with no error.
+With Kiro CLI 3.12.1 the hook runs for the shell tool and not for a file read.
+Kiro pipes the event to the hook command on stdin:
+
+```json
+{"hook_event_name": "PreToolUse", "tool_name": "execute_bash", "tool_input": {"command": "…", "description": "…", "cwd": "…"}, "cwd": "…", "session_id": "…"}
+```
+
+Exit `2` blocks the tool call and returns the hook's stderr to the model; any other non-zero exit only warns and lets the call through ([hook types](https://kiro.dev/docs/hooks/types/)).
+So `-m agent_guard --kiro` matches the shell tool, runs the shared core, and on a deny writes the reason to stderr and exits `2`, the Kiro equivalent of a Claude `PreToolUse` deny.
+The template's launcher check and `MAGPIE_AGENT_GUARD_SRC` check also exit `2` with a message, so a missing launcher or engine path refuses the call instead of running unguarded.
+The command also runs the engine without `exec` and turns any exit other than `0` or `2` into a deny, so an engine that fails to run (for example a wrong `MAGPIE_AGENT_GUARD_SRC`, which exits `1`) refuses the call too, where Kiro would otherwise only warn and allow it.
+
+**Kiro CLI 2.x / `--v2`.**
+The V2 harness reads hooks from the agent configuration's `hooks` field instead ([reference](https://kiro.dev/docs/hooks/)), with the event name `preToolUse` and the shell tool named `shell`; the same engine accepts both:
 
 ```json
 {
@@ -446,19 +458,25 @@ Register it in the agent configuration's `hooks` field
     "preToolUse": [
       {
         "matcher": "execute_bash",
-        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro"
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro; rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s); check that MAGPIE_AGENT_GUARD_SRC names the engine src directory\\n' \"$rc\" >&2; exit 2"
       }
     ]
   }
 }
 ```
 
+On first launch V3 rewrites such an agent file to its own format, keeping a `.bak` copy.
+A `.kiro/hooks` guard does not apply to `--v2` runs: a `git commit --dry-run --no-verify` ran unguarded in a `--v2` headless run.
+
 The engine is one shared, harness-agnostic package (`--kiro` only selects the I/O
 adapter), run as `PYTHONPATH=<src> magpie-python -m agent_guard`, where `<src>` is the
 directory holding `agent_guard/`: `tools/agent-guard/src` in a framework checkout, or
 the same path inside an installed `magpie-agent-guard` plugin. Set
 `MAGPIE_AGENT_GUARD_SRC` to it; while it is unset the hook exits `2` and refuses every
-call, rather than run unguarded. A single copied engine file, such as the retired
+call, rather than run unguarded. Under [`kiro-iso`](../../docs/adapters/harnesses/kiro.md#clean-environment-wrapper) the
+wrapper keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential) when it is set in the
+caller's environment; the otherwise clean environment would drop it and the hook would
+block every shell call. A single copied engine file, such as the retired
 `.claude/hooks/agent-guard.py`, no longer works: on its own it blocks every call.
 Note: `/magpie-setup:setup` currently installs the engine only on the Claude path — a
 general installer that drops it for non-Claude-only adopters is a pending
@@ -466,9 +484,8 @@ follow-up (see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harn
 
 Because every harness calls `evaluate()`, the bundled and skill-contributed
 guards, the `MAGPIE_*` overrides, and the deny reasons are identical to the
-Claude Code and OpenCode paths — verified end-to-end: with this hook wired,
-Kiro refuses a `Co-Authored-By` commit (quoting the `commit-trailer` reason and
-leaving the commit uncreated) while a clean commit proceeds.
+Claude Code and OpenCode paths.
+Verified with Kiro CLI 3.12.1 on macOS: the V3 hook and the V2 agent configuration each deny `git commit --dry-run --no-verify` with the `agent-guard[no-verify]` reason and allow `git status --short`, also with `--trust-all-tools`.
 
 ### Antigravity
 
