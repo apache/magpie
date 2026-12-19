@@ -20,6 +20,7 @@ mark-ready, security-language) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
+import runpy
 from pathlib import Path
 
 import pytest
@@ -526,6 +527,95 @@ def test_no_verify_guard_denied_past_a_global_flag():
     assert reason and "no-verify" in reason
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        # `&>` ends the word before it, so the flag is a word of its own
+        "git commit -m x --no-verify&>/dev/null",
+        "git commit -m x --no-verify&>>log",
+        # bash closes the descriptor at the `-` and starts a new word
+        "git commit -m x 2>&---no-verify",
+        "git commit -m x <&- --no-verify",
+        # bash ends the word before zsh's numeric glob
+        "git commit -m x --no-verify<-> /dev/null",
+        # `<\<newline><<-` is `<<<` and `-`, no heredoc
+        "git commit -m x <\\\n<<- --no-verify",
+        # a redirection before the subcommand is no subcommand
+        "git 2>/dev/null commit --no-verify -m x",
+        "git -C . 2> /dev/null commit -n -m x",
+        "git -C 2>/dev/null . commit -n -m x",
+    ],
+)
+def test_no_verify_guard_sees_the_words_the_shell_passes(command):
+    # the guard itself, so no other guard refusing the command hides a miss
+    guard = runpy.run_path(str(Path(agent_guard.__file__).parent / "guards.d" / "no_verify_commit.py"))[
+        "guard"
+    ]
+    seg = agent_guard.split_segments(command)[-1]
+    assert "git:commit" in agent_guard.command_kinds(seg)
+    reason = guard(agent_guard.GuardContext(seg))
+    assert reason and "no-verify" in reason
+    assert dispatch(command) is not None
+
+
+def test_redirections_before_the_subcommand_are_skipped():
+    seg = agent_guard.split_segments("git -C 2>/dev/null sub --git-dir 2> e .git commit -m x")[-1]
+    idx = agent_guard.git_subcommand_index(seg.argv, seg.redirections)
+    assert idx is not None and seg.argv[idx] == "commit"
+    assert agent_guard._git_start_dir(seg.argv, idx, "/r", seg.redirections) == Path("/r/sub")
+    seg = agent_guard.split_segments("gh pr 2>/dev/null create -b x")[-1]
+    assert agent_guard.gh_subcommand(seg.argv, seg.redirections) == ("pr", "create")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # the shell passes `commit` on; the word reads as `<<<` alone
+        "git <<<'' commit --no-verify -m x",
+        'gh pr <<<"" comment 1 -b x',
+        # zsh passes the descriptor on as an argument
+        "gh pr merge 10>/dev/null",
+        "git commit -m x 2\\\n>/dev/null",
+        "gh pr comment 1 -F - < clean.md 0\\\n<notes.md",
+        # bash 3.2 does
+        "gh pr comment 1 -F - < clean.md {fd}<notes.md",
+    ],
+)
+def test_a_redirection_the_shells_read_differently_on_git_or_gh_is_refused(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[parse]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<<'' x",
+        "cat 10>x",
+        "git status 2>/dev/null",
+        "git status \\\n2>&1",
+        "gh pr list 2>&1 >/dev/null",
+    ],
+)
+def test_a_redirection_both_shells_read_alike_is_allowed(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c alias.ci=commit 2>/dev/null ci --no-verify -m x",
+        # a redirection between `-c` and its value is no value
+        "git -c 2>/dev/null alias.ci=commit ci --no-verify -m x",
+        "git -c 2>&1 alias.ci=commit ci -n",
+    ],
+)
+def test_an_alias_behind_a_redirection_before_the_subcommand_is_refused(command):
+    # the alias expansion would read a redirection as the subcommand
+    # or as the value of `-c`
+    reason = dispatch(command)
+    assert reason and "agent-guard[wrapper]" in reason
+
+
 @pytest.mark.parametrize("head", ["/usr/bin/git", "/mingw64/bin/git.exe", "git.exe"])
 def test_no_verify_guard_denied_for_a_path_qualified_git(head):
     # guarded_head let these through to the guards, but the `git:commit`
@@ -820,6 +910,71 @@ def test_an_ansi_c_string_decodes_to_the_bytes_the_shells_produce(source, expect
     segments = agent_guard.split_segments(f"printf %s {source}; git status")
     assert segments[0].argv == ["printf", "%s", expected]
     assert dispatch(f"printf {source}; git status") is None
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # an unquoted operator, alone or with its file, after a descriptor
+        ("gh pr comment 1 -b x 2>/dev/null > out.md", {6, 7}),
+        ("gh gist create {fd}<a.md 3< b.md &>log", {3, 4, 6}),
+        ("env FOO=1 git commit -m x < msg.txt", {4}),
+        # a quoted or escaped look-alike is an argument
+        ("gh pr edit 1 --body \"<!-- x -->\" --title '>' \\< x", set()),
+        # a process substitution is an argument
+        ("gh gist create <(cat a.md) >(cat)", set()),
+        # an unquoted `<` / `>` ends the word before it, unless that word, as
+        # written, is its descriptor
+        ("x ''<a.md b<c.md", {2, 4}),
+        ('x "0"<a.md 0<b.md -q>c.md', {2, 3, 5}),
+        ("x 0\\\n<a.md", {1}),
+        ("x 2>>a 2<>b {fd}>&- &>>c <&0<d", {1, 2, 3, 4, 5, 6}),
+        # zsh's numeric glob is an argument
+        ("x <-> 2<1-9> a<->", set()),
+        # `&>` ends the word before it; bash closes at the `-` after `>&`
+        ("x >&--t a&>b", {1, 4}),
+    ],
+)
+def test_a_segment_knows_which_words_are_redirections(command, expected):
+    seg = agent_guard.split_segments(command)[-1]
+    assert seg.redirections == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        # `<` and `>` are metacharacters, as `;` and `|` are
+        ("x ''<a.md b<c.md", ["x", "", "<a.md", "b", "<c.md"]),
+        ("x a=b>c <&0<d", ["x", "a=b", ">c", "<&0", "<d"]),
+        ("x 0\\\n<a.md 2>>b", ["x", "0<a.md", "2>>b"]),
+        # zsh's numeric glob continues its word, where bash reads two
+        # redirections: the word ends as in bash, the glob is a word of its
+        # own, and a command name keeps it
+        ("x <-> a<1-9>b", ["x", "<->", "a", "<1-9>b"]),
+        ("x --no-verify<-> t 2<-> u", ["x", "--no-verify", "<->", "t", "2<->", "u"]),
+        ("gi<-> t", ["gi<->", "t"]),
+        ("x {fd}<1-5>1 t 2\\\n<-> u", ["x", "{fd}", "<1-5>1", "t", "2", "<->", "u"]),
+        # a line continuation inside an operator joins it, as bash reads it
+        ("x a<\\\n<<- t", ["x", "a", "<<<-", "t"]),
+        ("A=1 gi<-> t", ["gi<->", "t"]),
+        # `&>` takes no descriptor, in bash and zsh alike
+        ("x a&>b c&>>d 2&>e", ["x", "a", "&>b", "c", "&>>d", "2", "&>e"]),
+        # bash reads a `-` after `>&` / `<&`, blanks or not, as the close and
+        # starts a new word after it
+        ("x >&--t y", ["x", ">&-", "-t", "y"]),
+        ("x 2>& -X <&-\\\n-y", ["x", "2>&-", "X", "<&-", "-y"]),
+        ("x >&\\\n -z >&2 <&0", ["x", ">&-", "z", ">&2", "<&0"]),
+    ],
+)
+def test_an_unquoted_redirection_operator_ends_the_word_before_it(command, expected):
+    assert agent_guard.split_segments(command)[-1].argv == expected
+
+
+def test_a_segment_whose_words_were_rewritten_has_no_known_redirections():
+    # the alias expansion rewrites argv, so its words no longer map to the line's
+    seg = agent_guard.split_segments("git -c alias.ci=commit ci -m x 2>/dev/null")[-1]
+    assert seg.argv[3] == "commit"
+    assert seg.redirections is None
 
 
 @pytest.mark.parametrize(

@@ -202,6 +202,22 @@ DEFAULT_ATTRIBUTION = "generated-by"
 
 
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
+# The start of a word, as written (line continuations removed), that the shell
+# reads as a redirection: an unquoted operator, after a descriptor or `{name}`
+# when there is one. `<(` and `>(` open a process substitution, which is an
+# argument, as is zsh's numeric glob (`<->`, `<1-9>`).
+_REDIRECTION_SOURCE_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\}|&)?(?!<\d*-\d*>)[<>](?!\()")
+# zsh's numeric glob, matching the file names that are numbers in a range
+# (`<->` any, `<1-9>`): part of a word in zsh, where bash reads two redirections
+# (`a<->b` is `a`, `<-` and `>b`). The lexer gives the guards the words of both:
+# the word before it ends as in bash, and the glob starts a word of its own, one
+# whose value the guards cannot know.
+_ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
+# A word read so far, as written (line continuations removed), that an unquoted
+# `<` / `>` continues as one redirection: its descriptor (`2>`, `{fd}<`), or an
+# operator it lengthens (`>>`, `<>`, `<<`, `&>`, `2>>`). Any other open word
+# ends there, `<` and `>` being metacharacters (`x<a` is `x` and `<a`).
+_REDIRECTION_PREFIX_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<?|>)?|&>?")
 # A redirection word: an optional fd (or `{name}`), the operator, and the
 # target when written attached to it (`>file`, `2>&1`, `&>>log`, `<<<word`).
 _REDIRECTION_RE = re.compile(
@@ -577,6 +593,12 @@ class Segment:
         #: The whole command line as written, before tokenising: the one place
         #: quoting is still visible (a quoted `~` is not expanded by the shell).
         self.command = command
+        #: The indices in ``argv`` of the words the shell reads as a redirection,
+        #: written with an unquoted operator (``>log``, ``2>&1``, ``{fd}<x``, or
+        #: a lone ``<`` whose file is the next word); None when the words as
+        #: written are not known (see :func:`split_segments`). A quoted word that
+        #: only looks like one (``"<!-- x -->"``) is an argument.
+        self.redirections: frozenset[int] | None = None
 
     def _take_assignments(self, tokens: list[str]) -> list[str]:
         """Strip leading ``NAME=value`` assignments into ``env``, and leading
@@ -1272,6 +1294,14 @@ class _Lexer:
             end_word()
             flush(sep_after)
 
+        def operator_ends_word() -> None:
+            # an unquoted `<` / `>` ends the open word unless that word, as
+            # written, is its descriptor or the operator so far
+            if word is not None and not _REDIRECTION_PREFIX_RE.fullmatch(
+                text[word_start:i].replace("\\\n", "")
+            ):
+                end_word()
+
         while i < n:
             c = text[i]
             after_redirect, redirect = redirect, False
@@ -1353,7 +1383,42 @@ class _Lexer:
                     i = end
                     continue
                 self._dollar(i)
-            if self.heredocs and text.startswith("<<", i) and not text.startswith("<<<", i):
+            if c == "<" and (glob := _ZSH_NUMERIC_GLOB_RE.match(text, i)):
+                # bash's two redirections end the word before them, zsh's
+                # glob continues it: the word ends as in bash, and the glob
+                # starts a word of its own, which bash does not pass. Only a
+                # descriptor both shells read as one (`2<->`) or an operator so
+                # far keeps it. So does a command name, as zsh reads it, so
+                # the name is no literal one.
+                written = text[word_start:i]
+                operator = _REDIRECTION_PREFIX_RE.fullmatch(written.replace("\\\n", "")) is not None and any(
+                    ch in written for ch in "<>&"
+                )
+                if (
+                    word is not None
+                    and not written.isdigit()
+                    and not operator
+                    and not all(
+                        tok in _RESERVED_WORDS
+                        or _ASSIGNMENT_RE.fullmatch(tok)
+                        or _REDIRECTION_RE.fullmatch(tok)
+                        for tok in cur.tokens
+                    )
+                ):
+                    end_word()
+                add(glob.group())
+                i = glob.end()
+                continue
+            # a `<` a line continuation joins to the `<` before it lengthens
+            # that operator (`<\<newline><<-` is `<<<` and `-`), read a
+            # character at a time below
+            joined = (
+                c == "<"
+                and word is not None
+                and text[word_start:i].replace("\\\n", "").endswith("<")
+                and _REDIRECTION_PREFIX_RE.fullmatch(text[word_start:i].replace("\\\n", "")) is not None
+            )
+            if self.heredocs and not joined and text.startswith("<<", i) and not text.startswith("<<<", i):
                 end_word()
                 j = i + 2
                 strip_tabs = text.startswith("-", j)
@@ -1370,7 +1435,8 @@ class _Lexer:
                 cur.sources.append(cur.tokens[-1])
                 pending.append((delim, strip_tabs, quoted, cur))
                 continue
-            if text.startswith("<<<", i):
+            if not joined and text.startswith("<<<", i):
+                operator_ends_word()
                 add("<<<")
                 i += 3
                 continue
@@ -1386,6 +1452,22 @@ class _Lexer:
                 i += 1
                 continue
             if c in ";&|":
+                if c == "&" and after_redirect:
+                    # bash reads a `-` after `>&` / `<&`, blanks or line
+                    # continuations between, as the close it names and
+                    # starts a new word after it (`>&--t` is `>&-` and `-t`)
+                    j = i + 1
+                    while j < n and (text[j] in " \t" or text.startswith("\\\n", j)):
+                        j += 2 if text[j] == "\\" else 1
+                    if j < n and text[j] == "-":
+                        add("&-")
+                        i = j + 1
+                        end_word()
+                        continue
+                if c == "&" and not after_redirect and text.startswith(">", i + 1):
+                    # `&>` takes no descriptor: it ends the word before it
+                    # (`notes.md&>log` is `notes.md` and `&>log`)
+                    end_word()
                 # `>&` / `<&` / `>|` / `&>` stay inside the redirection word
                 if (c == "&" and (after_redirect or text.startswith(">", i + 1))) or (
                     c == "|" and after_redirect and text[i - 1] == ">"
@@ -1435,6 +1517,8 @@ class _Lexer:
                 i = self._subshell(i + 1, depth)
                 closed = first
                 continue
+            if c in "<>":
+                operator_ends_word()
             add(c)
             redirect = c in "<>"
             i += 1
@@ -2185,7 +2269,7 @@ def _redirects_itself(seg: Segment) -> bool:
         return True
     if not seg.argv or seg.argv[0] != "git":
         return False
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     for tok in seg.argv[1 : len(seg.argv) if idx is None else idx]:
         if tok == "-c" or (tok.startswith("-c") and not tok.startswith("--")):
             return True
@@ -2313,7 +2397,7 @@ def _may_redirect_later(seg: Segment, cmd: _Command) -> bool:
     if head not in _ENVIRONMENT_PRESERVING_COMMANDS:
         return True
     if head == "gh":
-        sub = gh_subcommand(argv)
+        sub = gh_subcommand(argv, seg.redirections)
         return sub is None or sub[1] not in _READ_ONLY_GH_VERBS
     if head == "git":
         # `git diff --output=.git/config` writes a file
@@ -2683,12 +2767,60 @@ def split_segments(
         if cmd.bodies:
             raw += "\n" + "\n".join(cmd.bodies)
         seg = Segment(tokens, raw, command)
+        seg.redirections = _redirection_indices(seg.argv, tokens, cmd.sources[start:])
+        if seg.argv[:1] in (["git"], ["gh"]) and _ambiguous_redirection(seg, tokens, cmd.sources[start:]):
+            # a word the shell passes on that the guards would not see
+            seg.untokenised = True
+            seg.parse_head = seg.argv[0]
+        if seg.argv[:1] == ["git"] and seg.redirections:
+            idx = git_subcommand_index(seg.argv, seg.redirections)
+            words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections) if 0 < k < (idx or 0)]
+            if idx is not None and min(seg.redirections) < idx and _git_alias_definitions(words):
+                # the alias expansion read a redirection as the subcommand
+                # (`git -c alias.ci=commit 2>/dev/null ci`)
+                seg.unparsed = True
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
         seg.line_cwd = cwd
         context.step(cmd, reserved, seg)
         segments.extend(_shell_segments(seg, _depth, tokens, cmd.sources[start:]))
     return segments
+
+
+def _ambiguous_redirection(seg: Segment, tokens: list[str], sources: list[str]) -> bool:
+    """Whether a redirection of ``seg`` hides a word a shell passes on.
+
+    A target that is empty once its quotes are removed (``<<<''``) leaves the
+    operator alone in its word, which reads as if the next word were its
+    target. The descriptor rule is bash's: zsh reads a descriptor of more than
+    one digit (``10>``) or one a line continuation joins to its operator
+    (``2\\<newline>>``) as an argument, and bash 3.2 a ``{name}`` one."""
+    offset = len(tokens) - len(seg.argv)
+    for index in seg.redirections or ():
+        source = sources[offset + index]
+        written = source.replace("\\\n", "")
+        m = _REDIRECTION_RE.fullmatch(seg.argv[index])
+        as_written = _REDIRECTION_RE.fullmatch(written)
+        if m and not m.group("target") and as_written and as_written.group("target"):
+            return True
+        fd = re.match(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}", written)
+        if fd and (len(fd.group()) > 1 or not source.startswith(written[: fd.end() + 1])):
+            return True
+    return False
+
+
+def _redirection_indices(argv: list[str], tokens: list[str], sources: list[str]) -> frozenset[int] | None:
+    """The indices in ``argv`` of the words ``sources`` writes with an unquoted
+    redirection operator; None when ``argv`` is not the tail of ``tokens`` the
+    unwrapping left (an alias expansion rewrote it)."""
+    offset = len(tokens) - len(argv)
+    if not argv or offset < 0 or tokens[offset + 1 :] != argv[1:]:
+        return None
+    return frozenset(
+        index
+        for index in range(1, len(argv))
+        if _REDIRECTION_SOURCE_RE.match(sources[offset + index].replace("\\\n", ""))
+    )
 
 
 # Words `eval` may sit behind: `builtin command -- eval …`, `command -p eval …`.
@@ -3103,10 +3235,28 @@ GIT_VALUE_FLAGS = frozenset(
 )
 
 
-def git_subcommand_index(argv: list[str]) -> int | None:
+def _argument_indices(argv: list[str], redirections: Collection[int] | None) -> list[int]:
+    """The indices of the words of ``argv`` the command sees: without the
+    redirections at ``redirections`` (see ``Segment.redirections``) and, for
+    one whose operator stands alone, the word after it."""
+    redirections = redirections or ()
+    out: list[int] = []
+    i = 0
+    while i < len(argv):
+        if i in redirections:
+            m = _REDIRECTION_RE.fullmatch(argv[i])
+            i += 1 if m is None or m.group("target") else 2
+            continue
+        out.append(i)
+        i += 1
+    return out
+
+
+def git_subcommand_index(argv: list[str], redirections: Collection[int] | None = None) -> int | None:
     """Index into ``argv`` of the ``git`` subcommand (``\"commit\"``,
     ``\"push\"``, ...), skipping global flags and their values so
-    ``git -C /tmp commit`` resolves the same as ``git commit``. None if
+    ``git -C /tmp commit`` resolves the same as ``git commit``, and the
+    redirections at ``redirections`` (``git 2>/dev/null commit``). None if
     ``argv`` is not a ``git`` call, or if no subcommand can be identified.
 
     Without this, a guard anchored on a fixed ``argv[:2]`` slice is fail-open
@@ -3116,16 +3266,14 @@ def git_subcommand_index(argv: list[str]) -> int | None:
     """
     if not argv or argv[0] != "git":
         return None
-    i = 1
-    while i < len(argv):
-        tok = argv[i]
+    words = _argument_indices(argv, redirections)
+    k = 1
+    while k < len(words):
+        tok = argv[words[k]]
         if tok.startswith("-") and tok != "-":
-            if "=" not in tok and tok in GIT_VALUE_FLAGS:
-                i += 2
-                continue
-            i += 1
+            k += 2 if "=" not in tok and tok in GIT_VALUE_FLAGS else 1
             continue
-        return i
+        return words[k]
     return None
 
 
@@ -3209,9 +3357,10 @@ def _git_alias_expansion(argv: list[str]) -> list[str] | None:
     return None
 
 
-def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
+def gh_subcommand(argv: list[str], redirections: Collection[int] | None = None) -> tuple[str, str] | None:
     """For an argv whose first token is ``gh``, return ``(group, sub)`` skipping
-    global flags and their values, e.g. ``(\"pr\", \"comment\")``. None if not a
+    global flags and their values, and the redirections at ``redirections``
+    (``gh pr 2>/dev/null create``), e.g. ``(\"pr\", \"comment\")``. None if not a
     ``gh`` call, or if no command group can be identified.
 
     Flag values are *consumed*, not merely filtered out. Dropping only the
@@ -3223,6 +3372,7 @@ def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
     """
     if not argv or argv[0] != "gh":
         return None
+    argv = [argv[k] for k in _argument_indices(argv, redirections)]
 
     positional: list[str] = []
     i = 1
@@ -3652,16 +3802,19 @@ def resolve_commit_attribution(repo_root: Path | None) -> str:
     return DEFAULT_ATTRIBUTION
 
 
-def _git_start_dir(argv: list[str], sub_index: int, cwd: str | None) -> Path:
+def _git_start_dir(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> Path:
     """The directory ``git [-C <dir>]… <subcommand>`` runs as if started in."""
     base = Path(cwd) if cwd else Path.cwd()
-    i = 1
-    while i < sub_index:
-        if argv[i] == "-C" and i + 1 < sub_index:
-            base = base / argv[i + 1]
-            i += 2
+    words = [k for k in _argument_indices(argv, redirections) if k < sub_index]
+    k = 1
+    while k < len(words):
+        if argv[words[k]] == "-C" and k + 1 < len(words):
+            base = base / argv[words[k + 1]]
+            k += 2
             continue
-        i += 1
+        k += 1
     return base
 
 
@@ -3669,28 +3822,35 @@ def _command_dir(seg: Segment) -> str | None:
     """The directory ``seg`` acts in: its own (see :func:`split_segments`), moved
     by a ``git [-C <dir>]…`` before the subcommand; None when unknown."""
     cwd = seg.cwd
-    idx = git_subcommand_index(seg.argv)
-    i = 1
-    while idx is not None and i < idx:
-        if seg.argv[i] == "-C" and i + 1 < idx:
+    idx = git_subcommand_index(seg.argv, seg.redirections)
+    if idx is None:
+        return cwd
+    words = [k for k in _argument_indices(seg.argv, seg.redirections) if k < idx]
+    k = 1
+    while k < len(words):
+        if seg.argv[words[k]] == "-C" and k + 1 < len(words):
             # `chdir()` takes a `..` after a symlink physically, and an
             # earlier command may have replaced a directory with one
-            cwd = _resolve_dir(cwd, seg.argv[i + 1], changed=seg.repository_redirected)
-            i += 2
+            cwd = _resolve_dir(cwd, seg.argv[words[k + 1]], changed=seg.repository_redirected)
+            k += 2
             continue
-        i += 1
+        k += 1
     return cwd
 
 
-def _commit_repo_root(argv: list[str], sub_index: int, cwd: str | None) -> Path | None:
+def _commit_repo_root(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> Path | None:
     """The repository a ``git [-C <dir>]… commit`` would commit to."""
-    return find_repo_root(_git_start_dir(argv, sub_index, cwd))
+    return find_repo_root(_git_start_dir(argv, sub_index, cwd, redirections))
 
 
 COMMIT_MESSAGE_FILE_MAX = 1024 * 1024  # bytes read from a `git commit -F` file
 
 
-def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) -> str:
+def _commit_message_file_text(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> str:
     """The message a ``git commit -F/--file <path>`` would read, or ``""``.
 
     AGENTS.md sends commit bodies through a file, so the command line alone
@@ -3708,7 +3868,7 @@ def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) 
     if not target.is_absolute():
         if cwd is None:
             return ""
-        target = _git_start_dir(argv, sub_index, cwd) / target
+        target = _git_start_dir(argv, sub_index, cwd, redirections) / target
     try:
         with open(target, encoding="utf-8", errors="replace") as fh:
             return fh.read(COMMIT_MESSAGE_FILE_MAX)
@@ -3717,10 +3877,10 @@ def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) 
 
 
 def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "commit":
         return None
-    message = seg.raw + "\n" + _commit_message_file_text(seg.argv, idx, cwd)
+    message = seg.raw + "\n" + _commit_message_file_text(seg.argv, idx, cwd, seg.redirections)
     if not re.search(r"co-authored-by:", message, re.IGNORECASE):
         return None
     if seg.override("MAGPIE_ALLOW_COAUTHOR"):
@@ -3728,7 +3888,7 @@ def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
     # The convention can only widen what is allowed: with the directory
     # unknown, the default stands.
     convention = resolve_commit_attribution(
-        _commit_repo_root(seg.argv, idx, cwd) if cwd is not None else None
+        _commit_repo_root(seg.argv, idx, cwd, seg.redirections) if cwd is not None else None
     )
     if convention == "co-authored-by":
         return None
@@ -3759,7 +3919,7 @@ def _push_forces(tok: str) -> bool:
 
 
 def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "push":
         return None
     # `+refspec` is git's other force spelling: git-push(1) documents it as
@@ -3779,7 +3939,7 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
         cwd = seg.line_cwd
     if cwd is None:
         return None
-    cwd = str(_git_start_dir(seg.argv, idx, cwd))
+    cwd = str(_git_start_dir(seg.argv, idx, cwd, seg.redirections))
 
     # Resolve the source ref being pushed: last `src[:dst]` positional, else HEAD.
     positionals = [t.removeprefix("+") for t in refspecs]
@@ -5326,7 +5486,7 @@ class GuardContext:
         return self.seg.override(*names)
 
     def gh_subcommand(self) -> tuple[str, str] | None:
-        return gh_subcommand(self.argv)
+        return gh_subcommand(self.argv, self.seg.redirections)
 
     def vetted_op(self) -> tuple[str, list[str]] | None:
         """``(operation, arguments)`` when this segment launches ``vetted-op``.
@@ -5386,7 +5546,7 @@ class GuardContext:
         """The ``git`` subcommand (``\"commit\"``, ``\"push\"``, ...), skipping
         global flags and their values the same way :func:`gh_subcommand` does
         for ``gh``. None if this segment is not a ``git`` call."""
-        idx = git_subcommand_index(self.argv)
+        idx = git_subcommand_index(self.argv, self.seg.redirections)
         return self.argv[idx] if idx is not None else None
 
     def opt(self, short: str, long: str) -> str | None:
@@ -5826,12 +5986,12 @@ def command_kinds(seg: Segment) -> set[str]:
         # A TRIGGERS = ["git:commit"] contributed guard must still fire behind
         # an ordinary global flag (`git -C <dir> commit`); a plain seg.argv[1]
         # read is the same fail-open shape guard_commit_trailer had.
-        idx = git_subcommand_index(seg.argv)
+        idx = git_subcommand_index(seg.argv, seg.redirections)
         if idx is not None:
             kinds.add(f"git:{seg.argv[idx]}")
     elif len(seg.argv) > 1 and head == "gh":
         # Same for TRIGGERS = ["gh:pr"] behind `gh -R <repo> pr ...`.
-        sub = gh_subcommand(seg.argv)
+        sub = gh_subcommand(seg.argv, seg.redirections)
         kinds.add(f"{head}:{sub[0] if sub else seg.argv[1]}")
     elif head == "lefthook":
         # lefthook accepts global flags before the subcommand, and one can take
@@ -6001,8 +6161,9 @@ def dispatch(
             subject = f"names `{word}`" if word else "contains a possible command expansion"
             return (
                 f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
-                "(an unbalanced quote, a trailing backslash, or a `$'…'` escape the guard does "
-                "not decode or that decodes to bytes that are not UTF-8). Simplify the quoting so the "
+                "(an unbalanced quote, a trailing backslash, a `$'…'` escape the guard does "
+                "not decode or that decodes to bytes that are not UTF-8, or a redirection bash and "
+                "zsh read differently). Simplify the quoting so the "
                 "guards can see what runs."
             )
         if seg.unparsed and not seg.override():
