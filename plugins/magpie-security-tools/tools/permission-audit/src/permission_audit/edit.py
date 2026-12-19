@@ -24,6 +24,9 @@ silently clobber each other. The edit path is:
    If a competing writer replaced (or removed) the file while we
    waited, the lock is on the old inode: drop it and start again on
    the file now at the path (giving up after `_LOCK_ATTEMPTS` tries).
+   On Windows there is no `fcntl`, so this step is skipped: the atomic
+   replace below still prevents a partial write, and the same-file
+   check is the only guard against a competing writer.
 2. Re-parse the file under the lock (so the in-memory copy reflects
    any change a competing writer landed between our audit pass and
    our edit pass).
@@ -44,13 +47,20 @@ The function preserves every other key in the file verbatim
 is touched. Top-level keys are written in their original order.
 """
 
-import fcntl
 import json
 import os
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
+
+# `fcntl` is POSIX-only. On Windows the advisory lock is skipped (see the
+# module docstring); the atomic replace still prevents a partial write.
+if sys.platform != "win32":
+    import fcntl
+else:
+    fcntl = None  # type: ignore[assignment]
 
 # Each retry means another writer finished an edit while we waited for the
 # lock; give up rather than spin if the file never stops being replaced.
@@ -82,6 +92,8 @@ def _lock_current(settings_path: Path) -> TextIO | None:
     landed while we waited, so the lock and the content behind it are stale.
     """
     fh = settings_path.open("r+", encoding="utf-8")
+    if fcntl is None:
+        return fh
     try:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         if _is_file_at(fh, settings_path):
@@ -209,4 +221,5 @@ def apply_changes(
 
             return EditOutcome(added=added, removed=removed, file_was_created=file_was_created)
         finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
