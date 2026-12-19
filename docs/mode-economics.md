@@ -468,7 +468,7 @@ in [`organizations/ASF/organization.md`](../organizations/ASF/organization.md#in
 | `qwen3.8-27b` | 131,072 | Yes |
 | `qwen3-8b` | 40,960 | Yes |
 
-Two caveats that matter for this page specifically:
+One caveat matters for this page specifically:
 
 - **It is a pilot, and its privacy class is `project-internal`.** LLMAO serves
   from rented third-party GPU hardware rather than ASF-operated infra, and
@@ -476,11 +476,6 @@ Two caveats that matter for this page specifically:
   of the `*.apache.org` default approval, so it is **not** approved for
   `<private-list>` or `<security-list>` content. See
   [`tools/privacy-llm/models.md`](../tools/privacy-llm/models.md).
-- **Tool use over the Anthropic-compatible path is currently broken upstream.**
-  LiteLLM routes it to vLLM's `/v1/responses` with a `tool_choice` shape vLLM
-  rejects. Every Magpie skill is tool-driven, so the replay benchmark above
-  cannot run against the gateway until that lands. Plain conversation is
-  unaffected.
 
 ### Planned: measuring the modes against LLMAO
 
@@ -497,9 +492,11 @@ capability reasoning rather than measurement — whether a ~26B self-hosted mode
 actually carries the mid-tier workloads, and which modes degrade first when it
 does not.
 
-It is gated on the tool-use limitation above; that is the first thing to
-re-test, because it decides whether the measurement is possible at all.
-Tracked in [issue 1260](https://github.com/apache/magpie/issues/1260).
+Plain conversation and tool use against the gateway were verified in a Claude
+Code smoke test with a committer PAT on 2026-12-14
+([issue 1260](https://github.com/apache/magpie/issues/1260)), so the measurement
+run can proceed; it is tracked in
+[issue 1261](https://github.com/apache/magpie/issues/1261).
 
 The file counts and bounded replays on this page are initial evidence for
 the capacity planning and cost models a foundation-governed endpoint will need.
