@@ -51,34 +51,48 @@ not close it. Details and exit codes:
 
 <!-- END MAGPIE BLOCK: write-lock-detail -->
 
-For each confirmed proposal, post one comment via the tracker write API:
+Post **one comment per confirmed proposal, sequentially**.
+Before posting, check for bare maintainer names per
+[AGENTS.md](../../../../AGENTS.md#mentioning-project-maintainers-and-security-team-members).
+If replacing a name with its `@`-handle changes the approved text, show the revision and repeat Step 5.
+Use the file-writing tool for the confirmed body so that shell expansions in issue text stay literal.
 
-- **GitHub Issues**: `gh issue comment <N> --repo <upstream> --body-file <tmp>`.
+For **GitHub Issues**, read `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy` once before posting.
+If its `upstream_repo`, `<upstream>` and `<issue-tracker-project>` do not all name the same repository, release the lock and stop.
+Use the policy's absolute `workspace` as `<workspace>` and create a private directory for this sweep with `mktemp -d "<workspace>/issue-stale-sweep.XXXXXXXX"`.
+For each nudge or pre-close notice, write the approved text unchanged to `<N>.md` in that directory.
+Use its absolute path as `<body_file>` (quote it if needed) and the issue number without a leading `#` as `<N>`.
+The dispatcher deletes the file on success.
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller issue-stale-sweep repo-issue-comment <N> <body_file>
+```
+
+For other trackers, write the body to `$TMPDIR/stale-sweep-<N>.md`.
+
 - **JIRA**: REST POST to
   `<issue-tracker>/rest/api/2/issue/<KEY>/comment` with the body in
   the request payload.
 - **Other trackers**: project-specific; the recipe lives in
   [`<project-config>/issue-tracker-config.md`](../../../magpie-setup/templates/issue-tracker-config.md).
 
-**Use the file-via-Write-tool pattern for the body** — write the body to
-`$TMPDIR/stale-sweep-<N>.md` via the Write tool, then pass with
-`--body-file` or as a request payload. This avoids shell injection of
-`$(...)` expansions in issue bodies that crossed a trust boundary at
-ingest.
+After each successful post, capture the returned comment URL for the Step 7 recap.
 
-**Before posting, scrub the body for bare-name mentions** of maintainers
-per the rule in
-[`AGENTS.md`](../../../../AGENTS.md#mentioning-project-maintainers-and-security-team-members).
+For **`CLOSE-STALE` only**, ask for a **second explicit confirmation for this issue** after its notice has posted, even after `all` in Step 5.
+If declined, leave the issue open and keep the notice.
+If confirmed, re-read the issue before closing.
+Identify this run's own notice by its URL so it does not trigger the duplicate check above.
+Skip the close if another sweep intervened, the reporter replied or the issue is already closed.
 
-Apply **sequentially**, one comment at a time. After each post succeeds,
-capture the returned comment URL for the recap in Step 7.
+For **GitHub Issues**, run
 
-If any post call fails, stop and report the failure — do not retry
-blindly. The user retries the remaining items with the `NN,...` selector.
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller issue-stale-sweep repo-issue-close <N> "not planned"
+```
 
-**For `CLOSE-STALE` items**, the second-confirmation gate lives in
-`SKILL.md` Step 6. The close calls themselves:
+For **JIRA**, transition the issue to the project's *"Won't Do"* / *"Stale"* status per `<project-config>/issue-tracker-config.md`.
 
-- **GitHub Issues**: `gh issue close <N> --repo <upstream> --reason "not planned"`.
-- **JIRA**: transition the issue to the project's *"Won't Do"* / *"Stale"*
-  status per `<project-config>/issue-tracker-config.md`.
+On a preparation failure, refusal, failed write or uncertain delivery, **stop immediately**, report the affected issue and release the lock.
+Never retry automatically or fall back to a direct GitHub write.
+Before the user reruns the remaining items with the `NN,...` selector, verify the issue state and comments.
+Never repost a delivered notice after a failed close.
