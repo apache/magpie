@@ -76,8 +76,13 @@ mandatory ASF approval + announce mechanisms (`dev-list-vote`,
 | `upstream` | `apache/magpie` |
 | `git_upstream_remote` | `upstream` |
 | `release_planning_issue_template` | *(none — uses the `release-prepare` default template)* |
-| `release_branch_base` | `main` |
+| `release_branch_base` | `v{X}-{Y}-stable` |
 | `version_manifest_files` | `pyproject.toml`, `uv.lock`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `plugin.json` (Agent Plugins 1.0), `.codex-plugin/plugin.json`, the ten generated `plugins/magpie-<family>/.claude-plugin/plugin.json` manifests, and the generated Codex manifests `plugins/magpie-setup/.codex-plugin/plugin.json` and `plugins/magpie-utilities/.codex-plugin/plugin.json` |
+
+`release_branch_base` is a template resolved from the release version
+(`0.9.0` → `v0-9-stable`); `release-prepare` and `release-rc-cut` expand
+`{X}` and `{Y}` for each release, so patch releases on `0.9.x` resolve to
+`v0-9-stable` without editing config when `1.0` opens its own line.
 
 `pyproject.toml`'s `project.version` is the **single authority** for the
 framework version; every other file above mirrors it verbatim, including a
@@ -241,8 +246,8 @@ PMC's binding decision). The `[VOTE]` body still points voters at the SVN
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `dev@magpie.apache.org` |
 | `announce_subject_template` | `[ANNOUNCE] Apache Magpie <version> released` |
-| `site_repo` | `apache/magpie-site` *(TODO: confirm site repo name once the site is stood up)* |
-| `site_pr_files` | *(TODO: set once the site structure exists)* |
+| `site_repo` | `apache/magpie-site` |
+| `site_pr_files` | `src/data/versions.json` |
 
 `announce@apache.org` is mandatory for the TLP announcement per
 [release-policy § announcements](https://www.apache.org/legal/release-policy.html#release-announcements).
