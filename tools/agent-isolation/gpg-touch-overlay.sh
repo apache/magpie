@@ -257,12 +257,23 @@ signing_in_flight() {
 # pinentry is asking for the PIN and owns the screen.
 pinentry_up() { pgrep -x 'pinentry.*' >/dev/null 2>&1; }
 
-# Whether a touch can be asked for at all. A card whose signature *and*
-# authentication slots both have a touch policy of `off` never blocks on
-# one -- gpg and ssh-keygen sign through the first, every ssh transport
-# and a `gpg.format=ssh` signature through the second -- so a window would
-# only ever be a false alarm. Any other policy, `cached` included (a
-# touch, then fifteen seconds without one), keeps it.
+# Whether a touch can be asked for, for the slots an operation uses.
+#
+# An OpenPGP card has one touch policy per slot, and git reaches two of
+# them for different things. `sig` makes an OpenPGP signature (gpg, under
+# `gpg.format=openpgp`, git's default). `aut` answers every ssh request:
+# the transport of a fetch, pull or push over an ssh remote, and the
+# signature git makes under `gpg.format=ssh`, since `ssh-keygen -Y sign`
+# signs with the key `ssh-add -L` lists. So which slot matters depends on
+# the operation *and* on how signing is configured: a card whose `sig` is
+# `off` and `aut` is `cached` must stay quiet for an OpenPGP commit while
+# still covering the push that follows it. Asking about the card as a
+# whole, as this used to, put a window up for that commit.
+#
+# $@ names the slots to ask about: `sign`, `auth`, or both (also the
+# default). `fido` stands for a FIDO2 (`sk-`) ssh key, which asks for a
+# touch on every use whatever any OpenPGP policy says, so it is always a
+# yes.
 #
 # The policy is read from gpg's own card listing, the `uif:` record of
 # `gpg --card-status --with-colons` (sign:decrypt:auth, 0 for off), and
@@ -272,36 +283,183 @@ pinentry_up() { pgrep -x 'pinentry.*' >/dev/null 2>&1; }
 # waiting for the touch scdaemon has the card and the question would wait
 # behind it.
 #
-# Fails only on a definite "both off". No card, no gpg, a listing without
-# a `uif:` record -- a token that is not an OpenPGP card with touch
-# support -- all mean unknown, and unknown keeps the window: a false alarm
-# costs a click, a missing window a silent block. Unknown is not cached.
+# Fails only on a definite "every slot asked about is off". No card, no
+# gpg, a listing without a `uif:` record -- a token that is not an
+# OpenPGP card with touch support -- all mean unknown, and unknown keeps
+# the window: a false alarm costs a click, a missing window a silent
+# block. Unknown is not cached.
 touch_may_be_needed() {
-    local cached="" uif sign auth verdict=on
-    # The cache is read only when it is not a symlink and the runtime
-    # directories are usable.
+    local -a slots=("$@")
+    (( ${#slots[@]} )) || slots=(sign auth)
+    local slot
+    for slot in "${slots[@]}"; do
+        [[ $slot == fido ]] && return 0
+    done
+    local csign="" cauth="" uif sign auth
+    # The cache holds the card's last answer, `<sign> <auth>`, each `on`
+    # or `off`. It is read only when it is not a symlink and the runtime
+    # directories are usable. An `on` for a slot asked about is believed
+    # for TOUCH_POLICY_TTL_MIN, an all-`off` answer only for
+    # TOUCH_POLICY_OFF_TTL_MIN: a stale `on` costs a spare window, a stale
+    # `off` a signature that blocks with nothing on screen until gpg-agent
+    # gives up.
     if [[ ! -L $TOUCH_POLICY_CACHE ]] && _runtime_dirs_usable &&
        [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_TTL_MIN" 2>/dev/null)" ]]; then
-        read -r cached <"$TOUCH_POLICY_CACHE" 2>/dev/null || cached=""
-        [[ $cached == on ]] && return 0
-        [[ $cached == off && -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_OFF_TTL_MIN" 2>/dev/null)" ]] &&
-            return 1
+        read -r csign cauth <"$TOUCH_POLICY_CACHE" 2>/dev/null || { csign=""; cauth=""; }
+        if [[ $csign =~ ^(on|off)$ && $cauth =~ ^(on|off)$ ]]; then
+            _slots_answer "$csign" "$cauth" "${slots[@]}" && return 0
+            [[ -n "$(find "$TOUCH_POLICY_CACHE" -mmin -"$TOUCH_POLICY_OFF_TTL_MIN" 2>/dev/null)" ]] &&
+                return 1
+        fi
     fi
     # Test seam: the gpg to ask, so the tests never reach a real card.
     uif="$("${MAGPIE_GPG_TOUCH_GPG:-gpg}" --card-status --with-colons 2>/dev/null |
         sed -n 's/^uif:\([^:]*\):[^:]*:\([^:]*\):.*/\1 \2/p' | head -n 1)"
     read -r sign auth <<<"$uif"
     [[ ${sign:-} =~ ^[0-9]+$ && ${auth:-} =~ ^[0-9]+$ ]] || return 0
-    [[ $sign == 0 && $auth == 0 ]] && verdict=off
+    [[ $sign == 0 ]] && sign=off || sign=on
+    [[ $auth == 0 ]] && auth=off || auth=on
     # Written to a temporary file created exclusively, then renamed over
     # the cache name.
     if mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable; then
         local tmp="$RUNTIME_DIR/.touch-policy.$$"
-        (set -C; printf '%s\n' "$verdict" >"$tmp") 2>/dev/null &&
+        (set -C; printf '%s %s\n' "$sign" "$auth" >"$tmp") 2>/dev/null &&
             mv -f "$tmp" "$TOUCH_POLICY_CACHE" 2>/dev/null
         rm -f "$tmp" 2>/dev/null
     fi
-    [[ $verdict == on ]]
+    _slots_answer "$sign" "$auth" "${slots[@]}"
+}
+
+# Whether any of the slots in $3... is `on`, given the sign policy $1 and
+# the auth policy $2.
+_slots_answer() {
+    local sign=$1 auth=$2 slot
+    shift 2
+    for slot in "$@"; do
+        case $slot in
+            sign) [[ $sign == on ]] && return 0 ;;
+            auth) [[ $auth == on ]] && return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# --------------------------------------------- signing configuration ---
+
+# Which slot a signature made in directory $1 uses, as git is configured
+# there: `sign` for OpenPGP, `auth` for an ssh signature made by a key the
+# agent serves, `fido` for an ssh signature by a FIDO2 (`sk-`) key, and
+# nothing for x509, which no OpenPGP card makes. $2 is the command, which
+# can override the format with `-c gpg.format=...`. Without a directory
+# to ask in, the answer is unknown, and unknown is both slots.
+_signing_slot() {
+    local dir=$1 command=$2 format key
+    if [[ $command =~ gpg\.format=([a-z0-9]+) ]]; then
+        format=${BASH_REMATCH[1]}
+    elif [[ -n $dir && -d $dir ]]; then
+        format="$(git -C "$dir" config --get gpg.format 2>/dev/null)"
+    else
+        printf 'sign auth\n'
+        return 0
+    fi
+    case ${format:-openpgp} in
+        x509) return 0 ;;
+        ssh)
+            key=""
+            [[ -n $dir && -d $dir ]] && key="$(git -C "$dir" config --get user.signingkey 2>/dev/null)"
+            key=${key/#\~/$HOME}
+            if [[ $key == key::* ]]; then
+                key=${key#key::}
+            elif [[ -n $key && -r $key ]]; then
+                key="$(head -c 64 "$key" 2>/dev/null)"
+            fi
+            if [[ $key == sk-* ]]; then printf 'fido\n'; else printf 'auth\n'; fi
+            ;;
+        *) printf 'sign\n' ;;
+    esac
+}
+
+# Whether git subcommand $3, run in directory $1 as command $2, makes a
+# signature at all. An explicit `-S` / `--gpg-sign` (or `tag -s` / `-u`)
+# signs and `--no-gpg-sign` does not, whatever the configuration says;
+# otherwise `commit.gpgsign` decides for everything that writes commits
+# and `tag.gpgsign` for tags. Without a directory to ask in, it might.
+_signing_enabled() {
+    local dir=$1 command=$2 sub=$3 key=commit.gpgsign value
+    [[ $command =~ (^|[[:space:]])--no-gpg-sign([[:space:]]|$) ]] && return 1
+    [[ $command =~ (^|[[:space:]])(-S[^[:space:]]*|--gpg-sign(=[^[:space:]]*)?)([[:space:]]|$) ]] && return 0
+    [[ $command =~ gpgsign=(true|yes|on|1)([[:space:]]|$) ]] && return 0
+    if [[ $sub == tag ]]; then
+        [[ $command =~ (^|[[:space:]])(-s|-u|--sign|--local-user(=[^[:space:]]*)?)([[:space:]]|$) ]] && return 0
+        key=tag.gpgsign
+    fi
+    [[ -n $dir && -d $dir ]] || return 0
+    value="$(git -C "$dir" config --type=bool --get "$key" 2>/dev/null)"
+    [[ $value == true ]]
+}
+
+# The directory git will run in for the command in $2, started in $1: a
+# leading `cd <dir>` or a `git -C <dir>` moves it, and an agent's command
+# routinely starts with one. Quotes around the path are dropped; anything
+# fancier than a plain path leaves the starting directory.
+_command_dir() {
+    local dir=$1 command=$2 target=""
+    if [[ $command =~ git[[:space:]]+-C[[:space:]]+([\"\']?)([^[:space:]\"\';&|]+) ]]; then
+        target=${BASH_REMATCH[2]}
+    elif [[ $command =~ (^|[;&|(][[:space:]]*)cd[[:space:]]+([\"\']?)([^[:space:]\"\';&|)]+) ]]; then
+        target=${BASH_REMATCH[3]}
+    fi
+    if [[ -n $target ]]; then
+        target=${target/#\~/$HOME}
+        [[ $target == /* ]] || target="${dir:-.}/$target"
+        dir=$target
+    fi
+    printf '%s\n' "$dir"
+}
+
+# The card slots the command in $2, run in directory $1, can make wait for
+# a touch, as words for touch_may_be_needed, or nothing when it reaches
+# the key not at all: a commit in a repository that does not sign, say.
+# Every match of the arm pattern is classified, so a chain like
+# `git commit && git push` asks about both.
+_slots_for() {
+    local dir=$1 command=$2 match word slots=" "
+    while IFS= read -r match; do
+        # The pattern takes the characters around the word with it; what
+        # is left is `git ... <subcommand>`, `gh ...` or a program.
+        match=$(printf '%s' "$match" | sed -E 's/^[[:space:];&|(`"'"'"'/]+//; s/[[:space:];&|)`"'"'"']+$//')
+        case $match in
+            git*)
+                word=${match##*[[:space:]]}
+                case $word in
+                    commit|tag|merge|rebase|revert|cherry-pick|am)
+                        _signing_enabled "$dir" "$command" "$word" &&
+                            slots+="$(_signing_slot "$dir" "$command") "
+                        ;;
+                    pull)
+                        slots+="auth "
+                        _signing_enabled "$dir" "$command" "$word" &&
+                            slots+="$(_signing_slot "$dir" "$command") "
+                        ;;
+                    *) slots+="auth " ;;
+                esac
+                ;;
+            gh*) slots+="auth " ;;
+            *)
+                case ${match##*/} in
+                    gpg|gpg2) slots+="sign " ;;
+                    vetted-op-git)
+                        slots+="auth "
+                        _signing_enabled "$dir" "$command" commit &&
+                            slots+="$(_signing_slot "$dir" "$command") "
+                        ;;
+                    *) slots+="auth " ;;
+                esac
+                ;;
+        esac
+    done < <(printf '%s' "$command" | grep -oE "$KEY_PATTERN" 2>/dev/null)
+    # Deduplicated, on one line.
+    printf '%s\n' $slots | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
 
 # The ssh agent sockets a request to the key can arrive through: gpg-agent's
@@ -387,6 +545,12 @@ readonly WORD_END="([[:space:];&|)\`\"']|$)"
 # backslash takes the character after it, so `O\'Brien` opens no quote,
 # and so it does inside bash's `$'...'`, where `$'O\'Brien'` is one word.
 readonly GIT_OPTION_WORD="(\\\\.|\\\$'([^'\\\\]|\\\\.)*'|[^[:space:]\"'\\\\]|\"([^\"\\\\]|\\\\.)*\"|'[^']*')"
+
+# Everything above as one pattern: a git subcommand that can reach the key,
+# a gh command that runs git over ssh, or a program that reaches it on its
+# own. `arm` asks whether a command has any match; `_slots_for` classifies
+# each one.
+readonly KEY_PATTERN="${WORD_START}(git[\"']?([[:space:]]+-${GIT_OPTION_WORD}*([[:space:]]+${GIT_OPTION_WORD}+)?)*[[:space:]]+($KEY_SUBCOMMANDS)|$GH_GIT_COMMANDS|($KEY_COMMANDS))${WORD_END}"
 
 # A screen to draw on, and something to draw the window with.
 #
@@ -547,11 +711,14 @@ _write_context() {
         } >"$tmp"
     ) 2>/dev/null &&
         mv -f "$tmp" "$CONTEXT_DIR/$id" 2>/dev/null
+    # What the previous command signed is not what this one will: the
+    # signing wrapper records the new object once git hands it over.
+    rm -f "$CONTEXT_DIR/$id.object" 2>/dev/null
     return 0
 }
 
 _forget_context() {
-    rm -f "$CONTEXT_DIR/$1" "$CONTEXT_DIR/$1.signer" 2>/dev/null || true
+    rm -f "$CONTEXT_DIR/$1" "$CONTEXT_DIR/$1.signer" "$CONTEXT_DIR/$1.object" 2>/dev/null || true
 }
 
 # A context whose owner is gone left its watcher behind, and a watcher
@@ -642,12 +809,17 @@ arm() {
     # harness's and not the command's.
     cwd="$(printf '%s' "$payload" | jq -r '.cwd // empty' 2>/dev/null)"
 
-    printf '%s' "$command_text" |
-        grep -Eq "${WORD_START}(git[\"']?([[:space:]]+-${GIT_OPTION_WORD}*([[:space:]]+${GIT_OPTION_WORD}+)?)*[[:space:]]+($KEY_SUBCOMMANDS)|$GH_GIT_COMMANDS|($KEY_COMMANDS))${WORD_END}" ||
-        return 0
+    printf '%s' "$command_text" | grep -Eq "$KEY_PATTERN" || return 0
 
-    # A card that never asks for a touch needs no watcher.
-    touch_may_be_needed || return 0
+    # Which slots of the card this command can wait on, as signing is
+    # configured where it runs: none for a commit in a repository that does
+    # not sign, the signature slot for an OpenPGP one, the authentication
+    # slot for a push. A card whose slots in that list are all `off` never
+    # asks, and needs no watcher.
+    local -a slots
+    read -r -a slots <<<"$(_slots_for "$([[ -n $cwd ]] && _command_dir "$cwd" "$command_text")" "$command_text")"
+    (( ${#slots[@]} )) || return 0
+    touch_may_be_needed "${slots[@]}" || return 0
 
     # Test seam: report the decision instead of spawning a watcher, so
     # the command matcher can be exercised without an X display.
@@ -752,6 +924,97 @@ _hook_watcher_alive() {
     return 1
 }
 
+# ------------------------------------------------------- signed object ---
+
+# The slot an `ssh-keygen -Y sign` in "$@" asks: `fido` when the key it is
+# given with `-f` is a FIDO2 (`sk-`) key, which wants a touch of its own on
+# every signature, `auth` otherwise -- the key gpg-agent serves from the
+# card's authentication slot.
+_ssh_key_slot() {
+    local key="" head=""
+    while (( $# )); do
+        if [[ $1 == -f && $# -ge 2 ]]; then key=$2; break; fi
+        shift
+    done
+    [[ -n $key && -r $key ]] && head="$(head -c 64 "$key" 2>/dev/null)"
+    if [[ $head == sk-* ]]; then printf 'fido\n'; else printf 'auth\n'; fi
+}
+
+# What git handed the signer, as `<kind>\t<detail>` for the window:
+# `commit` and its subject, `tag` and its name, or `push` for a signed
+# push certificate. The object is the text git is about to sign -- headers,
+# a blank line, the message -- so the first non-empty line after the
+# headers is the subject.
+_object_summary() {
+    local file=$1 first="" detail=""
+    IFS= read -r first <"$file" 2>/dev/null || [[ -n $first ]] || return 0
+    case $first in
+        "tree "*)
+            detail="$(awk 'body && NF { print; exit } /^$/ { body = 1 }' "$file" 2>/dev/null)"
+            printf 'commit\t%s\n' "$(_flatten "$detail")"
+            ;;
+        "object "*)
+            detail="$(sed -n 's/^tag //p' "$file" 2>/dev/null | head -n 1)"
+            printf 'tag\t%s\n' "$(_flatten "$detail")"
+            ;;
+        "certificate version"*) printf 'push\t\n' ;;
+    esac
+}
+
+# Set by _capture_signed: the file the signer's input was read into (gpg
+# reads the object on stdin), or empty when it was left on stdin; and the
+# summary of the object, or empty when it could not be seen.
+SIGN_INPUT=""
+SIGNED_SUMMARY=""
+
+# See what signer $1, given arguments $2..., is about to sign. ssh-keygen
+# is handed the object as a file, its last argument, which is read in
+# place. gpg reads it on stdin, which can be read only once: it is copied
+# into a private file first, and the caller feeds the signer from there.
+# A copy that fails halfway has consumed input nobody can give back, so
+# that is the one failure that fails the signature (status 1) rather than
+# signing something other than what git sent. Anything else that goes
+# wrong only costs the window its subject line.
+_capture_signed() {
+    local program=$1 file
+    shift
+    case $program in
+        ssh-keygen)
+            file=${!#}
+            [[ $# -gt 0 && -f $file && -r $file ]] && SIGNED_SUMMARY="$(_object_summary "$file")"
+            ;;
+        gpg|gpg2)
+            [[ -t 0 ]] && return 0
+            mkdir -p "$RUNTIME_DIR" 2>/dev/null && _runtime_dirs_usable || return 0
+            file="$RUNTIME_DIR/.signed.$$"
+            # Created exclusively and private: it holds the whole commit
+            # message for as long as the signature takes.
+            (umask 077; set -C; : >"$file") 2>/dev/null || return 0
+            if ! cat >>"$file"; then
+                rm -f "$file" 2>/dev/null
+                printf '%s: could not read what git asked %s to sign\n' "${0##*/}" "$program" >&2
+                return 1
+            fi
+            SIGN_INPUT=$file
+            SIGNED_SUMMARY="$(_object_summary "$file")"
+            ;;
+    esac
+    return 0
+}
+
+# Record the summary $2 for owner $1, beside its context. Best-effort, as
+# the context is.
+_write_signed() {
+    local id=$1 summary=$2 tmp
+    mkdir -p "$CONTEXT_DIR" 2>/dev/null || return 0
+    _runtime_dirs_usable || return 0
+    tmp="$CONTEXT_DIR/.$id.object.$$"
+    (set -C; printf '%s\n' "$summary" >"$tmp") 2>/dev/null &&
+        mv -f "$tmp" "$CONTEXT_DIR/$id.object" 2>/dev/null
+    rm -f "$tmp" 2>/dev/null
+    return 0
+}
+
 # --------------------------------------------------------------- wrap ---
 
 # `wrap PROGRAM [ARGS...]` runs PROGRAM with a watcher alive for exactly as
@@ -808,6 +1071,15 @@ wrap() {
         gpg|gpg2)   [[ " $* " == *" -bsau "* ]] && signer=1 || exec "$real" "$@" ;;
     esac
 
+    # The card slot this program waits on: gpg signs with `sig`, everything
+    # ssh -- the transport and `ssh-keygen -Y sign` alike -- asks `aut`,
+    # unless the key is a FIDO2 one, which asks for its own touch.
+    local -a slots=(auth)
+    case "${program##*/}" in
+        gpg|gpg2)   slots=(sign) ;;
+        ssh-keygen) slots=("$(_ssh_key_slot "$@")") ;;
+    esac
+
     # Inside an agent session the hook is usually in charge: it armed a
     # watcher outside the sandbox before this command started, and it
     # will tear that one down, so the wrapper stands aside -- one watcher,
@@ -816,12 +1088,26 @@ wrap() {
     # calls: no PreToolUse hook fires, nothing is armed, and standing
     # aside left the signature blocked on a touch with no window at all.
     # So stand aside only when a hook-armed watcher is actually alive.
+    # It still tells that watcher what is being signed, so the window can
+    # name the commit rather than the command that led to it.
     if [[ -n ${CLAUDECODE:-} ]] && _hook_watcher_alive; then
+        local session=${CLAUDE_CODE_SESSION_ID:-${CLAUDE_SESSION_ID:-}}
+        if [[ -n $signer && -n $session ]]; then
+            _capture_signed "${program##*/}" "$@" || exit 1
+            [[ -n $SIGNED_SUMMARY ]] && _write_signed "$(_owner_id "$session")" "$SIGNED_SUMMARY"
+            if [[ -n $SIGN_INPUT ]]; then
+                local status=0
+                "$real" "$@" <"$SIGN_INPUT" || status=$?
+                rm -f "$SIGN_INPUT" 2>/dev/null
+                exit "$status"
+            fi
+        fi
         exec "$real" "$@"
     fi
 
-    # Nothing to watch for on a card that never asks for a touch.
-    touch_may_be_needed || exec "$real" "$@"
+    # Nothing to watch for on a card whose slot for this program never
+    # asks for a touch.
+    touch_may_be_needed "${slots[@]}" || exec "$real" "$@"
 
     # Test seam, as in arm: no display, but the watcher's trace is
     # still worth having.
@@ -852,6 +1138,10 @@ wrap() {
     # the shell's own directory, whereas the hook runs beside the
     # command rather than in it.
     _write_context "$id" "$PWD" "$program${*:+ $*}"
+    if [[ -n $signer ]]; then
+        _capture_signed "${program##*/}" "$@" || exit 1
+        [[ -n $SIGNED_SUMMARY ]] && _write_signed "$id" "$SIGNED_SUMMARY"
+    fi
     # The watcher is told whose it is, and leaves on its own once this
     # wrapper is gone -- however that happened. The kill in the trap
     # below is the fast path; the parent check is the one that cannot be
@@ -872,15 +1162,19 @@ wrap() {
     # window it spawned, the pid itself for a watcher too young to have
     # called setsid (a signature that returns in milliseconds ends
     # before it has).
-    trap 'kill -- -'"$own"' '"$own"' 2>/dev/null; rm -f "'"$OWNERS_DIR/$id"'" "'"$CONTEXT_DIR/$id"'" "'"$CONTEXT_DIR/$id.signer"'" 2>/dev/null; _cleanup_if_idle' EXIT
+    trap 'kill -- -'"$own"' '"$own"' 2>/dev/null; rm -f "'"$OWNERS_DIR/$id"'" "'"$CONTEXT_DIR/$id"'" "'"$CONTEXT_DIR/$id.signer"'" "'"$CONTEXT_DIR/$id.object"'" ${SIGN_INPUT:+"$SIGN_INPUT"} 2>/dev/null; _cleanup_if_idle' EXIT
 
     local status=0
     if [[ -n $signer ]]; then
         # A new foreground shell publishes its own pid; exec preserves it.
         # The wrapper remains the lifetime owner and keeps stdin attached.
         # Publication failure must never prevent the signer from running.
+        # The input git sent the signer was read into a file to see what
+        # is being signed; it goes on to the real program from there.
+        local input=/dev/stdin
+        [[ -n $SIGN_INPUT ]] && input=$SIGN_INPUT
         "$BASH" -c 'set -C; printf "%s\n" "$$" 2>/dev/null >"$1" || :; set +C; shift; exec "$@"' \
-            _ "$CONTEXT_DIR/$id.signer" "$real" "$@" || status=$?
+            _ "$CONTEXT_DIR/$id.signer" "$real" "$@" <"$input" || status=$?
     else
         "$real" "$@" || status=$?
     fi
@@ -1011,15 +1305,21 @@ show_overlay() {
     # second command in the same session, and this is the last moment
     # before the window is drawn. A missing or unreadable file leaves
     # both empty and the window drops the two lines.
-    local cwd="" command=""
+    local cwd="" command="" signed=""
     if [[ -n ${MAGPIE_GPG_TOUCH_CONTEXT:-} && -r ${MAGPIE_GPG_TOUCH_CONTEXT:-} ]]; then
         { read -r cwd; read -r command; } <"$MAGPIE_GPG_TOUCH_CONTEXT" || true
+    fi
+    # What the signing wrapper saw git hand the signer, when it did: the
+    # window names that commit or tag rather than the command around it.
+    if [[ -n ${MAGPIE_GPG_TOUCH_CONTEXT:-} && -r ${MAGPIE_GPG_TOUCH_CONTEXT:-}.object ]]; then
+        IFS= read -r signed <"$MAGPIE_GPG_TOUCH_CONTEXT.object" || true
     fi
     # Test seam: a command to run instead of the real window, so how the
     # watcher treats each way a window can close is testable without one.
     local -a window=("$SELF" _overlay)
     [[ -n ${MAGPIE_GPG_TOUCH_OVERLAY:-} ]] && window=("$MAGPIE_GPG_TOUCH_OVERLAY")
     MAGPIE_GPG_TOUCH_CWD="$cwd" MAGPIE_GPG_TOUCH_COMMAND="$command" \
+    MAGPIE_GPG_TOUCH_SIGNED="$signed" \
         "${window[@]}" &
     overlay_pid=$!
     raise_overlay &
@@ -1175,6 +1475,49 @@ t.destroy(); sys.exit(0 if ok else 1)') >/dev/null 2>&1; then
     return 1
 }
 
+# The zenity box's line for what the touch is for, when no python can run
+# the describer the two toolkit windows use (gpg-touch-overlay-describe.py).
+# Coarser than that -- no branch, no remote URL -- but the same rule: what
+# is happening, never the command itself, which in an agent session is a
+# `cd` chain, a heredoc and a pipe.
+_coarse_operation() {
+    local command=$1 signed=$2 kind detail
+    if [[ -n $signed ]]; then
+        IFS=$'\t' read -r kind detail <<<"$signed"
+        case $kind in
+            commit) printf 'Sign commit "%s"\n' "$detail"; return 0 ;;
+            tag)    printf 'Sign tag %s\n' "$detail"; return 0 ;;
+            push)   printf 'Sign the push certificate\n'; return 0 ;;
+        esac
+    fi
+    [[ -n $command ]] || return 0
+    # Every operation, in order, each once: naming only the first of
+    # `git commit && git push` would put "Sign a commit" over the push's touch.
+    local word line seen=""
+    local -a lines=()
+    while IFS= read -r word; do
+        case $word in
+            commit)                         line="Sign a commit" ;;
+            tag)                            line="Sign a tag" ;;
+            merge|rebase|revert|cherry-pick|am) line="Sign the commits git writes" ;;
+            push|send-pack|vetted-op-git)   line="Push to a remote" ;;
+            pull|fetch|fetch-pack|clone)    line="Fetch from a remote" ;;
+            gpg|gpg2|ssh-keygen)            line="Sign with your security key" ;;
+            ssh|scp|sftp|sshfs|rsync)       line="Open an ssh connection" ;;
+            *)                              line="A git operation is waiting for your security key" ;;
+        esac
+        [[ $seen == *"|$line|"* ]] && continue
+        seen+="|$line|"
+        lines+=("$line")
+    done < <(printf '%s' "$command" | grep -oE "$KEY_PATTERN" |
+             sed -E 's/[[:space:];&|)`"'"'"']+$//; s/.*[[:space:]/]//')
+    case ${#lines[@]} in
+        0) ;;
+        1) printf '%s\n' "${lines[0]}" ;;
+        *) printf '%s operations: %s\n' "${#lines[@]}" "$(printf '%s; then ' "${lines[@]}" | sed 's/; then $//')" ;;
+    esac
+}
+
 # The window is exec'd so this pid *is* the window: one kill closes it,
 # with no orphaned child left drawing on the screen.
 #
@@ -1223,13 +1566,15 @@ _overlay() {
     if py="$(_gi_python)"; then
         exec "$py" -I "$OVERLAY_WINDOW" >>"$out" 2>&1
     fi
-    local body="$BODY"
-    if [[ -n ${MAGPIE_GPG_TOUCH_COMMAND:-} ]]; then
-        # Pango markup, as the rest of BODY is, so the command has to be
-        # escaped: a `&&` chain or a `2>&1` is otherwise an unterminated
-        # entity and zenity renders the raw markup instead of the text.
-        body+=$'\n\n'"<tt>$(printf '%s' "$MAGPIE_GPG_TOUCH_COMMAND" |
-            sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')</tt>"
+    local body="$BODY" operation
+    operation="$(_coarse_operation "${MAGPIE_GPG_TOUCH_COMMAND:-}" "${MAGPIE_GPG_TOUCH_SIGNED:-}")"
+    if [[ -n $operation ]]; then
+        # Pango markup, as the rest of BODY is, so the text has to be
+        # escaped: a commit subject can hold `&`, `<` and `>`, which are
+        # otherwise an unterminated entity and zenity renders the raw
+        # markup instead of the text.
+        body+=$'\n\n'"<b>$(printf '%s' "$operation" |
+            sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')</b>"
         [[ -n ${MAGPIE_GPG_TOUCH_CWD:-} ]] &&
             body+=$'\n'"in ${MAGPIE_GPG_TOUCH_CWD/#$HOME/\~}"
     fi
@@ -1295,6 +1640,7 @@ case "${1:-}" in
     # before it can be put on screen, exercised without a display.
     _flatten) _flatten "${2:-}"; printf '\n'; exit 0 ;;
     _scrub)   _scrub "${2:-}"; printf '\n'; exit 0 ;;
+    _coarse_operation) _coarse_operation "${2:-}" "${3:-}"; exit 0 ;;
     _signing_in_flight) signing_in_flight ;;
     _dismissal_holds) dismissal_holds ;;
     _touch_may_be_needed) touch_may_be_needed ;;

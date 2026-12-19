@@ -240,7 +240,12 @@ reading this file; read the section for a check whose condition holds.
     as seen, and suggest `cached` on the slot that signs where it is
     `Off` (`sig` for OpenPGP signing, `aut` with `gpg.format=ssh`) and,
     with OpenPGP signing, `off` on `aut` where it carries a policy —
-    a transport touch is a prompt on every fetch and pull — per
+    a transport touch is a prompt on every fetch and pull — unless the
+    operator chose touch on push only (`sig` `Off`, `aut` with a
+    policy, and every ssh remote fetching over https with an ssh
+    `pushurl`), where neither suggestion applies: report that as the
+    chosen setup, not a finding, and
+    report an ssh remote that also *fetches* over ssh as ⚠, per
     [`docs/setup/secure-agent-setup.md` → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication).
 
     **10a — wiring and scripts.** User-scope `~/.claude/settings.json`
@@ -255,7 +260,10 @@ reading this file; read the section for a check whose condition holds.
     pending. The scripts must also be present and
     executable: `~/.claude/scripts/gpg-touch-overlay.sh`, plus
     `gpg-touch-overlay-window.py` (Linux) or
-    `gpg-touch-overlay-window-macos.py` (macOS) beside it. Compare
+    `gpg-touch-overlay-window-macos.py` (macOS) beside it, and
+    `gpg-touch-overlay-describe.py` — without it the window still comes
+    up but says only that a git operation is waiting, so a missing
+    describer is ⚠, not ✗. Compare
     each against `tools/agent-isolation/` in the framework checkout:
     a copy that differs is ⚠ (stale — the watcher's behaviour has
     changed more than once, and a stale copy fails silently), a
