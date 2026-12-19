@@ -24,6 +24,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -86,6 +87,48 @@ def test_invalid_json_is_silent(monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("invalid"))
     assert agent_guard.cli(["--codex"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def _codex_route(route: str, monkeypatch, capsys, payload):
+    """Run the payload through the `--codex` hook or the no-flag plugin hook (which needs Codex's fields)."""
+    if route == "plugin" and isinstance(payload, dict):
+        payload = {**payload, "turn_id": "t1", "model": "m"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    rc = agent_guard.cli(["--codex"] if route == "--codex" else [])
+    return rc, capsys.readouterr()
+
+
+@pytest.mark.parametrize("route", ["--codex", "plugin"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        event(None),
+        event([]),
+        event(tool_name="apply_patch"),
+        event(hook_event_name="PostToolUse"),
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": "bad"},
+    ],
+)
+def test_both_codex_routes_skip_events_the_hook_does_not_handle(route, payload, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(codex, "evaluate", lambda *a, **k: calls.append(a) or "test denial")
+    rc, out = _codex_route(route, monkeypatch, capsys, payload)
+    assert calls == []
+    assert (rc, out.out, out.err) == (0, "", "")
+
+
+@pytest.mark.parametrize("route", ["--codex", "plugin"])
+def test_both_codex_routes_evaluate_a_pretooluse_bash_command(route, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(
+        codex,
+        "evaluate",
+        lambda command, *a, **k: calls.append(command) or SimpleNamespace(reason="test denial"),
+    )
+    rc, out = _codex_route(route, monkeypatch, capsys, event("git push"))
+    assert calls == ["git push"]
+    assert rc == 0
+    assert json.loads(out.out)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_real_guard_blocks_before_side_effect(tmp_path):

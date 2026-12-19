@@ -81,7 +81,13 @@ def codex_event(event: object) -> int:
 
     Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
     about is refused. Its transcript is in its own format and is not read.
+    Both the ``--codex`` route and the plugin route call this, so it owns the input checks.
     """
+    if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
+        return ALLOW_EXIT
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
+        return ALLOW_EXIT
     parsed = bash_event(event)
     if parsed is None:
         return ALLOW_EXIT
@@ -103,10 +109,5 @@ def codex_main() -> int:
     try:
         event = json.load(sys.stdin)
     except json.JSONDecodeError, ValueError:
-        return ALLOW_EXIT
-    if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
-        return ALLOW_EXIT
-    tool_input = event.get("tool_input")
-    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return ALLOW_EXIT
     return codex_event(event)

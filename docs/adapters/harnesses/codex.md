@@ -364,8 +364,10 @@ The same session also checked:
 - Inside `codex-iso`, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the wrapper strips; Codex's shell tool uses login-shell semantics by default.
 - Codex listed the Magpie skills as `magpie-<family>:<alias>`, for example `magpie-contributor-growth:activity-sweep`.
 - The skill-evals runner with `--cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd <empty directory> --tag local-smoke` on `tools/skill-evals/evals/ci-runner-audit/` passed 4 of 4 cases; the same suite with `--cli "claude -p"` also passed 4 of 4.
+- The framework checkout's own `.codex/config.toml` hook, in a linked worktree after trusting it once in `/hooks`: `codex exec -s workspace-write` ran `git status --short`, and did not run `git commit --dry-run --no-verify -m probe` (Codex logged `Command blocked by PreToolUse hook: agent-guard[no-verify]`).
 
-Not exercised in a live Codex session: the framework checkout's own `.codex/config.toml` hook and the `magpie-agent-guard` plugin route (both are covered by offline tests), `allow_login_shell = false`, `shell_environment_policy`, Linux, the IDE and the desktop app.
+Not exercised in a live Codex session, and covered by offline tests only: the `magpie-agent-guard` marketplace plugin's hook (the no-flag route, `tests/test_adapter_parity.py` and `tests/test_codex.py`), and the checkout hook's engine-failure path (`tests/test_codex.py`), since a changed hook needs a new trust in `/hooks`.
+Not exercised at all: `allow_login_shell = false`, `shell_environment_policy`, Linux, the IDE and the desktop app.
 
 ### Codex CLI 0.147.0 (2026-12-11)
 
