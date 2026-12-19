@@ -25,7 +25,7 @@ on:  # yamllint disable-line rule:truthy
     # GitHub raises no events for anything `GITHUB_TOKEN` opens.
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
 
 permissions: {}
 

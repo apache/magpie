@@ -20,7 +20,7 @@ name: "GitHub Actions Security Analysis"
 
 on:  # yamllint disable-line rule:truthy
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
   pull_request:
     # No `branches:` filter: it matches the PR's *base* branch, so a stacked
     # PR (based on the branch of the PR below it) never ran zizmor and sat on
