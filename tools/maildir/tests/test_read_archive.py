@@ -416,6 +416,55 @@ def test_read_thread_skips_attachments_when_selecting_the_body(tmp_path, content
             ),
             "plain attachment",
         ),
+        pytest.param(
+            "empty-plain-then-plain-attachment@example.org",
+            'Content-Type: multipart/mixed; boundary="B"',
+            (
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "Content-Disposition: attachment\r\n"
+                "\r\n"
+                "attachment report\r\n"
+                "--B--"
+            ),
+            "attachment report",
+            id="empty-plain-then-plain-attachment",
+        ),
+        pytest.param(
+            "empty-plain-then-plain@example.org",
+            'Content-Type: multipart/alternative; boundary="B"',
+            (
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "second plain report\r\n"
+                "--B--"
+            ),
+            "second plain report",
+            id="empty-plain-then-plain",
+        ),
+        pytest.param(
+            "empty-plain-then-html@example.org",
+            'Content-Type: multipart/alternative; boundary="B"',
+            (
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "--B\r\n"
+                'Content-Type: text/html; charset="utf-8"\r\n'
+                "\r\n"
+                "<p>HTML <strong>report</strong></p>\r\n"
+                "--B--"
+            ),
+            "HTML report",
+            id="empty-plain-then-html",
+        ),
     ],
 )
 def test_read_thread_uses_a_filename_less_text_attachment_as_a_fallback(

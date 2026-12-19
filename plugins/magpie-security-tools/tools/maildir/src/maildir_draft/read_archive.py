@@ -284,6 +284,7 @@ def _body_text(msg: Message) -> str:
     An HTML-only report must not come back empty — an empty body is the worst
     outcome for a security report — so a ``text/html`` part is used, with its
     tags stripped, whenever there is no ``text/plain`` alternative.
+    An empty decoded text part does not block a later part of the same type.
 
     A part declared ``Content-Disposition: attachment`` is not the body even
     without a filename; such parts are read only when the message has no
@@ -299,9 +300,9 @@ def _body_text(msg: Message) -> str:
             if skip_attachments and part.get_content_disposition() == "attachment":
                 continue
             content_type = part.get_content_type()
-            if content_type == "text/plain" and plain is None:
+            if content_type == "text/plain" and not plain:
                 plain = _decode_payload(part)
-            elif content_type == "text/html" and rich is None:
+            elif content_type == "text/html" and not rich:
                 rich = _decode_payload(part)
             if plain and rich:
                 break
