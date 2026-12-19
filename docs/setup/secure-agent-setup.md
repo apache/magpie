@@ -2237,7 +2237,8 @@ and tracked by the pre-commit sync check).
   which turns the tracker exemption or the unrelated-repository pass off.
   The `upstream_repo` and `tracker_repo` rows of the template are therefore slug-only.
   A repository that passes as unrelated must exist on `gh`'s default host (github.com unless `gh` is logged in to a single other host) and be readable by the user,
-  so a remote on another host is scanned unless the default host has a repository of the same `owner/name`.
+  and a remote counts only when its URL names `github.com`,
+  so a remote on another host, or behind an ssh host alias, is scanned, like a `gh` target on another host.
   With `git` older than 2.44 nothing is exempt.
 - **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
   only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other

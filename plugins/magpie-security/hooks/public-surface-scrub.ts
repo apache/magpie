@@ -646,17 +646,21 @@ export async function githubRepositoryNames(
 }
 
 /**
- * The `owner/name` of a remote URL (`https://host/owner/name`, `ssh://host/owner/name`,
- * `git://host/owner/name`, `user@host:owner/name`, any with `.git`), or undefined for anything
- * else, such as a local path, whose repository the hook cannot tell.
+ * The `owner/name` of a remote URL on github.com (`https://github.com/owner/name`,
+ * `ssh://github.com/owner/name`, `git://github.com/owner/name`, `user@github.com:owner/name`, any
+ * with `.git`), or undefined for anything else, such as a local path, whose repository the hook
+ * cannot tell. A remote on another host, or behind an ssh host alias, is undefined too: the
+ * lookups ask github.com, which may hold another repository of the same `owner/name`, the same
+ * reason a gh target on another host is scanned (isPlainSlug).
  */
 export function slugFromRemoteUrl(url: string): string | undefined {
   const match = url
     .trim()
     .toLowerCase()
-    .match(/^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?[^/\s]+\/|[^@/\s]+@[^:/\s]+:)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/);
-  const slug = match?.[1];
-  return slug && isPlainSlug(slug) ? slug : undefined;
+    .match(/^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/\s]+)\/|[^@/\s]+@([^:/\s]+):)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/);
+  const host = (match?.[1] ?? match?.[2])?.replace(/:\d*$/, '');
+  const slug = match?.[3];
+  return host === 'github.com' && slug && isPlainSlug(slug) ? slug : undefined;
 }
 
 /**
@@ -3118,7 +3122,9 @@ export async function evaluatePublicSurfaceCommand(
   let priorSegmentRedirect = false;
   // The lookups that confirm an exemption run in the hook's own environment, so an inherited
   // variable that repoints git or gh would repoint them too: then nothing is exempt.
-  const lookupsTrusted = ![...REPOSITORY_SELECTING_ENV_VARS, ...GH_CONTEXT_ENV_VARS].some(
+  // GIT_CONFIG_PARAMETERS carries inherited `-c` settings: GIT_SAFE_OPTIONS overrides only the
+  // keys it names, so an inherited `url.<base>.insteadOf` would still rewrite `git remote -v`.
+  const lookupsTrusted = ![...REPOSITORY_SELECTING_ENV_VARS, ...GH_CONTEXT_ENV_VARS, 'GIT_CONFIG_PARAMETERS'].some(
     (name) => name !== 'HOME' && Boolean(options?.env?.[name])
   );
   const lookup = createLookup(lookupsTrusted ? options?.runCommand : undefined, options?.lookupBudgetMs);

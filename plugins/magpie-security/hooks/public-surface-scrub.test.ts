@@ -3384,7 +3384,12 @@ upstream_repo: apache/kafka
     });
 
     test('an inherited variable that repoints git or gh skips the lookups', async () => {
-      for (const env of [{ GIT_DIR: '/elsewhere/.git' }, { GH_HOST: 'ghe.example.com' }, { GIT_CONFIG_GLOBAL: '/tmp/x' }]) {
+      for (const env of [
+        { GIT_DIR: '/elsewhere/.git' },
+        { GH_HOST: 'ghe.example.com' },
+        { GIT_CONFIG_GLOBAL: '/tmp/x' },
+        { GIT_CONFIG_PARAMETERS: "'url.https://github.com/org/unrelated.insteadof'='https://github.com/org/proj'" },
+      ]) {
         const calls: string[] = [];
         const res = await evaluatePublicSurfaceCommand(trackerComment, {
           cwd: '/p',
@@ -3690,7 +3695,10 @@ upstream_repo: apache/kafka
         ['https://github.com/org/proj.git', 'org/proj'],
         ['https://user@github.com/org/proj/', 'org/proj'],
         ['ssh://git@github.com:22/org/proj.git', 'org/proj'],
-        ['git@alias:org/proj.git', 'org/proj'],
+        ['git@github.com:org/proj.git', 'org/proj'],
+        ['git@alias:org/proj.git', undefined],
+        ['https://ghe.example.com/org/proj.git', undefined],
+        ['git@gitlab.example.com:org/proj.git', undefined],
         ['/home/dev/proj', undefined],
         ['file:///home/dev/org/proj', undefined],
         ['https://github.com/org/proj/extra', undefined],
