@@ -327,6 +327,120 @@ def test_read_thread_returns_oldest_first_with_bodies(tmp_path):
     assert [m["message_id"] for m in thread["messages"]] == ["<root@example.org>", "<reply@example.org>"]
 
 
+@pytest.mark.parametrize(
+    ("content_disposition", "expected_body"),
+    [
+        ("attachment", "real body"),
+        ("inline", "first text part"),
+        ('inline; filename="notes.txt"', "real body"),
+    ],
+)
+def test_read_thread_skips_attachments_when_selecting_the_body(tmp_path, content_disposition, expected_body):
+    archive = _write_raw_eml(
+        tmp_path / "emls",
+        [
+            (
+                "Message-ID: <multipart@example.org>\r\n"
+                "Subject: Multipart body\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "MIME-Version: 1.0\r\n"
+                'Content-Type: multipart/mixed; boundary="B"\r\n'
+                "\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                f"Content-Disposition: {content_disposition}\r\n"
+                "\r\n"
+                "first text part\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "\r\n"
+                "real body\r\n"
+                "--B--\r\n"
+            ),
+        ],
+    )
+
+    body = read_thread(archive, "<multipart@example.org>")["messages"][0]["body"]
+
+    assert body == expected_body
+
+
+@pytest.mark.parametrize(
+    ("message_id", "mime_headers", "payload", "expected_body"),
+    [
+        (
+            "single-attachment@example.org",
+            'Content-Type: text/plain; charset="utf-8"\r\nContent-Disposition: attachment',
+            "single attachment body",
+            "single attachment body",
+        ),
+        (
+            "multipart-attachment@example.org",
+            'Content-Type: multipart/mixed; boundary="B"',
+            (
+                "--B\r\n"
+                'Content-Type: application/octet-stream; name="data.bin"\r\n'
+                'Content-Disposition: attachment; filename="data.bin"\r\n'
+                "\r\n"
+                "binary data\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "Content-Disposition: attachment\r\n"
+                "\r\n"
+                "multipart attachment body\r\n"
+                "--B--"
+            ),
+            "multipart attachment body",
+        ),
+        (
+            "html-attachment@example.org",
+            'Content-Type: text/html; charset="utf-8"\r\nContent-Disposition: attachment',
+            "<p>HTML <strong>attachment</strong> body</p>",
+            "HTML attachment body",
+        ),
+        (
+            "html-then-plain-attachments@example.org",
+            'Content-Type: multipart/mixed; boundary="B"',
+            (
+                "--B\r\n"
+                'Content-Type: text/html; charset="utf-8"\r\n'
+                "Content-Disposition: attachment\r\n"
+                "\r\n"
+                "<p>html attachment</p>\r\n"
+                "--B\r\n"
+                'Content-Type: text/plain; charset="utf-8"\r\n'
+                "Content-Disposition: attachment\r\n"
+                "\r\n"
+                "plain attachment\r\n"
+                "--B--"
+            ),
+            "plain attachment",
+        ),
+    ],
+)
+def test_read_thread_uses_a_filename_less_text_attachment_as_a_fallback(
+    tmp_path, message_id, mime_headers, payload, expected_body
+):
+    archive = _write_raw_eml(
+        tmp_path / "emls",
+        [
+            (
+                f"Message-ID: <{message_id}>\r\n"
+                "Subject: Attachment-only body\r\n"
+                "Date: Sat, 25 Oct 2026 10:00:00 +0000\r\n"
+                "MIME-Version: 1.0\r\n"
+                f"{mime_headers}\r\n"
+                "\r\n"
+                f"{payload}"
+            ),
+        ],
+    )
+
+    body = read_thread(archive, f"<{message_id}>")["messages"][0]["body"]
+
+    assert body == expected_body
+
+
 def test_the_thread_subject_comes_from_the_root_not_the_first_file(tmp_path):
     """Maildir keys come back in listing order, so `members[0]` can be the `Re:` reply."""
     archive = _write_maildir(

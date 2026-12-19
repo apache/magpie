@@ -284,24 +284,31 @@ def _body_text(msg: Message) -> str:
     An HTML-only report must not come back empty — an empty body is the worst
     outcome for a security report — so a ``text/html`` part is used, with its
     tags stripped, whenever there is no ``text/plain`` alternative.
+
+    A part declared ``Content-Disposition: attachment`` is not the body even
+    without a filename; such parts are read only when the message has no
+    other text, so an attachment-only message still keeps its text.
     """
-    plain: str | None = None
-    rich: str | None = None
-    for part in msg.walk() if msg.is_multipart() else [msg]:
-        if part.get_filename():
-            # An attachment, not the body.
-            continue
-        content_type = part.get_content_type()
-        if content_type == "text/plain" and plain is None:
-            plain = _decode_payload(part)
-        elif content_type == "text/html" and rich is None:
-            rich = _decode_payload(part)
-        if plain and rich:
-            break
-    if plain:
-        return plain
-    if rich:
-        return _html_to_text(rich)
+    for skip_attachments in (True, False):
+        plain: str | None = None
+        rich: str | None = None
+        for part in msg.walk() if msg.is_multipart() else [msg]:
+            if part.get_filename():
+                # An attachment, not the body.
+                continue
+            if skip_attachments and part.get_content_disposition() == "attachment":
+                continue
+            content_type = part.get_content_type()
+            if content_type == "text/plain" and plain is None:
+                plain = _decode_payload(part)
+            elif content_type == "text/html" and rich is None:
+                rich = _decode_payload(part)
+            if plain and rich:
+                break
+        if plain:
+            return plain
+        if rich:
+            return _html_to_text(rich)
     return ""
 
 
