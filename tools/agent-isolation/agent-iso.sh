@@ -56,6 +56,7 @@
 #   # Keep selected normal commands unwrapped; explicit *-iso commands remain available.
 #   AGENT_ISO_EXCLUDE=claude,codex
 #   AGENT_ISO_DISABLE_CLAUDE=1
+#   AGENT_ISO_EXCLUDE=kiro-cli     # or kiro: the Kiro alias is kiro-cli, its harness name kiro
 #
 # Current-repo auto-allow:
 #   Whenever the wrapper is invoked from inside a git working
@@ -889,7 +890,7 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   agent_iso_excluded claude || alias claude=claude-iso
   agent_iso_excluded opencode || alias opencode=opencode-iso
   agent_iso_excluded grok || alias grok=grok-iso
-  agent_iso_excluded kiro || alias kiro-cli=kiro-iso
+  agent_iso_excluded kiro || agent_iso_excluded kiro-cli || alias kiro-cli=kiro-iso
   agent_iso_excluded junie || alias junie=junie-iso
   agent_iso_excluded codex || alias codex=codex-iso
   agent_iso_excluded cursor-agent || alias cursor-agent=cursor-agent-iso

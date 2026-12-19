@@ -103,6 +103,7 @@ kiro-iso
 
 The `kiro` name normalises to the `kiro-cli` binary, and sourcing the wrapper
 aliases `kiro-cli` (the binary you type) to `kiro-iso`, not `kiro`, which is Kiro's IDE launcher.
+To keep `kiro-cli` unwrapped, put `kiro-cli` or `kiro` in `AGENT_ISO_EXCLUDE`, or set `AGENT_ISO_DISABLE_KIRO=1`; `kiro-iso` stays available.
 The wrapper also keeps `MAGPIE_AGENT_GUARD_SRC` when it is set in your shell, for Kiro only: it is a path, not a credential, and without it the guard hook blocks every shell call.
 Like OpenCode and unlike
 Claude Code, it takes no `--settings` filesystem grant or OS-level filesystem
