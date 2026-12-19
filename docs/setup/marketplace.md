@@ -11,6 +11,7 @@
   - [Skill names differ by install method](#skill-names-differ-by-install-method)
     - [Renamed commands](#renamed-commands)
   - [Supported agents](#supported-agents)
+    - [Stable and development channels](#stable-and-development-channels)
     - [Claude Code](#claude-code)
     - [OpenAI Codex CLI](#openai-codex-cli)
     - [VS Code and GitHub Copilot](#vs-code-and-github-copilot)
@@ -332,6 +333,23 @@ Quick reference:
 | **JetBrains IDEs** (IntelliJ, PyCharm, …) | nothing of its own — install for the agent you run inside the IDE, e.g. Claude Code's `/plugin marketplace add apache/magpie` | none; a host, not a distribution target |
 
 Detailed steps per agent follow.
+
+### Stable and development channels
+
+Choose whether to track a released version or ongoing development on `main`:
+
+| Channel | Source | Who it is for | Docs |
+|---|---|---|---|
+| **Stable (pinned tag)** | Release tag `<version>` (e.g. `0.9.0`) | Adopters and teams wanting a tested, unchanging release until they explicitly upgrade | [`magpie.apache.org`](https://magpie.apache.org/) |
+| **Development (`main`)** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | Framework contributors and early testers picking up unreleased changes via `bump-dev-version` | [`dev.magpie.apache.org`](https://dev.magpie.apache.org/) |
+
+- **Stable (pinned tag):**
+  - **Claude Code:** pass `@<version>` when adding the marketplace (`/plugin marketplace add apache/magpie@0.9.0`), or set `"ref": "0.9.0"` under `extraKnownMarketplaces.apache-magpie.source` in `.claude/settings.json`.
+  - **Other harnesses / snapshot installs:** pass the release tag or download the signed source archive (`dist/release/magpie/<version>/`) — e.g. `https://github.com/apache/magpie/tree/0.9.0/skills/<name>` for Kiro, `apache/magpie#0.9.0` for `apm`, or `/magpie-setup` with `method:git-tag` / `method:svn-zip` ([other install methods](../quick-start/other-install-methods.md)).
+  - To move to a newer release (for example `0.9.1` or `1.0.0`), update the pinned tag/ref and re-run `/magpie-setup:setup reconcile`.
+- **Development (`main`):**
+  - Omit the `@<version>` tag (`/plugin marketplace add apache/magpie` or `codex plugin marketplace add apache/magpie`) to track `main` directly.
+  - Refresh with your agent's marketplace update flow (see [Upgrading Magpie](#upgrading-magpie) and [Versioning](#versioning)).
 
 ### Claude Code
 
