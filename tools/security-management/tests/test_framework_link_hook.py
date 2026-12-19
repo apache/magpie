@@ -101,6 +101,24 @@ def test_concurrent_first_starts_publish_one_tree(tmp_path: Path) -> None:
     assert not (base / ".lock.1.0").exists()
 
 
+def test_concurrent_versions_keep_both_links_on_the_newer_install(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    old, new = _plugin(tmp_path, "0.9.0"), _plugin(tmp_path, "0.10.0")
+    runs = [
+        subprocess.Popen(
+            ["bash", HOOK.as_posix()],
+            env={**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)},
+            stdin=subprocess.DEVNULL,
+        )
+        for root in (new, old, new, old)
+    ]
+    assert [run.wait(timeout=10) for run in runs] == [0] * len(runs)
+    assert (home / ".claude" / "magpie" / "security-tools").readlink() == new / "tools"
+    base = home / ".cache" / "apache-magpie" / "framework"
+    assert (base / "current").readlink() == base / "0.10.0"
+
+
 def test_a_lock_left_by_a_killed_installer_is_reclaimed(tmp_path: Path) -> None:
     home = tmp_path / "home"
     base = home / ".cache" / "apache-magpie" / "framework"

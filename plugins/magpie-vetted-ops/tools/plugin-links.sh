@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# Shared by the three SessionStart hooks. They run before a Python launcher
+# is necessarily available, including on macOS without GNU sort.
+
+plugin_version() {
+  local manifest="$1/.claude-plugin/plugin.json"
+  [ -f "$manifest" ] || return 0
+  sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1
+}
+
+# Dotted release numbers with an optional .devN. Compare numerically, with
+# a final release above its dev builds. Prefer known versions to unknown ones.
+newest_version() {
+  awk '
+    function parse(v, out,   n, parts, i, nrel) {
+      n = split(v, parts, ".")
+      nrel = n
+      out["dev"] = -1
+      if (n > 1 && substr(parts[n], 1, 3) == "dev") {
+        if (substr(parts[n], 4) !~ /^[0-9]+$/) return 0
+        out["dev"] = substr(parts[n], 4) + 0
+        nrel = n - 1
+      }
+      for (i = 1; i <= nrel; i++) {
+        if (parts[i] !~ /^[0-9]+$/) return 0
+        out[i] = parts[i] + 0
+      }
+      out["n"] = nrel
+      return 1
+    }
+    function cmp(a, b,   A, B, n, i, x, y, oka, okb) {
+      oka = parse(a, A)
+      okb = parse(b, B)
+      if (oka && !okb) return 1
+      if (!oka && okb) return -1
+      if (!oka && !okb) {
+        if (a < b) return -1
+        if (a > b) return 1
+        return 0
+      }
+      n = A["n"] > B["n"] ? A["n"] : B["n"]
+      for (i = 1; i <= n; i++) {
+        x = i <= A["n"] ? A[i] : 0
+        y = i <= B["n"] ? B[i] : 0
+        if (x < y) return -1
+        if (x > y) return 1
+      }
+      if (A["dev"] < 0 && B["dev"] < 0) return 0
+      if (A["dev"] < 0) return 1
+      if (B["dev"] < 0) return -1
+      if (A["dev"] < B["dev"]) return -1
+      if (A["dev"] > B["dev"]) return 1
+      return 0
+    }
+    BEGIN { best = "" }
+    {
+      if (best == "" || cmp($0, best) > 0) best = $0
+    }
+    END { if (best != "") print best }
+  '
+}
+
+# advance_link TARGET LINK VERSION PLUGIN_ROOT COMMAND [ARG...]
+# A stable link names a tool in a sibling plugin install. A cache link
+# (empty PLUGIN_ROOT) names a completed copy beside the link itself.
+# Serialize the comparison and update across versions, independently of
+# the per-version copy locks. A subshell keeps the caller's EXIT trap intact.
+advance_link() (
+  local destination=$1 link=$2 version=$3 plugin_root=$4
+  shift 4
+  local lock="$link.lock" tries=0 old old_version old_root suffix copy
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination" ]; then
+    return 0
+  fi
+  until mkdir "$lock" 2>/dev/null; do
+    # A killed hook may have left an empty lock directory behind.
+    if [ -n "$(find "$lock" -maxdepth 0 -type d -mmin +1 -print 2>/dev/null)" ]; then
+      rmdir "$lock" 2>/dev/null || true
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 40 ] || { echo "magpie: $lock is held; leaving $link alone" >&2; return 0; }
+    sleep 0.05
+  done
+  trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+
+  if [ -L "$link" ]; then
+    old=$(readlink "$link") || return 0
+    [ "$old" != "$destination" ] || return 0
+    old_version=
+    if [ -n "$plugin_root" ]; then
+      # Leave operator links (e.g. to a framework checkout) alone.
+      suffix=${destination#"$plugin_root"}
+      old_root=${old%"$suffix"}
+      [ "$old_root" != "$old" ] && [ "${old_root%/*}" = "${plugin_root%/*}" ] || return 0
+      if [ -d "$old" ]; then
+        old_version=$(plugin_version "$old_root")
+      fi
+    else
+      # Never follow a link out of the sandbox-writable cache. Use the
+      # caller's relative path when it has pinned the directory with cd.
+      copy=${link%current}${old##*/}
+      if [[ ${old##*/} =~ ^[0-9] ]] && [ "${old%/*}" = "${destination%/*}" ] &&
+        [ ! -L "$copy" ] && [ ! -L "$copy/.complete" ] && [ -f "$copy/.complete" ]; then
+        old_version=${old##*/}
+      fi
+    fi
+    if [ -n "$old_version" ] &&
+      [ "$(printf '%s\n' "$old_version" "$version" | newest_version)" = "$old_version" ]; then
+      return 0
+    fi
+  elif [ -e "$link" ]; then
+    return 0
+  fi
+  "$@" "$destination" "$link"
+)
