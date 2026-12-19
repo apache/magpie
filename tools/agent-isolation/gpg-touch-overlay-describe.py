@@ -65,8 +65,6 @@ _SEPARATORS = {"&&", "||", ";", "|", "&", "|&", ";;", "(", ")", "{", "}", "!"}
 #: git's global options that take their value as the next word.
 _GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 
-_SIGNING_SUBCOMMANDS = {"commit", "tag", "merge", "rebase", "revert", "cherry-pick", "am"}
-
 _SSH_PROGRAMS = {"ssh", "scp", "sftp", "sshfs", "rsync"}
 
 
