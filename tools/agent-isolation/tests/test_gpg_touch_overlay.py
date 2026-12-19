@@ -1743,6 +1743,40 @@ def test_the_aqua_window_closes_when_it_loses_the_keyboard() -> None:
     assert "<Escape>" in bound, "the Aqua overlay no longer closes on Esc"
 
 
+def test_the_aqua_window_is_borderless_under_tk_9() -> None:
+    """The overlay covers the screen, not a titled window, on Tk 9 too.
+
+    Tk 9 on Aqua ignores ``overrideredirect`` on its own: the overlay came
+    up as an ordinary window with a title bar and traffic lights, over part
+    of the screen. The ``plain`` MacWindowStyle has to be set, and before
+    ``overrideredirect``, while the window has not been mapped yet.
+    """
+    window = SCRIPT.parent / "gpg-touch-overlay-window-macos.py"
+    tree = ast.parse(window.read_text())
+    build = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "build_window"
+    )
+    style = [
+        node.lineno
+        for node in ast.walk(build)
+        if isinstance(node, ast.Constant) and node.value == "::tk::unsupported::MacWindowStyle"
+    ]
+    plain = [node for node in ast.walk(build) if isinstance(node, ast.Constant) and node.value == "plain"]
+    redirect = [
+        node.lineno
+        for node in ast.walk(build)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "overrideredirect"
+    ]
+    assert style and plain, "the Aqua overlay no longer sets the plain MacWindowStyle"
+    assert redirect and min(style) < min(redirect), (
+        "the plain MacWindowStyle is set after overrideredirect"
+    )
+
+
 def test_the_aqua_window_shows_whether_or_not_it_is_activated() -> None:
     """Visibility must not hang on activation, which macOS may refuse.
 
