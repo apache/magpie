@@ -289,6 +289,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Edit(~/.config/uv/**)",
     "Read(~/.azure/**)",
     "Edit(~/.azure/**)",
+    "Read(~/.freehand/**)",
+    "Edit(~/.freehand/**)",
     "Read(//**/.env)",
     "Read(//**/.env.local)",
     "Read(//**/.env.*.local)",
