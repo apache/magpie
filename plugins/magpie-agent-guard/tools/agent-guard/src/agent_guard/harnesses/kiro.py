@@ -19,7 +19,7 @@
 import json
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate
 
 
 def kiro_main() -> int:
@@ -51,6 +51,6 @@ def kiro_main() -> int:
     verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        sys.stderr.write(reason + "\n")
+        emit("stderr", reason + "\n")
         return DENY_EXIT
     return ALLOW_EXIT

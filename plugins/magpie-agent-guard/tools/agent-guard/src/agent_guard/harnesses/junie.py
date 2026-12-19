@@ -21,7 +21,7 @@ import os
 import sys
 from pathlib import Path
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate, writable
 from ..protected_home import PROTECTED_HOME_DIRS, PROTECTED_HOME_FILES
 
 _JUNIE_NATIVE_TOOLS = {"Read", "Write", "Edit", "apply_patch"}
@@ -30,9 +30,9 @@ _JUNIE_SENSITIVE_HOME_FILES = frozenset(PROTECTED_HOME_FILES)
 
 
 def _junie_deny(reason: str) -> int:
-    json.dump({"decision": "deny", "reason": reason}, sys.stdout)
-    sys.stdout.write("\n")
-    sys.stderr.write(reason + "\n")
+    reason = writable(reason)
+    emit("stdout", json.dumps({"decision": "deny", "reason": reason}) + "\n")
+    emit("stderr", reason + "\n")
     return DENY_EXIT
 
 
