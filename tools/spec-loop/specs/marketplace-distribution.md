@@ -62,6 +62,9 @@ Two manifest families, because the ecosystems have not converged:
   There is no `apm.yml`: `microsoft/apm` reads the AP1 root `plugin.json`, and an `apm.yml` carrying the same identity fields makes it refuse the install.
   Antigravity CLI reads the AP1 root `plugin.json` and the root `skills/` tree
   (`agy plugin install https://github.com/apache/magpie`); it needs no file of its own.
+  Antigravity cannot install from Magpie's marketplace catalogues: its CLI (1.5.31)
+  cannot add a marketplace (`unknown marketplace`), and its validator refuses
+  repository-relative plugin sources, so the root install is its only route (#3071).
   Pi reads the root `package.json`, whose `pi` key names the `skills/` tree and the Magpie extension
   (`pi install git:github.com/apache/magpie`, once per user); the manifest is private — Magpie is not published to npm —
   and carries the extension's single pinned runtime dependency, which Pi installs itself.
