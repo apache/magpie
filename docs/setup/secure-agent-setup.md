@@ -2152,19 +2152,94 @@ and tracked by the pre-commit sync check).
 
 ### Scoping and fail-closed gates
 
-- **Private tracker exemption**: Subcommands explicitly targeting the private security
-  tracker repository (`tracker_repo` in `project.md`, e.g. `-R airflow-s/airflow-s`)
-  are exempt. When working directory context falls back to `$.session.root()` (i.e. `cwd`
-  is omitted in the tool call event), the tracker cwd exemption is disabled to protect
-  against undetected in-session `cd ../<upstream>` transitions, falling through to the
-  deterministic term scan.
-  The Bash tool call carries no `cwd`, so in practice this is always the case:
-  tracker commands that mention a CVE id need an explicit `--repo <tracker_repo>`, and the
-  block message says so.
-- **Upstream repository protection**: Subcommands targeting the public codebase
-  (`upstream_repo` in `project.md`) or operating within an upstream working tree
-  are scrubbed. Commands targeting unrelated third-party or adopter documentation
-  repositories pass unchecked.
+- **Exemptions come only from what the agent cannot write**:
+  Anything that lets a command through unscanned is read from the tracker's committed manifest on GitHub, never from a local file.
+  The hook takes the candidate tracker from `tracker_repo` of the manifest committed at `HEAD` of the checkout the command runs in
+  (`git show HEAD:.apache-magpie-overrides/project.md`, never the working tree),
+  and accepts it only when the tracker's own `.apache-magpie-overrides/project.md` on its default branch on GitHub names itself `tracker_repo`
+  and GitHub reports the tracker's `visibility` as `private`.
+  The upstream is `upstream_repo` of that GitHub manifest.
+  The `HEAD` manifest, `.apache-magpie-local/project.md`, the working-tree manifest, `user.md` and parent directories may only add upstreams
+  (and `upstream_clone` marks a directory as upstream), never remove one.
+  The lookups run through `$.process.run` only when a command would otherwise be blocked,
+  and share one wall-clock budget.
+  They run on the host, outside the sandbox, as the user:
+  `git show` and `git remote -v` in the directory the command runs in,
+  with agent-guard's `-c` pins (no fsmonitor, hooks, ssh command or submodules from the repository's config, only the https and ssh transports),
+  `-c protocol.ext.allow=never -c protocol.file.allow=never`, which a repository's own `protocol.<name>.allow` cannot re-enable,
+  `--no-lazy-fetch` and `GIT_NO_LAZY_FETCH=1`, so a crafted `.git/config` or a partial clone runs no program and fetches nothing;
+  and `gh api` reads of the tracker, of each upstream and of each repository about to pass as unrelated, authenticated as the user,
+  on `gh`'s default host, as the `gh` command itself uses.
+  `git` before 2.44 does not know `--no-lazy-fetch` and exits with an error, so with it no command is exempt.
+  The mod hands `$.process.run` only to `scrubLookupRunner`, which refuses any other command
+  and passes on only the directory, the time limit and the environment,
+  and `/magpie-mod-doctor` reports that exact call, in that file, as vetted.
+  The lookups are skipped when the session inherits a variable that repoints `git` or `gh` (`GH_HOST`, `GH_REPO`, `GIT_DIR`, ...).
+  A lookup that fails, times out or returns anything else means no exemption, so the command is scanned.
+  It follows the trust rule of agent-guard's `security-language` guard for where the tracker and the upstream come from;
+  unlike that guard, which exempts only a destination GitHub reports private,
+  this hook also lets through a public repository unrelated to the upstream (see below).
+- **Private tracker exemption**: A command explicitly targeting the verified tracker (e.g. `-R airflow-s/airflow-s`) is exempt, unless the tracker is also an upstream.
+  A command without a repository flag gets no tracker exemption of its own:
+  tracker commands that mention a CVE id name `--repo <tracker_repo>`,
+  and when the directory looks like the tracker checkout, the block message says so.
+  The tracker is named by the manifest committed at `HEAD` of the directory the command runs in,
+  so a tracker command run from any other directory (an upstream clone, a worktree without that commit, a scratch directory) is scanned.
+- **Upstream repository protection**: Subcommands targeting the public codebase (`upstream_repo`),
+  a repository of the same name under another owner (a fork),
+  or operating within an upstream working tree are scrubbed.
+  A `gh` command targeting another repository (third-party or adopter documentation repositories)
+  passes unchecked only when the verified GitHub manifest names the upstream
+  and the target is neither it, a local upstream, nor a fork of one;
+  otherwise it is scanned.
+  GitHub redirects a renamed or transferred repository to its new name, and `gh` follows the redirect,
+  so the hook also asks GitHub for the target's current name, its parent's and its source's
+  (`gh api repos/<target> --jq '[.full_name, .parent.full_name, .source.full_name]'`)
+  and scans the command when any of them is an upstream or a fork of one, or when GitHub does not answer.
+  It asks the same for each upstream and adds the names GitHub gives it to the upstreams,
+  so a manifest that still names an upstream by its old name keeps the current name scanned;
+  when GitHub does not answer for an upstream, nothing passes as unrelated.
+  A local `upstream_repo` written as a URL (any user or port included), as `user@host:owner/name`,
+  as `github.com/owner/name` or as `owner/name.git`
+  counts as its plain `owner/name` when the host is github.com, or absent, and the path is exactly `owner/name`.
+  After a URL scheme or `user@host:` the next segment is always the host;
+  without one, a first segment with a dot is the host.
+  Only the value's first word is read,
+  and a first word that names no repository, such as `TBD`, `see: owner/name` or an absolute local path, adds no upstream;
+  a relative or `~` path counts by its last segment, like any value that is not exactly owner/name.
+  A host without a dot followed by a single segment, such as `https://gitserver/name` or `git@gitserver:name`,
+  adds no upstream, since `gitserver/name` would read as a plain `owner/name`.
+  Any other value (on another host, such as `ghe.example.com/owner/name`, `git@ghe.example.com:name`
+  or `https://gitserver/owner/name`,
+  or a path that is not exactly `owner/name`, such as `github.com/owner`) is never looked up,
+  and a repository named as its last segment, under any owner, is scanned.
+  Each of these lookups is a `gh api` call on the host, and the agent can add remotes or upstreams at will,
+  so a command in a checkout with more than four distinct remote repositories (for the remote pass below),
+  or in a project with more than four upstreams, is scanned without them.
+  The target must be written as a plain `owner/name`:
+  `gh` also accepts `HOST/OWNER/REPO`, a URL or `owner/name.git` for the same repository,
+  so a target in any of those spellings is scanned, the tracker included,
+  and so is an `owner/name.wiki` target, a repository's wiki,
+  and a target whose owner has a dot, which names a host, never a GitHub owner.
+- **Remote pass for git commands**: A `git commit`, `git tag` or `git merge` passes unchecked
+  in a checkout whose remotes, as `git remote -v` resolves them (after `insteadOf`, `pushInsteadOf` and `pushurl`),
+  are each a plain `owner/name` remote that is neither the verified upstream, a local upstream, nor a fork of one,
+  under any name GitHub gives it, as for a target,
+  under the same verified GitHub manifest; a local-path remote, a wiki remote or one the hook cannot read means it is scanned.
+  A partial clone's `git remote -v` filter note (`(fetch) [blob:none]`) is read like any other line.
+  A `gh` command without a repository flag never passes this way:
+  `gh` also picks its repository from `remote.<name>.gh-resolved` and ssh host aliases in agent-writable config.
+  Under the `$.session.root()` fallback (the current directory unknown) there is no remote pass at all.
+- **What the exemptions cost**: Because nothing local can exempt a command,
+  a user without read access to the tracker on GitHub gets no exemption and no unrelated-repository pass,
+  and a tracker manifest on GitHub whose `tracker_repo` or `upstream_repo` cell holds anything besides `owner/name` slugs
+  (a YAML form, a placeholder, or a note such as `(derived from the git remote)`) declares nothing,
+  which turns the tracker exemption or the unrelated-repository pass off.
+  The `upstream_repo` and `tracker_repo` rows of the template are therefore slug-only.
+  A repository that passes as unrelated must exist on `gh`'s default host (github.com unless `gh` is logged in to a single other host) and be readable by the user,
+  and a remote counts only when its URL names `github.com`,
+  so a remote on another host, or behind an ssh host alias, is scanned, like a `gh` target on another host.
+  With `git` older than 2.44 nothing is exempt.
 - **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
   only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
   command is scanned (a scan blocks only when a forbidden term is present). Simple means:
@@ -2183,9 +2258,7 @@ and tracked by the pre-commit sync check).
   line that may have changed the environment (anything but a short list of read-only
   commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
   definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
-  never read as a repository flag (`--body "-Rx/y"` is text). The exemption for a command
-  run in the tracker checkout without a repository flag, and the pass for one run in an
-  unrelated checkout, need a simple command too (`gh api` keeps its own rules).
+  never read as a repository flag (`--body "-Rx/y"` is text).
   A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
   flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
   create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
@@ -2205,6 +2278,8 @@ and tracked by the pre-commit sync check).
   either, when the target is also trusted (a simple `gh` command that no environment
   variable or earlier segment can steer elsewhere): the framework builds the tooling for
   these records and has to name them.
+  The checkout case still reads its upstream from local values (`upstream_repo`, `upstream_clone` and `.git/config`), not the verified GitHub manifest;
+  the always-scanned terms (a CVE id, security-fix framing) are unaffected.
   Every other word is still scanned, a CVE id and security-fix framing are matched on
   the text as written, every other term (`vulnerability`, `advisory`, `exploit`, …)
   still blocks, and on any other repository the same names and the bare word block as
@@ -2213,7 +2288,14 @@ and tracked by the pre-commit sync check).
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by
-  reading `.git/config` remotes rather than directory-name substring heuristics.
+  reading `.git/config` remotes rather than directory-name substring heuristics;
+  a remote read this way only widens the scan (an upstream remote), and the remote pass reads `git remote -v`.
+  The pass covers the configured remotes `git remote -v` lists when the commit is made, nothing else a later push may use:
+  a remote added afterwards, `git push <url>`,
+  a `branch.<name>.remote`, `branch.<name>.pushRemote` or `remote.pushDefault` set to a URL,
+  and a legacy `.git/remotes/<name>` or `.git/branches/<name>` file, which `git remote -v` does not list.
+  Refusing the pass when those are present would not close the gap, since the agent can add any of them after the commit,
+  so the hook does not inspect them.
 - **Fail-closed on indeterminate scope**: If the target repository scope cannot
   be verified deterministically, commands containing embargo terms fail closed.
 - **Fail-closed on unreadable files**: Invocations referencing message files
@@ -2240,6 +2322,18 @@ static scope.
 
 - **Unsandboxed execution**: Claude Code mods and hooks execute directly in the
   local Node runtime outside the container sandbox.
+- **Another readable tracker decides what is unrelated**: The tracker is the one the manifest committed at `HEAD`
+  of the command's directory names.
+  In a checkout the agent made itself, or after a local commit in the real one,
+  that `HEAD` manifest can name any private tracker the user can read on GitHub, such as another project's tracker,
+  and that tracker's own GitHub manifest confirms it; no repository has to be created.
+  Its `upstream_repo` then decides what is unrelated,
+  so the real upstream passes as unrelated, both as a `gh` target and in the remote pass.
+  Only the unrelated-repository pass is affected:
+  the tracker exemption then covers only that other private tracker.
+  agent-guard's `security-language` guard takes the tracker the same way,
+  but exempts only a destination GitHub reports private,
+  so there the same `HEAD` manifest lets text reach only another private repository.
 - **File inspection**: The hook inspects message files specified by `-F <file>`
   via the Claude Code plugin filesystem capability (`$.fs.read()`).
 - **Human-only escape hatch**: When legitimate post-coordinated-disclosure

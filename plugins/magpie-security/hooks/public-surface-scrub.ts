@@ -150,12 +150,23 @@ export interface ProjectRepos {
   trackerRepo?: string;
   upstreamRepo?: string;
   upstreamClonePath?: string;
-  isTrackerCheckout?: boolean;
 }
 
 /**
  * Cleans and validates a repository slug (owner/repo).
  * Filters out placeholders, TODOs, comments, and non-slug text like "not used".
+ * The value is its first word, without any `?query`, `#fragment` or trailing `/`, and a trailing
+ * `.git` is dropped (GitHub gives no repository a name ending in `.git`). After a URL scheme or an
+ * scp-like `user@host:` (`user@` optional) the next segment is the host, without any `:port`;
+ * otherwise a first segment with a dot is the host (a GitHub owner has none). Only an
+ * `owner/name` path on github.com, or on no host, is that plain `owner/name`. A host without a dot
+ * before a single segment (`https://gitserver/proj`, `git@gitserver:proj`) gives no value, since
+ * `gitserver/proj` would read as a plain `owner/name`. A value with an empty segment (`see:`,
+ * `org//proj`), or with neither a host nor a slash (`TBD`), gives no value either. Anything else
+ * keeps its host and path (`ghe.example.com/org/proj`, `git@ghe.example.com:proj`, `github.com/org`,
+ * `org/proj/tree/main`), which is not a plain slug
+ * (isPlainSlug), so no lookup reads it, since the hook cannot tell which repository it names; it is
+ * compared by its last segment only.
  */
 export function cleanRepoSlug(raw: string | undefined): string | undefined {
   if (!raw || typeof raw !== 'string') {
@@ -169,13 +180,43 @@ export function cleanRepoSlug(raw: string | undefined): string | undefined {
     trimmed.startsWith('not_used') ||
     trimmed === 'none' ||
     trimmed === 'n/a' ||
-    trimmed === '-' ||
-    !trimmed.includes('/')
+    trimmed === '-'
   ) {
     return undefined;
   }
-  const match = trimmed.match(/^([a-z0-9_.-]+\/[a-z0-9_.-]+)/);
-  return match ? match[1] : undefined;
+  let path = (trimmed.split(/[\s,]/)[0] ?? '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  let host: string | undefined;
+  const url = path.match(/^(?:https?|ssh|git):\/\/(?:[^@/]*@)?([^/]*)\/?(.*)$/);
+  // scp-like syntax, as git reads it: a colon before the first slash.
+  const scp = url ? undefined : path.match(/^(?:[^@/:]*@)?([^/:]+):(.*)$/);
+  if (url) {
+    host = url[1]?.replace(/:\d*$/, '');
+    path = url[2] ?? '';
+  } else if (scp) {
+    host = scp[1];
+    path = scp[2] ?? '';
+  } else if (!path.includes('/')) {
+    return undefined;
+  }
+  const segments = path.split('/');
+  if (segments.some((segment) => segment === '')) {
+    return undefined;
+  }
+  // A GitHub owner has no dot, so a first segment with one is a host.
+  if (host === undefined && segments[0]?.includes('.')) {
+    host = segments.shift();
+  }
+  const name = (segments.pop() ?? '').replace(/\.git$/, '');
+  if (!name) {
+    return undefined;
+  }
+  // A host without a dot before a single segment would read as a plain owner/name.
+  if (host !== undefined && !host.includes('.') && segments.length === 0) {
+    return undefined;
+  }
+  segments.push(name);
+  const slug = segments.join('/');
+  return host === undefined || (host === 'github.com' && segments.length === 2) ? slug : `${host}/${slug}`;
 }
 
 /**
@@ -228,6 +269,10 @@ export function parseProjectManifest(content: string): ProjectRepos {
  * 3. .apache-magpie-overrides/project.md
  * 4. ../.apache-magpie-overrides/project.md (if in sibling directory)
  * 5. user.md layers (including ~/.config/apache-magpie/user.md with $HOME expanded)
+ *
+ * The agent can write every one of these files, so their values may only widen the scan
+ * (`upstream_clone` marks a directory as upstream, `upstream_repo` adds an upstream).
+ * Nothing they say exempts a command: see {@link verifyProject}.
  */
 export async function resolveProjectConfig(
   readFile?: FileReader,
@@ -291,7 +336,6 @@ export async function resolveProjectConfig(
         const repos = parseProjectManifest(content);
         if (repos.trackerRepo && !merged.trackerRepo) {
           merged.trackerRepo = repos.trackerRepo;
-          merged.isTrackerCheckout = !path.startsWith('..') && !path.includes('/..');
         }
         if (repos.upstreamRepo && !merged.upstreamRepo) {
           merged.upstreamRepo = repos.upstreamRepo;
@@ -314,6 +358,327 @@ export async function resolveProjectConfig(
   }
 
   return merged;
+}
+
+/** What a lookup command exited with; the shape of `$.process.run`'s result. */
+export interface CommandRunResult {
+  exitCode: number;
+  stdout: string;
+}
+
+/** Runs a command by its argument vector, no shell: `$.process.run` in the hook. */
+export type CommandRunner = (
+  argv: readonly string[],
+  init?: { cwd?: string; env?: Record<string, string>; timeoutMs?: number }
+) => Promise<CommandRunResult>;
+
+/**
+ * Milliseconds all lookups of one evaluation may take together, as LOOKUP_BUDGET in
+ * plugins/magpie-security/skills/issue-fix/guards/security_language.py. Out of time, no exemption.
+ */
+export const LOOKUP_BUDGET_MS = 4000;
+
+const MANIFEST_PATH = '.apache-magpie-overrides/project.md';
+const MANIFEST_SLUG_RE = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+/**
+ * The most distinct repositories, and the most upstreams, whose names the unrelated pass looks up
+ * (githubRepositoryNames); with more, the command is scanned.
+ */
+export const MAX_NAMED_REPOSITORIES = 4;
+/** The `--jq` filter of the lookup for the names GitHub gives a repository (githubRepositoryNames). */
+const REPOSITORY_NAMES_JQ = '[.full_name, .parent.full_name, .source.full_name]';
+
+/**
+ * Whether a repository is written as a plain `owner/name`, the only form whose name the hook
+ * compares: gh also takes `HOST/OWNER/REPO`, URLs and `owner/name.git`, which name the same
+ * repository under another spelling, so such a target is scanned, never exempt. `owner/name.wiki`
+ * is the wiki of `owner/name`, so it is not plain either, and neither is an owner with a dot
+ * (`github.com/org`, `ghe.example.com/proj`), which names a host, never a GitHub owner.
+ */
+export function isPlainSlug(repo: string): boolean {
+  return (
+    MANIFEST_SLUG_RE.test(repo) && !repo.split('/')[0]?.includes('.') && !repo.endsWith('.git') && !repo.endsWith('.wiki')
+  );
+}
+
+/**
+ * The options of the hook's own `git` lookups, before the subcommand. The directory is the
+ * agent's choice, so its `.git/config` may be crafted, and the lookups run on the host, outside
+ * the sandbox: the `-c` pins turn off the repository config git would act on by running a
+ * program (`_GIT_SAFE_CONFIG` in tools/agent-guard/src/agent_guard/__init__.py, plus the `ext`
+ * and `file` transports, which a repository's own `protocol.<name>.allow` would otherwise
+ * re-enable), and `--no-lazy-fetch` keeps a partial clone from fetching a missing object from its
+ * promisor remote. git before 2.44 does not know that option and exits with an error, so the
+ * lookup fails and the command is scanned.
+ */
+export const GIT_SAFE_OPTIONS: readonly string[] = [
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  `core.hooksPath=${(globalThis as { process?: { platform?: string } }).process?.platform === 'win32' ? 'NUL' : '/dev/null'}`,
+  '-c',
+  'core.sshCommand=ssh',
+  '-c',
+  'protocol.allow=never',
+  '-c',
+  'protocol.https.allow=always',
+  '-c',
+  'protocol.ssh.allow=always',
+  '-c',
+  'protocol.ext.allow=never',
+  '-c',
+  'protocol.file.allow=never',
+  '-c',
+  'submodule.recurse=false',
+  '--no-lazy-fetch',
+];
+
+/** A partial clone does not fetch a missing object from its promisor remote (`_GIT_SAFE_ENV`). */
+export const GIT_SAFE_ENV: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: '1' };
+
+/** Whether argv is one of the lookups verifyProject and the remote pass make, and nothing else. */
+function isScrubLookup(argv: readonly string[]): boolean {
+  const [tool, sub, ...rest] = argv;
+  if (tool === 'git') {
+    return (
+      (sub === 'show' && rest.length === 1 && rest[0] === `HEAD:${MANIFEST_PATH}`) ||
+      (sub === 'remote' && rest.length === 1 && rest[0] === '-v')
+    );
+  }
+  if (tool !== 'gh' || sub !== 'api') return false;
+  const slug = (rest[0] ?? '').match(/^repos\/([^/]+\/[^/]+)(\/contents\/.+)?$/);
+  if (!slug || !isPlainSlug(slug[1] ?? '')) return false;
+  if (slug[2] === `/contents/${MANIFEST_PATH}`) {
+    return rest.length === 3 && rest[1] === '-H' && rest[2] === 'Accept: application/vnd.github.raw';
+  }
+  return (
+    slug[2] === undefined &&
+    rest.length === 3 &&
+    rest[1] === '--jq' &&
+    (rest[2] === '.visibility' || rest[2] === REPOSITORY_NAMES_JQ)
+  );
+}
+
+/**
+ * The runner the hook hands `$.process.run` to: it runs only the scrub's own lookups (reading the
+ * manifest committed at HEAD, listing the remotes, two `gh api` reads of the tracker, and the
+ * names GitHub gives a repository), and runs every `git` one with GIT_SAFE_OPTIONS and
+ * GIT_SAFE_ENV. It passes on only the directory, the time limit and the environment. Anything
+ * else rejects, which the lookup reads as a failure: no exemption. inspect_mods.py (the mod
+ * doctor) vets only the exact call that hands it `$.process.run`, in this file.
+ */
+export function scrubLookupRunner(run: CommandRunner): CommandRunner {
+  return async (argv, init) => {
+    if (!isScrubLookup(argv)) {
+      throw new Error(`public-surface-scrub: not a scrub lookup: ${argv.join(' ')}`);
+    }
+    const passed: { cwd?: string; env?: Record<string, string>; timeoutMs?: number } = {};
+    if (init?.cwd !== undefined) passed.cwd = init.cwd;
+    if (init?.timeoutMs !== undefined) passed.timeoutMs = init.timeoutMs;
+    if (argv[0] !== 'git') {
+      if (init?.env !== undefined) passed.env = init.env;
+      return run(argv, passed);
+    }
+    passed.env = { ...(init?.env ?? {}), ...GIT_SAFE_ENV };
+    return run(['git', ...GIT_SAFE_OPTIONS, ...argv.slice(1)], passed);
+  };
+}
+
+/** The value cell of the `` | `key` | value | `` row of a manifest text, or undefined. */
+export function manifestCell(text: string, key: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line
+      .trim()
+      .replace(/^\|+|\|+$/g, '')
+      .split('|')
+      .map((c) => c.trim());
+    if (cells.length >= 2 && cells[0] === `\`${key}\``) {
+      return cells[1];
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The `owner/name` slugs of a cell that holds nothing else (backticked or not, comma or
+ * whitespace separated); any other word, such as a TODO note or a placeholder, declares nothing.
+ */
+export function cellSlugs(cell: string | undefined): Set<string> {
+  const tokens = (cell ?? '')
+    .replace(/`/g, ' ')
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  return tokens.length > 0 && tokens.every((t) => MANIFEST_SLUG_RE.test(t)) ? new Set(tokens) : new Set();
+}
+
+/** The project as the tracker's committed manifest on GitHub confirms it. */
+export interface VerifiedProject {
+  tracker: string;
+  /** `upstream_repo` of the tracker's GitHub manifest; empty when it names none. */
+  githubUpstreams: Set<string>;
+  /** `upstream_repo` of the manifest committed at HEAD of the checkout. */
+  localUpstreams: Set<string>;
+}
+
+/**
+ * Runs lookups under one wall-clock budget, starting at the first lookup, and keeps each
+ * answer for the evaluation. A lookup that fails, exits non-zero, or runs out of time is null.
+ */
+export function createLookup(
+  run: CommandRunner | undefined,
+  budgetMs: number = LOOKUP_BUDGET_MS
+): (argv: readonly string[], cwd?: string) => Promise<string | null> {
+  let deadline: number | undefined;
+  const answers = new Map<string, Promise<string | null>>();
+  const once = async (argv: readonly string[], cwd?: string): Promise<string | null> => {
+    if (!run) return null;
+    deadline ??= Date.now() + budgetMs;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+    // The engine kills the child and rejects at timeoutMs; the timer also covers a runner that
+    // ignores it, where the runtime has one.
+    const timers = globalThis as {
+      setTimeout?: (fn: () => void, ms: number) => unknown;
+      clearTimeout?: (id: unknown) => void;
+    };
+    let timer: unknown;
+    try {
+      const ran = run(argv, { ...(cwd ? { cwd } : {}), timeoutMs: Math.ceil(remaining) });
+      const result = timers.setTimeout
+        ? await Promise.race([
+            ran,
+            new Promise<null>((resolve) => {
+              timer = timers.setTimeout?.(() => resolve(null), remaining);
+            }),
+          ])
+        : await ran;
+      if (!result || result.exitCode !== 0 || typeof result.stdout !== 'string') return null;
+      return result.stdout;
+    } catch {
+      return null;
+    } finally {
+      if (timer !== undefined) timers.clearTimeout?.(timer);
+    }
+  };
+  return (argv, cwd) => {
+    const key = JSON.stringify([cwd ?? '', ...argv]);
+    let answer = answers.get(key);
+    if (!answer) {
+      answer = once(argv, cwd);
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+}
+
+/**
+ * The project's tracker and upstreams from sources the agent cannot write, or null.
+ *
+ * The same rule as `_is_private_destination` in
+ * plugins/magpie-security/skills/issue-fix/guards/security_language.py: the tracker is the one
+ * `tracker_repo` of the manifest committed at HEAD of the checkout (`git show`, never the working
+ * tree), and the tracker's own manifest on GitHub's default branch must name itself
+ * `tracker_repo`, and GitHub must report the tracker private (a public repository can name
+ * itself the tracker too). Any failed lookup, or a manifest without exactly that, is null.
+ */
+export async function verifyProject(
+  lookup: (argv: readonly string[], cwd?: string) => Promise<string | null>,
+  dir: string | undefined
+): Promise<VerifiedProject | null> {
+  const local = await lookup(['git', 'show', `HEAD:${MANIFEST_PATH}`], dir);
+  if (local === null) return null;
+  const trackers = cellSlugs(manifestCell(local, 'tracker_repo'));
+  if (trackers.size !== 1) return null;
+  const [tracker] = [...trackers] as [string];
+  const remote = await lookup([
+    'gh',
+    'api',
+    `repos/${tracker}/contents/${MANIFEST_PATH}`,
+    '-H',
+    'Accept: application/vnd.github.raw',
+  ]);
+  if (remote === null) return null;
+  const confirmed = cellSlugs(manifestCell(remote, 'tracker_repo'));
+  if (confirmed.size !== 1 || !confirmed.has(tracker)) return null;
+  // `visibility`, not `private`: an `internal` repository on GitHub Enterprise also reports
+  // `private: true`, and is not private.
+  const visibility = await lookup(['gh', 'api', `repos/${tracker}`, '--jq', '.visibility']);
+  if (visibility?.trim() !== 'private') return null;
+  return {
+    tracker,
+    githubUpstreams: cellSlugs(manifestCell(remote, 'upstream_repo')),
+    localUpstreams: cellSlugs(manifestCell(local, 'upstream_repo')),
+  };
+}
+
+/**
+ * An upstream, or a fork of one: the same name under any owner (and, for an upstream on another
+ * host, `host/owner/name`, under any host). A repository not written as a plain `owner/name`
+ * (isPlainSlug) may be either, so it counts as one.
+ */
+export function isUpstreamOrFork(repo: string, upstreams: ReadonlySet<string>): boolean {
+  if (!isPlainSlug(repo)) return true;
+  const name = repo.split('/')[1];
+  return [...upstreams].some((up) => up === repo || up.split('/').pop() === name);
+}
+
+/**
+ * The names GitHub gives a repository, lower-cased: its own after any rename or transfer (GitHub
+ * redirects the old name, and gh follows the redirect), and, for a fork, its parent's and its
+ * source's. Null when the lookup fails or answers anything but those names.
+ */
+export async function githubRepositoryNames(
+  lookup: (argv: readonly string[], cwd?: string) => Promise<string | null>,
+  repo: string
+): Promise<string[] | null> {
+  const answer = await lookup(['gh', 'api', `repos/${repo}`, '--jq', REPOSITORY_NAMES_JQ]);
+  if (answer === null) return null;
+  let names: unknown;
+  try {
+    names = JSON.parse(answer);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(names) || names.length !== 3 || typeof names[0] !== 'string') return null;
+  if (names.some((n) => n !== null && typeof n !== 'string')) return null;
+  return names.filter((n): n is string => typeof n === 'string').map((n) => n.toLowerCase());
+}
+
+/**
+ * The `owner/name` of a remote URL on github.com (`https://github.com/owner/name`,
+ * `ssh://github.com/owner/name`, `git://github.com/owner/name`, `user@github.com:owner/name`, any
+ * with `.git`), or undefined for anything else, such as a local path, whose repository the hook
+ * cannot tell. A remote on another host, or behind an ssh host alias, is undefined too: the
+ * lookups ask github.com, which may hold another repository of the same `owner/name`, the same
+ * reason a gh target on another host is scanned (isPlainSlug).
+ */
+export function slugFromRemoteUrl(url: string): string | undefined {
+  const match = url
+    .trim()
+    .toLowerCase()
+    .match(/^(?:(?:https?|ssh|git):\/\/(?:[^@/\s]+@)?([^/\s]+)\/|[^@/\s]+@([^:/\s]+):)([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/);
+  const host = (match?.[1] ?? match?.[2])?.replace(/:\d*$/, '');
+  const slug = match?.[3];
+  return host === 'github.com' && slug && isPlainSlug(slug) ? slug : undefined;
+}
+
+/**
+ * Every repository `git remote -v` prints (fetch and push URLs, after `insteadOf`,
+ * `pushInsteadOf` and `pushurl`), or null when a line is not a remote whose `owner/name` the
+ * hook can read: then the directory's repository is unknown.
+ */
+export function remoteSlugsFromGit(output: string): string[] | null {
+  const slugs: string[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    // A partial clone's fetch line ends in its filter: `origin\t<url> (fetch) [blob:none]`.
+    const url = line.match(/^\S+\t(\S+) \((?:fetch|push)\)(?: \[[^\]\s]+\])?$/)?.[1];
+    const slug = url === undefined ? undefined : slugFromRemoteUrl(url);
+    if (slug === undefined) return null;
+    slugs.push(slug);
+  }
+  return slugs;
 }
 
 export interface ShellSubcommand {
@@ -2293,6 +2658,17 @@ function markWholeGhCommandScanned(result: ParsedSubcommand, tokens: string[], g
 }
 
 /**
+ * What a directory's `.git/config` says about it. It only widens the scan (an upstream remote)
+ * or picks a candidate for the remote pass, which reads the remotes from `git remote -v`.
+ */
+export interface RemoteInfo {
+  hasTrackerRemote?: boolean;
+  isUpstream: boolean;
+  determined: boolean;
+  detectedUpstreamSlug?: string;
+}
+
+/**
  * Inspects a directory's .git/config to determine if it points to tracker_repo or upstream_repo.
  * Strict exact owner/repo slug matching is enforced (no substring .includes).
  * If both remotes exist, upstream takes precedence.
@@ -2301,9 +2677,9 @@ export async function inspectDirectoryRemote(
   dir: string | undefined,
   projectConfig: ProjectRepos,
   readFile?: FileReader
-): Promise<{ isTracker: boolean; hasTrackerRemote?: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string }> {
+): Promise<RemoteInfo> {
   if (!readFile) {
-    return { isTracker: false, isUpstream: false, determined: false };
+    return { isUpstream: false, determined: false };
   }
 
   const gitConfigPath = resolvePath(dir, '.git/config');
@@ -2354,7 +2730,7 @@ export async function inspectDirectoryRemote(
   }
 
   if (!configContent) {
-    return { isTracker: false, isUpstream: false, determined: false };
+    return { isUpstream: false, determined: false };
   }
 
   try {
@@ -2368,13 +2744,14 @@ export async function inspectDirectoryRemote(
     }
 
     if (urls.length === 0) {
-      return { isTracker: false, isUpstream: false, determined: false };
+      return { isUpstream: false, determined: false };
     }
 
     const trackerSlug = projectConfig.trackerRepo?.toLowerCase();
     const upstreamSlug = projectConfig.upstreamRepo?.toLowerCase();
-    const upstreamRepoName = upstreamSlug?.includes('/') ? upstreamSlug.split('/')[1] : upstreamSlug;
-    const trackerRepoName = trackerSlug?.includes('/') ? trackerSlug.split('/')[1] : trackerSlug;
+    // The name is the last segment: cleanRepoSlug keeps the host of a repository on another one.
+    const upstreamRepoName = upstreamSlug?.split('/').pop();
+    const trackerRepoName = trackerSlug?.split('/').pop();
 
     const extractSlugFromUrl = (url: string): string | undefined => {
       if (!url) return undefined;
@@ -2422,19 +2799,16 @@ export async function inspectDirectoryRemote(
           return extracted === trackerSlug || Boolean(trackerRepoName && extracted?.endsWith(`/${trackerRepoName}`));
         })
       : false;
-    const isTracker = !isUpstream && hasTrackerRemote;
-
     const anySlugParsed = urls.some((u) => extractSlugFromUrl(u) !== undefined);
 
     return {
-      isTracker,
       hasTrackerRemote,
       isUpstream,
       determined: anySlugParsed,
       detectedUpstreamSlug,
     };
   } catch {
-    return { isTracker: false, isUpstream: false, determined: false };
+    return { isUpstream: false, determined: false };
   }
 }
 
@@ -2444,6 +2818,13 @@ export interface EvaluationOptions {
   env?: { [key: string]: string | undefined };
   readFile?: FileReader;
   projectConfig?: ProjectRepos;
+  /**
+   * Runs the git and gh lookups that confirm an exemption (verifyProject, the destination's
+   * visibility); absent, nothing is exempt and every command is scanned.
+   */
+  runCommand?: CommandRunner;
+  /** The budget for those lookups; LOOKUP_BUDGET_MS when absent. */
+  lookupBudgetMs?: number;
 }
 
 /**
@@ -2739,10 +3120,18 @@ export async function evaluatePublicSurfaceCommand(
   // The same, for earlier segments of this line only (`export GH_HOST=...`, `eval`, `source`, a
   // conditional `cd`, ...), not the inherited environment.
   let priorSegmentRedirect = false;
+  // The lookups that confirm an exemption run in the hook's own environment, so an inherited
+  // variable that repoints git or gh would repoint them too: then nothing is exempt.
+  // GIT_CONFIG_PARAMETERS carries inherited `-c` settings: GIT_SAFE_OPTIONS overrides only the
+  // keys it names, so an inherited `url.<base>.insteadOf` would still rewrite `git remote -v`.
+  const lookupsTrusted = ![...REPOSITORY_SELECTING_ENV_VARS, ...GH_CONTEXT_ENV_VARS, 'GIT_CONFIG_PARAMETERS'].some(
+    (name) => name !== 'HOME' && Boolean(options?.env?.[name])
+  );
+  const lookup = createLookup(lookupsTrusted ? options?.runCommand : undefined, options?.lookupBudgetMs);
 
   let hasSeenConditional = false;
   let hasSeenPipeOrBackground = false;
-  for (const item of subcommands) {
+  subcommandLoop: for (const item of subcommands) {
     if (item.subshellDepthDeltaBefore) {
       for (let d = 0; d < item.subshellDepthDeltaBefore; d++) {
         subshellCwdStack.push(virtualCwd);
@@ -2867,25 +3256,43 @@ export async function evaluatePublicSurfaceCommand(
     const projectConfig = options?.projectConfig ?? (await resolveProjectConfig(options?.readFile, effectiveDir, options?.env));
     const trackerRepo = projectConfig.trackerRepo?.toLowerCase();
     let upstreamRepo = projectConfig.upstreamRepo?.toLowerCase();
-    // Set when the tracker cwd exemption was skipped under the session-root fallback.
+    // Set when the command runs in what looks like the tracker checkout under the session-root fallback.
     let trackerFallbackHint: string | undefined;
+    // Set when a gh command without a repository flag runs in what looks like the tracker checkout.
+    let trackerHint: string | undefined;
 
-    // 1. Exemption: Subcommand explicitly targets the private security tracker
-    // GraphQL mutations address resources by global Node IDs, which the hook cannot resolve;
-    // therefore a GraphQL mutation is NEVER exempt, even if targeted at tracker or with GH_REPO=<tracker>
-    // Neither this exemption nor the unrelated-repository skip (step 4) trusts a target unless the
-    // command is a simple gh command (readGhTarget), sets none of GH_CONTEXT_ENV_VARS, inherits
-    // none of them but HOME, and follows no earlier segment of the line that may have changed the
-    // environment. Everything else is scanned.
+    // Exemptions rest only on what the agent cannot write. The local manifests and user.md
+    // (projectConfig) and the directory's remotes may only widen the scan; a candidate found
+    // below is confirmed by verifyProject (git HEAD and GitHub) only when the subcommand would
+    // otherwise be blocked, so GitHub is asked only then. Any failed lookup means no exemption.
+    //   'target': an explicit target that is the verified private tracker, or a repository
+    //     that is neither an upstream nor a fork of one, under the name written or any name GitHub
+    //     gives it (the tracker's GitHub manifest must name the upstream, and local values may
+    //     only add upstreams);
+    //   'remote': a git command (commit, tag, merge) in a checkout whose remotes, as
+    //     `git remote -v` resolves them, are on the same terms neither an upstream nor a fork of
+    //     one. Never a gh command without a target, nor under the session-root fallback.
+    let exemption: 'target' | 'remote' | undefined;
+
+    // A target is trusted only when the command is a simple gh command (readGhTarget), sets none
+    // of GH_CONTEXT_ENV_VARS, inherits none of them but HOME, and follows no earlier segment of
+    // the line that may have changed the environment. Everything else is scanned.
     const targetTrusted =
       parsed.ghSimple === true &&
       parsed.setsGhContext !== true &&
       !GH_CONTEXT_ENV_VARS.some((name) => name !== 'HOME' && Boolean(options?.env?.[name])) &&
       !redirectedByEarlierSegment;
-    if (parsed.targetRepo && trackerRepo && parsed.targetRepo === trackerRepo && targetTrusted) {
-      if (!parsed.isGraphqlMutation) {
-        finishSubcommand();
-        continue;
+
+    // 1. An explicit target. GraphQL mutations address resources by global Node IDs, which the
+    // hook cannot resolve; therefore a GraphQL mutation is NEVER exempt, whatever its target.
+    if (parsed.targetRepo) {
+      if (/[$`]/.test(parsed.targetRepo)) {
+        // A target holding shell variables ($VAR, `cmd`) fails closed as dynamic input.
+        parsed.hasDynamicInput = true;
+      } else if (targetTrusted && !parsed.isGraphqlMutation && isPlainSlug(parsed.targetRepo)) {
+        // `github.com/org/proj`, a URL or `org/proj.git` names a repository under another
+        // spelling: scanned, never compared by name.
+        exemption = 'target';
       }
     }
 
@@ -2900,8 +3307,7 @@ export async function evaluatePublicSurfaceCommand(
     }
 
     // 3. Inspect directory remote from .git/config
-    let remoteInfo: { isTracker: boolean; hasTrackerRemote?: boolean; isUpstream: boolean; determined: boolean; detectedUpstreamSlug?: string } = {
-      isTracker: false,
+    let remoteInfo: RemoteInfo = {
       isUpstream: isWorkingDirUpstreamClone,
       determined: isWorkingDirUpstreamClone,
     };
@@ -2919,40 +3325,15 @@ export async function evaluatePublicSurfaceCommand(
       }
     }
 
-    const upstreamRepoName = upstreamRepo?.includes('/') ? upstreamRepo.split('/')[1] : upstreamRepo;
-
-    // 4. Repository scoping: Subcommands targeting upstream or a contributor's fork of upstream must be scrubbed.
-    // Subcommands targeting an explicit unrelated repository (e.g. adopter docs, framework) pass unchecked.
-    const isTargetUpstreamOrFork =
-      parsed.targetRepo &&
-      upstreamRepo &&
-      (parsed.targetRepo === upstreamRepo ||
-        (upstreamRepoName && parsed.targetRepo.endsWith(`/${upstreamRepoName}`)));
-
-    if (parsed.targetRepo && !isTargetUpstreamOrFork) {
-      // If the target repository contains shell variables ($VAR, `cmd`), fail closed as dynamic input.
-      const isDynamicTarget = /[$`]/.test(parsed.targetRepo);
-      if (isDynamicTarget) {
-        parsed.hasDynamicInput = true;
-      } else if (!upstreamRepo) {
-        // Upstream repo is not configured: cannot exempt, fall through to term scan instead of blocking
-      } else if (!targetTrusted) {
-        // gh may not post where the target says: scan instead of skipping it as unrelated
-      } else {
-        finishSubcommand();
-        continue; // Verified non-upstream target repo
-      }
-    }
-
     // Whether the command's repository context is redirected away from the directory it
     // runs in, so the directory's remote says nothing about where it lands. Shared by the
-    // tracker exemption (step 5) and the framework-identifier check below.
+    // remote exemption (step 4) and the framework-identifier check below.
     const repoContextRedirected = isRepoContextRedirected(parsed, isRedirectedByPriorCommand);
 
-    // 5. For commands without explicit repo flag, determine repository from git context
+    // 4. For commands without explicit repo flag, determine repository from git context
     if (!parsed.targetRepo) {
       // GraphQL mutations address resources by global Node IDs, which the hook cannot resolve.
-      // Therefore, a GraphQL mutation is NEVER exempt, regardless of whether cwd is the tracker.
+      // Therefore, a GraphQL mutation is NEVER exempt, whatever the directory.
       if (parsed.isGraphqlMutation) {
         // Proceed directly to inspection
       } else if (repoContextRedirected) {
@@ -2962,25 +3343,72 @@ export async function evaluatePublicSurfaceCommand(
         // A gh command that is not simple (a selector positional, an unknown flag, ...), or runs
         // under a gh context variable or after an earlier env-changing segment, may not post to
         // the directory's repository: scan it.
-      } else if (remoteInfo.determined) {
-        if (remoteInfo.isTracker && !parsed.isLiteralUnknownEndpoint) {
-          if (options?.isSessionRootFallback) {
-            // When scope comes from session-root fallback, cwd might not reflect an earlier cd ../<upstream>.
-            // Do NOT apply tracker exemption; fall through to term scan!
-            trackerFallbackHint = trackerRepo;
-          } else {
-            finishSubcommand();
-            continue; // Safe tracker repository
-          }
-        } else if (upstreamRepo && !remoteInfo.isUpstream && !parsed.isLiteralUnknownEndpoint) {
-          finishSubcommand();
-          continue; // Known non-upstream remote (only safe when upstreamRepo is known)
+      } else if (remoteInfo.determined && !remoteInfo.isUpstream && !parsed.isLiteralUnknownEndpoint) {
+        if (options?.isSessionRootFallback) {
+          // Under the session-root fallback the directory is where the session started, and the
+          // command may run after an earlier `cd ../<upstream>`: scan it.
+          if (remoteInfo.hasTrackerRemote) trackerFallbackHint = trackerRepo;
+        } else if (parsed.commandType.startsWith('gh ')) {
+          // gh picks the repository from more than the remotes git lists (the
+          // `remote.<name>.gh-resolved` setting, ssh host aliases), all in agent-writable config:
+          // a gh command passes only by naming its repository.
+          if (remoteInfo.hasTrackerRemote && trackerRepo && isPlainSlug(trackerRepo)) trackerHint = trackerRepo;
+        } else {
+          exemption = 'remote';
         }
       }
     }
 
+    let exemptionAnswer: Promise<boolean> | undefined;
+    const exemptionHolds = (): Promise<boolean> => {
+      exemptionAnswer ??= (async () => {
+        if (!exemption) return false;
+        const verified = await verifyProject(lookup, effectiveDir);
+        if (!verified) return false;
+        // The upstreams whose names GitHub is asked for, and every upstream a repository is
+        // compared with: a local upstream_repo that is not a plain `owner/name` (on another host)
+        // is compared by its name only, never looked up.
+        const upstreams = new Set([...verified.githubUpstreams, ...verified.localUpstreams]);
+        if (upstreamRepo && isPlainSlug(upstreamRepo)) upstreams.add(upstreamRepo);
+        const compared = new Set(upstreams);
+        if (upstreamRepo) compared.add(upstreamRepo);
+        if (exemption === 'target' && parsed.targetRepo === verified.tracker) {
+          return !compared.has(verified.tracker) && verified.tracker !== FRAMEWORK_REPO;
+        }
+        // Unrelated only against a known upstream: with none on GitHub, any target may be it.
+        if (verified.githubUpstreams.size === 0) return false;
+        // The directory's repositories as git resolves them (`insteadOf`, `pushurl`), not as
+        // `.git/config` spells them.
+        let repos: string[] = [parsed.targetRepo ?? ''];
+        if (exemption === 'remote') {
+          const listed = await lookup(['git', 'remote', '-v'], effectiveDir);
+          repos = (listed === null ? null : remoteSlugsFromGit(listed)) ?? [];
+        }
+        if (repos.length === 0 || repos.some((repo) => isUpstreamOrFork(repo, compared))) return false;
+        // Each name lookup is a `gh api` call on the host, and the agent can add remotes or
+        // upstreams at will: past a few repositories, scan instead of looking them up.
+        const distinct = [...new Set(repos)];
+        if (distinct.length > MAX_NAMED_REPOSITORIES || upstreams.size > MAX_NAMED_REPOSITORIES) return false;
+        // A renamed or transferred repository answers to its old name, and a fork may carry
+        // another name: compare the names GitHub gives each repository with the names GitHub
+        // gives each upstream, so a manifest that still spells the upstream's old name keeps it.
+        const [upstreamNames, named] = await Promise.all([
+          Promise.all([...upstreams].map((up) => githubRepositoryNames(lookup, up))),
+          Promise.all(distinct.map((repo) => githubRepositoryNames(lookup, repo))),
+        ]);
+        if (upstreamNames.some((names) => names === null)) return false;
+        for (const names of upstreamNames) for (const name of names ?? []) compared.add(name);
+        return named.every((names) => names !== null && !names.some((name) => isUpstreamOrFork(name, compared)));
+      })();
+      return exemptionAnswer;
+    };
+
     // If dynamic input (stdin -, heredoc, command substitution, variable, pipe, gh pr create --fill, git commit --amend/reuse) is present
     if (parsed.hasDynamicInput) {
+      if (await exemptionHolds()) {
+        finishSubcommand();
+        continue;
+      }
       // First check if the commandLine itself explicitly carries forbidden terms
       const dynamicTerms = findForbiddenTerms(commandLine);
       if (dynamicTerms.length > 0) {
@@ -3015,6 +3443,10 @@ export async function evaluatePublicSurfaceCommand(
     for (const file of parsed.referencedFiles) {
       const resolvedPath = resolvePath(effectiveDir, file);
       if (!options?.readFile) {
+        if (await exemptionHolds()) {
+          finishSubcommand();
+          continue subcommandLoop;
+        }
         return {
           blocked: true,
           matchedTerms: [],
@@ -3025,6 +3457,10 @@ export async function evaluatePublicSurfaceCommand(
       try {
         const content = await options.readFile(resolvedPath);
         if (content === null || content === undefined || typeof content !== 'string') {
+          if (await exemptionHolds()) {
+            finishSubcommand();
+            continue subcommandLoop;
+          }
           return {
             blocked: true,
             matchedTerms: [],
@@ -3033,6 +3469,10 @@ export async function evaluatePublicSurfaceCommand(
         }
         candidateTexts.push(content);
       } catch {
+        if (await exemptionHolds()) {
+          finishSubcommand();
+          continue subcommandLoop;
+        }
         return {
           blocked: true,
           matchedTerms: [],
@@ -3076,6 +3516,10 @@ export async function evaluatePublicSurfaceCommand(
     });
 
     if (matched.length > 0) {
+      if (await exemptionHolds()) {
+        finishSubcommand();
+        continue;
+      }
       const uniqueTerms = Array.from(new Set(matched));
       let reason = generateBlockingReason(parsed.commandType, uniqueTerms);
       const vettedHint = vettedRouteHint(parsed);
@@ -3086,12 +3530,18 @@ export async function evaluatePublicSurfaceCommand(
         configuredUpstream: projectConfig.upstreamRepo,
         effectiveTarget,
         remotesAreFramework: remoteInfo.determined && remoteInfo.isUpstream,
-        remotesAreTracker: remoteInfo.isTracker || Boolean(remoteInfo.hasTrackerRemote) || Boolean(trackerFallbackHint),
+        remotesAreTracker: Boolean(remoteInfo.hasTrackerRemote) || Boolean(trackerFallbackHint),
         redirected: repoContextRedirected,
         text: combinedText,
       });
       if (nameHint) {
         reason += `\n\n${nameHint}`;
+      }
+      if (exemption) {
+        reason +=
+          '\n\nThe private-tracker exemption and the pass for a repository unrelated to the upstream are read ' +
+          "from the tracker's committed `.apache-magpie-overrides/project.md` on GitHub and from GitHub reporting " +
+          'the tracker private; they could not be confirmed for this command, so it was scanned.';
       }
       if (trackerFallbackHint) {
         // The Bash tool call carries no cwd, so a command run in the tracker checkout cannot be
@@ -3102,9 +3552,13 @@ export async function evaluatePublicSurfaceCommand(
             '\nThe current directory of this command could not be determined, so the private-tracker exemption ' +
             'was not applied. A git command has no repository flag; the exemption needs a known working directory ' +
             'inside the tracker checkout.';
-        } else {
+        } else if (isPlainSlug(trackerFallbackHint)) {
+          // Only a plain `owner/name` target can be exempt (isPlainSlug); any other is scanned.
           reason += `\nIf this command targets the private tracker, name it explicitly: \`--repo ${trackerFallbackHint}\`.`;
         }
+      } else if (trackerHint) {
+        // gh may resolve the directory to another repository than its remotes say.
+        reason += `\nIf this command targets the private tracker, name it explicitly: \`--repo ${trackerHint}\`.`;
       }
       return {
         blocked: true,
@@ -3239,6 +3693,7 @@ export function register(on: any): void {
               return null;
             }
           },
+          runCommand: scrubLookupRunner((argv, init) => $.process.run(argv, init)),
         });
       } catch (error) {
         // A gate that throws must not let the command through: fail closed,
