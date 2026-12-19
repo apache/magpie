@@ -43,7 +43,7 @@ Freehand has **no built-in sandbox and no approval prompt**: commands run direct
 
 ## Spec-loop runner
 
-Freehand can be invoked headlessly via `freehand -p "<prompt>" --json` (one JSON event per line on stdout) in `tools/spec-loop/`.
+Freehand can be invoked headlessly via `freehand -p "<prompt>" --json` (one JSON event per line on stdout) in `tools/spec-loop/`; see [`tools/spec-loop/README.md`](../../../tools/spec-loop/README.md) and [`spec-loop-runner.md`](../../../tools/spec-loop/specs/spec-loop-runner.md) for the runner contract, effort mapping, and safety boundary.
 
 ## Known limitations
 
