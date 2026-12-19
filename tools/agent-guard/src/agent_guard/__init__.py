@@ -4843,7 +4843,7 @@ USAGE_EXIT = 64
 # them and the hook commands stay as they were.
 from .harnesses.antigravity import antigravity_main  # noqa: E402
 from .harnesses.claude import claude_event, main  # noqa: E402
-from .harnesses.codex import codex_main  # noqa: E402
+from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
@@ -4859,7 +4859,8 @@ def cli(argv: list[str] | None = None) -> int:
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
     camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
-    :func:`claude_event`.
+    :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
+    ``model``, which routes it to the Codex handler (no ``ask``).
     ``--opencode`` → the OpenCode adapter (:func:`opencode_main`).
     ``--pi`` / ``--goose`` → the Pi extension and the Goose hook, which use
     the same ``{"command", "cwd"}``
@@ -4901,6 +4902,9 @@ def cli(argv: list[str] | None = None) -> int:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
             return grok_event(event)
+        # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
+        if isinstance(event, dict) and "turn_id" in event and "model" in event:
+            return codex_event(event)
         return claude_event(event)
     if args and args[0] == "--check":
         return check_main(args[1:])

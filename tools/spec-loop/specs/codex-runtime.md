@@ -96,7 +96,12 @@ tool adapters, and uses its own sandbox, rules, and approvals.
     deny schema, including unified exec. Ordinary commands never receive an
     implicit hook approval. The framework checkout's registration starts
     `tools/agent-guard/src` from the git root as
-    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`. A snapshot
+    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, and blocks with
+    exit 2 (reason on stderr) when it is not inside a git checkout or when the
+    engine exits non-zero, because Codex runs the command after a hook exit of
+    1. The plugin hook runs the engine without `--codex`; an event carrying
+    both `turn_id` and `model` is answered like `--codex`, never with `ask`,
+    which Codex does not support. A snapshot
     install registers the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
     which reads the snapshot's version from `.apache-magpie/pyproject.toml` and
     starts the user-staged read-only copy
@@ -109,7 +114,7 @@ tool adapters, and uses its own sandbox, rules, and approvals.
     `magpie-python` installed the hook blocks with exit 2 and prints the two
     install commands (#2488). The plugin-owned engine is preferred for routine adopters.
 11. Project trust and /hooks definition trust are independent operator decisions.
-    Hook errors can fail open, interactive write_stdin input is not rechecked,
+    Hook errors can fail open (the plugin route does), interactive write_stdin input is not rechecked,
     and editing a workspace-owned engine does not renew definition trust.
 12. Static lint checks the project engine's existence (on a snapshot install,
     that the hook loads the staged copy and that the copy of the snapshot's
@@ -152,7 +157,7 @@ tool adapters, and uses its own sandbox, rules, and approvals.
    validator rejects missing engines and disabled hooks, while plugin mode
    explicitly leaves plugin trust uninspected.
 9. The native rule evaluator classifies both vetted read prefixes as allow
-   and the four write prefixes as prompt; extra launcher flags do not match.
+   and the seven write prefixes per launcher as prompt; extra launcher flags do not match.
 10. Source-only edits trigger plugin-copy regeneration in commit and PR checks.
 
 ## Validation
