@@ -19,8 +19,9 @@ event they send and the decision they read back. Not a harness of its own;
 each of the two adapters keeps what only its harness knows."""
 
 import json
-import sys
 from typing import Any
+
+from .. import ALLOW_EXIT, DENY_EXIT, emit, writable
 
 
 def bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
@@ -34,9 +35,12 @@ def bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
     return str(tool_input.get("command", "")), cwd if isinstance(cwd, str) else None, tool_input
 
 
-def emit_decision(decision: str, reason: str) -> None:
-    """Write a ``deny`` or ``ask`` decision in the shared hook schema."""
-    json.dump(
+def emit_decision(decision: str, reason: str) -> int:
+    """Write a ``deny`` or ``ask`` decision in the shared hook schema; return
+    the exit code: ``ALLOW_EXIT``, so the harness reads the decision, or
+    ``DENY_EXIT`` (a block) when it could not be written."""
+    reason = writable(reason)
+    text = json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
@@ -44,6 +48,5 @@ def emit_decision(decision: str, reason: str) -> None:
                 "permissionDecisionReason": reason,
             }
         },
-        sys.stdout,
     )
-    sys.stdout.write("\n")
+    return ALLOW_EXIT if emit("stdout", text + "\n") else DENY_EXIT
