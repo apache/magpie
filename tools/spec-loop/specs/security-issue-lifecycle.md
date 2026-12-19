@@ -592,6 +592,39 @@ publication, with a human gate and an audit-log entry at every step.
   A command aimed at `tracker_repo` by an explicit `--repo` is exempt;
   one aimed at `upstream_repo` or run in an upstream working tree is
   scanned, and unrelated repositories pass unchecked.
+  Both the exemption and the pass rest only on what the agent cannot write:
+  the tracker named by the manifest committed at `HEAD`, confirmed by its own
+  `.apache-magpie-overrides/project.md` on GitHub naming itself
+  `tracker_repo` and by GitHub reporting it private, with `upstream_repo`
+  from that GitHub manifest; local manifests and `user.md` only add
+  upstreams (a URL, `user@host:`, `github.com/` or `.git` spelling of
+  exactly `owner/name` on github.com counts as its plain `owner/name`;
+  only the value's first word is read, and one that names no
+  repository, such as `TBD`, `see: owner/name` or an absolute local
+  path, adds no upstream;
+  a relative or `~` path counts by its last segment;
+  a host without a dot followed by a single segment, such as
+  `https://gitserver/name` or `git@gitserver:name`, adds no upstream,
+  since it would read as a plain `owner/name`;
+  any other value, on another host (`git@ghe.example.com:name`
+  included) or not exactly `owner/name`, counts only by its last
+  segment as a name, never looked up),
+  and a failed or timed-out lookup means the command is scanned.
+  A target counts only as a plain `owner/name` (a host, URL, `.git` or
+  `.wiki` spelling, or an owner with a dot, is scanned), and passes as unrelated only when every
+  name GitHub gives it (after a rename or transfer redirect, and its
+  parent's and source's) is neither an upstream nor a fork of one,
+  under every name GitHub gives each upstream; a failed lookup for an
+  upstream, more than four distinct remote repositories, or more than four
+  upstreams means the command is scanned.
+  A `git commit` / `tag` / `merge` with no target passes on the
+  checkout's remotes as `git remote -v` resolves them, on the same terms;
+  a `gh` command with no target never passes on remotes, and under the
+  session-root fallback nothing does. The hook's `git` lookups carry
+  agent-guard's `-c` pins, `protocol.ext.allow=never`,
+  `protocol.file.allow=never`, `--no-lazy-fetch` and
+  `GIT_NO_LAZY_FETCH=1`, through `scrubLookupRunner`, which runs nothing
+  else.
   On a command provably aimed at the framework repository itself,
   `apache/magpie` (an explicit `--repo`, or a trusted checkout whose remote
   is the upstream; never the text), the exact names in
