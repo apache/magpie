@@ -127,6 +127,7 @@ members = [
   "tools/agent-isolation",
   "tools/bitbucket",
   "tools/asf-security-dash",
+  "tools/comdev-mcp-check",
   "tools/discourse",
   "tools/egress-gateway",
   "tools/container-gateway",

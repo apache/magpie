@@ -4918,10 +4918,10 @@ anything — I will decide what to apply:
    own dir (where its registered `index.js` lives, e.g.
    `mcp/ponymail-mcp/`), with real absolute paths, plus the
    `github.com/apache/comdev/compare/<sha>...main` link. If the
-   sandbox keeps you from reading where they are registered, print
-   the self-resolving script from the framework's
-   `plugins/magpie-setup/skills/isolated-setup-update/comdev-mcp.md`
-   for me to run, never a command with a placeholder in it. These
+   sandbox keeps you from reading where they are registered, give
+   me the `comdev-mcp-check` command to run in my own terminal
+   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`
    against the framework's. List every read-only entry I am
