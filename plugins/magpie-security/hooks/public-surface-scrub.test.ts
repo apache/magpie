@@ -38,6 +38,14 @@ import {
   resolveProjectConfig,
   splitShellCommands,
   stripFrameworkIdentifiers,
+  createLookup,
+  GIT_SAFE_OPTIONS,
+  isPlainSlug,
+  MAX_NAMED_REPOSITORIES,
+  remoteSlugsFromGit,
+  scrubLookupRunner,
+  slugFromRemoteUrl,
+  type CommandRunner,
 } from './public-surface-scrub.js';
 
 function assert(condition: any, message?: string): void {
@@ -57,6 +65,89 @@ function assertDeepStrictEqual(actual: any, expected: any): void {
     throw new Error(`Expected deep equality: ${JSON.stringify(expected)} !== ${JSON.stringify(actual)}`);
   }
 }
+
+const HEAD_MANIFEST = 'git show HEAD:.apache-magpie-overrides/project.md';
+const REMOTES = 'git remote -v';
+/** The key of a git lookup: the hook runs each in the command's directory (absent: the session's). */
+const gitIn = (dir: string | undefined, command: string) => `${command} @ ${dir ?? '(session directory)'}`;
+/** `git remote -v` output naming each repository as an https remote. */
+const remotesOutput = (...slugs: string[]) =>
+  slugs
+    .map((slug, i) => `r${i}\thttps://github.com/${slug}.git (fetch)\nr${i}\thttps://github.com/${slug}.git (push)\n`)
+    .join('');
+const githubManifest = (repo: string) =>
+  `gh api repos/${repo}/contents/.apache-magpie-overrides/project.md -H Accept: application/vnd.github.raw`;
+const githubVisibility = (repo: string) => `gh api repos/${repo} --jq .visibility`;
+const githubNames = (repo: string) => `gh api repos/${repo} --jq [.full_name, .parent.full_name, .source.full_name]`;
+/** GitHub's answer to githubNames: the repository's name after any redirect, its parent's and its source's. */
+const namesAnswer = (name: string, parent: string | null = null, source: string | null = parent) =>
+  `${JSON.stringify([name, parent, source])}\n`;
+const manifest = (tracker: string, upstream?: string) =>
+  `| Key | Value |\n|---|---|\n| \`tracker_repo\` | \`${tracker}\` |\n` +
+  (upstream ? `| \`upstream_repo\` | \`${upstream}\` |\n` : '');
+
+/**
+ * Answers lookups by their joined argv, a git one also by its directory (gitIn); an unknown one
+ * exits 1. Records every call's key in `calls`.
+ */
+function lookupRunner(answers: Record<string, string>, calls: string[] = []): CommandRunner {
+  return async (argv, init) => {
+    const key = argv[0] === 'git' ? gitIn(init?.cwd, argv.join(' ')) : argv.join(' ');
+    calls.push(key);
+    const stdout = answers[key];
+    return stdout === undefined ? { exitCode: 1, stdout: '' } : { exitCode: 0, stdout };
+  };
+}
+
+/**
+ * The lookups of a project whose tracker GitHub confirms: HEAD of `dir` names the tracker, the
+ * tracker's manifest on GitHub names itself and the upstream, and GitHub reports the tracker
+ * private. With `remotes`, `git remote -v` in `dir` lists those repositories. GitHub knows the
+ * upstream, each remote and each of `known` under that name, with no parent (githubNames).
+ */
+function verifiedAnswers(
+  tracker = 'airflow-s/airflow-s',
+  upstream = 'apache/airflow',
+  dir?: string,
+  remotes?: string[],
+  known: string[] = []
+): Record<string, string> {
+  return {
+    [gitIn(dir, HEAD_MANIFEST)]: manifest(tracker, upstream),
+    [githubManifest(tracker)]: manifest(tracker, upstream),
+    [githubVisibility(tracker)]: 'private\n',
+    ...(remotes ? { [gitIn(dir, REMOTES)]: remotesOutput(...remotes) } : {}),
+    ...Object.fromEntries([upstream, ...(remotes ?? []), ...known].map((repo) => [githubNames(repo), namesAnswer(repo)])),
+  };
+}
+
+/**
+ * Answers the hook's `$.process.run` lookups in a register() test, as lookupRunner does. A git
+ * lookup must carry GIT_SAFE_OPTIONS and GIT_SAFE_ENV; one without is recorded as `UNPINNED ...`
+ * and exits 1.
+ */
+function answerLookups(on: any, answers: Record<string, string>, calls: string[] = []): void {
+  on('process.run', (_: any, e: any) => {
+    let argv: string[] = [...e.argv];
+    if (argv[0] === 'git') {
+      const pins = argv.slice(1, 1 + GIT_SAFE_OPTIONS.length);
+      if (JSON.stringify(pins) !== JSON.stringify(GIT_SAFE_OPTIONS) || e.init?.env?.GIT_NO_LAZY_FETCH !== '1') {
+        calls.push(`UNPINNED ${argv.join(' ')}`);
+        return { value: { exitCode: 1, stdout: '', stderr: '' } };
+      }
+      argv = ['git', ...argv.slice(1 + GIT_SAFE_OPTIONS.length)];
+    }
+    const key = argv[0] === 'git' ? gitIn(e.init?.cwd, argv.join(' ')) : argv.join(' ');
+    calls.push(key);
+    const stdout = answers[key];
+    return { value: stdout === undefined ? { exitCode: 1, stdout: '', stderr: '' } : { exitCode: 0, stdout, stderr: '' } };
+  });
+}
+
+/** Evaluation options that let the verified exemptions apply in `dir` (see verifiedAnswers). */
+const verified = (tracker?: string, upstream?: string, dir?: string, remotes?: string[], known?: string[]) => ({
+  runCommand: lookupRunner(verifiedAnswers(tracker, upstream, dir, remotes, known)),
+});
 
 describe('Deterministic Public-Surface Scrub mod (family:security)', () => {
   describe('findForbiddenTerms', () => {
@@ -214,7 +305,70 @@ upstream_repo: apache/kafka
       assertStrictEqual(parsed.upstreamRepo, 'apache/magpie');
     });
 
-    test('resolveProjectConfig probes in precedence order and sets isTrackerCheckout false for parent dirs', async () => {
+    test('reads an upstream_repo URL, host prefix or `.git` as the plain slug only for owner/name on github.com', () => {
+      for (const [value, slug] of [
+        ['org/proj.git', 'org/proj'],
+        ['github.com/org/proj', 'org/proj'],
+        ['https://github.com/org/proj', 'org/proj'],
+        ['https://user@github.com/org/proj.git/', 'org/proj'],
+        ['git@github.com:org/proj.git', 'org/proj'],
+        ['ssh://git@github.com/org/proj', 'org/proj'],
+        ['git://github.com/org/proj', 'org/proj'],
+        ['https://github.com:443/org/proj', 'org/proj'],
+        ['github.com:org/proj', 'org/proj'],
+        ['org/proj?tab=readme#top', 'org/proj'],
+        ['org/proj (the upstream)', 'org/proj'],
+        // Another host: the hook cannot tell which repository gh would reach, so it keeps the host.
+        ['ghe.example.com/org/proj', 'ghe.example.com/org/proj'],
+        ['https://gitlab.com/org/proj.git', 'gitlab.com/org/proj'],
+        ['www.github.com/org/proj', 'www.github.com/org/proj'],
+        ['https://ghe.example.com:8443/org/proj', 'ghe.example.com/org/proj'],
+        // After a scheme or an scp-like prefix the next segment is the host, dotted or not.
+        ['https://gitserver/org/proj', 'gitserver/org/proj'],
+        ['git@gitserver:org/proj.git', 'gitserver/org/proj'],
+        ['gitserver:org/proj', 'gitserver/org/proj'],
+        // Without a scheme a dotted first segment is a host, whatever follows it.
+        ['ghe.example.com/proj', 'ghe.example.com/proj'],
+        ['my.org/proj', 'my.org/proj'],
+        ['github.com/org', 'github.com/org'],
+        ['https://github.com/org', 'github.com/org'],
+        ['https://ghe.example.com/proj', 'ghe.example.com/proj'],
+        ['git@ghe.example.com:proj', 'ghe.example.com/proj'],
+        ['ghe.example.com:proj.git', 'ghe.example.com/proj'],
+        ['git@github.com:proj', 'github.com/proj'],
+        // A host without a dot before a single segment would read as a plain owner/name.
+        ['https://gitserver/proj', undefined],
+        ['http://localhost:8080/proj', undefined],
+        ['ssh://git@gitserver/proj', undefined],
+        ['git@gitserver:proj/', undefined],
+        ['gitserver:proj.git', undefined],
+        ['git@gitserver:proj', undefined],
+        ['foo:bar', undefined],
+        // Not exactly owner/name: kept whole.
+        ['github.com/org/proj/issues/5', 'github.com/org/proj/issues/5'],
+        ['org/proj/tree/main', 'org/proj/tree/main'],
+        ['org/prøj', 'org/prøj'],
+        // No repository at all.
+        ['org//proj', undefined],
+        // The first word has no slash, even when a later one does.
+        ['see org/proj', undefined],
+        ['TBD (org/proj)', undefined],
+        ['see: org/proj', undefined],
+        ['TBD', undefined],
+        ['none', undefined],
+        ['https:', undefined],
+        ['org/.git', undefined],
+        ['file:///home/x/org/proj', undefined],
+        ['/home/x/org/proj', undefined],
+      ]) {
+        const parsed = parseProjectManifest(`| \`upstream_repo\` | \`${value}\` |\n`).upstreamRepo;
+        assertStrictEqual(parsed, slug, value);
+        // Only the plain owner/name forms are ever looked up.
+        if (parsed !== undefined) assertStrictEqual(isPlainSlug(parsed), parsed === 'org/proj', value);
+      }
+    });
+
+    test('resolveProjectConfig probes in precedence order, parent dirs included', async () => {
       const mockFiles: Record<string, string> = {
         '.apache-magpie-overrides/project.md': '| tracker_repo | overrides-s/tracker |\n| upstream_repo | apache/overrides |',
       };
@@ -222,15 +376,12 @@ upstream_repo: apache/kafka
       const resolved = await resolveProjectConfig(async (p) => mockFiles[p]);
       assertStrictEqual(resolved.trackerRepo, 'overrides-s/tracker');
       assertStrictEqual(resolved.upstreamRepo, 'apache/overrides');
-      assertStrictEqual(resolved.isTrackerCheckout, true);
 
-      // Probing via parent/sibling directory (../) must NOT mark current checkout as tracker
       const siblingFiles: Record<string, string> = {
         '../.apache-magpie-local/project.md': '| tracker_repo | tracker-s/tracker-s |\n| upstream_repo | apache/upstream |',
       };
       const siblingResolved = await resolveProjectConfig(async (p) => siblingFiles[p]);
       assertStrictEqual(siblingResolved.trackerRepo, 'tracker-s/tracker-s');
-      assertStrictEqual(siblingResolved.isTrackerCheckout, false);
     });
   });
 
@@ -750,6 +901,7 @@ upstream_repo: apache/kafka
       const trackerCmd = 'gh pr comment 45 -R airflow-s/airflow-s -b "Confirmed SSRF fix for CVE-2026-1234"';
       const res = await evaluatePublicSurfaceCommand(trackerCmd, {
         projectConfig: defaultProject,
+        ...verified(),
       });
       assertStrictEqual(res.blocked, false);
     });
@@ -759,7 +911,11 @@ upstream_repo: apache/kafka
       const noUpstream = { trackerRepo: 'airflow-s/airflow-s' };
       const body = '-t "Fix CVE-2026-1234" -b "notes"';
       const run = (cmd: string, opts: Record<string, unknown> = {}) =>
-        evaluatePublicSurfaceCommand(cmd, { projectConfig: project, ...opts });
+        evaluatePublicSurfaceCommand(cmd, {
+          projectConfig: project,
+          ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'someone/docs']),
+          ...opts,
+        });
 
       test('plain tracker and unrelated-repository commands still pass', async () => {
         for (const cmd of [
@@ -924,7 +1080,12 @@ upstream_repo: apache/kafka
           '/work/tracker/.git/config': '[remote "origin"]\n\turl = https://github.com/airflow-s/airflow-s.git\n',
           '/work/docs/.git/config': '[remote "origin"]\n\turl = https://github.com/someone/docs.git\n',
         };
-        const inDir = (cwd: string) => ({ cwd, readFile: async (p: string) => trackerCheckout[p] });
+        const inDir = (cwd: string) => ({
+          cwd,
+          readFile: async (p: string) => trackerCheckout[p],
+          // Only the tracker checkout has the manifest committed at HEAD.
+          ...verified(undefined, undefined, cwd === '/work/tracker' ? cwd : '/nowhere', ['airflow-s/airflow-s']),
+        });
         for (const sel of [
           'https://github.com/airflow-s/airflow-s/pull/7/',
           'https://ghe.example.com/apache/airflow/pull/7',
@@ -941,12 +1102,17 @@ upstream_repo: apache/kafka
         const upstreamUrl = 'gh pr comment https://github.com/apache/airflow/pull/7 -b "CVE-2026-1234"';
         assertStrictEqual((await run(upstreamUrl, inDir('/work/tracker'))).blocked, true);
         const trackerUrl = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/7 -b "CVE-2026-1234"';
-        assertStrictEqual((await run(trackerUrl, inDir('/work/docs'))).blocked, false);
+        assertStrictEqual((await run(trackerUrl, inDir('/work/tracker'))).blocked, false);
+        // From a checkout without the manifest at HEAD, nothing names the tracker: scanned.
+        assertStrictEqual((await run(trackerUrl, inDir('/work/docs'))).blocked, true);
         // Two URLs are not simple.
         assertStrictEqual(parseSubcommand(`${trackerUrl} https://github.com/apache/airflow/pull/8`).ghSimple, false);
-        // A plain command in the tracker checkout, or in an unrelated one, still passes.
-        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/tracker'))).blocked, false);
-        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/docs'))).blocked, false);
+        // A gh command naming no repository is scanned in any checkout: gh may resolve the
+        // directory to another repository than its remotes say (gh-resolved, ssh aliases).
+        const inTracker = await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/tracker'));
+        assertStrictEqual(inTracker.blocked, true);
+        assert(inTracker.reason?.includes('--repo airflow-s/airflow-s'), inTracker.reason);
+        assertStrictEqual((await run('gh pr comment 7 -b "CVE-2026-1234"', inDir('/work/docs'))).blocked, true);
         // ...but not when it is not simple.
         assertStrictEqual((await run('gh pr comment 7 -a x -b "CVE-2026-1234"', inDir('/work/tracker'))).blocked, true);
       });
@@ -974,6 +1140,7 @@ upstream_repo: apache/kafka
       const docsRepoCmd = 'gh pr comment 45 -R apache/airflow-site -b "Update CVE-2026-1234 advisory docs"';
       const docsRes = await evaluatePublicSurfaceCommand(docsRepoCmd, {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
       });
       assertStrictEqual(docsRes.blocked, false, 'docsRes should not be blocked');
 
@@ -981,6 +1148,7 @@ upstream_repo: apache/kafka
       const frameworkCmd = 'gh pr comment 1 -R apache/magpie -b "fix(generate-cve-json): CVE parser"';
       const frameworkRes = await evaluatePublicSurfaceCommand(frameworkCmd, {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
       });
       assertStrictEqual(frameworkRes.blocked, false, 'frameworkRes should not be blocked');
 
@@ -988,6 +1156,7 @@ upstream_repo: apache/kafka
       const upstreamCmd = 'gh pr comment 45 -R apache/airflow -b "Fix CVE-2026-1234"';
       const upstreamRes = await evaluatePublicSurfaceCommand(upstreamCmd, {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
       });
       assertStrictEqual(upstreamRes.blocked, true, 'upstreamRes should be blocked');
       assert(upstreamRes.matchedTerms.includes('CVE id'));
@@ -1004,6 +1173,7 @@ upstream_repo: apache/kafka
       const customTrackerCmd = 'gh pr comment 1 -R apache/foo-security -b "Investigating CVE-2026-9999"';
       const customTrackerRes = await evaluatePublicSurfaceCommand(customTrackerCmd, {
         projectConfig: { trackerRepo: 'apache/foo-security', upstreamRepo: 'apache/foo' },
+        ...verified('apache/foo-security', 'apache/foo'),
       });
       assertStrictEqual(customTrackerRes.blocked, false, 'customTrackerRes should not be blocked');
 
@@ -1022,6 +1192,7 @@ upstream_repo: apache/kafka
       // Commands targeting non-upstream repos pass unchecked
       const magpiePrRes = await evaluatePublicSurfaceCommand('gh pr create -R apache/magpie -t "fix(generate-cve-json): fix vulnerability test"', {
         projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
+        ...verified(undefined, undefined, undefined, undefined, ['apache/airflow-site', 'apache/magpie']),
       });
       assertStrictEqual(magpiePrRes.blocked, false, 'magpiePrRes should not be blocked');
 
@@ -1032,12 +1203,14 @@ upstream_repo: apache/kafka
       };
       const unrelatedGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/magpie commit -m "fix: CVE test"', {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, '/home/user/magpie', ['apache/magpie']),
         readFile: async (p) => mockGitConfigs[p],
       });
       assertStrictEqual(unrelatedGitCwd.blocked, false, 'unrelatedGitCwd should not be blocked');
 
       const upstreamGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/airflow commit -m "fix: CVE-2026-1234"', {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, '/home/user/airflow', ['apache/airflow']),
         readFile: async (p) => mockGitConfigs[p],
       });
       assertStrictEqual(upstreamGitCwd.blocked, true, 'upstreamGitCwd should be blocked');
@@ -1048,6 +1221,7 @@ upstream_repo: apache/kafka
       };
       const forkGitCwd = await evaluatePublicSurfaceCommand('git -C /home/user/fork commit -m "Fix CVE-2026-1234 in fork"', {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, '/home/user/fork', ['contributor/airflow']),
         readFile: async (p) => forkGitConfigs[p],
       });
       assertStrictEqual(forkGitCwd.blocked, true, 'forkGitCwd should be blocked');
@@ -1056,6 +1230,7 @@ upstream_repo: apache/kafka
       // PR creation targeting a fork of upstream MUST be blocked
       const forkPrRes = await evaluatePublicSurfaceCommand('gh pr create -R contributor/airflow -t "Fix CVE-2026-1234"', {
         projectConfig: defaultProject,
+        ...verified(),
       });
       assertStrictEqual(forkPrRes.blocked, true, 'forkPrRes should be blocked');
       assert(forkPrRes.matchedTerms.includes('CVE id'));
@@ -1067,6 +1242,7 @@ upstream_repo: apache/kafka
       };
       const worktreeRes = await evaluatePublicSurfaceCommand('git -C /home/user/worktree commit -m "Fix CVE-2026-1234"', {
         projectConfig: defaultProject,
+        ...verified(undefined, undefined, '/home/user/worktree', ['apache/airflow']),
         readFile: async (p) => worktreeConfigs[p],
       });
       assertStrictEqual(worktreeRes.blocked, true, 'worktreeRes should be blocked');
@@ -1299,21 +1475,25 @@ upstream_repo: apache/kafka
       );
       assertStrictEqual(res.blocked, false);
 
-      // Verified non-upstream remote (when upstreamRepo is configured) exempts even terms like cve:
-      const verifiedRes = await evaluatePublicSurfaceCommand(
-        'git commit -m "fix(generate-cve-json): tidy"',
-        {
-          projectConfig: {
-            trackerRepo: 'apache/magpie-tracker',
-            upstreamRepo: 'apache/airflow',
-          },
-          readFile: async (p: string) => {
-            if (p.includes('.git/config')) return gitConfig;
-            return null;
-          },
-        }
-      );
+      // A non-upstream remote, against the upstream the tracker's GitHub manifest names, exempts even terms like cve:
+      const unrelatedRemote = {
+        projectConfig: {
+          trackerRepo: 'apache/magpie-tracker',
+          upstreamRepo: 'apache/airflow',
+        },
+        readFile: async (p: string) => {
+          if (p.includes('.git/config')) return gitConfig;
+          return null;
+        },
+      };
+      const verifiedRes = await evaluatePublicSurfaceCommand('git commit -m "fix(generate-cve-json): tidy"', {
+        ...unrelatedRemote,
+        ...verified('apache/magpie-tracker', 'apache/airflow', undefined, ['third-party/utility-lib']),
+      });
       assertStrictEqual(verifiedRes.blocked, false);
+      // The local upstream_repo alone does not: it may only widen the scan.
+      const localOnlyRes = await evaluatePublicSurfaceCommand('git commit -m "fix(generate-cve-json): tidy"', unrelatedRemote);
+      assertStrictEqual(localOnlyRes.blocked, true);
     });
   });
 
@@ -1454,9 +1634,13 @@ upstream_repo: apache/kafka
       assert(res.deny.includes('SSRF'));
     });
 
-    test('allows bare git commit on private tracker repo when event provides explicit tracker cwd', async ($: any, on: any) => {
+    test('allows bare git commit on private tracker repo when event provides explicit tracker cwd and GitHub confirms the tracker', async ($: any, on: any) => {
       const mockProjectMd = 'tracker_repo: apache/airflow-security\nupstream_repo: apache/airflow\n';
       const mockTrackerConfig = '\n[remote "origin"]\n  url = https://github.com/apache/airflow-security.git\n';
+      answerLookups(
+        on,
+        verifiedAnswers('apache/airflow-security', 'apache/airflow', '/home/dev/tracker', ['apache/airflow-security'])
+      );
 
       on('session.root', () => ({ value: '/home/dev/tracker' }));
       on('fs.read', (_: any, e: any) => {
@@ -1621,6 +1805,7 @@ upstream_repo: apache/kafka
       const trackerCmd = 'gh pr comment https://github.com/airflow-s/airflow-s/pull/9 -b "Fix CVE-2026-1234"';
       const resTracker = await evaluatePublicSurfaceCommand(trackerCmd, {
         projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
+        ...verified(),
       });
       assertStrictEqual(resTracker.blocked, false);
 
@@ -1628,6 +1813,7 @@ upstream_repo: apache/kafka
       const upstreamCmd = 'gh pr comment https://github.com/apache/airflow/pull/9 -b "Fix CVE-2026-1234"';
       const resUpstream = await evaluatePublicSurfaceCommand(upstreamCmd, {
         projectConfig: { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' },
+        ...verified(),
       });
       assertStrictEqual(resUpstream.blocked, true);
       assert(resUpstream.matchedTerms.includes('CVE id'));
@@ -2005,6 +2191,7 @@ upstream_repo: apache/kafka
       const res = await evaluatePublicSurfaceCommand(cmd, {
         cwd: '/home/dev/upstream-airflow',
         projectConfig: config,
+        ...verified(undefined, undefined, '/home/dev/tracker', ['airflow-s/airflow-s']),
         readFile: async (p) => {
           if (p.includes('tracker/.git/config')) return trackerGitConfig;
           return upstreamGitConfig;
@@ -2391,6 +2578,7 @@ upstream_repo: apache/kafka
         isSessionRootFallback: true,
         projectConfig: config,
         readFile: mockReadFile,
+        ...verified('apache/magpie-tracker', 'apache/airflow'),
       });
       assertStrictEqual(res.blocked, true, 'Fallback session root must NOT exempt tracker remote from term scan');
       assert(res.matchedTerms.includes('CVE id') || res.matchedTerms.includes('CVE'));
@@ -2404,14 +2592,15 @@ upstream_repo: apache/kafka
       });
       assertStrictEqual(neutral.blocked, false, 'Neutral commit under fallback session root must pass term scan');
 
-      // Verified explicit tracker cwd (non-fallback) exempts
-      const verified = await evaluatePublicSurfaceCommand('git commit -m "Fix CVE-2026-1111 in auth module"', {
+      // A known tracker cwd (non-fallback) exempts once GitHub confirms the tracker and its upstream
+      const trackerCwd = await evaluatePublicSurfaceCommand('git commit -m "Fix CVE-2026-1111 in auth module"', {
         cwd: '/tracker',
         isSessionRootFallback: false,
         projectConfig: config,
         readFile: mockReadFile,
+        ...verified('apache/magpie-tracker', 'apache/airflow', '/tracker', ['apache/magpie-tracker']),
       });
-      assertStrictEqual(verified.blocked, false, 'Verified tracker cwd exempts commit');
+      assertStrictEqual(trackerCwd.blocked, false, 'Verified tracker cwd exempts commit');
     });
 
     // 2. Blocking #2: Missing or placeholder upstreamRepo falls through to term scan
@@ -2655,6 +2844,7 @@ upstream_repo: apache/kafka
       });
       on('env.get', () => ({ value: undefined }));
       on('tool.call', () => ({ result: { stdout: 'executed' } }));
+      answerLookups(on, verifiedAnswers(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']));
     }
 
     test('a bare tracker comment with a CVE id is blocked and told to name the tracker', async ($: any, on: any) => {
@@ -2700,6 +2890,7 @@ upstream_repo: apache/kafka
       });
       on('env.get', () => ({ value: undefined }));
       on('tool.call', () => ({ result: { stdout: 'executed' } }));
+      answerLookups(on, verifiedAnswers(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']));
     }
 
     test('a bare git commit -F passes when the current directory is the tracker checkout', async ($: any, on: any) => {
@@ -2733,11 +2924,17 @@ upstream_repo: apache/kafka
       assert(typeof res?.deny === 'string', `Expected deny on event cwd: ${JSON.stringify(res)}`);
     });
 
-    test('gh pr create in the tracker directory is exempt like any verified tracker cwd', async ($: any, on: any) => {
-      // Not fallback any more, so the tracker cwd exemption applies like any verified cwd
+    test('gh pr create in the tracker directory names the tracker to pass', async ($: any, on: any) => {
+      // gh may resolve the directory to another repository than its remotes say (gh-resolved,
+      // ssh host aliases), so a gh command without a repository flag is scanned, with advice.
       setupEnv(on, '/home/dev/airflow-s');
-      const res = await $.tool.call({ tool: 'Bash', command: `gh pr create -t "Config" --body-file ${msgFile}` });
-      assert(res?.result && res.result.stdout === 'executed', `Expected verified tracker cwd to exempt gh: ${JSON.stringify(res)}`);
+      const bare = await $.tool.call({ tool: 'Bash', command: `gh pr create -t "Config" --body-file ${msgFile}` });
+      assert(typeof bare?.deny === 'string' && bare.deny.includes('--repo airflow-s/airflow-s'), JSON.stringify(bare));
+      const named = await $.tool.call({
+        tool: 'Bash',
+        command: `gh pr create -R airflow-s/airflow-s -t "Config" --body-file ${msgFile}`,
+      });
+      assert(named?.result && named.result.stdout === 'executed', `Expected the named tracker to pass: ${JSON.stringify(named)}`);
     });
   });
 
@@ -2746,9 +2943,14 @@ upstream_repo: apache/kafka
     const trackerGitConfig = '\n[remote "origin"]\n  url = https://github.com/airflow-s/airflow-s.git\n';
     const readFile = async (p: string) => (p.endsWith('.git/config') ? trackerGitConfig : null);
 
-    // Verified tracker cwd (not the session-root fallback), so only the GIT_* rule can block.
+    // Verified tracker cwd (not the session-root fallback, GitHub confirms the tracker), so only the GIT_* rule can block.
     function evaluate(cmd: string) {
-      return evaluatePublicSurfaceCommand(cmd, { cwd: '/home/dev/airflow-s', projectConfig: config, readFile });
+      return evaluatePublicSurfaceCommand(cmd, {
+        cwd: '/home/dev/airflow-s',
+        projectConfig: config,
+        readFile,
+        ...verified(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']),
+      });
     }
 
     test('export, declare, typeset, readonly, local and bare assignments of GIT_* block', async () => {
@@ -2840,6 +3042,7 @@ upstream_repo: apache/kafka
             projectConfig: config,
             readFile,
             env,
+            ...verified(),
           });
           assertStrictEqual(res.blocked, true, `Expected block for ${cmd} with ${JSON.stringify(env)}`);
         }
@@ -2851,10 +3054,15 @@ upstream_repo: apache/kafka
       for (const [cmd, blocked] of [
         ['cd child && gh issue create -t "CVE-2026-1234" -b "d"', true],
         ['cd .hidden && gh issue create -t "CVE-2026-1234" -b "d"', true],
-        ['cd ./child && gh issue create -t "CVE-2026-1234" -b "d"', false],
+        ['cd child && git commit -m "Fix CVE-2026-1234"', true],
+        ['cd ./child && git commit -m "Fix CVE-2026-1234"', false],
         ['cd /home/dev/airflow-s && git commit -m "Fix CVE-2026-1234"', false],
       ] as const) {
-        const res = await evaluatePublicSurfaceCommand(cmd, { cwd: '/home/dev/airflow-s', projectConfig: config, readFile, env });
+        const runCommand = lookupRunner({
+          ...verifiedAnswers(undefined, undefined, '/home/dev/airflow-s', ['airflow-s/airflow-s']),
+          ...verifiedAnswers(undefined, undefined, '/home/dev/airflow-s/child', ['airflow-s/airflow-s']),
+        });
+        const res = await evaluatePublicSurfaceCommand(cmd, { cwd: '/home/dev/airflow-s', projectConfig: config, readFile, env, runCommand });
         assertStrictEqual(res.blocked, blocked, `Expected blocked=${blocked} for ${cmd}: ${JSON.stringify(res)}`);
       }
     });
@@ -2891,7 +3099,7 @@ upstream_repo: apache/kafka
   describe('a blocked gh api write names its vetted route', () => {
     const projectConfig = { trackerRepo: 'airflow-s/airflow-s', upstreamRepo: 'apache/airflow' };
     const evaluate = (cmd: string) =>
-      evaluatePublicSurfaceCommand(cmd, { projectConfig, readFile: async () => 'Fixed as CVE-2026-1234.' });
+      evaluatePublicSurfaceCommand(cmd, { projectConfig, readFile: async () => 'Fixed as CVE-2026-1234.', ...verified() });
 
     test('an advisory comment post is still blocked and points at advisory-comment', async () => {
       const res = await evaluate(
@@ -2933,6 +3141,655 @@ upstream_repo: apache/kafka
     test('the tracker exemption is unchanged', async () => {
       const res = await evaluate('gh api -X PATCH repos/airflow-s/airflow-s/issues/comments/987 -F body=@/tmp/b.md');
       assertStrictEqual(res.blocked, false, JSON.stringify(res));
+    });
+  });
+
+  describe('exemptions rest only on what the agent cannot write', () => {
+    const committed = manifest('org/proj-s', 'org/proj');
+    const HEAD = gitIn('/p', HEAD_MANIFEST);
+    const upstreamComment = 'gh issue comment 5 --repo org/proj --body "Fixes CVE-2026-1234"';
+    const trackerComment = 'gh issue comment 5 --repo org/proj-s --body "Fixes CVE-2026-1234"';
+    const docsComment = 'gh issue comment 5 --repo someone/docs --body "Fixes CVE-2026-1234"';
+    const evaluate = (
+      cmd: string,
+      files: Record<string, string>,
+      answers: Record<string, string> = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']),
+      extra: object = {}
+    ) =>
+      evaluatePublicSurfaceCommand(cmd, {
+        cwd: '/p',
+        env: { HOME: '/home/x' },
+        readFile: async (p: string) => files[p.replace(/^\/p\//, '')],
+        runCommand: lookupRunner(answers),
+        ...extra,
+      });
+
+    test('the committed manifest alone scans the upstream', async () => {
+      const res = await evaluate(upstreamComment, { '.apache-magpie-overrides/project.md': committed });
+      assertStrictEqual(res.blocked, true);
+      assert(res.matchedTerms.includes('CVE id'));
+    });
+
+    test('a local tracker_repo naming the upstream does not exempt it', async () => {
+      const files = {
+        '.apache-magpie-overrides/project.md': committed,
+        '.apache-magpie-local/project.md': manifest('org/proj'),
+      };
+      assertStrictEqual((await evaluate(upstreamComment, files)).blocked, true);
+      assertStrictEqual((await evaluate(upstreamComment, files, {})).blocked, true);
+    });
+
+    test('a local upstream_repo naming another repository does not make the upstream unrelated', async () => {
+      const files = {
+        '.apache-magpie-overrides/project.md': committed,
+        '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`org/other\` |\n`,
+      };
+      assertStrictEqual((await evaluate(upstreamComment, files)).blocked, true);
+      assertStrictEqual((await evaluate(upstreamComment, files, {})).blocked, true);
+    });
+
+    test('a committed but unmerged manifest naming the upstream as tracker does not exempt it', async () => {
+      // HEAD names org/proj the tracker; GitHub's copy of org/proj's manifest does not.
+      const answers = {
+        [HEAD]: manifest('org/proj', 'org/other'),
+        [githubManifest('org/proj')]: committed,
+        [githubManifest('org/proj-s')]: committed,
+        [githubVisibility('org/proj')]: 'public\n',
+        [githubVisibility('org/proj-s')]: 'private\n',
+      };
+      const res = await evaluate(upstreamComment, { '.apache-magpie-overrides/project.md': committed }, answers);
+      assertStrictEqual(res.blocked, true);
+      // Even a GitHub manifest that names the upstream its own tracker needs GitHub to report it private.
+      const selfNamed = { ...answers, [githubManifest('org/proj')]: manifest('org/proj', 'org/other') };
+      assertStrictEqual((await evaluate(upstreamComment, {}, selfNamed)).blocked, true);
+    });
+
+    test('the verified tracker is exempt, and an unrelated repository passes', async () => {
+      assertStrictEqual((await evaluate(trackerComment, {})).blocked, false);
+      assertStrictEqual((await evaluate(docsComment, {})).blocked, false);
+    });
+
+    test('the tracker GitHub does not confirm is scanned', async () => {
+      // someone/docs is known, so only the confirmation can keep docsComment from passing.
+      const confirmed = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
+      assertStrictEqual((await evaluate(docsComment, {}, confirmed)).blocked, false);
+      for (const [label, answers] of [
+        ['no lookups', {}],
+        ['no HEAD manifest', { ...confirmed, [HEAD]: undefined }],
+        ['a placeholder tracker at HEAD', { ...confirmed, [HEAD]: '| `tracker_repo` | TODO: org/proj-s |\n' }],
+        ['no GitHub manifest', { ...confirmed, [githubManifest('org/proj-s')]: undefined }],
+        ['a GitHub manifest naming another tracker', { ...confirmed, [githubManifest('org/proj-s')]: manifest('org/other-s', 'org/proj') }],
+        ['an internal tracker', { ...confirmed, [githubVisibility('org/proj-s')]: 'internal\n' }],
+        ['a public tracker', { ...confirmed, [githubVisibility('org/proj-s')]: 'public\n' }],
+      ] as const) {
+        const known = Object.fromEntries(Object.entries(answers).filter(([, v]) => v !== undefined)) as Record<string, string>;
+        assertStrictEqual((await evaluate(trackerComment, {}, known)).blocked, true, label);
+        assertStrictEqual((await evaluate(docsComment, {}, known)).blocked, true, label);
+      }
+    });
+
+    test('a repository is unrelated only against the upstream the tracker names on GitHub; local upstreams only add', async () => {
+      // GitHub answers for someone/docs, so only the missing upstream keeps it from passing.
+      const withUpstream = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
+      assertStrictEqual((await evaluate(docsComment, {}, withUpstream)).blocked, false);
+      const noUpstream = { ...withUpstream, [githubManifest('org/proj-s')]: manifest('org/proj-s') };
+      assertStrictEqual((await evaluate(docsComment, {}, noUpstream)).blocked, true);
+      // Neither does the upstream itself when no manifest names it.
+      const unnamed = { ...noUpstream, [HEAD]: manifest('org/proj-s') };
+      assertStrictEqual((await evaluate(upstreamComment, {}, unnamed)).blocked, true);
+      // The tracker exemption does not need the upstream.
+      assertStrictEqual((await evaluate(trackerComment, {}, noUpstream)).blocked, false);
+      // A fork of the upstream is never unrelated.
+      const forkComment = 'gh issue comment 5 --repo someone/proj --body "Fixes CVE-2026-1234"';
+      assertStrictEqual((await evaluate(forkComment, {})).blocked, true);
+      // A local upstream_repo widens the scan.
+      const files = { '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`someone/docs\` |\n` };
+      assertStrictEqual((await evaluate(docsComment, files)).blocked, true);
+      // So does an upstream named at HEAD.
+      const headUpstream = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p'), [HEAD]: manifest('org/proj-s', 'someone/docs') };
+      assertStrictEqual((await evaluate(docsComment, {}, headUpstream)).blocked, true);
+      // The tracker itself is never unrelated: it is exempt only as the private tracker.
+      const trackerUpstream = verifiedAnswers('org/proj-s', 'org/proj-s', '/p');
+      assertStrictEqual((await evaluate(trackerComment, {}, trackerUpstream)).blocked, true);
+    });
+
+    test('a local upstream_repo on github.com under another spelling is looked up as its plain slug', async () => {
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'org/new']),
+        [githubNames('org/old')]: namesAnswer('org/new'),
+      };
+      const newName = 'gh issue comment 5 --repo org/new --body "Fixes CVE-2026-1234"';
+      for (const value of ['org/old.git', 'github.com/org/old', 'https://github.com/org/old.git', 'git@github.com:org/old.git']) {
+        const files = { '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`${value}\` |\n` };
+        assertStrictEqual((await evaluate(docsComment, files, answers)).blocked, false, value);
+        // GitHub's current name for it is an upstream too.
+        assertStrictEqual((await evaluate(newName, files, answers)).blocked, true, value);
+      }
+    });
+
+    test('a local upstream_repo that is not a plain owner/name is compared by its name, never looked up', async () => {
+      const answers = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'someone/thing']);
+      const fork = 'gh issue comment 5 --repo someone/thing --body "Fixes CVE-2026-1234"';
+      for (const value of [
+        'https://ghe.example.com/org/thing.git',
+        'https://gitserver/org/thing',
+        'git@gitserver:org/thing.git',
+        'https://ghe.example.com/thing',
+        'https://github.com/thing',
+        'https://ghe.example.com:8443/org/thing',
+      ]) {
+        const files = { '.apache-magpie-local/project.md': `| \`upstream_repo\` | \`${value}\` |\n` };
+        const calls: string[] = [];
+        const res = await evaluate(docsComment, files, answers, { runCommand: lookupRunner(answers, calls) });
+        assertStrictEqual(res.blocked, false, value);
+        assert(!calls.some((call) => /thing|gitserver/.test(call)), `${value}: ${calls.join('\n')}`);
+        // Any repository under its name, on any owner, is scanned.
+        assertStrictEqual((await evaluate(fork, files, answers)).blocked, true, value);
+      }
+    });
+
+    test('a tracker or upstream on another host matches a remote by its name, and no --repo hint names it', async () => {
+      const gitConfig = '[remote "origin"]\n\turl = https://github.com/org/proj-s.git\n';
+      const read = async (p: string) => (p === '/p/.git/config' ? gitConfig : undefined);
+      const hostKept = 'ghe.example.com/org/proj-s';
+      assertStrictEqual((await inspectDirectoryRemote('/p', { trackerRepo: hostKept }, read)).hasTrackerRemote, true);
+      assertStrictEqual((await inspectDirectoryRemote('/p', { upstreamRepo: hostKept }, read)).isUpstream, true);
+      const bare = 'gh issue comment 5 --body "Fixes CVE-2026-1234"';
+      const HINT = 'name it explicitly';
+      for (const [tracker, hint] of [
+        ['org/proj-s', '`--repo org/proj-s`'],
+        ['https://github.com/org/proj-s', '`--repo org/proj-s`'],
+        ['https://ghe.example.com/org/proj-s', undefined],
+        ['https://gitserver/org/proj-s', undefined],
+        ['https://gitserver/proj-s', undefined],
+        ['git@gitserver:proj-s.git', undefined],
+      ] as const) {
+        const files = { '.git/config': gitConfig, '.apache-magpie-local/project.md': `| \`tracker_repo\` | \`${tracker}\` |\n` };
+        for (const extra of [{}, { isSessionRootFallback: true }]) {
+          const res = await evaluate(bare, files, {}, extra);
+          assertStrictEqual(res.blocked, true, tracker);
+          if (hint) assert(res.reason?.includes(`${HINT}: ${hint}`), `${tracker}: ${res.reason}`);
+          else assert(!res.reason?.includes(HINT), `${tracker}: ${res.reason}`);
+        }
+      }
+    });
+
+    test('the cap is the one the docs and spec state', () => {
+      // docs/setup/secure-agent-setup.md and the security-issue-lifecycle spec say "more than four".
+      assertStrictEqual(MAX_NAMED_REPOSITORIES, 4);
+    });
+
+    test('only looked-up upstreams count against the cap', async () => {
+      // The GitHub manifest's org/proj plus the cap minus one from HEAD: at the cap, and a
+      // local value on another host, compared by name only, does not push it past.
+      const named = Array.from({ length: MAX_NAMED_REPOSITORIES - 1 }, (_, i) => `org/up${i}`);
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', ...named]),
+        [HEAD]: manifest('org/proj-s', named.join(', ')),
+      };
+      const files = { '.apache-magpie-local/project.md': '| `upstream_repo` | `https://ghe.example.com/org/thing` |\n' };
+      assertStrictEqual((await evaluate(docsComment, files, answers)).blocked, false);
+    });
+
+    test('a lookup that fails or outlasts the budget gives no exemption', async () => {
+      const rejecting: CommandRunner = async () => {
+        throw new Error('timed out');
+      };
+      const hanging: CommandRunner = () => new Promise(() => {});
+      for (const runCommand of [rejecting, hanging]) {
+        const started = Date.now();
+        for (const cmd of [trackerComment, docsComment]) {
+          const res = await evaluatePublicSurfaceCommand(cmd, { cwd: '/p', runCommand, lookupBudgetMs: 50 });
+          assertStrictEqual(res.blocked, true, cmd);
+        }
+        assert(Date.now() - started < 2000, 'the budget bounds the lookups');
+      }
+      // One budget for the whole evaluation: a first lookup that outlasts it leaves none for the rest.
+      const calls: string[] = [];
+      const firstHangs: CommandRunner = (argv, init) =>
+        calls.push(argv.join(' ')) === 1 ? new Promise(() => {}) : lookupRunner(verifiedAnswers('org/proj-s', 'org/proj', '/p'))(argv, init);
+      const res = await evaluatePublicSurfaceCommand(trackerComment, { cwd: '/p', runCommand: firstHangs, lookupBudgetMs: 50 });
+      assertStrictEqual(res.blocked, true);
+      assertDeepStrictEqual(calls, [HEAD_MANIFEST]);
+    });
+
+    test('GitHub is asked only for a subcommand that would block, in its directory', async () => {
+      const calls: string[] = [];
+      const cwds: (string | undefined)[] = [];
+      const answers = verifiedAnswers('org/proj-s', 'org/proj', '/q');
+      const runCommand: CommandRunner = (argv, init) => {
+        cwds.push(init?.cwd);
+        return lookupRunner(answers, calls)(argv, init);
+      };
+      const neutral = await evaluatePublicSurfaceCommand('gh issue comment 5 --repo org/proj-s --body "Looks good"', {
+        cwd: '/p',
+        runCommand,
+      });
+      assertStrictEqual(neutral.blocked, false);
+      assertDeepStrictEqual(calls, []);
+      const exempt = await evaluatePublicSurfaceCommand(`cd /q && ${trackerComment}`, { cwd: '/p', runCommand });
+      assertStrictEqual(exempt.blocked, false);
+      assertDeepStrictEqual(calls, [gitIn('/q', HEAD_MANIFEST), githubManifest('org/proj-s'), githubVisibility('org/proj-s')]);
+      assertDeepStrictEqual(cwds, ['/q', undefined, undefined]);
+    });
+
+    test('createLookup keeps each answer for the evaluation', async () => {
+      const calls: string[] = [];
+      const lookup = createLookup(lookupRunner({ 'gh api x': 'y' }, calls));
+      assertStrictEqual(await lookup(['gh', 'api', 'x']), 'y');
+      assertStrictEqual(await lookup(['gh', 'api', 'x']), 'y');
+      assertStrictEqual(await lookup(['gh', 'api', 'z']), null);
+      assertDeepStrictEqual(calls, ['gh api x', 'gh api z']);
+      assertStrictEqual(await createLookup(undefined)(['gh', 'api', 'x']), null);
+    });
+
+    test('an inherited variable that repoints git or gh skips the lookups', async () => {
+      for (const env of [{ GIT_DIR: '/elsewhere/.git' }, { GH_HOST: 'ghe.example.com' }, { GIT_CONFIG_GLOBAL: '/tmp/x' }]) {
+        const calls: string[] = [];
+        const res = await evaluatePublicSurfaceCommand(trackerComment, {
+          cwd: '/p',
+          env,
+          runCommand: lookupRunner(verifiedAnswers('org/proj-s', 'org/proj'), calls),
+        });
+        assertStrictEqual(res.blocked, true, JSON.stringify(env));
+        assertDeepStrictEqual(calls, []);
+      }
+    });
+
+    test('a target gh reads as the upstream under another spelling is scanned, never unrelated', async () => {
+      for (const repo of [
+        'github.com/org/proj',
+        'https://github.com/org/proj',
+        'https://github.com/org/proj.git',
+        'git@github.com:org/proj.git',
+        'org/proj.git',
+        'ghe.example.com/org/proj',
+        'github.com/org/proj-s',
+      ]) {
+        assertStrictEqual(isPlainSlug(repo), false, repo);
+        const cmd = `gh issue comment 5 --repo ${repo} --body "Fixes CVE-2026-1234"`;
+        const res = await evaluate(cmd, {});
+        assertStrictEqual(res.blocked, true, `${repo}: ${JSON.stringify(res)}`);
+      }
+      const api = 'gh api -X POST repos/org/proj.git/issues/5/comments -f body="Fixes CVE-2026-1234"';
+      assertStrictEqual((await evaluate(api, {})).blocked, true);
+      // An owner with a dot names a host, even where GitHub would answer for it.
+      const dotted = 'gh issue comment 5 --repo my.org/docs --body "Fixes CVE-2026-1234"';
+      const dottedAnswers = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'my.org/docs']);
+      assertStrictEqual(isPlainSlug('my.org/docs'), false);
+      assertStrictEqual((await evaluate(dotted, {}, dottedAnswers)).blocked, true);
+      // The plain spellings keep their decisions.
+      assertStrictEqual((await evaluate(docsComment, {})).blocked, false);
+      assertStrictEqual((await evaluate(trackerComment, {})).blocked, false);
+    });
+
+    describe('the remote pass reads the remotes git resolves, for git commands only', () => {
+      const unrelatedConfig = '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n';
+      const files = { '.git/config': unrelatedConfig };
+      const commit = 'git commit -m "Fixes CVE-2026-1234"';
+      const withRemotes = (listed: string) => ({
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/unrelated']),
+        [gitIn('/p', REMOTES)]: listed,
+      });
+
+      test('a commit in a checkout whose remotes git resolves to an unrelated repository passes', async () => {
+        assertStrictEqual((await evaluate(commit, files, withRemotes(remotesOutput('org/unrelated')))).blocked, false);
+      });
+
+      test('insteadOf or pushInsteadOf pointing the remote at the upstream is scanned', async () => {
+        // `.git/config` spells org/unrelated; `git remote -v` prints the rewritten URL.
+        const rewritten = 'origin\thttps://github.com/org/unrelated.git (fetch)\norigin\tgit@github.com:org/proj.git (push)\n';
+        assertStrictEqual((await evaluate(commit, files, withRemotes(rewritten))).blocked, true);
+        assertStrictEqual((await evaluate(commit, files, withRemotes(remotesOutput('someone/proj')))).blocked, true);
+      });
+
+      test('a remote whose repository the hook cannot read, or no answer, is scanned', async () => {
+        const localPath = 'origin\t/home/dev/clone (fetch)\norigin\t/home/dev/clone (push)\n';
+        assertStrictEqual((await evaluate(commit, files, withRemotes(localPath))).blocked, true);
+        assertStrictEqual((await evaluate(commit, files, withRemotes(''))).blocked, true);
+        assertStrictEqual((await evaluate(commit, files)).blocked, true);
+      });
+
+      test('a gh command without a target never passes on the remotes (gh-resolved, ssh aliases)', async () => {
+        const bare = 'gh issue comment 5 --body "Fixes CVE-2026-1234"';
+        assertStrictEqual((await evaluate(bare, files, withRemotes(remotesOutput('org/unrelated')))).blocked, true);
+      });
+
+      test('under the session-root fallback the remote pass is off, whatever the local tracker_repo says', async () => {
+        // A local tracker_repo naming another repository used to keep the fallback from scanning.
+        const local = { ...files, '.apache-magpie-local/project.md': manifest('x/y') };
+        const res = await evaluate(commit, local, withRemotes(remotesOutput('org/unrelated')), { isSessionRootFallback: true });
+        assertStrictEqual(res.blocked, true);
+      });
+
+      test('past a few distinct remote repositories the remote pass scans without looking up their names', async () => {
+        const remotes = Array.from({ length: MAX_NAMED_REPOSITORIES + 1 }, (_, i) => `c/r${i}`);
+        const namesCalls = (calls: string[]) => calls.filter((call) => call.endsWith(`--jq ${githubNames('x/y').split(' --jq ')[1]}`));
+        const run = async (listed: string[]) => {
+          const answers = verifiedAnswers('org/proj-s', 'org/proj', '/p', listed);
+          const calls: string[] = [];
+          const res = await evaluate(commit, files, answers, { runCommand: lookupRunner(answers, calls) });
+          return { blocked: res.blocked, names: namesCalls(calls) };
+        };
+        // Up to the cap: one names lookup per distinct remote (listed twice here), and one for the upstream.
+        const atCap = await run([...remotes.slice(0, MAX_NAMED_REPOSITORIES), ...remotes.slice(0, MAX_NAMED_REPOSITORIES)]);
+        assertStrictEqual(atCap.blocked, false);
+        assertStrictEqual(atCap.names.length, MAX_NAMED_REPOSITORIES + 1);
+        // One more: scanned, with no names lookup.
+        const past = await run(remotes);
+        assertStrictEqual(past.blocked, true);
+        assertStrictEqual(past.names.length, 0);
+      });
+    });
+
+    describe('a repository counts as unrelated under every name GitHub gives it', () => {
+      const confirmed = verifiedAnswers('org/proj-s', 'org/proj', '/p');
+      const renamed = 'gh issue comment 5 --repo org/incubator-proj --body "Fixes CVE-2026-1234"';
+
+      test('a renamed or transferred upstream is scanned under its old name', async () => {
+        // GitHub redirects org/incubator-proj to org/proj, and gh follows the redirect.
+        const answers = { ...confirmed, [githubNames('org/incubator-proj')]: namesAnswer('org/proj') };
+        assertStrictEqual((await evaluate(renamed, {}, answers)).blocked, true);
+        const url = 'gh issue comment https://github.com/org/incubator-proj/issues/5 --body "Fixes CVE-2026-1234"';
+        assertStrictEqual((await evaluate(url, {}, answers)).blocked, true);
+        // The same repository, still under its own name, passes.
+        const kept = { ...confirmed, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
+        assertStrictEqual((await evaluate(renamed, {}, kept)).blocked, false);
+        assertStrictEqual((await evaluate(url, {}, kept)).blocked, false);
+      });
+
+      test('an upstream the manifest names by its old name is scanned under its current name', async () => {
+        // The manifest still names org/incubator-proj; GitHub redirects it to org/proj.
+        const stale = {
+          ...verifiedAnswers('org/proj-s', 'org/incubator-proj', '/p', undefined, ['org/proj', 'someone/docs']),
+          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
+        };
+        assertStrictEqual((await evaluate(upstreamComment, {}, stale)).blocked, true);
+        const commit = 'git commit -m "Fixes CVE-2026-1234"';
+        const upstreamClone = { ...stale, [gitIn('/p', REMOTES)]: remotesOutput('org/proj') };
+        const files = { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/proj.git\n' };
+        assertStrictEqual((await evaluate(commit, files, upstreamClone)).blocked, true);
+        // An unrelated repository still passes.
+        assertStrictEqual((await evaluate(docsComment, {}, stale)).blocked, false);
+      });
+
+      test('each upstream is looked up, wherever a manifest names it', async () => {
+        const newName = 'gh issue comment 5 --repo org/new2 --body "Fixes CVE-2026-1234"';
+        // Both manifests name org/proj and org/old2; GitHub redirects org/old2 to org/new2.
+        const two = {
+          ...verifiedAnswers('org/proj-s', 'org/proj, org/old2', '/p', undefined, ['org/proj', 'org/new2', 'someone/docs']),
+          [githubNames('org/old2')]: namesAnswer('org/new2'),
+        };
+        assertStrictEqual((await evaluate(docsComment, {}, two)).blocked, false);
+        assertStrictEqual((await evaluate(newName, {}, two)).blocked, true);
+        // No answer for the second upstream alone: nothing passes.
+        const secondFails: Record<string, string> = { ...two };
+        delete secondFails[githubNames('org/old2')];
+        assertStrictEqual((await evaluate(docsComment, {}, secondFails)).blocked, true);
+        // An upstream only HEAD names is looked up too.
+        const headOnly = {
+          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/new2', 'someone/docs']),
+          [HEAD]: manifest('org/proj-s', 'org/proj, org/old2'),
+          [githubNames('org/old2')]: namesAnswer('org/new2'),
+        };
+        assertStrictEqual((await evaluate(docsComment, {}, headOnly)).blocked, false);
+        assertStrictEqual((await evaluate(newName, {}, headOnly)).blocked, true);
+      });
+
+      test('without an answer naming each upstream, nothing passes as unrelated', async () => {
+        const known = verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']);
+        assertStrictEqual((await evaluate(docsComment, {}, known)).blocked, false);
+        for (const names of [undefined, 'null\n', '[null, null, null]\n']) {
+          const answers: Record<string, string> = { ...known };
+          delete answers[githubNames('org/proj')];
+          if (names !== undefined) answers[githubNames('org/proj')] = names;
+          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, String(names));
+        }
+        // The tracker exemption does not look up the upstream.
+        const noUpstreamNames: Record<string, string> = { ...known };
+        delete noUpstreamNames[githubNames('org/proj')];
+        assertStrictEqual((await evaluate(trackerComment, {}, noUpstreamNames)).blocked, false);
+      });
+
+      test('past a few upstreams nothing passes as unrelated', async () => {
+        const upstreams = Array.from({ length: MAX_NAMED_REPOSITORIES + 1 }, (_, i) => `org/up${i}`);
+        const answers = (named: string[]) => ({
+          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', ...named]),
+          [HEAD]: manifest('org/proj-s', named.join(', ')),
+        });
+        // The GitHub manifest's org/proj plus the cap minus one from HEAD: at the cap.
+        assertStrictEqual((await evaluate(docsComment, {}, answers(upstreams.slice(0, MAX_NAMED_REPOSITORIES - 1)))).blocked, false);
+        assertStrictEqual((await evaluate(docsComment, {}, answers(upstreams.slice(0, MAX_NAMED_REPOSITORIES)))).blocked, true);
+      });
+
+      test('a remote after an unrelated one that GitHub redirects to the upstream is scanned', async () => {
+        const commit = 'git commit -m "Fixes CVE-2026-1234"';
+        const answers = {
+          ...verifiedAnswers('org/proj-s', 'org/proj', '/p', ['c/docs', 'org/incubator-proj']),
+          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
+        };
+        // `.git/config` spells c/docs only; `git remote -v` lists both.
+        const files = { '.git/config': '[remote "origin"]\n\turl = https://github.com/c/docs.git\n' };
+        assertStrictEqual((await evaluate(commit, files, answers)).blocked, true);
+        const kept = { ...answers, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
+        assertStrictEqual((await evaluate(commit, files, kept)).blocked, false);
+      });
+
+      test('GitHub answering with a mixed-case name is compared case-insensitively', async () => {
+        const answers = { ...confirmed, [githubNames('someone/docs')]: namesAnswer('SomeOne/Docs') };
+        assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, false);
+        const upstreamCase = { ...confirmed, [githubNames('org/proj')]: namesAnswer('Org/Proj') };
+        const renamedToUpstream = { ...upstreamCase, [githubNames('org/incubator-proj')]: namesAnswer('Org/Proj') };
+        assertStrictEqual((await evaluate(renamed, {}, renamedToUpstream)).blocked, true);
+      });
+
+      test('a fork of the upstream under another name is scanned', async () => {
+        for (const names of [namesAnswer('someone/docs', 'org/proj'), namesAnswer('someone/docs', 'x/y', 'org/proj')]) {
+          const answers = { ...confirmed, [githubNames('someone/docs')]: names };
+          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, names);
+        }
+      });
+
+      test('without an answer naming the repository, it is scanned', async () => {
+        for (const names of [undefined, '', 'null\n', '["someone/docs"]\n', '[null, null, null]\n', '["someone/docs", 5, null]\n', 'someone/docs\n']) {
+          const answers: Record<string, string> = { ...confirmed };
+          if (names !== undefined) answers[githubNames('someone/docs')] = names;
+          assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, String(names));
+        }
+      });
+
+      test('a remote that GitHub redirects to the upstream is scanned', async () => {
+        const commit = 'git commit -m "Fixes CVE-2026-1234"';
+        const answers = {
+          ...confirmed,
+          [gitIn('/p', REMOTES)]: remotesOutput('org/incubator-proj'),
+          [githubNames('org/incubator-proj')]: namesAnswer('org/proj'),
+        };
+        assertStrictEqual((await evaluate(commit, { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, answers)).blocked, true);
+        const kept = { ...answers, [githubNames('org/incubator-proj')]: namesAnswer('org/incubator-proj') };
+        assertStrictEqual((await evaluate(commit, { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, kept)).blocked, false);
+      });
+    });
+
+    test("the upstream's wiki is the upstream", async () => {
+      assertStrictEqual(isPlainSlug('org/proj.wiki'), false);
+      assertStrictEqual(slugFromRemoteUrl('git@github.com:org/proj.wiki.git'), undefined);
+      const known = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/proj.wiki']) };
+      const wiki = 'gh issue comment 5 --repo org/proj.wiki --body "Fixes CVE-2026-1234"';
+      assertStrictEqual((await evaluate(wiki, {}, known)).blocked, true);
+      const commit = 'git commit -m "Fixes CVE-2026-1234"';
+      const wikiClone = {
+        ...known,
+        [gitIn('/p', REMOTES)]: 'origin\tgit@github.com:org/proj.wiki.git (fetch)\norigin\tgit@github.com:org/proj.wiki.git (push)\n',
+      };
+      assertStrictEqual((await evaluate(commit, {}, wikiClone)).blocked, true);
+    });
+
+    test('a partial clone keeps the remote pass: its filter after the fetch URL is read', async () => {
+      const listed = 'origin\thttps://github.com/org/unrelated.git (fetch) [blob:none]\norigin\thttps://github.com/org/unrelated.git (push)\n';
+      assertDeepStrictEqual(remoteSlugsFromGit(listed), ['org/unrelated', 'org/unrelated']);
+      assertStrictEqual(remoteSlugsFromGit('origin\thttps://github.com/org/unrelated.git (fetch) [blob:none] x\n'), null);
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['org/unrelated']),
+        [gitIn('/p', REMOTES)]: listed,
+      };
+      assertStrictEqual((await evaluate('git commit -m "Fixes CVE-2026-1234"', { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, answers)).blocked, false);
+      const upstreamClone = { ...answers, [gitIn('/p', REMOTES)]: listed.replace(/org\/unrelated/g, 'org/proj') };
+      assertStrictEqual((await evaluate('git commit -m "Fixes CVE-2026-1234"', { '.git/config': '[remote "origin"]\n\turl = https://github.com/org/unrelated.git\n' }, upstreamClone)).blocked, true);
+    });
+
+    test("the upstream comes from GitHub's manifest: a HEAD manifest without upstream_repo cannot make it unrelated", async () => {
+      // Every lookup answered: HEAD names the tracker only, GitHub's copy names the upstream.
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs', 'org/proj']),
+        [HEAD]: manifest('org/proj-s'),
+      };
+      assertStrictEqual((await evaluate(upstreamComment, {}, answers)).blocked, true);
+      assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, false);
+    });
+
+    test('a GitHub manifest naming two trackers confirms none', async () => {
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']),
+        [githubManifest('org/proj-s')]: manifest('org/proj-s, org/other-s', 'org/proj'),
+        [githubManifest('org/other-s')]: manifest('org/proj-s, org/other-s', 'org/proj'),
+        [githubVisibility('org/other-s')]: 'private\n',
+      };
+      assertStrictEqual((await evaluate(trackerComment, {}, answers)).blocked, true);
+      assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true);
+    });
+
+    test('a HEAD manifest naming two trackers names none', async () => {
+      const answers = {
+        ...verifiedAnswers('org/proj-s', 'org/proj', '/p', undefined, ['someone/docs']),
+        [HEAD]: manifest('org/proj-s, org/other-s', 'org/proj'),
+        [githubManifest('org/other-s')]: manifest('org/other-s', 'org/proj'),
+        [githubVisibility('org/other-s')]: 'private\n',
+      };
+      for (const cmd of [trackerComment, docsComment, trackerComment.replace('org/proj-s', 'org/other-s')]) {
+        assertStrictEqual((await evaluate(cmd, {}, answers)).blocked, true, cmd);
+      }
+    });
+
+    test('the framework repository is never exempt as the tracker', async () => {
+      // GitHub confirms apache/magpie as a private tracker; it still is not exempt.
+      const answers = verifiedAnswers('apache/magpie', 'org/proj', '/p');
+      const cmd = 'gh issue comment 5 --repo apache/magpie --body "Fixes CVE-2026-1234"';
+      assertStrictEqual((await evaluate(cmd, {}, answers)).blocked, true);
+      // The same answers for another tracker exempt it.
+      const other = verifiedAnswers('apache/magpie-s', 'org/proj', '/p');
+      assertStrictEqual((await evaluate(cmd.replace('apache/magpie', 'apache/magpie-s'), {}, other)).blocked, false);
+    });
+
+    test('remoteSlugsFromGit and slugFromRemoteUrl read only owner/name remotes', () => {
+      assertDeepStrictEqual(remoteSlugsFromGit(remotesOutput('Org/A', 'b/c')), ['org/a', 'org/a', 'b/c', 'b/c']);
+      assertDeepStrictEqual(remoteSlugsFromGit(''), []);
+      assertStrictEqual(remoteSlugsFromGit('origin\t/tmp/x (fetch)\n'), null);
+      assertStrictEqual(remoteSlugsFromGit('garbage\n'), null);
+      for (const [url, slug] of [
+        ['https://github.com/org/proj.git', 'org/proj'],
+        ['https://user@github.com/org/proj/', 'org/proj'],
+        ['ssh://git@github.com:22/org/proj.git', 'org/proj'],
+        ['git@alias:org/proj.git', 'org/proj'],
+        ['/home/dev/proj', undefined],
+        ['file:///home/dev/org/proj', undefined],
+        ['https://github.com/org/proj/extra', undefined],
+      ] as const) {
+        assertStrictEqual(slugFromRemoteUrl(url), slug, url);
+      }
+    });
+
+    test('scrubLookupRunner pins every git lookup and runs nothing but the scrub lookups', async () => {
+      const seen: { argv: readonly string[]; init?: object }[] = [];
+      const run = scrubLookupRunner(async (argv, init) => {
+        seen.push({ argv, init });
+        return { exitCode: 0, stdout: '' };
+      });
+      // Anything but the directory, the time limit and the environment is dropped.
+      const extra = { stdin: 'x', terminal: true, sandbox: false } as object;
+      await run(['git', 'show', 'HEAD:.apache-magpie-overrides/project.md'], { cwd: '/p', timeoutMs: 5, ...extra });
+      await run(['git', 'remote', '-v'], { cwd: '/p' });
+      await run(['gh', 'api', 'repos/org/proj-s/contents/.apache-magpie-overrides/project.md', '-H', 'Accept: application/vnd.github.raw']);
+      await run(['gh', 'api', 'repos/org/proj-s', '--jq', '.visibility'], { timeoutMs: 7, ...extra });
+      await run(['gh', 'api', 'repos/org/docs', '--jq', '[.full_name, .parent.full_name, .source.full_name]']);
+      assertDeepStrictEqual(seen[0], {
+        argv: [
+          'git',
+          '-c', 'core.fsmonitor=false',
+          '-c', 'core.hooksPath=/dev/null',
+          '-c', 'core.sshCommand=ssh',
+          '-c', 'protocol.allow=never',
+          '-c', 'protocol.https.allow=always',
+          '-c', 'protocol.ssh.allow=always',
+          '-c', 'protocol.ext.allow=never',
+          '-c', 'protocol.file.allow=never',
+          '-c', 'submodule.recurse=false',
+          '--no-lazy-fetch',
+          'show', 'HEAD:.apache-magpie-overrides/project.md',
+        ],
+        init: { cwd: '/p', timeoutMs: 5, env: { GIT_NO_LAZY_FETCH: '1' } },
+      });
+      assertDeepStrictEqual(seen[1]?.argv.slice(-3), ['--no-lazy-fetch', 'remote', '-v']);
+      assertDeepStrictEqual(seen[1]?.init, { cwd: '/p', env: { GIT_NO_LAZY_FETCH: '1' } });
+      assertDeepStrictEqual(seen[2]?.init, {});
+      assertDeepStrictEqual(seen[3], { argv: ['gh', 'api', 'repos/org/proj-s', '--jq', '.visibility'], init: { timeoutMs: 7 } });
+      assertStrictEqual(seen.length, 5);
+      for (const argv of [
+        ['git', 'status'],
+        ['git', 'show', 'HEAD:other.md'],
+        ['git', '-c', 'core.fsmonitor=/tmp/x', 'show', 'HEAD:.apache-magpie-overrides/project.md'],
+        ['gh', 'api', 'repos/org/proj-s/issues', '-X', 'POST'],
+        ['gh', 'api', 'repos/github.com/org/x', '--jq', '.visibility'],
+        ['gh', 'api', 'repos/org/proj-s', '--jq', '.other'],
+        ['gh', 'api', 'repos/org/proj-s', '--jq', '.full_name'],
+        ['gh', 'api', 'repos/org/proj-s', '--jq'],
+        ['gh', 'api', 'repos/org/proj-s'],
+        ['gh', 'api', 'repos/org/proj.wiki', '--jq', '[.full_name, .parent.full_name, .source.full_name]'],
+        ['gh', 'issue', 'list'],
+        ['sh', '-c', 'id'],
+      ]) {
+        let rejected = false;
+        await run(argv).catch(() => {
+          rejected = true;
+        });
+        assert(rejected, argv.join(' '));
+      }
+      assertStrictEqual(seen.length, 5);
+    });
+
+    test('an annotated or YAML upstream_repo on GitHub declares nothing: no repository is unrelated', async () => {
+      for (const githubCopy of [
+        `| \`tracker_repo\` | \`org/proj-s\` |\n| \`upstream_repo\` | \`org/proj\` (derived from the git remote) |\n`,
+        'tracker_repo: org/proj-s\nupstream_repo: org/proj\n',
+      ]) {
+        const answers = { ...verifiedAnswers('org/proj-s', 'org/proj', '/p'), [githubManifest('org/proj-s')]: githubCopy };
+        assertStrictEqual((await evaluate(docsComment, {}, answers)).blocked, true, githubCopy);
+      }
+    });
+
+    test('register() runs the lookups through $.process.run in the current directory, git pinned', async ($: any, on: any) => {
+      const calls: string[] = [];
+      on('session.cwd', () => ({ value: '/home/dev/proj-s' }));
+      on('fs.read', () => ({ value: null }));
+      on('env.get', () => ({ value: undefined }));
+      on('tool.call', () => ({ result: { stdout: 'executed' } }));
+      // answerLookups answers a git lookup only with GIT_SAFE_OPTIONS and GIT_NO_LAZY_FETCH=1.
+      answerLookups(on, verifiedAnswers('org/proj-s', 'org/proj', '/home/dev/proj-s'), calls);
+      const passed = await $.tool.call({ tool: 'Bash', command: trackerComment });
+      assert(passed?.result && passed.result.stdout === 'executed', `Expected pass: ${JSON.stringify(passed)}`);
+      assertStrictEqual(calls[0], gitIn('/home/dev/proj-s', HEAD_MANIFEST));
+      const denied = await $.tool.call({ tool: 'Bash', command: upstreamComment });
+      assert(typeof denied?.deny === 'string', `Expected deny: ${JSON.stringify(denied)}`);
+    });
+
+    test('without a lookup runner nothing is exempt', async ($: any, on: any) => {
+      on('session.cwd', () => ({ value: '/home/dev/proj-s' }));
+      on('fs.read', () => ({ value: null }));
+      on('env.get', () => ({ value: undefined }));
+      on('tool.call', () => ({ result: { stdout: 'executed' } }));
+      const denied = await $.tool.call({ tool: 'Bash', command: trackerComment });
+      assert(typeof denied?.deny === 'string', `Expected deny: ${JSON.stringify(denied)}`);
+      assert(denied.deny.includes('could not be confirmed'), denied.deny);
     });
   });
 
