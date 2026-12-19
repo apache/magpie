@@ -30,7 +30,8 @@ Three differences are the platform's rather than choices:
   * **`overrideredirect`, not `-fullscreen`.** A real fullscreen window
     gets its own Space and macOS animates the switch to it, pulling the
     terminal you are watching off screen. A borderless window placed over
-    the display dims what is already there.
+    the display dims what is already there. Under Tk 9 the window also
+    needs the `plain` MacWindowStyle, or Aqua draws it with a title bar.
   * **The whole window is translucent.** Tk has no per-widget alpha, so
     the dim is the window's own `-alpha` and the text rides along at the
     same value. The text is sized and coloured to stay legible through
@@ -54,6 +55,7 @@ again while the key is still waiting, rather than treating a click on
 the terminal as a dismissal of every later touch.
 """
 
+import contextlib
 import ctypes
 import ctypes.util
 import os
@@ -350,7 +352,13 @@ def build_window(stopping, unanswered):
     root.configure(bg=BG_HEX)
 
     # Borderless and placed by hand — see the module docstring on why this
-    # is not a -fullscreen window.
+    # is not a -fullscreen window. Tk 9 on Aqua ignores overrideredirect on
+    # its own and draws an ordinary titled window; the `plain` window style,
+    # set before the window is first mapped, is what makes it borderless
+    # there, and is harmless on 8.6. A Tk without the unsupported command
+    # keeps overrideredirect alone.
+    with contextlib.suppress(tk.TclError):
+        root.tk.call("::tk::unsupported::MacWindowStyle", "style", str(root), "plain", "none")
     root.overrideredirect(True)
     root.attributes("-alpha", WINDOW_ALPHA)
     root.attributes("-topmost", True)
