@@ -55,6 +55,7 @@ again while the key is still waiting, rather than treating a click on
 the terminal as a dismissal of every later touch.
 """
 
+import contextlib
 import ctypes
 import ctypes.util
 import os
@@ -356,10 +357,8 @@ def build_window(stopping, unanswered):
     # set before the window is first mapped, is what makes it borderless
     # there, and is harmless on 8.6. A Tk without the unsupported command
     # keeps overrideredirect alone.
-    try:
+    with contextlib.suppress(tk.TclError):
         root.tk.call("::tk::unsupported::MacWindowStyle", "style", str(root), "plain", "none")
-    except tk.TclError:
-        pass
     root.overrideredirect(True)
     root.attributes("-alpha", WINDOW_ALPHA)
     root.attributes("-topmost", True)
