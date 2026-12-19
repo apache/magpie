@@ -1230,3 +1230,137 @@ def test_fix_stops_before_writing_when_a_family_copy_source_is_missing(tmp_path,
     assert mod.fix({"utilities": set()}) == 1
     assert f"  - {errors[0]}" in capsys.readouterr().err
     assert destination.read_bytes() == b"existing copy\n"
+
+
+# ---------------------------------------------------------------------------
+# Release-time AP1 family materialisation
+# ---------------------------------------------------------------------------
+
+
+def _ap1_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    manifest = {
+        "$schema": mod.AP1_SCHEMA,
+        "name": "magpie",
+        "version": "9.9.9",
+        "description": "All-in-one package.",
+        "author": {"name": "Apache Magpie", "url": "https://magpie.apache.org/"},
+        "homepage": "https://magpie.apache.org/",
+        "repository": "https://github.com/apache/magpie",
+        "license": "Apache-2.0",
+        "keywords": ["apache", "agent-skills"],
+    }
+    (tmp_path / "plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    skill = tmp_path / "plugins" / "magpie-demo" / "skills" / "triage"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: triage\nfamily: demo\n---\n# Triage\n", encoding="utf-8")
+    (skill / "extra.md").write_text("extra guide\n", encoding="utf-8")
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills" / "demo-triage").symlink_to("../plugins/magpie-demo/skills/triage")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def _tree_snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_materialize_family_plugins_writes_self_contained_ap1_packages(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    out = tmp_path / "dist"
+
+    assert mod.materialize_family_plugins(out) == []
+
+    manifest_path = out / "magpie-demo" / "plugin.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert list(manifest) == [
+        "$schema",
+        "name",
+        "version",
+        "description",
+        "author",
+        "homepage",
+        "repository",
+        "license",
+        "keywords",
+    ]
+    assert manifest["name"] == "magpie-demo"
+    assert manifest["version"] == "9.9.9"
+    assert manifest["description"].startswith("Apache Magpie ")
+    assert "skills" not in manifest and "hooks" not in manifest
+
+    skill = out / "magpie-demo" / "skills" / "triage"
+    assert (skill / "SKILL.md").read_text(encoding="utf-8").endswith("# Triage\n")
+    assert (skill / "extra.md").read_text(encoding="utf-8") == "extra guide\n"
+    assert not any(path.is_symlink() for path in out.rglob("*"))
+
+
+def test_materialize_family_plugins_is_idempotent_and_follows_the_root_version(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    out = tmp_path / "dist"
+
+    assert mod.materialize_family_plugins(out) == []
+    first = _tree_snapshot(out)
+    assert mod.materialize_family_plugins(out) == []
+    assert _tree_snapshot(out) == first
+
+    root = json.loads((tmp_path / "plugin.json").read_text(encoding="utf-8"))
+    root["version"] = "10.0.0"
+    (tmp_path / "plugin.json").write_text(json.dumps(root, indent=2) + "\n", encoding="utf-8")
+    assert mod.materialize_family_plugins(out) == []
+    manifest = json.loads((out / "magpie-demo" / "plugin.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == "10.0.0"
+
+
+def test_materialize_family_plugins_skips_local_caches(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    cache = tmp_path / "plugins" / "magpie-demo" / "skills" / "triage" / "__pycache__"
+    cache.mkdir()
+    (cache / "helper.cpython-314.pyc").write_bytes(b"cache")
+    (cache.parent / "leftover.pyc").write_bytes(b"cache")
+
+    assert mod.materialize_family_plugins(tmp_path / "dist") == []
+
+    skill = tmp_path / "dist" / "magpie-demo" / "skills" / "triage"
+    assert not (skill / "__pycache__").exists()
+    assert not (skill / "leftover.pyc").exists()
+
+
+def test_materialize_family_plugins_refuses_unexpected_destination_entries(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    out = tmp_path / "dist"
+    out.mkdir()
+    keep = out / "keep.txt"
+    keep.write_text("do not delete\n", encoding="utf-8")
+
+    errors = mod.materialize_family_plugins(out)
+
+    assert any("refusing to replace unexpected entries: keep.txt" in e for e in errors)
+    assert keep.read_text(encoding="utf-8") == "do not delete\n"
+    assert not (out / "magpie-demo").exists()
+
+
+def test_materialize_family_plugins_refuses_source_symlinks(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    skill = tmp_path / "plugins" / "magpie-demo" / "skills" / "triage"
+    (skill / "outside").symlink_to("../extra.md")
+
+    errors = mod.materialize_family_plugins(tmp_path / "dist")
+
+    assert any("symlink" in e and "outside" in e for e in errors)
+    assert not (tmp_path / "dist").exists()
+
+
+def test_materialize_family_plugins_cli(tmp_path, monkeypatch, capsys):
+    _ap1_repo(tmp_path, monkeypatch)
+    out = tmp_path / "dist"
+
+    assert mod.main(["--materialize-dir", str(out)]) == 0
+    assert "Materialized AP1 family plugins" in capsys.readouterr().out
+    assert (out / "magpie-demo" / "plugin.json").is_file()
+
+    with pytest.raises(SystemExit):
+        mod.main(["--fix", "--materialize-dir", str(out)])
