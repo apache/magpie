@@ -80,7 +80,7 @@ known-but-documented limitations, (c) deployment-hardening opportunities.
 
 | Concept | Pattern | Notes |
 |---|---|---|
-| Backport branch pattern | *(none)* | Magpie releases from a single `main` (see [`release-management-config.md`](release-management-config.md) → `release_branch_base`) and maintains no release-train branches, so no PR is ever a backport. Every PR gets the same calibration; the lighter-touch backport path in [`criteria.md` § Backports](../../skills/pr-management-code-review/criteria.md#backports-and-version-specific-prs) is a no-op here. |
+| Backport branch pattern | `v\d+-\d+-test` | Regex matched against the PR's base branch name (`re.fullmatch`). Matches the `v*-test` release integration branches (`v0-9-test`, `v1-0-test`, …) that carry cherry-pick backports from `main` (see [`release-management-config.md`](release-management-config.md) → `release_branch_base` and [`release-trains.md`](release-trains.md)). Promotion PRs target `v*-stable` and do not use the backport calibration in [`criteria.md` § Backports](../../skills/pr-management-code-review/criteria.md#backports-and-version-specific-prs). |
 
 ## Section anchors
 
