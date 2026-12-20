@@ -3327,6 +3327,11 @@ _VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--s
 #: entry is added with the rule that needs it.
 VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 
+#: The entry points that run those writes: `vetted-op`, and `vetted-op-label`,
+#: which runs the label writes without a prompt. A guard sees both alike, and
+#: reads the same policy behind both.
+VETTED_WRITE_ENTRIES = frozenset({"vetted-op", "vetted-op-label"})
+
 
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     """``(operation, arguments)`` when ``argv`` launches a ``vetted-op`` operation.
@@ -3344,7 +3349,7 @@ def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     if launch is None:
         return None
     _option, _base, entry, index = launch
-    if entry not in ("vetted-op", "vetted-op-label"):
+    if entry not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[index + 1 :]
     i = 0
@@ -3406,13 +3411,13 @@ def vetted_policy(
     dispatcher would run agent-authored code before the write is approved.
     Approval of the copy is still the dispatcher's to check.
 
-    Returns None when ``argv`` is not a ``vetted-op`` launch. Otherwise a dict
+    Returns None when ``argv`` launches neither ``vetted-op`` nor ``vetted-op-label``. Otherwise a dict
     with ``upstream_repo`` (``None`` when it is not certain), ``policy`` (the
     file that takes effect), ``policies`` (every candidate path) and ``error``
     (why the target is not certain, if it is not).
     """
     launch = _vetted_launch(argv)
-    if launch is None or launch[2] != "vetted-op":
+    if launch is None or launch[2] not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[launch[3] + 1 :]
     policy_from, given = _vetted_policy_from(args)
