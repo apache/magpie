@@ -27,7 +27,7 @@ import pytest
 from vetted_ops.codex import main, render_rules
 
 
-def test_rules_keep_stable_path_and_never_allow_writes(tmp_path: Path) -> None:
+def test_rules_keep_stable_path_and_allow_only_reads_and_labels(tmp_path: Path) -> None:
     target = tmp_path / "versioned-install"
     target.mkdir()
     stable = tmp_path / "stable path"
@@ -35,14 +35,19 @@ def test_rules_keep_stable_path_and_never_allow_writes(tmp_path: Path) -> None:
     text = render_rules(stable)
     assert str(target) not in text
     assert text.count('decision = "allow"') == 2
-    assert text.count('decision = "prompt"') == 14
-    assert text.count('"vetted-op-cloud"], decision = "prompt"') == 2
+    assert '"vetted-op-read"], decision = "allow"' in text
+    # The label dispatcher refuses every guarded label and every other operation.
+    assert '"vetted-op-label"], decision = "allow"' in text
+    assert '"vetted-op"], decision = "prompt"' in text
+    assert '"vetted-op-cloud"], decision = "prompt"' in text
     # Adding grants re-approves the policy: always behind a prompt.
-    assert text.count('"vetted-op-grant"], decision = "prompt"') == 2
+    assert '"vetted-op-grant"], decision = "prompt"' in text
     assert '"vetted-op-tracker-batch-unprompted"], decision = "prompt"' in text
     assert '"vetted-op-tracker-batch"], decision = "prompt"' in text
     assert '"vetted-op-git"], decision = "prompt"' in text
-    assert str(stable) in text
+    assert str(stable / "launcher" / "vetted-op") in text
+    # The direct uv spellings bypass the protected cache: never ruled.
+    assert '"uv"' not in text and '"uvx"' not in text
 
 
 def test_relative_path_refused() -> None:
@@ -64,7 +69,6 @@ def test_cli_refuses_abbreviated_options(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("codex") is None, reason="native Codex evaluator unavailable")
-@pytest.mark.parametrize("launcher", [("uv", "run", "--project"), ("uvx", "--from")])
 @pytest.mark.parametrize(
     "entry,decision",
     [
@@ -75,13 +79,11 @@ def test_cli_refuses_abbreviated_options(tmp_path: Path) -> None:
         ("python", None),
     ],
 )
-def test_native_classification(
-    tmp_path: Path, launcher: tuple[str, ...], entry: str, decision: str | None
-) -> None:
+def test_native_classification(tmp_path: Path, entry: str, decision: str | None) -> None:
     base = tmp_path / "installed tool"
     rules = tmp_path / "vetted.rules"
     rules.write_text(render_rules(base))
-    command = [*launcher, str(base), entry, "--caller", "test", "viewer"]
+    command = [str(base / "launcher" / "vetted-op"), entry, "--caller", "test", "viewer"]
     proc = subprocess.run(
         ["codex", "execpolicy", "check", "--rules", str(rules), "--", *command],
         text=True,
@@ -95,9 +97,11 @@ def test_native_classification(
 @pytest.mark.parametrize(
     "command",
     [
-        ["uv", "run", "--with", "untrusted", "--project", "BASE", "vetted-op-read"],
-        ["uvx", "--from", "BASE", "--with", "untrusted", "vetted-op-read"],
-        ["uv", "run", "--project", "BASE/other", "vetted-op-read"],
+        ["uv", "run", "--project", "BASE", "vetted-op-read"],
+        ["uvx", "--from", "BASE", "vetted-op-read"],
+        ["BASE/other/launcher/vetted-op", "vetted-op-read"],
+        ["sh", "BASE/launcher/vetted-op", "vetted-op-read"],
+        ["BASE/launcher/vetted-op", "vetted-op-checks"],
     ],
 )
 def test_extra_launcher_flags_and_other_paths_are_not_allowed(tmp_path: Path, command: list[str]) -> None:

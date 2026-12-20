@@ -58,7 +58,7 @@ candidate as a potential `fix-already-public`):
    A closed hit may be closed unmerged: grade it at most MEDIUM until the triager has read the PR.
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-pr-search '<cleaned keywords>'
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import repo-pr-search '<cleaned keywords>'
    ```
 
    To place a code pointer the report names only by identifier, and to see whether that file changed recently,
@@ -66,9 +66,9 @@ candidate as a potential `fix-already-public`):
    and the file itself at a ref, decoded (`repo-file` returns the same file base64-encoded):
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-code-search '<cleaned identifier>'
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import cr-path-commits <repo-path>
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import repo-file-text <repo-path> <ref>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import repo-code-search '<cleaned identifier>'
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import cr-path-commits <repo-path>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import repo-file-text <repo-path> <ref>
    ```
 
    A commit on the path since the reported version is a lead for this signal, not a match: find its PR with `repo-pr-search '<sha>'` and grade that PR as above.

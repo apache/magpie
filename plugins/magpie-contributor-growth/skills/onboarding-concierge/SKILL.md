@@ -137,7 +137,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 **Status: experimental.** A Agentic Mentoring
-([conversational mentoring](../../../../docs/mentoring/spec.md)) skill that turns
+([conversational mentoring](../../../../tools/spec-loop/specs/mentoring-mode.md)) skill that turns
 the project's `CONTRIBUTING.md` into a responsive answer surface for newcomer
 questions. Instead of leaving a first-time contributor to scan a 985-line file
 alone, a maintainer invokes this skill to surface the relevant section and
@@ -351,7 +351,7 @@ or handle the thread directly. The skill does not post anything.
 
 ## Cross-references
 
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) — the
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) — the
   Agentic Mentoring spec this skill implements.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) — family
   overview and status.

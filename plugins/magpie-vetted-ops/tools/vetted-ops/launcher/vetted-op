@@ -10,7 +10,7 @@
 # the environment an outside-sandbox dispatcher later runs.
 #
 # This launcher is installed once as `vetted-op`. The first argument selects
-# the console script: `vetted-op-read`, `vetted-op-tracker`,
+# the console script: `vetted-op-read`, `vetted-op-label`, `vetted-op-tracker`,
 # `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`,
 # `vetted-op-git`, `vetted-op-checks`, `vetted-op-cloud`, `vetted-op-approve`,
 # `vetted-op-grant` or `vetted-ops-codex-rules`. With no entry point, it runs the write dispatcher
@@ -34,7 +34,7 @@ set -eu
 
 entry=${1:-}
 case $entry in
-  vetted-op | vetted-op-read | vetted-op-tracker | vetted-op-tracker-batch | \
+  vetted-op | vetted-op-read | vetted-op-label | vetted-op-tracker | vetted-op-tracker-batch | \
     vetted-op-tracker-batch-unprompted | vetted-op-git | vetted-op-checks | \
     vetted-op-cloud | vetted-op-approve | vetted-op-grant | vetted-ops-codex-rules)
     shift

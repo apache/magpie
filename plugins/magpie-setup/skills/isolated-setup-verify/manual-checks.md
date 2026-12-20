@@ -40,7 +40,8 @@ A missing `sandbox-error-hint.sh` is ⚠ (not ✗), for the same reason as check
 ## Check 4 — claude-iso sourced
 
 `claude-iso` shell function defined and sourced.
-The grep pattern is the source line in `~/.bashrc` / `~/.zshrc`; its presence alone decides this check (✓ when present).
+The grep pattern is the source line in `~/.bashrc` / `~/.zshrc`, at the start of a line or after `&&`, `||`, `;` or `then` (the guarded `[ -f … ] && . …` form counts); its presence alone decides this check (✓ when present).
+When the sandbox denies an rc file, `vetted-op-read host-probes` reports the paths its source lines name (`rc`), and the checker takes them through `--host-probes`.
 A sourced script that is missing from `~/.claude/scripts/` is check 3's finding, not this one's.
 Check whether `alias claude='claude-iso'` is set; report it as a note (the doc makes it optional).
 

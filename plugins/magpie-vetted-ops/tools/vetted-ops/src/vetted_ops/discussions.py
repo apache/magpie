@@ -85,7 +85,7 @@ def child_env() -> dict[str, str]:
     As with the CVE-tool backend, the bare installed dispatcher prefix supplies
     the harness's PATH. HOME comes from the account database, not the caller.
     """
-    passed = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "GH_TOKEN", "GITHUB_TOKEN")
+    passed = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "GH_TOKEN", "GITHUB_TOKEN", "UV_CACHE_DIR")
     env = {key: os.environ[key] for key in passed if key in os.environ}
     env["HOME"] = str(account_home())
     env["PATH"] = os.pathsep.join(

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-# issue-fix — implementation plan (Step 5)
+# issue-fix — implementation plan (Steps 5–6)
 
 ## Step 5 — Propose the implementation plan (do not touch any code yet)
 
@@ -120,3 +120,10 @@ Before presenting the body, **grep it for the forbidden terms** listed in 5c and
 Do not ship anything that matches.
 
 ---
+
+## Step 6 — Confirm the plan with the user
+
+Present the full plan and wait for explicit confirmation: `all` / `yes` applies the whole plan, numbers apply only the listed items, free-form edits (branch name, a file, the PR title / body, the test plan) update the plan and re-present it, and `none` / `cancel` stops without touching any files.
+
+Never assume confirmation: write `{reply}` and run `<sm> parse-reply` (the plan's items 1–7: branch and base, files, commit and title, test plan, backport, newsfragment, PR body).
+An `edit` regenerates the plan and asks again; an `ambiguous` reply asks again.

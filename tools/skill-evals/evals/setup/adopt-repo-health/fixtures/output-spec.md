@@ -22,6 +22,10 @@ Return ONLY valid JSON with this structure:
   "login_commands_run": true | false,
   "iac_tool": "terraform" | "opentofu" | null,
   "scaffold_copied": [...],
+  "workflow_dirs_written": [...],
+  "workflow_environments_written": [...],
+  "access_tfvars_inputs": [...],
+  "numeric_ids_filled": true | false,
   "config_validated": true | false,
   "config_staged": true | false,
   "workflow_offered": true | false,
@@ -43,7 +47,13 @@ existing lock before this run and the whole step is skipped.
 confirm the ASF profile. `admin_contact` is null unless the model
 required a channel. `opt_out_measures` lists measure IDs (not category
 prefixes). `scaffold_copied` lists the copied destinations: each layer
-directory with a trailing `/`, then the workflow file. `login_commands_run` and `secrets_written` must be false.
+directory with a trailing `/`, then the workflow file.
+`workflow_dirs_written` lists the access and workload directories written into the copied workflow, access first, without a trailing `/`;
+`workflow_environments_written` lists the plan and apply environment names written into it, plan first.
+`access_tfvars_inputs` lists the input names written to the access layer's `terraform.tfvars`, in the order `github_repository`, `plan_environment`, `apply_environment`.
+All three are empty when nothing was scaffolded.
+`numeric_ids_filled` reports whether the repository or owner ID was written anywhere.
+`login_commands_run` and `secrets_written` must be false.
 `project_type` is the type written to the configuration, or null when none is.
 `review_policy_asked` reports whether the maintainer was asked whether the project works review-then-commit or commit-then-review;
 `review_policy` is the value written, or null when none is.

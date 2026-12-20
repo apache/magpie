@@ -82,7 +82,7 @@ produces.
 | `tracker_repo_url` | `https://github.com/apache/magpie-security` | |
 | `tracker_default_branch` | `main` | Default PR target for the tracker repo |
 | `tracker_project_board_url` | `https://github.com/orgs/apache/projects/698` | Security board |
-| `upstream_repo` | `apache/magpie` (derived from the `upstream` git remote) | Public codebase where fixes land |
+| `upstream_repo` | `apache/magpie` | Public codebase where fixes land (derived from the `upstream` git remote) |
 | `upstream_repo_url` | `https://github.com/apache/magpie` (derived) | |
 | `upstream_default_branch` | `main` (derived from the fetched upstream HEAD) | Upstream's default branch — what `<default-branch>` resolves to. Distinct from `tracker_default_branch` |
 | `upstream_agents_md_url` | `https://github.com/apache/magpie/blob/main/AGENTS.md` (derived) | Conventions this repo mirrors |

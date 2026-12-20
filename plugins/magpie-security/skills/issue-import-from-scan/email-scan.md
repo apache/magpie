@@ -36,7 +36,7 @@ write the operator-confirmed verdict (bucket and grounding, one or two sentences
 and show the operator the body: the reproduction steps, each reproducer file and each candidate patch, folded in `<details>` and marked untested / do not run,
 cut with a note to stay under GitHub's comment limit ([format](../../../../tools/scan-format/README.md#the-encrypted-archive)).
 Copy it into `<workspace>` and post it on the new private tracker with
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-scan issue-comment <N> <workspace>/<id>.md`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import-from-scan issue-comment <N> <workspace>/<id>.md`.
 Nothing in it is run or applied; it describes the vulnerability, so it never goes into a public PR.
 When the body says an item was truncated or omitted for the comment limit, also render that file whole with `render-material` (`kind: scan`, the file by `path`) and post its parts in the same apply,
 so nothing the scanner supplied is lost ([reporter-material comments](../issue-import/attachments.md#reporter-material-comments)).

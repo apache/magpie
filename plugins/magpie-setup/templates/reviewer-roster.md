@@ -50,6 +50,12 @@ Shape per entry:
 - `areas` entries may be component labels (e.g. `component:scheduler`),
   path prefixes (e.g. `src/scheduler/`), or free-form area names that
   match the labels used in this project's issue tracker.
+  Labels and inferred areas (`--area`) match the full entry,
+  ignoring case and preserving slashes.
+  Entries containing `/` also match case-sensitive path prefixes
+  after leading slashes are removed from the entry.
+  Multiple matches for one entry contribute at most 3 points.
+  List each area once per reviewer to avoid counting it twice.
 - `max_reviews` is the maximum number of open review requests this
   reviewer is comfortable holding simultaneously. When their current
   count meets or exceeds this value, `reviewer-routing` marks them

@@ -235,7 +235,7 @@ The sub-command is a **drafting** step: it produces the artefacts the RM files, 
 
 1. **Eligibility gate.** `organization: ASF`; `reproducibility_source: on`; `reproducibility_binaries: byte-identical` for every convenience binary in `expected_artefacts` (or none); the most recent RC's `release-verify-rc` report shows `identical` for every artefact. If the build is not yet demonstrably reproducible the skill stops here and says what to fix first.
 2. **Infra Jira ticket draft** requesting the CI signing key, naming the workflow, the staging target (ATR trusted publishing via [`apache/tooling-actions/upload-to-atr`](https://github.com/apache/tooling-actions), pinned by commit SHA), and the trusted-hardware validation step.
-3. **Security Team notification draft** for `security@apache.org` (the mail is drafted, never sent — [spec § Boundary 3](spec.md#boundary-3-agent-never-sends-mail-to-dev-users-announce)).
+3. **Security Team notification draft** for `security@apache.org` (the mail is drafted, never sent — [spec § Boundary 3](../../tools/spec-loop/specs/release-management-skills.md#boundary-3-agent-never-sends-mail-to-dev-users-announce)).
 4. **Workflow PR proposal** from the template
    [`projects/_template/workflows/release-candidate.yml`](../../plugins/magpie-setup/templates/workflows/release-candidate.yml):
    build the source archive with the embedded `repro-archive` script, build binaries under `SOURCE_DATE_EPOCH`, self-check reproducibility in CI, upload to ATR with OIDC. The workflow contains no key material; signing is performed by the infra-managed mechanism agreed on the ticket.
@@ -252,16 +252,16 @@ The sub-command is a **drafting** step: it produces the artefacts the RM files, 
 
 ### What does not change
 
-- The agent still holds no key of any kind ([spec § Boundary 1](spec.md#boundary-1-agent-never-holds-the-rms-signing-key)) — not the RM's, not the CI key.
+- The agent still holds no key of any kind ([spec § Boundary 1](../../tools/spec-loop/specs/release-management-skills.md#boundary-1-agent-never-holds-the-rms-signing-key)) — not the RM's, not the CI key.
 - The RM still signs the **tag** with their own key; the RC is still voted on `dev@` by people who downloaded, rebuilt and tested it.
-- Nothing is published by the agent or by CI; promotion stays a PMC member's `svn mv` (or ATR finish) after the vote ([spec § Boundary 2](spec.md#boundary-2-agent-never-publishes-the-release)).
+- Nothing is published by the agent or by CI; promotion stays a PMC member's `svn mv` (or ATR finish) after the vote ([spec § Boundary 2](../../tools/spec-loop/specs/release-management-skills.md#boundary-2-agent-never-publishes-the-release)).
 
 ## Cross-references
 
 - [`tools/reproducible-archive/README.md`](../../tools/reproducible-archive/README.md) — the tool, rule by rule.
 - [`docs/source-release-contents.md`](../source-release-contents.md) — Magpie's own `.gitattributes` decisions, the worked example of the review.
 - [`process.md` § Step 2, 4, 5, 6, 10](process.md) — where each piece sits in the 14-step lifecycle.
-- [`spec.md`](spec.md) — per-skill contract changes (`release-prepare`, `release-rc-cut`, `release-verify-rc`, `release-promote`).
+- [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md) — per-skill contract changes (`release-prepare`, `release-rc-cut`, `release-verify-rc`, `release-promote`).
 - [`manual-release-process.md` § 5](manual-release-process.md#5-confirm-the-source-matches-the-tagged-commit) — the same source check written out longhand for a voter without the skill.
 - [`atr-release-runbook.md` § GitHub Actions path](atr-release-runbook.md#github-actions-path-reproducible-builds) — the ATR trusted-publishing path the workflow template uses.
 - [reproducible-builds.org § Archive metadata](https://reproducible-builds.org/docs/archives/) — the rule set.

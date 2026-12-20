@@ -8,15 +8,15 @@ Read from [Step B](SKILL.md#step-b--triage-every-finding-mandatory-reuse-the-exi
 ## The commands
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan --save open-trackers.json issue-list-with-bodies
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan issue-search "<key>"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan issue-view <N>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan repo-pr-search "<words>"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan pr-view <PR>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan pr-diff <PR>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan compare <scan-commit> <merge-commit>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan tags <prefix>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan release-list
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan --save open-trackers.json issue-list-with-bodies
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan issue-search "<key>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan issue-view <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan repo-pr-search "<words>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan pr-view <PR>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan pr-diff <PR>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan compare <scan-commit> <merge-commit>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan tags <prefix>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan release-list
 ```
 
 `issue-list-with-bodies` is the open-tracker list (keep the `open` entries), `issue-search` the Step 2a and Step 2.6 searches (no `:` qualifiers: filter the returned `state` and `labels`), and `issue-view` the Step 2a follow-up reads.

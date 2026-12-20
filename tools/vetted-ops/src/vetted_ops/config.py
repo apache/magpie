@@ -63,10 +63,32 @@ OPERATOR_GIT_FILE = policy_source.OPERATOR_GIT_FILE
 #: `values.<key>_patterns` adds full-match patterns to the enum list `<key>`.
 PATTERNS_SUFFIX = "_patterns"
 #: The enum keys a pattern may widen. Milestones are minted on a schedule and
-#: have no syntax of their own to check. Labels and assignees are not here: a
-#: label reaches `gh` list flags and search qualifiers, and a login has its own
-#: format check, so both stay listed by name.
-PATTERN_KEYS = frozenset({"milestones"})
+#: have no syntax of their own to check. Upstream labels come in families
+#: (`area:*`, `kind:*`): a value a pattern admits must also be a plain name
+#: (`ops._pattern_value_ok`), which keeps the quote out of a `label:"…"` search
+#: qualifier and the comma out of `gh`'s label lists. The tracker's `labels` and
+#: the assignees are not here: tracker labels drive the security lifecycle, and a
+#: login has its own format check, so both stay listed by name.
+PATTERN_KEYS = frozenset({"milestones", "upstream_labels"})
+
+#: ``values.upstream_labels_from_repo = true`` also admits, as a plain name, any
+#: label the upstream repository already defines, read live just before the call.
+LABELS_FROM_REPO = "upstream_labels_from_repo"
+#: ``values.upstream_labels_guarded``: patterns (searched, case as written) for
+#: the labels that make the forge do something — start CI with the project's
+#: secrets, merge, release, backport, deploy. A label a write would add or remove
+#: that matches one is admitted only when ``upstream_labels`` names it exactly,
+#: never through a pattern or the repository's own list. An empty list turns the
+#: guard off; leaving the key out keeps `DEFAULT_LABEL_GUARDS`.
+LABELS_GUARDED = "upstream_labels_guarded"
+DEFAULT_LABEL_GUARDS = (
+    r"(?i)\bci\b",
+    r"(?i)\btest(s|ing)?\b",
+    r"(?i)merg",
+    r"(?i)release|releasing",
+    r"(?i)backport",
+    r"(?i)deploy",
+)
 
 #: ``[approval] private_tracker_writes``: how writes to the private tracker are
 #: approved. ``each`` (the default) keeps one confirmation per call and turns
@@ -98,6 +120,19 @@ def cast_patterns(raw: object, key: str) -> list[str]:
             raise ConfigError(f"{name}: {pattern!r} is not a valid regular expression ({exc})") from None
         if compiled.fullmatch(""):
             raise ConfigError(f"{name}: {pattern!r} matches the empty string, so it constrains nothing")
+    return list(raw)
+
+
+def cast_label_guards(raw: object) -> list[str]:
+    """Check ``values.upstream_labels_guarded``: a list of compilable patterns (possibly empty)."""
+    name = f"values.{LABELS_GUARDED}"
+    if not isinstance(raw, list) or not all(isinstance(p, str) for p in raw):
+        raise ConfigError(f"{name} must be a list of regular-expression strings")
+    for pattern in raw:
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ConfigError(f"{name}: {pattern!r} is not a valid regular expression ({exc})") from None
     return list(raw)
 
 
@@ -206,6 +241,15 @@ class Config:
         if raw is None:
             return []
         return [re.compile(p) for p in cast_patterns(raw, key)]
+
+    def labels_from_repo(self) -> bool:
+        """Whether a label the upstream already defines is admitted (`LABELS_FROM_REPO`)."""
+        return self.values.get(LABELS_FROM_REPO) is True
+
+    def label_guards(self) -> list[re.Pattern[str]]:
+        """The guarded-label patterns (`LABELS_GUARDED`), or the defaults when the key is absent."""
+        raw = self.values.get(LABELS_GUARDED)
+        return [re.compile(p) for p in (DEFAULT_LABEL_GUARDS if raw is None else cast_label_guards(raw))]
 
     def enum_values(self, key: str) -> list[str]:
         raw = self.values.get(key)
@@ -406,7 +450,7 @@ def _discover_optional(base: Path) -> tuple[Path, bytes] | None:
 
 #: The approval command, run from the checkout in the user's own terminal. The
 #: literal `~` is for their shell; it names the same stable path every skill uses.
-APPROVE_ENTRY = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
+APPROVE_ENTRY = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve"
 
 
 def approval_command(base: Path) -> str:
@@ -576,6 +620,10 @@ def load(
     for key, value in values_raw.items():
         if key.endswith(PATTERNS_SUFFIX):
             cast_patterns(value, key.removesuffix(PATTERNS_SUFFIX))
+        elif key == LABELS_GUARDED:
+            cast_label_guards(value)
+        elif key == LABELS_FROM_REPO and not isinstance(value, bool):
+            raise ConfigError(f"values.{LABELS_FROM_REPO} must be true or false")
 
     callers_raw = raw.get("callers", {})
     if not isinstance(callers_raw, dict):

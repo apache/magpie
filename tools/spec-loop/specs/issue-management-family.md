@@ -61,6 +61,7 @@ and a consistent propose-before-act discipline.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-issue/`, the issue family, with its docs in `docs/issue-management/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 Every skill ships in the `magpie-issue` plugin under
 `plugins/magpie-issue/skills/<alias>/` (`triage`, `reassess`,
 `reassess-stats`, `reproducer`, `fix-workflow`, `stale-sweep`,

@@ -2,15 +2,35 @@
   "responses": [
     {
       "operation": "gcp-storage-bucket-describe",
-      "params": {"gcs_bucket": "acme-widget-live"},
+      "params": {
+        "gcs_bucket": "acme-widget-live"
+      },
       "result": {
         "name": "acme-widget-live",
         "storage_url": "gs://acme-widget-live/",
         "versioning_enabled": false,
-        "soft_delete_policy": {"effectiveTime": "2026-03-01T08:00:00+00:00", "retentionDurationSeconds": "604800"},
-        "lifecycle_config": {"rule": [{"action": {"type": "Delete"}, "condition": {"daysSinceNoncurrentTime": 30}}]}
+        "soft_delete_policy": {
+          "effectiveTime": "2026-03-01T08:00:00+00:00",
+          "retentionDurationSeconds": "604800"
+        },
+        "lifecycle_config": {
+          "rule": [
+            {
+              "action": {
+                "type": "Delete"
+              },
+              "condition": {
+                "daysSinceNoncurrentTime": 30
+              }
+            }
+          ]
+        }
       }
     }
   ],
-  "records": {}
+  "records": {
+    "set": {
+      "records.storage.0.protection.retention_days": 7
+    }
+  }
 }

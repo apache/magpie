@@ -16,7 +16,8 @@ source: >
   docs/education/, docs/education/training/, and ai-tutors/.
 acceptance:
   - A docs/education/ landing page exists and is linked from docs/index.md.
-  - The landing page presents the material as an ordered learning
+  - >-
+    The landing page presents the material as an ordered learning
     progression: what agents are -> working with agents (conversational)
     -> choosing models -> your first skill -> writing safe skills ->
     debugging a skill -> writing portable skills -> eval-driven
@@ -113,7 +114,7 @@ it front to back, each page assuming only the ones before it:
   through the framework's contribution process.
 - `docs/education/security-for-your-setup.md` — **step 12**, the last
   stage (#2519). The machine the skills run on: why a maintainer's agent is
-  a target, the sandbox and guard layers and what each stops, permission
+  a target, the sandbox, egress and guard layers and what each stops, permission
   modes and why permissions are never skipped, reading the setup's posture
   at a glance, and what to do when the sandbox blocks something needed.
 - `docs/education/training/` — the stream repackaged as a reusable,

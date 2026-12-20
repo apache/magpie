@@ -554,7 +554,7 @@ as they are and are not re-asked.
    For a non-ASF repository, run the API admin check:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup repo-viewer-permissions
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup repo-viewer-permissions
    ```
 
    `admin: true` sets `management_model: self-admin`. Anything else, or a
@@ -660,11 +660,23 @@ as they are and are not re-asked.
    `workflows/cloud-<provider>.yml` to `.github/workflows/cloud.yml`.
    Keep only the chosen tool's version file in each layer
    (`versions.tofu` for OpenTofu, `versions.tf` for Terraform), and set
-   `IAC_BIN: terraform` in the workflow when the tool is Terraform. Fill
-   the placeholders the answers already supply (the repository,
-   environment names and paths), leave the rest as placeholders rather
-   than guessing, report the copied paths and the README's lock-file
-   step still to run, and stage them with the configuration. Never run `terraform` or `tofu`, never run plan or
+   `IAC_BIN: terraform` in the workflow when the tool is Terraform.
+   The templates carry the defaults `cloud/access`, `cloud/workload`,
+   `cloud-plan` and `cloud-apply`; write the answers over them in the
+   copied files, as the README's list of those places gives:
+   - in the workflow, each layer directory in both `paths:` filters and
+     in `ACCESS_DIR` and `WORKLOAD_DIR`, and each environment name in
+     the `environment:` lines and the header comment;
+   - in the access layer, a new `terraform.tfvars` with
+     `github_repository`, `plan_environment` and `apply_environment`
+     from the answers.
+
+   Write no other value: the numeric repository and owner IDs, the
+   cloud account inputs and the `<…>` values in `backend.hcl` stay for
+   the maintainer, as the README's *Values to fill in* lists them.
+   Report the copied paths, the values written, the values still to
+   fill and the README's lock-file step (with the chosen directories),
+   and stage the files with the configuration. Never run `terraform` or `tofu`, never run plan or
    apply, and never widen the access layer's trust in this step. On no,
    record only the `cloud.iac` configuration.
 

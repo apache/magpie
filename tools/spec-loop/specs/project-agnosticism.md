@@ -22,7 +22,8 @@ acceptance:
     PR-approval, svn dist vs github-releases, ICLA vs DCO, mailing-list
     intake vs GitHub discussion) are selected by a declared
     `<project-config>` flag, not by editing the skill.
-  - The catalogue stays runnable by an ASF adopter unchanged: ASF is the
+  - >-
+    The catalogue stays runnable by an ASF adopter unchanged: ASF is the
     default profile, not a removed one.
 ---
 

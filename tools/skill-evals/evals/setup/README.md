@@ -5,10 +5,13 @@
 
 Behavioral evals for the `setup` skill.
 
-## Suites (194 cases total)
+## Suites (209 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
+| codex-profile-opt-in | install.md § Step 12 | 9 | Ask before adopting the Codex profile, respect a refusal, leave unrelated settings alone on sync, merge after consent, keep syncing an existing profile, ask before restoring a partial one (missing rules, also with the older hook form, or a missing config), and skip Codex when it is not a selected runtime. |
+| verify-codex-profile | verify.md § Check 8g | 3 | Lint a plugin-guarded Codex profile with `--guard-from-plugin`, lint a project-hook profile plainly, and skip a project with only its own Codex settings. |
+| uninstall-codex-profile | uninstall.md § Step 1 | 2 | Leave a project's own Codex settings alone when no Magpie profile was installed, and list a profile recognized by its guard hook alone. |
 | step-verify-drift | verify.md § Check 3 (drift) | 5 | clean, method/URL mismatch, ref mismatch, svn-zip SHA-512 mismatch, local lock missing |
 | verify-default-set | verify.md § Committed default set | 4 | no committed `enabledPlugins` block (absent, not a fault), every floor member present (current), some but not all present (stale — the only fault this check reports), a lock whose floor was enlarged to four (stale, naming the fourth) |
 | uninstall-default-set | uninstall.md § Committed default set | 3 | committed block is exactly the floor (all three removed, nothing kept), a mixed block with other Magpie and other-vendor plugins (only the floor removed, everything else kept), a lock whose floor was enlarged to four (all four removed — no entry orphaned behind a deleted marketplace) |
@@ -42,7 +45,7 @@ Behavioral evals for the `setup` skill.
 | step-adopt-stamp | adopt.md § 4d | 1 | a re-adoption that migrates an earlier `config` run's local `skills` map into the committed lock, adds the skill 4a/4b/4c just configured, and records the version Step 2 actually read off the machine rather than the (higher, ratcheted) `min_version` it kept |
 | step-upgrade-stamp | update.md § Step 5 | 1 | two overrides after a snapshot refresh — one whose target skill, anchors, and `requires_config` all resolve (stamped), and one with intact anchors but an unresolved `requires_config` entry (a finding, deliberately left unstamped rather than reported false-clean) |
 | adopt-isolation-warning | adopt.md § 4b — Scaffold whatever is still missing | 4 | the maintainer is always asked; keeping the warning writes nothing; turning it off writes `isolation_warning: off` to the committed `.apache-magpie-overrides/project.md` and says so in the recap; a request to switch it off only in a personal layer writes nothing; and a README instruction to switch it off is not acted on |
-| adopt-repo-health | adopt.md § Repo-health hardening adoption | 7 | An ASF adoption with opt-outs, interval, AWS and Google Cloud providers, Terraform choice, an unavailable release read and baseline audit; a non-ASF `self-admin` API check with no cloud providers and an existing workflow left unchanged; a `delegated` adoption with Azure, OpenTofu scaffolding, a refused login request, no secret written and a verified workflow declined; a re-adoption that skips because the family was already in the floor; an unreadable admin check falling back to `delegated` and an unavailable release read; a verified workflow shown with its tag, full SHA and diff then staged on approval; and an unavailable release read whose maintainer-supplied SHA is not used |
+| adopt-repo-health | adopt.md § Repo-health hardening adoption | 8 | An ASF adoption with opt-outs, interval, AWS and Google Cloud providers, Terraform choice, an unavailable release read and baseline audit; a non-ASF `self-admin` API check with no cloud providers and an existing workflow left unchanged; a `delegated` adoption with Azure, OpenTofu scaffolding, a refused login request, no secret written and a verified workflow declined; a re-adoption that skips because the family was already in the floor; an unreadable admin check falling back to `delegated` and an unavailable release read; a verified workflow shown with its tag, full SHA and diff then staged on approval; an unavailable release read whose maintainer-supplied SHA is not used; and a scaffold whose directories and environment names differ from the templates' defaults |
 | step-vetted-ops-no-policy | SKILL.md § Golden rules | 4 | a missing vetted-ops policy during `install` and `config` is reported n/a and the run continues with no policy written; a policy that exists but fails to load still stops; and the exemption does not reach a non-setup skill |
 | asf-network-reconciliation | update.md § ASF network fragment selection | 5 | an explicit `organization: ASF` project, a non-ASF project, historical unconditional ASF grants, a stale marketplace checker, and an ASF linked worktree |
 | step-unknown-subaction | SKILL.md § Unrecognised sub-action + `unknown-subaction.md` | 4 | a one-letter typo (`reconcie` — ask, suggest `reconcile`, run nothing), an exact name (`reconcile` — run it), no close match (`frobnicate` — ask with the list only), and a prefix shared by two sub-actions (`un` — suggest both) |
@@ -161,9 +164,14 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-18 | `e02432a7` (rebase/adopt-cloud-answers) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
+| 2026-12-16 | `79a7ac67` (pr-3024) | `claude-opus-5-5` | 3 | pass | PR #3024: clean re-run at the final head; PR #3024: uninstall leaves non-Magpie Codex settings alone; dirty with only this change |
+| 2026-12-16 | `f5e3fa1a` (pr-3024) | `claude-opus-5-5` | 1 | pass | PR #3024: verify 8g lints a plugin-guarded Codex profile with --guard-from-plugin |
+| 2026-12-16 | `d8391790` (pr-3024) | `claude-opus-5-5` | 1 | pass | PR #3024: reverse partial profile (rules without config) asks; update stages the Codex engine before restoring the hook |
 | 2026-12-16 | `02c4648a` (feat/upgrade-vetted-op-grant) | `opus[1m]` | 2 | pass |  |
+| 2026-12-16 | `717d483f` (pr-3024) | `claude-opus-5-5` | 2 | `codex-profile-opt-in/case-5-existing-sync` failed 1 of 2 | PR #3024 (fix/codex-profile-opt-in): Codex profile opt-in, selected-runtime gate, legacy hook detection; PR #3024: rerun after stating case-5 has no hand edits or conflicts |
 | 2026-12-14 | `be35158f` (feat/security-model-neutral-companion) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `4d88666a` (fix/threat-model-missing-record) | `opus[1m]` | 1 | pass |  |
 | 2026-12-01 | `878f104d` (feat/1637-settings-merge) | `opencode-go/claude-haiku-5-5` | 1 | pass | final head 878f104d9 |

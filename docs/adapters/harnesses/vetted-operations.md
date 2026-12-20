@@ -23,6 +23,7 @@ The route is selected by effect:
 |---|---|
 | Read-only forge or tracker data | `vetted-op-read` |
 | Cloud configuration read | `vetted-op-cloud` under the current checkout’s approved policy, with confirmation by default |
+| Adding or removing an ordinary upstream label | `vetted-op-label`, which refuses every guarded label (those go through `vetted-op`) |
 | Confirmed tracker or workflow mutation | `vetted-op` |
 | Confirmed repository publication or branch repair | `vetted-op-git` |
 | Confirmed batch tracker mutation | `vetted-op-tracker-batch` or its unprompted variant only where the skill explicitly permits it |

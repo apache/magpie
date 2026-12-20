@@ -25,6 +25,7 @@
     - [OIDC trust per provider](#oidc-trust-per-provider)
     - [What Magpie does](#what-magpie-does)
   - [Catalogue](#catalogue)
+    - [`.asf.yaml` capability table](#asfyaml-capability-table)
     - [Code and review](#code-and-review)
     - [CI pipeline](#ci-pipeline)
     - [Secrets and cloud](#secrets-and-cloud)
@@ -44,7 +45,7 @@
 
 # Repository hardening in the repo-health family
 
-**Status:** proposed; the work is split into tasks in the [plan](2026-12-12-repo-hardening-plan.md).
+**Status:** proposed; the work is tracked as tasks in the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885), one sub-issue per task.
 **Family:** `repo-health`; `setup` for the adopt step and the shared preflight.
 **Spec:** [`repo-hardening.md`](../../tools/spec-loop/specs/repo-hardening.md).
 
@@ -454,6 +455,22 @@ Azure matches the subject exactly; the numeric IDs can be pinned only through a 
 The measures, grouped by what they protect.
 Each ID links to its check page: what the audit reads, and how the change is made under each management model.
 [`catalogue.toml`](../../tools/repo-hardening/src/repo_hardening/catalogue.toml) holds the full entries, including priority and origin.
+
+### `.asf.yaml` capability table
+
+Under `asf`, these measures can change through `.asf.yaml` in a PR; the rest go through an INFRA ticket or a workflow or file PR.
+The [full capability table](#what-asfyaml-manages) names the keys and their pitfalls.
+
+| Measure area | In `.asf.yaml` | Through an INFRA ticket instead |
+|---|---|---|
+| Branch and tag rules (H-BR-01 to H-BR-04, H-BR-06 to H-BR-08) | `github.protected_branches`, `github.rulesets` | Removing a blocking required check; deploying a `DeployKey` for H-BR-09 |
+| Environments and secrets (H-SC-01, H-SC-02, H-SC-06, H-SC-08) | `github.environments` reviewers and branch policy | Repository and organisation secrets, deploy keys, `can_admins_bypass` |
+| Actions settings (H-WF-01, H-WF-05, H-WF-14) | Nothing | Token permissions, fork approval policy, pull-request approval permission |
+| Pull requests and merge options (H-BR-04, H-RL-06) | `github.pull_requests.allow_auto_merge` | Blocked default-branch checks; immutable releases (H-RL-05) |
+| Dependabot (H-DP-04) | `github.dependabot_alerts` | Version-update rules stay in `.github/dependabot.yml` |
+| Monitoring and disclosure (H-MN-01, H-CC-02) | Nothing | Secret scanning, push protection, private advisory intake |
+| Cloud environments and trust (H-CL-10) | Environment protections in `github.environments` | Trust and workflow changes in their own PRs |
+| ASF-only (H-ASF-01, H-ASF-03 to H-ASF-05) | Remove teams; `oidc_subject` matching the cloud trust (H-CL-08); environment protections | INFRA for blocked check names or tooling errors |
 
 ### Code and review
 

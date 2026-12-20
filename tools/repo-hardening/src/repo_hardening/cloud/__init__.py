@@ -20,6 +20,7 @@
 from repo_hardening.cloud.contract import (
     GITHUB_ACTIONS_ISSUER,
     NEVER_USED,
+    UNBOUNDED,
     UNKNOWN,
     CiIdentity,
     CloudAdapter,
@@ -34,6 +35,7 @@ from repo_hardening.cloud.contract import (
     StorageProtection,
     StorageRecords,
     Trust,
+    Unbounded,
     Unknown,
     collect_snapshot,
     evaluate_cloud,
@@ -43,6 +45,7 @@ from repo_hardening.cloud.contract import (
 __all__ = (
     "GITHUB_ACTIONS_ISSUER",
     "NEVER_USED",
+    "UNBOUNDED",
     "UNKNOWN",
     "CiIdentity",
     "CloudAdapter",
@@ -57,6 +60,7 @@ __all__ = (
     "StorageProtection",
     "StorageRecords",
     "Trust",
+    "Unbounded",
     "Unknown",
     "collect_snapshot",
     "evaluate_cloud",
