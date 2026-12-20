@@ -73,5 +73,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-20 | `32409d1e` (feat/hardening-publish-owners) | `opus[1m]` | 1 | pass |  |
 | 2026-12-20 | `329263e1` (feat/hardening-apply-publish) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |

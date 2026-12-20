@@ -234,8 +234,9 @@ def test_a_summary_without_upload_gaps_is_refused():
 
 def test_asf_merges_an_environment_and_update_ruleset_without_a_team_and_tickets_the_rest():
     plan = _plan("asf")
-    kinds = {d.kind: d for d in plan.settings}
-    assert set(kinds) == {"asf-yaml-fragment", "infra-ticket"}
+    kinds = {d.target: d for d in plan.settings}
+    assert set(kinds) == {".asf.yaml", "infra-ticket.md", "owner-steps.md", "infra-token-ticket.md"}
+    kinds = {"asf-yaml-fragment": kinds[".asf.yaml"], "infra-ticket": kinds["infra-ticket.md"]}
     fragment = kinds["asf-yaml-fragment"].content
     assert not re.search(apply_settings_no_teams(), fragment)
     github = yaml_subset.loads(fragment)["github"]
@@ -264,7 +265,7 @@ def test_asf_with_a_team_asks_infra_to_confirm_it_is_visible():
 
 def test_self_admin_routes_the_update_ruleset_through_apply_settings():
     plan = _plan("self-admin")
-    [draft] = plan.settings
+    [draft] = [d for d in plan.settings if d.kind == "by-hand-steps"]
     assert draft.kind == "by-hand-steps"
     assert "--measure H-RL-08 --release-tag 'v*'" in draft.content
     assert '"type": "creation"' in draft.content
@@ -272,7 +273,7 @@ def test_self_admin_routes_the_update_ruleset_through_apply_settings():
 
 def test_delegated_drafts_one_request_with_both_rulesets():
     plan = _plan("delegated", replace(INPUTS, admin_contact="#repository-admins"))
-    [draft] = plan.settings
+    [draft] = [d for d in plan.settings if d.target == "admin-request.md"]
     assert draft.content.startswith("To: #repository-admins")
     assert '"type": "update"' in draft.content
     assert '"type": "creation"' in draft.content
@@ -298,6 +299,61 @@ def test_apply_settings_shares_the_release_tag_ruleset_and_lists_the_rest_by_han
     assert [item["id"] for item in plan.by_hand] == ["H-RL-08"]
 
 
+# --- package owners and the stored token ------------------------------------------------------
+
+
+def _draft(plan, target):
+    return next(d for d in plan.settings if d.target == target)
+
+
+def test_owner_steps_name_the_publisher_packages_and_script():
+    plan = _plan("asf", replace(INPUTS, packages=("example-cli", "example-core", "example-cli")))
+    steps = _draft(plan, "owner-steps.md").content
+    for line in ("- Owner: `example`", "- Repository: `project`", "- Workflow: `publish-pypi.yml`"):
+        assert line in steps
+    assert "https://pypi.org/manage/project/example-cli/settings/publishing/" in steps
+    assert apply_publish.REGISTRATION_SCRIPT in steps
+    assert (
+        "--owner example --repository project --workflow publish-pypi.yml --environment pypi-publish" in steps
+    )
+    assert _draft(plan, "packages.txt").content == "example-cli\nexample-core\n"
+    assert (REPO_ROOT / apply_publish.REGISTRATION_SCRIPT).is_file()
+
+
+def test_without_packages_the_owner_steps_ask_for_them_and_no_list_is_written():
+    plan = _plan("self-admin")
+    assert "Name the PyPI projects" in _draft(plan, "owner-steps.md").content
+    assert not any(d.target == "packages.txt" for d in plan.settings)
+
+
+@pytest.mark.parametrize(
+    ("profile", "token_draft", "owner_line"),
+    [
+        ("asf", "infra-token-ticket.md", "File `infra-token-ticket.md`"),
+        ("delegated", "admin-token-request.md", "Send `admin-token-request.md`"),
+        ("self-admin", None, "Delete `PYPI_API_TOKEN`"),
+    ],
+)
+def test_the_stored_token_is_retired_after_the_first_trusted_upload(profile, token_draft, owner_line):
+    plan = _plan(profile, replace(INPUTS, token_secrets=("PYPI_API_TOKEN",)))
+    steps = _draft(plan, "owner-steps.md").content
+    assert "## After the first trusted upload" in steps
+    assert owner_line in steps
+    token_drafts = [d.target for d in plan.settings if "token" in d.target]
+    assert token_drafts == ([token_draft] if token_draft else [])
+    if token_draft:
+        assert "`PYPI_API_TOKEN`" in _draft(plan, token_draft).content
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [({"packages": ("example core",)}, "package"), ({"token_secrets": ("PYPI-TOKEN",)}, "token secret")],
+)
+def test_unusable_owner_inputs_are_refused(change, message):
+    with pytest.raises(InputError, match=message):
+        apply_publish.check_inputs(replace(INPUTS, **change))
+
+
 # --- the command ---------------------------------------------------------------------------------
 
 
@@ -317,6 +373,8 @@ def test_command_writes_drafts_paths_and_texts(tmp_path):
             "--voted-url", "https://downloads.example.org/project/{tag}",
             "--reviewer", "alice",
             "--reviewer", "bob",
+            "--package", "example-core",
+            "--token-secret", "PYPI_API_TOKEN",
             "--drafts-dir", str(drafts),
             "--out", str(tmp_path / "plan.json"),
         ]
@@ -324,6 +382,8 @@ def test_command_writes_drafts_paths_and_texts(tmp_path):
     assert code == 0, payload
     assert (drafts / ".github/workflows/start-pypi-publish.yml").is_file()
     assert (drafts / "asf-yaml-fragment.yml").is_file()
+    assert (drafts / "packages.txt").read_text(encoding="utf-8") == "example-core\n"
+    assert "`PYPI_API_TOKEN`" in (drafts / "infra-token-ticket.md").read_text(encoding="utf-8")
     assert (drafts / "paths.txt").read_text(encoding="utf-8").splitlines() == [
         ".github/workflows/start-pypi-publish.yml",
         ".github/workflows/publish-pypi.yml",

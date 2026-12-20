@@ -21,7 +21,7 @@ when_to_use: |
   first when there is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
-surface_hash: sha256:8aaf5d556714bbb8
+surface_hash: sha256:4c4896514cf0c75b
 license: Apache-2.0
 ---
 
