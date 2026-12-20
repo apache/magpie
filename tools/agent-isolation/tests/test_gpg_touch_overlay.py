@@ -1743,13 +1743,19 @@ def test_the_aqua_window_closes_when_it_loses_the_keyboard() -> None:
     assert "<Escape>" in bound, "the Aqua overlay no longer closes on Esc"
 
 
-def test_the_aqua_window_is_borderless_under_tk_9() -> None:
-    """The overlay covers the screen, not a titled window, on Tk 9 too.
+def test_the_aqua_window_covers_the_screen_borderless_under_tk_9() -> None:
+    """The overlay covers the screen, not a titled or tiny window, on Tk 9 too.
 
-    Tk 9 on Aqua ignores ``overrideredirect`` on its own: the overlay came
-    up as an ordinary window with a title bar and traffic lights, over part
-    of the screen. The ``plain`` MacWindowStyle has to be set, and before
-    ``overrideredirect``, while the window has not been mapped yet.
+    Tk 9 on Aqua does not apply ``overrideredirect`` to a window it has
+    not mapped since: the overlay came up as an ordinary window with a
+    title bar. Withdrawing and showing the window once, after
+    ``overrideredirect`` and the screen-sized ``geometry``, makes it
+    borderless at the full size (2056x1329+0+0 on Tk 9.0.4).
+
+    The ``plain`` MacWindowStyle is not the fix: under Tk 9.0.4 a window
+    with that style ignores ``geometry``, ``wm geometry``, ``minsize``
+    and a screen-sized child alike, and stays at Tk's default 200x200.
+    CI cannot draw an Aqua window, so the order is what is checked here.
     """
     window = SCRIPT.parent / "gpg-touch-overlay-window-macos.py"
     tree = ast.parse(window.read_text())
@@ -1758,22 +1764,29 @@ def test_the_aqua_window_is_borderless_under_tk_9() -> None:
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name == "build_window"
     )
-    style = [
-        node.lineno
+
+    def calls(name: str) -> list[int]:
+        return [
+            node.lineno
+            for node in ast.walk(build)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == name
+        ]
+
+    plain = [
+        node
         for node in ast.walk(build)
-        if isinstance(node, ast.Constant) and node.value == "::tk::unsupported::MacWindowStyle"
+        if isinstance(node, ast.Constant) and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
     ]
-    plain = [node for node in ast.walk(build) if isinstance(node, ast.Constant) and node.value == "plain"]
-    redirect = [
-        node.lineno
-        for node in ast.walk(build)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "overrideredirect"
-    ]
-    assert style and plain, "the Aqua overlay no longer sets the plain MacWindowStyle"
-    assert redirect and min(style) < min(redirect), (
-        "the plain MacWindowStyle is set after overrideredirect"
+    assert not plain, "the plain MacWindowStyle pins the Tk 9 overlay at 200x200"
+    redirect, geometry = calls("overrideredirect"), calls("geometry")
+    withdraw, deiconify = calls("withdraw"), calls("deiconify")
+    assert redirect and geometry and withdraw and deiconify, (
+        "the Aqua overlay no longer withdraws and re-shows itself once"
+    )
+    assert max(redirect[0], geometry[0]) < withdraw[0] < deiconify[0], (
+        "the window must be withdrawn after overrideredirect and geometry, then shown"
     )
 
 
