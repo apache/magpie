@@ -14,6 +14,8 @@ Report that as a must-fix, ahead of anything else in this section.
 `vetted-op-tracker-batch` and `vetted-op-tracker-batch-unprompted` are wired the same way.
 A rule or exclusion still spelled `uv run --project ~/.claude/magpie/vetted-ops …` or `uvx --from ~/.claude/magpie/vetted-ops …` is drift too: those forms bypass the launcher's protected uv cache, so propose replacing each with its launcher entry.
 `vetted-op-tracker-batch` in `allow` is the same must-fix as any write dispatcher there; `vetted-op-tracker-batch-unprompted` in `allow` is correct only when the approved policy sets `[approval] private_tracker_writes = "none"`, and a must-fix otherwise.
+`vetted-op-label` is the exception: in `allow` (or `ask`) and in `sandbox.excludedCommands` is the intended wiring, since it runs only the four label writes and refuses every guarded label.
+A missing pair is drift worth proposing (each label change otherwise prompts through `vetted-op`); excluded with neither rule is a must-fix.
 
 For `vetted-op-cloud`, compare the exclusion, the approval rule, the credential denies and the
 `cloud-cli` hook with [verification check 9](../isolated-setup-verify/conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).

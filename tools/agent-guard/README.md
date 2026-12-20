@@ -739,7 +739,8 @@ names.) A guard file is **import-free** — it defines:
   `"git:commit"`, `"git:push"`, …); omit to run on every guarded command.
   Vetted writes have their own families (`"vetted-op:pr-add-label"`, `"vetted-op:pr-comment"`),
   so a guard written for the `gh` form keeps its rule when the skill moves the
-  call into the operation.
+  call into the operation, whether it runs through `vetted-op` or the unprompted
+  `vetted-op-label`.
 - `guard(ctx)` — returns a deny-reason string to block, or `None` to allow.
   `ctx` is the `GuardContext`: `ctx.argv`, `ctx.raw`, `ctx.override(*names)`,
   `ctx.gh_subcommand()`, `ctx.vetted_op()` (`(operation, arguments)` for a

@@ -27,15 +27,18 @@ import pytest
 from vetted_ops.codex import main, render_rules
 
 
-def test_rules_keep_stable_path_and_never_allow_writes(tmp_path: Path) -> None:
+def test_rules_keep_stable_path_and_allow_only_reads_and_labels(tmp_path: Path) -> None:
     target = tmp_path / "versioned-install"
     target.mkdir()
     stable = tmp_path / "stable path"
     stable.symlink_to(target, target_is_directory=True)
     text = render_rules(stable)
     assert str(target) not in text
-    assert text.count('decision = "allow"') == 1
+    assert text.count('decision = "allow"') == 2
     assert '"vetted-op-read"], decision = "allow"' in text
+    # The label dispatcher refuses every guarded label and every other operation.
+    assert '"vetted-op-label"], decision = "allow"' in text
+    assert '"vetted-op"], decision = "prompt"' in text
     assert '"vetted-op-cloud"], decision = "prompt"' in text
     # Adding grants re-approves the policy: always behind a prompt.
     assert '"vetted-op-grant"], decision = "prompt"' in text

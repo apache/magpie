@@ -13,6 +13,7 @@
   - [Configuration](#configuration)
   - [CLI](#cli)
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
+    - [The label dispatcher](#the-label-dispatcher)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
@@ -818,6 +819,26 @@ vetted-op: refused: value 'family:tools' is not in [values] upstream_labels (par
 The allowlist is unchanged: only the user widens it, by editing the policy and re-approving the copy.
 Skills handle exit `5` with the shared
 [`unlisted-value-ask`](https://github.com/apache/magpie/blob/main/tools/dev/blocks/unlisted-value-ask.md) block.
+
+### The label dispatcher
+
+`vetted-op-label` adds or removes one upstream label without a prompt.
+It is `vetted-op` with everything but `pr-add-label`, `pr-remove-label`, `repo-issue-add-label` and `repo-issue-remove-label` made unreachable,
+whatever the policy grants the caller, and with one more refusal:
+a label any guard matches is refused even when `upstream_labels` names it exactly.
+The guards are the framework's defaults (`ci`, `test`, `merg`, `release`, `backport`, `deploy`; see
+[Configuration](#configuration), *Upstream labels*) plus the policy's `upstream_labels_guarded`,
+so a policy that narrows or empties its guards relaxes `vetted-op`, never this entry point.
+Such a label (one that starts CI with the project's secrets, merges, releases or deploys) still runs through `vetted-op`, behind the prompt.
+Everything else is the same as `vetted-op`: the caller's grant, the approved policy only (`--config` refused), the unlisted-value offer (exit `5`),
+and the agent-guard rules a skill contributes for `pr-add-label`, which see a `vetted-op-label` call as they see a `vetted-op` one.
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label 123 "area:scheduler"
+```
+
+It belongs in `sandbox.excludedCommands` and in `permissions.allow`, or in `ask` for an operator who wants every label change confirmed;
+the write dispatchers' `vetted-op *` ask rule does not match it.
 
 ### Where do the dispatchers start from?
 
@@ -2053,12 +2074,15 @@ anything still invoked directly:
 
 ```jsonc
 "permissions": {
-  // Only the READ dispatcher is allowlisted. Allowlisting `vetted-op` itself
-  // would grant every write in the catalogue, since --caller is argv.
+  // The READ dispatcher is allowlisted, and the LABEL dispatcher, which runs
+  // only the four label writes and refuses every guarded label (see "The label
+  // dispatcher"). Allowlisting `vetted-op` itself would grant every write in
+  // the catalogue, since --caller is argv.
   // One launcher form for skills and gatherer agents alike: it points uv at
   // the protected cache, so a sandboxed command cannot change what it runs.
   "allow": [
-    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)"
   ],
   "ask": [
     // The write dispatchers. Excluded from the sandbox below, so never `allow`.
@@ -2110,6 +2134,7 @@ fails the same way:
   "excludedCommands": [
     "gh *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",

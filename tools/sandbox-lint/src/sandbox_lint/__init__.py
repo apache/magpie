@@ -163,6 +163,15 @@ VETTED_OPS_UV_RUNNERS = (("uv", "run", "--project"), ("uvx", "--from"), ("uv", "
 # The protected cache the launcher runs uv on: the sandbox must not write it.
 VETTED_OPS_UV_CACHE_DENY = "Edit(~/.local/share/apache-magpie/**)"
 REQUIRED_VETTED_OP_READ_ALLOW = (f"Bash({VETTED_OPS_LAUNCHER} vetted-op-read *)",)
+# The label dispatcher adds or removes one upstream label and refuses every
+# guarded one (a label that starts CI, merges, releases or deploys), so it is
+# the one write dispatcher the floor may allow. Not required: a project that
+# leaves it out keeps every label change behind a prompt.
+VETTED_OP_LABEL_ALLOW = f"Bash({VETTED_OPS_LAUNCHER} vetted-op-label *)"
+VETTED_OP_LABEL_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-label *",)
+VETTED_OP_LABEL_SAMPLE_COMMANDS = (
+    f"{VETTED_OPS_LAUNCHER} vetted-op-label --caller sandbox-lint pr-add-label 1 sandbox-lint",
+)
 # Sample read commands an ask rule is matched against, for both bases: the
 # literal `~`, and a resolved absolute home, which an agent without the
 # spelling guard may still produce.
@@ -199,6 +208,7 @@ VETTED_OP_BATCH_SAMPLE_COMMANDS = (
 # the `vetted-ops` path segment alone does not count.
 VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op-read",
+    "vetted-op-label",
     "vetted-op-tracker",
     "vetted-op-git",
     "vetted-op-cloud",
@@ -448,6 +458,7 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
         # One launcher form per dispatcher. `vetted-op-checks` runs inside the
         # sandbox and is never excluded.
         f"{VETTED_OPS_LAUNCHER} vetted-op-read *",
+        *VETTED_OP_LABEL_EXCLUSIONS,
         f"{VETTED_OPS_LAUNCHER} vetted-op-tracker *",
         f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch *",
         f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch-unprompted *",
@@ -859,8 +870,9 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     - The floor holds every ``deny`` and ``ask``: a local rule can only add, and
       nobody's local file can weaken a protective rule.
     - The floor's only ``allow`` entries are MCP tools, derived from the
-      families the project adopted (``setup`` writes them), and the
-      ``vetted-op-read`` launcher rule a vetted-ops project must never be prompted for;
+      families the project adopted (``setup`` writes them), the
+      ``vetted-op-read`` launcher rule a vetted-ops project must never be prompted for,
+      and the ``vetted-op-label`` launcher rule, which refuses every guarded label;
       every other allow is a local convenience.
     - The local template carries no MCP allows (they come from the family
       registry for families installed on one machine) and no scalar the floor
@@ -872,11 +884,16 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     perms_local = local.get("permissions", {}) or {}
     for rule in perms_floor.get("allow", []) or []:
         if not (
-            isinstance(rule, str) and (rule.startswith("mcp__") or rule in REQUIRED_VETTED_OP_READ_ALLOW)
+            isinstance(rule, str)
+            and (
+                rule.startswith("mcp__")
+                or rule in REQUIRED_VETTED_OP_READ_ALLOW
+                or rule == VETTED_OP_LABEL_ALLOW
+            )
         ):
             errors.append(
                 f"floor permissions.allow: {rule!r} is neither a derived MCP tool nor the vetted-op-read "
-                "launcher rule; move it to the local template"
+                "or vetted-op-label launcher rule; move it to the local template"
             )
     for key in ("deny", "ask"):
         for rule in perms_local.get(key, []) or []:
@@ -1463,6 +1480,18 @@ def _vetted_op_writes_prompt(perms: dict[str, Any], ask: set[str], excluded: lis
                 f"permissions.ask: must contain a rule matching {command.split(' --caller')[0]!r} "
                 f"(sandbox.excludedCommands {excluded_by[0]!r} runs it outside the sandbox; "
                 "ask, or allow only where the policy sets private_tracker_writes = 'none')"
+            )
+    # The label dispatcher may be allowed (it refuses guarded labels) or asked;
+    # excluded with neither, its approval is left to chance.
+    for command in VETTED_OP_LABEL_SAMPLE_COMMANDS:
+        if any(_bash_rule_matches(rule, command) for rule in [*ask, *allow]):
+            continue
+        excluded_by = [entry for entry in excluded if fnmatch.fnmatchcase(command, entry)]
+        if excluded_by:
+            errors.append(
+                f"permissions.allow: must contain {VETTED_OP_LABEL_ALLOW!r}, or permissions.ask a rule matching "
+                f"{command.split(' --caller')[0]!r} (sandbox.excludedCommands {excluded_by[0]!r} runs it "
+                "outside the sandbox)"
             )
     return errors
 
