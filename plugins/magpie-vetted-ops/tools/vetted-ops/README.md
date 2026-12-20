@@ -16,6 +16,7 @@
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [What the sandbox hides: host-probes](#what-the-sandbox-hides-host-probes)
     - [Adding the framework's grants in one step](#adding-the-frameworks-grants-in-one-step)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
@@ -847,6 +848,34 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### What the sandbox hides: host-probes
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read host-probes
+# {"rc": {".bashrc": {"state": "absent"}, ".zshrc": {"state": "read", "sources": ["$HOME/.config/apache-magpie/agent-iso.sh"], "alias_claude_iso": false}},
+#  "uv_config": {"state": "read", "cache_dir": "/Users/me/.local/share/uv-host/cache"},
+#  "agent_iso": {"state": "same", "copy_sha256": "…", "source_sha256": "…"},
+#  "comdev_mcp": {"state": "read", "upstream_main": "e35c…", "servers": [{"server": "ponymail", "server_dir": "/Users/me/code/comdev/mcp/ponymail-mcp", "root": "/Users/me/code/comdev", "head": "e35c…", "upstream": "e35c…", "state": "current"}]}}
+```
+
+`setup-upgrade`, `setup-isolated-setup-update` and `setup-isolated-setup-verify` need a few facts that sit in files the sandbox denies, and used to hand the user a command to paste for each.
+`host-probes` reads them outside the sandbox and prints one JSON object of derived facts, never a file's content:
+
+| Key | Reads | Reports |
+|---|---|---|
+| `rc` | `~/.bashrc`, `~/.zshrc` | per file: `state`; the path each `agent-iso.sh` / `claude-iso.sh` source line names (at a line start or after `&&`, `\|\|`, `;`, `then`); whether `alias claude=claude-iso` is set |
+| `uv_config` | `~/.config/uv/uv.toml` | the `cache-dir` value only (the file can also hold index credentials), or `null` |
+| `agent_iso` | `~/.config/apache-magpie/agent-iso.sh` | `same`, `differs`, `absent`, `no-source` or `unreadable` against the `magpie-security-tools` plugin's copy, with both SHA-256 digests |
+| `comdev_mcp` | `~/.claude.json` | for each `ponymail` / `apache-projects` registration (an absolute `index.js` only, never a `.mcp.json`): whether its checkout is an `apache/comdev` clone on `main` at upstream `main` (`current`, `differs` with a compare link, `not-on-main`, `foreign-origin`, `not-a-checkout`, `unknown`) |
+
+- It is a read and writes nothing: the comdev comparison asks `https://github.com/apache/comdev.git` with `git ls-remote` from no checkout, instead of fetching into the user's.
+  Refreshing a checkout stays with `comdev-mcp-check --refresh`, which the user runs.
+- Every git call in a checkout runs with `core.hooksPath=/dev/null` and an empty `core.fsmonitor`, so nothing the checkout configures runs.
+- A file is opened non-blocking and read only when it is a regular file of at most 4 MiB, so a FIFO or a huge file cannot stall it; a value longer than 1024 characters or holding a control character is reported as `null`, never echoed.
+- It takes no option or parameter (exit `2` otherwise), so it cannot be aimed at another file, and exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so it never prompts.
+
+The skills save the object to their scratch directory with the file-writing tool (the excluded command line cannot carry a redirection) and pass it to the isolated-setup checker as `setup_preflight.isolated_verify check --host-probes <file>`, which decides checks 4 and 19b from it for the files it could not read.
 
 ### Adding the framework's grants in one step
 
@@ -1696,7 +1725,7 @@ On every dispatcher the directory must be a `checkouts` entry of your own
 found there must be an approved copy, and its upstream's table must list that
 checkout: `vetted-op-read` runs without a prompt, so it must not be pointed at
 an arbitrary directory, to probe the host or to read through another project's
-policy. `approval-status` and `source` refuse the option.
+policy. `approval-status`, `source` and `host-probes` refuse the option.
 
 `vetted-op-checks` is the one vetted-ops command that runs *inside* the
 sandbox (no `excludedCommands` entry names it, and a test keeps it that way):

@@ -100,11 +100,12 @@ Not offered
 
 Covers `~/.config/uv/uv.toml`, `~/.config/apache-magpie/**`, `~/.ssh` private keys, `~/.config/gh`, and the rest of the `permissions.deny` `Read(...)` set.
 A check that needs one is never a *Check* item, bypass or not.
+A fact `vetted-op-read host-probes` reports (the `cache-dir` of `~/.config/uv/uv.toml`, the `agent-iso.sh` copy's digest) is taken from it instead: it reads the file outside the sandbox and prints only that fact, so the agent never reads the file.
 
 Render: the command for the user's own terminal, and what its output should show.
 
 ```text
-• grep cache-dir ~/.config/uv/uv.toml   (credential file: absolute path outside ~/.cache expected)
+• gh auth status   (credential store: "Logged in to github.com" expected)
 ```
 
 ## Bypassed calls run only code the sandbox cannot write

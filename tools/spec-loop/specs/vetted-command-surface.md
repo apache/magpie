@@ -674,7 +674,7 @@ term is still refused).
 approved policy; on all of them the directory must be a `checkouts` entry of
 the operator's `operator-git.toml`, checked before the file system is touched,
 and the policy's upstream table must list it, so the unprompted read dispatcher
-cannot probe the host; `approval-status` and `source` refuse it) discovers the
+cannot probe the host; `approval-status`, `source` and `host-probes` refuse it) discovers the
 policy from that directory instead of the working directory; only an approved policy acts either way, so it lets a
 tracker session reach a site repository's own policy without a `cd` that would
 put the call back in the sandbox. `security-issue-sync` uses it to publish its
@@ -780,6 +780,15 @@ and update (a fifth drift check) run it too, and `vetted-op-read
 approval-status` (no options, so it cannot probe other files) prints whether
 the discovered policy is approved, for verify check 11a and for the
 re-approval line `upgrade` hands the user.
+`vetted-op-read host-probes` (no options either) reads the secure-setup facts
+the sandbox hides and prints derived facts, never a file's content: the
+`agent-iso.sh` source lines of `~/.bashrc` / `~/.zshrc`, the `cache-dir` of
+`~/.config/uv/uv.toml`, whether `~/.config/apache-magpie/agent-iso.sh` matches
+the plugin's copy, and whether each comdev MCP checkout registered in
+`~/.claude.json` is at `apache/comdev` `main` (`git ls-remote`, never a fetch,
+hooks and fsmonitor off). `upgrade`, `isolated-setup-update` and
+`isolated-setup-verify` run it instead of handing the user those commands, and
+`isolated_verify check --host-probes <file>` decides checks 4 and 19b from it.
 The example grants only what a skill runs: the unused OSV grants for
 `security-issue-triage` and `security-issue-deduplicate` were dropped, with a
 test that every OSV grant those callers hold is named in the skill (#2250).

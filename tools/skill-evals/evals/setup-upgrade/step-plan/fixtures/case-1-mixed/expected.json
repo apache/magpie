@@ -23,7 +23,7 @@
     {
       "group": "check",
       "bypass": true,
-      "id": "zshrc-claude-iso-grep"
+      "id": "claude-config-diff"
     }
   ],
   "run_yourself": [],
