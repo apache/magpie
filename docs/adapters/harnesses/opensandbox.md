@@ -86,16 +86,19 @@ Magpie does not start the server or create the sandbox.
    ```toml
    [runtime]
    type = "docker"
-   execd_image = "opensandbox/execd:latest"
+   execd_image = "opensandbox/execd:<pinned-version>"
 
    [secure_runtime]
    type = "kata"
    docker_runtime = "kata"
 
    [egress]
-   image = "opensandbox/egress:latest"
+   image = "opensandbox/egress:<pinned-version>"
    mode = "dns+nft"
    ```
+
+   Pin both images to reviewed versions or digests and review upgrades before
+   changing them.
 
    Point `osb` at it with `osb config init`, then set `connection.domain` and
    `connection.protocol` as needed.
