@@ -9,7 +9,7 @@ requires_config:
 description: |
   Draft a first-contact orientation comment for a first-time contributor
   on a newly opened issue or PR on the configured `<upstream>` repo.
-  Detects first-time authorship via the GitHub `author_association` field
+  Checks GitHub's `author_association`
   (and the author's earliest visible issue or PR for `NONE`)
   and drafts a welcome with contributing-guide link, community-norm
   pointers, and expected next steps. Waits for explicit maintainer
