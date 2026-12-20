@@ -1026,6 +1026,7 @@ through [`dispatch-statuses.yml`](.github/workflows/dispatch-statuses.yml).
 A status belongs to the commit, so the PR sees it,
 and the required checks are not pinned to the GitHub Actions app, so the status satisfies them.
 `open-pr` then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
+It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
 [`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) does the same for its PR, on every update.
 
 The PR used to open as a draft, so that pressing *Ready for review* raised the real event that started the checks.

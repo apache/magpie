@@ -593,7 +593,8 @@ trustworthy as it grows.
   since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
   A dispatched run's checks reach no PR, so each of those workflows posts its
   result as commit statuses under the required checks' names
-  (`dispatch-statuses.yml`), and `open-pr` deletes the held runs.
+  (`dispatch-statuses.yml`), and `open-pr` deletes the held runs and
+  comments on the PR with a link to each dispatched run.
   A green PR check is therefore not a
   whole-repo result, which is why a whole-tree prek run before pushing
   is a required pre-flight (#1317; the tests in it are scoped since #1764,

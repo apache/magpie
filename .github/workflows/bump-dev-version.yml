@@ -254,13 +254,25 @@ jobs:
           # This PR's own `pull_request` runs are held for approval, so start
           # the workflows behind its required checks here, before it exists:
           # a failed dispatch then leaves no PR behind.
+          # `gh workflow run` prints the new run's URL; keep them for the PR.
+          runs=""
           for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
-            gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH"
+            run_url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH")
+            runs+="- \`$workflow\`: $run_url"$'\n'
           done
           url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          # Link the dispatched runs from the PR: until they finish and post
+          # their statuses, the PR has no other way to reach them.
+          {
+            echo "The required checks of this commit run in these dispatched workflow runs."
+            echo "Each posts its result here as commit statuses when it finishes."
+            echo
+            printf '%s' "$runs"
+          } > "$RUNNER_TEMP/runs.md"
+          gh pr comment "$url" --repo "$REPO" --body-file "$RUNNER_TEMP/runs.md"
           # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
           # updated are held for approval. The dispatched runs above already
           # check this commit, so delete the held ones: with nothing to approve,
