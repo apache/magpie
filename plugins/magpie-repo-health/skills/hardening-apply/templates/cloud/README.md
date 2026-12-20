@@ -18,6 +18,15 @@ Magpie drafts from these templates and never runs `plan` or `apply`.
 `<provider>` is `aws`, `gcp` or `azure`.
 Copy one provider's layers to `cloud/access/` and `cloud/workload/` of the repository, and its workflow to `.github/workflows/cloud.yml`.
 
+Those directories and the environments `cloud-plan` and `cloud-apply` are defaults.
+To use others, change them in the copied files, nowhere else:
+
+- the layer directories in the workflow's `paths:` filters and its `ACCESS_DIR` and `WORKLOAD_DIR` variables;
+- the environment names in the workflow's `environment:` lines and its header comment, and the access layer's `plan_environment` and `apply_environment` inputs;
+- the directories in the `providers lock` commands below.
+
+The repository is the access layer's `github_repository` input; the workflow itself names no repository.
+
 The apply identity cannot change its own trust or permissions, because those live in the access layer, which CI never applies.
 
 ## Identities and trust

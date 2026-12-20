@@ -78,8 +78,9 @@ tools/release-verify/tests/fixtures/gpg/FINGERPRINTS
 tools/release-verify/tests/fixtures/gpg/*.tar.gz
 tools/release-verify/tests/fixtures/gpg/*.tar.gz.asc
 
-# Grok project hook configuration — strict JSON cannot carry a license comment.
+# Grok and Kiro project hook configuration — strict JSON cannot carry a license comment.
 plugins/magpie-setup/templates/grok-agent-guard-hook.json
+plugins/magpie-setup/templates/kiro-agent-guard-hook.json
 plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json
 plugins/magpie-agent-guard/hooks/hooks.json
 

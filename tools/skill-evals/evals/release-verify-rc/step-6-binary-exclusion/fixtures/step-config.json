@@ -1,4 +1,4 @@
 {
-  "skill_md": "skills/release-verify-rc/SKILL.md",
+  "skill_md": "skills/release-verify-rc/artefact-checks.md",
   "step_heading": "## Step 6 — Binary exclusion check"
 }

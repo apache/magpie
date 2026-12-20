@@ -4,9 +4,10 @@
 """Tests for the `jira-bridge` read subcommands, run against a local mock Jira."""
 
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from tests._mock_jira import MockJira
+from tests._mock_jira import TOKEN, MockJira
 from tests.conftest import BridgeRunner
 
 
@@ -104,6 +105,19 @@ def test_projects(jira: MockJira, bridge: BridgeRunner) -> None:
         "count": 1,
         "projects": [{"key": "FOO", "name": "Foo", "id": "1"}],
     }
+
+
+def test_projects_reads_token_from_isolated_home(
+    jira: MockJira, bridge: BridgeRunner, tmp_path: Path
+) -> None:
+    token_file = tmp_path / ".config" / "apache-magpie" / "jira-token"
+    token_file.parent.mkdir(parents=True)
+    token_file.write_text(f"token={TOKEN}\nhost=127.0.0.1\n")
+    jira.on("GET /rest/api/2/project", 200, [])
+
+    result = bridge("projects", token="", token_host="")
+    assert result.returncode == 0, result.stderr
+    assert jira.requests[-1]["headers"]["Authorization"] == f"Basic {TOKEN}"
 
 
 def test_http_error_exits_3(jira: MockJira, bridge: BridgeRunner) -> None:

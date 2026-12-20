@@ -148,3 +148,40 @@ class TestKiroAgent:
         )
         assert result.returncode == 127
         assert "kiro-cli-iso: 'kiro-cli' not found" in result.stderr
+
+    def test_guard_src_reaches_kiro_only(self, tmp_path: Path) -> None:
+        # The Kiro guard hook reads MAGPIE_AGENT_GUARD_SRC; without it the hook blocks every call.
+        guard_src = "/checkout/tools/agent-guard/src"
+        res = _run_kiro(tmp_path, extra_env={"MAGPIE_AGENT_GUARD_SRC": guard_src})
+        assert res.returncode == 0
+        assert _parse_env(res.stdout).get("MAGPIE_AGENT_GUARD_SRC") == guard_src
+
+        # Another agent under the same wrapper stays on the generic passthrough list.
+        fake = tmp_path / "opencode"
+        fake.write_text("#!/bin/sh\nprintenv\n")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+        other = subprocess.run(
+            [BASH, str(SCRIPT)],
+            env={
+                "PATH": f"{tmp_path}:/usr/bin:/bin",
+                "HOME": "/tmp/testhome",
+                "AGENT_ISO_AGENT": "opencode",
+                "MAGPIE_AGENT_GUARD_SRC": guard_src,
+            },
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert other.returncode == 0
+        assert "MAGPIE_AGENT_GUARD_SRC" not in _parse_env(other.stdout)
+
+    def test_sourcing_aliases_kiro_cli_not_the_ide_launcher(self) -> None:
+        # `kiro` is Kiro's IDE launcher; the binary users type is `kiro-cli`.
+        res = subprocess.run(
+            [BASH, "-c", f"source {str(SCRIPT)!r}; alias kiro-cli; alias kiro"],
+            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp/testhome"},
+            capture_output=True,
+            text=True,
+        )
+        assert "alias kiro-cli='kiro-iso'" in res.stdout
+        assert "alias kiro=" not in res.stdout

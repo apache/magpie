@@ -343,7 +343,7 @@ Group them by category:
   [Step 4](apply-and-push.md#step-4--apply-confirmed-changes)):
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-sync rollup-fold <N> <comment-id> "<derived-Action>"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-sync rollup-fold <N> <comment-id> "<derived-Action>"
   ```
 
   The tool keeps the legacy comment's `createdAt` date and author in the summary,
@@ -382,7 +382,7 @@ Group them by category:
   > sign-off, per [ASF security policy](https://www.apache.org/security/committers.html).
 
   Substitute the actual elapsed day count for `<days>`.
-  The item is a proposal only (see [`SKILL.md` § 2b](SKILL.md#2b-proposed-changes)).
+  The item is a proposal only (see [`proposal.md` § 2b](proposal.md#2b-proposed-changes)).
   If the user confirms, continue with the other Step 2b items this pass proposes, treating the reporter's last-known position as final;
   do **not** hold them back pending a reporter reply.
   Re-surface the item on every later pass while the thread stays stale; it stops once the reporter replies and the `gather.md` check no longer fires.
@@ -390,7 +390,7 @@ Group them by category:
 - **Reporter material** — when the reporter's thread holds material no `<!-- apache-magpie: reporter-material v1 -->` comment on the tracker carries yet
   (a later message with a PoC, a suggested fix or a patch, new attachments, a tracker imported before these comments existed, or a second reporter's report merged in, whose full text and attachments come in too),
   propose posting it as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments): one per source, holding only what is not posted yet,
-  rendered with `render-material`, posted with `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-comment <N> <workspace>/<file>`,
+  rendered with `render-material`, posted with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync issue-comment <N> <workspace>/<file>`,
   and recorded in this pass's rollup entry.
   It is an ordinary numbered item under the pass's confirmation, never a separate ask; compare against the existing material comments so nothing is posted twice.
 

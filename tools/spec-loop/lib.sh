@@ -445,7 +445,11 @@ spec_loop_launch_agent() {
             ${model_args[@]+"${model_args[@]}"} \
             -i "$prompt_file" &
     elif [ "$harness" = "kiro" ]; then
-        # Kiro CLI headless: positional prompt to `kiro-cli chat --no-interactive`.
+        # Kiro CLI headless: positional prompt to `kiro-cli chat --v3 --no-interactive
+        # --trust-all-tools`. `--v3` because a headless run without a harness flag
+        # runs V2, where the `.kiro/hooks` guard does not apply; `--trust-all-tools`
+        # because headless Kiro refuses every tool without it, like the bypass flag
+        # the other harnesses get (the Magpie guard hook still runs on V3 with it).
         # The model is selected by the chosen agent config (.kiro/agents), not a
         # per-invocation flag, and Kiro has no stream-json output mode here.
         # Effort is a first-class `--effort` flag (low|medium|high|xhigh|max).
@@ -455,7 +459,7 @@ spec_loop_launch_agent() {
             medium) kiro_effort_args=(--effort medium) ;;
             high)   kiro_effort_args=(--effort max) ;;
         esac
-        "$agent" chat --no-interactive \
+        "$agent" chat --v3 --no-interactive --trust-all-tools \
             ${kiro_effort_args[@]+"${kiro_effort_args[@]}"} \
             "$(cat "$prompt_file")" &
     elif [ "$harness" = "grok" ]; then

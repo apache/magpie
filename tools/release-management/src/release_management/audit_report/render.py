@@ -52,7 +52,7 @@ MISSING_NOTE = (
 )
 REDACTED_NOTE = (
     "These fields exist in non-public sources and were excluded from the public\n"
-    "audit log per the privacy boundary in `docs/release-management/spec.md`."
+    "audit log per the privacy boundary in `tools/spec-loop/specs/release-management-skills.md`."
 )
 
 

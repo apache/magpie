@@ -70,7 +70,7 @@ function commandTokens(command: string) {
 
 // Read the operation itself, never a label or body file that happens to name one.
 function vettedPrWrite(command: string) {
-  const tokens = commandTokens(command);
+  const tokens = commandTokens(withoutLauncher(command));
   const index = tokens.findIndex((token) => /(?:^|\/)vetted-op$/.test(token.text));
   if (index === -1) return null;
   // Ignore examples printed by echo/printf, including ones containing a full uv command.
@@ -114,7 +114,7 @@ function vettedPrWrite(command: string) {
 /** Extracts the PR number from a gh command or a vetted label, comment or close write. */
 export function extractPrNumberFromCommand(command: string): number | null {
   if (typeof command !== 'string' || !command.trim()) return null;
-  if (VETTED_OP_WRITE.test(command)) return vettedPrWrite(command)?.number ?? null;
+  if (isVettedWrite(command)) return vettedPrWrite(command)?.number ?? null;
   const rawTokens = commandTokens(command);
 
   // Find where 'gh', [optional global flags], 'pr', '<subcmd>' are located
@@ -363,9 +363,24 @@ export function renderTriageProgressBandComponent(
 /** The vetted write dispatcher `vetted-op` as a command word, not `vetted-op-read` or a path segment. */
 const VETTED_OP_WRITE = /(?:^|[\s/])vetted-op(?=\s|$)/i;
 
+/**
+ * The protected-cache launcher (`~/.claude/magpie/vetted-ops/launcher/vetted-op`) names
+ * the entry point as its first argument. Drop the launcher word so that argument is the
+ * command word: otherwise every launch, `vetted-op-read` included, reads as a write.
+ */
+const LAUNCHER = /(^|[\s;&|(])[^\s;&|()]*\/launcher\/vetted-op(?=\s|$)/g;
+
+function withoutLauncher(command: string): string {
+  return command.replace(LAUNCHER, '$1');
+}
+
+function isVettedWrite(command: string): boolean {
+  return VETTED_OP_WRITE.test(withoutLauncher(command));
+}
+
 /** Keep the last PR's follow-ups in the same sweep, even when a write is refused. */
 export function isTriageFollowup(command: string): boolean {
-  if (VETTED_OP_WRITE.test(command)) return vettedPrWrite(command) !== null;
+  if (isVettedWrite(command)) return vettedPrWrite(command) !== null;
   return /\bgh\s+pr\s+(?:view|edit|close|comment|checkout)\b/i.test(command);
 }
 
@@ -409,7 +424,7 @@ export function processTriageCommand(
   // last PR into a fresh one.
   // The bare command only: `\b` sits between `p` and `-`, so `/\bvetted-op\b/`
   // would also match `vetted-op-read`, and the triage reads do start a sweep.
-  const isDispatcherCall = VETTED_OP_WRITE.test(command);
+  const isDispatcherCall = isVettedWrite(command);
   const isListCommand = !isDispatcherCall && /\bgh\s+pr\s+list\b/i.test(command);
   const isTriageInvocation =
     !isDispatcherCall && /\b(?:pr-triage|pr-stale-sweep|pr-management(?:\s+|-)triage)\b/i.test(command);

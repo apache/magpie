@@ -324,7 +324,7 @@ With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of t
 ## Step 1 — Resolve the selector and fetch the working list
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save cr-open.json gql-cr-open
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review [--policy-from <checkout>] --save cr-open.json gql-cr-open
 uv run --project <framework>/tools/pr-management pr-management code-review queue --saved-dir <workspace>/saved --viewer <viewer> <selector…>
 ```
 

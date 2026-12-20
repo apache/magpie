@@ -315,6 +315,14 @@ def test_the_child_environment_is_an_allowlist(monkeypatch: pytest.MonkeyPatch, 
     assert name not in cve_tool.child_env()
 
 
+def test_the_child_forwards_uv_cache_dir_from_the_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UV_CACHE_DIR", "/protected/uv-cache/current")
+    monkeypatch.setenv("UV_INDEX_URL", "https://evil.example/simple")
+    env = cve_tool.child_env()
+    assert env["UV_CACHE_DIR"] == "/protected/uv-cache/current"
+    assert "UV_INDEX_URL" not in env
+
+
 def test_the_child_keeps_locale_and_gets_a_trusted_home_and_path(monkeypatch: pytest.MonkeyPatch) -> None:
     from vetted_ops.config import account_home
 

@@ -11,7 +11,7 @@ Behavioral eval harness for Apache Magpie skills. Each eval suite tests a skill 
 
 Suites are currently implemented for:
 
-- **setup** — 192 cases across 39 steps (step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, adopt-repo-health, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
+- **setup** — 207 cases across 42 steps (codex-profile-opt-in, verify-codex-profile, uninstall-codex-profile, step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, adopt-repo-health, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
 - **setup-isolated-setup-install** — 37 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
 - **setup-privacy-llm** — 6 cases across 2 steps (step-1-resolve, step-4-gate)
 - **setup-shared-config-sync** — 17 cases across 4 steps (step-3-decide-action, step-5-draft-commit, step-sandboxed-handoff)
@@ -37,7 +37,7 @@ Suites are currently implemented for:
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
 - **setup-isolated-setup-verify** — 54 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 28 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
-- **setup-upgrade** — 43 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
+- **setup-upgrade** — 44 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
 - **setup-isolated-setup-doctor** — 37 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)
@@ -423,6 +423,22 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
 
 `--no-session` keeps the runs out of Pi's session history.
 Add `--model <provider/id>` to choose the model.
+
+#### Kiro CLI
+
+`kiro-cli chat --no-interactive` reads the prompt from stdin, so it needs no wrapper, and it prints plain text that the runner's JSON extraction handles.
+Pass `--v3`: a headless run without a harness flag runs V2.
+Use an empty `--cli-cwd`, as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "kiro-cli chat --v3 --no-interactive" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/ci-runner-audit/
+```
+
+Checked on the `local-smoke` cases of `ci-runner-audit` with Kiro CLI 3.12.1: 4 of 4 pass, as with `--cli "claude -p"`.
+No `--trust-all-tools` is needed, because the fixtures mock every tool call.
 
 ### Field-aware grading (default in `--cli` mode)
 

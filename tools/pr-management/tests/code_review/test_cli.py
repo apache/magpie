@@ -16,6 +16,7 @@
 # under the License.
 """`pr-management code-review …` end to end, over saved reads."""
 
+import argparse
 import base64
 import hashlib
 import json
@@ -25,7 +26,9 @@ from typing import Any
 
 import pytest
 
-from pr_management import cli
+from pr_management import cli, config
+from pr_management.code_review import body as review_body
+from pr_management.code_review import cli as code_review_cli
 
 from .builders import NOW, node, review, thread
 
@@ -651,6 +654,77 @@ def _render_args(project: Path, saved: Path, tmp_path: Path, findings: Path, *ex
     ]  # fmt: skip
 
 
+def test_render_names_the_project_from_project_md(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, tmp_path: Path
+) -> None:
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    out = _run(capsys, *_render_args(project, saved, tmp_path, findings))
+    assert "by an Apache Product maintainer" in Path(out["body_file"]).read_text(encoding="utf-8")
+    assert (out["footer_verified"], out["warnings"]) == (True, [])
+
+
+def test_render_without_project_md_names_the_repo_and_warns(
+    capsys: pytest.CaptureFixture[str], saved: Path, tmp_path: Path
+) -> None:
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    out = _run(capsys, *_render_args(bare, saved, tmp_path, findings, "--repo", "acme/product"))
+    text = Path(out["body_file"]).read_text(encoding="utf-8")
+    assert "by a Product maintainer" in text and "The project" not in text
+    assert out["footer_verified"]
+    assert out["warnings"] == [
+        (
+            f"project.md was not found under {bare.resolve()}; the footer names the project 'Product' after "
+            "acme/product. Run from the adopter's repository root, or pass --project-root or --config-dir."
+        )
+    ]
+
+
+def test_render_with_project_md_but_no_name_points_at_the_file(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path, tmp_path: Path
+) -> None:
+    (project / "project.md").write_text("| Key | Value |\n|---|---|\n| `upstream_repo` | acme/product |\n")
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    out = _run(capsys, *_render_args(project, saved, tmp_path, findings))
+    assert out["footer_verified"]
+    assert out["warnings"] == [
+        (
+            f"{project / 'project.md'} sets no project_name; the footer names the project 'Product' after "
+            "acme/product. Set project_name there."
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("repo", "label"),
+    [
+        ("apache/airflow", "Airflow"),
+        ("apache/OpenDAL", "OpenDAL"),
+        ("acme/hBase", "HBase"),
+        ("apache/incubator-gluten", "Gluten"),
+    ],
+)
+def test_project_label_keeps_the_repo_name_case_past_the_first_letter(
+    tmp_path: Path, repo: str, label: str
+) -> None:
+    args = argparse.Namespace(config_dir=None, project_root=tmp_path)
+    assert code_review_cli._project_label(args, config.load(tmp_path), repo)[0] == label
+
+
+def test_verify_footer_pins_the_project_md_name(
+    capsys: pytest.CaptureFixture[str], project: Path, tmp_path: Path
+) -> None:
+    draft = tmp_path / "draft.md"
+    draft.write_text("Body.\n\n" + review_body.footer("approve", "Apache Other", None))
+    args = ["--config-dir", str(project), "code-review", "verify-footer", "--body", str(draft)]
+    assert _run(capsys, *args)["action"] == "block"
+    assert _run(capsys, *args, "--project", "Apache Other")["action"] == "post"
+
+
 def test_render_refuses_a_missing_findings_file(
     capsys: pytest.CaptureFixture[str], project: Path, saved: Path, tmp_path: Path
 ) -> None:
@@ -1069,6 +1143,22 @@ def test_slop_comment_falls_back_to_the_saved_pr_read(
     )
     body = _slop_body(capsys, project, tmp_path, "--saved-dir", str(saved))
     assert MAINTAINER_FOOTER in " ".join(body.replace(">", " ").split())
+
+
+def test_slop_comment_without_project_md_names_the_repo_and_warns(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    issues = tmp_path / "issues.txt"
+    issues.write_text("The PR adds an unrelated vendored directory.\n")
+    out = _run(
+        capsys, "--config-dir", str(bare), "code-review", "slop-comment", "--pr", "9",
+        "--issues", str(issues), "--out-dir", str(tmp_path / "o"), "--repo", "acme/product",
+    )  # fmt: skip
+    body = Path(out["body_file"]).read_text()
+    assert "interest in Product." in body and "The project" not in body
+    assert len(out["warnings"]) == 1 and out["warnings"][0].startswith("project.md was not found")
 
 
 def test_slop_comment_without_a_role_stays_role_neutral(

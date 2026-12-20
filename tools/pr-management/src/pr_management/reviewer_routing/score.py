@@ -89,10 +89,8 @@ def _area_hits(member: Member, item: Item, inferred: list[str]) -> list[str]:
     labels = {lbl.lower() for lbl in item.labels} | {a.lower() for a in inferred}
     hits: list[str] = []
     for area in member.areas:
-        key = area.lower()
-        is_path = "/" in area
-        if (is_path and any(p.startswith(area.lstrip("/")) for p in item.paths)) or (
-            not is_path and key in labels
+        if area.lower() in labels or (
+            "/" in area and any(p.startswith(area.lstrip("/")) for p in item.paths)
         ):
             hits.append(area)
     return hits

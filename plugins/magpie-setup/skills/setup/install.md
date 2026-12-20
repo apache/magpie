@@ -2084,6 +2084,16 @@ whole doc set; do not ask separately per file.
 
 ## Step 12 — Post-install sync + worktree propagation + sandbox-allowlist + sanity check
 
+Before syncing or staging a Codex guard, check for `.codex/rules/magpie.rules`
+or a `hooks.PreToolUse` command in `.codex/config.toml` that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
+With neither present, offer the profile separately on fresh adoption, and only when Codex is a selected runtime.
+Show the diff and explain that the sandbox, network and approval settings apply to every Codex session that loads the trusted project, including work outside Magpie.
+Require an explicit yes.
+Otherwise skip Codex files, guard staging, lint and recap entries.
+On later syncs leave an absent profile alone unless requested.
+When one of `.codex/config.toml` and `.codex/rules/magpie.rules` is missing, report the partial profile and ask before restoring it.
+Rules and a config without a project hook are not partial when the guard comes from the `magpie-agent-guard` plugin.
+
 Four passes, in this order:
 
 1. **Sync hooks and config from the snapshot.** Walk every
@@ -2159,8 +2169,7 @@ Four passes, in this order:
      version's bundled `guards.d/*.py` and every skill-owned
      `skills/*/guards/*.py`.
 
-   **Codex project policy is the reviewed Codex half of the runtime
-   support.** Merge the snapshot's `.codex/config.toml` and
+   **For opted-in Codex projects only**, merge the snapshot's `.codex/config.toml` and
    `.codex/rules/magpie.rules` into the adopter root:
 
    - On a fresh adopter with no matching file, copy and stage it.
@@ -2352,7 +2361,7 @@ A summary of what was written:
 ✓ Overrides scaffold: .apache-magpie-overrides/ (committed)
 ✓ post-checkout hook installed (adds the worktree to the sandbox allowlist)
 ✓ agent-guard PreToolUse hook wired to the snapshot (nothing copied; no per-worktree seeding)
-✓ Codex project policy merged and validated (.codex/config.toml + rules/magpie.rules)
+✓ Codex project policy merged and validated (.codex/config.toml + rules/magpie.rules)   # only with a present or accepted Codex profile
 ✓ <repo>/README.md updated with adoption note
 
 Committed (you'll see in `git status`):
@@ -2362,8 +2371,8 @@ Committed (you'll see in `git status`):
   .agents/skills/magpie-setup/         (this skill itself — canonical copy)
   .claude/skills/magpie-setup          (relay symlink → ../../.agents/skills/magpie-setup)
   .github/skills/magpie-setup          (relay symlink → ../../.agents/skills/magpie-setup)
-  .codex/config.toml                   (Codex sandbox + HITL posture; unrelated keys preserved)
-  .codex/rules/magpie.rules            (Codex exec-policy)
+  .codex/config.toml                   (Codex sandbox + HITL posture; unrelated keys preserved)  # only with a present or accepted Codex profile
+  .codex/rules/magpie.rules            (Codex exec-policy)                                       # only with a present or accepted Codex profile
   README.md (or CONTRIBUTING.md)
 
 Gitignored (do NOT commit):

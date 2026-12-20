@@ -506,7 +506,7 @@ def test_the_vetted_route_reads_the_title_from_a_workspace_file(capsys, tmp_path
     title_path = out["title_file"]["path"]
     assert title_path.startswith("/ws/cve-title-") and title_path.endswith(".txt")
     assert out["command"] == (
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-cve-allocate "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-cve-allocate "
         f"cve-allocate airflow {title_path}"
     )
     assert hostile not in out["command"]

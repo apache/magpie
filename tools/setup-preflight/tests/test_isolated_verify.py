@@ -136,6 +136,7 @@ def verifier(
     which=None,
     framework=None,
     implicit_writable: tuple[str, ...] = (),
+    host_probes: dict | None = None,
 ):
     root, home, managed = setup
     ctx = Context(
@@ -149,6 +150,7 @@ def verifier(
         which=which or (lambda name: None),
         # The temporary home sits under /var/folders on macOS; the tests that need these roots pass them.
         implicit_writable=implicit_writable,
+        host_probes=host_probes,
     )
     return Verifier(ctx)
 
@@ -345,6 +347,44 @@ def test_check_4_is_unknown_when_an_rc_file_is_read_denied(setup) -> None:
     result = finding(verifier(setup), "4")
     assert result["status"] == "unknown"
     assert result["unreadable"] == ["~/.zshrc (unreadable)"]
+
+
+def test_check_4_accepts_the_guarded_source_form(setup) -> None:
+    _, home, _ = setup
+    write(
+        home / ".bashrc",
+        '[ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \\\n    && . "$HOME/.config/apache-magpie/agent-iso.sh"\n',
+    )
+    result = finding(verifier(setup), "4")
+    assert result["status"] == "pass"
+    assert "~/.bashrc: source $HOME/.config/apache-magpie/agent-iso.sh" in result["evidence"]
+
+
+def test_check_4_takes_a_read_denied_rc_file_from_host_probes(setup) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", "export PATH=$PATH\n")
+    unreadable(write(home / ".zshrc", "source ~/x/agent-iso.sh\n"))
+    probes = {
+        "rc": {
+            ".zshrc": {
+                "state": "read",
+                "sources": ["~/.config/apache-magpie/agent-iso.sh"],
+                "alias_claude_iso": False,
+            }
+        }
+    }
+    result = finding(verifier(setup, host_probes=probes), "4")
+    assert result["status"] == "pass"
+    assert "~/.zshrc: source ~/.config/apache-magpie/agent-iso.sh" in result["evidence"]
+    assert "~/.zshrc: read through vetted-op-read host-probes" in result["evidence"]
+
+
+def test_check_4_fails_when_host_probes_finds_no_source_line(setup) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", "export PATH=$PATH\n")
+    unreadable(write(home / ".zshrc", "nothing\n"))
+    probes = {"rc": {".zshrc": {"state": "read", "sources": [], "alias_claude_iso": False}}}
+    assert finding(verifier(setup, host_probes=probes), "4")["status"] == "fail"
 
 
 # -- check 5 ----------------------------------------------------------------
@@ -636,6 +676,24 @@ def test_check_19b_an_unreadable_uv_config_is_unknown(setup) -> None:
     assert result["unreadable"] == ["~/.config/uv/uv.toml (unreadable)"]
 
 
+def test_check_19b_takes_an_unreadable_uv_config_from_host_probes(setup) -> None:
+    _, home, _ = setup
+    unreadable(home / isolated_verify.UV_CONFIG)
+    probes = {"uv_config": {"state": "read", "cache_dir": f"{home}/.local/share/uv-host/cache"}}
+    result = finding(verifier(setup, host_probes=probes), "19")
+    assert "outside every sandbox-writable directory" in part(result, "19b")[0]
+    assert "unreadable" not in result
+
+
+def test_check_19b_host_probes_reports_a_relative_cache_as_a_failure(setup) -> None:
+    _, home, _ = setup
+    unreadable(home / isolated_verify.UV_CONFIG)
+    probes = {"uv_config": {"state": "read", "cache_dir": "uv-host/cache"}}
+    result = finding(verifier(setup, host_probes=probes), "19")
+    assert result["status"] == "fail"
+    assert "not absolute" in part(result, "19b")[0]
+
+
 @pytest.mark.parametrize(
     "content, wording",
     [
@@ -892,7 +950,9 @@ def test_open_gates_send_the_agent_to_the_conditional_checks(setup) -> None:
     root, home, _ = setup
     settings = reference(root, home)
     # A vetted-op rule opens the gate as the config file does (whose path the sandbox write-denies).
-    settings["permissions"]["allow"] = ["Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)"]
+    settings["permissions"]["allow"] = [
+        "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
+    ]
     settings["permissions"]["blockReadsOutsideWorkingDirectories"] = True
     settings["sandbox"]["excludedCommands"].append(isolated_verify.EVALS_EXCLUSION)
     write(root / ".claude" / "settings.json", settings)
@@ -919,7 +979,9 @@ def test_vetted_ops_allowed_without_a_sandbox_fails_check_9(setup) -> None:
     root, home, _ = setup
     settings = reference(root, home)
     settings["sandbox"]["enabled"] = False
-    settings["permissions"]["allow"] = ["Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)"]
+    settings["permissions"]["allow"] = [
+        "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
+    ]
     write(root / ".claude" / "settings.json", settings)
     found = {f["check"]: f["status"] for f in verifier(setup).run()["findings"]}
     assert found["9"] == "fail"
@@ -982,7 +1044,7 @@ def test_check_9_requires_live_cloud_hook_verification_even_with_all_rules(setup
     ("section", "field", "value"),
     [
         ("sandbox", "excludedCommands", isolated_verify.CLOUD_COMMANDS[0]),
-        ("permissions", "ask", f"Bash({isolated_verify.CLOUD_COMMANDS[1]})"),
+        ("permissions", "ask", f"Bash({isolated_verify.CLOUD_COMMANDS[0]})"),
         ("permissions", "deny", "Read(~/.config/apache-magpie/**)"),
         ("permissions", "deny", "Edit(~/.aws/**)"),
         ("permissions", "deny", "Read(~/.config/gcloud/**)"),

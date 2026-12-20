@@ -387,11 +387,19 @@ def _split_frontmatter(text: str) -> tuple[str, str]:
 
 
 def load_skills(repo_root: Path) -> list[tuple[str, str, str]]:
-    """Return (name, organization, body) for every ``skills/*/SKILL.md``."""
+    """Return (name, organization, body) for every ``skills/*/SKILL.md``.
+
+    The body is the skill's whole Markdown text: the ``SKILL.md`` body plus
+    every sibling ``.md`` under the skill directory. A skill keeps steps and
+    reference material in sibling files, and a backend named there is used
+    by the skill as much as one named in ``SKILL.md``.
+    """
     out: list[tuple[str, str, str]] = []
     for skill_md in sorted((repo_root / "skills").glob("*/SKILL.md")):
         text = skill_md.read_text(encoding="utf-8")
         front, body = _split_frontmatter(text)
+        siblings = sorted(p for p in skill_md.parent.rglob("*.md") if p.name != "SKILL.md")
+        body = "\n".join([body, *(p.read_text(encoding="utf-8") for p in siblings)])
         org_m = _ORG_RE.search(front)
         org = org_m.group(1).strip() if org_m else "agnostic"
         out.append((skill_md.parent.name, org, body))

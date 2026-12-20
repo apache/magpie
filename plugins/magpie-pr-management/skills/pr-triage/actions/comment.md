@@ -8,7 +8,7 @@ Use the [action recording protocol](../recovery.md#action-recording-protocol) ar
 1. **Ready label, when `details.strip_ready_label` is set** — remove it before the note unless `details.merit_discussion` is set:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
    Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.

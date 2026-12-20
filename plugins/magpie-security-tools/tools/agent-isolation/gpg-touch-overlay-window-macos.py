@@ -30,7 +30,8 @@ Three differences are the platform's rather than choices:
   * **`overrideredirect`, not `-fullscreen`.** A real fullscreen window
     gets its own Space and macOS animates the switch to it, pulling the
     terminal you are watching off screen. A borderless window placed over
-    the display dims what is already there.
+    the display dims what is already there. Under Tk 9 the window also
+    needs the `plain` MacWindowStyle, or Aqua draws it with a title bar.
   * **The whole window is translucent.** Tk has no per-widget alpha, so
     the dim is the window's own `-alpha` and the text rides along at the
     same value. The text is sized and coloured to stay legible through
@@ -54,8 +55,10 @@ again while the key is still waiting, rather than treating a click on
 the terminal as a dismissal of every later touch.
 """
 
+import contextlib
 import ctypes
 import ctypes.util
+import importlib.util
 import os
 import signal
 import sys
@@ -68,7 +71,7 @@ HINT = "The git command stays blocked until you touch the key   ·   Esc to dism
 # How much of the context the window will show. The watcher has already
 # capped what it writes; these are display widths, chosen so a line stays
 # on one row at the font sizes below rather than wrapping the layout.
-COMMAND_MAX = 96
+COMMAND_MAX = 160
 CWD_MAX = 72
 
 BG = (0, 0, 0)
@@ -113,14 +116,33 @@ def elide(text, limit, keep="head"):
     return text[: limit - 1] + "…"
 
 
-def context():
-    """The command this touch is blocking and the directory it runs in.
 
-    Both come from the watcher, which read them from the file the arming
-    hook wrote. Either being absent is normal and not an error: a
-    wrapped signature outside an agent session has no hook payload
-    behind it, and an older watcher passes nothing at all. The window
-    simply drops the lines it has no text for.
+def _load_describer():
+    """The sibling describer, by path: this window runs with ``python -I``,
+    which keeps its own directory off ``sys.path``. A window without it
+    still comes up, saying only that a git operation is waiting."""
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "gpg-touch-overlay-describe.py")
+    try:
+        spec = importlib.util.spec_from_file_location("gpg_touch_overlay_describe", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.describe
+    except Exception:  # noqa: BLE001 - a missing or broken describer must not cost the window
+        return lambda command, cwd="", signed="": "A git operation is waiting for your security key"
+
+
+def context():
+    """What this touch is for, in words, and the directory it happens in.
+
+    The watcher passes the blocked command, its directory and, when the
+    signing wrapper saw it, the object git handed the signer. The window
+    shows none of that raw: the describer turns it into one sentence --
+    which commit is being signed, what is being pushed where -- because
+    the command an agent runs is a `cd` chain and a heredoc that names
+    neither. Any of the three being absent is normal: the sentence is
+    then less specific, and the directory line is dropped.
 
     Control characters are stripped again here even though the watcher
     already flattened them. This process is handed its text through the
@@ -129,13 +151,13 @@ def context():
     """
     raw_command = os.environ.get("MAGPIE_GPG_TOUCH_COMMAND", "")
     raw_cwd = os.environ.get("MAGPIE_GPG_TOUCH_CWD", "")
-    command, cwd = (
-        " ".join(value.split()) for value in (raw_command, raw_cwd)
-    )
+    raw_signed = os.environ.get("MAGPIE_GPG_TOUCH_SIGNED", "")
+    operation = " ".join(_load_describer()(raw_command, raw_cwd, raw_signed).split())
+    cwd = " ".join(raw_cwd.split())
     home = os.path.expanduser("~")
     if home and (cwd == home or cwd.startswith(home + os.sep)):
         cwd = "~" + cwd[len(home):]
-    return elide(command, COMMAND_MAX), elide(cwd, CWD_MAX, keep="tail")
+    return elide(operation, COMMAND_MAX), elide(cwd, CWD_MAX, keep="tail")
 
 
 def blend(fg, bg, alpha):
@@ -350,7 +372,13 @@ def build_window(stopping, unanswered):
     root.configure(bg=BG_HEX)
 
     # Borderless and placed by hand — see the module docstring on why this
-    # is not a -fullscreen window.
+    # is not a -fullscreen window. Tk 9 on Aqua ignores overrideredirect on
+    # its own and draws an ordinary titled window; the `plain` window style,
+    # set before the window is first mapped, is what makes it borderless
+    # there, and is harmless on 8.6. A Tk without the unsupported command
+    # keeps overrideredirect alone.
+    with contextlib.suppress(tk.TclError):
+        root.tk.call("::tk::unsupported::MacWindowStyle", "style", str(root), "plain", "none")
     root.overrideredirect(True)
     root.attributes("-alpha", WINDOW_ALPHA)
     root.attributes("-topmost", True)

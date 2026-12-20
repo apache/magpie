@@ -4,7 +4,7 @@
 # release-promote — references
 
 - [`docs/release-management/process.md`](../../../../docs/release-management/process.md) — Step 10 context.
-- [`docs/release-management/spec.md`](../../../../docs/release-management/spec.md) — `release-promote` per-skill specification and Boundary 2.
+- [`tools/spec-loop/specs/release-management-skills.md`](../../../../tools/spec-loop/specs/release-management-skills.md) — `release-promote` per-skill specification and Boundary 2.
 - [`<project-config>/release-management-config.md`](../../../magpie-setup/templates/release-management-config.md) —
   adopter keys this skill reads (`release_dist_backend`, `release_dist_url_template`, `release_publish_command_template`).
 - [`<project-config>/pmc-roster.md`](../../../magpie-setup/templates/pmc-roster.md) —

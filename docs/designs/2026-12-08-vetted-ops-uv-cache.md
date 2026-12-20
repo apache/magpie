@@ -19,7 +19,8 @@
 
 # A protected uv cache for vetted operations
 
-**Status:** Partially built. The launcher and the protected cache ship; the settings and skill call sites still need the mechanical migration to the launcher form.
+**Status:** Implemented.
+The launcher and the protected cache ship, and the skill call sites, the settings and the checks now use the launcher form.
 Tracks [apache/magpie#2176](https://github.com/apache/magpie/issues/2176).
 **Family:** `tools` (vetted-ops), `setup`.
 **Capability:** `substrate:sandbox`.
