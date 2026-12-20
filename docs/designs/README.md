@@ -31,7 +31,7 @@ what was designed and deliberately not built.
 | [Batches of private-tracker writes — one confirmation per batch](2026-11-26-vetted-ops-batch-tracker-writes.md) | Built; adoption by the remaining tracker-writing skills and the setup skills outstanding |
 | [A protected uv cache for vetted operations](2026-12-08-vetted-ops-uv-cache.md) | Partially built: launcher and cache ship; call-site migration outstanding (#2176) |
 | [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md) | Proposed; tasks tracked in [apache/magpie#2885](https://github.com/apache/magpie/issues/2885) |
-| [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; tracks #2551 |
+| [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; phase 1 launch-shape docs landed, tracks #2551 |
 | [Release branches, review rules and a versioned site](2026-12-14-release-branches-and-versioned-site.md) | Proposed, for discussion on `dev@` |
 
 One document per subject, describing the result rather than the phases it was
