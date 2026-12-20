@@ -435,6 +435,7 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    digits, so they are validated with their own bound of 19 digits (any int64);
    issue and pull request numbers keep ten (#2264).
    Magpie's own policy and the README template also grant `pr-close` and `run-rerun` to `pr-management-triage`, for its closes and its cancel-and-rerun and 403 fallback (#2932).
+   The README template also grants `pr-reopen` to `pr-management-triage`, so a close it confirms can be undone, or paired with a reopen where a project restarts CI that way.
    `security-issue-sync` reads a GitHub Security Advisory's comments with
    `advisory-comments` and posts a reply the reporter sees with
    `advisory-comment` (#1964).
