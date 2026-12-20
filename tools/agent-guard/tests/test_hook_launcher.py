@@ -39,6 +39,9 @@ HOOKS = [
 #: as a failure it logs and ignores, so its hook denies on stdout and exits 0.
 EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0]]
 (ANTIGRAVITY_HOOK,) = [hook for hook in HOOKS if "antigravity" in hook[0]]
+#: Exit-2 hooks whose harness runs the command on any other non-zero exit, so the hook
+#: itself turns an engine failure into a block. Copilot blocks a crashed hook on its own.
+FAIL_CLOSED_HOOKS = [hook for hook in EXIT_2_HOOKS if "magpie.json" not in hook[0]]
 (KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
 #: The engine path the shipped Antigravity hook checks and runs: the installed plugin.
 ANTIGRAVITY_ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
@@ -61,16 +64,12 @@ def _command(path: str, key: str) -> str:
 @pytest.mark.parametrize(("path", "key"), HOOKS)
 def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None:
     command = _command(path, key)
-    # An exit-2 hook execs the guard so its exit code is the hook's; the Antigravity
-    # hook cannot, since its fallback must run after a non-zero exit, and the Kiro
-    # hook cannot either: it turns any exit other than 0 or 2 into a deny, since
-    # Kiro lets the call through on those.
-    if (path, key) in (ANTIGRAVITY_HOOK, KIRO_HOOK):
-        assert "magpie-python -m agent_guard" in command
-        assert "exec magpie-python" not in command
-    else:
-        assert "exec magpie-python -m agent_guard" in command
-    if (path, key) == KIRO_HOOK:
+    # Only the Copilot hook execs the guard, since Copilot blocks a crashed hook itself.
+    # The Antigravity hook and the fail-closed hooks must keep control after the engine
+    # exits, to turn a failure into a deny or a block.
+    assert "magpie-python -m agent_guard" in command
+    assert ("exec magpie-python" in command) == ((path, key) not in [*FAIL_CLOSED_HOOKS, ANTIGRAVITY_HOOK])
+    if (path, key) in FAIL_CLOSED_HOOKS:
         assert "case $rc in 0|2) exit $rc;; esac" in command
     assert "python3" not in command
     # The retired engine-file form; the Antigravity hook only tests that the file exists.
@@ -330,3 +329,93 @@ def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["permissionDecision"] == "deny"
+
+
+def test_fail_closed_hooks_are_the_plugin_and_the_grok_and_kiro_templates() -> None:
+    assert [path for path, _ in FAIL_CLOSED_HOOKS] == [
+        "plugins/magpie-agent-guard/hooks/hooks.json",
+        "plugins/magpie-setup/templates/grok-agent-guard-hook.json",
+        "plugins/magpie-setup/templates/kiro-agent-guard-hook.json",
+    ]
+
+
+EVENT = json.dumps(
+    {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git commit --no-verify -m x"},
+        "cwd": "/tmp",
+    }
+)
+
+
+def _engine_stub(tmp_path: Path, code: int) -> dict[str, str]:
+    """Return an environment whose ``magpie-python`` records its input and exits with ``code``."""
+    path = _stub_launcher(
+        tmp_path,
+        f'cat > "{tmp_path}/stdin"\nprintf %s "$*" > "{tmp_path}/argv"\n'
+        f"echo engine-out\necho engine-err >&2\nexit {code}\n",
+    )
+    return {
+        "PATH": path,
+        "HOME": str(tmp_path),
+        "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugins" / "magpie-agent-guard"),
+        "GROK_WORKSPACE_ROOT": str(REPO_ROOT),
+        "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE),
+    }
+
+
+def _run_hook(
+    path: str, key: str, env: dict[str, str], event: str = EVENT
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["/bin/sh", "-c", _command(path, key)],
+        cwd=REPO_ROOT,
+        env=env,
+        input=event,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@POSIX_SH
+@pytest.mark.parametrize("code", [0, 2])
+@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+def test_hook_passes_the_engine_decision_through(path: str, key: str, code: int, tmp_path: Path) -> None:
+    result = _run_hook(path, key, _engine_stub(tmp_path, code))
+    assert result.returncode == code
+    assert result.stdout == "engine-out\n"
+    assert "engine-err" in result.stderr
+    assert "failed to run" not in result.stderr
+    assert (tmp_path / "stdin").read_text(encoding="utf-8") == EVENT
+    assert "-m agent_guard" in (tmp_path / "argv").read_text(encoding="utf-8")
+
+
+@POSIX_SH
+@pytest.mark.parametrize("code", [1, 3, 126, 127, 137])
+@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+def test_hook_blocks_when_the_engine_fails(path: str, key: str, code: int, tmp_path: Path) -> None:
+    result = _run_hook(path, key, _engine_stub(tmp_path, code))
+    assert result.returncode == 2
+    assert f"agent-guard: blocked, the guard engine failed to run (exit {code})" in result.stderr
+
+
+@POSIX_SH
+@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+def test_hook_blocks_when_the_engine_cannot_import(
+    path: str,
+    key: str,
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    tmp_path: Path,
+) -> None:
+    # The real launcher with an engine directory that holds no agent_guard package: the
+    # import error exits 1, which a harness would run as a non-blocking hook error.
+    (tmp_path / "tools" / "agent-guard" / "src").mkdir(parents=True)
+    env = launcher_env(dict(os.environ))
+    env["CLAUDE_PLUGIN_ROOT"] = env["GROK_WORKSPACE_ROOT"] = str(tmp_path)
+    env["MAGPIE_AGENT_GUARD_SRC"] = str(tmp_path / "tools" / "agent-guard" / "src")
+    env.pop("GROK_PLUGIN_ROOT", None)
+    result = _run_hook(path, key, env)
+    assert result.returncode == 2
+    assert "agent-guard: blocked, the guard engine failed to run (exit 1)" in result.stderr

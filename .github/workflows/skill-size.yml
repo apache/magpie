@@ -42,6 +42,9 @@ on:  # yamllint disable-line rule:truthy
     # branch below, which is that PR's own change.
     # `ready_for_review`, as in ci.yml, so a draft marked ready is measured.
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  # Started on their PR branch by the bump workflows, as in ci.yml, which says
+  # why; the `report` job posts the result where the PR sees it.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -53,7 +56,7 @@ concurrency:
   # nor is cancelled by it. It is never skipped, since a skipped required check
   # would count as passed.
   group: >-
-    ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
     contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
     && github.event.label.name != 'skill-size-accepted'
     && github.run_id || 'measure' }}
@@ -68,13 +71,32 @@ jobs:
     steps:
       # The default ref is the pull request merged into its base, so its first
       # parent is the base's tip and the diff between them is exactly the change.
+      # A dispatched run checks out the branch head instead; a bump branch is one
+      # commit on `main`, so its first parent is `main` and the same holds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
+      # The check measures only skills and agent-instruction files (any
+      # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`: `_kind` in
+      # `setup_preflight/oversize.py`). When the change touches none of them,
+      # nor the checker or this workflow, there is nothing to measure: the job
+      # passes without installing anything. It still runs, since `skill-size`
+      # is a required check and one that never reports blocks the PR.
+      - name: Look for a changed skill or agent-instruction file
+        id: scope
+        run: |
+          changed=$(git diff --no-ext-diff --no-renames --name-only HEAD^1 HEAD)
+          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$|^\.github/workflows/skill-size\.yml$|/setup_preflight/oversize\.py$' <<< "$changed"; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "measure=false" >> "$GITHUB_OUTPUT"
+            echo "No skill or agent-instruction file changed: nothing to measure." >> "$GITHUB_STEP_SUMMARY"
+          fi
       # The framework's helpers run on Python 3.14 through `magpie-python`,
       # which only runs an installed interpreter: install it explicitly.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.scope.outputs.measure == 'true'
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -82,8 +104,10 @@ jobs:
         with:
           enable-cache: false
       - name: Install Python 3.14 (magpie-python never downloads one)
+        if: steps.scope.outputs.measure == 'true'
         run: uv python install 3.14
       - name: Measure changed skills and agent-instruction files
+        if: steps.scope.outputs.measure == 'true'
         env:
           ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-size-accepted') }}
           PYTHONPATH: plugins/magpie-setup/skills/setup
@@ -115,3 +139,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::error::this pull request grows a skill or agent-instruction file past its budget; see the job summary"
           exit 1
+
+  # A dispatched run's checks reach no pull request: post the result as commit
+  # statuses under the required checks' names (see `dispatch-statuses.yml`).
+  report:
+    name: report
+    needs: [skill-size]
+    if: always() && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/dispatch-statuses.yml  # zizmor: ignore[self-repository]
+    permissions:
+      statuses: write
+    with:
+      results: |
+        skill-size=${{ needs['skill-size'].result }}

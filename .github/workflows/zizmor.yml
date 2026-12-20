@@ -26,10 +26,14 @@ on:  # yamllint disable-line rule:truthy
     # PR (based on the branch of the PR below it) never ran zizmor and sat on
     # the required `zizmor` check forever.
     # `ready_for_review` is not in the default set (opened / synchronize /
-    # reopened). It is here so that marking a draft ready starts the checks —
-    # which is what makes the draft PR from `bump-dev-version.yml` usable, since
-    # GitHub raises no events for anything `GITHUB_TOKEN` opens.
+    # reopened). It is here so that marking a draft ready starts the checks.
     types: [opened, synchronize, reopened, ready_for_review]
+  # The bump workflows (`bump-dev-version.yml`, `bump-hook-npm-pins.yml`) start
+  # this run on their PR branch: the `pull_request` runs of a PR that
+  # `GITHUB_TOKEN` opens are held for approval, but that token may dispatch a
+  # workflow. Like a push, a dispatched run checks the whole tree, and its
+  # `report` job posts the result where the PR sees it (`dispatch-statuses.yml`).
+  workflow_dispatch:
 
 permissions: {}
 
@@ -83,3 +87,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uv run zizmor --config .zizmor.yml --persona regular .
+
+  # A dispatched run's checks reach no pull request: post the result as commit
+  # statuses under the required checks' names (see `dispatch-statuses.yml`).
+  report:
+    name: report
+    needs: [zizmor]
+    if: always() && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/dispatch-statuses.yml  # zizmor: ignore[self-repository]
+    permissions:
+      statuses: write
+    with:
+      results: |
+        zizmor=${{ needs.zizmor.result }}

@@ -43,6 +43,7 @@ Either way, nothing about how Magpie behaves once it is there changes.
 | Magpie requirement | Kiro implementation |
 |---|---|
 | Skill discovery | Native. Setup writes the `.kiro/skills/` relay (the `kiro` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md)) into the canonical `.agents/skills/` tree only when `.kiro/` already exists or with `agents:kiro` ("Active-target selection": any other registry target already present in the repo is added to the active set, and `agents:<list>` is an explicit opt-in). Kiro CLI 3.7.1 or later also reads `.agents/skills/` directly, and the Kiro IDE can import one skill from a repository URL. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through Kiro's shell tool (`execute_bash`); authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | The V3 `PreToolUse` hook in `.kiro/hooks/` on the `shell` matcher (every built-in shell tool), from the [template](../../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json). Kiro pipes the event to the hook command and **blocks** the call when it exits `2`, returning stderr to the model — the Kiro equivalent of a Claude Code `PreToolUse` deny. |
 | Spec-loop | The `kiro` profile passes the prompt positionally to `kiro-cli chat --v3 --no-interactive --trust-all-tools`. |
 | Credential isolation | `kiro-iso` launches the CLI through the clean-environment wrapper, and sourcing the wrapper aliases `kiro-cli` to it. |

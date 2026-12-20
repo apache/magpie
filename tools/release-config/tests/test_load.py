@@ -508,3 +508,19 @@ def test_the_asf_manifest_declares_the_title_product_prefix() -> None:
     text = manifest.read_text(encoding="utf-8")
     assert md.dotted_value(text, "cve_authority.vulnogram.title_product_prefix") == "true"
     assert md.dotted_value(text, "cve_authority.tool") == "vulnogram"
+
+
+def test_expected_artefacts_skip_an_intro_paragraph_before_the_list():
+    build = load_build(
+        "## Expected artefact list\n\n"
+        "Staged in the wave's folder under `dev/foo/` on dist.apache.org.\n"
+        "Each entry is matched as an `fnmatch` glob:\n\n"
+        "- `apache_foo-*-source.tar.gz`, canonical source artefact (required, signed, checksummed).\n"
+        "- `apache_foo_*.whl`, convenience wheel (optional, signed, checksummed).\n\n"
+        "Pass the unpacked directory, e.g. `apache_foo-1.0-source`.\n"
+    )
+    assert build.expected_artefacts == [
+        {"name": "apache_foo-*-source.tar.gz", "kind": "source"},
+        {"name": "apache_foo_*.whl", "kind": "convenience"},
+    ]
+    assert build.optional_artefacts == ["apache_foo_*.whl"]

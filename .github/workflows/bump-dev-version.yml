@@ -38,14 +38,14 @@
 # SHAPE.
 #
 #   prepare  ->  branch carrying the signed candidate commit
-#   open-pr  ->  open the pull request as a draft
+#   open-pr  ->  start the required checks, then open the pull request
 #   cleanup  ->  delete the branch when something failed
 #
 # This workflow runs no checks of its own. It used to call `pre-commit.yml`,
 # `tests.yml`, `rat.yml` and `zizmor.yml` against the candidate before opening
-# the PR, which was a second copy of a suite the pull request already runs the
-# moment it is marked ready — see below. One run of the gate is enough, and the
-# run that matters is the one attached to the commit being merged.
+# the PR, which was a second copy of a suite the pull request already runs —
+# see below. One run of the gate is enough, and the run that matters is the one
+# attached to the commit being merged.
 #
 # A pull request is also the only shape that works. The first version of this
 # workflow committed straight to `main` and run #1 was refused outright:
@@ -58,20 +58,28 @@
 # special enough to route around that, so the bump goes through review like
 # every other change.
 #
-# WHY THE PULL REQUEST IS A DRAFT. GitHub raises no `pull_request` events for
-# anything done with `GITHUB_TOKEN`, so a PR opened from here starts no checks
-# of its own, and the checks this workflow ran are attached to the run's own
-# commit rather than to the PR head — evidence in the run log, not green ticks
-# on the PR. Left as a ready PR it would sit forever on "N of N required status
-# checks are expected".
+# HOW THE PULL REQUEST GETS ITS CHECKS. GitHub holds the `pull_request` runs
+# of a PR that `GITHUB_TOKEN` opens for approval, so a PR opened from here
+# starts no checks of its own. Left alone it would sit forever on "N of N
+# required status checks are expected".
 #
-# Opening it as a draft turns that into a normal gesture: marking a draft ready
-# raises `pull_request: ready_for_review`, which *is* a real event because a
-# human does it. `pre-commit.yml`, `tests.yml`, `rat.yml` and `zizmor.yml` list
-# that type explicitly — it is not in the default set — so pressing *Ready for
-# review* starts the required checks against the PR head, exactly as an ordinary
-# PR gets them. That is also why this workflow needs to run none of them itself.
-# Review the diff, mark it ready, let the checks run, merge.
+# That token may start a `workflow_dispatch` run, so `open-pr` dispatches every
+# workflow behind a required check — `ci.yml` (prek, tests, CodeQL), `rat.yml`,
+# `zizmor.yml` and `skill-size.yml` — on the PR branch. GitHub attaches a
+# dispatched run's checks to no pull request, so each of those workflows ends
+# with a `report` job that posts its result as commit statuses under the
+# required checks' names (`dispatch-statuses.yml`); a status belongs to the
+# commit, so the PR sees it. `open-pr` then deletes the held `pull_request`
+# runs, so there is nothing to approve, and the PR opens ready. The one
+# exception is `skill-size.yml`: it measures only skill and agent-instruction
+# files, which a bump does not change, so unless the bump does, `open-pr` posts
+# the `skill-size` status itself and starts no run.
+#
+# It used to open as a draft, so that pressing *Ready for review* raised the
+# real event that started the checks. On GitHub's redesigned pull request page
+# that button sits next to *Approve workflows*; pressing both started two runs,
+# and the one the concurrency group cancelled left its required checks failed.
+# Review the diff, wait for the checks, merge.
 ---
 name: bump dev version
 
@@ -212,8 +220,12 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
+      # Dispatching the workflows behind the required checks.
+      actions: write
       contents: read
       pull-requests: write
+      # Posting the `skill-size` status when there is nothing to measure.
+      statuses: write
     steps:
       - name: Create the pull request
         env:
@@ -237,23 +249,65 @@ jobs:
           [Bumping the dev version](CONTRIBUTING.md#bumping-the-dev-version)).
 
           Requested from the Actions tab by @$ACTOR, who is credited on the commit. The
-          commit is signed by GitHub and the candidate was checked before this PR was
-          opened — prek, tests, rat and zizmor all passed in [the run that produced it]($RUN_URL).
-
-          Those runs are attached to that workflow run rather than to this PR, so the
-          required checks here start out unstarted: GitHub raises no events for anything
-          \`GITHUB_TOKEN\` does. **Press *Ready for review* to start them** — that raises
-          a real event, and the check workflows listen for it.
+          commit is signed by GitHub. [The run that produced it]($RUN_URL) also started
+          the required checks here, which report back as commit statuses; there is
+          nothing to approve. Review the diff, wait for the checks, merge.
 
           Opened by [\`bump-dev-version.yml\`](.github/workflows/bump-dev-version.yml).
           EOF
           )
-          # Draft on purpose — see the note at the top of this file. Marking it
-          # ready is what starts the required checks.
-          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
+          # This PR's own `pull_request` runs are held for approval, so start
+          # the workflows behind its required checks here, before it exists:
+          # a failed dispatch then leaves no PR behind.
+          # skill-size measures only skill and agent-instruction files (any
+          # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`), which a bump
+          # does not change: then post its status here instead of starting a
+          # run. Only a bump that does change one dispatches it.
+          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          changed=$(gh api "repos/$REPO/compare/main...$sha" --jq '.files[].filename')
+          workflows=(ci.yml rat.yml zizmor.yml)
+          measured=false
+          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$' <<< "$changed"; then
+            workflows+=(skill-size.yml)
+            measured=true
+          fi
+          # `gh workflow run` prints the new run's URL; keep them for the PR.
+          runs=""
+          for workflow in "${workflows[@]}"; do
+            run_url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH")
+            runs+="- \`$workflow\`: $run_url"$'\n'
+          done
+          if [[ "$measured" == false ]]; then
+            gh api "repos/$REPO/statuses/$sha" -f state=success -f context=skill-size \
+              -f description="No skill or agent-instruction file changed" >/dev/null
+            runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
+          fi
+          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          # Link the dispatched runs from the PR: until they finish and post
+          # their statuses, the PR has no other way to reach them.
+          {
+            echo "The required checks of this commit run in these dispatched workflow runs."
+            echo "Each posts its result here as commit statuses when it finishes."
+            echo
+            printf '%s' "$runs"
+          } > "$RUNNER_TEMP/runs.md"
+          gh pr comment "$url" --repo "$REPO" --body-file "$RUNNER_TEMP/runs.md"
+          # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
+          # updated are held for approval. The dispatched runs above already
+          # check this commit, so delete the held ones: with nothing to approve,
+          # the PR shows no *Approve workflows* button. They appear a few
+          # seconds after the PR event, so keep looking for a minute.
+          for _ in $(seq 12); do
+            sleep 5
+            for id in $(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required" \
+                --jq '.workflow_runs[].id'); do
+              gh api -X DELETE "repos/$REPO/actions/runs/$id"
+              echo "Deleted the held run $id" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
 
   cleanup:
     name: Drop the temporary branch

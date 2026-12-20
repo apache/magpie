@@ -247,9 +247,22 @@ profile page in the ATR web UI):
 
 ```bash
 atr set asf.uid <your-asf-id>
-atr set tokens.pat "<personal-access-token-from-atr-site>"
+atr set tokens.pat       # no value: prompts for the PAT without echoing it
 atr jwt refresh          # exchanges the PAT for a short-lived JWT
 ```
+
+Never pass the PAT as an argument (`atr set tokens.pat <value>`): it
+lands in your shell history and is visible in the process list while
+the command runs. With no value on a terminal, `atr set tokens.pat`
+prompts for it; from a password manager, pipe it in with
+`atr set tokens.pat --stdin`.
+
+> [!NOTE]
+> The PAT step may become optional. A PAT-free login for release
+> managers, and GitHub Actions OIDC for CI uploads, are proposed for
+> ATR in
+> [apache/tooling-trusted-releases#1987](https://github.com/apache/tooling-trusted-releases/issues/1987).
+> When that lands, replace the `tokens.pat` step with it.
 
 > [!NOTE]
 > Everything the client does is also doable in the ATR **web UI**.
@@ -520,7 +533,7 @@ repository for a worked GitHub Actions example.
 
 - [ ] (Apache Magpie) `pre-release-sweep` run; its release-blocking PRs and its spec-sync PR merged; deferred findings filed as issues
 - [ ] `atr` client installed (Python 3.12+) and authenticated
-      (`atr set asf.uid` / `atr set tokens.pat` / `atr jwt refresh`)
+      (`atr set asf.uid` / `atr set tokens.pat`, prompted, never with the token as an argument / `atr jwt refresh`)
 - [ ] OpenPGP public key registered with the Magpie committee in ATR
 - [ ] Prep PR merged; version strings, `CHANGELOG`, `NOTICE`/`LICENSE` correct
 - [ ] Signed tag `<version>-<rc>` created and pushed
