@@ -1343,6 +1343,18 @@ def test_materialize_family_plugins_refuses_unexpected_destination_entries(tmp_p
     assert not (out / "magpie-demo").exists()
 
 
+def test_materialize_family_plugins_refuses_destination_inside_plugins(tmp_path, monkeypatch):
+    _ap1_repo(tmp_path, monkeypatch)
+    plugins = tmp_path / "plugins"
+    original = _tree_snapshot(plugins)
+
+    for dest in (plugins, plugins / "dist"):
+        errors = mod.materialize_family_plugins(dest)
+
+        assert any("refusing to write inside plugins/" in e for e in errors)
+        assert _tree_snapshot(plugins) == original
+
+
 def test_materialize_family_plugins_refuses_source_symlinks(tmp_path, monkeypatch):
     _ap1_repo(tmp_path, monkeypatch)
     skill = tmp_path / "plugins" / "magpie-demo" / "skills" / "triage"

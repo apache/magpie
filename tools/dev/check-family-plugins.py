@@ -1671,6 +1671,10 @@ def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = Non
         return errors
 
     expected_names = {f"magpie-{family}" for family in fam}
+    dest_resolved = dest.resolve()
+    plugins_resolved = PLUGINS.resolve()
+    if dest_resolved == plugins_resolved or plugins_resolved in dest_resolved.parents:
+        return [f"{dest}: refusing to write inside {PLUGINS}/"]
     if dest.exists():
         if not dest.is_dir():
             return [f"{dest}: output path exists and is not a directory"]
