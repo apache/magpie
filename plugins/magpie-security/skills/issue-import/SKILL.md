@@ -18,7 +18,7 @@ when_to_use: |
   `import last 30d` / `import all` for a backlog).
 argument-hint: "[import] [last Nd|all] [skip threadId]"
 capability: capability:intake
-surface_hash: sha256:bec32ecd4df391b8
+surface_hash: sha256:7b4b72caa6ad4b8c
 license: Apache-2.0
 ---
 
@@ -214,35 +214,7 @@ Scratch files (Steps 2a, 2c, 7) live under `<scratch>/`, the session scratch dir
 
 ## Step 0 — Pre-flight check
 
-**Security draft recipients.** Run the shared
-[security draft CC resolution](../../../../tools/mail-source/contract.md#security-draft-cc-resolution)
-before mail probes or draft proposals. Keep `security_cc`, `cc_fallback`
-and `security_bcc` (the private list, Bcc only, when there is no dedicated
-security list) in the observed-state bag; a missing address blocks drafting, while
-read-only work remains subject to its own prerequisites.
-
-Before touching any candidate thread, verify:
-
-1. **Mail-source backends from `<project-config>/project.md → Mail sources` are available.**
-   Probe each declared backend and apply the resolution rule per [`backends/mail-source-probe.md`](backends/mail-source-probe.md):
-   a `mandatory: yes` backend that fails stops the run;
-   a `mandatory: no` one degrades, and a step left without a provider for its operation hands back to the user.
-2. **`gh` is authenticated and has access.** Run
-   `gh api repos/<tracker> --jq .name`; if it errors
-   (401, 403, 404), stop and tell the user to log in with
-   `gh auth login` or get added to `<tracker>`.
-3. **(Reference adopter.)** Both `gmail` and `ponymail` are `mandatory: yes` ([what that means](backends/mail-source-probe.md#step-0-item-3--the-reference-adopter)).
-4. **Privacy-LLM contract.** Run `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check`; a non-zero exit is a hard stop.
-   Fetch the collaborator list once, `gh api repos/<tracker>/collaborators --jq '.[].login'`, into the observed-state bag (Step 2-bis and Step 4 reuse it),
-   and check the rest per [`outcomes/redact-before-extract.md`](outcomes/redact-before-extract.md#step-0-item-4--the-gate-and-what-it-loads).
-5. **Disclosure governance.** Run `<sm> governance --config <project-config>/security-intake-config.md`
-   and keep `reporter_acknowledgement_model` (`manual` | `auto` | `none`) and `window_days` in the observed-state bag for Step 7.
-   A missing file or block is **not** a stop condition: the tool prints the ASF defaults, `manual` and 90, and names any unusable value in `warnings`.
-
-A failed `mandatory: yes` backend, `gh` check or privacy-LLM gate is a hard stop:
-carrying on would leave half-built state (a draft on the wrong thread, a tracker without a receipt),
-and the redactor's mapping store and the collaborator list are load-bearing for every later body read.
-`mandatory: no` backends degrade quietly.
+Full procedure: [`preflight-check.md`](preflight-check.md).
 
 ---
 
@@ -319,34 +291,7 @@ When this step classes as a `Report` (or forwarder-relayed) a candidate Steps 2a
 
 ## Step 4 — Extract template fields
 
-For each `Report` or forwarder-relayed candidate, extract the fields of the tracker's
-[issue template](<tracker>/.github/ISSUE_TEMPLATE/issue_report.yml) (in the tracker repo).
-
-**Apply the redact-after-fetch protocol BEFORE extracting fields** ([`outcomes/redact-before-extract.md`](outcomes/redact-before-extract.md#step-4--redact-then-extract)):
-identify the third parties the body names, keep the reporter's own values and the Step 0 collaborators in the clear, and pass the rest to `pii-redact`.
-Every field below comes from the **redacted body**, so `N-…` / `E-…` identifiers appear where the reporter named someone else.
-
-**Attachments** (a PoC file, a patch, an encrypted ZIP with the password in the text): fetch, decrypt and record them per [`attachments.md`](attachments.md) before extracting the fields.
-Every import also posts the reporter's full report and attachments on the new tracker, unasked: [reporter-material comments](attachments.md#reporter-material-comments).
-
-The generic body-field schema is in [`tools/github/issue-template.md`](../../../../tools/github/issue-template.md),
-the project's field names in [`<project-config>/project.md`](../../../../<project-config>/project.md#issue-template-fields), and the table says where each value comes from in the report.
-
-| Template field | Source |
-|---|---|
-| **The issue description** | The root email body, **verbatim** (preserve paragraphs, PoC code blocks, and any quoted sections). The body is private — the triager will copy it into a public CVE description only after Step 13. |
-| **Affected versions** | Write what the reporter said to a file: `stated` (an explicit range or version, as written), `tested` (each version they say they tested) and the project's product names as `products`; record the `value` of `<sm> versions --input <file>`, which applies the range rules and prints only what `generate-cve-json` accepts. **Never infer a version the reporter did not give** (*"the latest Docker image"* is none). On a refusal, show it and ask the user for the value. |
-| **Security mailing list thread** | The private thread handle, the PonyMail archive URL once the user pastes it back, and ``Root Message-ID: `<id>` `` (backtick-wrapped) — [how](outcomes/mailing-thread.md). **Internal-only**: `generate-cve-json` never exports it. |
-| **Reporter credited as** | The `From:` display name (`Alice Example` from `"Alice Example" <alice@example.com>`). **An explicit attribution line in the body is authoritative** (`Credit: discovered and reported by <name> of <org>`, common in ASF-security-relay forwards whose `From:` is `<security-list>`): record the credited party **as written, affiliation included** (`Jordan Lee of Horizon Security Research`). Service senders (`noreply`, relays, `notifications@`) are never credited: take the reporter from the body. The value is a **placeholder** the Step 7 receipt asks the reporter to confirm; **for a forwarder-relayed candidate** it is only a proposal, left `_No response_` unless the user confirms it with `NN:reporter <text>`. Bot and AI credits (`render-body` reports `reporter_credit_is_bot`), via-forwarder mode and whether a `finder` credit applies: [`outcomes/credit-field.md`](outcomes/credit-field.md). |
-
-Leave every other template field, and any the reporter did not supply, out of `fields`: `render-body` renders it as `_No response_`, and `Severity` as `Unknown`.
-Later steps fill them: the release manager the public summary, `security-issue-sync` the advisory URL, the fix PR and the remediation developer (and prompts the triager for the rest), CVE allocation the CVE tool link.
-**Never copy a reporter-supplied CWE, CVSS score or severity label** into `CWE` or `Severity`: the team scores independently;
-show it in the proposal's observed state for context only (the *"Reporter-supplied CVSS scores are informational only"* rule in [`AGENTS.md`](../../../../AGENTS.md)).
-
-**Issue title**: the reporter's subject if descriptive, else a paraphrase as *"<Component>: <short vulnerability description>"* led by the component (`Webserver: …`, `Auth: …`).
-`<sm> title` strips the `Re:` / `Fwd:` / `[SECURITY]` prefixes; **do not prefix the product name** (`Webserver: session cookie missing Secure flag`, the tracker is project-scoped).
-The title ships as the published record's title and in the announcement subject: when its `length.shorten` is set (over 100 characters), propose a shorter one of at most 100 instead.
+Full procedure: [`extract-fields.md`](extract-fields.md).
 
 ---
 
@@ -360,13 +305,7 @@ Full procedure: [`screening-and-proposal.md`](screening-and-proposal.md#step-5--
 
 ## Step 6 — User confirmation
 
-Write the reply and the numbered candidates (`{"n", "importable"}`) to `<scratch>/reply.json` and run `<sm> parse-reply --input <scratch>/reply.json`.
-The default is **import every Report and forwarder-relayed candidate** (`import_items`) plus **apply every confirmed non-import action** (`non_import_confirmed`);
-`skip_items`, `reject_with_canned`, `reject_with_public_fix`, `edits` and `overrides` are the user's deviations ([Step 5 grammar](screening-and-proposal.md#step-5--propose-the-imports)).
-`action: cancel` (`cancel` / `none` / *"hold off"*) halts everything: no trackers, no drafts.
-On `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`, and **never** stall the rest of the import:
-the lists already leave out every candidate in doubt, and are all empty when the doubt names none (*"do not proceed"*), so nothing runs until the user clarifies.
-Re-present each `keep` thread the Step 1 pre-filter dropped, after Steps 2 to 5, before applying anything for it.
+Full procedure: [`screening-and-proposal.md`](screening-and-proposal.md#step-6--user-confirmation).
 
 ---
 

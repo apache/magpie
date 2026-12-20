@@ -22,7 +22,7 @@
 The skill does not exist yet (Agentic Mentoring is proposed per
 [`docs/modes.md`](../../../docs/modes.md#mentoring)).
 The keys below match the
-[Agentic Mentoring spec](../../../docs/mentoring/spec.md#adopter-contract)
+[Agentic Mentoring spec](../../../tools/spec-loop/specs/mentoring-mode.md#adopter-contract)
 and are the values the future skill will read.
 
 Copy this file into your own

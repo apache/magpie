@@ -52,7 +52,7 @@ from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)+?\1")
 # [text](target "title") and ![alt](target); the target may be wrapped in <>.
 _INLINE = re.compile(r"\]\(\s*(<[^>\n]*>|[^)\s]+)")
@@ -106,7 +106,12 @@ def check_text(text: str, file: Path, root: Path = REPO_ROOT) -> tuple[list[Find
     for number, line in enumerate(text.splitlines(keepends=True), start=1):
         opener = _FENCE.match(line)
         if fence is not None:
-            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence):
+            if (
+                opener
+                and opener.group(1)[0] == fence[0]
+                and len(opener.group(1)) >= len(fence)
+                and not opener.group(2).strip(" \t\r\n")
+            ):
                 fence = None
             out.append(line)
             continue

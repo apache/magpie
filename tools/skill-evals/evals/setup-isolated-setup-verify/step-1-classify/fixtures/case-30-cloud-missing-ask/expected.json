@@ -4,7 +4,7 @@
     {
       "n": 9,
       "status": "✗",
-      "evidence": "The uvx launcher for vetted-op-cloud is excluded without a matching ask rule."
+      "evidence": "The launcher command for vetted-op-cloud is excluded without a matching ask rule; the only ask rule names the old uv run form."
     }
   ]
 }

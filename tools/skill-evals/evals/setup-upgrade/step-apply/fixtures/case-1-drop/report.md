@@ -6,7 +6,7 @@ Harness: Claude Code. Approved plan as shown:
 2. slug checker-copy-stale (Update)
 3. slug mentoring-config-missing (Add)
 4. [bypass] slug allowlist-worktrees (Add)
-5. [bypass] slug zshrc-claude-iso-grep (Check)
+5. [bypass] slug claude-config-diff (Check)
 
 User reply: `drop 2,5`.
 Re-check of targets before writing: every remaining target is unchanged since gathering. Every remaining run succeeds.

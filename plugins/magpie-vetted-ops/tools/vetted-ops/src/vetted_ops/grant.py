@@ -339,7 +339,7 @@ def _locate(cwd: Path) -> tuple[Path, Path, bytes, Path]:
 
 def _command(grants: list[Grant]) -> str:
     pairs = " ".join(f"{g.caller}:{g.op}" for g in grants)
-    return f"uvx --from ~/.claude/magpie/vetted-ops {PROG} add {pairs}"
+    return f"~/.claude/magpie/vetted-ops/launcher/vetted-op {PROG} add {pairs}"
 
 
 def plan(cwd: Path, as_json: bool) -> int:

@@ -106,12 +106,10 @@ _COPILOT_GIT_PROGRAM_KEY = re.compile(
 # personal `core.pager` does not turn every read into a prompt.
 _COPILOT_GIT_PLANTABLE_SCOPES = {"local", "worktree", "command"}
 _COPILOT_GIT_CONFIG_TIMEOUT = 2.0
-# The two launch shapes of the read-only dispatcher the allowlist accepts, word
-# for word, before ``--caller <name>``.
-_COPILOT_VETTED_READ_PREFIXES = (
-    ["uvx", "--from", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
-    ["uv", "run", "--project", "~/.claude/magpie/vetted-ops", "vetted-op-read"],
-)
+# The launch of the read-only dispatcher the allowlist accepts, word for word,
+# before ``--caller <name>``: the protected-cache launcher, the only form the
+# sandbox exclusion names.
+_COPILOT_VETTED_READ_PREFIXES = (["~/.claude/magpie/vetted-ops/launcher/vetted-op", "vetted-op-read"],)
 # The launch words as the command line spells them: unquoted, so the shell
 # expands the `~` the way the sandbox exclusion names it.
 _COPILOT_VETTED_READ_RAW = tuple(

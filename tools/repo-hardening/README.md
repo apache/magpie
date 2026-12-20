@@ -20,6 +20,7 @@
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
+  - [Cloud drafts](#cloud-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -238,6 +239,8 @@ H-CL-05 requires `applied_before_workflow[identity]` to be true: false is a GAP,
 It rejects non-positive maxima and maxima shorter than the longest job before consulting a provider floor, so a definite duration GAP wins over irrelevant floor uncertainty.
 A maximum passes only when it is between the longest job and the greater of that duration and the configured provider floor, inclusive; AWS defaults to a `3600`-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, with a request to confirm whether the provider permits a lower lifetime.
 H-CL-06 interprets `lifecycle_owner_hint` per storage target: the hint names the one place that owns that target's lifecycle configuration, while different targets may have different owners.
+`StorageProtection.retention_days` is how long an earlier version of an object stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no lifecycle rule expires them; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and a lifecycle `Delete` on the current object's age does not shorten it.
+`None` still means the provider does not record retention (UNKNOWN for H-CL-06), while `UNBOUNDED` passes because keeping earlier versions without expiry is the strongest setting.
 H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: false is a GAP because no workflow uses the identity any more, true passes the identity check, and a missing or unreadable value is UNKNOWN with a request to confirm that a workflow still logs in as that identity.
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
@@ -252,7 +255,7 @@ An overlay never touches an expected result except to turn it into UNKNOWN, with
 ### Google Cloud adapter
 
 [`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) calls only the Google Cloud reads of the closed `vetted-op-cloud` catalogue.
-Its default runner launches `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
+Its default runner launches `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
 A CI identity is a service account of the project that a principal of a workload identity pool with the GitHub Actions issuer may impersonate, through `roles/iam.workloadIdentityUser`, `roles/iam.serviceAccountTokenCreator`, `roles/owner` or a custom role on the account, the project or an ancestor.
 Its ID is the account ID (the part of the email before `@`) and its scope the project; every read names the account by its email, and IAM bindings match the member string `serviceAccount:<email>` only.
 Trust combines every active provider of every pool that can impersonate the account: different issuers are `Unknown("multiple issuers on one identity: …")`, and providers with different attribute mappings or conditions leave subjects, pins and conditions `Unknown`.
@@ -264,7 +267,7 @@ Deny policies, key and account last use, organization and folder policies, bucke
 The first three are always `Unknown`; the others are constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) and fail closed when absent: without the ancestor policies, discovery itself is `Unknown`.
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
-Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
+Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
 Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
@@ -411,7 +414,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
 ```
 
 - **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
-  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Each step holds the exact write command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
   Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
   The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
   Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.
@@ -435,3 +438,24 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
   These texts name no ASF system; a test checks every change text and rendered request.
 
 The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
+
+## Cloud drafts
+
+`repo-hardening-apply-cloud` drafts Terraform or OpenTofu changes for the H-CL GAP measures of a summary, for one provider (`aws`, `gcp` or `azure`) and one tool (`terraform` or `opentofu`).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`](../../plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/), one Markdown file per provider, with one section per measure and layer.
+It reads the summary `repo-hardening-report --out` wrote, starts no process, makes no network call and never runs `plan` or `apply`.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
+  --summary <scratch>/hardening-summary.json --provider aws --tool opentofu \
+  --drafts-dir <workspace>/hardening-cloud --out <scratch>/hardening-cloud-plan.json
+```
+
+- **Selection.** Every H-CL GAP row of the summary becomes its provider recipes; `--measure` narrows the choice. PASS, UNKNOWN and non-H-CL rows get no draft, and a selection with no GAP exits `2`.
+- **Layers and apply order.** Each draft is marked `access` or `workload` and numbered in apply order: every access layer draft comes before every workload layer draft. H-CL-06 and H-CL-09 carry drafts for both layers. The JSON plan and `pr-body.md` group the drafts by layer and state that an administrator applies the access layer through single sign-on before the workflow change that relies on them, while the reviewed plan-and-apply workflow applies the workload layer.
+- **Drafts.** `--drafts-dir` receives each draft at its repository-relative target path with the Apache licence header, plus `paths.txt`, `commit-message.txt`, `pr-body.md` and, with `--out`, the JSON plan of schema 1 with each draft's source recipe and SHA-256.
+  `--access-path` and `--workload-path` rewrite the default `cloud/access` and `cloud/workload` targets to the adopter's configured paths; workflow targets such as `.github/workflows/h-cl-12-drift.yml` keep their path.
+- **Recipe files.** A recipe section names its `Layer`, `Target` and `Format` (`hcl` or `yaml`), carries notes and one fenced code block. The parser refuses an unknown measure or layer, an unsafe target path, mismatched fence language, duplicate targets and an empty code block or notes.
+- **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
+
+The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.

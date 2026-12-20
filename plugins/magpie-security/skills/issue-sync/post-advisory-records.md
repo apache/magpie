@@ -17,7 +17,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   and in pull-request mode the lookup in [`closed-tracker-check.md`](closed-tracker-check.md) (`find_pr`: its branch, or a batch pull request listing it) finds no open or merged pull request.
   Generate the record the apply is about to push, with the confirmed URL:
   `generate-cve-json <N> --advisory-url <URL> --output <scratch>/<CVE-ID>.json`,
-  save the record cve.org serves with `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save cveorg-<CVE-ID>.json cve-check-published <CVE-ID>`,
+  save the record cve.org serves with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --save cveorg-<CVE-ID>.json cve-check-published <CVE-ID>`,
   and run the planner on both with `--cve-org-record <saved file>`, `--announced-url <URL>` and `--public-date <the announcement's date>`
   ([`closed-tracker-check.md`](closed-tracker-check.md) step 4 maps the configuration to flags).
   A `cve-json-file` site gets the saved cve.org record, never the export in `<scratch>`: only cve.org's copy carries `datePublished`, which the site dates and sorts by.
@@ -57,9 +57,9 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   between the commit and the push, sync runs the configured adversarial review ([`advisory-closeout-apply.md`](advisory-closeout-apply.md)).
   When Step 1g found only a closed pull request (`records_pr_closed_url`), name it in the item: the team removed its status comment to try again.
 
-  - **Through `vetted-op-git`**, under the secure agent setup: when `uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --policy-from <site checkout> policy`
+  - **Through `vetted-op-git`**, under the secure agent setup: when `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --policy-from <site checkout> policy`
     reports the site repository as `upstream` with `worktree_roots`, plan from the forge, never from the checkout (the sandbox cannot read it):
-    save each file the record touches at the base branch with `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
+    save each file the record touches at the base branch with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
     and pass it as `--from-saved <path>=<saved file>`; for a 404, pass `--site-absent <path>` (the planner refuses a path answered by neither;
     for `--backfill`, save `repo-tree <base>` and pass it as `--site-listing`).
     `--policy-from` takes only a checkout your `operator-git.toml` lists for the site repository.
@@ -103,7 +103,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
 
 - **Advisory-records check after cve.org** — Step 1g returned `recheck`: the record went to the site earlier
   (an `advisory-records-merged v1` comment, or a direct-mode `advisory-records v1` comment) and cve.org now lists the CVE `PUBLISHED`.
-  With a site policy, read the site's copy of each file the record touches from the forge, never the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
+  With a site policy, read the site's copy of each file the record touches from the forge, never the checkout: `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`,
   and run the planner (no `--apply`) with `--recheck --from-saved <path>=<saved file>` (or `--site-absent <path>` for a 404), the record regenerated now,
   and, for `cve-json-file`, the cve.org record saved now as `--cve-org-record`.
   A GitHub site without a site policy is read with `gh api 'repos/<site repo>/contents/<path>?ref=<base>' --jq .content` (the `.content` it prints is what `--from-saved` takes),

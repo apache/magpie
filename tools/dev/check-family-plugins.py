@@ -416,6 +416,9 @@ SECURITY_TOOLS = {
     # under `.apache-magpie-overrides/evals/`. Its stdlib-only package is all
     # an adopter needs; the framework's suites stay out.
     "tools/skill-evals": "skill_evals",
+    # The comdev MCP checkout check `isolated-setup-update` check 5 hands the
+    # operator, run from their own terminal (it reads ~/.claude.json).
+    "tools/comdev-mcp-check": "comdev_mcp_check",
     # The repository-hardening audit: its catalogue and profile selection, and
     # the `repo_health.hardening` config loader it reads first.
     "tools/repo-hardening": "repo_hardening",
@@ -451,6 +454,7 @@ USER_SCOPE_SCRIPTS = (
     "tools/agent-isolation/gpg-touch-overlay.sh",
     "tools/agent-isolation/gpg-touch-overlay-window.py",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
+    "tools/agent-isolation/gpg-touch-overlay-describe.py",
     "tools/agent-isolation/hook-manager-shim.sh",
     "tools/agent-isolation/sandbox-add-project-root.sh",
     "tools/agent-isolation/sandbox-bypass-warn.sh",

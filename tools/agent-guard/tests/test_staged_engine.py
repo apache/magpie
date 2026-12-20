@@ -523,7 +523,7 @@ def test_staged_real_engine_still_checks_the_skill_caller(
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "tool_input": {
-            "command": f"uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller {caller} issue-add-label 1 x"
+            "command": f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller {caller} issue-add-label 1 x"
         },
         "transcript_path": str(transcript),
         "cwd": str(project),

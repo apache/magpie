@@ -538,7 +538,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 @pytest.mark.parametrize(
     "path",
-    ["tools/dev/preflight-block.md", "plugins/magpie-setup/skills/upgrade/SKILL.md"],
+    ["tools/dev/preflight-block.md", "plugins/magpie-setup/skills/upgrade/record-and-summary.md"],
 )
 def test_skills_pass_the_skill_dir_only_through_the_environment(path: str) -> None:
     """An installed checker older than the option would refuse an unknown flag and fail

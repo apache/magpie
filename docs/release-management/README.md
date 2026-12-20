@@ -107,7 +107,7 @@ Every skill is flagged `experimental` and tracked in
 [`docs/modes.md`](../modes.md).
 
 The family landed as docs first (this README, the 14-step
-[`process.md`](process.md), the per-skill [`spec.md`](spec.md), and
+[`process.md`](process.md), the per-skill [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md), and
 the adopter scaffold
 [`projects/_template/release-management-config.md`](../../plugins/magpie-setup/templates/release-management-config.md))
 so the lifecycle, the state-change boundaries, and the adopter
@@ -130,7 +130,7 @@ family operationalises it.
 ## Skills
 
 The skill table below names each `release-*` skill, its mode, and
-the lifecycle step(s) it owns. Read [`spec.md`](spec.md) for the
+the lifecycle step(s) it owns. Read [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md) for the
 per-skill state-change boundary; read [`process.md`](process.md)
 for the step it executes against.
 
@@ -167,7 +167,7 @@ Two non-negotiable boundaries cross every Agentic Drafting skill above:
   Mermaid flowchart + per-step description; the label-lifecycle
   state diagram + label reference table. The authoritative
   process reference.
-- [**`spec.md`**](spec.md), per-skill scope, state-change
+- [**`release-management-skills.md`**](../../tools/spec-loop/specs/release-management-skills.md), per-skill scope, state-change
   boundary, hand-off protocol, adopter knobs. The contract the
   future skill implementations must satisfy.
 - [**`svn-release-runbook.md`**](svn-release-runbook.md), the
@@ -219,7 +219,7 @@ does not belong there, it is project-facing maintainership work.
 
 ## Cross-references
 
-- [`process.md`](process.md), [`spec.md`](spec.md), within this
+- [`process.md`](process.md), [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md), within this
   family.
 - [`MISSION.md` § Initial Goals](../../MISSION.md#initial-goals),
   the standard-release commitment this family operationalises.

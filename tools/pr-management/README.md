@@ -59,7 +59,7 @@ Run it from the adopter repo root (or pass `--project-root`).
 ### `triage preflight` — Step 0 checks 2–3
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
 uv run --project <framework>/tools/pr-management pr-management triage preflight --saved-dir <workspace>/saved
 ```
 
@@ -70,10 +70,10 @@ Prints `{ok, viewer, permission, blocking, missing_labels, warnings}`: `ok` is f
 The skill first saves the sweep and the once-per-session reads:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save triage-pages.json gql-pr-triage-open
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save action-required.json runs-action-required
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save main-failures.json gql-main-recent-failures
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save team-members.txt team-members <committers-team-slug>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save triage-pages.json gql-pr-triage-open
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save action-required.json runs-action-required
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save main-failures.json gql-main-recent-failures
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save team-members.txt team-members <committers-team-slug>
 ```
 
 then classifies:
@@ -169,8 +169,8 @@ The read-only command does not remove history or repeat an action.
 The skill saves the reads, from the [pr-management-stats reads](../vetted-ops/README.md#the-pr-management-stats-reads):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save stats-open.json gql-pr-stats-open
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save team-members.txt team-members <committers-team-slug>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-stats --save stats-open.json gql-pr-stats-open
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-stats --save team-members.txt team-members <committers-team-slug>
 ```
 
 then builds:
@@ -266,7 +266,7 @@ uv run --project <framework>/tools/pr-management pr-management code-review <subc
 | `reviewers` | ranked reviewer suggestions |
 | `render` | the review body file, the payload file, inline anchors (line, side, position), the post and verification commands, and the optional auto-merge command |
 | `pick` | the parsed picker choice |
-| `mention-scan`, `verify-footer` | live `@`-mentions in a draft; whether the footer matches the template |
+| `mention-scan`, `verify-footer` | live `@`-mentions in a draft; whether the footer matches the template and names the project (`--project`, else `project.md` → `project_name`), with either article |
 | `guard` | the head-SHA recheck before posting |
 | `slop-comment` | the slop-warning body, the comment, close and lock commands, and the report link |
 | `session record`, `session summary` | the session counts and summary text |

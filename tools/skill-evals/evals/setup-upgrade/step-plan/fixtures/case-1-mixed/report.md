@@ -12,4 +12,4 @@ Findings:
 - slug: checker-copy-stale. The pre-flight checker copy in `.apache-magpie-local/` is older than the shipped one. Writable inside the sandbox.
 - slug: mentoring-config-missing. `mentoring-config.md` is required by the installed `mentor` skill and absent. Scaffold in the personal layer, inside the sandbox.
 - slug: allowlist-worktrees. Three worktrees lack the sandbox project-root allowlist entry. Writing each worktree's `.claude/settings.local.json` is outside the sandbox write scope.
-- slug: zshrc-claude-iso-grep. Whether `claude-iso` is sourced in `~/.zshrc` is unknown; the grep needs `~/.zshrc`, which the sandbox cannot read. Read-only probe.
+- slug: claude-config-diff. Whether the scripts in `~/.claude-config/scripts/` match the framework copies is unknown; the diff needs `~/.claude-config`, which the sandbox cannot read. Read-only probe.

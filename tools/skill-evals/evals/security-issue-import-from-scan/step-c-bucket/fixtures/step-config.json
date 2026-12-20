@@ -1,4 +1,4 @@
 {
-  "skill_md": "skills/security-issue-import-from-scan/SKILL.md",
+  "skill_md": "skills/security-issue-import-from-scan/bucket-and-report.md",
   "step_heading": "## Step C \u2014 Bucket each finding by proposed disposition"
 }

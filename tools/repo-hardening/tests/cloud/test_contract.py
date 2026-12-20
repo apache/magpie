@@ -765,6 +765,16 @@ def test_h_cl_06_retention_zero_and_other_unprotected_fields_are_gaps(contract, 
     assert contract.evaluate_measure("H-CL-06", snapshot, baseline.parameters)["status"] == "GAP"
 
 
+def test_h_cl_06_unbounded_retention_passes_and_boolean_retention_is_a_gap(contract, baseline) -> None:
+    cloud = importlib.import_module("repo_hardening.cloud")
+    assert cloud.UNBOUNDED is contract.UNBOUNDED
+    assert cloud.Unbounded is contract.Unbounded
+    unbounded = _storage_snapshot(baseline, retention_days=contract.UNBOUNDED)
+    assert contract.evaluate_measure("H-CL-06", unbounded, baseline.parameters)["status"] == "PASS"
+    boolean = _storage_snapshot(baseline, retention_days=True)
+    assert contract.evaluate_measure("H-CL-06", boolean, baseline.parameters)["status"] == "GAP"
+
+
 @pytest.mark.parametrize("versioning", [None, pytest.param("unknown", id="permission-unknown")])
 def test_h_cl_06_versioning_none_or_unknown_is_unknown(contract, baseline, versioning) -> None:
     value = contract.Unknown("versioning forbidden") if versioning == "unknown" else None
