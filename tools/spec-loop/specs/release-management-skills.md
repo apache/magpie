@@ -325,6 +325,11 @@ to the adopter's distribution backend (default `svn import` to
   `build_command` for convenience binaries under the tag's
   `SOURCE_DATE_EPOCH`; (3) `gpg --detach-sign` for each expected
   artefact, (4) `sha512sum > artefact.sha512` for each artefact.
+  An expected artefact given as an `fnmatch` pattern (as
+  `release-verify-rc` already accepts) is rendered as a loop over its
+  matches in signing, checksums and the upload, left unquoted so the
+  shell expands it, and refused unless it holds only safe characters
+  and `*` / `?`; a literal name renders as before (#3174).
 - An optional reproducibility self-check block (Step 2b): lint,
   rebuild, `repro-archive compare`; binaries rebuilt and compared
   per `reproducibility_binaries`. A `differs` stops the cut.
