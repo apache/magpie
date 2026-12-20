@@ -322,6 +322,7 @@ key and perform the registration
 
    ```bash
    export VERSION=0.1.0
+   export ATR_PROJECT=magpie   # atr_project, or the <project> slug when unset
    export RC=rc1
    export RC_TAG="${VERSION}-${RC}"
    export ARTIFACT="apache-magpie-${VERSION}-source.zip"
@@ -351,10 +352,11 @@ key and perform the registration
    # PROJECT VERSION PATH FILEPATH — PATH is the file's name inside the
    # release, FILEPATH the local file — so upload one file per call.
    # (Verbs per the client's COMMANDS.md; run `atr <cmd> --help` for flags.)
-   atr release start magpie "${VERSION}"
-   atr upload magpie "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
-   atr upload magpie "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
-   atr upload magpie "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
+   atr release list "${ATR_PROJECT}"   # stop here if this fails: the ATR project does not exist
+   atr release start "${ATR_PROJECT}" "${VERSION}"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
    ```
 
 3. **Let the checks run.** On upload, ATR fires asynchronous checks:
@@ -363,11 +365,11 @@ key and perform the registration
    Poll them:
 
    ```bash
-   atr revisions magpie "${VERSION}"                # list revisions; note the revision id
-   atr check status magpie "${VERSION}" --verbose   # poll checks
+   atr revisions "${ATR_PROJECT}" "${VERSION}"                # list revisions; note the revision id
+   atr check status "${ATR_PROJECT}" "${VERSION}" --verbose   # poll checks
    # review a specific revision's hard blockers and non-blocking concerns:
-   #   atr check blockers magpie "${VERSION}" <revision>
-   #   atr check concerns magpie "${VERSION}" <revision>
+   #   atr check blockers "${ATR_PROJECT}" "${VERSION}" <revision>
+   #   atr check concerns "${ATR_PROJECT}" "${VERSION}" <revision>
    ```
 
    Fix any failing check and re-upload a new revision before voting.
@@ -412,10 +414,10 @@ the binding votes.
 
    ```bash
    # atr vote start PROJECT VERSION REVISION -m LIST [--duration H] [--subject S] [CONCERNS-NOTED]
-   # REVISION comes from `atr revisions magpie "${VERSION}"` (or the candidate page).
+   # REVISION comes from `atr revisions "${ATR_PROJECT}" "${VERSION}"` (or the candidate page).
    # If `atr check concerns` flagged non-blocking concerns, start the vote WITH the
    # concerns-noted flag so they're acknowledged in the thread (see `atr vote start --help`).
-   atr vote start magpie "${VERSION}" <revision> \
+   atr vote start "${ATR_PROJECT}" "${VERSION}" <revision> \
      -m dev@magpie.apache.org --duration "${VOTE_WINDOW_HOURS:-72}" \
      --subject "[VOTE] Release Apache Magpie ${VERSION} from ${RC_TAG}"
    ```
@@ -469,7 +471,7 @@ release.**
    ```bash
    # Publish the voted candidate as the release. Confirm the exact
    # verb with `atr --help`.
-   atr release finish magpie "${VERSION}"
+   atr release finish "${ATR_PROJECT}" "${VERSION}"
    ```
 
 2. **Announce** (Step 11).

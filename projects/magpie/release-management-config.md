@@ -174,6 +174,7 @@ Magpie no longer uses it.
 |---|---|
 | `release_dist_url_template` | `https://dist.apache.org/repos/dist/<bucket>/magpie/<version>/` |
 | `archive_url_template` | `https://archive.apache.org/dist/magpie/` |
+| `atr_project` | `magpie` |
 | `atr_platform_url` | `https://releases.apache.org/` *(used whenever `release_vote_backend = atr` or `release_dist_backend = atr`; the former `release-test.apache.org` redirects here. Static catalogue: `https://release-catalog.apache.org/`)* |
 
 On `release_dist_backend = atr`, `<bucket>` only ever resolves to
