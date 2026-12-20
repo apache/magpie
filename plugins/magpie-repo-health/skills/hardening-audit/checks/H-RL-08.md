@@ -14,6 +14,6 @@ A registry upload should run only from a release tag that only release managers 
 
 ## Change routes
 
-- `self-admin` Propose the workflow PR, create the tag rulesets through the API, and create the environment and the release-managers team by hand.
+- `self-admin` Propose the workflow PR, create the tag-update ruleset through the API, and create the environment, the release-managers team and the tag-creation ruleset by hand.
 - `delegated` Pair the workflow PR with a draft request to the repository admins for the tag rulesets and the environment.
-- `asf` Propose the workflow PR with the tag rulesets and the environment in `.asf.yaml`, and draft an INFRA ticket for a release-managers team.
+- `asf` Propose the workflow PR with the environment and the tag-update ruleset in `.asf.yaml`, and draft an INFRA ticket for a release-managers team and the tag-creation ruleset, which names a team `.asf.yaml` must not carry (H-ASF-01).

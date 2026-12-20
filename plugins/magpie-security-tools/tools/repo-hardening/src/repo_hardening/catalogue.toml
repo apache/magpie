@@ -1019,8 +1019,8 @@ zizmor_audits = []
 origin = "Airflow"
 
 [measure.routes]
-asf = "Workflow PR; tag rulesets and the environment in `.asf.yaml`; INFRA ticket for a release-managers team"
-self-admin = "Workflow PR; tag rulesets through the API; the environment and a release-managers team by hand"
+asf = "Workflow PR; the environment and the tag-update ruleset in `.asf.yaml`; INFRA ticket for a release-managers team and the tag-creation ruleset"
+self-admin = "Workflow PR; the tag-update ruleset through the API; the environment, a release-managers team and the tag-creation ruleset by hand"
 delegated = "Workflow PR; draft a request to the repository admins for the tag rulesets and the environment"
 
 [[measure]]
