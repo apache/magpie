@@ -64,17 +64,29 @@ const PROVIDERS: Record<string, { hosts: string[]; key?: string }> = {
 	xai: { hosts: ["api.x.ai"], key: "XAI_API_KEY" },
 	mistral: { hosts: ["api.mistral.ai"], key: "MISTRAL_API_KEY" },
 	ollama: { hosts: ["localhost", "127.0.0.1"] },
+	litellm: { hosts: ["localhost"], key: "LITELLM_API_KEY" },
 };
-const HOST_VARS = ["OPENAI_HOST", "ANTHROPIC_HOST", "OLLAMA_HOST", "OPENROUTER_HOST", "GOOGLE_HOST"];
 
-function configuredProvider(env: NodeJS.ProcessEnv): string | undefined {
-	if (env.GOOSE_PROVIDER) return env.GOOSE_PROVIDER;
+function configValues(path: string): Record<string, string> {
+	const values: Record<string, string> = {};
 	try {
-		const config = readFileSync(join(homedir(), ".config", "goose", "config.yaml"), "utf8");
-		return /^GOOSE_PROVIDER:\s*["']?([\w.-]+)/m.exec(config)?.[1];
+		for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+			const match = /^([A-Z][A-Z0-9_]*):[ \t]*(.*)$/.exec(line);
+			if (!match) continue;
+			let value = match[2].trim();
+			if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+				value = value.slice(1, -1);
+			}
+			if (value) values[match[1]] = value;
+		}
 	} catch {
-		return undefined;
+		// Missing or unreadable config leaves no host values; the sandbox stays closed.
 	}
+	return values;
+}
+
+function defaultConfigPath(): string {
+	return join(homedir(), ".config", "goose", "config.yaml");
 }
 
 function hostOf(value: string): string | undefined {
@@ -86,12 +98,14 @@ function hostOf(value: string): string | undefined {
 }
 
 /** The model provider's API hosts and key variable, from Goose's configuration and the environment. */
-export function providerAccess(env: NodeJS.ProcessEnv): { hosts: string[]; keys: string[] } {
-	const name = configuredProvider(env);
+export function providerAccess(env: NodeJS.ProcessEnv, configPath = defaultConfigPath()): { hosts: string[]; keys: string[] } {
+	const config = configValues(configPath);
+	const name = env.GOOSE_PROVIDER || config.GOOSE_PROVIDER;
 	const known = name ? PROVIDERS[name] : undefined;
 	const hosts = new Set(known?.hosts ?? []);
-	for (const v of HOST_VARS) {
-		const host = env[v] ? hostOf(env[v] as string) : undefined;
+	for (const [key, value] of Object.entries({ ...config, ...env })) {
+		if (!value || !/^[A-Z][A-Z0-9_]*_HOST$/.test(key)) continue;
+		const host = hostOf(value);
 		if (host) hosts.add(host);
 	}
 	for (const extra of (env.MAGPIE_GOOSE_DOMAINS ?? "").split(/[\s,]+/).filter(Boolean)) hosts.add(extra);
@@ -99,9 +113,15 @@ export function providerAccess(env: NodeJS.ProcessEnv): { hosts: string[]; keys:
 }
 
 /** The srt settings for one Goose launch in `cwd`, rooted at the plugin directory `plugin`. */
-export function gooseSandboxSettings(policy: Policy, cwd: string, plugin: string, env: NodeJS.ProcessEnv) {
+export function gooseSandboxSettings(
+	policy: Policy,
+	cwd: string,
+	plugin: string,
+	env: NodeJS.ProcessEnv,
+	configPath?: string,
+) {
 	const base = policy.sandboxConfig(cwd);
-	const provider = providerAccess(env);
+	const provider = providerAccess(env, configPath);
 	const state = GOOSE_STATE.map((p) => expandPath(p, cwd));
 	return {
 		...base,

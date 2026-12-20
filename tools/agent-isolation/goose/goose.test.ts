@@ -19,7 +19,7 @@
 // tools/agent-isolation/tests/test_pi_policy.py wraps it.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -113,16 +113,36 @@ test("other tools are left to Goose", () => {
 	assert.equal(decide({ tool_name: "todo__todo_write", tool_input: {}, working_dir: ws }, policy, false, noGuard), null);
 });
 
+const absentConfig = join(ws, "no-goose-config.yaml");
+
 test("the provider's host is allowed and its key passes", () => {
-	const access = providerAccess({ GOOSE_PROVIDER: "anthropic" });
+	const access = providerAccess({ GOOSE_PROVIDER: "anthropic" }, absentConfig);
 	assert.deepEqual(access, { hosts: ["api.anthropic.com"], keys: ["ANTHROPIC_API_KEY"] });
-	const custom = providerAccess({ GOOSE_PROVIDER: "openai", OPENAI_HOST: "http://127.0.0.1:18431", MAGPIE_GOOSE_DOMAINS: "a.example, b.example" });
+	const custom = providerAccess(
+		{ GOOSE_PROVIDER: "openai", OPENAI_HOST: "http://127.0.0.1:18431", MAGPIE_GOOSE_DOMAINS: "a.example, b.example" },
+		absentConfig,
+	);
 	assert.deepEqual(custom.hosts.sort(), ["127.0.0.1", "a.example", "api.openai.com", "b.example"]);
+});
+
+test("provider host variables and config.yaml hosts reach the sandbox", () => {
+	const access = providerAccess({ GOOSE_PROVIDER: "litellm", LITELLM_HOST: "http://127.0.0.1:4000" }, absentConfig);
+	assert.deepEqual(access, { hosts: ["localhost", "127.0.0.1"], keys: ["LITELLM_API_KEY"] });
+	const proxy = providerAccess({ GOOSE_PROVIDER: "xai", XAI_HOST: "https://proxy.example" }, absentConfig);
+	assert.ok(proxy.hosts.includes("proxy.example"));
+	const config = join(ws, "custom-goose-config.yaml");
+	writeFileSync(config, 'GOOSE_PROVIDER: "openai"\nOPENAI_HOST: http://127.0.0.1:18431\n');
+	const fromConfig = providerAccess({}, config);
+	assert.deepEqual(fromConfig.hosts, ["api.openai.com", "127.0.0.1"]);
+	const plugin = join(homedir(), ".agents", "plugins", "magpie");
+	const settings = gooseSandboxSettings(policy, ws, plugin, {}, config);
+	assert.ok(settings.network.allowedDomains.includes("127.0.0.1"));
+	assert.equal(settings.network.allowLocalBinding, true);
 });
 
 test("the srt settings keep the baseline and add only what Goose needs", () => {
 	const plugin = join(homedir(), ".agents", "plugins", "magpie");
-	const settings = gooseSandboxSettings(policy, ws, plugin, { GOOSE_PROVIDER: "anthropic" });
+	const settings = gooseSandboxSettings(policy, ws, plugin, { GOOSE_PROVIDER: "anthropic" }, absentConfig);
 	assert.ok(settings.network.allowedDomains.includes("api.github.com"));
 	assert.ok(settings.network.allowedDomains.includes("api.anthropic.com"));
 	assert.equal(settings.network.allowLocalBinding, false);
