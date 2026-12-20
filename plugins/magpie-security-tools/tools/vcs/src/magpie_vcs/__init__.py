@@ -691,7 +691,8 @@ class JujutsuBackend(VCSBackend):
         return True
 
     def _local_bookmarks(self, rev: str) -> list[str]:
-        return _run(["jj", "log", "--no-graph", "-r", rev, "-T", "local_bookmarks"], self.root).split()
+        template = r'local_bookmarks.map(|b| b.name() ++ "\n").join("")'
+        return _run(["jj", "log", "--no-graph", "-r", rev, "-T", template], self.root).splitlines()
 
     @override
     def status(self) -> str:
@@ -777,7 +778,15 @@ class JujutsuBackend(VCSBackend):
 
     @override
     def commit(self, message: str) -> None:
-        advance = [] if self._local_bookmarks("@") else self._local_bookmarks("@-")
+        advance: list[str] = []
+        if not self._local_bookmarks("@"):
+            parents = self._local_bookmarks("@-")
+            if len(parents) > 1:
+                raise VCSError(
+                    "commit: cannot tell which bookmark was selected because the parent commit has "
+                    f"multiple bookmarks: {', '.join(sorted(parents))}"
+                )
+            advance = parents
         _run(["jj", "commit", "-m", message], self.root, capture=False)
         for name in advance:
             _run(["jj", "bookmark", "set", name, "-r", "@-"], self.root)

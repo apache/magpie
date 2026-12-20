@@ -860,6 +860,45 @@ def test_jj_branch_and_commit(jj_repo: Path) -> None:
 
 
 @jj_required
+def test_jj_push_after_commit_uses_raw_bookmark_names(tmp_path: Path, jj_config: Path) -> None:
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    repo = tmp_path / "repo_jj"
+    subprocess.run(["jj", "git", "init", "--colocate", str(repo)], check=True, capture_output=True)
+    backend = JujutsuBackend(repo)
+    (repo / "file.txt").write_text("v1\n")
+    backend.commit("v1")
+    _jj(repo, "git", "remote", "add", "origin", str(origin))
+    _jj(repo, "bookmark", "create", "fix/thing", "-r", "@-")
+    backend.push("origin", "fix/thing")
+    (repo / "file.txt").write_text("v2\n")
+    backend.commit("v2")
+    (repo / "file.txt").write_text("v3\n")
+    backend.commit("v3")
+    backend.push("origin", "fix/thing")
+    remote_tip = subprocess.run(
+        ["git", "--git-dir", str(origin), "show", "refs/heads/fix/thing:file.txt"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert remote_tip == "v3\n"
+
+
+@jj_required
+def test_jj_commit_reports_ambiguous_parent_bookmarks(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    _jj(jj_repo, "bookmark", "create", "fix", "-r", "@-")
+    backend.switch("fix")
+    (jj_repo / "file.txt").write_text("changed\n")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.commit("should not commit")
+    assert "should not commit" not in backend.log(max_count=1)
+    assert not backend.is_clean()
+
+
+@jj_required
 def test_jj_stage_nothing_rejected(jj_repo: Path) -> None:
     with pytest.raises(VCSError, match="refusing to stage nothing"):
         JujutsuBackend(jj_repo).stage([])
