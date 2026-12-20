@@ -892,9 +892,9 @@ def test_a_loose_pattern_still_admits_a_plain_name(tmp_path: Path) -> None:
     assert params["milestone"] == "Wave 7 (rc)"
 
 
-@pytest.mark.parametrize("key", ["labels", "assignees", "upstream_labels"])
-def test_only_milestones_may_be_widened_by_patterns(tmp_path: Path, key: str) -> None:
-    """Labels reach gh list flags and search qualifiers, logins have their own check."""
+@pytest.mark.parametrize("key", ["labels", "assignees"])
+def test_only_milestones_and_upstream_labels_may_be_widened_by_patterns(tmp_path: Path, key: str) -> None:
+    """Tracker labels drive the security lifecycle, logins have their own check (upstream labels: test_upstream_labels.py)."""
     workspace = tmp_path / "scratch"
     workspace.mkdir()
     workspace.chmod(0o700)
@@ -903,7 +903,7 @@ def test_only_milestones_may_be_widened_by_patterns(tmp_path: Path, key: str) ->
     )
     cfg_path = tmp_path / "wide.toml"
     cfg_path.write_text(text)
-    with pytest.raises(config.ConfigError, match="only \\['milestones'\\] may be widened"):
+    with pytest.raises(config.ConfigError, match="only \\['milestones', 'upstream_labels'\\] may be widened"):
         config.load(cfg_path)
 
 

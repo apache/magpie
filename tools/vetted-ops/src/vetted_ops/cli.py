@@ -59,7 +59,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
@@ -85,6 +85,30 @@ HOST_PROBES = "host-probes"
 BATCH_CHECK = "batch-check"
 
 
+def _upstream_label_names(config: Config) -> Callable[[], list[str]]:
+    """
+    Read the upstream's label names, through the `upstream-label-list` read, when first asked.
+
+    Any failure to read or parse refuses the label: an unknown list never admits one.
+    """
+
+    def names() -> list[str]:
+        op = ops_mod.resolve("upstream-label-list")
+        argv = build_argv(op, {}, config)
+        if not isinstance(argv, list):
+            raise ops_mod.ParamError("the upstream's labels cannot be listed on this tracker backend")
+        done = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if done.returncode != 0:
+            raise ops_mod.ParamError("could not list the upstream's labels to check the label against")
+        try:
+            rows = json.loads(done.stdout)
+            return [row["name"] for row in rows if isinstance(row.get("name"), str)]
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ops_mod.ParamError(f"could not read the upstream's label list: {exc}") from None
+
+    return names
+
+
 def _validate_params(
     op: ops_mod.Op, values: list[str], config: Config
 ) -> tuple[dict[str, str], bytes | None]:
@@ -108,8 +132,18 @@ def _validate_params(
             # A missing [values] key stays a ConfigError (exit 3): the policy is
             # incomplete, which is not something one approved value fixes.
             allowed, patterns = config.enum_values(key), config.enum_patterns(key)
+            if key == "upstream_labels":
+                # A read only filters by a label; a write is what can start CI or a merge.
+                validate = ops_mod.upstream_label(
+                    allowed,
+                    patterns,
+                    config.label_guards() if op.writes else (),
+                    _upstream_label_names(config) if config.labels_from_repo() else None,
+                )
+            else:
+                validate = ops_mod.enum(allowed, patterns)
             try:
-                resolved[name] = ops_mod.enum(allowed, patterns)(raw)
+                resolved[name] = validate(raw)
             except ops_mod.ParamError as exc:
                 # Only a plain name is a candidate for the policy; anything else
                 # (a control character, a quote, 101 characters) stays malformed.
