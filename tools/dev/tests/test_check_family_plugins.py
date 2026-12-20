@@ -131,7 +131,9 @@ def test_generated_hook_config_wires_the_engine_under_the_plugin_root(tree):
     command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}" in command
     # The guard starts as a module through the launcher, never by file path.
-    assert command.endswith("exec magpie-python -m agent_guard")
+    assert "magpie-python -m agent_guard; rc=$?" in command
+    assert "exec magpie-python" not in command
+    assert command.endswith("exit 2")
     assert "/tools/agent-guard/src" in command
     # What the command names must exist inside the generated plugin: the
     # engine package, and the launcher copy the missing-launcher message installs.
