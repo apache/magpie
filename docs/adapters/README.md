@@ -52,8 +52,8 @@ One page per supported agentic harness, each declaring
 ### What isolation each harness actually gets
 
 Not the same thing, and the differences matter more than the similarities.
-All twelve harnesses get the clean-environment layer; the action guard
-reaches ten of twelve.
+Every harness gets the clean-environment layer;
+the table below shows which ones the action guard reaches.
 
 | Harness | Clean environment | Filesystem sandbox | Action guard |
 |---|---|---|---|

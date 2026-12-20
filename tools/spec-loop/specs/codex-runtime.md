@@ -156,8 +156,8 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 8. Source and snapshot native hooks deny synthetic forbidden commands; the
    validator rejects missing engines and disabled hooks, while plugin mode
    explicitly leaves plugin trust uninspected.
-9. The native rule evaluator classifies both vetted read prefixes as allow
-   and the seven write prefixes per launcher as prompt; extra launcher flags do not match.
+9. The native rule evaluator classifies the vetted read prefix under each launcher as allow
+   and every write prefix under each launcher as prompt; extra launcher flags do not match.
 10. Source-only edits trigger plugin-copy regeneration in commit and PR checks.
 
 ## Validation

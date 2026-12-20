@@ -323,7 +323,7 @@ Also verify:
   Report a framework-checkout engine under the writable workspace as a known limitation; static lint and hook trust do not change it.
 - Feed synthetic native `PreToolUse` events for `git status` (silent success) and `git commit --no-verify -m test` (JSON deny) to the registered command.
   These are input to the hook, never commands to execute.
-- For vetted operations, verify stable-path provenance, all sixteen generated native rules (two `allow`, fourteen `prompt`), an authenticated permitted read, and the read dispatcher’s write refusal.
+- For vetted operations, verify stable-path provenance, every generated native rule (an `allow` for `vetted-op-read` and a `prompt` for every other dispatcher, under each supported launcher), an authenticated permitted read, and the read dispatcher’s write refusal.
 - Each `tools/*` bridge used by the selected skill is present and
   authenticated; tool-specific preflight remains owned by that skill.
 

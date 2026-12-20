@@ -383,7 +383,7 @@ For this repo that resolves three different ways:
 | Installed root | Manifest Codex actually reads |
 |---|---|
 | the repo root | root [`plugin.json`](../../plugin.json) — its AP1 `$schema` matches — with `.codex-plugin/plugin.json` merged over it. No catalogue installs this root as a Codex plugin |
-| the ten family plugins (`plugins/magpie-contributor-growth/`, `-issue/`, `-mentoring/`, `-pairing/`, `-pr-management/`, `-release-management/`, `-repo-health/`, `-security/`, `-setup/`, `-utilities/`) | their own `.codex-plugin/plugin.json`, read **instead of** `.claude-plugin/plugin.json` (an overlay applies only over an AP1 root manifest), so it is a complete manifest: the same name, description and shared metadata, `skills`, and a `hooks` path — see below |
+| every family plugin (`plugins/magpie-contributor-growth/`, `-issue/`, `-mentoring/`, `-pairing/`, `-pr-management/`, `-release-management/`, `-repo-health/`, `-security/`, `-setup/`, `-utilities/`) | its own `.codex-plugin/plugin.json`, read **instead of** `.claude-plugin/plugin.json` (an overlay applies only over an AP1 root manifest), so it is a complete manifest: the same name, description and shared metadata, `skills`, and a `hooks` path — see below |
 | the substrate plugins (`magpie-agent-guard`, `magpie-vetted-ops`, `magpie-adversarial-review`, `magpie-security-tools`) | `.claude-plugin/plugin.json`, reached by fallback: those roots carry neither a `plugin.json` nor a `.codex-plugin/` |
 
 The last row is why the substrate plugins install into Codex at all despite
