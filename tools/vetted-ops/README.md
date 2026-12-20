@@ -639,10 +639,43 @@ plain space as its only whitespace, no `,` `"` or `\`, and no Unicode control,
 format or line-separator character, whatever the pattern allows. The patterns
 are checked when the policy loads: one that does not compile, or that matches
 the empty string (`.*`, `''`), is refused, so a pattern is always a real
-constraint. The milestone list may be replaced entirely by its patterns. No
-other list takes patterns, and the policy refuses one that tries: labels reach
-`gh` list flags and search qualifiers, and logins have their own format check,
-so both stay listed by name.
+constraint. The milestone list may be replaced entirely by its patterns.
+`upstream_labels` takes patterns the same way (below). No other list does, and
+the policy refuses one that tries: the tracker's `labels` drive the security
+lifecycle, and logins have their own format check, so both stay listed by name.
+
+**Upstream labels: families, the repository's own labels, and the guard.** An
+upstream label (the `label` of `pr-add-label`, `pr-remove-label`,
+`repo-issue-add-label`, `repo-issue-remove-label` and the label-filtered reads)
+is admitted when `upstream_labels` names it. Two opt-ins widen that, both for
+plain names only:
+
+- `upstream_labels_patterns`: full-match patterns, as for milestones, so a
+  label family such as `area:[a-z-]+` or `family:[a-z-]+` needs no entry per label.
+- `upstream_labels_from_repo = true`: any label the upstream repository already
+  defines, read with `upstream-label-list` just before the call, and only when
+  neither the list nor a pattern decided. A label the repository lacks is
+  refused, so this never creates one, and only an exact spelling matches:
+  the label that passed the guard is the one `gh` gets. A list that cannot be read admits nothing.
+
+Neither route admits a **guarded** label to a write: one that makes the forge
+act, such as starting CI with the project's secrets, merging, releasing,
+backporting or deploying. `upstream_labels_guarded` lists the guard patterns
+(searched anywhere in the label; add `(?i)` for any case). Without the key the
+defaults apply: `ci` and `test`/`tests`/`testing` as words, and `merg`,
+`release`/`releasing`, `backport` and `deploy` anywhere, so `use project ci`, `safe to test`
+and `automerge` are guarded and `latest` is not. A guarded label still passes
+when `upstream_labels` names it exactly: that entry is the policy author's
+decision that the agent may apply it. `upstream_labels_guarded = []` turns the
+guard off. A read that only filters by a label is not guarded.
+
+```toml
+upstream_labels = ["ready for maintainer review", "use project ci"]
+upstream_labels_patterns = ['area:[a-z-]+', 'kind:[a-z-]+']
+upstream_labels_from_repo = true
+# Replaces the defaults:
+# upstream_labels_guarded = ['(?i)\bci\b', '(?i)ok to run']
+```
 
 A value missing from a list is refused with exit `5` and a JSON line naming the
 key to add it to; see

@@ -795,7 +795,9 @@ test that every OSV grant those callers hold is named in the skill (#2250).
 
 **A value the policy does not list** (#2404).
 The dispatchers' exit codes are `0` ok, `2` usage, `3` refused, `4` the command failed, and `5` an unlisted value:
-a plain-name value of an enum-gated parameter that its `[values]` list (and, for milestones, `milestones_patterns`) does not admit.
+a plain-name value of an enum-gated parameter that its `[values]` list (and, for milestones and upstream labels, its `_patterns`) does not admit.
+An upstream label is also admitted, with `upstream_labels_from_repo = true`, when the upstream repository already defines it (read live with `upstream-label-list` only when the list and patterns did not decide; an unreadable list admits nothing).
+Neither a pattern nor the repository's list admits a guarded label to a write: `upstream_labels_guarded` patterns, by default `ci` and `test` as words and `merg`, `release`/`releasing`, `backport`, `deploy` anywhere, mark the labels that start CI, merge, release or deploy, and only an exact `upstream_labels` entry admits one (`tests/test_upstream_labels.py`).
 Exit `5` prints the human refusal line and then one JSON object line per value on stderr
 (`refused: "unlisted-value"`, `operation`, `caller`, `parameter`, `value`, `key`, `policy`, `approved_copy`, plus `entry` in a batch),
 on every entry point, reads, dry runs and both batch scripts included, before anything runs;
