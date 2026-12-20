@@ -58,16 +58,19 @@
 # special enough to route around that, so the bump goes through review like
 # every other change.
 #
-# HOW THE PULL REQUEST GETS ITS CHECKS. GitHub raises no `pull_request` events
-# for anything done with `GITHUB_TOKEN`, so a PR opened from here starts no
-# checks of its own. Left alone it would sit forever on "N of N required status
-# checks are expected".
+# HOW THE PULL REQUEST GETS ITS CHECKS. GitHub holds the `pull_request` runs
+# of a PR that `GITHUB_TOKEN` opens for approval, so a PR opened from here
+# starts no checks of its own. Left alone it would sit forever on "N of N
+# required status checks are expected".
 #
-# The one run that token may start is a `workflow_dispatch` one, so `open-pr`
-# dispatches every workflow behind a required check — `ci.yml` (prek, tests,
-# CodeQL), `rat.yml`, `zizmor.yml` and `skill-size.yml` — on the PR branch.
-# Their check runs land on the PR head under the same names, so they count for
-# branch protection exactly as an ordinary PR's do, and the PR opens ready.
+# That token may start a `workflow_dispatch` run, so `open-pr` dispatches every
+# workflow behind a required check — `ci.yml` (prek, tests, CodeQL), `rat.yml`,
+# `zizmor.yml` and `skill-size.yml` — on the PR branch. GitHub attaches a
+# dispatched run's checks to no pull request, so each of those workflows ends
+# with a `report` job that posts its result as commit statuses under the
+# required checks' names (`dispatch-statuses.yml`); a status belongs to the
+# commit, so the PR sees it. `open-pr` then deletes the held `pull_request`
+# runs, so there is nothing to approve, and the PR opens ready.
 #
 # It used to open as a draft, so that pressing *Ready for review* raised the
 # real event that started the checks. On GitHub's redesigned pull request page
@@ -241,16 +244,16 @@ jobs:
           [Bumping the dev version](CONTRIBUTING.md#bumping-the-dev-version)).
 
           Requested from the Actions tab by @$ACTOR, who is credited on the commit. The
-          commit is signed by GitHub. GitHub raises no events for a PR that
-          \`GITHUB_TOKEN\` opens, so [the run that produced it]($RUN_URL) also started
-          the required checks here. Review the diff, wait for the checks, merge.
+          commit is signed by GitHub. [The run that produced it]($RUN_URL) also started
+          the required checks here, which report back as commit statuses; there is
+          nothing to approve. Review the diff, wait for the checks, merge.
 
           Opened by [\`bump-dev-version.yml\`](.github/workflows/bump-dev-version.yml).
           EOF
           )
-          # GitHub raises no events for this PR, so start the workflows behind
-          # its required checks here, before it exists: a failed dispatch then
-          # leaves no PR behind. Their check runs land on the branch head.
+          # This PR's own `pull_request` runs are held for approval, so start
+          # the workflows behind its required checks here, before it exists:
+          # a failed dispatch then leaves no PR behind.
           for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
             gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH"
           done
@@ -258,6 +261,20 @@ jobs:
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+          # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
+          # updated are held for approval. The dispatched runs above already
+          # check this commit, so delete the held ones: with nothing to approve,
+          # the PR shows no *Approve workflows* button. They appear a few
+          # seconds after the PR event, so keep looking for a minute.
+          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          for _ in $(seq 12); do
+            sleep 5
+            for id in $(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required" \
+                --jq '.workflow_runs[].id'); do
+              gh api -X DELETE "repos/$REPO/actions/runs/$id"
+              echo "Deleted the held run $id" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
 
   cleanup:
     name: Drop the temporary branch

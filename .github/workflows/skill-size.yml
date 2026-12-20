@@ -42,8 +42,8 @@ on:  # yamllint disable-line rule:truthy
     # branch below, which is that PR's own change.
     # `ready_for_review`, as in ci.yml, so a draft marked ready is measured.
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  # Started on their PR branch by the bump workflows, as in ci.yml: GitHub
-  # raises no `pull_request` events for a PR that `GITHUB_TOKEN` opens.
+  # Started on their PR branch by the bump workflows, as in ci.yml, which says
+  # why; the `report` job posts the result where the PR sees it.
   workflow_dispatch:
 
 permissions: {}
@@ -120,3 +120,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::error::this pull request grows a skill or agent-instruction file past its budget; see the job summary"
           exit 1
+
+  # A dispatched run's checks reach no pull request: post the result as commit
+  # statuses under the required checks' names (see `dispatch-statuses.yml`).
+  report:
+    name: report
+    needs: [skill-size]
+    if: always() && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/dispatch-statuses.yml  # zizmor: ignore[self-repository]
+    permissions:
+      statuses: write
+    with:
+      results: |
+        skill-size=${{ needs['skill-size'].result }}

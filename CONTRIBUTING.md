@@ -1013,16 +1013,19 @@ buried in a dispatch log.
 
 ### How the PR gets its checks
 
-GitHub raises no `pull_request` events for anything done with
-`GITHUB_TOKEN`. A pull request opened by a workflow therefore starts no
-checks of its own; left alone it would sit forever on
-*"N of N required status checks are expected"*.
+GitHub holds the `pull_request` runs of a pull request that `GITHUB_TOKEN` opens for approval.
+A pull request opened by a workflow therefore starts no checks of its own;
+left alone it would sit forever on *"N of N required status checks are expected"*.
 
-The one run that token may start is a `workflow_dispatch` one.
+That token may start a `workflow_dispatch` run.
 So `open-pr` dispatches every workflow behind a required check on the PR branch:
 `ci.yml` (which calls the prek, tests and CodeQL workflows), `rat.yml`, `zizmor.yml` and `skill-size.yml`.
-Their check runs land on the PR head under the same names,
-so they count for branch protection exactly as an ordinary PR's do, and the PR opens ready for review.
+GitHub attaches a dispatched run's checks to no pull request,
+so each of those workflows ends with a `report` job that posts its result as commit statuses under the required checks' names,
+through [`dispatch-statuses.yml`](.github/workflows/dispatch-statuses.yml).
+A status belongs to the commit, so the PR sees it,
+and the required checks are not pinned to the GitHub Actions app, so the status satisfies them.
+`open-pr` then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
 [`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) does the same for its PR, on every update.
 
 The PR used to open as a draft, so that pressing *Ready for review* raised the real event that started the checks.

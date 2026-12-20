@@ -44,9 +44,10 @@
 #   open-pr  ->  start the required checks, then open the PR or refresh the open one
 #   cleanup  ->  delete the throwaway branch, whatever happened
 #
-# GitHub raises no `pull_request` events for what `GITHUB_TOKEN` does, so
-# `open-pr` dispatches the workflows behind the required checks on the PR
-# branch, for a new PR and for every update, as `bump-dev-version.yml` does.
+# GitHub holds the `pull_request` runs of a PR that `GITHUB_TOKEN` opens or
+# updates for approval, so `open-pr` dispatches the workflows behind the
+# required checks on the PR branch and deletes the held runs, for a new PR and
+# for every update, as `bump-dev-version.yml` does and explains.
 # Those checks include the `check-claude-mods` step of `prek`, which
 # re-checks every mod against the new pin — the point of the bump.
 ---
@@ -196,17 +197,17 @@ jobs:
             echo "Code, 7 days otherwise) — see \`tools/dev/bump-hook-npm-pins.py\`. Later runs"
             echo "update this PR in place until it is merged."
             echo
-            echo "The commit is signed by GitHub. GitHub raises no events for anything"
-            echo "\`GITHUB_TOKEN\` does, so the run that made this commit also started the"
-            echo "required checks. The \`prek\` run includes \`check-claude-mods\`, which"
-            echo "re-checks every mod against the new pin."
+            echo "The commit is signed by GitHub. The run that made this commit also started"
+            echo "the required checks, which report back as commit statuses; there is nothing"
+            echo "to approve. The \`prek\` run includes \`check-claude-mods\`, which re-checks"
+            echo "every mod against the new pin."
             echo
             echo "Opened by [\`bump-hook-npm-pins.yml\`](.github/workflows/bump-hook-npm-pins.yml)."
           } > "$RUNNER_TEMP/body.md"
 
-          # GitHub raises no events for this PR, so start the workflows behind
-          # its required checks here, before the PR is opened or updated.
-          # Their check runs land on the branch head.
+          # This PR's own `pull_request` runs are held for approval, so start
+          # the workflows behind its required checks here, before the PR is
+          # opened or updated.
           for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
             gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH"
           done
@@ -221,6 +222,20 @@ jobs:
               --body-file "$RUNNER_TEMP/body.md")
             echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
+          # updated are held for approval. The dispatched runs above already
+          # check this commit, so delete the held ones: with nothing to approve,
+          # the PR shows no *Approve workflows* button. They appear a few
+          # seconds after the PR event, so keep looking for a minute.
+          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          for _ in $(seq 12); do
+            sleep 5
+            for id in $(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required" \
+                --jq '.workflow_runs[].id'); do
+              gh api -X DELETE "repos/$REPO/actions/runs/$id"
+              echo "Deleted the held run $id" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
 
   cleanup:
     name: Drop the throwaway branch
