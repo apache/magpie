@@ -1338,10 +1338,13 @@ committed version with drift detection.
     whose origin is not `apache/comdev`, that is off `main`, or whose fetch
     failed; a refresh only fast-forwards to the checked `origin/main`,
     and the "run this again with --refresh" hint is printed only when at least one checkout is behind.
-    When the sandbox hides the registration, the operator runs the
+    When the sandbox hides the registration, the skill reads the `comdev_mcp`
+    part of `vetted-op-read host-probes` first, which compares each checkout with
+    `apache/comdev` `main` without a prompt (#3148). The operator runs the
     `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
     `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
-    terminal; it reads only `~/.claude.json`
+    terminal only to refresh a checkout that `differs`, or when an older
+    vetted-ops refuses `host-probes`; it reads only `~/.claude.json`
     (#2199, #2202, #2765;
     `tools/comdev-mcp-check/tests/test_comdev_mcp_check.py`).
 45. In Claude Code, a session whose permission mode is `bypassPermissions`
