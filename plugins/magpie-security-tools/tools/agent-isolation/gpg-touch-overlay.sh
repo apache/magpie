@@ -864,7 +864,19 @@ arm() {
     # not wait out MAX_WAIT to find that out.
     local harness
     harness="$(_find_harness_pid)"
+    # The harness starts the command as soon as this hook returns, so the
+    # agent's connections are counted here rather than in the watcher --
+    # see `_watch`. Only a command that authenticates over ssh needs it;
+    # a signature is seen by its process.
+    local baseline="" slot
+    for slot in "${slots[@]}"; do
+        if [[ $slot == auth ]]; then
+            baseline="$(agent_socket_rows "$(agent_sockets)")"
+            break
+        fi
+    done
     MAGPIE_GPG_TOUCH_PARENT=$harness \
+    MAGPIE_GPG_TOUCH_BASELINE=$baseline \
     MAGPIE_GPG_TOUCH_CONTEXT="$CONTEXT_DIR/$id" \
         "${SESSION_LAUNCHER[@]}" "$SELF" _watch >>"$log" 2>&1 &
     _register "$id" "$harness" "$!"
@@ -1138,15 +1150,23 @@ wrap() {
     # the shell's own directory, whereas the hook runs beside the
     # command rather than in it.
     _write_context "$id" "$PWD" "$program${*:+ $*}"
+    # A signer is watched through its own lifetime and needs no count of
+    # the agent's connections. An ssh transport has nothing else to go
+    # by, so the count is taken here, before the program below can open
+    # its own connection -- see `_watch`.
+    local baseline=""
     if [[ -n $signer ]]; then
         _capture_signed "${program##*/}" "$@" || exit 1
         [[ -n $SIGNED_SUMMARY ]] && _write_signed "$id" "$SIGNED_SUMMARY"
+    else
+        baseline="$(agent_socket_rows "$(agent_sockets)")"
     fi
     # The watcher is told whose it is, and leaves on its own once this
     # wrapper is gone -- however that happened. The kill in the trap
     # below is the fast path; the parent check is the one that cannot be
     # raced or skipped.
     MAGPIE_GPG_TOUCH_WRAPPED_SIGNER=$signer MAGPIE_GPG_TOUCH_PARENT=$$ \
+    MAGPIE_GPG_TOUCH_BASELINE=$baseline \
     MAGPIE_GPG_TOUCH_CONTEXT="$CONTEXT_DIR/$id" \
     MAGPIE_GPG_TOUCH_SIGNER_FILE="$CONTEXT_DIR/$id.signer" \
         "${SESSION_LAUNCHER[@]}" "$SELF" _watch >>"$log" 2>&1 &
@@ -1352,8 +1372,20 @@ _watch() {
     # a stuck client, a session in another terminal — and are not what
     # this command is waiting for. Only ones that appear from here on
     # count.
+    #
+    # "Here" is before the command starts, so whoever starts the watcher
+    # takes the count and hands it over. Counting in here instead raced
+    # the command: this watcher runs in the background, and on a loaded
+    # host its first `lsof` can finish after ssh has already connected.
+    # That count then includes the very connection it waits for, the
+    # count never rises above it, and the touch blocks with no window.
+    # A watcher started without one, as the tests start it, counts here.
     sockets="$(agent_sockets)"
-    baseline="$(agent_socket_rows "$sockets")"
+    if [[ ${MAGPIE_GPG_TOUCH_BASELINE:-} =~ ^[0-9]+$ ]]; then
+        baseline=$MAGPIE_GPG_TOUCH_BASELINE
+    else
+        baseline="$(agent_socket_rows "$sockets")"
+    fi
 
     # Live until disarm, or MAX_WAIT if that never comes. A signature
     # ending is not the end of the watch — see the header. Between
