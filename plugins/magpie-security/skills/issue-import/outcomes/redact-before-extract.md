@@ -3,7 +3,7 @@
 
 # security-issue-import — the privacy-LLM gate and redact-before-extract
 
-Read from [Step 0](../SKILL.md#step-0--pre-flight-check) item 4 and [Step 4](../SKILL.md#step-4--extract-template-fields).
+Read from [Step 0](../preflight-check.md#step-0--pre-flight-check) item 4 and [Step 4](../extract-fields.md#step-4--extract-template-fields).
 Identifying third-party PII is the model's judgement; redacting it is the `pii-redact` tool's job.
 The [`security-management`](../../../../../tools/security-management/README.md) tool only ever sees the redacted text and passes `N-…` / `E-…` tokens through unchanged.
 

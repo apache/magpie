@@ -615,7 +615,7 @@ class TestGenericIsoSourced:
             "claude": "claude-iso",
             "opencode": "opencode-iso",
             "grok": "grok-iso",
-            "kiro": "kiro-iso",
+            "kiro-cli": "kiro-iso",
             "junie": "junie-iso",
             "codex": "codex-iso",
             "cursor-agent": "cursor-agent-iso",
@@ -680,6 +680,37 @@ class TestGenericIsoSourced:
         assert "grok='grok-iso'" in res.stdout
         assert "copilot=" in res.stdout and "copilot-iso" not in res.stdout
         assert "agent-iso is a function" in res.stdout
+
+    @pytest.mark.parametrize("shell", ["bash", "zsh"])
+    @pytest.mark.parametrize(
+        ("exclude", "aliased"),
+        [("kiro-cli", False), ("kiro", False), ("claude,kiro-cli", False), ("", True)],
+    )
+    def test_kiro_alias_is_excluded_by_its_alias_name_or_harness_name(
+        self, tmp_path: Path, shell: str, exclude: str, aliased: bool
+    ) -> None:
+        # The alias is `kiro-cli` while the harness is `kiro`, so either name must drop it.
+        shell_bin = shutil.which(shell)
+        if shell_bin is None:
+            pytest.skip(f"{shell} not installed")
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": shell_bin,
+            "AGENT_ISO_EXCLUDE": exclude,
+        }
+        startup_flags = ["--noprofile", "--norc"] if shell == "bash" else ["-f"]
+        res = subprocess.run(
+            [shell_bin, *startup_flags, "-ic", f'source "{SCRIPT}"\nprintf \'kiro=%s\\n\' "$(alias kiro-cli 2>/dev/null || true)"\n'],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert ("kiro-iso" in res.stdout) is aliased, res.stdout
 
     @pytest.mark.parametrize(
         ("alias_name", "cli_name"),

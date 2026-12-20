@@ -3,7 +3,7 @@
 
 # security-issue-import — mail-source backends and the Step 0 probe
 
-Read from the [Prerequisites](../SKILL.md#prerequisites) and from [Step 0](../SKILL.md#step-0--pre-flight-check) items 1 and 3.
+Read from the [Prerequisites](../SKILL.md#prerequisites) and from [Step 0](../preflight-check.md#step-0--pre-flight-check) items 1 and 3.
 
 ## Which backends the skill needs
 

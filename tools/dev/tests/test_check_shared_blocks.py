@@ -788,11 +788,11 @@ def test_each_write_site_points_at_unlisted_value_ask() -> None:
     assert pointer in (REPO / "tools" / "dev" / "blocks" / "vetted-git-publish.md").read_text()
     sites = {
         "security-issue-sync": ["apply-and-push.md", "outcomes/scope-split.md"],
-        "security-cve-allocate": ["SKILL.md"],
+        "security-cve-allocate": ["apply.md"],
         "security-issue-fix": ["tracker-update.md"],
         "security-issue-import": ["apply.md"],
-        "security-issue-import-from-md": ["SKILL.md"],
-        "security-issue-import-from-pr": ["SKILL.md"],
+        "security-issue-import-from-md": ["apply.md"],
+        "security-issue-import-from-pr": ["apply.md"],
         "security-issue-invalidate": ["apply.md"],
     }
     for skill, files in sites.items():

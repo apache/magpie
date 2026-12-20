@@ -352,6 +352,8 @@ logged, the batch continues, and the final tally is surfaced
 before moving on.
 
 Each label change uses one vetted `pr-add-label` or `pr-remove-label` call per PR in the same batch.
+It runs through `vetted-op-label`, which needs no prompt.
+When that entry point is not installed or wired (an unknown operation `'vetted-op-label'`, or a failure to start in the sandbox), or refuses the label as guarded, run the same call through `vetted-op`, which prompts.
 A group needs no second confirmation round.
 On exit `3`, surface the refusal, stop that action and [check policy approval](prerequisites.md#1c-the-vetted-ops-policy-is-approved-non-blocking).
 Never switch callers or fall back to `gh pr edit`.

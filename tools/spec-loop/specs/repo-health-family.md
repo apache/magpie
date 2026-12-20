@@ -38,6 +38,8 @@ grouped, prioritised report → wait for confirmation before any write.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-repo-health/`, the repo-health family, with its docs in `docs/repo-health/`; every skill under its `skills/`, and each skill's eval suite, maps here.
+  Its docs, plugin description and setup guide name the family *Repository health*, the plugin's own name (#3049).
 - Skills (six shipped): `ci-runner-audit` (obsolete GitHub-hosted runner
   labels and macOS architecture mismatches), `workflow-security-audit`
   (zizmor-backed Actions security findings — injection, excessive
@@ -97,17 +99,21 @@ grouped, prioritised report → wait for confirmation before any write.
 - Ninth skill: `repo-hardening-audit` (checks how a repository is set up
   against the repository-hardening catalogue; see
   [repo-hardening.md](repo-hardening.md)). Read-only, `mode: Triage`,
-  `experimental`. It picks the management profile on every run and filters
+  `experimental`, invoked as `hardening-audit` (`repo-hardening-audit` is its
+  caller and eval-suite ID). It picks the management profile on every run and filters
   the catalogue by `applies_to` through `repo-hardening-select`
-  (`tools/repo-hardening/`); its checks per measure are proposed.
+  (`tools/repo-hardening/`), then runs the file and API checks and the combined report;
+  it does not run the cloud adapters yet.
 - Tenth skill: `repo-hardening-apply` (turns the GAP measures of a
   `repo-hardening-audit` summary into file changes through the recipes of
   `repo-hardening-apply-files`; see [repo-hardening.md](repo-hardening.md)).
-  `mode: Drafting`, `experimental`. It commits locally through
+  `mode: Drafting`, `experimental`, invoked as `hardening-apply`. It commits locally through
   `vetted-op-git` after the user approves the diff and drafts the PR for the
-  user to confirm; its settings step is proposed.
+  user to confirm; its settings step (under `self-admin`) and cloud drafts have shipped.
 - Design docs: `docs/repo-health/README.md` — family overview and the
-  adopter contract; `docs/repo-health/install.md` (*Install & first runs*)
+  adopter contract, including the hardening skills, the `repo_health.hardening` block and the `.asf.yaml` routes (#3069);
+  `docs/repo-health/hardening-levels.md` and `docs/repo-health/cloud-login.md` for hardening;
+  `docs/repo-health/install.md` (*Install & first runs*)
   — the `/plugin install` line, the generated *Before the first run* config
   table, *Works well with* and *Try these first*.
 - Adopter config: `plugins/magpie-setup/templates/repo-health-config.md`
@@ -207,9 +213,10 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   skills remain designed; the family is complete pending adopter-pilot
   evaluation.
 - **Adopter-config scaffold exists.** `plugins/magpie-setup/templates/repo-health-config.md`
-  covers the six audit skills (not `audit-finding-fix` or
+  covers the six audit skills and the `hardening` block (not `audit-finding-fix` or
   `workflow-optimization`); adopters copy it into their `<project-config>/`
-  and fill in the relevant keys.
+  and fill in the relevant keys, and `setup adopt` walks the `hardening` block when it adds the family
+  ([adoption-and-setup.md](adoption-and-setup.md)).
 - **No adopter pilot has run any family skill end-to-end.** All ten
   shipped skills (the six audits, `audit-finding-fix`,
   `workflow-optimization`, `repo-hardening-audit` and `repo-hardening-apply`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run

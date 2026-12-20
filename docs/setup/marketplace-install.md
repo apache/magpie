@@ -234,8 +234,11 @@ subdirectory. Point its *install from GitHub* at the skill you want, on a
 pinned tag:
 
 ```text
-https://github.com/apache/magpie/tree/0.2.0/skills/setup
+https://github.com/apache/magpie/tree/<tag>/plugins/magpie-setup/skills/setup
 ```
+
+`<tag>` is a Magpie release tag.
+The path is the skill's own directory under its family plugin, because the `skills/<name>` entries are symlinks, which GitHub's tree view does not open.
 
 Pin a tag rather than tracking `main` — without a marketplace there is no
 update command later, so what you install is what you keep until you install

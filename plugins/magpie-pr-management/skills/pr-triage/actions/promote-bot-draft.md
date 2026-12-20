@@ -8,16 +8,16 @@ Use the [action recording protocol](../recovery.md#action-recording-protocol) ar
 Golden rule 1b applies: guard on the head's runs first.
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
 uv run --project <framework>/tools/pr-management pr-management triage guard promote-bot-draft --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
 - `proceed: true`:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-ready <N>
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-ready <N>
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
   ```
 
   If `pr-ready` is refused or fails, stop before labelling and let the next run re-classify the PR.

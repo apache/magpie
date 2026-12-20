@@ -11,7 +11,7 @@ Delivering before converting risks a "converted to draft" note on a still-open P
 1. **Ready label, when `details.strip_ready_label` is set** — remove it first, so the queue position is corrected even if a later step fails:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
    Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.
@@ -20,7 +20,7 @@ Delivering before converting risks a "converted to draft" note on a still-open P
 2. **Convert** — skip when the PR is already a draft, or the author is a collaborator (never draft a collaborator's PR; the classifier already turns that into `comment`):
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-draft <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-draft <N>
    ```
 
    If the operation is refused or fails, surface the error and **do not** deliver the note.

@@ -35,7 +35,8 @@ To understand how each piece works underneath, take the lesson
 | Layer | What it does | What it does not stop |
 |---|---|---|
 | **Clean environment** | Strips tokens and keys from the shell environment before the agent starts, so `env` shows it nothing to steal. | A credential the agent can still read from a file, which is why the sandbox comes next. |
-| **Sandbox** (filesystem + network) | The operating system confines every command: no `~/.ssh`, no other projects, no cloud credentials, and no network host you did not allow. | A *legal* action inside the allowed area, such as `gh pr comment` on github.com. |
+| **Sandbox** | The operating system confines what every command can read and write: no `~/.ssh`, no other projects, no cloud credentials. | Sending what the agent *can* read somewhere else, which is why egress comes next. |
+| **Egress** (network allowlist) | The sandbox's proxy lets a command reach only the hosts in `sandbox.network.allowedDomains` and refuses every other host before a connection opens, however the call is wrapped. | A *legal* action on an allowed host, such as `gh pr comment` on github.com. |
 | **Action guard** | A hook in front of every shell command that blocks known-bad shapes: an AI co-author trailer, an empty force-push that would close a PR, a triage comment that pings maintainers, security language in a public PR. | A mistake it has no pattern for. It is a list, not a judge. |
 | **Permission rules** (`ask` / `deny`) | Make the harness ask you before a matching command, or refuse it. | The same command spelled differently or run through a script: the rules match the command as written. |
 | **Approval for public writes** | Every Magpie skill drafts a public action (a comment, a review, a mail) and waits for your yes; [vetted operations](../../tools/vetted-ops/README.md) give the sandbox-blocked steps a closed, reviewed shape. | Your own approval of something you did not read. |
@@ -47,7 +48,8 @@ A sandbox will not stop a legal `gh pr comment` from pinging four maintainers wh
 
 | | Pro | Con |
 |---|---|---|
-| **Sandbox** | A wrong or hijacked command cannot read your keys or your other projects, or send data to a host you did not allow. | Some legitimate steps fail until they are allowlisted: an SSH push, a socket, a path outside the project. [`isolated-setup-doctor`](../setup/sandbox-troubleshooting.md) names the fix. |
+| **Sandbox** | A wrong or hijacked command cannot read your keys or your other projects. | Some legitimate steps fail until they are allowlisted: an SSH push, a socket, a path outside the project. [`isolated-setup-doctor`](../setup/sandbox-troubleshooting.md) names the fix. |
+| **Egress** | A hijacked command cannot send your code or data to a host you did not allow. | A tool that needs a new host fails until you add it to the allowlist. Allowed hosts that accept writes, such as github.com, stay reachable. |
 | **Action guard** | Stops allowed-but-unwanted actions before they run. | It catches known shapes, not every mistake. You still read what you approve. |
 | **Clean environment** | Tokens in your shell environment never reach the agent. | Tools that expect an env-var token need the vetted path or a home-dir credential instead. |
 

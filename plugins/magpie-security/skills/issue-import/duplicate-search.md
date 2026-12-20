@@ -19,8 +19,8 @@ Step 3 (root message and the last-5-messages converged-disposition check) and St
 Where these reads run through vetted-ops (a read-only gatherer, or a non-GitHub tracker), each search and each follow-up read uses this skill's own caller:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-search "<key>"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-view <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-search "<key>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-view <N>
 ```
 
 `issue-search` covers open and closed trackers and takes no `:` qualifier, so filter the returned `state` instead of passing `--state`;
@@ -33,7 +33,7 @@ A refusal naming the caller is a missing grant to report, never a reason to borr
    closed`. Through vetted-ops, one read takes every GHSA ID of every
    candidate together and matches the literal text of all bodies, open
    and closed:
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-body-contains "<GHSA-ID>,<GHSA-ID>"`
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-body-contains "<GHSA-ID>,<GHSA-ID>"`
    (see [Step 2](existing-tracker-dedup.md) for its output).
    A GHSA ID is the strongest de-dup signal — a match means
    the report is the same GitHub Security Advisory, just arriving via

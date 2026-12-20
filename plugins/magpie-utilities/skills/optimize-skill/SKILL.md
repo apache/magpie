@@ -181,7 +181,7 @@ every skill.
 
 Reference baseline, Magpie's own catalogue: 75 skills; body median 4,614 tokens, p90 10,613,
 largest 28,346; always-on median 200, largest 398.
-Magpie also caps a `SKILL.md` at 500 lines (`PRINCIPLES.md` P15); use it as the structural cap elsewhere too.
+Magpie also caps a `SKILL.md` at 500 lines and its body at 24,000 bytes, the smallest body a supported harness loads in full (`AGENTS.md`, *Reusable skills*); use them as the structural caps elsewhere too.
 
 Also estimate the **run cost**: what one invocation actually reads, which the body alone understates.
 `security-issue-sync` has a body of about 6k tokens, yet a routine run reads about 46k and its heaviest path about 53k, before any tool output.
@@ -206,7 +206,7 @@ Lower a cap after a pass that shrinks the skill.
 
 - **Target** — a skill name, directory, or `SKILL.md` path.
 - **`--all`** or **`over:<N>`** — diagnose and rank every skill without
-  editing; the default threshold is the 500-line P15 cap.
+  editing; the default threshold is the 500-line cap.
 - **`pass:<name>`** — restrict diagnosis to named passes; otherwise
   propose every applicable pass.
 
@@ -239,7 +239,7 @@ count, the construct), and how big a change it implies. Read-only.
 
 The smells, in the order their passes apply:
 
-1. **Oversized body** — past the 500-line cap, or one section
+1. **Oversized body** — past the 500-line or 24,000-byte cap, or one section
    dominating. → *split*
 2. **Concrete names** — adopter-specific values baked in instead of
    resolved from `<project-config>`. → *config-lift*

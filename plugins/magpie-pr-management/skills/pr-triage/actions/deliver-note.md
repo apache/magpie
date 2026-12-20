@@ -11,7 +11,7 @@ Prepare the exact change once, perform it, then verify and checkpoint the result
 ## 0. Optimistic lock
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
 uv run --project <framework>/tools/pr-management pr-management triage guard <action> --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
@@ -45,7 +45,7 @@ To keep a handle live, it goes in the project's `mention_allowlist`, or — when
 Read the current body just before writing, so an author's edit since the sweep is not lost:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save body-<N>.json pr-view-with-body <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save body-<N>.json pr-view-with-body <N>
 uv run --project <framework>/tools/pr-management pr-management triage fold --current-body <workspace>/saved/body-<N>.json \
   --block <body_file> --out <scratch>/pr-<N>-newbody.md
 gh pr edit <N> --repo <upstream> --body-file <scratch>/pr-<N>-newbody.md
@@ -60,7 +60,7 @@ The `block` it prints is the exact block written; the recovery journal's `fold` 
 If the approved preview is in `<scratch>`, copy it unchanged to the private `<note_dir>` and pass that copy as `<body_file>`.
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-comment <N> <body_file>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-comment <N> <body_file>
 ```
 
 `pr-comment` consumes the rendered file on success.

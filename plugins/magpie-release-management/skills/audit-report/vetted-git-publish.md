@@ -14,7 +14,7 @@ time; nothing here runs unattended. Launch every call with the literal `~`
 path, which is the only spelling agent-guard accepts:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller release-audit-report <operation> <param> …
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller release-audit-report <operation> <param> …
 ```
 
 The policy is found from the working directory, so run the calls from the
@@ -41,7 +41,7 @@ first; the operation reads exactly that file.
 | Commit | `git-commit <worktree> <workspace>/<message-file>`: refused unless the check passed every staged path with the content it is staged with; the operation takes no `--trailer`, so the attribution trailer is the message file's last paragraph |
 | Push | `git-push-branch <worktree> <branch> fork <branch> <expected>`, after `prek run --hook-stage pre-push --from-ref <upstream_remote>/<base> --to-ref <branch>` passes in the sandbox; `<expected>` is `new` for a first push, else the remote branch's current full SHA, so a branch someone else moved is never overwritten |
 | Open the pull request | `git-pr-create <worktree> <branch> "<title>" <workspace>/<body-file>`: from the policy's fork against its `pr_base`, as a ready (not draft) pull request; show the user the exact title and body first |
-| Label it | `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller release-audit-report pr-add-label <N> <label>`, once per label, from the sandbox: `<N>` is the number `git-pr-create` printed, and `<label>` one the policy's `[values] upstream_labels` lists by name; pick them from the repository's own taxonomy and show them with the title and body |
+| Label it | `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller release-audit-report pr-add-label <N> <label>`, once per label, from the sandbox: `<N>` is the number `git-pr-create` printed, and `<label>` one the policy's `[values] upstream_labels` lists by name; pick them from the repository's own taxonomy and show them with the title and body |
 | Clean up after merge | `git-worktree-remove <worktree>` (no local changes only; for several, `git-worktree-remove-batch <workspace>/<list-file>` with one path per line, where the policy grants it), then `git-delete-fork-branch <checkout> <branch> <head-sha>` for the branch on your fork: refused unless the forge reports the pull request merged with that branch at `<head-sha>` as its head |
 
 **Fallback.** When no `[git]` values are configured for this project (the

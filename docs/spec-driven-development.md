@@ -13,6 +13,7 @@
   - [Why it never pushes](#why-it-never-pushes)
   - [Security and unattended agent loops](#security-and-unattended-agent-loops)
   - [Keeping specs honest: the update beat](#keeping-specs-honest-the-update-beat)
+  - [Specs, designs and plans](#specs-designs-and-plans)
   - [Layout](#layout)
   - [Quick start](#quick-start)
   - [How this composes with the framework's principles](#how-this-composes-with-the-frameworks-principles)
@@ -46,6 +47,9 @@ long-lived context window:
   faithful, plain-Markdown description of each functional area of the
   product: what it does, where it lives in the code, the contract it must
   honour, and its known gaps. The specs are the *desired state*.
+  Every spec lives there, including each skill family's:
+  a family's contract (its boundaries, per-skill scope and adopter keys) is a spec,
+  not a page under `docs/<family>/`.
 - **The implementation plan**
   ([`tools/spec-loop/IMPLEMENTATION_PLAN.md`](../tools/spec-loop/IMPLEMENTATION_PLAN.md))
   — the prioritised list of *work items*: the gaps between the specs and
@@ -217,6 +221,22 @@ reviewable `sync-specs-<timestamp>` PR. The runner owns
 the prompt, then amends or creates the marker commit after the sync
 finishes. Run it after a batch of normal PRs merges, or on a schedule.
 
+The beat re-reads only the specs `spec-scope` maps the changed paths to,
+through each spec's *Where it lives*.
+So every skill family has a family spec that names its `plugins/magpie-<family>/` directory and its `docs/<family>/` pages,
+and `spec-scope` maps each skill's eval suite to the skill's plugin directory:
+a change anywhere in a family reaches that spec.
+The `spec-family-coverage` prek hook fails when a family with skills has no such spec,
+so a new family cannot slip past the loop.
+
+## Specs, designs and plans
+
+- A **spec** states what the shipped system does; it lives in [`tools/spec-loop/specs/`](../tools/spec-loop/specs/) and the update beat keeps it current.
+- A **design** argues for a change and records the rejected alternatives; it lives in [`docs/designs/`](designs/README.md).
+- A **plan** is the task list for building a design.
+  Plans are never committed: the tasks go in a GitHub tracking issue the design links to,
+  and the loop's own work items live in `IMPLEMENTATION_PLAN.md`.
+
 ## Layout
 
 ```text
@@ -237,6 +257,8 @@ tools/spec-loop/
 │   ├── agent-isolation-sandbox.md             cve-tooling.md
 │   ├── adoption-and-setup.md                  adapters.md
 │   ├── meta-and-quality-tooling.md            spec-loop-runner.md
+│   ├── release-management-lifecycle.md        release-management-skills.md
+│   ├── utilities-family.md                    pr-management-family.md
 │   └── security-reporting.md                  reviewer-routing.md
 └── tests/                 deterministic runner fixture tests
 ```

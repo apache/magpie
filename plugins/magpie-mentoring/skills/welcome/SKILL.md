@@ -140,7 +140,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 **Status: experimental.** A Agentic Mentoring
-([conversational mentoring](../../../../docs/mentoring/spec.md)) skill that
+([conversational mentoring](../../../../tools/spec-loop/specs/mentoring-mode.md)) skill that
 greets a first-time contributor with orientation context on their very
 first issue or PR: the contributing guide, community norms, expected
 next steps, and a pointer to the good-first-issue pool if they want
@@ -160,7 +160,7 @@ The agent's silence is a feature: it does not spam repeat contributors
 with orientation they have already internalized.
 
 The Agentic Mentoring spec (scope, tone, hand-off rules, adopter knobs) lives in
-[`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md). This SKILL.md
+[`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md). This SKILL.md
 is the runtime; detail files break out the orientation content:
 
 | File | Purpose |
@@ -298,7 +298,7 @@ confirmation; the maintainer decides whether to notify the team.
 
 ## Cross-references
 
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) — the
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) — the
   Agentic Mentoring spec this skill implements.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) — family
   overview and status.

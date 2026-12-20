@@ -45,7 +45,7 @@
 
 # Repository hardening in the repo-health family
 
-**Status:** proposed; the work is split into tasks in the [plan](2026-12-12-repo-hardening-plan.md).
+**Status:** proposed; the work is tracked as tasks in the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885), one sub-issue per task.
 **Family:** `repo-health`; `setup` for the adopt step and the shared preflight.
 **Spec:** [`repo-hardening.md`](../../tools/spec-loop/specs/repo-hardening.md).
 

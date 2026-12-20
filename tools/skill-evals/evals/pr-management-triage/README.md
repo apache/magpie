@@ -50,6 +50,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-20 | `fad24850` (feat/pr-triage-vetted-op-label) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `59e6121c` (fix/pr-triage-rerun-close-vetted) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `a9557765` (fix/pr-triage-rerun-close-vetted) | `opus[1m]` | 2 | pass |  |
 | 2026-12-12 | `46ed31d4` (pr-triage-vetted-writes) | `gpt-6.2-sol` | 1 | pass | Fixed protected Codex eval entry point; isolated cwd; read-only child; shell, apps, browser and plugins disabled. |
