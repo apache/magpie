@@ -283,3 +283,13 @@ use `skip NN` (silent) or `NN:reject-with-canned <name>` (with a courtesy reply)
 see Golden rule *rejection means no tracker, ever*.
 
 ---
+
+## Step 6 — User confirmation
+
+Write the reply and the numbered candidates (`{"n", "importable"}`) to `<scratch>/reply.json` and run `<sm> parse-reply --input <scratch>/reply.json`.
+The default is **import every Report and forwarder-relayed candidate** (`import_items`) plus **apply every confirmed non-import action** (`non_import_confirmed`);
+`skip_items`, `reject_with_canned`, `reject_with_public_fix`, `edits` and `overrides` are the user's deviations ([Step 5 grammar](screening-and-proposal.md#step-5--propose-the-imports)).
+`action: cancel` (`cancel` / `none` / *"hold off"*) halts everything: no trackers, no drafts.
+On `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`, and **never** stall the rest of the import:
+the lists already leave out every candidate in doubt, and are all empty when the doubt names none (*"do not proceed"*), so nothing runs until the user clarifies.
+Re-present each `keep` thread the Step 1 pre-filter dropped, after Steps 2 to 5, before applying anything for it.

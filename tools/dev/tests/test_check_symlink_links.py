@@ -121,6 +121,11 @@ def test_a_fence_closes_only_on_its_own_marker(tree: Path) -> None:
     assert [f.line for f in findings] == [5]
 
 
+def test_a_fence_closer_cannot_have_an_info_string(tree: Path) -> None:
+    text = "```\n```python\n[a](../skills/demo/SKILL.md)\n```\n"
+    assert check(tree, text) == ([], text)
+
+
 def test_main_reports_and_fixes(
     tree: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

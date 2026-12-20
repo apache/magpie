@@ -88,6 +88,7 @@ ALLOWED: dict[str, str] = {
     "tools/agent-isolation/gpg-touch-overlay.sh": "probes for a python with tkinter for the touch window",
     "tools/agent-isolation/gpg-touch-overlay-window.py": "run by the overlay's tkinter-probed python, not by its shebang",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py": "run by the overlay's tkinter-probed python, not by its shebang",
+    "tools/agent-isolation/gpg-touch-overlay-describe.py": "imported by the two overlay windows, which run under the tkinter-probed python",
     "tools/agent-isolation/hook-manager-shim.sh": (
         "runs in adopter repos without the launcher; its stdlib composer.json read is optional and skipped without python3"
     ),

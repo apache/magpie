@@ -51,8 +51,10 @@ test("asked commands ask, including the bare command", () => {
 });
 
 test("cloud reads ask through the dispatcher and credentials stay off limits", () => {
-	for (const launcher of ["uv run --project", "uvx --from"]) {
-		assert.equal(policy.decide(launcher + " ~/.claude/magpie/vetted-ops vetted-op-cloud policy"), "ask");
+	assert.equal(policy.decide("~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud policy"), "ask");
+	// The direct uv spellings run on the sandbox-writable uv cache: never excluded.
+	for (const runner of ["uv run --project", "uvx --from"]) {
+		assert.equal(policy.decide(runner + " ~/.claude/magpie/vetted-ops vetted-op-cloud policy"), "sandboxed");
 	}
 	for (const cli of ["aws", "gcloud", "az"]) {
 		assert.equal(policy.decide(cli + " --version"), "deny");

@@ -21,7 +21,7 @@ when_to_use: |
   queue", or after an import. Once the team has decided, go straight
   to cve-allocate, invalidate or deduplicate.
 capability: capability:triage
-surface_hash: sha256:0f7cc3dab8f5a15a
+surface_hash: sha256:07245939bee576d8
 license: Apache-2.0
 ---
 
@@ -297,43 +297,19 @@ Full procedure: [`security-model-and-precedents.md`](security-model-and-preceden
 
 ## Step 3 — Classify
 
-**If the report carries proof-of-concept code, do not run it.** Verify the claim by a static read of the affected code path;
-any execution needs explicit operator approval and an isolated container ([policy](../../../../docs/security/poc-handling-policy.md)).
-
-For each tracker, choose **exactly one** class from the Golden rule 4 table, using the Step 2 state plus Steps 2.5 (Security Model citation) and 2.6 (precedents).
-The output is `(class, severity-guess, rationale, action-items, model_citations, precedent_citations)`.
-
-A proposal without a Security Model citation matching the trust-boundary class (Step 2.5) is malformed: re-run Step 2.5.
-
-Per-class criteria, confidence, edge cases and severity guesses: [`classification.md`](classification.md).
-With `--fast-track`, also mark the eligible fast-track candidates ([`fast-track.md`](fast-track.md)).
+Full procedure: [`classification.md`](classification.md).
 
 ---
 
 ## Step 4 — Compose proposal comment
 
-For each classified tracker, compose **exactly one** comment: write its prose to a file and run `<sm> render-proposal` ([input fields](outcomes/proposal-input.md)).
-It lays out the `**Triage proposal**` header, the summary, the `**Proposed disposition: <CLASS>.**` line, the severity guess, the fix shape (for INVALID / INFO-ONLY the "why not" framing), the action items and the `@`-mention question.
-Write the summary as one paragraph in the triager's own words, not a copy of the report: it cites the code location and the commit it was read at ([current-code check](gather.md)), quotes the Security Model section and links comparable trackers.
-When `tracker.board_fields` turns on Area or Product, also pass the area label the code location falls under, and the product (scope) label where the mapping gives one, as `proposed_labels`, with the `label-list` read ([input fields](outcomes/proposal-input.md)): the tool refuses a label that is unmapped, missing from the tracker, or not in its kind's colour, so triage never invents one.
-
-The tool adds what each class always carries, links bare references, replaces bare names, and refuses a CVSS score as severity, more than 3 handles, a handle off the roster or the triager.
-`@`-mention routing (`<sm> mentions`) and the coherence self-check before presenting the draft: [`proposal-composition.md`](proposal-composition.md).
+Full procedure: [`proposal-composition.md`](proposal-composition.md).
 
 ---
 
 ## Step 5 — Confirm with the user
 
-This is the **single human checkpoint**: Step 6 then runs without further prompts.
-
-Present every proposal as a numbered item, grouped by class, under the informational *"Pre-flight skipped (awaiting reaction)"* group (one line per skipped tracker: proposal date, rule; no decision asked).
-An explicitly-numbered tracker in `preflight`'s `explicit_notes` is proposed as usual, noting it already carries an unanswered proposal from `<date>`.
-Accept `all` (post every proposal as drafted) or `1,3,5` (only those items);
-`NN:edit <freeform>` (*"swap the @-mention to @other-person"*) and `NN:downgrade <CLASS>` / `NN:upgrade <CLASS>` (another of the six classes), each re-drafted and re-confirmed;
-`NN:skip` (no comment); `NN:fast-track` / `NN:propose` for fast-track candidates; `force-triage <N>` (run Steps 2–4 for a pre-flight-skipped tracker and re-present it next turn); `none` / `cancel` (bail entirely).
-
-Parse the reply with `<sm> parse-reply` (`{reply, items, skipped_trackers, fast_track_items}`): post `post_now` (and `fast_track_now`, per [`fast-track.md`](fast-track.md)), re-draft and re-present `redraft_items`, run Steps 2–4 for `force_triage`.
-Never assume confirmation: on `ambiguous` nothing posts; ask again about its `ambiguous_tokens` and `ambiguous_items`.
+Full procedure: [`confirmation.md`](confirmation.md).
 
 ---
 
@@ -355,7 +331,7 @@ On `mode: batch`, follow [batch-post.md](batch-post.md): one prompt for every co
 On `mode: single`, run each of its `commands` as a command line of its own:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-triage issue-comment <N> <workspace>/triage-<N>.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-triage issue-comment <N> <workspace>/triage-<N>.md
 ```
 
 `<workspace>` is the policy's vetted-ops `workspace`, which `vetted-op-read policy` prints: the operation reads its body file only from there.

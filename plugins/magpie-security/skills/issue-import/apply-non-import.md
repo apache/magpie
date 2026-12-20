@@ -55,14 +55,14 @@ media / cross-thread-followup / fix-already-public):
    ```
 
    Through vetted-ops, take the first `number` of
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-list-label open rejections-ledger`
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-list-label open rejections-ledger`
    (the label must be in the policy's `labels`; an exit `5` goes through [`unlisted-value-ask.md`](unlisted-value-ask.md)).
 
    **Skip a thread the ledger already records** — a re-run must not record the same rejection twice.
    One read checks every thread this run is about to record:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import issue-comments-contain <ledger-N> "<threadId>,<threadId>"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import issue-comments-contain <ledger-N> "<threadId>,<threadId>"
    ```
 
    It prints one JSON line per ledger comment holding any of the ids, with the ids it `matched`;
@@ -87,7 +87,7 @@ media / cross-thread-followup / fix-already-public):
    Post it with the run's other comments ([below](#posting-the-runs-comments)); on its own it is
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <ledger-N> <workspace>/rejection-<threadId>.md
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import issue-comment <ledger-N> <workspace>/rejection-<threadId>.md
    ```
 
    Never post the record with raw `gh api …/comments`: the agent guard blocks it (a record names the security list and the report's subject),

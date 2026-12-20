@@ -5,7 +5,7 @@
 
 - [`docs/release-management/process.md`](../../../../docs/release-management/process.md) —
   Steps 1, 2, and 14 context.
-- [`docs/release-management/spec.md`](../../../../docs/release-management/spec.md) —
+- [`tools/spec-loop/specs/release-management-skills.md`](../../../../tools/spec-loop/specs/release-management-skills.md) —
   `release-prepare` per-skill specification.
 - [`docs/release-management/reproducibility.md`](../../../../docs/release-management/reproducibility.md) —
   the source-archive review (2e) buckets and rationale, and the 🪶

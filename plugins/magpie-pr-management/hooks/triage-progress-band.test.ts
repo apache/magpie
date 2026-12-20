@@ -54,7 +54,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 
 function vettedLabelCommand(pr: number, label = 'ready for maintainer review'): string {
   return (
-    'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+    '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ' +
     `pr-add-label ${pr} "${label}"`
   );
 }
@@ -202,13 +202,13 @@ describe('triage-progress-band mod', () => {
     test('extracts the PR number from a vetted pr-add-label call', () => {
       assert.strictEqual(
         extractPrNumberFromCommand(
-          'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label 909 "ready for maintainer review"'
+          '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label 909 "ready for maintainer review"'
         ),
         909
       );
       assert.strictEqual(
         extractPrNumberFromCommand(
-          'uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller=pr-management-triage pr-add-label 910 "ready for maintainer review"'
+          '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller=pr-management-triage pr-add-label 910 "ready for maintainer review"'
         ),
         910
       );
@@ -217,7 +217,7 @@ describe('triage-progress-band mod', () => {
     test('ignores vetted operations outside label and comment writes', () => {
       assert.strictEqual(
         extractPrNumberFromCommand(
-          'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-draft 911'
+          '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-draft 911'
         ),
         null
       );
@@ -424,7 +424,7 @@ describe('triage-progress-band mod', () => {
     // still start a sweep, only the write dispatcher must not.
     test('a vetted-op-read triage read still starts a sweep', () => {
       const command =
-        'uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage ' +
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage ' +
         '--save preflight.json gql-pr-triage-preflight';
       const state = processTriageCommand(command, null);
       assert(state);
@@ -433,7 +433,7 @@ describe('triage-progress-band mod', () => {
 
     test('the vetted-op write dispatcher never starts a sweep', () => {
       const command =
-        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ' +
         'pr-add-label 778 "ready for maintainer review"';
       assert.strictEqual(processTriageCommand(command, null), undefined);
     });
@@ -524,7 +524,7 @@ describe('triage-progress-band mod', () => {
         status: 'running',
       };
       const updated = processTriageCommand(
-        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label 778 "ready for maintainer review"',
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label 778 "ready for maintainer review"',
         initial
       );
       assert(updated);
@@ -544,7 +544,7 @@ describe('triage-progress-band mod', () => {
         processedPrs: [100],
         status: 'running',
       };
-      const close = 'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close 779';
+      const close = '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-close 779';
       const updated = processTriageCommand(close, initial);
       assert(updated);
       assert.strictEqual(updated.dispositions.closed, 1);
@@ -580,7 +580,7 @@ describe('triage-progress-band mod', () => {
     // `5`), or one that failed for any other reason, never moved the PR to
     // done — the retry that succeeds must count it, exactly once.
     const vettedAdd =
-      'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+      '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ' +
       'pr-add-label 778 "ready for maintainer review"';
 
     function sweepInProgress(): TriageProgressState {
@@ -597,7 +597,7 @@ describe('triage-progress-band mod', () => {
 
     test('counts only a successful vetted comment as a nudge, even with a label-like path', () => {
       const command =
-        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ' +
         'pr-comment 779 "/workspace/pr-add-label notes.md"';
       assert.strictEqual(extractPrNumberFromCommand(command), 779);
       assert.strictEqual(processTriageCommand(command, null), undefined);
@@ -778,7 +778,7 @@ describe('triage-progress-band mod', () => {
         status: 'running',
       });
       const command =
-        'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ' +
+        '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ' +
         'pr-add-label 778 "ready for maintainer review"';
 
       // The policy refuses the label (exit 5): the write never happened.
@@ -947,7 +947,7 @@ describe('triage-progress-band mod', () => {
       const test$ = createMockEngine();
       const run = (command: string, exitCode = 0) =>
         handleBashToolCall(test$, { command }, () => ({ result: { exitCode } }));
-      const write = 'uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage ';
+      const write = '~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage ';
       const remove = write + 'pr-remove-label 42 "ready for maintainer review"';
       const comment = write + 'pr-comment 42 "/workspace/gh pr close.md"';
       await run('gh pr list --limit 1');

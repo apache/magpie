@@ -61,7 +61,7 @@ reaches nine of twelve.
 | **Antigravity** | `agent-iso agy` | terminal sandbox + user-scope permission rules | ✅ `PreToolUse` |
 | **OpenCode** | `opencode-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `tool.execute.before` |
 | **Pi** | `agent-iso pi` | sandbox-runtime (Seatbelt / bubblewrap) for bash, from the Claude baseline | ✅ `tool_call` extension |
-| **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `preToolUse` |
+| **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `PreToolUse` (`.kiro/hooks/`) |
 | **Grok Build** | `grok-iso` | ❌ **none** | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
 | **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ❌ **none** |

@@ -798,6 +798,22 @@ def _command_repo(args: argparse.Namespace, cfg: config.Config) -> str:
     return repo
 
 
+def _project_label(args: argparse.Namespace, cfg: config.Config, repo: str) -> tuple[str, list[str]]:
+    """The name the footer gives the project, and a warning when `project.md` did not supply it."""
+    if cfg.project_name:
+        return cfg.project_name, []
+    name = repo.split("/")[-1].removeprefix("incubator-")
+    label = name[:1].upper() + name[1:]
+    found = cfg.sources.get("project.md")
+    if found is None:
+        where = f"project.md was not found under {(args.config_dir or args.project_root).resolve()}"
+        fix = "Run from the adopter's repository root, or pass --project-root or --config-dir."
+    else:
+        where = f"{found} sets no project_name"
+        fix = "Set project_name there."
+    return label, [f"{where}; the footer names the project {label!r} after {repo}. {fix}"]
+
+
 def _load_target_pr(path: Path, repo: str, number: int) -> data.PR:
     try:
         return data.load_pr(path, expected_target=(repo, number))
@@ -818,7 +834,7 @@ def _render(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     inline = review_body.inline_comments(findings, picked["keep"], files)
     kept = [k for k in picked["keep"] if k not in {u["index"] for u in inline["unanchorable"]}]
     variant = disposition.footer_variant(args.disposition, _permission(args, pr))
-    project = cfg.project_name or (cfg.upstream_repo or "the project").split("/")[-1].capitalize()
+    project, warnings = _project_label(args, cfg, repo)
     footer_text = review_body.footer(variant, project, cfg.contributing_docs_url)
     suggested = (
         json.loads(Path(args.reviewers).read_text(encoding="utf-8")).get("suggestions")
@@ -845,7 +861,7 @@ def _render(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     body_file = args.out_dir / f"review-body-{args.pr}.md"
     body_file.write_text(text + "\n", encoding="utf-8")
-    check = review_body.verify_footer(text, variant)
+    check = review_body.verify_footer(text, variant, project)
     # Every review, with or without inline threads, goes through the REST endpoint: its path names
     # the repository, which the public-surface scrub needs to recognise the framework's own repo.
     payload_file = args.out_dir / f"review-payload-{args.pr}.json"
@@ -905,6 +921,7 @@ def _render(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         "disposition": args.disposition,
         "footer": variant,
         "footer_verified": check["footer_present"],
+        "warnings": warnings,
         "body_file": str(body_file),
         "payload_file": str(payload_file),
         "inline_threads": len(inline["threads"]),
@@ -952,7 +969,7 @@ def _slop_comment(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any
     issues = [
         line.strip() for line in Path(args.issues).read_text(encoding="utf-8").splitlines() if line.strip()
     ]
-    project = cfg.project_name or (cfg.upstream_repo or "the project").split("/")[-1].capitalize()
+    project, warnings = _project_label(args, cfg, repo)
     text = review_body.template("slop-warning").replace("<PROJECT>", project)
     text = text.replace("<issues>", "\n".join(i if i.startswith("- ") else f"- {i}" for i in issues))
     text = text.replace("<upstream_contributing_docs_url>", cfg.contributing_docs_url or "CONTRIBUTING.md")
@@ -987,6 +1004,7 @@ def _slop_comment(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any
         "report_hint": f"Optional, only for genuine spam: https://github.com/{repo}/pull/{args.pr} "
         "→ … menu → Report content.",
         "preview": text.splitlines()[:30],
+        "warnings": warnings,
     }
 
 
@@ -1120,6 +1138,11 @@ def add_parsers(sub: Any) -> None:
     ver = commands.add_parser("verify-footer", help="Golden rule 5: the verbatim footer is present")
     ver.add_argument("--body", type=Path, required=True)
     ver.add_argument("--variant", default=None)
+    ver.add_argument(
+        "--project",
+        default=None,
+        help="the project name the footer must carry (default: project.md project_name; unset: any one name)",
+    )
 
     rel = commands.add_parser(
         "release-runs", help="workflow runs held in action_required at the PR head, and how to release them"
@@ -1220,7 +1243,9 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         hits = review_body.mention_scan(args.body.read_text(encoding="utf-8"), mentions.allowed(cfg))
         return {"live_handles": [h["handle"] for h in hits], "prompt_shown": bool(hits), "hits": hits}
     if command == "verify-footer":
-        return review_body.verify_footer(args.body.read_text(encoding="utf-8"), args.variant)
+        return review_body.verify_footer(
+            args.body.read_text(encoding="utf-8"), args.variant, args.project or cfg.project_name
+        )
     if command == "release-runs":
         return _release_runs(args)
     if command == "release-result":

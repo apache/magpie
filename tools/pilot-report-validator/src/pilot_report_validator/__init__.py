@@ -205,6 +205,15 @@ def _is_iso_date(value: str) -> bool:
     return True
 
 
+def _scalar_value(value: str) -> str:
+    """Return the content of a complete single-line quoted scalar."""
+    quoted = _QUOTED_RE.fullmatch(value)
+    if quoted is None:
+        return value
+    scalar = quoted.group(1)
+    return scalar[1:-1]
+
+
 def validate_frontmatter(path: Path, text: str) -> list[Violation]:
     fm = parse_frontmatter(text)
     if fm is None:
@@ -216,7 +225,8 @@ def validate_frontmatter(path: Path, text: str) -> list[Violation]:
     for key in sorted(missing):
         violations.append(Violation(path, 1, f"missing required frontmatter key: '{key}'"))
 
-    if "profile" in fm and fm["profile"] not in ALLOWED_PROFILES:
+    profile = _scalar_value(fm["profile"]) if "profile" in fm else None
+    if profile is not None and profile not in ALLOWED_PROFILES:
         violations.append(
             Violation(
                 path,
@@ -237,7 +247,8 @@ def validate_frontmatter(path: Path, text: str) -> list[Violation]:
             )
 
     # Date value must be a real ISO 8601 date (also catches the 'YYYY-MM-DD' placeholder).
-    if fm.get("date") and not _is_iso_date(fm["date"]):
+    date = _scalar_value(fm["date"]) if fm.get("date") else None
+    if date is not None and not _is_iso_date(date):
         violations.append(
             Violation(path, 1, f"invalid date '{fm['date']}' — must be ISO 8601 format YYYY-MM-DD")
         )

@@ -23,14 +23,16 @@ acceptance:
     the maintainer act of committing the repo's recommended default
     plugin set and its overrides store for every contributor, reached
     only through `setup adopt` and only on an explicit decision.
-  - A repo's committed default set is a floor, never a ceiling: it does
+  - >-
+    A repo's committed default set is a floor, never a ceiling: it does
     not limit what a contributor may install, and using Magpie on a repo
     that has not adopted it is a first-class path, not a degraded one.
   - On the pinned-snapshot fallback, an adopter commits exactly one
     skill (setup); everything else is a gitignored snapshot plus
     committed override + lock files. On the default marketplace
     install, nothing is committed to the repo at all.
-  - The committed lock records the install method, and what it records is
+  - >-
+    The committed lock records the install method, and what it records is
     method-dependent. On the three snapshot methods it is a pin — URL + ref —
     so a fresh clone re-installs the same framework version. On
     `method: marketplace` it is a floor, not a pin: URL, `min_version` and a
@@ -54,7 +56,8 @@ acceptance:
     never creates the layer. The rule lives in
     `setup_preflight/layers.py`, duplicated (with identical test vectors and
     an AST identity test) in each tool that resolves config.
-  - A linked worktree (`git worktree add`) of an adopted repository has no
+  - >-
+    A linked worktree (`git worktree add`) of an adopted repository has no
     `.apache-magpie-local/` of its own, since the directory is gitignored.
     Its personal layers are its own `.apache-magpie-local/`, then the main
     checkout's when that exists, per file, first match wins
@@ -89,7 +92,8 @@ acceptance:
     container gateway's run directory and the sandbox-lint exemption do
     not fall back: they stay per worktree. An unadopted repository needs
     no fallback, since its git-directory home is already shared.
-  - `config` writes only the personal layer: on an unadopted repository
+  - >-
+    `config` writes only the personal layer: on an unadopted repository
     `<git-common-dir>/apache-magpie/` (located with
     `magpie-python -P -m setup_preflight.layers`), nothing in the working tree and no `.git/info/exclude`
     line; on an adopted one `.apache-magpie-local/` (the main checkout's,
@@ -99,7 +103,8 @@ acceptance:
     pre-adoption personal layer and proposes moving what stays personal
     into `.apache-magpie-local/`. `worktree-init` copies or links no
     personal config: the fallback covers it.
-  - Every skill's pre-flight runs the checker with
+  - >-
+    Every skill's pre-flight runs the checker with
     `PYTHONPATH="$(magpie-python -I -c 'import hashlib,os,sys;h,d,m,i=sys.argv[1:];r=os.path.realpath(os.curdir);s=os.stat(r);p=os.path.join(h,d,hashlib.sha256(r.encode()).hexdigest()[:16]);f=os.path.join(p,i);print(p if os.path.isdir(os.path.join(p,m)) and os.path.isfile(f) and open(f).read().split()==[str(s.st_dev),str(s.st_ino)] else h)' "$HOME/.cache/apache-magpie/preflight" projects setup_preflight root-id)"`
     and `magpie-python -P`, so the copy is found only under the per-user
     `~/.cache/apache-magpie/preflight/`, with or without version control:
@@ -131,14 +136,16 @@ acceptance:
     project imports. The project-verdict
     cache is keyed on the checkout, since worktrees may share one
     personal layer.
-  - An unadopted repository that still has an in-tree
+  - >-
+    An unadopted repository that still has an in-tree
     `.apache-magpie-local/` keeps working: it is read after the personal
     layer. The pre-flight reports it as the project-scope finding
     `legacy-local-dir` (rules section `step-12`), whose rules propose — with
     explicit confirmation, never silently — moving its contents into the
     git-directory home and removing the `/.apache-magpie-local/` line from
     `.git/info/exclude`.
-  - A marketplace install never writes the committed default-set block or
+  - >-
+    A marketplace install never writes the committed default-set block or
     scaffolds `.apache-magpie-overrides/`, and never offers to: those are
     adoption, reached only through `setup adopt`. The install recap names
     `/magpie-setup:setup adopt` once, and only when the user asks or says something
@@ -146,7 +153,8 @@ acceptance:
   - A marketplace install that wrote nothing to the repo is a complete
     install; neither the recap nor verify describes the result as incomplete
     or partial.
-  - The install recap and every marketplace upgrade point at the companion
+  - >-
+    The install recap and every marketplace upgrade point at the companion
     packages (`docs/setup/companion-skills.md`) that pair with an installed
     family, are available on the detected agent and are not already on the
     machine. The commands are printed, never run; each `<id> <agent>` pair
@@ -163,7 +171,8 @@ acceptance:
     recorded as `apache-incubator <agent>`. A
     pinned-snapshot update points once at that catalogue and
     `setup skill-sources` instead (`apache-incubator snapshot`).
-  - The default-set floor is seeded with four plugins (`magpie-setup`,
+  - >-
+    The default-set floor is seeded with four plugins (`magpie-setup`,
     `magpie-utilities`, `magpie-agent-guard`, `magpie-vetted-ops`) and never grows
     automatically — not to match which other families this maintainer
     installed, and never to include a maintainer-only family. It is enlarged
@@ -174,7 +183,8 @@ acceptance:
     `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` or `magpie-utilities`
     also lists `magpie-security-tools`, where the framework tools those families run ship,
     so the default floor carries five plugins (#1787, #2833).
-  - `magpie-contributor-growth` is not adoptable by default: `adopt`
+  - >-
+    `magpie-contributor-growth` is not adoptable by default: `adopt`
     explains the gaming risk of committed contributor-growth
     configuration, recommends a personal install, and adds the family only
     when the maintainer insists and explicitly accepts the quoted risk,
@@ -244,7 +254,8 @@ acceptance:
     sibling `*.md` detail file in its directory, each anchor tagged with
     the file it came from; the field is written only by a prek hook and is
     never hand-edited.
-  - The reconciliation stamp this fingerprint is checked against applies to
+  - >-
+    The reconciliation stamp this fingerprint is checked against applies to
     every adopted or configured project, any install method: an adopted
     project's stamp lives in the committed lock's `reconciled:` block, a
     configured project's identical stamp lives in `reconciled.json` in the
@@ -266,7 +277,8 @@ acceptance:
     (or, for the sweep, the version) moves again. `/magpie-setup:setup
     reconcile`, which does block for a real confirmation, records on
     decline instead.
-  - `/magpie-setup:setup config` never writes a `skills` entry into the committed
+  - >-
+    `/magpie-setup:setup config` never writes a `skills` entry into the committed
     lock; on an adopted project it records only the per-machine
     `acknowledged.skills` fact, and only for a skill whose missing
     configuration that run actually wrote. `/magpie-setup:setup adopt` migrates
@@ -280,7 +292,8 @@ acceptance:
     branch; `/magpie-setup:setup verify` is the only surface that compares
     installed plugin versions against it, dev segment included, and reports
     an unreadable clone as "could not check" rather than "up to date".
-  - `setup.verify_interval_days` resolves project → organization →
+  - >-
+    `setup.verify_interval_days` resolves project → organization →
     framework, defaults to 14, and 0 disables the periodic
     `/magpie-setup:setup verify` suggestion the shared pre-flight block's last
     step makes.
@@ -303,6 +316,7 @@ committed version with drift detection.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-setup/`, the setup family, with its docs in `docs/setup/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skill: `setup` (install, config, adopt/unadopt, verify, update,
   override, reconcile — the one-time project-wide reconciliation sweep) at
   `plugins/magpie-setup/skills/setup/`: one `SKILL.md` plus a sibling
@@ -750,6 +764,18 @@ committed version with drift detection.
   checklist contributors can point at to demand promotion). An explicit,
   quoted risk acceptance overrides the refusal and is recorded as a lock
   comment; the family's configuration still stays in the personal layer.
+- **Adopting `magpie-repo-health` walks the hardening configuration once**
+  (#3019).
+  When Step 1 adds `magpie-repo-health` to the floor on this run, `adopt` runs its repo-health hardening step; when the lock already listed the family, it says so and re-asks nothing.
+  An `apache/` remote, a root `.asf.yaml` or `organization: ASF` only proposes the ASF profile, which the maintainer confirms before `organization: ASF` is written.
+  Otherwise the management model comes from `vetted-op-read --caller setup repo-viewer-permissions`, a caller granted only that read (#3066): `admin: true` is `self-admin`, anything else or a failed read is `delegated`, never the maintainer's word alone.
+  It asks for the admin contact under `asf` and `delegated`, walks the catalogue's categories once for opt-outs (each with a required reason and an optional `until`), the check interval (default 28), and the cloud providers CI reaches, collecting only the identifiers of the `hardening.cloud` template, never a secret, and showing the single sign-on login steps of `docs/repo-health/cloud-login.md` for the maintainer to run in their own terminal.
+  With a provider selected, it records `cloud.iac` (Terraform or OpenTofu, repository, layer directories, plan and apply environments) and, on a separate yes, scaffolds the provider's whole access and workload layers from the `hardening-apply` templates and its workflow to `.github/workflows/cloud.yml`, keeping only the chosen tool's version file (#3064).
+  It writes the answers over the templates' default directories and environments in the workflow's `paths:`, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines, and into a new access-layer `terraform.tfvars` (`github_repository`, `plan_environment`, `apply_environment`), and no other value (#3079).
+  It never runs `terraform`, `tofu`, a cloud login, plan or apply.
+  It edits the `hardening` block of `.apache-magpie-overrides/repo-health-config.md` in place, stages it only once `repo-health-config hardening` passes, then runs `repo-hardening-audit` once as the baseline and reports its counts in the recap.
+  Skipping the step on re-adoption still stages Step 4b's own writes (#3065).
+  Eval suite: `tools/skill-evals/evals/setup/adopt-repo-health/`.
 - **The lock is harness-neutral; the wiring is not.** The lock is
   written on every client. `.claude/settings.json` is derived from it
   and written only where the harness can express it.
@@ -1311,9 +1337,13 @@ committed version with drift detection.
     or `./.mcp.json`), prints only resolved paths, and skips a checkout
     whose origin is not `apache/comdev`, that is off `main`, or whose fetch
     failed; a refresh only fast-forwards to the checked `origin/main`,
-    and the "run this again with refresh=" hint is printed only when at least one checkout is behind
+    and the "run this again with --refresh" hint is printed only when at least one checkout is behind.
+    When the sandbox hides the registration, the operator runs the
+    `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
+    `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
+    terminal; it reads only `~/.claude.json`
     (#2199, #2202, #2765;
-    `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
+    `tools/comdev-mcp-check/tests/test_comdev_mcp_check.py`).
 45. In Claude Code, a session whose permission mode is `bypassPermissions`
     gets the `!!! PERMISSIONS SKIPPED` system message at session start and
     on every prompt, with or without mods (session start read from the

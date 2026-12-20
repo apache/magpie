@@ -240,8 +240,9 @@ The skills handle pre-disclosure CVE content, so an agent with open access to `~
 
 **Golden rule — launch vetted operations with the literal `~` path, never an expanded one.**
 Run the dispatchers exactly as the skills spell them:
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`),
-`uvx --from ~/.claude/magpie/vetted-ops …`, and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`)
+and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
+The launcher points uv at a protected cache the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
 Never substitute `/Users/<you>/…`, `/home/<you>/…` or `$HOME/…`, and never fall back to a checkout path such as `tools/vetted-ops`.
 The sandbox exclusions name only the `~` spelling, so an expanded path runs sandboxed and fails;
 a checkout path runs code the agent can edit, which must never leave the sandbox.
@@ -508,6 +509,8 @@ filtering the CVE-tool and `<tracker>` URLs out of `references[]`.
 When adding a new skill, scaffold it with [`write-skill`](skills/write-skill/SKILL.md), which covers its placement in the family plugin, the frontmatter the validator requires, and making every state-changing action a *proposal* the user confirms. Also:
 
 - avoid agent-specific syntax so the skill remains portable across tools;
+- keep `SKILL.md` under 500 lines and its body (after the frontmatter) within 24,000 bytes, the smallest body a supported harness loads in full;
+  `skill-and-tool-validate` checks both, and [`optimize-skill`](skills/optimize-skill/SKILL.md) moves whole steps into siblings to get there;
 - **ship a behavioural eval suite** under [`tools/skill-evals/evals/<skill-name>/`](tools/skill-evals/) — see [Keeping evals and mode-economics in sync](#keeping-evals-and-mode-economics-in-sync). A skill PR without a matching eval suite is incomplete.
 
 ### Reviewing pull requests

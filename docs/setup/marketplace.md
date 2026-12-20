@@ -461,7 +461,11 @@ Commands: [**Prerequisite → Google Antigravity**](marketplace-install.md#googl
 The install reads the root [`plugin.json`](../../plugin.json) and discovers
 the skills under `skills/`; `agy plugin validate .` reports all of them.
 Each skill becomes a slash command, and Antigravity loads `AGENTS.md`
-natively, so no Antigravity-specific context file ships. Antigravity replaced
+natively, so no Antigravity-specific context file ships. Antigravity does not
+install from Magpie's marketplace catalogues: its CLI cannot add the
+marketplace, and its validator rejects their repository-relative sources; see
+[its known limitations](../adapters/harnesses/antigravity.md#known-limitations).
+Antigravity replaced
 Gemini CLI, which Google retired for individual accounts on 2026-06-18;
 Magpie no longer ships a Gemini extension.
 

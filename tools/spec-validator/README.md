@@ -39,9 +39,13 @@ For every `.md` file that carries a YAML frontmatter block:
 3. **Valid `kind`** — `feature` | `fix` | `docs` | `chore`.
 4. **Valid `mode`** — `Triage` | `Mentoring` | `Drafting` | `Pairing` | `infra`.
 5. **Non-empty `acceptance` list** — at least one `- item` entry.
+   Every front-matter list item must also read as written under a real YAML parser:
+   a plain item holding `: `, ` #` or a reserved first character (`` ` ``, `@`, `*`, `&`, `!`, `%`, `[`, …) is a HARD violation.
+   Write such an item as a folded block scalar (`- >-` with the text on the next lines) or quote it.
 6. **Required body sections** — `## What it does`, `## Where it lives`,
    `## Behaviour & contract`, `## Out of scope`, `## Acceptance criteria`,
    `## Validation`.
+   Headings inside fenced code blocks are ignored.
 7. **Validation section has a fenced code block** — at least one `` ```…``` ``
    block so build-loop backpressure commands are always explicit.
 8. **Known-gap close conditions** — a `## Known gaps` bullet may carry
@@ -49,6 +53,7 @@ For every `.md` file that carries a YAML frontmatter block:
    `path-exists:<path>`, `symbol-called:<path>::<name>` (a call from
    non-test code, not counting recursion), `skill-count:<family>=<n>`, or
    `none (narrative)`.
+   Only unfenced headings and bullet content are considered.
    A predicate that now holds, or one that is malformed or unresolvable, is HARD;
    a bullet with no predicate is a SOFT advisory.
 9. **Cross-spec family counts** — an "N-skill family" claim that disagrees

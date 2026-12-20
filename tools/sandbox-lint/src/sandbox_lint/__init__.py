@@ -153,50 +153,62 @@ ALLOWED_READ_SUBPATHS = {
 # settings carry any vetted-op rule. The `~` base is the only spelling the
 # skills use, and the agent-guard `vetted-ops-spelling` guard refuses others.
 VETTED_OPS_BASE = "~/.claude/magpie/vetted-ops"
-VETTED_OP_READ_LAUNCHERS = ("uv run --project", "uvx --from")
-REQUIRED_VETTED_OP_READ_ALLOW = tuple(
-    f"Bash({launcher} {VETTED_OPS_BASE} vetted-op-read *)" for launcher in VETTED_OP_READ_LAUNCHERS
+# Every dispatcher starts through the launcher, which runs uv on the protected
+# cache under ~/.local/share/apache-magpie (docs/designs/2026-12-08-vetted-ops-uv-cache.md).
+# The old `uv run --project` / `uvx --from` forms use the sandbox-writable
+# ~/.cache/uv, so they are reported rather than accepted.
+VETTED_OPS_LAUNCHER = f"{VETTED_OPS_BASE}/launcher/vetted-op"
+# The old direct-uv spellings of a vetted-ops launch, for the stale-form finding.
+VETTED_OPS_UV_RUNNERS = (("uv", "run", "--project"), ("uvx", "--from"), ("uv", "tool", "run", "--from"))
+# The protected cache the launcher runs uv on: the sandbox must not write it.
+VETTED_OPS_UV_CACHE_DENY = "Edit(~/.local/share/apache-magpie/**)"
+REQUIRED_VETTED_OP_READ_ALLOW = (f"Bash({VETTED_OPS_LAUNCHER} vetted-op-read *)",)
+# The label dispatcher adds or removes one upstream label and refuses every
+# guarded one (a label that starts CI, merges, releases or deploys), so it is
+# the one write dispatcher the floor may allow. Not required: a project that
+# leaves it out keeps every label change behind a prompt.
+VETTED_OP_LABEL_ALLOW = f"Bash({VETTED_OPS_LAUNCHER} vetted-op-label *)"
+VETTED_OP_LABEL_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-label *",)
+VETTED_OP_LABEL_SAMPLE_COMMANDS = (
+    f"{VETTED_OPS_LAUNCHER} vetted-op-label --caller sandbox-lint pr-add-label 1 sandbox-lint",
 )
-# Sample read commands an ask rule is matched against, for both launchers and
-# both bases: the literal `~`, and a resolved absolute home, which an agent
-# without the spelling guard may still produce.
+# Sample read commands an ask rule is matched against, for both bases: the
+# literal `~`, and a resolved absolute home, which an agent without the
+# spelling guard may still produce.
 VETTED_OP_READ_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {base} vetted-op-read --caller sandbox-lint pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
+    f"{base}/launcher/vetted-op vetted-op-read --caller sandbox-lint pr-view"
     for base in (VETTED_OPS_BASE, "/home/sandbox-lint/.claude/magpie/vetted-ops")
 )
-# Sample write commands, one per write dispatcher and launcher. Both run outside
-# the sandbox once excluded, so each must still match an `ask` rule: ask beats
+# Sample write commands, one per write dispatcher, plus the launcher with no
+# entry point (it then runs the write dispatcher). Each runs outside the
+# sandbox once excluded, so it must still match an `ask` rule: ask beats
 # allow, and the prompt is then the gate on every remote mutation.
-VETTED_OP_WRITE_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
-    for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
-    for launcher in VETTED_OP_READ_LAUNCHERS
+VETTED_OP_WRITE_SAMPLE_COMMANDS = (
+    *(
+        f"{VETTED_OPS_LAUNCHER} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
+        for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
+    ),
+    f"{VETTED_OPS_LAUNCHER} --caller sandbox-lint pr-add-label 1 sandbox-lint",
 )
 # `vetted-op-grant add` writes the policy and its approved copy: excluded so it
 # can, and approved only through its prompt, which names every grant it adds.
 # Its `plan` is a read that runs in the sandbox, so only `add` is excluded.
-VETTED_OP_GRANT_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
-VETTED_OP_GRANT_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add sandbox-lint:pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
-)
-# The unprompted private-tracker batch dispatcher, one sample per launcher. It
-# runs only a checked manifest of private-tracker writes, and only under a
-# policy that sets `[approval] private_tracker_writes = "none"`, so it is the
-# one write dispatcher an adopter may put in `allow`; excluded, it must still
-# match `ask` or `allow`. `vetted-op-tracker-batch` (which also runs `batch`
+VETTED_OP_GRANT_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-grant add *",)
+VETTED_OP_GRANT_SAMPLE_COMMANDS = (f"{VETTED_OPS_LAUNCHER} vetted-op-grant add sandbox-lint:pr-view",)
+# The unprompted private-tracker batch dispatcher. It runs only a checked
+# manifest of private-tracker writes, and only under a policy that sets
+# `[approval] private_tracker_writes = "none"`, so it is the one write
+# dispatcher an adopter may put in `allow`; excluded, it must still match
+# `ask` or `allow`. `vetted-op-tracker-batch` (which also runs `batch`
 # policies) stays with the write dispatchers above: ask, never allow.
-VETTED_OP_BATCH_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json"
-    for launcher in VETTED_OP_READ_LAUNCHERS
+VETTED_OP_BATCH_SAMPLE_COMMANDS = (
+    f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json",
 )
 # Spellings that name a dispatcher: `vetted-op ` carries its trailing space so
 # the `vetted-ops` path segment alone does not count.
 VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op-read",
+    "vetted-op-label",
     "vetted-op-tracker",
     "vetted-op-git",
     "vetted-op-cloud",
@@ -204,9 +216,7 @@ VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op ",
 )
 # The dispatcher may read cloud state only at the fixed, protected install.
-VETTED_OP_CLOUD_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-cloud *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
+VETTED_OP_CLOUD_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-cloud *",)
 # The tamper protection that makes the unprompted read safe to allow.
 REQUIRED_VETTED_OPS_DENY = (
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
@@ -445,20 +455,17 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
     {
         "gh *",
         "roborev *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+        # One launcher form per dispatcher. `vetted-op-checks` runs inside the
+        # sandbox and is never excluded.
+        f"{VETTED_OPS_LAUNCHER} vetted-op-read *",
+        *VETTED_OP_LABEL_EXCLUSIONS,
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch-unprompted *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-git *",
         *VETTED_OP_CLOUD_EXCLUSIONS,
         *VETTED_OP_GRANT_EXCLUSIONS,
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         CVE_TOOL_EXCLUSION,
         "~/.claude/scripts/magpie-run-evals.sh *",
@@ -615,6 +622,20 @@ def _read_project_exclusions(project_root: Path | None) -> tuple[frozenset[str],
     except (OSError, UnicodeDecodeError) as exc:
         return frozenset(), f"{PROJECT_EXCLUSION_ALLOWLIST}: cannot be read ({exc})"
     return frozenset(s for s in (line.strip() for line in lines) if s and not s.startswith("#")), None
+
+
+def _is_direct_uv_vetted_ops_launch(command: str) -> bool:
+    """Whether ``command`` starts a vetted-ops dispatcher with ``uv``/``uvx``
+    pinned to the stable path, instead of through the launcher.
+
+    Either base spelling counts: the literal ``~`` and a resolved absolute home.
+    """
+    words = command.strip().split()
+    for runner in VETTED_OPS_UV_RUNNERS:
+        n = len(runner)
+        if tuple(words[:n]) == runner and len(words) > n:
+            return words[n].rstrip("/").endswith("/.claude/magpie/vetted-ops")
+    return False
 
 
 def _is_allowed_exclusion(entry: str, allowed: frozenset[str]) -> bool:
@@ -849,8 +870,9 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     - The floor holds every ``deny`` and ``ask``: a local rule can only add, and
       nobody's local file can weaken a protective rule.
     - The floor's only ``allow`` entries are MCP tools, derived from the
-      families the project adopted (``setup`` writes them), and the
-      ``vetted-op-read`` pair a vetted-ops project must never be prompted for;
+      families the project adopted (``setup`` writes them), the
+      ``vetted-op-read`` launcher rule a vetted-ops project must never be prompted for,
+      and the ``vetted-op-label`` launcher rule, which refuses every guarded label;
       every other allow is a local convenience.
     - The local template carries no MCP allows (they come from the family
       registry for families installed on one machine) and no scalar the floor
@@ -862,11 +884,16 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     perms_local = local.get("permissions", {}) or {}
     for rule in perms_floor.get("allow", []) or []:
         if not (
-            isinstance(rule, str) and (rule.startswith("mcp__") or rule in REQUIRED_VETTED_OP_READ_ALLOW)
+            isinstance(rule, str)
+            and (
+                rule.startswith("mcp__")
+                or rule in REQUIRED_VETTED_OP_READ_ALLOW
+                or rule == VETTED_OP_LABEL_ALLOW
+            )
         ):
             errors.append(
                 f"floor permissions.allow: {rule!r} is neither a derived MCP tool nor the vetted-op-read "
-                "pair; move it to the local template"
+                "or vetted-op-label launcher rule; move it to the local template"
             )
     for key in ("deny", "ask"):
         for rule in perms_local.get(key, []) or []:
@@ -1078,7 +1105,13 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         errors.append(project_exclusions_error)
     allowed_exclusions = EXCLUDED_COMMAND_ALLOWLIST | project_exclusions
     for entry in sandbox.get("excludedCommands", []) or []:
-        if isinstance(entry, str) and not _is_allowed_exclusion(entry, allowed_exclusions):
+        if isinstance(entry, str) and _is_direct_uv_vetted_ops_launch(entry):
+            errors.append(
+                f"sandbox.excludedCommands: {entry!r} starts vetted-ops through uv directly, which "
+                "runs it from the sandbox-writable ~/.cache/uv; exclude the launcher form "
+                f"'{VETTED_OPS_LAUNCHER} <entry-point> *' instead (docs/designs/2026-12-08-vetted-ops-uv-cache.md)"
+            )
+        elif isinstance(entry, str) and not _is_allowed_exclusion(entry, allowed_exclusions):
             errors.append(
                 f"sandbox.excludedCommands: {entry!r} is not on the exclusion allowlist; an excluded "
                 "command runs outside the sandbox, so only the framework's own exclusions are accepted. "
@@ -1362,7 +1395,7 @@ def _vetted_op_read_rules(
     errors: list[str] = []
     allow = set(perms.get("allow", []) or [])
     # Cloud reads reach the maintainer's provider login. Require the exact
-    # pair in ask, or the same narrow rules in allow after catalogue review.
+    # rule in ask, or the same narrow rules in allow after catalogue review.
     # A blanket uv/uvx allow never counts as a reviewed cloud grant.
     if any("vetted-op-cloud" in c for c in [*bash_rules, *excluded]):
         for entry in VETTED_OP_CLOUD_EXCLUSIONS:
@@ -1397,6 +1430,15 @@ def _vetted_op_read_rules(
                 f"permissions.deny: must contain {required!r} "
                 "(tamper protection for the vetted-ops catalogue, fixed path and policy)"
             )
+    if (
+        any("/launcher/vetted-op" in c for c in [*bash_rules, *excluded])
+        and VETTED_OPS_UV_CACHE_DENY not in deny
+    ):
+        errors.append(
+            f"permissions.deny: must contain {VETTED_OPS_UV_CACHE_DENY!r} where the vetted-ops launcher is "
+            "configured (the launcher runs uv on the protected cache under it; a cache the sandbox can "
+            "write lets a sandboxed command change what the dispatcher runs outside it)"
+        )
     return errors
 
 
@@ -1438,6 +1480,18 @@ def _vetted_op_writes_prompt(perms: dict[str, Any], ask: set[str], excluded: lis
                 f"permissions.ask: must contain a rule matching {command.split(' --caller')[0]!r} "
                 f"(sandbox.excludedCommands {excluded_by[0]!r} runs it outside the sandbox; "
                 "ask, or allow only where the policy sets private_tracker_writes = 'none')"
+            )
+    # The label dispatcher may be allowed (it refuses guarded labels) or asked;
+    # excluded with neither, its approval is left to chance.
+    for command in VETTED_OP_LABEL_SAMPLE_COMMANDS:
+        if any(_bash_rule_matches(rule, command) for rule in [*ask, *allow]):
+            continue
+        excluded_by = [entry for entry in excluded if fnmatch.fnmatchcase(command, entry)]
+        if excluded_by:
+            errors.append(
+                f"permissions.allow: must contain {VETTED_OP_LABEL_ALLOW!r}, or permissions.ask a rule matching "
+                f"{command.split(' --caller')[0]!r} (sandbox.excludedCommands {excluded_by[0]!r} runs it "
+                "outside the sandbox)"
             )
     return errors
 

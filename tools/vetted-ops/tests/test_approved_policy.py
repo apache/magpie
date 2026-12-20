@@ -539,7 +539,7 @@ def test_one_checkout_name_in_two_places_gets_distinct_copies(tmp_path: Path) ->
 def test_the_approval_command_runs_the_approver_from_the_checkout(tmp_path: Path) -> None:
     root = tmp_path / "x; touch pwned #"
     assert config.approval_command(root) == (
-        f"cd '{root}' && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
+        f"cd '{root}' && ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve"
     )
 
 

@@ -17,7 +17,7 @@ Draft (never file) an `INFRA` ticket titled *"CI release signing key for Apache 
 
 ## A3 — Draft the Security Team notification
 
-Draft (never send — [spec § Boundary 3](../../../../docs/release-management/spec.md#boundary-3-agent-never-sends-mail-to-dev-users-announce))
+Draft (never send — [spec § Boundary 3](../../../../tools/spec-loop/specs/release-management-skills.md#boundary-3-agent-never-sends-mail-to-dev-users-announce))
 a mail to `release_process.automated_signing.approval_body` (`security@apache.org`) from the RM,
 pointing at the ticket, the workflow PR and the validation step, asking for the approval the policy requires before the workflow is used.
 Plain text, real links, per the repository's email rules.

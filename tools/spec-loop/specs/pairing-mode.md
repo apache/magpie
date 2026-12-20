@@ -16,7 +16,8 @@ acceptance:
   - At least one Agentic Pairing skill exists and validates (v1 goal).
   - Agentic Pairing skills run in the developer's OWN dev loop and make no state
     change on behalf of the project (read-only / hand-back).
-  - Mentorship is intrinsic: the agent handles implementation-detail
+  - >-
+    Mentorship is intrinsic: the agent handles implementation-detail
     review so the human conversation stays on design and reasoning.
 ---
 
@@ -34,6 +35,7 @@ protecting the ASF contribution path (contributor → committer → PMC).
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-pairing/`, the pairing family, with its docs in `docs/pairing/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skill: `pairing-self-review` (`plugins/magpie-pairing/skills/self-review/`)
   — structured pre-flight self-review of
   local changes before opening a PR. Read-only; returns a structured

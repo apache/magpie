@@ -136,7 +136,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 **Status: experimental.** An Agentic Mentoring
-([conversational mentoring](../../../../docs/mentoring/spec.md)) skill that
+([conversational mentoring](../../../../tools/spec-loop/specs/mentoring-mode.md)) skill that
 helps new contributors discover merged or open pull requests worth studying in
 `<upstream>`.
 Finding instructive examples in a large PR history is difficult; this skill
@@ -342,7 +342,7 @@ for the newcomer's interests and experience appear first:
 
 - [`AGENTS.md`](../../../../AGENTS.md) — placeholder convention and
   external-content-as-data absolute rule.
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) — Agentic
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) — Agentic
   Mentoring specification.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) —
   mentoring family overview.

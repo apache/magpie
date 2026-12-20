@@ -30,10 +30,11 @@ and the rest. These operations instead run each command with a fixed argv:
   validated), the allocation PMC and the allocation title are the caller's; every override flag
   stays off, so the record commands' merge-mode guards always apply;
 * the child gets an allowlisted environment (``child_env``): ``HOME`` from the
-  password database, a fixed ``PATH``, locale and ``TMPDIR`` only. No
-  ``VULNOGRAM_*`` session override and no ``PYTHON*`` / ``UV_*`` / ``DYLD_*`` /
-  ``LD_*`` variable reaches it, so the session is always the user's own
-  default file and nothing the caller exports changes what Python or uv load.
+  password database, a fixed ``PATH``, locale, and ``UV_CACHE_DIR`` (the
+  protected cache the launcher validated and exported) only. ``TMPDIR`` and
+  every ``VULNOGRAM_*`` / ``PYTHON*`` / other ``UV_*`` / ``DYLD_*`` / ``LD_*``
+  variable are dropped, so the session is always the user's own default file
+  and nothing the caller exports changes what Python or uv load.
 
 Publishing a record (``vulnogram-api-record-publish``) is deliberately absent:
 the move to ``PUBLIC`` is the CVE tool administrators' (it is the cve.org
@@ -56,8 +57,10 @@ TOOL_SUBDIR = Path("cve-tool-vulnogram") / "oauth-api"
 STABLE_LINK = account_home() / ".claude" / "magpie" / "vetted-ops"
 
 #: The only variables copied from the caller's environment into the child.
-#: Everything else (``VULNOGRAM_*``, ``PYTHON*``, ``UV_*``, ``DYLD_*``, ``LD_*``,
-#: ``VIRTUAL_ENV``, proxies) is dropped. ``TMPDIR`` is dropped too: inside the
+#: Everything else (``VULNOGRAM_*``, ``PYTHON*``, other ``UV_*``, ``DYLD_*``,
+#: ``LD_*``, ``VIRTUAL_ENV``, proxies) is dropped; ``UV_CACHE_DIR`` is forwarded
+#: separately, so the child uses the launcher's protected cache and never the
+#: default one the sandbox can write. ``TMPDIR`` is dropped too: inside the
 #: harness it points at a sandbox-writable directory, and uv builds there, so
 #: the child falls back to the system temporary directory instead.
 PASSED_ENV = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ")
@@ -118,6 +121,8 @@ def is_cve_tool_argv(command: list[str]) -> bool:
 def child_env() -> dict[str, str]:
     """The allowlisted environment for a Vulnogram command (see :data:`PASSED_ENV`)."""
     env = {k: os.environ[k] for k in PASSED_ENV if k in os.environ}
+    if "UV_CACHE_DIR" in os.environ:
+        env["UV_CACHE_DIR"] = os.environ["UV_CACHE_DIR"]
     env["HOME"] = str(account_home())
     env["PATH"] = os.pathsep.join((str(Path(uv_executable()).parent), *SYSTEM_PATH))
     return env

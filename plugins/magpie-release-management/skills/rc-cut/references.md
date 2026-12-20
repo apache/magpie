@@ -5,7 +5,7 @@
 
 - [`docs/release-management/process.md`](../../../../docs/release-management/process.md) —
   Steps 4–5 context.
-- [`docs/release-management/spec.md`](../../../../docs/release-management/spec.md) —
+- [`tools/spec-loop/specs/release-management-skills.md`](../../../../tools/spec-loop/specs/release-management-skills.md) —
   `release-rc-cut` per-skill specification.
 - [`<project-config>/release-build.md`](../../../magpie-setup/templates/release-build.md) —
   adopter keys this skill reads (`build_command`, `expected_artefacts`,

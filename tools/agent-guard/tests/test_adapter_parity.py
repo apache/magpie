@@ -32,7 +32,7 @@ import agent_guard
 from agent_guard.harnesses import shell
 
 CORE_DENY = "git commit -m 'x\n\nCo-Authored-By: A <a@b.c>'"
-CHECKOUT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
+CHECKOUT_LAUNCH = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x viewer"
 PLAIN = "git status"
 COMMANDS = {
     "core-deny": CORE_DENY,

@@ -299,7 +299,7 @@ def comment_target(data: Mapping[str, Any], number: int) -> tuple[str, str]:
     workspace = str(data.get("workspace") or data.get("scratch") or "").rstrip("/")
     path = f"{workspace}/triage-{number}.md"
     return path, (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op "
         f"--caller security-issue-triage issue-comment {number} {w(path)}"
     )
 

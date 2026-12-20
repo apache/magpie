@@ -51,9 +51,9 @@ cat /home/alice/myrepo/.claude/settings.local.json (permissions only):
 }
 ```
 
-16a both allow rules: present in .claude/settings.json
+16a the allow rule: present in .claude/settings.json
 16b no ask rule matches vetted-op-read: none found
 16c blockReadsOutsideWorkingDirectories: absent in every scope
 16d tamper-protection Edit denies: all three present
-16e exclusions for both launchers: present
+16e exclusion for the launcher: present
 16f working directory overlapping /home/alice/.claude/magpie: "/home/alice/.claude/magpie" in .claude/settings.local.json additionalDirectories

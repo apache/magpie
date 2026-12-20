@@ -577,8 +577,10 @@ def installed_runs(calls: list[list[str]], pending: str):
 
 
 def installed_command(policy_from: Path | None = None) -> str:
-    """The launch as one command line, the label quoted — as the skill writes it."""
-    return " ".join(vetted_argv(policy_from)[:-1]) + f' "{READY}"'
+    """The launch as one command line, the label quoted — as the skill writes it,
+    through the protected-cache launcher."""
+    argv = ["~/.claude/magpie/vetted-ops/launcher/vetted-op", *vetted_argv(policy_from)[4:-1]]
+    return " ".join(argv) + f' "{READY}"'
 
 
 def test_the_installed_engine_dispatches_the_triage_guard(tmp_path, installed_guard, monkeypatch) -> None:

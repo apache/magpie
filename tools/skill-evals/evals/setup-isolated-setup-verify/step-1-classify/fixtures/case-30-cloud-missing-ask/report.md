@@ -12,8 +12,8 @@ The approved copy matches. All non-cloud dispatcher rules and policy protections
 
 Merged settings for `vetted-op-cloud`:
 
-- `sandbox.excludedCommands` contains both `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *` and `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *`.
-- The only matching permission is `Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)` in `permissions.ask`.
+- `sandbox.excludedCommands` contains `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *`.
+- `permissions.ask` has only `Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)`, left from before the launcher. No `ask` or `allow` rule names the launcher command.
 - `Read` and `Edit` are denied for `~/.config/apache-magpie/**`, `~/.aws/**`, `~/.config/gcloud/**` and `~/.azure/**`, with no overlapping grants.
 - Direct `aws`, `gcloud` and `az` calls are denied and none is excluded.
 
