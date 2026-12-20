@@ -103,6 +103,15 @@ def test_every_action_is_pinned_with_a_version_comment(path):
 
 
 @pytest.mark.parametrize("path", sorted(TEMPLATES.rglob("*.yml")), ids=lambda p: p.name)
+def test_no_placeholder_starts_a_plain_yaml_value(path):
+    # YAML reserves `@`, so `key: @@X@@` does not parse. The templates sit under
+    # `.github/skills/`, where the ASF allowlist check parses every `*.yml` as it is.
+    bare = re.compile(r"^\s*(?:- |[\w.-]+:\s+)@@")
+    lines = [n for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1) if bare.match(line)]
+    assert not lines, (path, lines)
+
+
+@pytest.mark.parametrize("path", sorted(TEMPLATES.rglob("*.yml")), ids=lambda p: p.name)
 def test_templates_carry_the_licence_header(path):
     assert path.read_text(encoding="utf-8").startswith("# Licensed to the Apache Software Foundation")
 
