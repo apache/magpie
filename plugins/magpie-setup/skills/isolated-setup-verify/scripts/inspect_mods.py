@@ -60,6 +60,12 @@ _NETWORK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _MAGPIE_WRAPPER_CALL_RE = re.compile(r"\bexecuteMagpie(?:Status|ModDoctor|PythonCommand)\s*\(")
+# The public-surface-scrub mod's runner: it runs only that mod's own pinned `git` and `gh api`
+# lookups and rejects any other argv. Vetted only as this exact call, in that mod's own file,
+# which defines the function.
+_SCRUB_LOOKUP_CALL = "scrubLookupRunner((argv,init)=>$.process.run(argv,init))"
+_SCRUB_LOOKUP_CALL_RE = re.compile(r"\bscrubLookupRunner\s*\(")
+_SCRUB_LOOKUP_DEFINITION_RE = re.compile(r"\bfunction\s+scrubLookupRunner\s*\(")
 _MAGPIE_PYTHON_STRING_RE = re.compile(r"""(['"])(?:[^'"\\]|\\.)*magpie-python\1""")
 _REGEX_PREFIX_KEYWORDS = frozenset(
     {
@@ -419,8 +425,17 @@ def _has_magpie_python_string_in_span(source: str, stripped: str, start: int, en
     return False
 
 
-def _is_vetted_magpie_launcher_call(source: str, stripped: str, match: re.Match[str]) -> bool:
-    """Return True when a `$.process.run` match is a verifiable `magpie-python` launcher call."""
+def _is_scrub_mod_file(file_label: str) -> bool:
+    """Return True when file_label is the magpie-security plugin's public-surface-scrub mod."""
+    parts = Path(file_label).parts
+    return parts[-2:] == ("hooks", "public-surface-scrub.ts") and "magpie-security" in parts[:-2]
+
+
+def _is_vetted_magpie_launcher_call(
+    source: str, stripped: str, match: re.Match[str], *, is_scrub_mod: bool = False
+) -> bool:
+    """Return True when a `$.process.run` match is a verifiable `magpie-python` launcher call,
+    or the scrub mod's exact `scrubLookupRunner` call in its own file."""
     compact = re.sub(r"\s+", "", match.group(0))
     if compact != "$.process.run":
         return False
@@ -452,6 +467,19 @@ def _is_vetted_magpie_launcher_call(source: str, stripped: str, match: re.Match[
             and _has_magpie_python_string_in_span(source, stripped, args[1][0], args[1][1])
         ):
             return True
+
+    # Case 3: the scrub mod's own call, exactly `scrubLookupRunner((argv, init) => $.process.run(argv, init))`
+    # (whitespace aside), in that mod's file, which defines `scrubLookupRunner` itself.
+    if is_scrub_mod and _SCRUB_LOOKUP_DEFINITION_RE.search(stripped):
+        for wrap in _SCRUB_LOOKUP_CALL_RE.finditer(stripped):
+            open_idx = wrap.end() - 1
+            if open_idx >= match.start():
+                break
+            close_idx = _find_matching_paren(stripped, open_idx)
+            if close_idx is None or match.start() >= close_idx:
+                continue
+            if re.sub(r"\s+", "", stripped[wrap.start() : close_idx + 1]) == _SCRUB_LOOKUP_CALL:
+                return True
 
     return False
 
@@ -495,7 +523,9 @@ def audit_mod_source(
             is_vetted = (
                 is_magpie_plugin
                 and pat_name == "$.process"
-                and _is_vetted_magpie_launcher_call(source, stripped, match)
+                and _is_vetted_magpie_launcher_call(
+                    source, stripped, match, is_scrub_mod=_is_scrub_mod_file(file_label)
+                )
             )
             findings.append(
                 ModFinding(

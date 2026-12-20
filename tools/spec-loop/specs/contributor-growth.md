@@ -23,7 +23,8 @@ acceptance:
   - Every family skill is read-only or propose-before-post; none
     transitions, promotes, or announces without explicit maintainer
     confirmation.
-  - The contributor-to-committer path has at least one skill per stage:
+  - >-
+    The contributor-to-committer path has at least one skill per stage:
     first contact, activity tracking, nomination brief, post-vote onboarding.
   - All family skills validate under skill-and-tool-validate with no
     errors.
@@ -62,6 +63,7 @@ state change for human sign-off.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-contributor-growth/`, the contributor-growth family, with its docs in `docs/contributor-growth/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 Skills ship in two plugins, each reachable through a `skills/<dir>`
 symlink:
 `plugins/magpie-contributor-growth/skills/<alias>/SKILL.md`
@@ -271,6 +273,10 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   For a name-match row the maintainer can cycle through its candidates.
   Submitting stages `.magpie-identity-map-action.json` (version 1, one decision per row) and closes the pane.
   The `identity-map` skill names the command as an optional, Claude Code-only alternative; its text table stays the universal fallback.
+  Its `pane-handoff.md` (#3000) gives both file shapes: the skill writes the queue file (string `candidates` with a `selectedCandidate` among them, and a per-row default `decision`) before asking for confirmation,
+  uses the action file only when its version is 1, its handle and context match the run, every channel is a queued row and every decision is a known value (otherwise it ignores the file and says so),
+  treats a valid file as pre-selections that still need the maintainer's explicit confirmation before Step 2c (an `edit` still needs the corrected handle),
+  and deletes both files on cancel and after the run; both file names are gitignored.
 
 ## Behaviour & contract
 

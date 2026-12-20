@@ -670,6 +670,9 @@ pmcs = ["magpie"]
     "rollup-amend-latest",
     "rollup-append",
     "rollup-fold",
+    "release-plan-get",
+    "release-plan-put",
+    "release-plan-issue-get",
 ]
 "security-issue-triage" = [
     "compare-behind",

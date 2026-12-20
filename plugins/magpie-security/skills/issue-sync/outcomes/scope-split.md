@@ -19,7 +19,7 @@ Relative links are rooted one level deeper than in `SKILL.md`.
      full discussion history."*
      Create it through vetted-ops, never a raw `gh issue create` (the agent-guard blocks a raw create whose body carries report text):
      write the title and the body to files in the vetted-ops workspace, then run
-     `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync issue-create-labeled <title-file> <body-file> '["<scope>", "security issue"]'`
+     `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync issue-create-labeled <title-file> <body-file> '["<scope>", "security issue"]'`
      (the label array is JSON; add `cve allocated` when the CVE is shared, per item 3).
      The caller needs `issue-create-labeled` in the adopter's vetted-ops policy ([canonical grants](../../../../../tools/vetted-ops/README.md#configuration)).
      On exit `5` (a label the policy does not list), follow [unlisted-value-ask.md](../unlisted-value-ask.md).

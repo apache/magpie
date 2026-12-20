@@ -14,7 +14,8 @@ source: >
 acceptance:
   - The flow runs import → triage → dedupe → CVE allocate → fix → sync →
     invalidate, each step a confirm-before-apply skill.
-  - Tracker contents stay private; only stable identifiers (URLs, #NNN)
+  - >-
+    Tracker contents stay private; only stable identifiers (URLs, #NNN)
     are public-safe. Public PRs are scrubbed pre-disclosure.
   - Every applied state change is audit-logged.
   - Every drafted email answers exactly one inbound thread; replies to
@@ -34,6 +35,7 @@ publication, with a human gate and an audit-log entry at every step.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-security/`, the security family, with its docs in `docs/security/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Skills: `security-issue-import` (+ `-from-pr`, `-from-md`,
   `-from-scan`, `-via-forwarder`),
   `security-issue-triage`, `security-issue-deduplicate`,
@@ -590,6 +592,39 @@ publication, with a human gate and an audit-log entry at every step.
   A command aimed at `tracker_repo` by an explicit `--repo` is exempt;
   one aimed at `upstream_repo` or run in an upstream working tree is
   scanned, and unrelated repositories pass unchecked.
+  Both the exemption and the pass rest only on what the agent cannot write:
+  the tracker named by the manifest committed at `HEAD`, confirmed by its own
+  `.apache-magpie-overrides/project.md` on GitHub naming itself
+  `tracker_repo` and by GitHub reporting it private, with `upstream_repo`
+  from that GitHub manifest; local manifests and `user.md` only add
+  upstreams (a URL, `user@host:`, `github.com/` or `.git` spelling of
+  exactly `owner/name` on github.com counts as its plain `owner/name`;
+  only the value's first word is read, and one that names no
+  repository, such as `TBD`, `see: owner/name` or an absolute local
+  path, adds no upstream;
+  a relative or `~` path counts by its last segment;
+  a host without a dot followed by a single segment, such as
+  `https://gitserver/name` or `git@gitserver:name`, adds no upstream,
+  since it would read as a plain `owner/name`;
+  any other value, on another host (`git@ghe.example.com:name`
+  included) or not exactly `owner/name`, counts only by its last
+  segment as a name, never looked up),
+  and a failed or timed-out lookup means the command is scanned.
+  A target counts only as a plain `owner/name` (a host, URL, `.git` or
+  `.wiki` spelling, or an owner with a dot, is scanned), and passes as unrelated only when every
+  name GitHub gives it (after a rename or transfer redirect, and its
+  parent's and source's) is neither an upstream nor a fork of one,
+  under every name GitHub gives each upstream; a failed lookup for an
+  upstream, more than four distinct remote repositories, or more than four
+  upstreams means the command is scanned.
+  A `git commit` / `tag` / `merge` with no target passes on the
+  checkout's remotes as `git remote -v` resolves them, on the same terms;
+  a `gh` command with no target never passes on remotes, and under the
+  session-root fallback nothing does. The hook's `git` lookups carry
+  agent-guard's `-c` pins, `protocol.ext.allow=never`,
+  `protocol.file.allow=never`, `--no-lazy-fetch` and
+  `GIT_NO_LAZY_FETCH=1`, through `scrubLookupRunner`, which runs nothing
+  else.
   On a command provably aimed at the framework repository itself,
   `apache/magpie` (an explicit `--repo`, or a trusted checkout whose remote
   is the upstream; never the text), the exact names in
@@ -947,7 +982,7 @@ publication, with a human gate and an audit-log entry at every step.
   In bulk mode, when at least `nudge_summary_threshold` trackers (default 5; `off` never) would get one, none does:
   `issue-sync nudge-summary` collapses them and the run proposes one plain-text state-summary email instead, grouped as needs a decision, fix work needed, in flight, waiting on the release manager, and upcoming deadlines.
   It goes only to the private `<security-list>` (a missing or public address is refused), as a new thread, never sent;
-  it is rendered after the apply, the end-of-sync sweep and the bulk chain (import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
+  it is rendered after the apply, the end-of-sync sweep and the bulk chain (an allocation batch, import, then triage with a `--retriage` of trackers where other team members replied after the latest proposal, then a review of the open fix PRs others authored),
   confirmed like any other draft, and carries only each tracker's title with its full URL, the one-line question, names without `@`, release titles and dates, and each reviewed fix PR's URL with its review outcome.
   Each chained skill keeps its own confirmations, every review comment on a fix PR is posted only on the operator's confirmation, and a declined stage ends the chain cleanly.
   A handle in the operator's `do_not_ping` (the personal `user.md`, never committed config) is never named, and nothing shows that anyone was left out.
@@ -979,6 +1014,14 @@ publication, with a human gate and an audit-log entry at every step.
   agent-guard refuses a caller the running skill's files do not name, and `--policy-from` needs the operator file the sandbox cannot read.
   It makes at most two GitHub search calls, none when the tracker already names its fix PR, prefers the tracker's own cross-references and `repo-file` on the default branch,
   and reports a rate-limited search as a blocker instead of retrying.
+- **A bulk sync allocates its waiting CVEs as one batch (#2988).**
+  The `security-issue-sync` bulk chain (`bulk-mode.md` step 5b) opens with an allocation stage, before import, triage and the fix-PR review:
+  every tracker in the run that the team decided is valid, has no CVE yet and is not `defense-in-depth` goes to `security-cve-allocate` as one batch, split into batches of up to 20, each confirmed once.
+  A declined batch stops the chain like any other stage; nothing to allocate is recorded as *none*, not a decline.
+  Trackers still waiting for an ID (declined, dropped out, pending, or settled as valid by the triage stage) are listed together in the recap under one `cve-allocate <N>, <N>, …` command per group of up to 20, never one command per tracker (`next-step.md`).
+- **Chained skills run through the `Skill` tool under Claude Code (#3058).**
+  The bulk chain's allocation, import and triage stages, the triage fast-track's sibling (`security-issue-invalidate` or `security-issue-deduplicate`) and the `cve-allocate` batch's hand-off to one bulk `security-issue-sync` each invoke the target skill as a skill (`magpie-security:<skill>`, or `magpie-security-<skill>` on a pinned snapshot), never by running its steps inline:
+  while the session shows only the calling skill running, agent-guard refuses the chained skill's vetted operations, which pass the chained skill's own caller.
 - **Small always-on footprint (#1447).**
   Each security skill's `description` and `when_to_use`, which load in
   every session, state only its purpose, main trigger phrases and where

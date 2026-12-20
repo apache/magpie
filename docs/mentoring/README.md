@@ -111,7 +111,7 @@ confirmation in-session.
 
 The generated table under
 [*Before the first run*](install.md#before-the-first-run) lists every file these skills
-read. The [spec's adopter-contract section](spec.md#adopter-contract) documents
+read. The [spec's adopter-contract section](../../tools/spec-loop/specs/mentoring-mode.md#adopter-contract) documents
 the keys inside each one.
 
 ## Status
@@ -135,7 +135,7 @@ uv run --project tools/pilot-report-validator pilot-report-validate <your-report
   mode definition, contributor-empowerment framing.
 - [`docs/modes.md` § Mentoring](../modes.md#mentoring) —
   current implementation status.
-- [`spec.md`](spec.md) — full Agentic Mentoring spec: tone guide, hand-off
+- [`mentoring-mode.md`](../../tools/spec-loop/specs/mentoring-mode.md) — full Agentic Mentoring spec: tone guide, hand-off
   protocol, adopter contract.
 - [`projects/_template/README.md`](../../plugins/magpie-setup/templates/README.md) —
   adopter scaffold index.

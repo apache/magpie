@@ -62,7 +62,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   `gh api 'repos/<tracker>/issues?milestone=<ms-number>&state=open&per_page=1' --jq 'length'`,
   with `<ms-number>` the milestone's number (not its title, and not the tracker's `<N>`) from the Step 1a fetch
   — if it returns `0` and the milestone is still `open`, close it with
-  `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync milestone-close <ms-number>`
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync milestone-close <ms-number>`
   (without vetted-ops: PATCH `state=closed` on `repos/<tracker>/milestones/<ms-number>`).
   This applies to a GitHub tracker only: on another `tracker.platform` milestones are free values that are never closed, and vetted-ops refuses `milestone-close`, so skip the step.
   Do not auto-close an empty milestone whose trackers were closed for other reasons than Step 15 (e.g. `duplicate` / `invalid`):

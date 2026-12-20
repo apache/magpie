@@ -30,6 +30,7 @@
       }
     ],
     "tools/agent-isolation/container-gateway-hook.sh": [],
+    "tools/agent-isolation/gpg-touch-overlay-describe.py": [],
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py": [],
     "tools/agent-isolation/gpg-touch-overlay-window.py": [],
     "tools/agent-isolation/gpg-touch-overlay.sh": [],

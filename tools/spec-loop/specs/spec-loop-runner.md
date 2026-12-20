@@ -23,7 +23,8 @@ acceptance:
     Cursor, Antigravity CLI, OpenCode, Kiro, Grok Build, Pi, and Goose.
   - The update marker `tools/spec-loop/.last-sync` is owned by the runner,
     not by the prompt.
-  - At most one loop runs per checkout: a second start while a lock is
+  - >-
+    At most one loop runs per checkout: a second start while a lock is
     held prints `already_running` and exits 0, so a scheduler records a
     skipped run rather than a failure.
 ---
@@ -155,7 +156,7 @@ sandbox, and stop without pushing or opening a PR.
 | OpenCode | positional prompt to `opencode run` | launched from repo root | `--auto` | `--model` | `--format json` for stream JSON | external sandbox and OpenCode policy |
 | Pi | `-p "<prompt>"` to `pi` | launched from repo root | none — Pi has no approval flag; the user-scope Magpie extension refuses every asked command when there is no UI | `--model` |
 | Goose | `run --no-session -t "<prompt>"` to `goose` | launched from repo root | none — a non-interactive run cannot answer approve-mode prompts, and outside approve mode the Magpie hook blocks what would need approval | `--model` | `--output-format json` | the Magpie plugin hook (guard, deny rules); the whole process in sandbox-runtime when started through `agent-iso goose` |
-| Kiro | positional prompt to `kiro-cli chat` | launched from repo root | `--no-interactive` | agent config (`.kiro/agents`) | plain text only | external sandbox and the agent-guard `--kiro` hook |
+| Kiro | positional prompt to `kiro-cli chat --v3` | launched from repo root | `--no-interactive --trust-all-tools` (headless Kiro refuses every tool without the trust flag; `--v3` because a headless run without a harness flag runs V2, where the `.kiro/hooks` guard does not apply) | agent config (`.kiro/agents`) | plain text only | external sandbox and the agent-guard `--kiro` hook |
 | Grok Build | `--prompt-file <assembled-prompt>` | `--cwd "$ROOT"` | `--always-approve` | `--model` | `plain`; `streaming-json` for stream JSON | `--deny` blocks `git push` and `gh`; external sandbox and agent guard remain active |
 
 `SPEC_LOOP_EFFORT` is the harness-neutral reasoning-effort band

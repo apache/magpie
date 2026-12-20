@@ -10,7 +10,8 @@ source: >
   MISSION.md § Initial Goals ("cut a first Apache release through the
   standard process within 3 months of resolution adoption"). README.md
   § Skill families (release-management, proposed). Designed spec-first in
-  docs/release-management/ (README.md, process.md, spec.md) plus the
+  docs/release-management/ (README.md, process.md) and the per-skill
+  contract now in release-management-skills.md, plus the
   adopter scaffold plugins/magpie-setup/templates/release-management-config.md
   (reached as projects/_template/, #1410).
   All ten skills have since shipped (release-prepare, release-keys-sync,
@@ -21,7 +22,8 @@ acceptance:
   - The family's design (14-step process, per-skill state-change
     boundaries, adopter contract) is reviewable independently of any
     runtime skill; it already is, in docs/release-management/.
-  - Each release-* skill, when it lands, ships flagged `experimental` and
+  - >-
+    Each release-* skill, when it lands, ships flagged `experimental` and
     carries `mode: Drafting` or `mode: Triage` per the skill table.
   - The agent never holds, invokes, or proxies the Release Manager's
     signing key, and never publishes the release; steps 3, 4, 10, 11 emit
@@ -50,10 +52,11 @@ code lands.
 
 ## Where it lives
 
+- Plugin: `plugins/magpie-release-management/`, the release-management family, with its docs in `docs/release-management/`; every skill under its `skills/`, and each skill's eval suite, maps here.
 - Design docs (present today): `docs/release-management/README.md`
   (family overview + skill table), `docs/release-management/process.md`
   (14-step lifecycle, Mermaid flow, label reference),
-  `docs/release-management/spec.md` (per-skill scope and state-change
+  `tools/spec-loop/specs/release-management-skills.md` (per-skill scope and state-change
   boundary), plus the operator runbooks
   `docs/release-management/atr-release-runbook.md`,
   `docs/release-management/svn-release-runbook.md`,
@@ -149,6 +152,7 @@ code lands.
   `values`) and the Step 1 config metadata (`release-config load`), with
   shared rules (version / RC format, approver roster, ASF identity,
   automated-signing offer, archive destination) implemented once.
+  A config path it reports relative to the project root is written with `/` on every platform, Windows included (#3020).
   `render_dist_url` fills `<project>` in `release_dist_url_template` from
   `project_dist_name`, so preflight's `staging_url` / `target_url` carry no
   literal placeholder (#2451).
@@ -239,6 +243,12 @@ code lands.
   `promote`, `rc-cut` and `vote-draft` into `failure-modes.md`, and `rc-cut`
   into `without-secure-setup.md` and `reproducibility-self-check.md`
   (#2507, #2517).
+  To keep each body under the skill-body load cap, whole steps moved,
+  unchanged, behind `Full procedure:` pointers:
+  `rc-cut` Steps 1, 3 and 5 into `build-configuration.md`, `staging.md` and
+  `hand-back.md`; `vote-draft` Step 1 into `rc-metadata.md`; `promote`
+  Steps 1 and 3 into `release-metadata.md` and `hand-back.md`; and
+  `verify-rc` Steps 2, 4 and 6 into `artefact-checks.md`.
   Since #1604–#1625 every skill in the family also keeps its prerequisites
   and references in `prerequisites.md` / `references.md` and loads one file
   per outcome, backend or classification (`outcomes/`, `backends/`,
@@ -422,7 +432,7 @@ code lands.
 ## Validation
 
 ```bash
-test -f docs/release-management/spec.md
+test -f tools/spec-loop/specs/release-management-skills.md
 test -f docs/release-management/process.md
 test -f plugins/magpie-setup/templates/release-management-config.md
 test -L projects/_template

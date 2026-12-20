@@ -8,7 +8,7 @@ Read from [Step 7](apply.md#step-7--apply-confirmed-imports) when two or more im
 ## Batched phases
 
 With two or more confirmed imports, read `approval.private_tracker_writes` from
-`uvx --from ~/.claude/magpie/vetted-ops vetted-op-read policy`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy`.
 When it is `batch` or `none`, run the tracker writes below as batches
 ([vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)) instead of one call each.
 A batch cannot use a number an earlier entry of the same batch creates, so each phase is its own batch:

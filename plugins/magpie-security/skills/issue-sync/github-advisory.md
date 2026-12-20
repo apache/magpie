@@ -275,7 +275,7 @@ Run `<sm> ghsa-route` with `change: reporter_reply` and the `comments_api_status
   On confirmation, write the body to a file in the vetted-ops workspace and post it:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-sync advisory-comment <GHSA> <body-file>
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-sync advisory-comment <GHSA> <body-file>
   ```
 
   (or `gh api --method POST /repos/<upstream>/security-advisories/<GHSA>/comments -F body=@<body-file>` where vetted-ops is not set up).

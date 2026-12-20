@@ -30,9 +30,14 @@ import pytest
 
 AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
 #: The in-repo launcher, standing in for the installed `~/.local/bin/magpie-python`.
-LAUNCHER_DIR = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
-WITH_LAUNCHER = {**os.environ, "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}"}
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+LAUNCHER_DIR = (
+    Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
+)
+WITH_LAUNCHER = {
+    **os.environ,
+    "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}",
+}
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 def _frontmatter(agent: Path = AGENT) -> list[str]:
@@ -96,7 +101,15 @@ def test_offline_gatherer_has_no_remote_or_mutating_tool() -> None:
 def test_shipped_gatherer_matches_its_source(name: str) -> None:
     """Install copies the protected plugin payload, not the writable checkout."""
     root = AGENT.parents[3]
-    shipped = root / "plugins" / "magpie-security-tools" / "tools" / "agent-isolation" / "agents" / name
+    shipped = (
+        root
+        / "plugins"
+        / "magpie-security-tools"
+        / "tools"
+        / "agent-isolation"
+        / "agents"
+        / name
+    )
     assert shipped.read_bytes() == AGENT.with_name(name).read_bytes()
 
 
@@ -159,7 +172,7 @@ def test_a_saved_read_and_a_quoted_phrase_pass(command: str) -> None:
         f'{READ} --caller x repo-pr-search "unclosed',
         f'{READ} --caller x repo-pr-search "a"b',
         f'{READ} --caller x repo-pr-search "line\nrm -rf ~"',
-        f"{READ} --caller x repo-pr-search 'it'\''s'",
+        f"{READ} --caller x repo-pr-search 'it'''s'",
         f'{READ} --caller x repo-pr-search "a"; rm -rf ~',
         f'{READ} --caller x repo-pr-search ""',
         f"{READ} --caller x pr-view 1; rm -rf ~",
@@ -169,7 +182,14 @@ def test_a_saved_read_and_a_quoted_phrase_pass(command: str) -> None:
         f"{READ} --caller x pr-view 1\nrm -rf ~",
         READ,
         "uvx --from /tmp/evil vetted-op-read --caller x pr-view 1",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller x pr-comment 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller x pr-comment 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op --caller x pr-view 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-checks x",
+        "/tmp/evil/launcher/vetted-op vetted-op-read --caller x pr-view 1",
+        # The direct uv spellings bypass the protected uv cache.
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view 1",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view 1",
+        "MAGPIE_VETTED_OPS_UV_CACHE=/tmp/c ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x pr-view 1",
         "cat ~/.ssh/id_rsa",
         "",
     ],
@@ -183,14 +203,20 @@ def test_anything_else_is_denied(command: str) -> None:
     [
         pytest.param("not json", WITH_LAUNCHER, id="malformed-input"),
         pytest.param(
-            json.dumps({"tool_input": {"command": "rm -rf ~"}}), {"PATH": "/nonexistent"}, id="no-launcher"
+            json.dumps({"tool_input": {"command": "rm -rf ~"}}),
+            {"PATH": "/nonexistent"},
+            id="no-launcher",
         ),
     ],
 )
 def test_a_guard_that_cannot_run_blocks(stdin: str, env: dict[str, str] | None) -> None:
     """Claude Code runs the command on any exit but 2, so a crash must exit 2."""
     result = subprocess.run(
-        ["/bin/bash", "-c", _hook_command()], input=stdin, capture_output=True, text=True, env=env
+        ["/bin/bash", "-c", _hook_command()],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
     )
     assert result.returncode == 2
     assert "blocked" in result.stderr
@@ -221,7 +247,11 @@ def test_a_missing_launcher_prints_the_commands_that_install_it(tmp_path: Path) 
 def test_with_no_plugin_copy_the_message_still_names_both_steps(tmp_path: Path) -> None:
     env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
     result = subprocess.run(
-        ["/bin/sh", "-c", _hook_command()], input="{}", capture_output=True, text=True, env=env
+        ["/bin/sh", "-c", _hook_command()],
+        input="{}",
+        capture_output=True,
+        text=True,
+        env=env,
     )
     assert result.returncode == 2
     assert "uv python install 3.14" in result.stderr

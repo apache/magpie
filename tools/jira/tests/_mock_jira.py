@@ -111,6 +111,10 @@ def run_bridge(
         "PYTHONPATH": str(SRC),
         "ISSUE_TRACKER_URL": url,
     }
+    if os.name == "nt":
+        # Path.home() uses USERPROFILE, and SSL initialization needs SystemRoot.
+        env["USERPROFILE"] = str(home)
+        env["SystemRoot"] = os.environ["SystemRoot"]
     if token:
         env["JIRA_API_TOKEN"] = token
     if token_host:

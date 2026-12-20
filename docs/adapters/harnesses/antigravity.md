@@ -346,6 +346,10 @@ Remove the Magpie `permissions` rules only on the operator's approval; preserve 
 - **Workspace hooks:** Antigravity write-protects `.agents/` for sandboxed commands, so a sandboxed command cannot create `.agents/hooks.json` or `.agents/mcp_config.json`; native edits remain covered by the shipped deny.
   A hook already present in a repository still runs outside the sandbox in the next session, so treat an unexpected `.agents/hooks.json` or `.agents/mcp_config.json` as untrusted and remove it before starting `agy`.
 - **Plugin location:** the CLI stages a plugin as a full copy of the repository, `tools/` included, at `~/.gemini/config/plugins/<name>/`, not the `~/.gemini/antigravity-cli/plugins/` the upstream docs name. If a later version moves it, the guard path in `hooks.json` stops resolving and the hook denies every shell call, naming `agy plugin list --json`; repoint the hook at the new path.
+- **Marketplace catalogues:** `agy plugin install <family>@apache-magpie` does not work.
+  CLI 1.5.31 resolves `<plugin>@<marketplace>` only for a marketplace it already knows and offers no command to add one, so it answers `unknown marketplace: apache-magpie`.
+  Its validator also rejects Magpie's catalogues (`.claude-plugin/marketplace.json` and the root `marketplace.json`): an entry must point at a remote archive pinned by `sha256`, with a `version`, and repository-relative, `local`, `github` and `git` sources are refused.
+  Install the repository root as [the plugin install page](../../setup/marketplace-install.md#google-antigravity) shows; it carries every family.
 - **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS. Linux, Windows, the App, the IDE, and authenticated MCP workflows remain unverified.
 
 ## Developer checks

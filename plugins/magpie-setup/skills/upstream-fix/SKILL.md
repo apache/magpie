@@ -183,14 +183,14 @@ Build 2–3 queries from the quirk's distinctive tokens (a file name, a symbol o
 Run them as vetted reads, each as a command of its own, through `apache/magpie`'s own policy. From `<framework-clone>`:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup-upstream-fix repo-issue-search "<distinctive token>"
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup-upstream-fix repo-pr-search "<distinctive token>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup-upstream-fix repo-issue-search "<distinctive token>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup-upstream-fix repo-pr-search "<distinctive token>"
 ```
 
 From an adopter repo, add `--policy-from <framework-clone>`, the clone's absolute path, which must be a `checkouts` entry of your `operator-git.toml` (as Step 5 already needs):
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup-upstream-fix --policy-from <framework-clone> repo-issue-search "<distinctive token>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup-upstream-fix --policy-from <framework-clone> repo-issue-search "<distinctive token>"
 ```
 
 Never run them with the adopter's own policy: its `[repos] upstream` is the adopter's project, not `apache/magpie`.
@@ -244,7 +244,7 @@ When no `[git]` values are configured there, hand the user the equivalent comman
    Write the body to `<workspace>/upstream-fix-pr-body.md`, show the user the title and body, and on confirmation open the PR:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller setup-upstream-fix git-pr-create \
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller setup-upstream-fix git-pr-create \
      <worktree> fix/<short-description> "fix(<area>): <summary>" <workspace>/upstream-fix-pr-body.md
    ```
 

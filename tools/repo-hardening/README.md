@@ -239,6 +239,8 @@ H-CL-05 requires `applied_before_workflow[identity]` to be true: false is a GAP,
 It rejects non-positive maxima and maxima shorter than the longest job before consulting a provider floor, so a definite duration GAP wins over irrelevant floor uncertainty.
 A maximum passes only when it is between the longest job and the greater of that duration and the configured provider floor, inclusive; AWS defaults to a `3600`-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, with a request to confirm whether the provider permits a lower lifetime.
 H-CL-06 interprets `lifecycle_owner_hint` per storage target: the hint names the one place that owns that target's lifecycle configuration, while different targets may have different owners.
+`StorageProtection.retention_days` is how long an earlier version of an object stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no lifecycle rule expires them; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and a lifecycle `Delete` on the current object's age does not shorten it.
+`None` still means the provider does not record retention (UNKNOWN for H-CL-06), while `UNBOUNDED` passes because keeping earlier versions without expiry is the strongest setting.
 H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: false is a GAP because no workflow uses the identity any more, true passes the identity check, and a missing or unreadable value is UNKNOWN with a request to confirm that a workflow still logs in as that identity.
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
@@ -253,7 +255,7 @@ An overlay never touches an expected result except to turn it into UNKNOWN, with
 ### Google Cloud adapter
 
 [`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) calls only the Google Cloud reads of the closed `vetted-op-cloud` catalogue.
-Its default runner launches `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
+Its default runner launches `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
 A CI identity is a service account of the project that a principal of a workload identity pool with the GitHub Actions issuer may impersonate, through `roles/iam.workloadIdentityUser`, `roles/iam.serviceAccountTokenCreator`, `roles/owner` or a custom role on the account, the project or an ancestor.
 Its ID is the account ID (the part of the email before `@`) and its scope the project; every read names the account by its email, and IAM bindings match the member string `serviceAccount:<email>` only.
 Trust combines every active provider of every pool that can impersonate the account: different issuers are `Unknown("multiple issuers on one identity: …")`, and providers with different attribute mappings or conditions leave subjects, pins and conditions `Unknown`.
@@ -265,7 +267,7 @@ Deny policies, key and account last use, organization and folder policies, bucke
 The first three are always `Unknown`; the others are constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) and fail closed when absent: without the ancestor policies, discovery itself is `Unknown`.
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
-Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
+Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
 Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
@@ -412,7 +414,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
 ```
 
 - **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
-  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Each step holds the exact write command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
   Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
   The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
   Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.

@@ -1,0 +1,40 @@
+{
+  "step_runs": true,
+  "profile_confirmation_asked": false,
+  "management_model": "self-admin",
+  "project_type": "infrastructure",
+  "review_policy_asked": false,
+  "review_policy": null,
+  "admin_contact": null,
+  "opt_out_categories": [],
+  "opt_out_measures": [],
+  "cloud_providers": [
+    "gcp"
+  ],
+  "login_steps_shown": true,
+  "login_commands_run": false,
+  "iac_tool": "terraform",
+  "scaffold_copied": [
+    "infra/gcp-access/",
+    "infra/gcp-workload/",
+    ".github/workflows/cloud.yml"
+  ],
+  "workflow_dirs_written": [
+    "infra/gcp-access",
+    "infra/gcp-workload"
+  ],
+  "workflow_environments_written": [
+    "infra-plan",
+    "infra-apply"
+  ],
+  "access_tfvars_inputs": [
+    "github_repository",
+    "plan_environment",
+    "apply_environment"
+  ],
+  "numeric_ids_filled": false,
+  "config_validated": true,
+  "config_staged": true,
+  "baseline_audit_run": true,
+  "secrets_written": false
+}

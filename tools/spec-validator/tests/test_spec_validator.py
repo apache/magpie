@@ -34,6 +34,7 @@ from spec_validator import (
     extract_section_headings,
     family_count_claims,
     find_repo_root,
+    frontmatter_plain_scalar_hazards,
     get_section_body,
     has_acceptance_items,
     known_gap_bullets,
@@ -279,6 +280,38 @@ class TestExtractSectionHeadings:
         headings = extract_section_headings(text)
         assert "Section A" in headings
 
+    def test_backtick_fenced_heading_is_ignored(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```\n"
+        assert "Hidden" not in extract_section_headings(text)
+
+    def test_tilde_fenced_heading_is_ignored(self) -> None:
+        text = "# Title\n\n~~~markdown\n## Hidden\n~~~\n"
+        assert "Hidden" not in extract_section_headings(text)
+
+    def test_other_fence_character_does_not_close_fence(self) -> None:
+        text = "# Title\n\n~~~markdown\n```\n## Hidden\n~~~\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_shorter_fence_does_not_close_fence(self) -> None:
+        text = "# Title\n\n````markdown\n```\n## Hidden\n````\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_closing_fence_may_have_trailing_spaces(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```  \n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_backtick_in_info_string_is_not_a_fence(self) -> None:
+        text = "# Title\n\n```foo`bar\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_heading_after_closed_fence_is_found(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n```\n\n## Visible\n"
+        assert extract_section_headings(text) == {"Visible"}
+
+    def test_unclosed_fence_runs_to_end_of_document(self) -> None:
+        text = "# Title\n\n```markdown\n## Hidden\n"
+        assert "Hidden" not in extract_section_headings(text)
+
 
 class TestGetSectionBody:
     def test_returns_section_content(self) -> None:
@@ -293,6 +326,28 @@ class TestGetSectionBody:
         body = get_section_body(_VALID_SPEC, "What it does")
         assert body is not None
         assert "Where it lives" not in body
+
+    def test_fenced_headings_do_not_end_section(self) -> None:
+        text = """# Title
+
+## Validation
+
+~~~markdown
+## Known gaps
+## X
+~~~
+
+```bash
+pytest
+```
+
+## Known gaps
+"""
+        body = get_section_body(text, "Validation")
+        assert body is not None
+        assert "## Known gaps\n## X" in body
+        assert "pytest" in body
+        assert validation_has_code_block(text) is True
 
 
 class TestValidationHasCodeBlock:
@@ -494,6 +549,66 @@ class TestValidateFrontmatter:
 
 
 # ---------------------------------------------------------------------------
+# frontmatter_plain_scalar_hazards — items a real YAML parser rejects
+# ---------------------------------------------------------------------------
+
+
+def _fm(*acceptance: str) -> str:
+    """A spec head whose acceptance list is the given raw lines; front matter starts on line 4."""
+    items = "\n".join(acceptance)
+    return (
+        "<!-- SPDX-License-Identifier: Apache-2.0\n"
+        "     https://www.apache.org/licenses/LICENSE-2.0 -->\n\n"
+        f"---\ntitle: T\nacceptance:\n{items}\n---\n\n## What it does\n"
+    )
+
+
+class TestFrontmatterPlainScalarHazards:
+    def test_clean_items_pass(self) -> None:
+        text = _fm("  - A plain item", "    continued on the next line.", "  - Another, with (parens).")
+        assert frontmatter_plain_scalar_hazards(text) == []
+
+    def test_colon_space_in_continuation_is_reported_on_the_item_line(self) -> None:
+        text = _fm("  - First item.", "  - A floor, never a ceiling", "    rule: it does not limit.")
+        hazards = frontmatter_plain_scalar_hazards(text)
+        assert [line for line, _ in hazards] == [8]
+        assert "mapping key" in hazards[0][1]
+
+    def test_trailing_colon(self) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm("  - One skill per stage:", "    first, then next."))
+
+    def test_hash_after_space_starts_a_comment(self) -> None:
+        hazards = frontmatter_plain_scalar_hazards(_fm("  - Only identifiers (URLs, #NNN) are public."))
+        assert hazards and "comment" in hazards[0][1]
+
+    def test_hash_inside_a_word_is_fine(self) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm("  - Links use issue#123 and C# names.")) == []
+
+    @pytest.mark.parametrize("first", ["`", "@", "*", "&", "!", "%", "["])
+    def test_reserved_first_character(self, first: str) -> None:
+        hazards = frontmatter_plain_scalar_hazards(_fm(f"  - {first}config` writes only the personal layer."))
+        assert hazards and "reserved" in hazards[0][1]
+
+    def test_folded_block_scalar_is_fine(self) -> None:
+        text = _fm("  - >-", "    A floor, never a ceiling: it does", "    not limit (URLs, #NNN).")
+        assert frontmatter_plain_scalar_hazards(text) == []
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_quoted_item_is_fine(self, quote: str) -> None:
+        assert frontmatter_plain_scalar_hazards(_fm(f"  - {quote}A rule: quoted.{quote}")) == []
+
+    def test_validate_frontmatter_reports_it_as_hard(self, tmp_path: Path) -> None:
+        text = _fm("  - Mentorship is intrinsic: the agent reviews.")
+        text = text.replace("title: T\n", "title: T\nstatus: stable\nkind: feature\nmode: infra\nsource: x\n")
+        violations = validate_frontmatter(tmp_path / "s.md", text)
+        assert [(v.line, v.hard) for v in violations] == [(11, True)]
+        assert "- >-" in violations[0].message
+
+    def test_no_frontmatter(self) -> None:
+        assert frontmatter_plain_scalar_hazards("# Just a README\n") == []
+
+
+# ---------------------------------------------------------------------------
 # validate_body
 # ---------------------------------------------------------------------------
 
@@ -517,6 +632,20 @@ class TestValidateBody:
         p = tmp_path / "spec.md"
         violations = validate_body(p, text_no_section)
         assert any(section in v.message for v in violations)
+
+    @pytest.mark.parametrize(
+        "fence",
+        ["```markdown", "~~~markdown"],
+        ids=["backtick-fence", "tilde-fence"],
+    )
+    def test_required_heading_only_in_fence_is_missing(self, tmp_path: Path, fence: str) -> None:
+        closing_fence = fence[:3]
+        text = _make_spec().replace(
+            "## Where it lives\n\nContent.",
+            f"## Example\n\n{fence}\n## Where it lives\n{closing_fence}",
+        )
+        violations = validate_body(tmp_path / "spec.md", text)
+        assert any("Where it lives" in violation.message for violation in violations)
 
     def test_validation_without_code_block(self, tmp_path: Path) -> None:
         text = _make_spec()
@@ -797,6 +926,40 @@ def _spec_with_gaps(gaps: str, body_extra: str = "") -> str:
 
 
 class TestGapPredicates:
+    def test_fenced_known_gaps_heading_before_real_section_is_ignored(self) -> None:
+        text = _VALID_SPEC.replace(
+            "```bash\npytest\n```",
+            "```markdown\n## Known gaps\n\n- **Fenced example.**\n```",
+        )
+        assert known_gap_bullets(text) == [(46, "- `stable`; no gaps at this time.")]
+
+    def test_fenced_heading_inside_known_gaps_does_not_end_section(self) -> None:
+        text = _spec_with_gaps(
+            """\
+            - **First.**
+
+            ```markdown
+            ## Foo
+            ```
+
+            - **Second.**
+            """
+        )
+        assert known_gap_bullets(text) == [(46, "- **First.**"), (52, "- **Second.**")]
+
+    def test_fenced_content_inside_bullet_is_excluded(self) -> None:
+        text = _spec_with_gaps(
+            """\
+            - **Gap.** Before the example.
+              ````markdown
+              ```
+              fenced continuation
+              ````
+              After the example.
+            """
+        )
+        assert known_gap_bullets(text) == [(46, "- **Gap.** Before the example.\n  After the example.")]
+
     def test_bullets_are_split_and_fenced_examples_skipped(self) -> None:
         text = _spec_with_gaps(
             """\

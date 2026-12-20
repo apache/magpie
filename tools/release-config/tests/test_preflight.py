@@ -519,7 +519,7 @@ PROJECT_TEMPLATE = "https://dist.apache.org/repos/dist/<bucket>/<project>/<versi
 
 
 def test_the_project_placeholder_in_the_dist_template_is_filled(project, preflight):
-    # docs/release-management/spec.md spells the svnpubsub template with <project>.
+    # tools/spec-loop/specs/release-management-skills.md spells the svnpubsub template with <project>.
     root = project({"release_dist_url_template": PROJECT_TEMPLATE})
     rc_cut = preflight(root, "rc-cut", "1.1.0", "rc1")
     assert rc_cut["ok"], rc_cut

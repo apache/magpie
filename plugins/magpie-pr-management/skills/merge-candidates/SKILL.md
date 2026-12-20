@@ -260,8 +260,8 @@ With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of t
 **Step 1 — save the reads:**
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save express-ready.json gql-pr-express-ready "ready for maintainer review"
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save action-required.json runs-action-required
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save express-ready.json gql-pr-express-ready "ready for maintainer review"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-merge-candidates [--policy-from <checkout>] --save action-required.json runs-action-required
 ```
 
 For `pr:<N>`, save `gql-pr-express-one <N>` as `express-one-<N>.json` instead of the sweep.

@@ -721,5 +721,6 @@ substrate:setup:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/comdev-mcp-check/**'
               - 'tools/repo-health-config/**'
               - 'tools/setup-preflight/**'
