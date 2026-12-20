@@ -70,7 +70,10 @@
 # with a `report` job that posts its result as commit statuses under the
 # required checks' names (`dispatch-statuses.yml`); a status belongs to the
 # commit, so the PR sees it. `open-pr` then deletes the held `pull_request`
-# runs, so there is nothing to approve, and the PR opens ready.
+# runs, so there is nothing to approve, and the PR opens ready. The one
+# exception is `skill-size.yml`: it measures only skill and agent-instruction
+# files, which a bump does not change, so unless the bump does, `open-pr` posts
+# the `skill-size` status itself and starts no run.
 #
 # It used to open as a draft, so that pressing *Ready for review* raised the
 # real event that started the checks. On GitHub's redesigned pull request page
@@ -221,6 +224,8 @@ jobs:
       actions: write
       contents: read
       pull-requests: write
+      # Posting the `skill-size` status when there is nothing to measure.
+      statuses: write
     steps:
       - name: Create the pull request
         env:
@@ -254,12 +259,29 @@ jobs:
           # This PR's own `pull_request` runs are held for approval, so start
           # the workflows behind its required checks here, before it exists:
           # a failed dispatch then leaves no PR behind.
+          # skill-size measures only skill and agent-instruction files (any
+          # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`), which a bump
+          # does not change: then post its status here instead of starting a
+          # run. Only a bump that does change one dispatches it.
+          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
+          changed=$(gh api "repos/$REPO/compare/main...$sha" --jq '.files[].filename')
+          workflows=(ci.yml rat.yml zizmor.yml)
+          measured=false
+          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$' <<< "$changed"; then
+            workflows+=(skill-size.yml)
+            measured=true
+          fi
           # `gh workflow run` prints the new run's URL; keep them for the PR.
           runs=""
-          for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
+          for workflow in "${workflows[@]}"; do
             run_url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH")
             runs+="- \`$workflow\`: $run_url"$'\n'
           done
+          if [[ "$measured" == false ]]; then
+            gh api "repos/$REPO/statuses/$sha" -f state=success -f context=skill-size \
+              -f description="No skill or agent-instruction file changed" >/dev/null
+            runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
+          fi
           url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
@@ -278,7 +300,6 @@ jobs:
           # check this commit, so delete the held ones: with nothing to approve,
           # the PR shows no *Approve workflows* button. They appear a few
           # seconds after the PR event, so keep looking for a minute.
-          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
           for _ in $(seq 12); do
             sleep 5
             for id in $(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required" \

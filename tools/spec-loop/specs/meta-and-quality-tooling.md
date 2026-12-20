@@ -595,6 +595,11 @@ trustworthy as it grows.
   result as commit statuses under the required checks' names
   (`dispatch-statuses.yml`), and `open-pr` deletes the held runs and
   comments on the PR with a link to each dispatched run.
+  `skill-size` is dispatched only when the bump changes a `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise `open-pr` posts its
+  status directly. On an ordinary PR the required `skill-size` job still
+  runs, but skips its setup and measurement when none of those files, the
+  checker or the workflow changed.
   A green PR check is therefore not a
   whole-repo result, which is why a whole-tree prek run before pushing
   is a required pre-flight (#1317; the tests in it are scoped since #1764,

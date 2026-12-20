@@ -77,9 +77,26 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      # The check measures only skills and agent-instruction files (any
+      # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`: `_kind` in
+      # `setup_preflight/oversize.py`). When the change touches none of them,
+      # nor the checker or this workflow, there is nothing to measure: the job
+      # passes without installing anything. It still runs, since `skill-size`
+      # is a required check and one that never reports blocks the PR.
+      - name: Look for a changed skill or agent-instruction file
+        id: scope
+        run: |
+          changed=$(git diff --no-ext-diff --no-renames --name-only HEAD^1 HEAD)
+          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$|^\.github/workflows/skill-size\.yml$|/setup_preflight/oversize\.py$' <<< "$changed"; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "measure=false" >> "$GITHUB_OUTPUT"
+            echo "No skill or agent-instruction file changed: nothing to measure." >> "$GITHUB_STEP_SUMMARY"
+          fi
       # The framework's helpers run on Python 3.14 through `magpie-python`,
       # which only runs an installed interpreter: install it explicitly.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: steps.scope.outputs.measure == 'true'
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
@@ -87,8 +104,10 @@ jobs:
         with:
           enable-cache: false
       - name: Install Python 3.14 (magpie-python never downloads one)
+        if: steps.scope.outputs.measure == 'true'
         run: uv python install 3.14
       - name: Measure changed skills and agent-instruction files
+        if: steps.scope.outputs.measure == 'true'
         env:
           ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-size-accepted') }}
           PYTHONPATH: plugins/magpie-setup/skills/setup
