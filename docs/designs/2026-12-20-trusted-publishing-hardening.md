@@ -13,6 +13,7 @@
     - [Registering trusted publishers](#registering-trusted-publishers)
   - [Guardrails](#guardrails)
   - [Alternatives](#alternatives)
+  - [Named teams in `.asf.yaml` (under discussion)](#named-teams-in-asfyaml-under-discussion)
   - [Decided](#decided)
   - [Open questions](#open-questions)
 
@@ -216,6 +217,38 @@ Not rejected: the templates come first, and a template switches to an action onc
 The tag, build, approval and compare properties hold for npm, Maven Central and crates.io as well.
 Rejected for the audit; only the recipes are per registry.
 
+## Named teams in `.asf.yaml` (under discussion)
+
+H-ASF-01 refuses every team in `.asf.yaml`, so under `asf` the `creation` ruleset, whose only bypass is the release-managers team, goes into an INFRA ticket.
+That is stricter than the configuration service needs, and it holds up projects such as Apache Airflow (INFRA-28857) that want the ruleset in `.asf.yaml`.
+This section proposes letting a project name the teams it has listed; it changes nothing until it is decided.
+
+**What the configuration service does.**
+The [`.asf.yaml` documentation](https://github.com/apache/infrastructure-asfyaml#rulesets) and its
+[rulesets code](https://github.com/apache/infrastructure-asfyaml/blob/main/asfyaml/feature/github/rulesets.py) show that:
+
+- convenience rulesets take `bypass_teams` as team slugs, and the service resolves each slug to an ID through the organisation;
+  a slug it cannot resolve raises an error, which is the failure H-ASF-01 was written against;
+- convenience syntax produces only `deletion`, `non_fast_forward`, `required_signatures`, `required_linear_history`, `pull_request` and `required_status_checks` rules: it has no `creation` rule;
+- raw rulesets are passed through as written, so a raw `bypass_actors` entry of `actor_type: Team` needs the team's numeric `actor_id`;
+- environment `required_reviewers` may be `type: Team` entries, and GitHub ignores a team that is not `visible`.
+
+So a team that is visible and that the service can resolve is safe to name, and the `creation` ruleset can only be written in raw syntax, with the team's numeric ID.
+
+**Proposal.**
+
+- A new key, `repo_health.hardening.asf_teams`, lists the teams a project may name, each as a slug and its numeric ID (`gh api orgs/<org>/teams/<slug> --jq .id`); `publish.release_managers_team` must be one of them.
+- H-ASF-01 becomes ".asf.yaml names only listed teams": a `bypass_teams` slug, a `Team` reviewer or a raw `Team` bypass actor that is not on the list is a GAP, as is a listed team that is not visible when the audit runs with `--repo`.
+- The generated hook keeps refusing every team on a line it cannot check, and accepts a listed team only in a one-line form it can: `bypass_teams: ["<slug>"]`, `- {id: <slug>, type: Team}`, and `- {actor_id: <id>, actor_type: Team, bypass_mode: always}`.
+- Under `asf`, the publish drafts put the `creation` ruleset in the `.asf.yaml` fragment, with the listed ID; the INFRA ticket shrinks to creating the visible release-managers team when the project has none.
+- For Airflow, INFRA-28857 then needs only the team, and the planned `.asf.yaml` change can carry the ruleset.
+
+**Open points.**
+
+1. Whether to ask for a `restrict_creation` key in the convenience syntax of `infrastructure-asfyaml` instead: the ruleset could then name the team by slug, and the list would need no IDs.
+2. Whether a team's visibility should be read at every audit with `--repo`, or confirmed once when the team is listed.
+3. How the list stays in step with the project's release managers; the team's membership is INFRA's, not the project's.
+
 ## Decided
 
 1. Release tags can be created only by release managers (a `creation` rule with a release-managers team as the only bypass), and moved or deleted by no one.
@@ -229,3 +262,4 @@ Rejected for the audit; only the recipes are per registry.
 
 1. A release-managers team in ASF repositories: whether INFRA can provide one per project (GitHub refuses secret teams as ruleset bypass actors), and how it stays in step with the release managers.
    Apache Airflow asked for its own in [INFRA-28857](https://issues.apache.org/jira/browse/INFRA-28857); its answer sets the pattern for the `asf` route.
+2. Whether `.asf.yaml` may name the teams a project lists: see [Named teams in `.asf.yaml`](#named-teams-in-asfyaml-under-discussion).
