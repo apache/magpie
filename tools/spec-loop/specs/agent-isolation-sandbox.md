@@ -207,6 +207,20 @@ See `docs/adapters/harnesses/junie.md`.
   with `activate`, falling back to the deprecated
   `activateIgnoringOtherApps:`; a refusal costs the keyboard, not the
   window (#1697).
+  Under Tk 9 (uv's managed Python ships it) Aqua applies
+  `overrideredirect` only when the window is mapped again, so the window
+  is withdrawn and shown once after `overrideredirect` and its
+  screen-sized `geometry`, before it first reaches the screen; never the
+  `plain` MacWindowStyle, under which Tk 9 ignores every size request and
+  the window stays at its default 200x200 (#3178).
+  An ssh authentication has no signer process to watch, so the watcher
+  sees it as the agent socket holding more connections than a baseline.
+  That baseline is counted by `arm` (when the command uses `aut`) and by
+  `wrap` (for a program that does not sign) before the command can start,
+  and handed to the watcher in `MAGPIE_GPG_TOUCH_BASELINE`: counted in the
+  background watcher it raced the command, and an ssh that connected
+  first was counted into its own baseline and blocked with no window
+  (#3179).
   An operation that reaches no slot with a touch policy draws no window
   at all: before anything signs, `arm` and `wrap` read the signature and
   authentication slots' touch policies from the `uif:` record of
