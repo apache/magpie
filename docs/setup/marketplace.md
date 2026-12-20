@@ -203,6 +203,15 @@ can say so, because it is the floor everything else is managed from.
 > token figures are enforced against the live frontmatter by
 > `tools/dev/check-doc-sync.py`, so a stale number fails the build.
 
+Release-time AP1 family packages can be materialised outside the repository:
+
+```bash
+magpie-python tools/dev/check-family-plugins.py --materialize-dir <output-dir>
+```
+
+That writes one self-contained `magpie-<family>/` directory per family, each with a closed-field Agent Plugins 1.0 `plugin.json` inherited from the root manifest's version and shared metadata plus real copies of that family's skills and no symlinks.
+The output is regenerable release content, never committed source; distributing these packages as an AP1 convenience artefact is tracked in [#1087](https://github.com/apache/magpie/issues/1087).
+
 Skills are invoked under the installing plugin's namespace — e.g.
 `/magpie-release-management:vote-tally`.
 

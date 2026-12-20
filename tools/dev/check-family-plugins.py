@@ -1583,6 +1583,139 @@ def families_from_frontmatter() -> dict[str, set[str]]:
     return fam
 
 
+#: AP1 manifest fields copied from the root `plugin.json` into each generated
+#: family package; `name` and `description` are replaced per family.
+AP1_FAMILY_COPIED_FIELDS = (
+    "$schema",
+    "version",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "extensions",
+)
+#: Untracked / local-only artefacts never copied into a generated family package.
+_MATERIALIZE_SKIP_NAMES = frozenset({"__pycache__", ".pytest_cache", ".DS_Store"})
+_MATERIALIZE_SKIP_SUFFIXES = (".pyc", ".pyo")
+
+
+def ap1_family_manifest(family: str, root_ap1: dict) -> dict:
+    """The AP1 `plugin.json` for one family, derived from the root manifest."""
+    manifest = {key: root_ap1[key] for key in AP1_FAMILY_COPIED_FIELDS if key in root_ap1}
+    manifest["name"] = f"magpie-{family}"
+    manifest["description"] = f"Apache Magpie — {DESC.get(family, family + ' family skills')}"
+    ordered = {
+        "$schema": manifest.pop("$schema"),
+        "name": manifest.pop("name"),
+        "version": manifest.pop("version"),
+        "description": manifest.pop("description"),
+    }
+    ordered.update(manifest)
+    return ordered
+
+
+def _materialize_source_errors(sources: list[tuple[str, str, Path]]) -> list[str]:
+    errors: list[str] = []
+    for name, alias, src in sources:
+        if not (src / "SKILL.md").is_file():
+            errors.append(f"{name}: no skill directory '{alias}' for '{src}'")
+            continue
+        for path in sorted(src.rglob("*")):
+            rel = path.relative_to(src)
+            if any(part in _MATERIALIZE_SKIP_NAMES for part in rel.parts):
+                continue
+            if path.is_symlink():
+                errors.append(f"{src}: symlink {rel} is not allowed in a materialised family package")
+            elif not path.is_dir() and not path.is_file():
+                errors.append(f"{src}: unsupported file type at {rel}")
+    return errors
+
+
+def _copy_materialized_tree(src: Path, dest: Path) -> None:
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src)
+        if any(part in _MATERIALIZE_SKIP_NAMES for part in rel.parts):
+            continue
+        if path.name.endswith(_MATERIALIZE_SKIP_SUFFIXES):
+            continue
+        target = dest / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+            shutil.copymode(path, target)
+
+
+def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = None) -> list[str]:
+    """Write self-contained AP1 family plugin directories under ``dest``.
+
+    Each ``magpie-<family>/`` gets a closed-field AP1 ``plugin.json`` derived
+    from the root manifest and real copies of its skills, with no symlinks.
+    Existing output is replaced only when ``dest`` holds nothing but the
+    family directories this run owns.
+    """
+    fam = fam if fam is not None else families_from_frontmatter()
+    root_ap1, err = load_json(AP1_MANIFEST)
+    if err:
+        return [err]
+    errors: list[str] = []
+    if root_ap1.get("$schema") != AP1_SCHEMA:
+        errors.append(f"{AP1_MANIFEST}: $schema is {root_ap1.get('$schema')!r}, expected {AP1_SCHEMA!r}")
+    extra = sorted(set(root_ap1) - AP1_FIELDS)
+    if extra:
+        errors.append(f"{AP1_MANIFEST}: fields not permitted by AP1: {', '.join(extra)}")
+    missing = [
+        key for key in ("version", "author", "homepage", "repository", "license") if not root_ap1.get(key)
+    ]
+    if missing:
+        errors.append(f"{AP1_MANIFEST}: missing {', '.join(missing)}")
+    if errors:
+        return errors
+
+    expected_names = {f"magpie-{family}" for family in fam}
+    dest_resolved = dest.resolve()
+    plugins_resolved = PLUGINS.resolve()
+    if dest_resolved == plugins_resolved or plugins_resolved in dest_resolved.parents:
+        return [f"{dest}: refusing to write inside {PLUGINS}/"]
+    if dest.exists():
+        if not dest.is_dir():
+            return [f"{dest}: output path exists and is not a directory"]
+        unexpected = sorted(path.name for path in dest.iterdir() if path.name not in expected_names)
+        if unexpected:
+            return [f"{dest}: refusing to replace unexpected entries: {', '.join(unexpected)}"]
+
+    sources: list[tuple[str, str, Path]] = []
+    for family, skills in sorted(fam.items()):
+        name = f"magpie-{family}"
+        for alias, _skill in sorted(aliases_for(family, skills).items()):
+            sources.append((name, alias, PLUGINS / name / "skills" / alias))
+    source_errors = _materialize_source_errors(sources)
+    if source_errors:
+        return source_errors
+
+    if dest.exists():
+        for child in sorted(dest.iterdir()):
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+    dest.mkdir(parents=True, exist_ok=True)
+    for family, skills in sorted(fam.items()):
+        name = f"magpie-{family}"
+        plugin_dir = dest / name
+        skills_dir = plugin_dir / "skills"
+        skills_dir.mkdir(parents=True)
+        (plugin_dir / "plugin.json").write_text(
+            json.dumps(ap1_family_manifest(family, root_ap1), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        for alias, _skill in sorted(aliases_for(family, skills).items()):
+            _copy_materialized_tree(PLUGINS / name / "skills" / alias, skills_dir / alias)
+    return []
+
+
 def check_setup_preflight_package() -> list[str]:
     """magpie-setup ships `setup_preflight` as real files, and the workspace
     member's `src/` mirrors them rather than holding a second copy."""
@@ -2034,8 +2167,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --fix, exit 1 when drift was found (catches newly created untracked files under prek)",
     )
+    ap.add_argument(
+        "--materialize-dir",
+        type=Path,
+        metavar="DIR",
+        help="write self-contained AP1 family plugin packages under DIR and exit",
+    )
     ap.add_argument("files", nargs="*", help="(ignored; present for pre-commit)")
     args = ap.parse_args(argv)
+
+    if args.materialize_dir is not None:
+        if args.fix or args.fail_on_change:
+            ap.error("--materialize-dir cannot be combined with --fix or --fail-on-change")
+        errors = materialize_family_plugins(args.materialize_dir)
+        if errors:
+            for e in errors:
+                print(f"  - {e}", file=sys.stderr)
+            return 1
+        print(f"Materialized AP1 family plugins under {args.materialize_dir}")
+        return 0
 
     fam = families_from_frontmatter()
     if args.fix:
