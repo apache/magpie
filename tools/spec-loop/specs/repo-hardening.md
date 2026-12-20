@@ -69,6 +69,9 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   While reads are missing it writes nothing and exits 3 with a `needs` list of `{op, args, save}`.
   A failed read is UNKNOWN; for `branch-protection-get` and `dependabot-alerts-status` it counts as off only when the viewer is known to be an admin.
   Under `asf`, H-ASF-03 lists each difference between the `github` keys `.asf.yaml` declares and the live settings.
+  The registry-upload measures H-RL-08 to H-RL-13 look only at jobs that upload to a package registry (a registry publish action, or `twine upload`, `uv publish`, `npm publish`, `cargo publish` and the like); a repository with none passes them.
+  The file checks look for the tag signature check against imported keys (H-RL-09), a start workflow that dispatches the upload and the upload's read of the starting run (H-RL-10), `id-token: write` only on upload jobs that do not build (H-RL-12), and the signature, checksum and byte-for-byte checks of the voted artefacts (H-RL-13).
+  The API checks read the workflows through `--repo`: the upload environment's tag-only deployments and the tag rulesets that block update and deletion with no bypass and let only a team create the tags (H-RL-08), and the environment's reviewers with prevent self-review plus the job's check of the run's approvals (H-RL-11).
   Every check writes one record per measure in the shared result shape (schema 1, `source` `files` or `api`).
 - **Changes.**
   `repo-hardening-apply` writes local commits until the maintainer confirms push and PR.

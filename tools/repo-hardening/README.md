@@ -210,6 +210,10 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 - **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
 - **Checkout.** `--repo` is a checkout of the repository.
   The secret checks compare the stored secret names with the secrets the workflows reference.
+  H-RL-08 and H-RL-11 find the jobs that upload to a package registry in the workflows and check their environments:
+  H-RL-08 that the environment deploys only from tags, that a tag ruleset with no bypass blocks updating and deleting those tags, and that a tag ruleset lets only a team (the release managers) create them;
+  H-RL-11 that the environment has required reviewers with prevent self-review, and that the upload job reads the run's approvals to refuse the starter's.
+  Without `--repo` both are UNKNOWN.
   Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` with `yaml_subset.py` (YAML 1.1 booleans; anchors, aliases, tags and a second document are refused) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
   Under other profiles `.asf.yaml` is never opened.
 - **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
