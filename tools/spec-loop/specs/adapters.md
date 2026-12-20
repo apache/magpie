@@ -78,6 +78,8 @@ by swapping the adapter, not the skill.
   `maildir-source-read` and `maildir-source-thread-url` read a static
   mbox / Maildir / `.eml` directory — forensics, air-gapped triage and
   compliance exports — with no credentials and no network.
+  A part declared `Content-Disposition: attachment` is not the message body even without a filename,
+  unless the message has no other text, and an empty text part does not hide a later one of the same type (#3119).
 - `tools/ponymail/` — public mailing-list archive search.
   An explicit date range is written `dfr=yyyy-mm-dd|dto=yyyy-mm-dd`: with a
   space the search reports 0 hits and no error (#1980).
