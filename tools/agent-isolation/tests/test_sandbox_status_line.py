@@ -103,6 +103,13 @@ def _settings(path: Path, sandbox: dict) -> None:
     (claude / "settings.local.json").write_text(json.dumps({"sandbox": sandbox}))
 
 
+def _settings_json(path: Path, content: dict) -> None:
+    """Write <path>/.claude/settings.local.json with *content* as is."""
+    claude = path / ".claude"
+    claude.mkdir(parents=True, exist_ok=True)
+    (claude / "settings.local.json").write_text(json.dumps(content))
+
+
 LAUNCHER = (
     Path(__file__).resolve().parents[3]
     / "plugins"
@@ -443,6 +450,257 @@ class TestLinkedWorktreeSandboxTag:
         # Not a linked worktree, so no "<source>/<worktree>" split — the
         # folder segment stays the plain basename it has always been.
         assert _folder(out) == "src"
+
+
+# ---------------------------------------------------------------------------
+# sandbox tag — the project the session started in
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bare_home(tmp_path: Path) -> Path:
+    """A user scope with no sandbox key: nothing to fall back on."""
+    h = tmp_path / "bare-home"
+    (h / ".claude").mkdir(parents=True)
+    (h / ".claude" / "settings.json").write_text("{}")
+    return h
+
+
+@pytest.fixture
+def outside(tmp_path: Path) -> Path:
+    """A scratch directory that is neither a repository nor holds any `.claude/`."""
+    d = tmp_path / "scratch"
+    d.mkdir()
+    return d
+
+
+class TestProjectScope:
+    """`workspace.project_dir` stays put when <cwd> moves, and its settings are the loaded ones."""
+
+    def test_project_settings_apply_when_cwd_left_the_project(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": True})
+        out = _run(outside, bare_home, tmp_path, project_dir=repo)
+        assert out.startswith("[sandbox] ")
+
+    def test_auto_allow_in_the_project_gets_its_own_tag(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": True, "autoAllowBashIfSandboxed": True})
+        out = _run(outside, bare_home, tmp_path, project_dir=repo)
+        assert out.startswith("[sandbox-auto] ")
+
+    def test_committed_project_settings_apply_too(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        (repo / ".claude").mkdir()
+        (repo / ".claude" / "settings.json").write_text(json.dumps({"sandbox": {"enabled": True}}))
+        out = _run(outside, bare_home, tmp_path, project_dir=repo)
+        assert out.startswith("[sandbox] ")
+
+    def test_a_project_that_is_not_a_repository_applies(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        project = tmp_path / "plain"
+        project.mkdir()
+        _settings(project, {"enabled": True})
+        out = _run(outside, bare_home, tmp_path, project_dir=project)
+        assert out.startswith("[sandbox] ")
+
+    def test_project_that_says_off_stays_red_over_a_user_scope_that_says_on(
+        self, tmp_path: Path, home: Path, outside: Path
+    ) -> None:
+        """A really unsandboxed session must stay red, whatever user scope says."""
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": False})
+        out = _run(outside, home, tmp_path, project_dir=repo)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_nothing_anywhere_stays_red(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        """No project settings, no cwd settings, no user key: the line is unchanged."""
+        other = tmp_path / "elsewhere"
+        other.mkdir()
+        out = _run(outside, bare_home, tmp_path, project_dir=other)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_project_comes_before_the_cwd_checkout(
+        self, tmp_path: Path, bare_home: Path
+    ) -> None:
+        """<cwd> moved into another repository: the project's setting is the one in force."""
+        repo = _init_repo(tmp_path / "repo")
+        other = _init_repo(tmp_path / "other")
+        _settings(repo, {"enabled": True})
+        _settings(other, {"enabled": False})
+        assert _run(other, bare_home, tmp_path, project_dir=repo).startswith("[sandbox] ")
+        _settings(repo, {"enabled": False})
+        _settings(other, {"enabled": True})
+        assert _run(other, bare_home, tmp_path, project_dir=repo).startswith("[NO SANDBOX] ")
+
+    def test_linked_worktree_cwd_still_reads_the_main_checkout_first(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """The existing precedence holds with the main checkout as the project."""
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": False})
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        _settings(wt, {"enabled": True})
+        out = _run(wt, home, tmp_path, project_dir=repo)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_project_that_is_a_linked_worktree_ignores_a_hand_written_worktree_setting(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        """Claude Code does not read a worktree-local `enabled`, so it cannot make the tag green."""
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        _settings(wt, {"enabled": True})
+        out = _run(outside, bare_home, tmp_path, project_dir=wt)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_project_that_is_a_linked_worktree_reads_the_main_checkout_first(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        """A worktree-local `enabled` is not read by Claude Code, so the main checkout wins."""
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": True})
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        _settings(wt, {"enabled": False})
+        out = _run(outside, bare_home, tmp_path, project_dir=wt)
+        assert out.startswith("[sandbox] ")
+
+    def test_project_default_mode_comes_before_the_cwd_checkout(
+        self, tmp_path: Path, bare_home: Path
+    ) -> None:
+        """The same walk reads `permissions.defaultMode`, so the project's mode is the one in force."""
+        repo = _init_repo(tmp_path / "repo")
+        other = _init_repo(tmp_path / "other")
+        _settings_json(repo, {"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}})
+        _settings_json(other, {"permissions": {"defaultMode": "plan"}})
+        out = _run(other, bare_home, tmp_path, project_dir=repo)
+        assert out.startswith("!!! PERMISSIONS SKIPPED !!! [sandbox] ")
+
+    def test_project_below_its_repository_root_reads_the_root(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        """Launched in a subdirectory: Claude Code's project is the repository root."""
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": True})
+        sub = repo / "src" / "deep"
+        sub.mkdir(parents=True)
+        out = _run(outside, bare_home, tmp_path, project_dir=sub)
+        assert out.startswith("[sandbox] ")
+
+    def test_a_cwd_repository_does_not_stand_in_for_a_project_that_sets_nothing(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """Only the project's scope and user scope are loaded, never the repository <cwd> moved into."""
+        project = _init_repo(tmp_path / "project")
+        other = _init_repo(tmp_path / "other")
+        _settings(other, {"enabled": True})
+        (home / ".claude" / "settings.json").write_text(json.dumps({"sandbox": {"enabled": False}}))
+        out = _run(other, home, tmp_path, project_dir=project)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_a_cwd_repository_default_mode_does_not_hide_the_skipped_tag(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        project = _init_repo(tmp_path / "project")
+        other = _init_repo(tmp_path / "other")
+        _settings_json(other, {"permissions": {"defaultMode": "plan"}})
+        (home / ".claude" / "settings.json").write_text(
+            json.dumps({"sandbox": {"enabled": True}, "permissions": {"defaultMode": "bypassPermissions"}})
+        )
+        out = _run(other, home, tmp_path, project_dir=project)
+        assert out.startswith("!!! PERMISSIONS SKIPPED !!! [sandbox] ")
+
+    def test_project_local_settings_beat_the_committed_ones(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": False})
+        (repo / ".claude" / "settings.json").write_text(json.dumps({"sandbox": {"enabled": True}}))
+        out = _run(outside, bare_home, tmp_path, project_dir=repo)
+        assert out.startswith("[NO SANDBOX] ")
+
+    def test_launch_directory_settings_beat_the_repository_root_s(
+        self, tmp_path: Path, bare_home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        sub = repo / "src"
+        sub.mkdir()
+        _settings(repo, {"enabled": True})
+        _settings(sub, {"enabled": False})
+        out = _run(outside, bare_home, tmp_path, project_dir=sub)
+        assert out.startswith("[NO SANDBOX] ")
+
+    SKIPPED = "!!! PERMISSIONS SKIPPED !!! "
+    BYPASS = {"permissions": {"defaultMode": "bypassPermissions"}}
+    PLAN = {"permissions": {"defaultMode": "plan"}}
+
+    def test_project_local_default_mode_beats_the_committed_one(
+        self, tmp_path: Path, home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        _settings_json(repo, self.PLAN)
+        (repo / ".claude" / "settings.json").write_text(json.dumps(self.BYPASS))
+        out = _run(outside, home, tmp_path, project_dir=repo)
+        assert self.SKIPPED not in out
+        _settings_json(repo, self.BYPASS)
+        (repo / ".claude" / "settings.json").write_text(json.dumps(self.PLAN))
+        assert _run(outside, home, tmp_path, project_dir=repo).startswith(self.SKIPPED)
+
+    def test_default_mode_falls_through_to_the_next_project_file(
+        self, tmp_path: Path, home: Path, outside: Path
+    ) -> None:
+        """A file that sets no mode does not end the search."""
+        repo = _init_repo(tmp_path / "repo")
+        _settings(repo, {"enabled": True})
+        (repo / ".claude" / "settings.json").write_text(json.dumps(self.BYPASS))
+        assert _run(outside, home, tmp_path, project_dir=repo).startswith(self.SKIPPED)
+
+    def test_launch_directory_default_mode_beats_the_repository_root_s(
+        self, tmp_path: Path, home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        sub = repo / "src"
+        sub.mkdir()
+        _settings_json(repo, self.BYPASS)
+        _settings_json(sub, self.PLAN)
+        assert self.SKIPPED not in _run(outside, home, tmp_path, project_dir=sub)
+
+    def test_linked_worktree_project_takes_its_default_mode_from_the_main_checkout(
+        self, tmp_path: Path, home: Path, outside: Path
+    ) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        _settings_json(repo, self.PLAN)
+        _settings_json(wt, self.BYPASS)
+        assert self.SKIPPED not in _run(outside, home, tmp_path, project_dir=wt)
+        _settings_json(repo, {})
+        # Main checkout sets no mode: the worktree-local file is still not read.
+        assert self.SKIPPED not in _run(outside, home, tmp_path, project_dir=wt)
+
+    def test_a_linked_worktree_session_ignores_its_own_setting_when_the_main_checkout_sets_nothing(
+        self, tmp_path: Path, bare_home: Path
+    ) -> None:
+        """Launched in the worktree itself: the harness reads the main checkout, not this file."""
+        repo = _init_repo(tmp_path / "repo")
+        wt = tmp_path / "repo.feature-x"
+        _git(repo, "worktree", "add", "-q", "-b", "feature-x", str(wt))
+        _settings(wt, {"enabled": True})
+        assert _run(wt, bare_home, tmp_path, project_dir=wt).startswith("[NO SANDBOX] ")
+        # No `workspace` in the payload (an older harness): the same session.
+        assert _run(wt, bare_home, tmp_path).startswith("[NO SANDBOX] ")
 
 
 # ---------------------------------------------------------------------------
