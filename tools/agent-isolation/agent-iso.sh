@@ -56,6 +56,7 @@
 #   # Keep selected normal commands unwrapped; explicit *-iso commands remain available.
 #   AGENT_ISO_EXCLUDE=claude,codex
 #   AGENT_ISO_DISABLE_CLAUDE=1
+#   AGENT_ISO_EXCLUDE=kiro-cli     # or kiro: the Kiro alias is kiro-cli, its harness name kiro
 #
 # Current-repo auto-allow:
 #   Whenever the wrapper is invoked from inside a git working
@@ -614,6 +615,11 @@ PY
     # no Layer 3 adapter is responsible for providing its own push gate.
     SSH_AUTH_SOCK
   )
+  # The Kiro guard hook reads MAGPIE_AGENT_GUARD_SRC (a path, not a credential);
+  # without it the hook blocks every shell call.
+  if [[ "$agent" == "kiro-cli" ]]; then
+    passthrough+=(MAGPIE_AGENT_GUARD_SRC)
+  fi
 
   # Build an `env -i ... NAME=value ...` argv from the passthrough list.
   # Use `eval` for the indirect lookup so this works under both bash and
@@ -890,7 +896,7 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   agent_iso_excluded claude || alias claude=claude-iso
   agent_iso_excluded opencode || alias opencode=opencode-iso
   agent_iso_excluded grok || alias grok=grok-iso
-  agent_iso_excluded kiro || alias kiro=kiro-iso
+  agent_iso_excluded kiro || agent_iso_excluded kiro-cli || alias kiro-cli=kiro-iso
   agent_iso_excluded junie || alias junie=junie-iso
   agent_iso_excluded codex || alias codex=codex-iso
   agent_iso_excluded cursor-agent || alias cursor-agent=cursor-agent-iso

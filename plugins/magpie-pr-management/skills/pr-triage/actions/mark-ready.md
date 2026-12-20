@@ -18,7 +18,7 @@ uv run --project <framework>/tools/pr-management pr-management triage guard mark
 - `proceed: true` → apply the label:
 
   ```bash
-  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
   ```
 
   then, when `details.fold_flip` is set, deliver the ✅ note ([`deliver-note.md`](deliver-note.md), action `ready`), which also unassigns the author.

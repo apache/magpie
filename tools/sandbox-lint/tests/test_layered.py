@@ -59,6 +59,14 @@ def test_floor_may_hold_derived_mcp_and_the_vetted_op_read_pair() -> None:
     assert split_errors(floor, {}) == []
 
 
+def test_floor_may_hold_the_label_dispatcher_allow_but_no_other_write() -> None:
+    from sandbox_lint import VETTED_OP_LABEL_ALLOW
+
+    assert split_errors({"permissions": {"allow": [VETTED_OP_LABEL_ALLOW]}}, {}) == []
+    write = VETTED_OP_LABEL_ALLOW.replace("vetted-op-label", "vetted-op")
+    assert split_errors({"permissions": {"allow": [write]}}, {}) != []
+
+
 def test_the_shipped_split_is_clean() -> None:
     assert split_errors(_load(FLOOR), _load(LOCAL_TEMPLATE)) == []
 
@@ -290,6 +298,7 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
     [
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",

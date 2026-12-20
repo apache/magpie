@@ -7,21 +7,21 @@ mode: Drafting
 requires_config:
   - project.md
 description: |
-  Prepare the repository-hardening changes a maintainer picks from the
-  audit summary. File changes (workflows, dependabot.yml, CODEOWNERS,
-  SECURITY.md, and .asf.yaml under the asf profile) become one local
-  commit after the user approves the diff, with a PR draft the user
-  confirms. Settings become confirmed vetted writes (self-admin) or
-  INFRA ticket and admin request drafts. Cloud gaps become Terraform
-  or OpenTofu drafts in apply order; Magpie never runs plan or apply.
+  Prepare the repository-hardening changes picked from the audit summary.
+  File changes (workflows, dependabot.yml, CODEOWNERS, SECURITY.md,
+  .asf.yaml under asf) become one local commit after the diff is
+  approved, with a PR draft. Settings become confirmed vetted writes or
+  INFRA ticket and admin request drafts. Cloud gaps become Terraform or
+  OpenTofu drafts, never applied. Registry-upload gaps become
+  trusted-publishing workflow drafts.
 when_to_use: |
-  Invoke when a maintainer says "apply the hardening changes", "fix the
-  hardening gaps", "harden the workflows", or picks measures from a
-  repo-hardening-audit summary to change. Run the audit first when there
-  is no summary from this session.
+  Invoke on "apply the hardening changes", "fix the hardening gaps",
+  "harden the workflows", "move uploads to trusted publishing", or
+  measures picked from a repo-hardening-audit summary. Run the audit
+  first when there is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
-surface_hash: sha256:5eabf5996bcf105b
+surface_hash: sha256:8aaf5d556714bbb8
 license: Apache-2.0
 ---
 
@@ -318,6 +318,15 @@ Magpie never runs `terraform` or `tofu plan` or `apply`, and commits or opens th
 
 ---
 
+## Step 9 — Publish drafts
+
+For the picked H-RL-08 to H-RL-13 GAP measures, follow [publish-drafts.md](publish-drafts.md): it drafts the start and upload workflows with `repo-hardening-apply-publish plan` from the release configuration and `repo_health.hardening.publish`.
+The reviewers are release managers the user names (for an ASF project, past release managers from the mail archive are offered as candidates); Magpie never picks them alone.
+Show the workflows, the settings draft for the profile and the steps before the first upload, and ask before committing anything.
+Magpie registers no trusted publisher, creates no environment, and files or sends no ticket or request: those are drafts the user takes on.
+
+---
+
 ## Hard rules
 
 - **Approval first.** No file edit before the diff is approved; no push or pull request before the title and body are.
@@ -332,7 +341,8 @@ Magpie never runs `terraform` or `tofu plan` or `apply`, and commits or opens th
 ## References
 
 - [Repository hardening design](../../../../docs/designs/2026-12-12-repo-hardening.md): the management model and the guardrails.
-- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`, [settings changes](../../../../tools/repo-hardening/README.md#settings-changes) behind `repo-hardening-apply-settings`, and [cloud drafts](../../../../tools/repo-hardening/README.md#cloud-drafts) behind `repo-hardening-apply-cloud`.
+- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`, [settings changes](../../../../tools/repo-hardening/README.md#settings-changes) behind `repo-hardening-apply-settings`, [cloud drafts](../../../../tools/repo-hardening/README.md#cloud-drafts) behind `repo-hardening-apply-cloud`, and [publish drafts](../../../../tools/repo-hardening/README.md#publish-drafts) behind `repo-hardening-apply-publish`.
 - [`cloud-drafts.md`](cloud-drafts.md): the cloud draft steps, layer order and lock-file note.
+- [`publish-drafts.md`](publish-drafts.md) and the [trusted publishing design](../../../../docs/designs/2026-12-20-trusted-publishing-hardening.md): the publish drafts, the reviewers and the steps before the first upload.
 - [`hardening-audit`](../hardening-audit/SKILL.md): the audit whose summary this skill reads.
 - [vetted-git-publish.md](vetted-git-publish.md), [unlisted-value-ask.md](unlisted-value-ask.md) and [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md): the git steps, their refusals and the review before the PR.

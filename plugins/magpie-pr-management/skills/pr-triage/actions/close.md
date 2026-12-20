@@ -20,7 +20,7 @@ Deliver the reasoning **first**, so the description already explains the close w
 3. **Label** — when `quality_violations_close` is configured and the label exists on the repo:
 
    ```bash
-   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label <N> "closed because of multiple quality violations"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <N> "closed because of multiple quality violations"
    ```
 
    A missing label is a one-line warning, not a failure; a label the policy's `[values] upstream_labels` does not list exits `5` — group it into the run's [unlisted-value ask](../unlisted-value-ask.md) and carry on with the close.

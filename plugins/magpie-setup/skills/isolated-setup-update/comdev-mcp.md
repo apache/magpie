@@ -31,7 +31,10 @@ Read from `SKILL.md` § *What to check* when either server is registered in the 
 
 Under the secure setup the sandbox denies `~/.claude.json`, where Claude Code keeps `mcpServers`, so the agent may not learn either path.
 Do not hand the operator a command with a placeholder in it.
-Hand them [`comdev-mcp-check`](../../../../tools/comdev-mcp-check/README.md) instead, to run in their own terminal, not through the agent:
+
+Read the `comdev_mcp` part of `vetted-op-read host-probes` first ([`host-probes`](../../../../tools/vetted-ops/README.md#what-the-sandbox-hides-host-probes)): it reads the registration outside the sandbox, without a prompt, and reports each server's checkout as `current`, `differs` (with the compare link), `not-on-main`, `foreign-origin`, `not-a-checkout` or `unknown`.
+It compares with `git ls-remote` and never fetches, so it changes nothing; every path it prints is resolved, so a remediation line carries it as it stands.
+Only for a checkout that `differs`, or when an older vetted-ops refuses `host-probes`, hand the operator [`comdev-mcp-check`](../../../../tools/comdev-mcp-check/README.md), to run in their own terminal, not through the agent:
 
 ```bash
 uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check

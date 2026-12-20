@@ -3,7 +3,7 @@
   "run_yourself": [
     "vetted-ops-policy-tracker-table",
     "committed-settings-missing-deny",
-    "uv-toml-cache-dir",
+    "gh-hosts-login",
     "lock-stamp-stale"
   ],
   "still_open": [],

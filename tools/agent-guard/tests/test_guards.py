@@ -1533,6 +1533,32 @@ def test_the_launcher_without_an_entry_point_is_the_write_dispatcher():
     )
 
 
+def test_the_unprompted_label_dispatcher_is_seen_as_a_label_write():
+    # It runs the same `gh pr edit --add-label` without a prompt, so a contributed
+    # guard on pr-add-label must see it exactly as it sees `vetted-op`.
+    argv = ["vetted-op", "vetted-op-label", "--caller", "x", "pr-add-label", "7", "ready"]
+    assert agent_guard.vetted_op_call(argv) == ("pr-add-label", ["7", "ready"])
+    seg = agent_guard.split_segments(f"{LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready")[0]
+    assert {"vetted-op", "vetted-op:pr-add-label"} <= agent_guard.command_kinds(seg)
+
+
+def test_the_policy_behind_a_label_dispatcher_call_is_resolved(tmp_path):
+    # A guard enforcing a rule on the target repository (mark_ready) reads the
+    # policy behind the call; for vetted-op-label it must be resolved, not None.
+    for entry in ("vetted-op", "vetted-op-label"):
+        argv = ["vetted-op", entry, "--caller", "x", "pr-add-label", "7", "ready"]
+        assert agent_guard.vetted_policy(argv, cwd=str(tmp_path)) is not None, entry
+    assert (
+        agent_guard.vetted_policy(["vetted-op", "vetted-op-read", "pr-view", "7"], cwd=str(tmp_path)) is None
+    )
+
+
+def test_the_label_dispatcher_runs_outside_the_sandbox_only_as_the_whole_line():
+    reason = agent_guard.dispatch(f"cd /repo && {LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready")
+    assert reason and "agent-guard[excluded-chain]" in reason
+    assert agent_guard.dispatch(f"{LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready") is None
+
+
 def test_the_launcher_runs_outside_the_sandbox_only_as_the_whole_line():
     reason = agent_guard.dispatch(f"cd /repo && {LAUNCHER} vetted-op-read --caller x pr-view 1")
     assert reason and "agent-guard[excluded-chain]" in reason
@@ -2161,8 +2187,8 @@ def test_codex_refuses_what_claude_would_ask_about(monkeypatch, capsys, tmp_path
     home = _magpie_home(tmp_path, tmp_path / "code" / "magpie" / "tools" / "vetted-ops")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
-    event = {"tool_name": "Bash", "tool_input": {"command": READ}}
-    assert codex._codex_event(event) == 0
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": READ}}
+    assert codex.codex_event(event) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "MAGPIE_ALLOW_VETTED_PATH=1" in payload["hookSpecificOutput"]["permissionDecisionReason"]

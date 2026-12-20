@@ -132,6 +132,9 @@ reading this file; read the section for a check whose condition holds.
    `vetted-op-tracker-batch-unprompted` belongs in `sandbox.excludedCommands` (launcher form) and in `ask`;
    in `allow` it is ✓ only when the approved policy sets `[approval] private_tracker_writes = "none"`
    (`vetted-op-read policy` prints it), and ✗ otherwise.
+   `vetted-op-label` belongs in `sandbox.excludedCommands` (launcher form) and in `allow`, or in `ask` for an operator who wants every label change confirmed:
+   it runs only the four upstream label writes and refuses every guarded label, so `allow` is ✓.
+   Excluded with neither rule is ✗. Not wired at all is still ✓, since it is optional: label changes then go through `vetted-op` and its prompt.
 
    A `vetted-op` rule, in `allow` or in `sandbox.excludedCommands`,
    that spells the versioned plugin-cache path with a `*`

@@ -586,8 +586,21 @@ trustworthy as it grows.
   result.
   `bump-hook-npm-pins.yml` (`tools/dev/bump-hook-npm-pins.py`) moves the
   npm pins in hooks' `additional_dependencies`, which Dependabot never
-  touches, in one draft PR, with a 7-day cooldown and 12 hours for
-  Claude Code. A green PR check is therefore not a
+  touches, in one PR, with a 7-day cooldown and 12 hours for
+  Claude Code.
+  It and `bump-dev-version.yml` open their PR ready, not as a draft, and dispatch
+  `ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` on its branch first,
+  since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
+  A dispatched run's checks reach no PR, so each of those workflows posts its
+  result as commit statuses under the required checks' names
+  (`dispatch-statuses.yml`), and `open-pr` deletes the held runs and
+  comments on the PR with a link to each dispatched run.
+  `skill-size` is dispatched only when the bump changes a `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise `open-pr` posts its
+  status directly. On an ordinary PR the required `skill-size` job still
+  runs, but skips its setup and measurement when none of those files, the
+  checker or the workflow changed.
+  A green PR check is therefore not a
   whole-repo result, which is why a whole-tree prek run before pushing
   is a required pre-flight (#1317; the tests in it are scoped since #1764,
   below).

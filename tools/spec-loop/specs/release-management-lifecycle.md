@@ -153,6 +153,7 @@ code lands.
   shared rules (version / RC format, approver roster, ASF identity,
   automated-signing offer, archive destination) implemented once.
   A config path it reports relative to the project root is written with `/` on every platform, Windows included (#3020).
+  `§ Expected artefact list` is read from the section's first bullet or numbered list, so an intro sentence above the list is not taken for the value; without a list it falls back to the first prose block, and a TODO or template-guidance lead still reads as unset (#3175).
   `render_dist_url` fills `<project>` in `release_dist_url_template` from
   `project_dist_name`, so preflight's `staging_url` / `target_url` carry no
   literal placeholder (#2451).
@@ -278,6 +279,12 @@ code lands.
   terminal, or as a macOS / Linux dialog when an agent runs the step — and
   passes it only to that one command's environment, so it never reaches a
   file, the shell history, or the agent's transcript.
+  The ATR client's token never goes on a command line either: rc-cut's ATR
+  staging emits `atr set asf.uid`, `atr set tokens.pat` with no value (it
+  prompts without echoing; `--stdin` reads a pipe) and `atr jwt refresh`
+  ahead of the block when the client is not yet authenticated, and never
+  emits or accepts a command carrying the token itself; the ATR runbook
+  says the same (#3176).
 - **The agent never publishes the release.** Step 10 (promotion) and step
   11 (`[ANNOUNCE]` send + site-bump merge) are the moments of release; the
   agent drafts artefacts, the RM and PMC execute and merge.

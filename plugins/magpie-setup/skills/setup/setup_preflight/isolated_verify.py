@@ -93,7 +93,11 @@ HOOK_SCRIPTS = ("sandbox-bypass-warn.sh", "sandbox-error-hint.sh", "sandbox-stat
 #: A missing or non-executable copy of this one is ⚠, not ✗: the hook is a discoverability aid.
 SOFT_SCRIPT = "sandbox-error-hint.sh"
 RC_FILES = (".bashrc", ".zshrc")
-_SOURCE_RE = re.compile(r"""^\s*(?:source|\.)\s+["']?([^"'\s;]*(?:agent|claude)-iso\.sh)""", re.MULTILINE)
+#: A `source` or `.` at the start of a line or after `&&`, `||`, `;` or `then`, so the documented
+#: `[ -f … ] && . …` form counts; `vetted_ops.host_probes.SOURCE_RE` is the same rule.
+_SOURCE_RE = re.compile(
+    r"""(?:^|&&|\|\||;|\bthen\b)\s*(?:source|\.)\s+["']?([^"'\s;]*(?:agent|claude)-iso\.sh)""", re.MULTILINE
+)
 _ALIAS_RE = re.compile(r"""^\s*alias\s+claude=["']?claude-iso\b""", re.MULTILINE)
 PINNED = Path("tools/agent-isolation/pinned-versions.toml")
 #: Linux sandbox primitives and the command that prints each one's version.
@@ -168,6 +172,9 @@ class Context:
     implicit_writable: tuple[str, ...] = IMPLICIT_WRITABLE
     run: Callable[[list[str]], str | None] = field(default=_run)
     which: Callable[[str], str | None] = field(default=shutil.which)
+    #: What `vetted-op-read host-probes` printed, read outside the sandbox: it answers
+    #: for the rc files and the uv config this process could not read.
+    host_probes: Mapping[str, object] | None = None
 
 
 def _is_placeholder(path: Path) -> bool:
@@ -243,6 +250,17 @@ class Verifier:
                 placeholder = _is_placeholder(path)
                 self.rc[name] = None
                 self.rc_state[name] = "placeholder" if placeholder else "unreadable"
+        #: Per rc file this process could not read, what host-probes saw in it.
+        self.rc_probe: dict[str, dict] = {}
+        probed = _get(ctx.host_probes, "rc")
+        for name, state in list(self.rc_state.items()):
+            entry = _get(probed, name)
+            if state in ("unreadable", "placeholder") and isinstance(entry, dict):
+                if entry.get("state") == "read":
+                    self.rc_probe[name] = entry
+                    self.rc_state[name] = "read via host-probes"
+                elif entry.get("state") == "absent":
+                    self.rc_state[name] = "absent (host-probes)"
 
     # -- helpers ----------------------------------------------------------
 
@@ -298,7 +316,7 @@ class Verifier:
             for name, text in self.rc.items()
             if text is not None
             for match in _SOURCE_RE.finditer(text)
-        ]
+        ] + [(name, path) for name, entry in self.rc_probe.items() for path in _strings(entry, "sources")]
 
     def framework(self) -> tuple[Path | None, str | None, list[str]]:
         """The framework checkout, how it was found, and candidates rejected on the way."""
@@ -455,8 +473,10 @@ class Verifier:
         sourced = self.sourced_scripts()
         evidence = [f"~/{rc}: source {path}" for rc, path in sourced]
         for name, text in self.rc.items():
-            if text is not None and _ALIAS_RE.search(text):
+            probe = self.rc_probe.get(name, {})
+            if (text is not None and _ALIAS_RE.search(text)) or probe.get("alias_claude_iso") is True:
                 evidence.append(f"note: alias claude='claude-iso' set in ~/{name}")
+        evidence += [f"~/{name}: read through vetted-op-read host-probes" for name in self.rc_probe]
         if sourced:
             if not any(line.startswith("note:") for line in evidence):
                 evidence.append("note: alias claude='claude-iso' not set (optional)")
@@ -943,19 +963,35 @@ class Verifier:
         """`~/.config/uv/uv.toml`: its state (as for a settings file) and its content."""
         path = self.ctx.home / UV_CONFIG
         if _is_placeholder(path):
-            return "placeholder", {}
+            return self._uv_config_probed("placeholder")
         try:
             raw = _read_regular(path)
         except FileNotFoundError:
             return "absent", {}
         except PermissionError:
-            return "unreadable", {}
+            return self._uv_config_probed("unreadable")
         except OSError:
-            return ("absent" if not os.path.lexists(path) else "unreadable"), {}
+            if not os.path.lexists(path):
+                return "absent", {}
+            return self._uv_config_probed("unreadable")
         try:
             return "read", tomllib.loads(raw.decode("utf-8"))
         except UnicodeDecodeError, tomllib.TOMLDecodeError:
             return "invalid", {}
+
+    def _uv_config_probed(self, state: str) -> tuple[str, dict]:
+        """`uv_config` for a file this process cannot read: host-probes' answer, else `state`.
+
+        host-probes reports only the `cache-dir` value, which is all check 19b reads.
+        """
+        probe = _get(self.ctx.host_probes, "uv_config")
+        probed = _get(probe, "state")
+        if probed == "read":
+            cache = _get(probe, "cache_dir")
+            return "read", ({"cache-dir": cache} if isinstance(cache, str) else {})
+        if probed in ("absent", "invalid"):
+            return str(probed), {}
+        return state, {}
 
     def sandbox_writable(self) -> list[tuple[str, str]]:
         """`(label, absolute path)` for every directory a sandboxed command can write."""
@@ -1312,7 +1348,24 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="run the mechanical checks and print the JSON report")
     check.add_argument("--project-root", type=Path, default=Path.cwd())
     check.add_argument("--framework", type=Path, default=None, help="the magpie checkout to compare against")
+    check.add_argument(
+        "--host-probes",
+        type=Path,
+        default=None,
+        help="the JSON `vetted-op-read host-probes` printed, for the files this process cannot read",
+    )
     return parser
+
+
+def _load_probes(path: Path | None) -> Mapping[str, object] | None:
+    """The host-probes report, or None when there is none or it is not a JSON object."""
+    if path is None:
+        return None
+    try:
+        data = json.loads(_read_regular(path).decode("utf-8"))
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1326,6 +1379,7 @@ def main(argv: list[str] | None = None) -> int:
         system=platform.system(),
         framework_arg=args.framework.expanduser().resolve() if args.framework else None,
         run=_run,
+        host_probes=_load_probes(args.host_probes),
     )
     json.dump(Verifier(ctx).run(), sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")

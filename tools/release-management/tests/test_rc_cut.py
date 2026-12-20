@@ -896,3 +896,34 @@ def test_documented_divergence_accepts_content_identical_but_byte_identity_does_
     c.meta["convenience_artefacts"] = [entry | {"reproducibility": "byte-identical"}]
     with pytest.raises(render.RenderError, match="failed reproducibility"):
         render.step4(c, convenience_outcomes={"foo.whl": "content-identical"})
+
+
+GLOB_ARTEFACTS = [
+    ("apache_airflow_providers-*-source.tar.gz", "source"),
+    ("apache_airflow_providers_*.tar.gz", "convenience"),
+]
+
+
+def test_step2_glob_artefacts_sign_and_checksum_every_match() -> None:
+    out = render.step2(cut(artefacts=GLOB_ARTEFACTS))
+    assert out["section_3_sign_commands"][1] == (
+        'for f in apache_airflow_providers_*.tar.gz; do gpg --detach-sign --armor "$f"; done'
+    )
+    assert out["section_4_checksum_commands"][1] == (
+        'for f in apache_airflow_providers_*.tar.gz; do sha512sum "$f" > "$f.sha512"; done'
+    )
+    assert "'" not in "\n".join(out["section_3_sign_commands"] + out["section_4_checksum_commands"])
+
+
+def test_step3_atr_uploads_every_match_of_a_glob_artefact() -> None:
+    out = render.step3(cut(backend="atr", vote_backend="atr", staging_url=None, artefacts=GLOB_ARTEFACTS))
+    assert (
+        'for f in apache_airflow_providers_*.tar.gz; do for n in "$f" "$f.asc" "$f.sha512"; '
+        'do atr upload airflow 2.12.0 "$n" "$n"; done; done'
+    ) in out["staging_commands"]
+
+
+@pytest.mark.parametrize("pattern", ["foo_*$(touch pwned).tar.gz", "foo_[ab].tar.gz", "foo *.tar.gz"])
+def test_glob_artefact_with_unsafe_characters_is_refused(pattern: str) -> None:
+    with pytest.raises(render.RenderError, match="bare shell glob"):
+        render.step2(cut(artefacts=[(pattern, "source")]))

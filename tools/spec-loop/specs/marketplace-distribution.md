@@ -165,6 +165,15 @@ adopter-facing page.
   the marketplace entries, which also inherit `author`, `homepage`,
   `repository`, and `license`.
 
+- **Release-time AP1 family materialisation.** `check-family-plugins.py
+  --materialize-dir DIR` writes one self-contained `magpie-<family>/`
+  directory per family from the same `family:` frontmatter and root AP1
+  manifest, with a closed-field `plugin.json`, real skill copies and no
+  symlinks. The output is deterministic, idempotent, never committed source,
+  and refused when the destination contains unexpected entries or a skill
+  source contains a symlink. Publishing and live AP1 client installation stay
+  tracked in #1087.
+
 - **Between releases the version carries a moving dev suffix, and it is
   load-bearing.** The manifests read `0.9.0.dev<YYYYMMDDHHMM>` (the base moved
   from `0.2.0` to `0.9.0` in #1389), never a bare `0.9.0` — a bare version
@@ -280,7 +289,7 @@ adopter-facing page.
   share one registration.
   The hook starts the engine as `PYTHONPATH=<engine src> magpie-python -m
   agent_guard` and, when the launcher is not on `PATH`, blocks with exit 2 and
-  prints `uv python install 3.14` and the install command (#2488);
+  prints `uv python install 3.14` and the install command (#2488), and turns any engine exit other than 0 or 2 into a block with exit 2 (#3106);
   `magpie-agent-guard` and `magpie-vetted-ops` each carry
   `launcher/magpie-python`, a copy of `plugins/magpie-setup/launcher/magpie-python`, for
   that message to name (vetted-ops' session hook also runs through it);

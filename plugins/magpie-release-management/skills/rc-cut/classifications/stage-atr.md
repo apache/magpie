@@ -22,4 +22,7 @@ The uploaded candidate is the one `release-vote-draft` votes on;
 so there is no separate revision id to capture here.
 
 The block is a proposal like the rest; the RM runs it on their machine under their own ATR credentials.
+When the RM has not authenticated the client yet, emit `atr set asf.uid <asf-id>`, `atr set tokens.pat` and `atr jwt refresh` ahead of the block,
+with no token value: with none, `atr set tokens.pat` prompts without echoing (`--stdin` reads a pipe), and a token passed as an argument lands in shell history and the process list.
+Never emit or accept a command that carries the token itself (`atr set tokens.pat <value>`, `atr set tokens.jwt <value>`).
 `atr_platform_url` from `release-management-config.md` is the target platform.

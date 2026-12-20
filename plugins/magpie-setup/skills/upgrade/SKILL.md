@@ -186,7 +186,9 @@ read [`gather-fallbacks.md` → Magpie installed but not configured here](gather
 When `isolated.state` is `unknown`, read [`isolated-setup.md` → No isolated setup](isolated-setup.md#no-isolated-setup) before the plan.
 
 **Probes the sandbox blocks are not run here.**
-A `~/.claude-config` diff, a `~/.zshrc` grep, the overlay `_gui_available` probe, the `~/.claude.json` MCP projection: each becomes a `[bypass]` *Check* item, so the bypass is approved before it is used.
+First run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read host-probes` alone and save its JSON to the scratch directory: it answers the rc source line, the uv `cache-dir`, the `agent-iso.sh` copy and the comdev checkouts without a prompt, so none is a *Check* or *Run these yourself* item ([`host-probes`](../../../../tools/vetted-ops/README.md#what-the-sandbox-hides-host-probes)); pass the file to the isolated-setup checker as `--host-probes`.
+If an older vetted-ops refuses it, the rules below apply.
+A `~/.claude-config` diff, the overlay `_gui_available` probe, the `~/.claude.json` MCP projection: each becomes a `[bypass]` *Check* item, so the bypass is approved before it is used.
 A probe that would read a credential file is not a *Check* item at all; it goes to *Run these yourself*.
 
 ## Plan
