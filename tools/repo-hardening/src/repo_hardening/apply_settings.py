@@ -174,6 +174,11 @@ CHANGE = {
     "H-DP-04": "Turn on Dependabot alerts.",
     "H-RL-01": "Publish packages through trusted publishing and remove long-lived registry tokens.",
     "H-RL-05": "Turn on immutable releases (Settings, General, Releases).",
+    "H-RL-08": "Add tag rulesets for the release tags the upload environment deploys from: one that blocks "
+    "updating and deleting them with no bypass, and one that blocks creating them for everyone but a team of "
+    "release managers; limit the upload environment's deployments to those tags.",
+    "H-RL-11": "Give the upload environment the release managers as required reviewers and turn on prevent "
+    "self-review.",
     "H-RL-06": "Allow auto-merge, so bot pull requests merge once a maintainer approves them and the "
     "required checks pass.",
     "H-MN-01": "Turn on secret scanning and push protection.",

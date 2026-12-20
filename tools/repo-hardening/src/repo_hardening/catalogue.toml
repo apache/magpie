@@ -1006,6 +1006,108 @@ asf = "Release process (see H-ASF-04)"
 self-admin = "Release process"
 delegated = "Release process"
 
+[[measure]]
+id = "H-RL-08"
+category = "RL"
+title = "Registry uploads run only from release tags that only release managers can create and no one can move or delete"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+priority = 2
+detect = "Triggers and environment of each registry upload job, the environment's tag deployment policy, and the tag rulesets covering it"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; tag rulesets and the environment in `.asf.yaml`; INFRA ticket for a release-managers team"
+self-admin = "Workflow PR; tag rulesets through the API; the environment and a release-managers team by hand"
+delegated = "Workflow PR; draft a request to the repository admins for the tag rulesets and the environment"
+
+[[measure]]
+id = "H-RL-09"
+category = "RL"
+title = "The upload workflow verifies the release tag's signature against the project's published keys before it builds"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+priority = 3
+detect = "A key import and a tag signature check in each workflow that uploads to a package registry"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-10"
+category = "RL"
+title = "Registry uploads are started from the default branch, and the upload run checks the run that started it"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+priority = 4
+detect = "A start workflow that dispatches the upload workflow, and the upload workflow's check of the starting run"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-11"
+category = "RL"
+title = "A second release manager approves each registry upload, and the upload job refuses an approval by whoever started it"
+check_kind = ["A", "R"]
+needs_admin = false
+applies_to = "all"
+priority = 2
+detect = "Required reviewers and self-review prevention of the upload job's environment, and the job's check of the run's approvals"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; environment reviewers in `.asf.yaml`"
+self-admin = "Workflow PR; environment reviewers by hand"
+delegated = "Workflow PR; draft a request to the repository admins for the environment reviewers"
+
+[[measure]]
+id = "H-RL-12"
+category = "RL"
+title = "Only the registry upload job can request an identity token, and it does not build what it uploads"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+priority = 2
+detect = "Where id-token write is granted in each workflow that uploads to a package registry, and which of its jobs build"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR"
+self-admin = "Workflow PR"
+delegated = "Workflow PR"
+
+[[measure]]
+id = "H-RL-13"
+category = "RL"
+title = "A final release uploads the voted artefacts, after a fresh build from the tag matched them byte for byte"
+check_kind = ["R"]
+needs_admin = false
+applies_to = "all"
+priority = 4
+detect = "Signature, checksum and byte-for-byte comparison of the voted artefacts in each workflow that uploads to a package registry"
+zizmor_audits = []
+origin = "Airflow"
+
+[measure.routes]
+asf = "Workflow PR; reproducible builds (see H-ASF-04)"
+self-admin = "Workflow PR; reproducible builds"
+delegated = "Workflow PR; reproducible builds"
+
 # --- H-CC: contact channel --------------------------------------------------
 
 [[measure]]
