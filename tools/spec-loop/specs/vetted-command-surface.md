@@ -874,8 +874,8 @@ where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
 catalogue operation. A refusal (no fixed-shape operation, or a missing caller
 grant) stops the harness, which reports the operation, parameters, caller and
 reason; the fix is the smallest reviewed catalogue or caller-policy entry.
-Native harness approval is an additional layer, not a replacement. The
-harness pages link to it, except Kiro and OpenCode.
+Native harness approval is an additional layer, not a replacement. Every
+harness page links to it.
 
 The `cloud-cli` guard rejects direct `aws`, `gcloud`, `az`, `gsutil` and `bq` invocations, and `aws-vault exec` (#2893).
 Cloud reads use the installed `vetted-op-cloud` dispatcher alone with the current checkout's approved policy.
