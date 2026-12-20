@@ -663,6 +663,12 @@ PY
     done
   fi
 
+  # Copilot CLI re-reads the login-shell environment for the shell commands it
+  # runs, which would bring back variables the clean-environment wrapper stripped.
+  if [[ "$agent" == "copilot" ]]; then
+    env_args+=("COPILOT_DISABLE_LOGIN_SHELL_ENV=1")
+  fi
+
   # Sandbox auto-allow injection. See the "Current-repo auto-allow"
   # and "Worktree mode" sections in the file header for the full
   # rationale. The injection uses `claude --settings <json>`, which
