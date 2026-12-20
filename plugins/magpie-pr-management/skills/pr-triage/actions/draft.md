@@ -11,7 +11,7 @@ Delivering before converting risks a "converted to draft" note on a still-open P
 1. **Ready label, when `details.strip_ready_label` is set** — remove it first, so the queue position is corrected even if a later step fails:
 
    ```bash
-   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
    Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.
