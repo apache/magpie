@@ -54,6 +54,8 @@ the files to configure before the first run, and the skills to try first.
 | [`prepare-for-agents`](../../plugins/magpie-utilities/skills/prepare-for-agents/SKILL.md) | Walk a maintainer through preparing a repository for agentic contributions, or re-checking one already prepared: a read-only inventory and scorecard, then Magpie adoption, skill families, `AGENTS.md`, project skills, harness wiring and contributor docs, each phase handed to the skill that owns it. | experimental |
 | [`list-skills`](../../plugins/magpie-utilities/skills/list-skills/SKILL.md) | Print a live index of every skill in this repository, grouped by family, with each skill's name and first-sentence description. | stable |
 | [`skill-reconciler`](../../plugins/magpie-utilities/skills/skill-reconciler/SKILL.md) | Reconcile a skill's declared state (frontmatter, sibling docs, symlinks) against the framework's conventions and surface discrepancies with proposed fixes. | stable |
+| [`report-framework-issue`](../../plugins/magpie-utilities/skills/report-framework-issue/SKILL.md) | File a redacted bug or change-proposal issue against the framework repository when a skill, tool or doc misbehaves; a mandatory public-disclosure scrub runs first, and the issue opens in the browser only on confirmation. | stable |
+| [`pre-release-sweep`](../../plugins/magpie-utilities/skills/pre-release-sweep/SKILL.md) | Before a release, find where the framework drifted from its specs, docs, principles and evals, and which open issues are already resolved; land each fix as its own small PR, with the spec sync last. | experimental |
 
 ---
 
@@ -94,8 +96,9 @@ maintainer accepts the growth with the `skill-size-accepted` label.
 
 ## Status
 
-**Stable.** All four skills are shipped and validate under
-`skill-and-tool-validate`. They are framework-authoring tools, so they evolve
+**Stable**, apart from the skills marked *experimental* in the table above.
+Every skill is shipped and validates under `skill-and-tool-validate`.
+They are framework-authoring tools, so they evolve
 with the framework's own conventions rather than with adopter pilots.
 
 ---

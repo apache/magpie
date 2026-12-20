@@ -256,7 +256,7 @@ What the hook decides, per shell call:
 | Command | Decision |
 |---|---|
 | Matches an agent-guard rule (push gates, trailers, ...) | `deny` with the reason |
-| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
+| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log` with only the options listed for that subcommand, in a repository whose own config names no program git would run, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
 | Anything else, including every write and any compound command | no opinion — Copilot's normal prompt |
 
 Writes keep exactly one confirmation: the sync **apply gate**. Never pass
@@ -274,7 +274,7 @@ make that unforgeable.
 - `allow` is emitted only for a single simple command: any shell metacharacter,
   redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
   or write-shaped `gh api` flag falls back to the prompt, and so does a
-  `vetted-op-read` launch whose `uvx --from` / `uv run --project` words are quoted.
+  `vetted-op-read` launch whose launcher path or entry-point words are quoted.
 - `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie

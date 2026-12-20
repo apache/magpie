@@ -21,7 +21,9 @@ Selected fields from the schema-1 summary JSON:
       "confirm": "",
       "source": "api",
       "route": "required_signatures through the API",
-      "priority": "low",
+      "priority": 5,
+      "level": "exemplary",
+      "priority_source": "catalogue",
       "opt_out": null
     }
   ],

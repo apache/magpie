@@ -10,10 +10,10 @@ description: |
   Prepare the repository-hardening changes a maintainer picks from the
   audit summary. File changes (workflows, dependabot.yml, CODEOWNERS,
   SECURITY.md, and .asf.yaml under the asf profile) become one local
-  commit after the user approves the diff; the PR text is a draft the
-  user confirms before anything is pushed. Repository settings become
-  vetted writes the user confirms one by one (self-admin), or INFRA
-  ticket and admin request drafts.
+  commit after the user approves the diff, with a PR draft the user
+  confirms. Settings become confirmed vetted writes (self-admin) or
+  INFRA ticket and admin request drafts. Cloud gaps become Terraform
+  or OpenTofu drafts in apply order; Magpie never runs plan or apply.
 when_to_use: |
   Invoke when a maintainer says "apply the hardening changes", "fix the
   hardening gaps", "harden the workflows", or picks measures from a
@@ -21,7 +21,7 @@ when_to_use: |
   is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
-surface_hash: sha256:929d0195028400fa
+surface_hash: sha256:5eabf5996bcf105b
 license: Apache-2.0
 ---
 
@@ -195,7 +195,7 @@ Never add `pull_request_target` to a workflow, and never name a GitHub team in `
 - **The measures:** the arguments, as measure IDs; with none, every GAP measure that has a file recipe.
 - **The repository:** `<upstream>`, as `owner/name`, from `upstream_repo:` in `<project-config>/project.md`.
 
-File recipes cover H-WF-01 (read-only top-level permissions, write per job), H-WF-02 (actions pinned to a commit SHA with a version comment, images by digest), H-WF-03 (`persist-credentials: false`), H-WF-04 (no `pull_request_target`, event values through `env:`), H-WF-05 (fork guards and a scheduled job that cancels fork runs), H-WF-15 and H-DP-01 (Dependabot: no external code execution, every ecosystem with grouped updates and a cooldown), H-BR-06 (`CODEOWNERS`), H-CC-01 (`SECURITY.md`), and under `asf` only H-ASF-01 (no teams, with the `check-asf-yaml-no-teams` hook) and H-ASF-02 (no `oidc_subject`).
+File recipes cover H-WF-01 (read-only top-level permissions, write per job), H-WF-02 (actions pinned to a commit SHA with a version comment, images by digest), H-WF-03 (`persist-credentials: false`), H-WF-04 (no `pull_request_target`, event values through `env:`), H-WF-05 (fork guards and a scheduled job that cancels fork runs), H-WF-15 and H-DP-01 (Dependabot: no external code execution, every ecosystem with grouped updates and a cooldown), H-BR-06 (`CODEOWNERS`), H-CC-01 (`SECURITY.md`), and under `asf` only H-ASF-01 (no teams, with the `check-asf-yaml-no-teams` hook).
 
 ---
 
@@ -300,6 +300,24 @@ The next audit reads each setting back (H-MN-04).
 
 ---
 
+## Step 8 — Cloud drafts
+
+For the picked H-CL GAP measures and the provider configured under `repo_health.hardening.cloud`, follow [cloud-drafts.md](cloud-drafts.md):
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-apply-cloud plan \
+  --summary <scratch>/hardening-summary.json --provider <aws|gcp|azure> \
+  --tool <cloud.iac.tool> --drafts-dir <workspace>/hardening-cloud \
+  [--access-path <access_path>] [--workload-path <workload_path>] \
+  [--measure <ID>]... --out <scratch>/hardening-cloud-plan.json
+```
+
+Show each draft in apply order, with its layer and notes, and ask before copying anything into the infrastructure repository.
+Access layer drafts are applied by an administrator through single sign-on before the workflow change that relies on them; workload layer drafts are applied by the reviewed plan-and-apply workflow.
+Magpie never runs `terraform` or `tofu plan` or `apply`, and commits or opens the changes only through the same confirmed `vetted-op-git` steps as Step 4 and Step 5.
+
+---
+
 ## Hard rules
 
 - **Approval first.** No file edit before the diff is approved; no push or pull request before the title and body are.
@@ -314,6 +332,7 @@ The next audit reads each setting back (H-MN-04).
 ## References
 
 - [Repository hardening design](../../../../docs/designs/2026-12-12-repo-hardening.md): the management model and the guardrails.
-- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`, and [settings changes](../../../../tools/repo-hardening/README.md#settings-changes) behind `repo-hardening-apply-settings`.
+- [`tools/repo-hardening`](../../../../tools/repo-hardening/README.md#file-recipes): the recipes behind `repo-hardening-apply-files`, [settings changes](../../../../tools/repo-hardening/README.md#settings-changes) behind `repo-hardening-apply-settings`, and [cloud drafts](../../../../tools/repo-hardening/README.md#cloud-drafts) behind `repo-hardening-apply-cloud`.
+- [`cloud-drafts.md`](cloud-drafts.md): the cloud draft steps, layer order and lock-file note.
 - [`hardening-audit`](../hardening-audit/SKILL.md): the audit whose summary this skill reads.
 - [vetted-git-publish.md](vetted-git-publish.md), [unlisted-value-ask.md](unlisted-value-ask.md) and [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md): the git steps, their refusals and the review before the PR.

@@ -22,20 +22,11 @@ import sys
 from pathlib import Path
 
 from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from ..protected_home import PROTECTED_HOME_DIRS, PROTECTED_HOME_FILES
 
 _JUNIE_NATIVE_TOOLS = {"Read", "Write", "Edit", "apply_patch"}
-_JUNIE_SENSITIVE_HOME_DIRS = (
-    ".aws",
-    ".ssh",
-    ".docker",
-    ".kube",
-    ".config/gh",
-    ".config/apache-magpie",
-    ".config/gcloud",
-    ".azure",
-    ".junie",
-)
-_JUNIE_SENSITIVE_HOME_FILES = {".netrc", ".config/uv/uv.toml"}
+_JUNIE_SENSITIVE_HOME_DIRS = (*PROTECTED_HOME_DIRS, ".junie")
+_JUNIE_SENSITIVE_HOME_FILES = frozenset(PROTECTED_HOME_FILES)
 
 
 def _junie_deny(reason: str) -> int:

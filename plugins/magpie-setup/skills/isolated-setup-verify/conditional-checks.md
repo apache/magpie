@@ -116,7 +116,7 @@ reading this file; read the section for a check whose condition holds.
    inspection, not by trusting a comment next to the rule.
 
    `vetted-op`, `vetted-op-tracker` and `vetted-op-git` each belong in `ask` and in
-   `sandbox.excludedCommands` (both launcher forms), never in
+   `sandbox.excludedCommands` (launcher form), never in
    `allow` — they write. The exclusion is correct: every operation
    is a fixed `gh` argv with bodies read only from the workspace, so
    it reaches less than the bare `gh *` exclusion, and a sandboxed
@@ -128,10 +128,13 @@ reading this file; read the section for a check whose condition holds.
    the prompt is the only gate on its unsandboxed writes.
    A missing `vetted-op` exclusion is ✗ too: every write op fails
    with *"Project directory … does not exist"*.
-   `vetted-op-tracker-batch` belongs in `sandbox.excludedCommands` (both forms) and in `ask`, never in `allow`.
-   `vetted-op-tracker-batch-unprompted` belongs in `sandbox.excludedCommands` (both forms) and in `ask`;
+   `vetted-op-tracker-batch` belongs in `sandbox.excludedCommands` (launcher form) and in `ask`, never in `allow`.
+   `vetted-op-tracker-batch-unprompted` belongs in `sandbox.excludedCommands` (launcher form) and in `ask`;
    in `allow` it is ✓ only when the approved policy sets `[approval] private_tracker_writes = "none"`
    (`vetted-op-read policy` prints it), and ✗ otherwise.
+   `vetted-op-label` belongs in `sandbox.excludedCommands` (launcher form) and in `allow`, or in `ask` for an operator who wants every label change confirmed:
+   it runs only the four upstream label writes and refuses every guarded label, so `allow` is ✓.
+   Excluded with neither rule is ✗. Not wired at all is still ✓, since it is optional: label changes then go through `vetted-op` and its prompt.
 
    A `vetted-op` rule, in `allow` or in `sandbox.excludedCommands`,
    that spells the versioned plugin-cache path with a `*`
@@ -162,7 +165,7 @@ reading this file; read the section for a check whose condition holds.
    byte-for-byte regular-file copy (not a symlink) in
    `~/.config/apache-magpie/vetted-ops/`, under this checkout's own name
    (a linked worktree is held to the main checkout's). The sandbox cannot read that
-   directory; `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status`,
+   directory; `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read approval-status`,
    run from the repository root, answers with `"approved": true|false`
    ([`setup verify` check 11a](../setup/verify.md#11a-vetted-ops-policy-approval)).
    Missing or stale is ✗:
@@ -194,8 +197,7 @@ reading this file; read the section for a check whose condition holds.
 
    **9d — cloud reads.** Inspect the merged settings and the loaded hooks. Never open a credential file, run a provider CLI or attempt a login for this check.
 
-   - Check both `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *` and
-     `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *` in `sandbox.excludedCommands` and their `Bash(...)` rules in `permissions.ask`.
+   - Check `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *` in `sandbox.excludedCommands` and its `Bash(...)` rule in `permissions.ask`.
      An exact rule in `allow` requires the maintainer to confirm they reviewed the read catalogue and opted in. Never infer that approval from the settings alone.
    - Require `Read` and `Edit` denies covering `~/.config/apache-magpie/cloud/` (including `aws/`, `gcloud/` and `azure/`), `~/.aws`, `~/.config/gcloud` and `~/.azure`.
      A parent deny covers its children. Check that no `allowRead`, `allowWrite` or `additionalDirectories` grant opens those folders.
@@ -241,7 +243,12 @@ reading this file; read the section for a check whose condition holds.
     as seen, and suggest `cached` on the slot that signs where it is
     `Off` (`sig` for OpenPGP signing, `aut` with `gpg.format=ssh`) and,
     with OpenPGP signing, `off` on `aut` where it carries a policy —
-    a transport touch is a prompt on every fetch and pull — per
+    a transport touch is a prompt on every fetch and pull — unless the
+    operator chose touch on push only (`sig` `Off`, `aut` with a
+    policy, and every ssh remote fetching over https with an ssh
+    `pushurl`), where neither suggestion applies: report that as the
+    chosen setup, not a finding, and
+    report an ssh remote that also *fetches* over ssh as ⚠, per
     [`docs/setup/secure-agent-setup.md` → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication).
 
     **10a — wiring and scripts.** User-scope `~/.claude/settings.json`
@@ -256,7 +263,10 @@ reading this file; read the section for a check whose condition holds.
     pending. The scripts must also be present and
     executable: `~/.claude/scripts/gpg-touch-overlay.sh`, plus
     `gpg-touch-overlay-window.py` (Linux) or
-    `gpg-touch-overlay-window-macos.py` (macOS) beside it. Compare
+    `gpg-touch-overlay-window-macos.py` (macOS) beside it, and
+    `gpg-touch-overlay-describe.py` — without it the window still comes
+    up but says only that a git operation is waiting, so a missing
+    describer is ⚠, not ✗. Compare
     each against `tools/agent-isolation/` in the framework checkout:
     a copy that differs is ⚠ (stale — the watcher's behaviour has
     changed more than once, and a stale copy fails silently), a
@@ -533,17 +543,17 @@ reading this file; read the section for a check whose condition holds.
     Same n/a condition as check 9.
     Resolve `$HOME`, read every scope (user, project, project-local, managed where readable), and report each sub-check ✓ or ✗; there is no ⚠ here.
 
-    - **16a — both allow rules.** `permissions.allow` carries `Bash(<launcher> ~/.claude/magpie/vetted-ops vetted-op-read *)` for both launchers (`uvx --from`, `uv run --project`): two rules, in the project settings or in user scope.
-      Name each missing one.
+    - **16a — the allow rule.** `permissions.allow` carries `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`, in the project settings or in user scope.
+      Name it when it is missing.
       A leftover rule spelled with the resolved `$HOME/.claude/magpie/vetted-ops` base is ✗ in the committed project settings (per-host path in a shared file) and otherwise only worth removing: the agent-guard `vetted-ops-spelling` guard refuses that spelling.
-    - **16b — no ask rule.** No `permissions.ask` entry in any scope matches a `vetted-op-read` command in either launcher form; broad rules such as `Bash(uvx *)` count, so match each rule as a pattern rather than searching it for the dispatcher name.
+    - **16b — no ask rule.** No `permissions.ask` entry in any scope matches a `vetted-op-read` launcher command; broad rules such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)` count, so match each rule as a pattern rather than searching it for the dispatcher name.
       An ask rule prompts even when an allow rule matches.
       Name the file that carries it.
     - **16c — read block off.** `permissions.blockReadsOutsideWorkingDirectories` is `false` or absent in every scope.
       With it on, every call prompts: the check cannot resolve the literal `~` the commands spell, and no `allow` rule overrides it. Listing the checkout as a working directory is not a workaround: 16f fails on it.
     - **16d — tamper protection.** All three vetted-ops `Edit` deny rules from check 9 are present.
       This is what makes the unprompted read safe, so a missing one fails here as well as in check 9.
-    - **16e — an exclusion for every allowed form.** `sandbox.excludedCommands` carries `<launcher> ~/.claude/magpie/vetted-ops vetted-op-read *` for both launchers of 16a.
+    - **16e — an exclusion for the allowed form.** `sandbox.excludedCommands` carries `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *`, the form 16a allows.
       An allowed form without its exclusion is approved without a prompt but runs inside the sandbox, where its `gh` cannot verify TLS: a silent failure, as with a prompt.
 
     - **16f — the checkout is not a working directory.** No `permissions.additionalDirectories` entry in any scope overlaps `$HOME/.claude/magpie`: that path, its `~` spelling, anything inside it (such as `~/.claude/magpie/vetted-ops`, which the read-block prompt names), or a parent such as `$HOME/.claude` or `$HOME`.
@@ -683,7 +693,7 @@ reading this file; read the section for a check whose condition holds.
     - **21a — installed.** The file exists. Missing is ⚠, not ✗: nothing is
       exposed. Stack-review retains its existing general-purpose fallback; code-review disables prefetch when the offline agent is missing.
     - **21b — read-only tools.** `tools:` is exactly `Read, Grep, Glob,
-      Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`, and
+      Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`, and
       there is no `mcpServers` or `permissionMode` key. Any other tool, an
       unrestricted `Bash`, or either key is ✗: the agent reads content
       written by outsiders and runs unattended, so anything more is the
@@ -711,4 +721,8 @@ reading this file; read the section for a check whose condition holds.
 
 ## Additive Claude Code Mod Inspection
 
-When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls.
+In an official `magpie-*` plugin, a `$.process.run` call is vetted when it runs the `magpie-python` launcher,
+or when it is exactly `scrubLookupRunner((argv, init) => $.process.run(argv, init))` in the `magpie-security` plugin's `hooks/public-surface-scrub.ts`, which defines that function;
+the doctor checks that call's shape and place, not what the function runs (it runs only that mod's pinned `git` and `gh api` lookups).
+On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.

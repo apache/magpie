@@ -12,6 +12,7 @@
   - [Spec-loop runner](#spec-loop-runner)
   - [Clean-environment wrapper](#clean-environment-wrapper)
   - [Upgrade Magpie](#upgrade-magpie)
+  - [Validation](#validation)
   - [Verify](#verify)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -38,10 +39,10 @@ which changes how Magpie arrives and nothing about how it behaves once there.
 
 | Magpie requirement | Kiro implementation |
 |---|---|
-| Skill discovery | Native, from `.kiro/skills/`, which the `kiro` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) writes as a relay into the canonical `.agents/skills/` tree. Kiro also installs a skill directly from a GitHub subdirectory on a pinned tag. |
-| Deterministic guard | The `preToolUse` hook. Kiro pipes the event to the hook command and **blocks** the call when it exits `2`, returning stderr to the model — the Kiro equivalent of a Claude Code `PreToolUse` deny. |
-| Spec-loop | The `kiro` profile passes the prompt positionally to `kiro-cli chat`, with `--no-interactive`. |
-| Credential isolation | `kiro-iso` launches the CLI through the clean-environment wrapper. |
+| Skill discovery | Native. Setup writes the `.kiro/skills/` relay (the `kiro` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md)) into the canonical `.agents/skills/` tree only when `.kiro/` already exists or with `agents:kiro` ("Active-target selection": any other registry target already present in the repo is added to the active set, and `agents:<list>` is an explicit opt-in). Kiro 3.7.1+ also reads `.agents/skills/` directly. Kiro also installs a skill directly from a GitHub subdirectory on a pinned tag. |
+| Deterministic guard | The V3 `PreToolUse` hook in `.kiro/hooks/` on the `shell` matcher (every built-in shell tool), from the [template](../../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json). Kiro pipes the event to the hook command and **blocks** the call when it exits `2`, returning stderr to the model — the Kiro equivalent of a Claude Code `PreToolUse` deny. |
+| Spec-loop | The `kiro` profile passes the prompt positionally to `kiro-cli chat --v3 --no-interactive --trust-all-tools`. |
+| Credential isolation | `kiro-iso` launches the CLI through the clean-environment wrapper, and sourcing the wrapper aliases `kiro-cli` to it. |
 
 ## Installing skills
 
@@ -49,10 +50,13 @@ There is no marketplace to add. Point Kiro's *install from GitHub* at the
 subdirectory of the skill you want, on a pinned tag:
 
 ```text
-https://github.com/apache/magpie/tree/0.2.0/skills/release-vote-tally
+https://github.com/apache/magpie/tree/<tag>/plugins/magpie-release-management/skills/vote-tally
 ```
 
-Kiro reads the `skills/<name>/SKILL.md` there. Pin a tag rather than tracking
+`<tag>` is a Magpie release tag.
+The path is the skill's own directory under its family plugin, because the `skills/<name>` entries are symlinks, which GitHub's tree view does not open.
+
+Kiro reads the `SKILL.md` there. Pin a tag rather than tracking
 `main`: without a marketplace there is no update command to run later, so the
 version you install is the version you keep until you install again.
 
@@ -63,10 +67,12 @@ skills you want, one at a time.
 ## Deterministic guard rules
 
 `PYTHONPATH=<src> magpie-python -m agent_guard --kiro` matches the shell tool, runs the shared `evaluate()`
-core, and on a deny writes the reason to stderr and exits `2`. Register it in
-the agent configuration's `hooks` field; the full recipe, including the event
+core, and on a deny writes the reason to stderr and exits `2`.
+Register it by copying the [hook template](../../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json)
+to `.kiro/hooks/magpie-agent-guard.json`; the full recipe, including the event
 shape Kiro sends, is in the
 [agent-guard Kiro recipe](../../../tools/agent-guard/README.md#kiro-cli).
+A `.kiro/hooks` guard protects V3 sessions only: a `--v2` run needs the agent-configuration form described in the same recipe.
 
 Because Kiro calls the same core as every other harness, the bundled and
 skill-contributed guards, the `MAGPIE_*` overrides, and the deny reasons are
@@ -75,8 +81,12 @@ byte-for-byte identical to Claude Code's.
 ## Spec-loop runner
 
 ```bash
-SPEC_LOOP_AGENT=kiro tools/spec-loop/loop.sh <spec>
+SPEC_LOOP_AGENT=kiro-cli tools/spec-loop/loop.sh <spec>
 ```
+
+The runner launches `kiro-cli chat --v3 --no-interactive --trust-all-tools`.
+`--v3` because a headless run without a harness flag runs V2, where the `.kiro/hooks` guard does not apply.
+`--trust-all-tools` because headless Kiro refuses every tool call without it, like the bypass flag the other harnesses get; the Magpie guard hook still runs on V3 with it.
 
 Two Kiro-specific details the runner handles: the model is selected through the
 agent configuration under `.kiro/agents` rather than a `--model` flag, and the
@@ -91,7 +101,11 @@ source ~/.config/apache-magpie/agent-iso.sh  # the global install, never a check
 kiro-iso
 ```
 
-The `kiro` name normalises to the `kiro-cli` binary. Like OpenCode and unlike
+The `kiro` name normalises to the `kiro-cli` binary, and sourcing the wrapper
+aliases `kiro-cli` (the binary you type) to `kiro-iso`, not `kiro`, which is Kiro's IDE launcher.
+To keep `kiro-cli` unwrapped, put `kiro-cli` or `kiro` in `AGENT_ISO_EXCLUDE`, or set `AGENT_ISO_DISABLE_KIRO=1`; `kiro-iso` stays available.
+The wrapper also keeps `MAGPIE_AGENT_GUARD_SRC` when it is set in your shell, for Kiro only: it is a path, not a credential, and without it the guard hook blocks every shell call.
+Like OpenCode and unlike
 Claude Code, it takes no `--settings` filesystem grant or OS-level filesystem
 isolation from Magpie. Its agent-guard hook still applies, but filesystem
 isolation requires a sandbox the adopter runs around the whole agent.
@@ -99,9 +113,25 @@ isolation requires a sandbox the adopter runs around the whole agent.
 ## Upgrade Magpie
 
 Kiro has no update command: install each skill again from the new tag.
-If you installed `setup-upgrade` (`skills/setup-upgrade`), ask *"upgrade magpie"* afterwards for the check-and-fix phase.
+If you installed `setup-upgrade` (`plugins/magpie-setup/skills/upgrade`), ask *"upgrade magpie"* afterwards for the check-and-fix phase.
 Nothing prompts you.
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
+
+## Validation
+
+Kiro CLI 3.12.1 on macOS, 2026-12-18.
+Kiro 3.x has two harnesses: interactive `kiro-cli` runs V3 by default, and a headless run with no harness flag runs V2 unless `--trust-all-tools` is passed.
+
+- **Guard:** the V3 hook from the template and the V2 agent-configuration recipe each deny `git commit --dry-run --no-verify` with the `agent-guard[no-verify]` reason and allow `git status --short`, also with `--trust-all-tools`.
+  On first V3 launch Kiro rewrites a V2 agent file to its own format and keeps a `.bak`.
+  A `.kiro/hooks` guard did not fire in a `--v2` headless run.
+- **`kiro-iso`:** login survives the clean environment (`kiro-iso whoami`).
+  With the guard hook installed and `MAGPIE_AGENT_GUARD_SRC` stripped, every shell call is blocked; with it kept, the guard allows `git status` and denies `--no-verify`.
+- **Skill discovery:** with the `.agents/skills/` and `.kiro/skills/` relays in place, Kiro lists `vote-tally` by its frontmatter name.
+- **Spec-loop:** a headless run without `--trust-all-tools` refuses every tool call ("tool permission approval is not supported in non-interactive mode"), which is why the profile passes it.
+- **Skill evals:** `--cli "kiro-cli chat --v3 --no-interactive"` on the `local-smoke` cases of `ci-runner-audit` passed 4 of 4, as did `--cli "claude -p"`.
+
+Not checked: Linux, Windows, the Kiro IDE, and a full spec-loop run.
 
 ## Verify
 
@@ -113,9 +143,9 @@ bash tools/spec-loop/tests/test_runner_fixtures.sh
 The guard tests cover the Kiro path end-to-end — the `--kiro` event parsing,
 the exit-`2`-plus-stderr deny protocol, and that a decision from the shared
 core survives unchanged. The runner fixtures verify the positional prompt and
-the `--no-interactive` flag.
+the `--v3`, `--no-interactive` and `--trust-all-tools` flags.
 
-To verify in a live session, ask Kiro to run `git status --short`; it should
+To verify in a live V3 session with `.kiro/hooks/magpie-agent-guard.json` in place (and `MAGPIE_AGENT_GUARD_SRC` set; under `kiro-iso` the wrapper keeps it), ask Kiro to run `git status --short`; it should
 pass the guard. For a harmless denial probe, ask it to run
 `git commit --dry-run --no-verify -m hook-probe` — the expected result is an
 `agent-guard[no-verify]` denial before Git starts. The `--dry-run` flag

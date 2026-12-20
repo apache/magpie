@@ -38,6 +38,18 @@ def _run(
     return rc, (json.loads(out) if out else None)
 
 
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A fresh repository whose own config names no program."""
+    path = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return path
+
+
+def _git_config(repo: Path, key: str, value: str) -> None:
+    subprocess.run(["git", "-C", str(repo), "config", key, value], check=True)
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -47,14 +59,23 @@ def _run(
         "gh api repos/apache/magpie/pulls/1",
         "git status",
         "git log --oneline -5",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --save pr.json pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage --dry-run list-ops",
+        "git log --oneline -n 5",
+        "git log -n5 --format=%H",
+        "git diff --stat",
+        "git show HEAD",
+        "git cat-file -p HEAD",
+        "git blame -L10,20 README.md",
+        "git blame -L10,+5 README.md",
+        "git diff -U3",
+        "git diff -- --stat",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --save pr.json pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage --dry-run list-ops",
     ],
 )
-def test_read_only_commands_are_allowed(command: str) -> None:
-    assert copilot.copilot_read_only(command)
+def test_read_only_commands_are_allowed(command: str, repo: Path) -> None:
+    assert copilot.copilot_read_only(command, str(repo))
 
 
 @pytest.mark.parametrize(
@@ -75,6 +96,24 @@ def test_read_only_commands_are_allowed(command: str) -> None:
         "curl https://example.com",
         "gh pr view 1 > out.txt",
         "git diff ??output=out.txt",
+        "git ls-remote --upload-pack=x .",
+        "git ls-remote --upload=x .",
+        "git ls-remote origin",
+        "git cat-file --filters HEAD:f",
+        "git cat-file --batch",
+        "git diff --ext",
+        "git diff --ext-diff",
+        "git log --textc",
+        "git log --textconv",
+        "git diff --no-index a b",
+        "git diff --stat --output=/tmp/x",
+        "git blame --contents /etc/passwd f",
+        "git status -n5",
+        "git log -nfoo",
+        "git diff -Ux",
+        "git blame -L:main README.md",
+        "git blame -L10,x README.md",
+        "git -C /tmp status",
         "git log -- *",
         "gh pr view [1]",
     ],
@@ -83,15 +122,15 @@ def test_other_commands_are_not_allowed(command: str) -> None:
     assert not copilot.copilot_read_only(command)
 
 
-_VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
+_VETTED_READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
 @pytest.mark.parametrize(
     "command",
     [
         # the old check looked only for the program name among the first words
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read",
         f"{_VETTED_READ} --caller",
         f"{_VETTED_READ} --caller pr-triage",
         f"{_VETTED_READ} pr-view 12",
@@ -139,9 +178,9 @@ _VETTED_READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read"
         "uvx --from tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uvx --from /home/me/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
         "uv run --project tools/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-triage pr-view 12",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller pr-triage git-push-branch",
-        "/usr/bin/uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-triage pr-view 12",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller pr-triage git-push-branch",
+        "/usr/bin/~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-triage pr-view 12",
         "pipx run --spec ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-triage pr-view 12",
     ],
 )
@@ -198,8 +237,8 @@ def test_guard_hit_denies_and_beats_allow(monkeypatch, capsys) -> None:
     assert out["permissionDecisionReason"] == "blocked by test"
 
 
-def test_script_entry_point_runs() -> None:
-    event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}})
+def test_script_entry_point_runs(repo: Path) -> None:
+    event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": str(repo)})
     proc = subprocess.run(
         [sys.executable, "-m", "agent_guard", "--copilot"],
         input=event,
@@ -209,3 +248,66 @@ def test_script_entry_point_runs() -> None:
     )
     assert proc.returncode == 0
     assert json.loads(proc.stdout)["permissionDecision"] == "allow"
+
+
+@pytest.mark.parametrize("command", ["git status", "git diff", "git log --oneline -n 5"])
+def test_git_reads_in_a_clean_repository_are_allowed(command: str, repo: Path) -> None:
+    assert copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+)
+@pytest.mark.parametrize("command", ["git status", "git diff"])
+def test_a_repository_config_naming_a_program_prompts(command: str, key: str, value: str, repo: Path) -> None:
+    _git_config(repo, key, value)
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+)
+@pytest.mark.parametrize("command", ["git status", "git diff"])
+def test_a_key_from_an_included_file_prompts(
+    command: str, key: str, value: str, repo: Path, tmp_path: Path
+) -> None:
+    included = tmp_path / "included.gitconfig"
+    subprocess.run(["git", "config", "--file", str(included), key, value], check=True)
+    _git_config(repo, "include.path", str(included))
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+def test_log_show_signature_prompts_for_git_log(repo: Path) -> None:
+    _git_config(repo, "log.showSignature", "true")
+    assert not copilot.copilot_read_only("git log --oneline -n 5", str(repo))
+
+
+def test_a_config_from_the_environment_prompts(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.pager")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "less")
+    assert not copilot.copilot_read_only("git status", str(repo))
+
+
+def test_the_users_own_global_config_does_not_prompt(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    personal = tmp_path / "global.gitconfig"
+    subprocess.run(["git", "config", "--file", str(personal), "core.pager", "less"], check=True)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(personal))
+    assert copilot.copilot_read_only("git status", str(repo))
+
+
+@pytest.mark.parametrize("cwd", [None, "relative/dir", "/no/such/directory"])
+def test_a_git_read_without_a_usable_cwd_prompts(cwd: str | None) -> None:
+    assert not copilot.copilot_read_only("git status", cwd)
+
+
+def test_a_failing_config_read_prompts(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*_args: object, **_kwargs: object) -> object:
+        raise subprocess.TimeoutExpired("git", 2.0)
+
+    monkeypatch.setattr(copilot.subprocess, "run", fail)
+    assert not copilot.copilot_read_only("git status", str(repo))

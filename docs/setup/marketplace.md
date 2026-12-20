@@ -461,7 +461,11 @@ Commands: [**Prerequisite → Google Antigravity**](marketplace-install.md#googl
 The install reads the root [`plugin.json`](../../plugin.json) and discovers
 the skills under `skills/`; `agy plugin validate .` reports all of them.
 Each skill becomes a slash command, and Antigravity loads `AGENTS.md`
-natively, so no Antigravity-specific context file ships. Antigravity replaced
+natively, so no Antigravity-specific context file ships. Antigravity does not
+install from Magpie's marketplace catalogues: its CLI cannot add the
+marketplace, and its validator rejects their repository-relative sources; see
+[its known limitations](../adapters/harnesses/antigravity.md#known-limitations).
+Antigravity replaced
 Gemini CLI, which Google retired for individual accounts on 2026-06-18;
 Magpie no longer ships a Gemini extension.
 
@@ -499,10 +503,12 @@ consume the repo root). For each skill you want, point Kiro's "install from
 GitHub" at that skill's subdir on a pinned tag, e.g.:
 
 ```text
-https://github.com/apache/magpie/tree/0.2.0/skills/release-vote-tally
+https://github.com/apache/magpie/tree/<tag>/plugins/magpie-release-management/skills/vote-tally
 ```
 
-Kiro reads the `skills/<name>/SKILL.md` there.
+`<tag>` is a Magpie release tag.
+The path is the skill's own directory under its family plugin, because the `skills/<name>` entries are symlinks, which GitHub's tree view does not open.
+Kiro reads the `SKILL.md` there.
 
 ### OpenCode
 

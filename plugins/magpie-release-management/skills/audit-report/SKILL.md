@@ -21,7 +21,7 @@ when_to_use: |
   periodically to refresh existing audit entries from updated source data.
 argument-hint: "<version> [--planning-issue <url>]"
 capability: capability:stats
-surface_hash: sha256:ecab5c5c3e52d580
+surface_hash: sha256:5c22d1c50e86fb56
 license: Apache-2.0
 ---
 
@@ -405,16 +405,7 @@ Read [`audit-log-pr.md`](audit-log-pr.md) for this step: the render, the adversa
 
 ## Step 4 — Hand-back artefact
 
-The AI-driven part ends with a hand-back artefact containing:
-
-- **Release identifier** — `<product-name> <version>`.
-- **Audit record** — the confirmed markdown, ready to review in the PR.
-- **PR URL** — the audit-log PR if opened, or `"not yet opened"`.
-- **Missing fields** — list of fields that could not be populated, with a note to update the record manually once data is available.
-- **Schema violations** — list of required fields (per `audit-record-schema.md`) that are `MISSING`; empty when the record is complete.
-  A non-empty list means the RM should consider gathering the missing data before the audit log is considered authoritative.
-- **Redacted fields** — list of fields excluded with reasons.
-- **Injection flag** — whether a prompt-injection attempt was detected.
+Full procedure: [`hand-back.md`](hand-back.md).
 
 ---
 
@@ -431,12 +422,7 @@ The AI-driven part ends with a hand-back artefact containing:
 
 ## Failure modes
 
-| Symptom | Likely cause | Remediation |
-|---|---|---|
-| Pre-flight blocked — no planning issue | Issue title does not match version | Supply `--planning-issue <url>` explicitly |
-| Pre-flight blocked — `audit_log_path` missing | Key not set in `release-management-config.md` | Add `audit_log_path` to the config |
-| Many `MISSING` fields | Planning issue did not record lifecycle URLs | RM updates the planning issue with the missing URLs, then reruns |
-| `REDACTED` field | Field source is non-public | Review the privacy boundary; if the field should be public, add it to the planning issue from a public source |
+Symptom / cause / remediation table: [`failure-modes.md`](failure-modes.md).
 
 ---
 

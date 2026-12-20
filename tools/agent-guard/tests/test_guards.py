@@ -1249,7 +1249,7 @@ def _magpie_home(tmp_path, vetted_ops_target=None, *, copy=False):
     return home
 
 
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x viewer"
 
 
 def test_vetted_ops_from_a_checkout_must_be_confirmed(tmp_path):
@@ -1283,7 +1283,7 @@ def test_a_root_the_harness_rewrites_to_is_asked_about_only_for_that_harness(tmp
     except OSError as exc:
         pytest.skip(f"symlinks not supported on this platform: {exc}")
     (tmp_path / "code" / "magpie" / "tools" / "vetted-ops").mkdir(parents=True)
-    command = f"uvx --from {stable}/vetted-ops vetted-op-read --caller x viewer"
+    command = f"{stable}/vetted-ops/launcher/vetted-op vetted-op-read --caller x viewer"
     reason = agent_guard.vetted_ops_ask(command, home=str(home), extra_roots={f"{stable}/vetted-ops"})
     assert reason and "agent-guard[vetted-ops-source]" in reason
     # The engine reads no harness's configuration: without the root, it is not one.
@@ -1439,11 +1439,11 @@ PLUGIN_CACHE_REVIEW = (
 @pytest.mark.parametrize(
     "command",
     [
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller x pr-view 1",
-        "uv run --project ~/.claude/magpie/vetted-ops/ vetted-op-read pr-view 1",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read pr-view 1",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker status",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op x",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x pr-view 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op --caller x issue-add-label 1 y",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker status",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op x",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect",
         # Not a dispatcher launch: tests, builds and other tools stay untouched.
         "uv run --project tools/vetted-ops pytest -k vetted-op-read",
@@ -1472,6 +1472,13 @@ def test_vetted_ops_spelling_allows(command):
         # The right base for the wrong dispatcher is still the wrong base.
         "uvx --from ~/.claude/magpie/vetted-ops adversarial-review detect",
         "cd /repo && uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x",
+        # uv started directly reuses the sandbox-writable cache: only the launcher is allowed.
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read pr-view 1",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker status",
+        "/Users/alice/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1",
+        "tools/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1",
+        "./plugins/magpie-vetted-ops/tools/vetted-ops/launcher/vetted-op vetted-op x",
+        "vetted-op vetted-op-read pr-view 1",
     ],
 )
 def test_vetted_ops_spelling_denies(command):
@@ -1507,9 +1514,118 @@ def test_vetted_ops_spelling_reads_only_the_launch_words(command):
     assert reason and "agent-guard[vetted-ops-spelling]" in reason
 
 
+LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+
+
+def test_the_launcher_without_an_entry_point_is_the_write_dispatcher():
+    # The launcher runs `vetted-op` when its first word is no entry point, so
+    # the write guards still see the operation.
+    assert agent_guard.vetted_op_call(["vetted-op", "--caller", "x", "pr-comment", "1", "f"]) == (
+        "pr-comment",
+        ["1", "f"],
+    )
+    assert agent_guard.vetted_op_call(["vetted-op", "vetted-op", "--caller", "x", "pr-add-label", "1"]) == (
+        "pr-add-label",
+        ["1"],
+    )
+    assert (
+        agent_guard.vetted_op_call(["vetted-op", "vetted-op-read", "--caller", "x", "pr-view", "1"]) is None
+    )
+
+
+def test_the_unprompted_label_dispatcher_is_seen_as_a_label_write():
+    # It runs the same `gh pr edit --add-label` without a prompt, so a contributed
+    # guard on pr-add-label must see it exactly as it sees `vetted-op`.
+    argv = ["vetted-op", "vetted-op-label", "--caller", "x", "pr-add-label", "7", "ready"]
+    assert agent_guard.vetted_op_call(argv) == ("pr-add-label", ["7", "ready"])
+    seg = agent_guard.split_segments(f"{LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready")[0]
+    assert {"vetted-op", "vetted-op:pr-add-label"} <= agent_guard.command_kinds(seg)
+
+
+def test_the_policy_behind_a_label_dispatcher_call_is_resolved(tmp_path):
+    # A guard enforcing a rule on the target repository (mark_ready) reads the
+    # policy behind the call; for vetted-op-label it must be resolved, not None.
+    for entry in ("vetted-op", "vetted-op-label"):
+        argv = ["vetted-op", entry, "--caller", "x", "pr-add-label", "7", "ready"]
+        assert agent_guard.vetted_policy(argv, cwd=str(tmp_path)) is not None, entry
+    assert (
+        agent_guard.vetted_policy(["vetted-op", "vetted-op-read", "pr-view", "7"], cwd=str(tmp_path)) is None
+    )
+
+
+def test_the_label_dispatcher_runs_outside_the_sandbox_only_as_the_whole_line():
+    reason = agent_guard.dispatch(f"cd /repo && {LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready")
+    assert reason and "agent-guard[excluded-chain]" in reason
+    assert agent_guard.dispatch(f"{LAUNCHER} vetted-op-label --caller x pr-add-label 7 ready") is None
+
+
+def test_the_launcher_runs_outside_the_sandbox_only_as_the_whole_line():
+    reason = agent_guard.dispatch(f"cd /repo && {LAUNCHER} vetted-op-read --caller x pr-view 1")
+    assert reason and "agent-guard[excluded-chain]" in reason
+    reason = agent_guard.dispatch(f"{LAUNCHER} vetted-op-read --caller x pr-view 1 > out")
+    assert reason and "agent-guard[excluded-chain]" in reason
+
+
+def test_vetted_op_checks_keeps_its_in_sandbox_uv_launch():
+    # It runs inside the sandbox, where the protected cache is not writable.
+    assert agent_guard.dispatch("uvx --from ~/.claude/magpie/vetted-ops vetted-op-checks /wt /ws/p") is None
+
+
+def test_vetted_op_grant_plan_keeps_its_in_sandbox_uv_launch():
+    # `plan` is a read that runs inside the sandbox, from the copy vetted-op-checks uses.
+    for command in (
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json",
+    ):
+        assert agent_guard.dispatch(command) is None, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # `add` writes the policy: it stays on the launcher.
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant add x:y",
+        # Only the documented in-sandbox spelling of `plan`.
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant plan --json",
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-grant plan --json",
+        "uv run --project '~/.cache/apache-magpie/vetted-ops/current' vetted-op-grant plan",
+        "env uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant --x plan",
+        # Nothing else on the line: no other uv option, no argument but --json.
+        "uv run --isolated --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current --with x vetted-op-grant plan",
+        "uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json extra",
+        "X=1 uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan",
+    ],
+)
+def test_vetted_op_grant_other_uv_launches_name_the_launcher(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller x issue-add-label 1 y",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller x git-fetch /r main",
+        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add x",
+    ],
+)
+def test_a_direct_uv_launch_of_a_dispatcher_names_the_launcher(command):
+    reason = agent_guard.dispatch(command)
+    assert reason and "agent-guard[vetted-ops-spelling]" in reason
+    assert f"`{LAUNCHER} " in reason
+    assert agent_guard.dispatch("MAGPIE_ALLOW_VETTED_PATH=1 " + command) is None
+
+
+def test_a_launcher_named_by_an_expansion_is_refused():
+    reason = agent_guard.dispatch("$HOME/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x")
+    assert reason and "agent-guard[expansion]" in reason
+
+
 def test_vetted_ops_spelling_names_the_fix():
     reason = agent_guard.dispatch("uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x")
-    assert "`uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …`" in reason
+    assert "`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`" in reason
 
 
 def test_vetted_ops_spelling_override():
@@ -1523,11 +1639,11 @@ def test_vetted_ops_spelling_codex_keeps_its_absolute_rewrite(monkeypatch, tmp_p
     pwd = pytest.importorskip("pwd")
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))  # no registration: the default root
     home = pwd.getpwuid(os.getuid()).pw_dir
-    command = f"uv run --project {home}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
+    command = f"{home}/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1"
     assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
     assert agent_guard.dispatch(command) is not None
     # Any other `.claude/magpie` root is one the agent could have built: refused.
-    other = "uv run --project /elsewhere/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
+    other = "/elsewhere/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1"
     assert agent_guard.dispatch(other, extra_vetted_read_roots=codex.codex_stable_roots()) is not None
 
 
@@ -1546,14 +1662,15 @@ def _register_codex_hook(codex_home, root):
     "command, allowed",
     [
         # The trusted `--tool-root` the rewrite hook was registered with.
-        ("uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-read pr-view 1", True),
-        ("uvx --from /srv/account/.claude/magpie/vetted-ops/ vetted-op-read pr-view 1", True),
+        ("/srv/account/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1", True),
         # The hook rewrites reads only, so a write in that spelling is the agent's.
-        ("uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-tracker status", False),
+        ("/srv/account/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker status", False),
+        # uv started directly at the registered root skips the protected cache.
+        ("uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-read pr-view 1", False),
         # Not the registered root, or a path game around it.
-        ("uv run --project /srv/other/.claude/magpie/vetted-ops vetted-op-read x", False),
-        ("uv run --project /srv/account/.claude/magpie/vetted-ops/../../../tmp/x vetted-op-read x", False),
-        ("uv run --project tools/vetted-ops vetted-op-read x", False),
+        ("/srv/other/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x", False),
+        ("/srv/account/.claude/magpie/vetted-ops/../../../tmp/x/launcher/vetted-op vetted-op-read x", False),
+        ("tools/vetted-ops/launcher/vetted-op vetted-op-read x", False),
     ],
 )
 def test_vetted_ops_spelling_codex_accepts_only_its_registered_root(monkeypatch, tmp_path, command, allowed):
@@ -1573,8 +1690,8 @@ def test_vetted_ops_spelling_codex_accepts_only_its_registered_root(monkeypatch,
         ("uv --project tools/vetted-ops run vetted-op-read pr-view 1", True),
         ("uv --directory /tmp --project tools/vetted-ops run vetted-op-tracker status", True),
         ("uv --project=/home/alice/.claude/magpie/vetted-ops run vetted-op-read x", True),
-        ("uv --project ~/.claude/magpie/vetted-ops run vetted-op-read pr-view 1", False),
-        ("uv --directory /tmp run --project ~/.claude/magpie/vetted-ops vetted-op-read x", False),
+        ("uv --project ~/.claude/magpie/vetted-ops run vetted-op-read pr-view 1", True),
+        ("uv --directory /tmp run --project ~/.claude/magpie/vetted-ops vetted-op-read x", True),
         # Another subcommand is not a launch.
         ("uv --project tools/vetted-ops sync", False),
     ],
@@ -1590,7 +1707,7 @@ def test_vetted_ops_spelling_reads_a_commented_codex_registration(monkeypatch, t
     config = tmp_path / "config.toml"
     # Valid TOML a person might add by hand: an inline comment after the value.
     config.write_text(config.read_text().replace("\ntimeout", "  # reviewed\ntimeout"))
-    command = "uv run --project /srv/account/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
+    command = "/srv/account/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1"
     assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
 
 
@@ -1634,7 +1751,7 @@ def test_vetted_ops_spelling_codex_matches_a_symlinked_home_as_spelled(monkeypat
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: Entry if uid == os.getuid() else entry)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))  # no registration: the default root
     # The rewrite hook keeps the database spelling of the home, symlink and all.
-    command = f"uv run --project {linked}/.claude/magpie/vetted-ops vetted-op-read pr-view 1"
+    command = f"{linked}/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1"
     assert agent_guard.dispatch(command, extra_vetted_read_roots=codex.codex_stable_roots()) is None
 
 
@@ -1700,23 +1817,26 @@ def test_an_env_assignment_still_overrides():
 @pytest.mark.parametrize(
     "base",
     [
-        '"~/.claude/magpie/vetted-ops"',
-        "'~/.claude/magpie/vetted-ops'",
-        "\\~/.claude/magpie/vetted-ops",
+        '"~/.claude/magpie/vetted-ops/launcher/vetted-op"',
+        "'~/.claude/magpie/vetted-ops/launcher/vetted-op'",
+        "\\~/.claude/magpie/vetted-ops/launcher/vetted-op",
         # A quote after the `~` stops expansion just the same.
-        '~"/.claude/magpie/vetted-ops"',
+        '~"/.claude/magpie/vetted-ops/launcher/vetted-op"',
     ],
 )
 def test_vetted_ops_spelling_refuses_a_quoted_tilde(base):
-    reason = agent_guard.dispatch(f"uv run --project {base} vetted-op-read pr-view 1")
+    reason = agent_guard.dispatch(f"{base} vetted-op-read pr-view 1")
     assert reason and "quoted or escaped" in reason
-    reason = agent_guard.dispatch(f"uvx --from={base} vetted-op-read pr-view 1")
+    # The same for the uv-launched tools that keep their uvx form.
+    review = base.replace("vetted-ops/launcher/vetted-op", "adversarial-review")
+    reason = agent_guard.dispatch(f"uvx --from {review} adversarial-review detect")
     assert reason and "quoted or escaped" in reason
 
 
 def test_a_bare_tilde_is_still_allowed():
     assert (
-        agent_guard.dispatch("uv run --project ~/.claude/magpie/vetted-ops vetted-op-read pr-view 1") is None
+        agent_guard.dispatch("~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1")
+        is None
     )
 
 
@@ -1753,7 +1873,7 @@ def test_the_eval_wrapper_spelled_otherwise_is_refused(head):
 
 @pytest.mark.parametrize("prefix", ["env ", "command ", "env -i "])
 def test_a_wrapped_vetted_launch_is_refused_even_with_the_tilde(prefix):
-    reason = agent_guard.dispatch(f"{prefix}uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x")
+    reason = agent_guard.dispatch(f"{prefix}~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x")
     assert reason and "whole command" in reason
 
 
@@ -1768,8 +1888,10 @@ def test_the_eval_wrapper_override():
 
 def test_vetted_ops_spelling_refuses_the_equals_form_with_a_tilde():
     # `--project=~/…` is not an assignment: the shell leaves the `~` alone.
-    reason = agent_guard.dispatch("uv run --project=~/.claude/magpie/vetted-ops vetted-op-read x")
+    reason = agent_guard.dispatch("uvx --from=~/.claude/magpie/adversarial-review adversarial-review x")
     assert reason and "quoted or escaped" in reason
+    reason = agent_guard.dispatch("uv run --project=~/.claude/magpie/vetted-ops vetted-op-read x")
+    assert reason and "through the launcher" in reason
 
 
 @pytest.mark.parametrize(
@@ -1920,7 +2042,7 @@ def test_nested_shell_without_a_guarded_head_allows():
 def test_wrapped_vetted_launch_behind_the_new_wrappers_is_refused():
     for prefix in ("exec ", "nohup ", "time "):
         reason = agent_guard.dispatch(
-            f"{prefix}uv run --project ~/.claude/magpie/vetted-ops vetted-op-read x"
+            f"{prefix}~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read x"
         )
         assert reason and "whole command" in reason
 
@@ -2001,7 +2123,7 @@ def test_git_run_refuses_a_transport_outside_https_and_ssh(tmp_path):
 # excluded-chain — a sandbox-excluded command must be the whole command line
 # --------------------------------------------------------------------------- #
 
-READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x issue-view 1"
+READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x issue-view 1"
 
 
 @pytest.mark.parametrize(
@@ -2012,7 +2134,7 @@ READ = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x issue-v
         f"{READ} > view.json",
         f"{READ}; echo done",
         f"echo $({READ})",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller x rollup-append 1 A f.md && echo ok",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller x rollup-append 1 A f.md && echo ok",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target branch 2>&1 | tail -5",
         "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool fetch --cve-id X --state-only | cat",
         "~/.claude/scripts/magpie-run-evals.sh suite && echo ok",

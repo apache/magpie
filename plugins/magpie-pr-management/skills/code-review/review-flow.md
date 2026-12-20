@@ -16,8 +16,8 @@ Three roles: **read** (saved reads, tool commands — no prompts), **propose** (
 **Read** the PR in full and its diff, then let the tool build the headline and every mechanical result for Steps 2–4:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save cr-pr-<N>.json gql-cr-pr <N>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save diff-<N>.patch pr-diff <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save cr-pr-<N>.json gql-cr-pr <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save diff-<N>.patch pr-diff <N>
 uv run --project <framework>/tools/pr-management pr-management code-review context --saved-dir <workspace>/saved --pr <N> --repo-root <checkout>
 ```
 
@@ -362,6 +362,7 @@ When findings were curated in the interactive pane or via `/magpie-findings`, `<
 An empty answer (pressing Enter) is passed as `--keep curated`: `render` then uses `<file>.curated.keep` only when it also used `<file>.curated.json`, and `All` otherwise.
 
 It assembles the body in the template order ([`posting.md`](posting.md#review-body--template-structure)), backtick-quotes every handle, places each kept inline comment by `line` + `side` (listing any the diff cannot anchor — those fold into the body), appends the verbatim footer variant and verifies it.
+When its `warnings` list is not empty (`project.md` not found, or without `project_name`, so the footer names the project after the repository), show each warning before the body.
 Show the full body and the inline count; hold for explicit confirmation.
 Substantive edits re-render and re-confirm.
 
@@ -370,7 +371,7 @@ Substantive edits re-render and re-confirm.
 ## Step 8 — SHA recheck and post
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save liveness-<N>.json gql-pr-liveness <N>
 uv run --project <framework>/tools/pr-management pr-management code-review guard --saved-dir <workspace>/saved --pr <N> --head <head_sha> --viewer <viewer>
 ```
 

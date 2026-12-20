@@ -532,6 +532,8 @@ Ask for those reviewers' addresses, and never guess them.
 A non-empty answer is written as one list in `.apache-magpie-overrides/project.md` that repeats `security@apache.org` and adds the confirmed addresses, because a project value replaces the organization default rather than merging with it.
 An empty answer leaves the key absent, so the inherited address stays in effect.
 
+`git add` the store; do not commit.
+
 #### Repo-health hardening adoption
 
 Run this once, when Step 1 added `magpie-repo-health` to the floor on
@@ -552,7 +554,7 @@ as they are and are not re-asked.
    For a non-ASF repository, run the API admin check:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-audit repo-viewer-permissions
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller setup repo-viewer-permissions
    ```
 
    `admin: true` sets `management_model: self-admin`. Anything else, or a
@@ -566,7 +568,33 @@ as they are and are not re-asked.
    `delegated`, require a channel. Under `self-admin`, leave
    `admin_contact: null`.
 
-2. **Opt-out walk-through.**
+2. **Project type, target level and review policy.**
+
+   Infer the project type from the repository:
+
+   ```bash
+   uv run --project <framework>/tools/repo-hardening repo-hardening-project-type --repo .
+   ```
+
+   Before asking, explain the levels from the command's `guidance`, in a few lines:
+   every measure has a priority level from 1 (`critical`) to 5 (`exemplary`), each level names who should handle it,
+   and the project type sets the target level, the deepest level the project commits to.
+   Measures beyond the target are still checked, but listed apart and left out of requests.
+   Point to [the hardening levels guide](../../../../docs/repo-health/hardening-levels.md) for the full picture.
+
+   Show the inferred type with its `means` line, its evidence (`signals`, `activity`, `notes`) and the target level it suggests.
+   Then ask one structured question offering the four types (`quiet`, `active`, `publishing`, `infrastructure`) with the level each suggests, the inferred one marked as recommended.
+   Write the answer to `project_type`.
+   Write a `target_level` only when the maintainer asks to aim above or below what the type suggests; never lower it on your own.
+
+   Under `asf` only, ask whether the project works review-then-commit (every change is reviewed before it lands) or commit-then-review (committers land changes and review them afterwards).
+   Explain that the answer sets the priority of H-BR-01, the measure that requires an approved pull request for every change:
+   critical under review-then-commit, and lower (advanced) under commit-then-review, so the audit does not press a project to change its own review rules.
+   H-BR-06, code-owner review, is part of the same pull request rule and moves with it.
+   Write `review_policy: rtc` or `review_policy: ctr`; never infer it from branch protection or from the history.
+   Outside `asf`, neither ask nor write `review_policy`.
+
+3. **Opt-out walk-through.**
 
    Walk the catalogue once. Ask one structured question that lists each
    category with its one-line description (`H-BR`, `H-WF`, `H-SC`,
@@ -579,14 +607,14 @@ as they are and are not re-asked.
    answer keeps `opt_out: {}` and `opt_out_categories: []`. Never opt a
    measure out silently.
 
-3. **Check interval.**
+4. **Check interval.**
 
    Ask for `check_interval_days` as a whole number of days at least `0`,
    recommending the default `28`. `0` turns the timed pre-flight
    suggestion off while a change of the hardening inputs still suggests
    the audit. Write the answer to `check_interval_days`.
 
-4. **Cloud providers.**
+5. **Cloud providers.**
 
    Ask which cloud providers CI reaches: AWS, Google Cloud, Azure, or
    none. For each selected provider, collect only the fields of the
@@ -614,7 +642,7 @@ as they are and are not re-asked.
    the maintainer has a live session. With no provider selected, leave
    the provider blocks out.
 
-5. **Infrastructure as code.**
+6. **Infrastructure as code.**
 
    If at least one cloud provider is selected, ask whether cloud
    resources are managed with Terraform or OpenTofu and record
@@ -625,17 +653,34 @@ as they are and are not re-asked.
 
    Ask separately whether to scaffold the access and workload layers and
    the matching workflow from the `hardening-apply` skill's
-   `templates/cloud/` directory now. On yes, copy the chosen provider's
-   `access/main.tf` and `workload/main.tf` and the chosen tool's
-   `workflows/cloud-<tool>.yml` into the repository, fill the
-   placeholders the answers already supply (the repository, environment
-   names and paths), leave the rest as placeholders rather than
-   guessing, report the copied paths, and stage them with the
-   configuration. Never run `terraform` or `tofu`, never run plan or
+   `templates/cloud/` directory now, following that directory's
+   `README.md`. On yes, copy the chosen provider's whole
+   `<provider>/access/` and `<provider>/workload/` directories to the
+   `access_path` and `workload_path` answers, and its
+   `workflows/cloud-<provider>.yml` to `.github/workflows/cloud.yml`.
+   Keep only the chosen tool's version file in each layer
+   (`versions.tofu` for OpenTofu, `versions.tf` for Terraform), and set
+   `IAC_BIN: terraform` in the workflow when the tool is Terraform.
+   The templates carry the defaults `cloud/access`, `cloud/workload`,
+   `cloud-plan` and `cloud-apply`; write the answers over them in the
+   copied files, as the README's list of those places gives:
+   - in the workflow, each layer directory in both `paths:` filters and
+     in `ACCESS_DIR` and `WORKLOAD_DIR`, and each environment name in
+     the `environment:` lines and the header comment;
+   - in the access layer, a new `terraform.tfvars` with
+     `github_repository`, `plan_environment` and `apply_environment`
+     from the answers.
+
+   Write no other value: the numeric repository and owner IDs, the
+   cloud account inputs and the `<…>` values in `backend.hcl` stay for
+   the maintainer, as the README's *Values to fill in* lists them.
+   Report the copied paths, the values written, the values still to
+   fill and the README's lock-file step (with the chosen directories),
+   and stage the files with the configuration. Never run `terraform` or `tofu`, never run plan or
    apply, and never widen the access layer's trust in this step. On no,
    record only the `cloud.iac` configuration.
 
-6. **Write and validate the configuration.**
+7. **Write and validate the configuration.**
 
    Edit the `hardening` block of
    `.apache-magpie-overrides/repo-health-config.md` in place, preserving
@@ -651,7 +696,7 @@ as they are and are not re-asked.
    `.apache-magpie-overrides/repo-health-config.md` and any scaffolded
    cloud files; never commit.
 
-7. **Baseline audit.**
+8. **Baseline audit.**
 
    After the configuration is staged, run `repo-hardening-audit` once as
    the baseline before Step 5, and report its PASS, GAP, UNKNOWN and
@@ -659,8 +704,6 @@ as they are and are not re-asked.
    recap. The audit writes only its state file and never applies a
    change. If the maintainer declined the baseline run, say it was
    skipped and why.
-
-`git add` the store; do not commit.
 
 ### 4c — Review the project's existing process
 

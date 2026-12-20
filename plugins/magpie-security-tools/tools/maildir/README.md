@@ -115,11 +115,12 @@ produces an editable draft; `mode=send` is the human-approved future seam.
 
 ### `maildir-draft-find` — drafts already waiting
 
-Before a skill files a reply, it checks whether a draft for the same thread,
-subject or recipient is already in the Maildir, so it never shadows one the
-human has not sent yet. Read-only: it never creates the Maildir or touches a
-message. Prints a JSON list (`file`, `subject`, `to`, `in_reply_to`, `date`,
-`draft_flag`).
+Before a skill files a reply, it checks for matching messages in the Drafts Maildir,
+so it never shadows one the human has not sent yet.
+The operation is read-only: it never creates the Maildir or touches a message.
+Every matching message is listed except messages carrying the Maildir `T` (trashed) flag.
+The JSON fields are `file`, `subject`, `to`, `in_reply_to`, `date` and `draft_flag`;
+`draft_flag` is true when the message carries the Maildir `D` flag and false when it is in the Drafts Maildir but is not marked as a draft.
 
 ```bash
 uv run --project tools/maildir maildir-draft-find \
@@ -131,11 +132,12 @@ uv run --project tools/maildir maildir-draft-find \
 | Flag | Meaning |
 |---|---|
 | `--maildir` | Drafts Maildir to search; `~` is expanded. A missing one yields `[]`. |
-| `--message-id` | `Message-ID`s of the thread, with or without `<>`, several per flag; the flag repeats. Matches a draft whose `In-Reply-To` or `References` names one. |
+| `--message-id` | `Message-ID`s of the thread, with or without `<>`, several per flag; the flag repeats. Matches a message whose `In-Reply-To` or `References` names one. |
 | `--subject` | Subject substring; `Re:` / `Fwd:` prefixes and case are ignored. |
 | `--to` | Recipient substring, matched against `To` and `Cc`. |
 
-A draft matching any criterion is listed; with none, every draft is.
+A non-trashed message matching any criterion is listed;
+with none, every non-trashed message in the Maildir is listed.
 
 ### `contract:mail-source` — local archive reads
 

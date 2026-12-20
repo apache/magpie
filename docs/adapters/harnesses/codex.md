@@ -99,8 +99,15 @@ a read-only copy you stage per version under `~/.local/share/apache-magpie/codex
 The framework checkout's own registration loads the checkout's engine, which the agent can write; trusting the hook definition does not cover that file's contents.
 Report that limitation explicitly when verifying a framework checkout.
 
-Run `$magpie-setup` from Codex and select adopt or upgrade. The setup
-lifecycle:
+The project profile is optional.
+Its sandbox, network and approval settings apply whenever Codex loads this trusted project, even outside Magpie workflows.
+Setup offers it only when Codex is a selected runtime.
+Before installing the profile, show the diff and ask the maintainer to opt in.
+Leave existing Codex settings alone if they decline.
+Updates only maintain profiles that have `.codex/rules/magpie.rules` or a `hooks.PreToolUse` command that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
+
+Run `$magpie-setup` from Codex and select adopt or update.
+Step 1 of the setup lifecycle runs for every project; the remaining steps run only for projects that opt in:
 
 1. Creates the canonical `.agents/skills` links and harness relay links.
 2. Merges the reviewed Codex posture into `.codex/` without deleting unrelated
@@ -182,7 +189,7 @@ The canonical hook event names these calls `Bash` and supplies `tool_input.comma
 The `--codex` adapter in [`tools/agent-guard`](../../../tools/agent-guard/README.md#codex) passes them to the same `evaluate()` core as Claude Code.
 A guard hit emits `hookSpecificOutput.permissionDecision: "deny"`; ordinary commands emit no approval and remain subject to sandbox and native approval policy.
 The hook's `transcript_path` is passed to the engine, so the `vetted-ops-caller` rule reads the injected `<skill>` instruction message for an explicitly selected skill (`$name` or a structured `skill` item) and refuses a `vetted-op*` launch whose `--caller` that skill's files do not name.
-A later skill prompt replaces the earlier skill, while plain user replies keep it running; a skill the model reads implicitly is not detected.
+A later skill prompt replaces the earlier skill, while plain user replies keep it running. A skill the model picks implicitly after an explicit skill is checked against the explicit skill's callers, so start the intended skill explicitly with `$name`.
 The marketplace plugin’s existing Claude-compatible registration also accepts Codex’s canonical event.
 
 Hooks require review in `/hooks`, including after a hook definition changes.
@@ -202,29 +209,30 @@ Do not allowlist a dispatcher from a checkout the agent can edit.
 The tool’s `vetted-ops-codex-rules` command prints native rules with the current user’s absolute stable path:
 
 ~~~bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-ops-codex-rules
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-ops-codex-rules
 ~~~
 
 Review the output and install it as `~/.codex/rules/magpie-vetted-ops.rules`.
 This is per-machine user configuration; never commit the expanded home path into a project.
 The renderer writes nothing itself and accepts `--tool-root` for a different trusted installed location.
 It deliberately preserves a stable symlink path instead of resolving a versioned plugin-cache target.
-The rules name only the absolute path, never `~`. Codex's plain-command parser rejects any word containing `~`, so a skill's `uv run --project ~/.claude/magpie/vetted-ops …` matches no rule as written; and a `~` rule would be unsafe, because the shell resolves `~` from `HOME`, which an earlier command can reassign, and `uv` treats a literal `~` as a relative directory the agent can create.
+The rules name only the absolute path, never `~`. Codex's plain-command parser rejects any word containing `~`, so a skill's `~/.claude/magpie/vetted-ops/launcher/vetted-op …` matches no rule as written; and a `~` rule would be unsafe, because the shell resolves `~` from `HOME`, which an earlier command can reassign, and `uv` treats a literal `~` as a relative directory the agent can create.
 
 To keep the `~` spelling skills use from prompting on every read, install the Codex-only rewrite hook the same tool prints:
 
 ~~~bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-ops-codex-rules --hook
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-ops-codex-rules --hook
 ~~~
 
 Review the output, add it to your user `~/.codex/config.toml`, and trust it in `/hooks`.
-Before the rules run, the hook rewrites a command only when the whole command is one read call in that spelling — `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read …` or the `uvx --from` form, with plain or simply quoted arguments — replacing the path with the absolute stable path fixed at render time from `--tool-root`, the same path the rules name.
+Before the rules run, the hook rewrites a command only when the whole command is one read call in that spelling — `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …`, with plain or simply quoted arguments — replacing the `~` path with the absolute stable path fixed at render time from `--tool-root`, the same path the rules name.
 Anything chained, redirected, substituted or spanning lines is left alone, and so are `vetted-op` and `vetted-op-tracker`, which must always prompt.
 It grants nothing: the rewritten command is checked by the rules above like any other, and even if a hook's `allow` were read as an approval, it could only approve that lone read, which the rules already allow.
 Never register this hook for Claude Code: Codex needs `permissionDecision: "allow"` to carry the rewrite, while Claude Code reads that field as a permission grant. As a backstop the hook stays silent unless the event carries the `turn_id` and `model` fields only Codex sends.
 
-Both `uv run --project <installed-path> vetted-op-read` and `uvx --from <installed-path> vetted-op-read` are `allow`.
-Both launchers with `vetted-op` or `vetted-op-tracker` are `prompt`.
+`<installed-path>/launcher/vetted-op vetted-op-read` is `allow`, and so is `vetted-op-label`, which runs only the four upstream label writes and refuses every guarded label.
+The launcher with `vetted-op` or `vetted-op-tracker` is `prompt`.
+The launcher is the only form the rules name: it points uv at the protected cache `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, which the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
 There is no general `uv` or `uvx` allow rule and no catalogue-wide write exemption.
 When the sandbox blocks network or credential access, invoke the approved fixed read prefix through Codex’s escalation path; do not enable sandbox-wide network access.
 Codex rules replace Claude’s `sandbox.excludedCommands` for this purpose.
@@ -232,7 +240,7 @@ Codex rules replace Claude’s `sandbox.excludedCommands` for this purpose.
 The policy remains `.apache-magpie-overrides/tools/vetted-ops/config.toml`, and caller grants and parameter validation are unchanged.
 Verify `--describe`, then a permitted read such as `viewer`, with the selected skill’s actual caller.
 Test a prohibited write against `vetted-op-read` using `--dry-run`; it must refuse before issuing any forge request.
-Use `codex execpolicy check` with the generated rules to verify both launchers classify reads as `allow` and writes as `prompt`, without executing writes.
+Use `codex execpolicy check` with the generated rules to verify the launcher classifies reads as `allow` and writes as `prompt`, without executing writes.
 
 Code in the home-directory plugin store is outside sandbox-writable roots.
 The in-repository policy is still shell-writable, just as in Claude’s setup; a native prefix rule is not a file-write restriction.
@@ -345,9 +353,10 @@ Linux, the IDE, the desktop app, and live sandbox denials remain unverified.
   classification probes on upgrades.
 - Native hooks must be trusted separately, and hook errors can fail open;
   see [Deterministic guard rules](#deterministic-guard-rules).
-- `vetted-ops-caller` only sees skills explicitly selected in the transcript;
-  an implicit skill selection is not detected, and other harnesses do not
-  enforce per-caller scoping.
+- `vetted-ops-caller` only sees skills explicitly selected in the transcript.
+  A skill picked implicitly after an explicit one is checked against the
+  explicit skill's callers, so start it explicitly with `$name`; other harnesses
+  do not enforce per-caller scoping.
 - Native project policy requires explicit project trust.
 - The clean-environment wrapper is POSIX shell. Native Windows sessions rely
   on the Codex Windows sandbox unless launched through WSL.

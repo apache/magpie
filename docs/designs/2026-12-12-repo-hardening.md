@@ -25,6 +25,7 @@
     - [OIDC trust per provider](#oidc-trust-per-provider)
     - [What Magpie does](#what-magpie-does)
   - [Catalogue](#catalogue)
+    - [`.asf.yaml` capability table](#asfyaml-capability-table)
     - [Code and review](#code-and-review)
     - [CI pipeline](#ci-pipeline)
     - [Secrets and cloud](#secrets-and-cloud)
@@ -44,7 +45,7 @@
 
 # Repository hardening in the repo-health family
 
-**Status:** proposed; the work is split into tasks in the [plan](2026-12-12-repo-hardening-plan.md).
+**Status:** proposed; the work is tracked as tasks in the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885), one sub-issue per task.
 **Family:** `repo-health`; `setup` for the adopt step and the shared preflight.
 **Spec:** [`repo-hardening.md`](../../tools/spec-loop/specs/repo-hardening.md).
 
@@ -114,7 +115,7 @@ From the [infrastructure-asfyaml README](https://github.com/apache/infrastructur
 | Dependabot | `github.dependabot_alerts`, `github.dependabot_updates` | Version-update rules stay in `.github/dependabot.yml`. |
 | Collaborators | `github.collaborators` | Triage role. |
 | Copilot review | `github.copilot_code_review` | Creates its own ruleset. |
-| OIDC subject | `github.oidc_subject.*` | The tooling's token currently gets 403 on this endpoint, and removing the key repeats the error on every push; leave it unset. |
+| OIDC subject | `github.oidc_subject.*` | Sets the repository's OIDC subject claim template; cloud trusts must match the format it produces (H-CL-08). |
 | Notifications | `notifications.*`, including `jobs` | Changes are announced to private@. |
 
 Through an INFRA ticket instead: repository and organisation secrets, deploy keys, GitHub App installation, the Actions approval policy for outside contributors, Actions permissions and allowed actions, the default `GITHUB_TOKEN` permission, secret scanning and push protection, GitHub's private advisory intake and team access to it, environment `can_admins_bypass`, and removing a required check that blocks `.asf.yaml`.
@@ -138,6 +139,9 @@ repo_health:
         until: 2027-06-30
     opt_out_categories: []
     priority_overrides: {}
+    project_type: active             # quiet | active | publishing | infrastructure
+    target_level: null               # only to aim above or below the type's suggestion
+    review_policy: null              # asf only: rtc | ctr
 ```
 
 - Opted-out measures stay in the summary, collapsed, with their reason; an expired `until` turns them back into GAPs.
@@ -452,6 +456,22 @@ The measures, grouped by what they protect.
 Each ID links to its check page: what the audit reads, and how the change is made under each management model.
 [`catalogue.toml`](../../tools/repo-hardening/src/repo_hardening/catalogue.toml) holds the full entries, including priority and origin.
 
+### `.asf.yaml` capability table
+
+Under `asf`, these measures can change through `.asf.yaml` in a PR; the rest go through an INFRA ticket or a workflow or file PR.
+The [full capability table](#what-asfyaml-manages) names the keys and their pitfalls.
+
+| Measure area | In `.asf.yaml` | Through an INFRA ticket instead |
+|---|---|---|
+| Branch and tag rules (H-BR-01 to H-BR-04, H-BR-06 to H-BR-08) | `github.protected_branches`, `github.rulesets` | Removing a blocking required check; deploying a `DeployKey` for H-BR-09 |
+| Environments and secrets (H-SC-01, H-SC-02, H-SC-06, H-SC-08) | `github.environments` reviewers and branch policy | Repository and organisation secrets, deploy keys, `can_admins_bypass` |
+| Actions settings (H-WF-01, H-WF-05, H-WF-14) | Nothing | Token permissions, fork approval policy, pull-request approval permission |
+| Pull requests and merge options (H-BR-04, H-RL-06) | `github.pull_requests.allow_auto_merge` | Blocked default-branch checks; immutable releases (H-RL-05) |
+| Dependabot (H-DP-04) | `github.dependabot_alerts` | Version-update rules stay in `.github/dependabot.yml` |
+| Monitoring and disclosure (H-MN-01, H-CC-02) | Nothing | Secret scanning, push protection, private advisory intake |
+| Cloud environments and trust (H-CL-10) | Environment protections in `github.environments` | Trust and workflow changes in their own PRs |
+| ASF-only (H-ASF-01, H-ASF-03 to H-ASF-05) | Remove teams; `oidc_subject` matching the cloud trust (H-CL-08); environment protections | INFRA for blocked check names or tooling errors |
+
 ### Code and review
 
 **H-BR: branches, review and merge**
@@ -554,7 +574,6 @@ Each ID links to its check page: what the audit reads, and how the change is mad
 **H-ASF**
 
 - [H-ASF-01](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-01.md) No teams in .asf.yaml
-- [H-ASF-02](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-02.md) oidc_subject left unset
 - [H-ASF-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-03.md) .asf.yaml changes verified after merge
 - [H-ASF-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-04.md) ASF release policy followed
 - [H-ASF-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-05.md) .asf.yaml check names match workflow jobs
@@ -564,7 +583,13 @@ Each ID links to its check page: what the audit reads, and how the change is mad
 One table per category, highest priority first.
 Each row carries the ID, the status, the evidence (file and line, or API field), what the measure does in one line, the route for this repository, an effort estimate and who has to act.
 A closing section holds the drafted INFRA ticket or admin request, grouping related settings into one request, and lists what to ask for every UNKNOWN row.
-The default priority puts H-WF-04, H-SC-01, H-SC-02, H-CL-01, H-CL-02, H-BR-01 and H-RL-01 first; projects may reorder in config, and hide a measure only by opting out.
+Every measure has a priority level from 1 (`critical`) to 5 (`exemplary`); H-WF-04, H-SC-01, H-SC-02, H-CL-01, H-CL-02, H-BR-01 and H-RL-01 are among the critical ones.
+The project type (`quiet`, `active`, `publishing`, `infrastructure`), inferred from the repository and confirmed by the maintainers, suggests a target level;
+open measures beyond it are listed apart and left out of requests.
+Under `asf`, a commit-then-review project records `review_policy: ctr`, which lowers H-BR-01 and H-BR-06 to `advanced`,
+and H-CC-02 (private vulnerability reporting) is `exemplary`, since ASF reports go to the private security lists.
+Projects may move a measure to another level in config, and hide a measure only by opting out.
+[Hardening levels](../repo-health/hardening-levels.md) explains the levels and types for maintainers.
 
 ## Guardrails
 

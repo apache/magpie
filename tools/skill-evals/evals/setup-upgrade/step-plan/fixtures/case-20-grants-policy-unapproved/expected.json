@@ -1,0 +1,10 @@
+{
+  "items": [],
+  "run_yourself": [
+    "policy-not-approved",
+    "declared-callers-missing-grants"
+  ],
+  "still_open": [],
+  "isolated_offer": false,
+  "nothing_to_do": false
+}

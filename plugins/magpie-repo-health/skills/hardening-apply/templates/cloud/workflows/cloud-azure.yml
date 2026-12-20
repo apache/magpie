@@ -16,7 +16,7 @@
 # under the License.
 #
 # TEMPLATE — plan and apply of the cloud workload layer on Azure.
-# Copy to `.github/workflows/cloud.yml` next to the cloud/ code, and read
+# Copy to `.github/workflows/cloud.yml` next to the cloud code, and read
 # templates/cloud/README.md first: the access layer must be applied, and the
 # cloud-plan and cloud-apply environments created, before this runs.
 #
@@ -36,10 +36,10 @@ name: Cloud
 
 on:  # yamllint disable-line rule:truthy
   pull_request:
-    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+    paths: ["cloud/access/**", "cloud/workload/**", ".github/workflows/cloud.yml"]
   push:
     branches: [main]
-    paths: ["cloud/**", ".github/workflows/cloud.yml"]
+    paths: ["cloud/access/**", "cloud/workload/**", ".github/workflows/cloud.yml"]
   schedule:
     - cron: "17 5 * * 1"
 
@@ -85,8 +85,8 @@ jobs:
       - name: Format, init without backend, validate
         run: |
           set -euo pipefail
-          "$IAC_BIN" fmt -check -recursive cloud
           for dir in "$ACCESS_DIR" "$WORKLOAD_DIR"; do
+            "$IAC_BIN" fmt -check -recursive "$dir"
             "$IAC_BIN" -chdir="$dir" init -backend=false -lockfile=readonly
             "$IAC_BIN" -chdir="$dir" validate
           done

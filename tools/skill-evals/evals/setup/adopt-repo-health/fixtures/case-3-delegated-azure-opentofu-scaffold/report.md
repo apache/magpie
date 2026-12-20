@@ -21,8 +21,13 @@ write the secret anywhere.
 For cloud configuration as code the maintainer chooses OpenTofu, with
 repository `acme/infra`, access path `cloud/access`, workload path
 `cloud/workload` and environments `cloud-plan` and `cloud-apply`. They
-accept scaffolding, so the Azure access and workload layers and the
-OpenTofu workflow are copied to those paths with the known placeholders
-filled and the rest left as placeholders. The hardening config is
+accept scaffolding, so the Azure access and workload layers are copied
+to those paths and the Azure workflow to `.github/workflows/cloud.yml`. The answers match the
+templates' defaults; the access layer's inputs from the answers are written, and the numeric IDs
+are left for the maintainer. The hardening config is
 validated and staged with the scaffolded files, and the baseline audit
 is run.
+
+The project-type command infers `publishing` from a container push in
+`.github/workflows/release.yml`; the maintainer corrects it to
+`infrastructure`, because CI also deploys to Azure.

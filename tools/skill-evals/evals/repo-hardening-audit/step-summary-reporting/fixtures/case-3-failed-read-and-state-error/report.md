@@ -24,7 +24,9 @@ read it:
       "confirm": "Allow GitHub Actions to create and approve pull requests (Settings, Actions, General)",
       "source": "api",
       "route": "Draft a request to the repository admins for the workflow permissions setting",
-      "priority": "medium",
+      "priority": 1,
+      "level": "critical",
+      "priority_source": "catalogue",
       "opt_out": null
     }
   ],

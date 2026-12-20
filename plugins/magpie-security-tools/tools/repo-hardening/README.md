@@ -15,9 +15,12 @@
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
+    - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
+  - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
+  - [Cloud drafts](#cloud-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -52,7 +55,9 @@ The validator reads it with the standard library module `tomllib`.
 | `check_kind` | List of `R` (repository files), `A` (GitHub API), `E` (external system) |
 | `needs_admin` | `true` when the check reads a setting that only an admin can read |
 | `applies_to` | `all`, or `asf` for the `H-ASF-*` measures |
-| `default_priority` | `high`, `medium` or `low` |
+| `priority` | `1` (critical) to `5` (exemplary): see [Hardening levels](https://github.com/apache/magpie/blob/main/docs/repo-health/hardening-levels.md) |
+| `asf_priority` | Optional: the priority under the `asf` profile, where ASF-wide rules change what the measure is worth |
+| `ctr_priority` | Optional, branch measures only: the priority under the `asf` profile when the project records `review_policy: ctr` |
 | `detect` | What the check reads |
 | `zizmor_audits` | zizmor audits that cover the measure |
 | `routes` | `asf`, `self-admin` and `delegated`: how the change is made under each management model |
@@ -108,7 +113,8 @@ It refuses:
 - duplicate IDs, and IDs that do not match `^H-(BR|WF|SC|CL|DP|RL|CC|MN|ASF)-\d{2}$`;
 - a `category` that differs from the ID prefix;
 - missing or unknown fields, and fields of the wrong type;
-- `check_kind`, `applies_to` or `default_priority` values outside the lists above;
+- `check_kind` or `applies_to` values outside the lists above, and a `priority`, `asf_priority` or `ctr_priority` that is not a whole number from 1 to 5;
+- a `ctr_priority` on a measure outside the `BR` category;
 - zizmor audit names that are not in the allowlist kept in the validator (`ZIZMOR_AUDITS`);
 - `applies_to = "asf"` on an ID other than `H-ASF-*`, and the reverse;
 - missing routes;
@@ -233,6 +239,8 @@ H-CL-05 requires `applied_before_workflow[identity]` to be true: false is a GAP,
 It rejects non-positive maxima and maxima shorter than the longest job before consulting a provider floor, so a definite duration GAP wins over irrelevant floor uncertainty.
 A maximum passes only when it is between the longest job and the greater of that duration and the configured provider floor, inclusive; AWS defaults to a `3600`-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, with a request to confirm whether the provider permits a lower lifetime.
 H-CL-06 interprets `lifecycle_owner_hint` per storage target: the hint names the one place that owns that target's lifecycle configuration, while different targets may have different owners.
+`StorageProtection.retention_days` is how long an earlier version of an object stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no lifecycle rule expires them; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and a lifecycle `Delete` on the current object's age does not shorten it.
+`None` still means the provider does not record retention (UNKNOWN for H-CL-06), while `UNBOUNDED` passes because keeping earlier versions without expiry is the strongest setting.
 H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: false is a GAP because no workflow uses the identity any more, true passes the identity check, and a missing or unreadable value is UNKNOWN with a request to confirm that a workflow still logs in as that identity.
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
@@ -247,7 +255,7 @@ An overlay never touches an expected result except to turn it into UNKNOWN, with
 ### Google Cloud adapter
 
 [`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) calls only the Google Cloud reads of the closed `vetted-op-cloud` catalogue.
-Its default runner launches `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
+Its default runner launches `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
 A CI identity is a service account of the project that a principal of a workload identity pool with the GitHub Actions issuer may impersonate, through `roles/iam.workloadIdentityUser`, `roles/iam.serviceAccountTokenCreator`, `roles/owner` or a custom role on the account, the project or an ancestor.
 Its ID is the account ID (the part of the email before `@`) and its scope the project; every read names the account by its email, and IAM bindings match the member string `serviceAccount:<email>` only.
 Trust combines every active provider of every pool that can impersonate the account: different issuers are `Unknown("multiple issuers on one identity: …")`, and providers with different attribute mappings or conditions leave subjects, pins and conditions `Unknown`.
@@ -259,7 +267,7 @@ Deny policies, key and account last use, organization and folder policies, bucke
 The first three are always `Unknown`; the others are constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) and fail closed when absent: without the ancestor policies, discovery itself is `Unknown`.
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
-Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
+Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
 Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
@@ -280,6 +288,15 @@ Conditional Deny statements and Deny statements with `NotResource` are omitted f
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
 Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
 An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
+
+### Azure adapter
+
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
+Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
+Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
+Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
 
 ## Results, summary and state
 
@@ -309,14 +326,40 @@ Every check command writes the same result file, and `--results` takes one or mo
   An opt-out (per measure, or per category from `opt_out_categories`) makes the measure `OPTED-OUT` and keeps the checked status beside it.
   It holds through its `until` day (judged on `--today`, default today in UTC); after that the checked status applies again and the opt-out is listed as expired.
   Opt-outs from the personal layer are marked as personal.
-- Measures are listed by `priority_overrides` (1 first), then `default_priority`, then catalogue order.
-- The summary has a table of PASS, GAP, UNKNOWN and OPTED-OUT counts per category, then per category the GAP and UNKNOWN rows (evidence, what to confirm, route) and the opted-out measures with their reason.
-- The requests section lists the GAP and UNKNOWN measures whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
+- Each measure gets a priority level: the catalogue's `priority`; under `asf`, its `asf_priority`, and its `ctr_priority` when the config records `review_policy: ctr`;
+  and above all of them, the config's `priority_overrides` entry (a number from 1 to 5 or a level name).
+  `--review-policy rtc|ctr` passes an answer the maintainer gave during the run; it applies only when none is recorded, and the summary asks to record it.
+  Measures are listed by level, then catalogue order.
+- The target level is the config's `target_level`, else the one its `project_type` suggests, else the one the type in `--project-type` (the `repo-hardening-project-type --out` file) suggests.
+  With none of them, every measure is in scope.
+- The summary starts with the project type and target level and what they mean, the five levels, and counts per level and per category.
+  Then, per category, the GAP and UNKNOWN rows within the target (priority, evidence, what to confirm, route) and the opted-out measures with their reason;
+  then the open measures beyond the target, listed apart.
+- The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
   The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, or from `--preflight-dir`.
   A state file that does not load is left as it is, and the summary says so.
 
-`--out FILE` writes the same summary as JSON: `counts`, `by_category`, `results` in listing order, `expired_opt_outs`, `requests`, `warnings` and `state`.
+`--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Project type
+
+`repo-hardening-project-type` infers what kind of project the repository is and the target level that suits it; read-only:
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-project-type \
+  --repo . --config <scratch>/hardening-config.json --out <scratch>/hardening-type.json
+```
+
+- `infrastructure` when a workflow logs in to a cloud account or runs a job on a self-hosted runner, or the config sets up a cloud provider;
+  else `publishing` when a workflow publishes (publishing actions, or commands such as `twine upload`, `npm publish`, `mvn deploy`, `docker push`, `gh release upload`);
+  else `active` when the local git history of the last year has at least 24 commits, 3 authors or one tag, or cannot be read;
+  else `quiet`.
+- It prints the `project_type`, what it `means`, the `target_level` it suggests, the evidence (`signals` as `file:line` lines, `activity`, `notes`),
+  the type `recorded` in the config and whether it `differs_from_recorded`, and `guidance`: every level and type in one line each, for the maintainer choosing.
+
+The types suggest `essential` (quiet), `standard` (active) and `advanced` (publishing, infrastructure).
+[Hardening levels](https://github.com/apache/magpie/blob/main/docs/repo-health/hardening-levels.md) explains the levels and types for maintainers.
 
 ## File recipes
 
@@ -342,7 +385,6 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 | H-BR-06 | Appends `CODEOWNERS` rules for `.github/`, the settings files and the release scripts, with `--owners` or the owners of the file's last rule; a file name that is not a plain path (`[A-Za-z0-9._/-]`) is listed under `manual`, never written. |
 | H-CC-01 | Adds the private contact (`--contact`, else GitHub's private form for `--repository`) and the answer time (`--response-days`) to `SECURITY.md`, or creates it. |
 | H-ASF-01 | Under `asf` only: removes `bypass_teams` and `Team` entries from `.asf.yaml`, and adds the `check-asf-yaml-no-teams` hook (a `pygrep` hook, no script) to the pre-commit configuration. |
-| H-ASF-02 | Under `asf` only: removes `github.oidc_subject` from `.asf.yaml`. |
 
 - **Selection.** Without `--measure`, every GAP measure of the summary that has a recipe; with it, only the measures named.
   The `H-ASF-*` recipes are refused under any other profile, and no other recipe opens `.asf.yaml` there.
@@ -372,7 +414,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
 ```
 
 - **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
-  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Each step holds the exact write command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
   Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
   The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
   Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.
@@ -396,3 +438,24 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
   These texts name no ASF system; a test checks every change text and rendered request.
 
 The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
+
+## Cloud drafts
+
+`repo-hardening-apply-cloud` drafts Terraform or OpenTofu changes for the H-CL GAP measures of a summary, for one provider (`aws`, `gcp` or `azure`) and one tool (`terraform` or `opentofu`).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud), one Markdown file per provider, with one section per measure and layer.
+It reads the summary `repo-hardening-report --out` wrote, starts no process, makes no network call and never runs `plan` or `apply`.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
+  --summary <scratch>/hardening-summary.json --provider aws --tool opentofu \
+  --drafts-dir <workspace>/hardening-cloud --out <scratch>/hardening-cloud-plan.json
+```
+
+- **Selection.** Every H-CL GAP row of the summary becomes its provider recipes; `--measure` narrows the choice. PASS, UNKNOWN and non-H-CL rows get no draft, and a selection with no GAP exits `2`.
+- **Layers and apply order.** Each draft is marked `access` or `workload` and numbered in apply order: every access layer draft comes before every workload layer draft. H-CL-06 and H-CL-09 carry drafts for both layers. The JSON plan and `pr-body.md` group the drafts by layer and state that an administrator applies the access layer through single sign-on before the workflow change that relies on them, while the reviewed plan-and-apply workflow applies the workload layer.
+- **Drafts.** `--drafts-dir` receives each draft at its repository-relative target path with the Apache licence header, plus `paths.txt`, `commit-message.txt`, `pr-body.md` and, with `--out`, the JSON plan of schema 1 with each draft's source recipe and SHA-256.
+  `--access-path` and `--workload-path` rewrite the default `cloud/access` and `cloud/workload` targets to the adopter's configured paths; workflow targets such as `.github/workflows/h-cl-12-drift.yml` keep their path.
+- **Recipe files.** A recipe section names its `Layer`, `Target` and `Format` (`hcl` or `yaml`), carries notes and one fenced code block. The parser refuses an unknown measure or layer, an unsafe target path, mismatched fence language, duplicate targets and an empty code block or notes.
+- **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
+
+The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.

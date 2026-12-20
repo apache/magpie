@@ -274,10 +274,12 @@ def test_environment_keeps_auth_but_drops_code_and_config_overrides(monkeypatch)
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("GH_TOKEN", "test-token")
     monkeypatch.setenv("GITHUB_TOKEN", "test-fallback")
+    monkeypatch.setenv("UV_CACHE_DIR", "/protected/uv-cache/current")
     monkeypatch.setattr(discussions, "account_home", lambda: Path("/operator"))
     env = discussions.child_env()
     assert env["HOME"] == "/operator"
     assert env["GH_TOKEN"] == "test-token" and env["GITHUB_TOKEN"] == "test-fallback"
+    assert env["UV_CACHE_DIR"] == "/protected/uv-cache/current"
     assert not (set(hostile) - {"HOME"}) & env.keys()
     assert all(os.environ[key] == value for key, value in hostile.items())
 

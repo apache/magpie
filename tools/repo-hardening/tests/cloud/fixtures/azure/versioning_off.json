@@ -1,0 +1,23 @@
+{
+  "responses": [
+    {
+      "operation": "az-storage-blob-service-properties-show",
+      "params": {
+        "storage_account": "acmewidgetlive",
+        "resource_group": "rg-state"
+      },
+      "result": {
+        "isVersioningEnabled": false,
+        "deleteRetentionPolicy": {
+          "enabled": true,
+          "days": 7
+        }
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.storage.0.protection.retention_days": 7
+    }
+  }
+}

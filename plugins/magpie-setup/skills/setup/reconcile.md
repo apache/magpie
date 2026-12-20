@@ -238,6 +238,17 @@ committed one.
    Never propose removing or narrowing a grant, and report an operation
    the policy grants beyond the example as nothing.
 
+   For the declared callers, take the comparison from the installed
+   vetted-ops when it has `vetted-op-grant`, run in the sandbox from the
+   checkout:
+   `uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan --json`.
+   Its `missing` list is the example's grants the policy lacks, each with
+   the example's comment as `reason`; its `conditional_callers` are the
+   callers the example grants only in some policies, which it does not
+   compare. Apply the conditions above to each `reason` (a grant for
+   another tracker backend is not missing), and compare the conditional
+   callers and the undeclared skills by hand as above.
+
    For the import and triage callers, the example's grants are the minimum
    permissions the skill uses (for triage, the `issue-comment` its Step 6
    posts the proposal with; `security-issue-import` includes
@@ -311,7 +322,7 @@ committed one.
    [`config.md` Step 3a.3](config.md#step-3a3--your-git-values-for-publishing-secure-setup-only) as the line to run; never
    write the file. Without the secure setup this check does not apply.
    When `advisory_records` publishes through a pull request and `security-issue-sync` is installed, check the site repository the same way:
-   its `["<site repo>"]` table, and the site policy `uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --policy-from <site checkout> policy` reports
+   its `["<site repo>"]` table, and the site policy `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --policy-from <site checkout> policy` reports
    (it runs outside the sandbox, so it can say what the sandbox cannot read); a missing one is a finding with the Step 3a.3 drafts.
 
 4. **Sandboxed sessions cover what they can reach.** Resolving a
@@ -376,7 +387,16 @@ gap can be closed mechanically by chaining into
 For a caller policy finding (check 3a), show the minimal
 TOML diff before asking. After confirmation, hand off to setup config
 or let the user save the drafted policy; do not directly write the
-security-control file from reconcile. A refusal does
+security-control file from reconcile.
+The one exception is missing grants for callers the policy declares, when
+the policy is approved and the installed vetted-ops has `vetted-op-grant`:
+propose the single
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add <caller>:<op> …`
+command built from them, with each pair's reason, as its own command.
+Its permission prompt is the user's approval; it adds only those pairs from
+the installed framework example and approves the result, so no `cp` or
+`vetted-op-approve` step follows. A harness that cannot prompt for it gets
+the same command for the user's own terminal. A refusal does
 not authorize a policy edit or a clean reconciliation stamp for that
 unresolved configuration. Do not treat resolved `requires_config` files
 alone as proof of a clean skill when its required caller grants or labels are missing.

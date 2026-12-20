@@ -187,19 +187,19 @@ and the same skills drive them.
 
 ## State-change boundaries (unchanged from `svnpubsub`)
 
-The two non-negotiable [spec](spec.md) boundaries hold identically on
+The two non-negotiable [spec](../../tools/spec-loop/specs/release-management-skills.md) boundaries hold identically on
 the ATR backend — ATR changes *where* artefacts live, not *who* acts:
 
 - **The agent never holds, invokes, or proxies the RM's signing
   key.** The build-and-sign of the artefact (Step 4) runs on the RM's
   machine; the agent emits the recipe, the RM runs it and signs.
-  ([spec § Boundary 1](spec.md#boundary-1-agent-never-holds-the-rms-signing-key)).
+  ([spec § Boundary 1](../../tools/spec-loop/specs/release-management-skills.md#boundary-1-agent-never-holds-the-rms-signing-key)).
 - **The agent never publishes the release.** *Composing* a draft and
   *starting* a vote are RM actions in ATR; *finishing* (publishing) is
   the moment of release and is an RM/PMC action in the ATR UI or via
   the authenticated client. The skills draft; the human confirms and
   clicks/commits.
-  ([spec § Boundary 2](spec.md#boundary-2-agent-never-publishes-the-release)).
+  ([spec § Boundary 2](../../tools/spec-loop/specs/release-management-skills.md#boundary-2-agent-never-publishes-the-release)).
 
 Concretely: the release skills that emit paste-ready commands
 (`release-rc-cut`, `release-promote`) now emit *ATR client* commands
@@ -296,7 +296,7 @@ gpg --armor --export <your-key-fingerprint> > my-public-key.asc
 
 The agent drafts the key block and the diff; **you** own the private
 key and perform the registration
-([spec § Boundary 1](spec.md#boundary-1-agent-never-holds-the-rms-signing-key)).
+([spec § Boundary 1](../../tools/spec-loop/specs/release-management-skills.md#boundary-1-agent-never-holds-the-rms-signing-key)).
 
 ## Step C: Compose the release candidate (Steps 4-6)
 
@@ -451,7 +451,7 @@ release.**
    emits the *Finish* command (the client/API equivalent of the
    promote) instead of the `svn mv`. **Finishing is an RM/PMC action**
    — the agent drafts the command; the human runs it
-   ([spec § Boundary 2](spec.md#boundary-2-agent-never-publishes-the-release)).
+   ([spec § Boundary 2](../../tools/spec-loop/specs/release-management-skills.md#boundary-2-agent-never-publishes-the-release)).
 
    ```bash
    # Publish the voted candidate as the release. Confirm the exact
@@ -545,7 +545,7 @@ repository for a worked GitHub Actions example.
   drives against the ATR backend.
 - [`svn-release-runbook.md`](svn-release-runbook.md) — the
   `svnpubsub` counterpart; same lifecycle, different backend.
-- [`spec.md`](spec.md) — the state-change boundaries (agent never
+- [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md) — the state-change boundaries (agent never
   holds the key, never publishes) that hold identically on ATR.
 - [`README.md`](README.md) — the release-management skill family that
   drives every step.

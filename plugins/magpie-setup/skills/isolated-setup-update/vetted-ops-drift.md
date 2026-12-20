@@ -10,11 +10,14 @@ Only `vetted-op-read` belongs there by default.
 The write dispatcher in an `allow` list grants the whole catalogue, because whoever runs an invocation chooses the caller name it passes.
 Report that as a must-fix, ahead of anything else in this section.
 `vetted-op-tracker` or `vetted-op-git` in `allow`, or an excluded write dispatcher with no matching `ask` rule, is the same must-fix.
-`vetted-op-tracker`, `vetted-op-git` and `vetted-op` each in `ask` and in `sandbox.excludedCommands` (both the `uv run --project` and `uvx --from` forms) is the intended wiring; a missing entry is drift, since without the exclusion their writes fail in the sandbox (for `vetted-op-git`, an SSH push gets no connection through the sandbox's proxy and a linked worktree's administrative directory is read-only there).
+`vetted-op-tracker`, `vetted-op-git` and `vetted-op` each in `ask` and in `sandbox.excludedCommands`, in the launcher form `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry> *`, is the intended wiring; a missing entry is drift, since without the exclusion their writes fail in the sandbox (for `vetted-op-git`, an SSH push gets no connection through the sandbox's proxy and a linked worktree's administrative directory is read-only there).
 `vetted-op-tracker-batch` and `vetted-op-tracker-batch-unprompted` are wired the same way.
+A rule or exclusion still spelled `uv run --project ~/.claude/magpie/vetted-ops …` or `uvx --from ~/.claude/magpie/vetted-ops …` is drift too: those forms bypass the launcher's protected uv cache, so propose replacing each with its launcher entry.
 `vetted-op-tracker-batch` in `allow` is the same must-fix as any write dispatcher there; `vetted-op-tracker-batch-unprompted` in `allow` is correct only when the approved policy sets `[approval] private_tracker_writes = "none"`, and a must-fix otherwise.
+`vetted-op-label` is the exception: in `allow` (or `ask`) and in `sandbox.excludedCommands` is the intended wiring, since it runs only the four label writes and refuses every guarded label.
+A missing pair is drift worth proposing (each label change otherwise prompts through `vetted-op`); excluded with neither rule is a must-fix.
 
-For `vetted-op-cloud`, compare both exclusions, both approval rules, the credential denies and the
+For `vetted-op-cloud`, compare the exclusion, the approval rule, the credential denies and the
 `cloud-cli` hook with [verification check 9](../isolated-setup-verify/conditional-checks.md#check-9--the-vetted-ops-split-and-exclusion).
 Treat a missing protection as drift. Ask the maintainer to confirm any deliberate opt-in before preserving a cloud `allow`.
 
@@ -43,10 +46,10 @@ This is an imperative of the setup, so every gap is a must-fix, reported beside 
 Resolve `$HOME` and read every scope (user, project, project-local, managed where readable).
 Report as a must-fix:
 
-- a missing `vetted-op-read` allow rule: each launcher (`uvx --from`, `uv run --project`) with the literal `~/.claude/magpie/vetted-ops` base, two rules;
+- a missing `vetted-op-read` allow rule, `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)` with the literal `~`;
 - an allowed form without its matching `sandbox.excludedCommands` entry, since such a call runs sandboxed and its `gh` fails silently;
 - a leftover allow rule or exclusion spelled with the resolved `$HOME/.claude/magpie/vetted-ops` base, which the agent-guard `vetted-ops-spelling` guard now refuses anyway (propose removing it);
-- any `permissions.ask` rule that matches a `vetted-op-read` command in either launcher form, broad rules such as `Bash(uvx *)` included, since an ask rule prompts even when an allow rule matches;
+- any `permissions.ask` rule that matches a `vetted-op-read` launcher command, broad rules such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)` included, since an ask rule prompts even when an allow rule matches;
 - `permissions.blockReadsOutsideWorkingDirectories` on in any scope, under which every call prompts because the check cannot resolve the literal `~`;
 - a missing vetted-ops `Edit` deny rule (the second check), since those rules are what make the unprompted read safe.
 
@@ -57,4 +60,6 @@ The remedy is `setup-isolated-setup-install` Step V.1; shape and rationale: [`do
 **Fifth, the policy grants what the installed skills now use.**
 A framework update adds vetted operations (the `git-*` publishing steps, `pr-add-label`), and a skill that uses one the policy does not grant falls back to commands the user pastes.
 Run the caller-grant comparison of [`setup reconcile` check 3a](../setup/reconcile.md#the-sweep), with its label discovery for callers that label their pull requests, and report each missing grant or label as a proposal with its TOML diff.
-The policy is `Edit`-denied to the agent: the user applies the diff, then copies the policy into `~/.config/apache-magpie/vetted-ops/` again, since the approved copy is stale after any change.
+The policy is `Edit`-denied to the agent.
+Missing grants for callers the policy declares, in an approved policy whose installed vetted-ops has `vetted-op-grant`, are reported as the one `vetted-op-grant add <caller>:<op> …` command check 3a builds, with each grant's reason: it adds them and approves the result behind its own prompt, and [`setup-upgrade`](../upgrade/SKILL.md) offers it as a plan item.
+For anything else the user applies the diff, then copies the policy into `~/.config/apache-magpie/vetted-ops/` again, since the approved copy is stale after any change.

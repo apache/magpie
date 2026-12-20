@@ -473,6 +473,10 @@ def skill_dir_aliases(repo_root: Path) -> dict[str, str]:
 def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None) -> list[str]:
     """Expand a changed path into one or more patterns to test against spec patterns.
 
+    A path under an eval suite, ``tools/skill-evals/evals/<name>/...``, also
+    yields ``skills/<name>/...`` and, with ``aliases``, the skill's plugin
+    directory, since a suite is named for the skill it tests.
+
     For ``.claude/skills/magpie-<name>`` symlink entries the runner records,
     also synthesise a ``skills/<name>`` alias so that skill-name patterns
     extracted from 'Skill: `<name>`' bullets resolve correctly. With
@@ -490,6 +494,17 @@ def _changed_path_candidates(changed: str, aliases: dict[str, str] | None = None
         name = aliases.get("/".join(parts[:4]))
         if name:
             candidates.append("/".join(["skills", name, *parts[4:]]))
+    # An eval suite is named for the skill it tests
+    # (tools/skill-evals/evals/<name>/), so a change to it is also a change
+    # to that skill: map it to skills/<name> and to the skill's plugin
+    # directory, where a family spec's 'Where it lives' points.
+    if len(parts) >= 4 and parts[:3] == ["tools", "skill-evals", "evals"]:
+        name = parts[3]
+        candidates.append("/".join(["skills", name, *parts[4:]]))
+        for plugin_dir, alias_name in (aliases or {}).items():
+            if alias_name == name:
+                candidates.append(plugin_dir)
+                break
     return candidates
 
 
@@ -567,6 +582,91 @@ def scope_main(argv: list[str] | None = None) -> None:
 
     for spec in scope_map(changed, repo_root):
         print(spec)
+
+
+# The docs directory of a family whose name differs from its plugin's; the same
+# map tools/dev/check-doc-sync.py uses.
+FAMILY_DOCS_DIR_OVERRIDES = {"issue": "issue-management"}
+
+
+def family_coverage(repo_root: Path) -> list[str]:
+    """Return one problem line per skill family the spec-loop would not refresh.
+
+    A family is a ``plugins/magpie-<family>/`` directory with a ``skills/``
+    directory. The update beat refreshes a spec only when ``scope_map`` maps a
+    changed path to it, so for each family there must be at least one spec
+    that maps a path under the plugin, a page under ``docs/<family>/`` (when
+    that directory exists), and every eval suite named for one of the
+    family's skills (``tools/skill-evals/evals/<skill>/``). An empty list
+    means every family is covered.
+    """
+    problems: list[str] = []
+    aliases = skill_dir_aliases(repo_root)
+    plugins = repo_root / "plugins"
+    families = sorted(
+        p
+        for p in plugins.glob("magpie-*")
+        if (p / "skills").is_dir() and any((p / "skills").glob("*/SKILL.md"))
+    )
+    for plugin in families:
+        family = plugin.name[len("magpie-") :]
+        plugin_rel = plugin.relative_to(repo_root).as_posix()
+        owners = set(scope_map([f"{plugin_rel}/README.md"], repo_root))
+        if not owners:
+            problems.append(f"{family}: no spec's 'Where it lives' maps {plugin_rel}/")
+            continue
+        docs_dir = Path("docs") / FAMILY_DOCS_DIR_OVERRIDES.get(family, family)
+        if (repo_root / docs_dir).is_dir():
+            docs_probe = f"{docs_dir.as_posix()}/README.md"
+            if not owners & set(scope_map([docs_probe], repo_root)):
+                problems.append(
+                    f"{family}: no spec mapping {plugin_rel}/ also maps {docs_dir.as_posix()}/"
+                    f" (specs mapping the plugin: {', '.join(sorted(owners))})"
+                )
+        for skill_dir in sorted(p.parent for p in (plugin / "skills").glob("*/SKILL.md")):
+            name = aliases.get(skill_dir.relative_to(repo_root).as_posix())
+            if not name:
+                continue
+            suite = Path("tools/skill-evals/evals") / name
+            if not (repo_root / suite).is_dir():
+                continue
+            if not owners & set(scope_map([f"{suite.as_posix()}/README.md"], repo_root)):
+                problems.append(
+                    f"{family}: no spec mapping {plugin_rel}/ also maps the eval suite {suite.as_posix()}/"
+                )
+    return problems
+
+
+def coverage_main(argv: list[str] | None = None) -> int:
+    """CLI entry point: fail when a skill family has no spec the loop refreshes."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Check that every plugins/magpie-<family>/ with skills has a spec whose "
+            "'Where it lives' maps the plugin, docs/<family>/ and the family's eval "
+            "suites, so the spec-loop update beat refreshes it."
+        )
+    )
+    parser.add_argument(
+        "--repo-root", type=Path, default=None, help="Repository root (default: nearest .git parent)."
+    )
+    args = parser.parse_args(argv)
+    try:
+        repo_root = args.repo_root.resolve() if args.repo_root else find_repo_root(Path.cwd())
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    problems = family_coverage(repo_root)
+    for line in problems:
+        print(f"spec-family-coverage: {line}", file=sys.stderr)
+    if problems:
+        print(
+            "spec-family-coverage: add the family's plugin, docs and eval paths to a spec's "
+            "'## Where it lives' in tools/spec-loop/specs/ (see tools/spec-loop/specs/README.md).",
+            file=sys.stderr,
+        )
+        return 1
+    print("spec-family-coverage: OK (every skill family maps to a spec)")
+    return 0
 
 
 def main() -> None:

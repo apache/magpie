@@ -37,6 +37,7 @@ from datetime import datetime
 from typing import Any
 
 from .contract import (
+    UNBOUNDED,
     CiIdentity,
     Grant,
     MaybeUnknown,
@@ -46,6 +47,7 @@ from .contract import (
     StaticCredential,
     StorageProtection,
     Trust,
+    Unbounded,
     Unknown,
     _is_github_actions_issuer,
     _subject_claims,
@@ -57,9 +59,9 @@ type IamPolicy = Mapping[str, Any]
 PROVIDER = "gcp"
 #: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
 CALLER = "repo-hardening-audit"
-#: Where the vetted-ops dispatchers are installed (``uvx --from <here> vetted-op-cloud``).
-VETTED_OPS = "~/.claude/magpie/vetted-ops"
-DISPATCHER = ("uvx", "--from", VETTED_OPS, "vetted-op-cloud")
+#: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+DISPATCHER = (VETTED_OPS_LAUNCHER, "vetted-op-cloud")
 #: The ``vetted-op-cloud`` catalogue reads this adapter calls, and no others.
 CATALOGUE_OPERATIONS = frozenset(
     {
@@ -614,7 +616,7 @@ class GcpAdapter:
         if not isinstance(response, (Mapping, Unknown)):
             response = Unknown("gcp-storage-bucket-describe output could not be parsed")
         versioning: ProviderOptional[bool]
-        retention_days: ProviderOptional[int]
+        retention_days: ProviderOptional[int | Unbounded]
         delete_protection: ProviderOptional[bool]
         if isinstance(response, Unknown):
             versioning = _field_unknown("storage.versioning", response)
@@ -624,11 +626,16 @@ class GcpAdapter:
             versioning = _versioning(response)
             lock_days = _seconds_to_days(_retention_policy(response).get("retentionPeriod"))
             soft_delete_days = _seconds_to_days(_soft_delete(response).get("retentionDurationSeconds"))
-            lifecycle_days = _lifecycle_delete_days(response)
             delete_protection = bool(lock_days) or bool(soft_delete_days)
-            retention_days = lifecycle_days
-            if lock_days:
-                retention_days = max(retention_days or 0, lock_days)
+            if versioning is True:
+                noncurrent_days = _lifecycle_noncurrent_delete_days(response)
+                retention_days = UNBOUNDED if noncurrent_days is None else noncurrent_days
+            elif versioning is False:
+                retention_days = soft_delete_days
+            else:
+                retention_days = Unknown("storage versioning is not reported")
+            if lock_days and isinstance(retention_days, int):
+                retention_days = max(retention_days, lock_days)
         can_delete = self._capability(bucket, _DELETE_VERSION_ROLES)
         can_change = self._capability(bucket, _CHANGE_PROTECTION_ROLES)
         # Cloud Storage lifecycle rules carry no name or ID that could name their owner.
@@ -801,10 +808,12 @@ def _field_unknown(name: str, unknown: Unknown) -> Unknown:
     return Unknown(f"{name} {unknown.reason}")
 
 
-def _versioning(bucket: Mapping[str, Any]) -> bool:
+def _versioning(bucket: Mapping[str, Any]) -> bool | None:
     if "versioning_enabled" in bucket:
-        return bucket["versioning_enabled"] is True
-    return _mapping(bucket.get("versioning")).get("enabled") is True
+        value = bucket["versioning_enabled"]
+    else:
+        value = _mapping(bucket.get("versioning")).get("enabled")
+    return value if isinstance(value, bool) else None
 
 
 def _retention_policy(bucket: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -823,19 +832,46 @@ def _seconds_to_days(value: object) -> int:
     return seconds // 86400 if seconds > 0 else 0
 
 
-def _lifecycle_delete_days(bucket: Mapping[str, Any]) -> int | None:
+def _noncurrent_delete_condition(condition: Mapping[str, Any]) -> str | None:
+    """Name a condition on a Delete rule that can remove noncurrent versions."""
+    if condition.get("isLive") is True:
+        return None
+    if condition.get("numNewerVersions") is not None:
+        return "numNewerVersions"
+    if condition.get("noncurrentTimeBefore") is not None:
+        return "noncurrentTimeBefore"
+    others = [key for key, value in condition.items() if key != "isLive" and value is not None]
+    if condition.get("isLive") is False:
+        if others:
+            return f"isLive=false with {', '.join(sorted(others))}"
+        return "isLive=false"
+    if others:
+        return ", ".join(sorted(others))
+    return "an empty condition"
+
+
+def _lifecycle_noncurrent_delete_days(bucket: Mapping[str, Any]) -> int | Unknown | None:
     lifecycle = _mapping(bucket.get("lifecycle_config") or bucket.get("lifecycle"))
     days: list[int] = []
+    reasons: list[str] = []
     for rule in lifecycle.get("rule", []) if isinstance(lifecycle.get("rule"), list) else []:
         rule = _mapping(rule)
         if _mapping(rule.get("action")).get("type") != "Delete":
             continue
         condition = _mapping(rule.get("condition"))
-        days.extend(
-            value
-            for key in ("age", "daysSinceNoncurrentTime")
-            if isinstance(value := condition.get(key), int) and not isinstance(value, bool)
-        )
+        if "daysSinceNoncurrentTime" in condition and condition["daysSinceNoncurrentTime"] is not None:
+            value = condition["daysSinceNoncurrentTime"]
+            if isinstance(value, int) and not isinstance(value, bool):
+                days.append(value)
+            else:
+                reasons.append("lifecycle Delete rule has unreadable daysSinceNoncurrentTime")
+            continue
+        if condition_name := _noncurrent_delete_condition(condition):
+            reasons.append(f"lifecycle Delete rule uses {condition_name} rather than daysSinceNoncurrentTime")
+    if days and min(days) <= 0:
+        return min(days)
+    if reasons:
+        return Unknown("; ".join(dict.fromkeys(reasons)))
     return min(days) if days else None
 
 

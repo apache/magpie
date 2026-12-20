@@ -15,7 +15,7 @@ The strip and its author-facing action are one unit of work, in this pass, and t
 2. **Remove the label** — after the note, never before:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-remove-label <N> "ready for maintainer review"
    ```
 
 Handle [policy refusals](../interaction-loop.md#batch-execution-status) separately.

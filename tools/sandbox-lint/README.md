@@ -135,7 +135,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.enabled` is `true`.
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
-     paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.docker`, `~/.kube`,
+     paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
      `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
      (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
      (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
@@ -153,19 +153,29 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `permissions.deny` contains the verbatim entries listed in
      [`src/sandbox_lint/__init__.py`](src/sandbox_lint/__init__.py)
      (`REQUIRED_PERMISSIONS_DENY`).
-   - Both launchers of `vetted-op-cloud` use the protected vetted-ops
-     path and require confirmation outside the sandbox. A maintainer may
+   - Every vetted-ops dispatcher starts through its launcher,
+     `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry-point> …`,
+     which runs uv on the protected cache under `~/.local/share/apache-magpie/`
+     ([design](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md)).
+     A `sandbox.excludedCommands` entry that starts vetted-ops through uv directly
+     (`uv run --project`, `uvx --from` or `uv tool run --from` on the vetted-ops path)
+     is reported on its own: it runs on the sandbox-writable `~/.cache/uv`.
+     Where any rule names the launcher, `permissions.deny` must carry
+     `Edit(~/.local/share/apache-magpie/**)`, so the sandbox cannot write the cache.
+     `vetted-op-checks` runs inside the sandbox and is never excluded.
+   - The `vetted-op-cloud` launcher entry uses the protected vetted-ops
+     path and requires confirmation outside the sandbox. A maintainer may
      move the exact rules to `allow` after reviewing the read catalogue.
      The agent cannot read or edit `~/.aws`, `~/.azure`, `~/.config/gcloud`
      or the dedicated provider folders under `~/.config/apache-magpie/cloud/`.
    - When a `Bash(...)` permission rule or a `sandbox.excludedCommands`
      entry names a vetted-op dispatcher (the defensive `Edit` deny rules
      alone do not count), the read dispatcher never prompts:
-     `permissions.allow` carries `vetted-op-read` for both launchers
-     (`uv run --project`, `uvx --from`) on the
-     `~/.claude/magpie/vetted-ops` base, no `permissions.ask` rule
+     `permissions.allow` carries
+     `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`,
+     no `permissions.ask` rule
      matches a `vetted-op-read` command (matched as a pattern, so a
-     broad `Bash(uvx *)` counts),
+     broad `Bash(~/.claude/magpie/*)` counts),
      `permissions.blockReadsOutsideWorkingDirectories` is not `true`,
      and `permissions.deny` carries the three vetted-ops `Edit`
      tamper-protection rules. See
@@ -216,7 +226,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      and no `*` in `sandbox.network.allowedDomains`.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,
-     the four vetted-ops forms, the adversarial-review runner and
+     one launcher entry per vetted-ops dispatcher, the adversarial-review runner, `cve-tool` and
      `~/.claude/scripts/magpie-run-evals.sh *`) or narrows one of them
      (`gh auth *`, `gh`). The shape check above cannot recognise every
      command that runs its arguments (`find -exec`, `git -c`, `make`), and an
@@ -327,7 +337,7 @@ project root of the `--settings` file, or passed with `--local-template`), the
 lint merges it over `.claude/settings.json` the way Claude Code layers
 `.claude/settings.local.json`, compares the merge with the baseline, and
 enforces the split: every `deny` and `ask` stays in the committed file, its only
-`allow` entries are derived MCP tools and the `vetted-op-read` pair, and the
+`allow` entries are derived MCP tools and the `vetted-op-read` and `vetted-op-label` launcher rules, and the
 template neither adds MCP allows nor overrides a value the committed file sets.
 
 Any legitimate edit to `.claude/settings.json` or the template must be paired with

@@ -50,8 +50,8 @@ KEEP = "security issue"
 PR_LABELS = ("pr created", "pr merged")
 # The rollup procedures (6a, the 6f amend) run through the tracker dispatcher; it refuses every
 # gh-backed operation, so the comment, label, close and board writes go through `vetted-op`.
-VETTED = "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-invalidate"
-VETTED_OP = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-invalidate"
+VETTED = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-invalidate"
+VETTED_OP = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-invalidate"
 
 BOARD_READ = """query($n: Int!) {
   repository(owner: "{owner}", name: "{name}") {

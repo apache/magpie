@@ -340,7 +340,7 @@ def test_render_proposal_shape_links_and_command(capsys, tmp_path):
         "@alice @bob — does [apache/airflow#39100](https://github.com/apache/airflow/issues/39100) cover this fully?"
     )
     assert out["command"] == (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op "
         "--caller security-issue-triage issue-comment 212 /s/triage-212.md"
     )
     assert out["file"] == "/s/triage-212.md"

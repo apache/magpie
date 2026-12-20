@@ -20,7 +20,7 @@ when_to_use: |
   reconciles the tracker with dash.security.apache.org.
 argument-hint: "[issue-number]"
 capability: capability:intake
-surface_hash: sha256:673161c98aef91c0
+surface_hash: sha256:9069f0d99808b654
 license: Apache-2.0
 ---
 
@@ -240,37 +240,7 @@ Overall setup: [Prerequisites for running the agent skills](../../../../docs/qui
 
 ## Step 0 — Pre-flight check
 
-**Security draft recipients.** Run the shared
-[security draft CC resolution](../../../../tools/mail-source/contract.md#security-draft-cc-resolution)
-before mail probes or draft proposals. Keep `security_cc`, `cc_fallback`
-and `security_bcc` (the private list, Bcc only, when there is no dedicated
-security list) in the observed-state bag; a missing address blocks drafting, while
-read-only work remains subject to its own prerequisites.
-`<sm> security-cc` (the `project`, `organization` and `framework_defaults` layers, `existing_cc`) applies the rule and prints both, the warning and the CC array.
-
-Before reading any tracker state, verify:
-
-1. **Mail-source backends per `<project-config>/project.md → Mail sources` are available**:
-   run each declared backend's health probe (per its adapter doc), record the result in the observed-state bag,
-   and apply the [contract's resolution rule](../../../../tools/mail-source/contract.md#resolution-rule--which-backend-runs-an-operation) to pick the backend for each op.
-   An unavailable `mandatory: yes` backend is a **hard stop**; `mandatory: no` backends degrade quietly and their ops are skipped.
-2. **`gh` is authenticated** with access to `<tracker>`:
-   `gh api repos/<tracker> --jq .name` must return `<tracker>`; a 401/403/404 means `gh auth login` or collaborator access is missing.
-3. **PonyMail MCP status.** Three-outcome gate (hard stop when `ponymail` is `mandatory: yes`): [`mail-preflight.md`](mail-preflight.md).
-4. **Selector resolves to a concrete issue (or set of issues)**:
-   if `sync NNN` names a number that does not exist in `<tracker>`, stop before Step 1 and ask which issue the user meant.
-5. **Privacy-LLM contract.** This skill reads `<security-list>` bodies (third-party PII) and may read <governance-body>-private lists:
-   run `uv run --project <framework>/tools/privacy-llm/checker privacy-llm-check --reads-private-list`; a non-zero exit is a hard stop.
-   Then the rest of [the privacy-LLM pre-flight](../../../../tools/privacy-llm/wiring.md#step-0--pre-flight).
-   Step 1 body reads follow its [redact-after-fetch protocol](../../../../tools/privacy-llm/wiring.md#redact-after-fetch-protocol),
-   and a Step 4 draft that names a third party its [reveal-before-send protocol](../../../../tools/privacy-llm/wiring.md#reveal-before-send-protocol).
-
-6. **Disclosure governance.** Load `window_days`, `grace_period_days` and `pre_announce_distributors` from the `disclosure_governance` block of
-   `<project-config>/security-intake-config.md` into the observed-state bag: Step 1a's overdue and grace checks and Step 2b's distributor pre-announcement read them.
-   A missing file, block or key is **not** a stop: the defaults are 90, 14 and `false`, which `<sm>` also applies.
-
-If any check fails, stop and surface what is missing; only the degradations items 1, 3 and 6 allow (a `mandatory: no` backend, a missing `security-intake-config.md`) let the run continue.
-Do **not** proceed to Step 1 on a partial setup: the observations, and the proposals built on them, would be wrong.
+Full procedure: [`preflight-check.md`](preflight-check.md).
 
 ---
 
@@ -284,44 +254,7 @@ or on *"sync ghsa backfill"*, follow [`github-advisory.md`](github-advisory.md):
 
 ## Step 2 — Build a proposal (do not apply anything yet)
 
-Produce a single, compact summary for the user with three sections:
-
-### 2a. Observed state
-
-A bullet list of the facts gathered in Step 1 — current labels, milestone,
-assignees, linked PRs, mailing-thread status, and the process step the issue is
-currently at. Include `security_cc`, `cc_fallback` and `security_bcc` from pre-flight
-when a draft is proposed, and surface any missing-configuration warning.
-Keep it tight.
-
-### 2b. Proposed changes
-
-For each signal surfaced in Step 1d (mined comments / mail), emit a numbered proposal item,
-translated through the *"when X is observed, propose Y"* table in [`signals-to-actions.md`](signals-to-actions.md)
-(label flips, milestone moves, body-field updates, status comments, draft emails, board moves, CVE-record regen + push, RM hand-off,
-and the reporter's not-yet-posted PoC, suggested fix, patches and attachments as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments)).
-
-One row carries policy rather than convention, so it is restated here.
-When Step 1c marks the reporter thread **stale** — the team's latest
-outbound message is older than
-`security_inbox.reporter_response_timeout_days` with no reporter reply
-since — the proposal is to **proceed**, not to chase:
-
-> *N.* Reporter has not replied in **`<days>` days** — propose
-> proceeding with fix and announcement without further reporter
-> sign-off, per [ASF security policy](https://www.apache.org/security/committers.html).
-
-Do not instead propose a follow-up reply asking the reporter to confirm
-they are still engaged.
-An unresponsive reporter must not block the team from moving through
-discussion, fix, release and advisory, and a nudge dressed as an action
-item reads as though it does.
-The item is a proposal only: it flips no label, closes nothing, and
-sends nothing until the user confirms.
-
-### 2c. Next-step recommendation
-
-Next-step examples, the release-manager lookup, and the CVE handoff and linking rules: [`next-step.md`](next-step.md).
+Full procedure: [`proposal.md`](proposal.md).
 
 ---
 

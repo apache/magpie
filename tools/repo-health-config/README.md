@@ -51,6 +51,9 @@ uv run --project <framework>/tools/repo-health-config repo-health-config hardeni
     "opt_out": {"H-BR-08": {"reason": "web-UI merges are common", "until": "2027-06-30", "personal": false}},
     "opt_out_categories": [],
     "priority_overrides": {},
+    "project_type": "active",
+    "target_level": null,
+    "review_policy": null,
     "cloud": {"iac": null, "aws": null, "gcp": null, "azure": null}
   },
   "today": "2026-12-12",

@@ -20,9 +20,9 @@ Only when Step D's `<sm> report-store` printed `publish: true`, through the stor
 
 - **`github-wiki`** (`private`): pick a name, a slug of `[a-z0-9-]`, up to 80 characters (`scan-<yyyy-mm-dd>-<scan>`).
   Write the title, one line, to `<workspace>/report-title.txt` and the report to `<workspace>/report.md` (the vetted-ops workspace), then run
-  `uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put <name> <workspace>/report-title.txt <workspace>/report.md`.
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-scan wiki-page-put <name> <workspace>/report-title.txt <workspace>/report.md`.
   It refuses unless `<tracker>` is private with its wiki enabled, and prints `{"url", "revision"}`.
   To update the report later, run it again with the same name and title.
-  `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-scan wiki-page-get <name>` reads a page back, and `wiki-page-list` in its place lists them.
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-scan wiki-page-get <name>` reads a page back, and `wiki-page-list` in its place lists them.
 - **`gist`** (`shareable-secret`): only after the scrub is clean, run the printed `argv` as it stands (a secret gist; never add `--public`). The gist is the portable, shareable artifact.
 - **`local`**: nothing to publish; the file in `<scratch>` is the record, and you say where it is.

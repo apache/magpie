@@ -48,7 +48,7 @@ def _entry(**overrides: Any) -> dict[str, Any]:
         "check_kind": ["R"],
         "needs_admin": False,
         "applies_to": "all",
-        "default_priority": "low",
+        "priority": 5,
         "detect": "Workflow files",
         "zizmor_audits": [],
         "routes": {"asf": "Workflow PR", "self-admin": "Workflow PR", "delegated": "Workflow PR"},
@@ -121,9 +121,26 @@ def test_catalogue_matches_design_ids() -> None:
         assert (DESIGN.parent / link).resolve() == (PAGES / f"{measure_id}.md").resolve(), measure_id
 
 
-def test_first_priority_set_is_high() -> None:
-    high = {m["id"] for m in measures() if m["default_priority"] == "high"}
-    assert high == FIRST_PRIORITY
+def test_design_first_set_is_critical() -> None:
+    critical = {m["id"] for m in measures() if m["priority"] == 1}
+    assert FIRST_PRIORITY <= critical
+
+
+def test_every_level_is_used() -> None:
+    assert {m["priority"] for m in measures()} == {1, 2, 3, 4, 5}
+
+
+def test_only_the_pull_request_rule_measures_depend_on_the_review_policy() -> None:
+    # H-BR-06's code-owner review is a parameter of H-BR-01's pull request rule,
+    # so the two move together.
+    ctr = {m["id"]: (m["priority"], m["ctr_priority"]) for m in measures() if "ctr_priority" in m}
+    assert ctr == {"H-BR-01": (1, 4), "H-BR-06": (2, 4)}
+
+
+def test_asf_priorities() -> None:
+    # ASF reports go to the private security lists; another intake needs security@apache.org.
+    asf = {m["id"]: (m["priority"], m["asf_priority"]) for m in measures() if "asf_priority" in m}
+    assert asf == {"H-CC-02": (3, 5)}
 
 
 def test_minimal_entry_is_valid() -> None:
@@ -155,7 +172,7 @@ def test_refuses_category_not_matching_prefix() -> None:
         "check_kind",
         "needs_admin",
         "applies_to",
-        "default_priority",
+        "priority",
         "detect",
         "zizmor_audits",
         "routes",
@@ -184,10 +201,33 @@ def test_refuses_unknown_applies_to() -> None:
     assert any("unknown applies_to 'some'" in m for m in _messages(_doc(_entry(applies_to="some"))))
 
 
-def test_refuses_unknown_priority() -> None:
+@pytest.mark.parametrize("value", [0, 6, "urgent", "critical", True, 2.0])
+def test_refuses_priority_outside_one_to_five(value: object) -> None:
     assert any(
-        "unknown default_priority 'urgent'" in m for m in _messages(_doc(_entry(default_priority="urgent")))
+        "'priority' must be a whole number from 1" in m for m in _messages(_doc(_entry(priority=value)))
     )
+
+
+def test_ctr_priority_is_valid_on_a_branch_measure() -> None:
+    entry = _entry(id="H-BR-99", category="BR", ctr_priority=4)
+    assert _messages(_doc(entry)) == []
+
+
+def test_refuses_ctr_priority_outside_the_branch_category() -> None:
+    assert any("'ctr_priority' only fits" in m for m in _messages(_doc(_entry(ctr_priority=4))))
+
+
+def test_asf_priority_is_valid_on_any_measure() -> None:
+    assert _messages(_doc(_entry(asf_priority=5))) == []
+
+
+def test_refuses_asf_priority_outside_one_to_five() -> None:
+    assert any("'asf_priority' must be a whole number" in m for m in _messages(_doc(_entry(asf_priority=0))))
+
+
+def test_refuses_ctr_priority_outside_one_to_five() -> None:
+    entry = _entry(id="H-BR-99", category="BR", ctr_priority=9)
+    assert any("'ctr_priority' must be a whole number" in m for m in _messages(_doc(entry)))
 
 
 def test_refuses_non_bool_needs_admin() -> None:

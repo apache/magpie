@@ -41,8 +41,10 @@ repo-hardening-select = "repo_hardening.selection:main"
 repo-hardening-check-files = "repo_hardening.checks_files:main"
 repo-hardening-check-api = "repo_hardening.checks_api:main"
 repo-hardening-report = "repo_hardening.results:main"
+repo-hardening-project-type = "repo_hardening.project_type:main"
 repo-hardening-apply-files = "repo_hardening.apply_files:main"
 repo-hardening-apply-settings = "repo_hardening.apply_settings:main"
+repo-hardening-apply-cloud = "repo_hardening.apply_cloud:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/repo_hardening"]

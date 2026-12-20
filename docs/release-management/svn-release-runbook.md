@@ -50,7 +50,7 @@ Manager (RM) can run a release by hand, or sanity-check what the
 skill produced. Every command runs **on the RM's own machine, with
 the RM's own signing key, under the RM's own ASF credentials** — the
 agent never holds the key and never publishes
-([spec § Boundary 1 / Boundary 2](spec.md)).
+([spec § Boundary 1 / Boundary 2](../../tools/spec-loop/specs/release-management-skills.md)).
 
 ## What a "release" is
 
@@ -307,7 +307,7 @@ https://dist.apache.org/repos/dist/dev/magpie/<VERSION>-<RC>/
 
 - [`process.md`](process.md) — the 14-step lifecycle this runbook
   covers Steps 4–5 of.
-- [`spec.md`](spec.md) — the state-change boundaries (agent never
+- [`release-management-skills.md`](../../tools/spec-loop/specs/release-management-skills.md) — the state-change boundaries (agent never
   holds the key, never publishes).
 - [`release-rc-cut`](../../plugins/magpie-release-management/skills/rc-cut/SKILL.md) — the
   skill that emits this command set from

@@ -75,7 +75,7 @@ def row(measure_id: str, status: str, profile: str, **extra: str) -> dict:
         "confirm": extra.get("confirm", ""),
         "source": "api",
         "route": entry["routes"].get(profile),
-        "priority": entry["default_priority"],
+        "priority": entry["priority"],
         "opt_out": None,
     }
 
@@ -228,7 +228,7 @@ def planned(tmp_path: Path, rows: list[dict], *extra: str) -> tuple[Path, dict, 
     return out, json.loads(out.read_text(encoding="utf-8")), text
 
 
-PREFIX = "uvx --from ~/.claude/magpie/vetted-ops"
+PREFIX = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
 
 
 def test_plan_emits_the_exact_command_lines(tmp_path):
