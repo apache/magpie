@@ -344,7 +344,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+"mentoring-welcome"     = ["repo-thread-view", "repo-first-thread-by-author",
+                           "repo-issue-comments", "team-members", "repo-issue-comment"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",

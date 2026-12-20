@@ -2755,6 +2755,42 @@ _register(
 
 _register(
     Op(
+        name="repo-thread-view",
+        params=("number",),
+        summary="Read an upstream issue or PR's opening post and author association.",
+        build=lambda cfg, number: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/issues/{number}",
+            "--jq",
+            (
+                'if has("body") then {isPR:has("pull_request"),author:.user.login,authorType:.user.type,'
+                'authorAssociation:.author_association,title,body,state} else error("missing body") end'
+            ),
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="repo-first-thread-by-author",
+        params=("login",),
+        summary="Read the author's earliest visible upstream issue or PR, open or closed.",
+        build=lambda cfg, login: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/issues?creator={login}&state=all&sort=created&direction=asc&per_page=1",
+            "--jq",
+            (
+                'if type == "array" and length == 1 then map({number,author:.user.login}) '
+                'else error("invalid creator response") end'
+            ),
+        ],
+    )
+)
+
+_register(
+    Op(
         name="repo-issue-view",
         params=("number",),
         summary="Read one upstream issue as JSON.",
@@ -2952,9 +2988,7 @@ _register(
 #
 # The remaining families are overwhelmingly *read* surfaces: a licence audit
 # walks the tree, a release check reads what is published, a contributor
-# assessment reads a public profile. They need few operations, and mentoring
-# needs none at all — it works on upstream issues and PRs, which the two
-# families above already cover.
+# assessment reads a public profile.
 #
 # What is deliberately absent here is larger than what is present:
 #

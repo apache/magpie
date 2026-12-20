@@ -501,12 +501,12 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They
-   needed seven operations between them — `repo-view`, `repo-tree`, `run-list`,
-   `run-view`, `release-list`, `release-view`, `user-profile` — because they are
-   overwhelmingly read surfaces; mentoring needed none at all, working entirely
-   through the issue and PR operations. A family earns new operations only when
-   it has a shape the catalogue lacks.
-   `release-rc-cut` needed none either: its only GitHub access is the existing
+   use `repo-view`, `repo-tree`, `run-list`, `run-view`, `release-list`,
+   `release-view` and `user-profile`.
+   `mentoring-welcome` reads the author association with `repo-thread-view`
+   and uses `repo-first-thread-by-author` only for `NONE`.
+   A family earns new operations only when it has a shape the catalogue lacks.
+   `release-rc-cut` uses only the existing
    `tags` read in Step 0 and, after the Release Manager confirms it, the
    `repo-issue-comment` planning-issue comment, which runs through `vetted-op`
    and asks every time (#1518).

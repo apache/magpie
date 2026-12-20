@@ -385,7 +385,13 @@ pmcs = ["magpie"]
     "repo-issue-close",
     "repo-issue-reopen",
 ]
-"mentoring-welcome" = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+"mentoring-welcome" = [
+    "repo-thread-view",
+    "repo-first-thread-by-author",
+    "repo-issue-comments",
+    "team-members",
+    "repo-issue-comment",
+]
 
 # The other skills that publish a change through vetted-op-git (each skill's
 # vetted-git-publish.md names its caller and every step granted here). The

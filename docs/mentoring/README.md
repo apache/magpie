@@ -52,7 +52,7 @@ the files to configure before the first run, and the skills to try first.
 |---|---|---|
 | [`pr-management-thread-mentor`](../../plugins/magpie-pr-management/skills/thread-mentor/SKILL.md) | Draft a teaching-register comment on a single GitHub issue or PR thread; waits for maintainer confirmation before posting. | experimental |
 | [`good-first-issue-author`](../../plugins/magpie-mentoring/skills/good-first-issue-author/SKILL.md) | Draft one net-new good first issue from a supplied gap or small task; a suitability gate and R1–R9 readiness checklist gate the draft; waits for maintainer confirmation before filing via `gh`. | experimental |
-| [`mentoring-welcome`](../../plugins/magpie-mentoring/skills/welcome/SKILL.md) | Draft a first-contact orientation comment for a first-time contributor on a newly opened issue or PR; detects first-time authorship via the GitHub `author_association` field; skips repeat contributors. | experimental |
+| [`mentoring-welcome`](../../plugins/magpie-mentoring/skills/welcome/SKILL.md) | Draft a first-contact orientation comment for a first-time contributor on a newly opened issue or PR; checks the author's first visible issue or PR when GitHub returns `NONE`; skips repeat contributors. | experimental |
 | [`newcomer-issue-explainer`](../../plugins/magpie-mentoring/skills/newcomer-issue-explainer/SKILL.md) | Explain a single issue's context, relevant code paths, and expected approach to a newcomer who has claimed it; teaching register, never gatekeeps. | experimental |
 | [`newcomer-pr-discovery`](../../plugins/magpie-mentoring/skills/newcomer-pr-discovery/SKILL.md) | Discover merged or open pull requests worth studying for new contributors; returns a ranked, annotated list with learning value, code areas, links, and explicit evidence notes; read-only. | experimental |
 | [`good-first-issue-sweep`](../../plugins/magpie-mentoring/skills/good-first-issue-sweep/SKILL.md) | Sweep the open issue backlog for existing issues that could be labelled as good first issues; scores each against the G1–G7 suitability rubric and classifies as READY / NEAR-MISS / SKIP; proposes labels only after explicit maintainer confirmation. | experimental |
@@ -76,11 +76,8 @@ confirmation in-session.
   readiness criteria, and drafts one self-contained issue a newcomer can pick
   up without prior repo context: scope, code pointers, contributing-doc links,
   acceptance criteria, and a rough effort estimate.
-- **`mentoring-welcome`** — the first-contact skill. Triggered immediately
-  after a first-time contributor opens an issue or PR.
-  Drafts a lightweight orientation comment (contributing-guide link,
-  community-norm pointers, expected next steps). Skips silently for repeat
-  contributors and security-sensitive threads.
+- **`mentoring-welcome`** uses [vetted operations](../../tools/vetted-ops/README.md) for all GitHub reads and comments.
+  It drafts an orientation comment, skips repeat contributors and hands sensitive topics to a maintainer.
 - **`newcomer-issue-explainer`** — the issue-context skill. When a newcomer
   claims a good-first-issue, explains the relevant code paths, project context,
   and expected approach in a teaching register.

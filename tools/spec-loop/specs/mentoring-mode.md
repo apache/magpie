@@ -81,9 +81,11 @@ a project can offer a first-time contributor.
   + `experimental`, with an eval suite under
   `tools/skill-evals/evals/good-first-issue-author/`.
 - Skill: `mentoring-welcome` — drafts a first-contact orientation comment
-  for a first-time contributor on a newly opened issue or PR. Detects
-  first-time authorship via the GitHub `author_association` field and
-  drafts a welcome with contributing-guide link, community-norm pointers,
+  for a first-time contributor on a newly opened issue or PR.
+  If GitHub returns `NONE` for `author_association`, the current thread must be the user's earliest visible issue or PR in the repository, open or closed.
+  All GitHub reads and posting go through vetted-ops.
+  An inconclusive lookup stops the skill before drafting.
+  The welcome includes a contributing-guide link, community-norm pointers,
   and expected next steps. Does not post for repeat contributors; waits
   for explicit maintainer confirmation before posting. Ships `mode:
   Mentoring` + `experimental`, with an eval suite under
