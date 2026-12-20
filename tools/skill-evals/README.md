@@ -424,6 +424,20 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
 `--no-session` keeps the runs out of Pi's session history.
 Add `--model <provider/id>` to choose the model.
 
+#### Codex CLI
+
+`codex exec -` reads the prompt from stdin, so it needs no wrapper.
+`-s read-only` keeps the runs from writing files, `--ephemeral` keeps them out of Codex's session history, and `--skip-git-repo-check` lets them start from an empty directory outside any git repository:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+Checked on 2026-12-18 with Codex CLI 0.177.4 on `tools/skill-evals/evals/ci-runner-audit/`: 4 of 4 cases passed, the same result as `--cli "claude -p"`.
+
 #### Kiro CLI
 
 `kiro-cli chat --no-interactive` reads the prompt from stdin, so it needs no wrapper, and it prints plain text that the runner's JSON extraction handles.
