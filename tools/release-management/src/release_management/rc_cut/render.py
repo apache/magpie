@@ -284,9 +284,16 @@ def step2(cut: RcCut) -> dict[str, Any]:
         sign: list[str] = []
         sums: list[str] = []
     else:
-        sign = [f"gpg --detach-sign --armor {w(a)}" for a in cut.artefacts]
+        sign = [
+            _for_each(a, 'gpg --detach-sign --armor "$f"')
+            if _is_glob(a)
+            else f"gpg --detach-sign --armor {w(a)}"
+            for a in cut.artefacts
+        ]
         sums = [
-            f"{DIGEST_TOOLS.get(d, d + 'sum')} {w(a)} > {w(f'{a}.{d}')}"
+            _for_each(a, f'{DIGEST_TOOLS.get(d, d + "sum")} "$f" > "$f.{d}"')
+            if _is_glob(a)
+            else f"{DIGEST_TOOLS.get(d, d + 'sum')} {w(a)} > {w(f'{a}.{d}')}"
             for a in cut.artefacts
             for d in cut.digests
         ]
@@ -314,6 +321,30 @@ def step2(cut: RcCut) -> dict[str, Any]:
         "warnings": warnings,
         "text": "\n\n".join(sections),
     }
+
+
+_GLOB = re.compile(r"[*?\[]")
+#: A glob artefact is emitted unquoted, so it may hold only plainly safe characters and glob wildcards.
+_SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@%+,*?-]+")
+
+
+def _is_glob(name: str) -> bool:
+    """Whether an `expected_artefacts` entry is an `fnmatch` pattern rather than one file name."""
+    return bool(_GLOB.search(name))
+
+
+def _for_each(pattern: str, body: str) -> str:
+    """`body` once per file `pattern` matches, with the file in `$f`.
+
+    Quoting the pattern (as `w` would) names a literal `*` file, so a glob
+    stays bare. It is refused unless it holds only safe characters and `*`/`?`.
+    """
+    if not _SAFE_GLOB.fullmatch(pattern):
+        raise RenderError(
+            f"expected artefact pattern {pattern!r} has characters a bare shell glob cannot carry safely: "
+            "use only letters, digits, `_./:=@%+,-` and the wildcards `*` and `?`"
+        )
+    return f"for f in {pattern}; do {body}; done"
 
 
 def _rebuild_command(command: str) -> str:
@@ -500,11 +531,21 @@ def _assert_dev_only(url: str) -> None:
 
 def _atr_uploads(cut: RcCut) -> list[str]:
     """One `atr upload PROJECT VERSION PATH FILEPATH` per artefact, signature and checksum."""
-    return [
-        f"atr upload {w(cut.project)} {w(cut.version)} {w(name)} {w(name)}"
-        for a in cut.artefacts
-        for name in (a, f"{a}.asc", *(f"{a}.{d}" for d in cut.digests))
-    ]
+    out: list[str] = []
+    for a in cut.artefacts:
+        if _is_glob(a):
+            names = " ".join(f'"$f{s}"' for s in ("", ".asc", *(f".{d}" for d in cut.digests)))
+            out.append(
+                _for_each(
+                    a, f'for n in {names}; do atr upload {w(cut.project)} {w(cut.version)} "$n" "$n"; done'
+                )
+            )
+            continue
+        out += [
+            f"atr upload {w(cut.project)} {w(cut.version)} {w(name)} {w(name)}"
+            for name in (a, f"{a}.asc", *(f"{a}.{d}" for d in cut.digests))
+        ]
+    return out
 
 
 def _atr_checks(cut: RcCut) -> list[str]:
