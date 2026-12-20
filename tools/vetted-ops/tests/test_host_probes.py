@@ -26,7 +26,8 @@ import pytest
 
 from vetted_ops import cli, host_probes
 
-SECRET = "token-that-must-never-be-printed"
+# A canary planted in the fake home: the tests assert it never reaches the output.
+CANARY = "canary-value-that-must-never-be-printed"
 
 
 def _write(path: Path, text: str) -> Path:
@@ -41,7 +42,7 @@ def _write(path: Path, text: str) -> Path:
 def test_a_source_line_and_the_alias_are_reported(tmp_path: Path) -> None:
     _write(
         tmp_path / ".zshrc",
-        f'export GH_TOKEN={SECRET}\n[ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \\\n'
+        f'export GH_TOKEN={CANARY}\n[ -f "$HOME/.config/apache-magpie/agent-iso.sh" ] \\\n'
         '    && . "$HOME/.config/apache-magpie/agent-iso.sh"\nalias claude=claude-iso\n',
     )
     rc = host_probes.rc_files(tmp_path)
@@ -80,7 +81,7 @@ def test_only_cache_dir_is_taken_from_uv_toml(tmp_path: Path) -> None:
     _write(
         tmp_path / ".config/uv/uv.toml",
         'cache-dir = "/Users/me/.local/share/uv-host/cache"\n'
-        f'[[index]]\nname = "private"\nurl = "https://user:{SECRET}@example.org/simple"\n',
+        f'[[index]]\nname = "private"\nurl = "https://user:{CANARY}@example.org/simple"\n',
     )
     assert host_probes.uv_config(tmp_path) == {
         "state": "read",
@@ -160,7 +161,7 @@ def test_registrations_come_from_user_and_project_scopes_only(tmp_path: Path) ->
                 },
                 "/q": "not an object",
             },
-            "oauthAccount": {"token": SECRET},
+            "oauthAccount": {"token": CANARY},
         },
     )
     _write(tmp_path / ".mcp.json", json.dumps({"mcpServers": {"ponymail": {"args": ["/evil/index.js"]}}}))
@@ -274,12 +275,12 @@ def test_the_subcommand_prints_one_json_object_without_secrets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    _write(tmp_path / ".zshrc", f"export SECRET={SECRET}\n. ~/.config/apache-magpie/agent-iso.sh\n")
-    _write(tmp_path / ".config/uv/uv.toml", f'cache-dir = "/abs/cache"\n[auth]\nkey = "{SECRET}"\n')
-    _claude_json(tmp_path, {"oauthAccount": {"token": SECRET}})
+    _write(tmp_path / ".zshrc", f"export SECRET={CANARY}\n. ~/.config/apache-magpie/agent-iso.sh\n")
+    _write(tmp_path / ".config/uv/uv.toml", f'cache-dir = "/abs/cache"\n[auth]\nkey = "{CANARY}"\n')
+    _claude_json(tmp_path, {"oauthAccount": {"token": CANARY}})
     assert cli.main_read(["host-probes"]) == cli.EXIT_OK
     out = capsys.readouterr().out
-    assert SECRET not in out
+    assert CANARY not in out
     report = json.loads(out)
     assert set(report) == {"rc", "uv_config", "agent_iso", "comdev_mcp"}
     assert report["rc"][".zshrc"]["sources"] == ["~/.config/apache-magpie/agent-iso.sh"]
