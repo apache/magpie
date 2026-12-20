@@ -42,7 +42,7 @@ One page per supported agentic harness, each declaring
 - [**JetBrains Junie**](harnesses/junie.md) — native `.agents/skills/` and `AGENTS.md`, plus an Early Access `PreToolUse` action guard.
 - [**Goose**](harnesses/goose.md) — per-user plugin with a `PreToolUse` guard hook;
   `agent-iso goose` runs the whole process in sandbox-runtime, in approve mode. Experimental.
-- [**Kiro CLI**](harnesses/kiro.md) — per-skill installs, no marketplace; guard on
+- [**Kiro CLI**](harnesses/kiro.md) — setup snapshot or a Kiro Power, no marketplace; guard on
   `preToolUse`.
 - [**Local LLM**](harnesses/local-llm.md) — Ollama, llama.cpp, vLLM.
 - [**OpenCode**](harnesses/opencode.md) — guard plugin on `tool.execute.before`.

@@ -7,7 +7,10 @@
 
 - [Kiro CLI harness](#kiro-cli-harness)
   - [Harness contract](#harness-contract)
-  - [Installing skills](#installing-skills)
+  - [Installing Magpie](#installing-magpie)
+    - [Setup snapshot (recommended)](#setup-snapshot-recommended)
+    - [Kiro Power](#kiro-power)
+    - [One skill in Kiro IDE](#one-skill-in-kiro-ide)
   - [Deterministic guard rules](#deterministic-guard-rules)
   - [Spec-loop runner](#spec-loop-runner)
   - [Clean-environment wrapper](#clean-environment-wrapper)
@@ -31,39 +34,64 @@ and clean-environment wrapper. As everywhere else, nothing about a Magpie skill
 or a guard rule is Kiro-aware: the same files serve it through a different
 registration mechanism.
 
-Kiro is the one supported harness with **no marketplace**. It installs skills
-per-skill from a GitHub subdirectory rather than consuming a repository root,
-which changes how Magpie arrives and nothing about how it behaves once there.
+Kiro has no `marketplace add`.
+It gets Magpie through the setup snapshot, or as a [Kiro Power](https://kiro.dev/docs/powers/): Kiro's name for an Agent Plugins package, which Magpie's repository root is.
+Either way, nothing about how Magpie behaves once it is there changes.
 
 ## Harness contract
 
 | Magpie requirement | Kiro implementation |
 |---|---|
-| Skill discovery | Native. Setup writes the `.kiro/skills/` relay (the `kiro` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md)) into the canonical `.agents/skills/` tree only when `.kiro/` already exists or with `agents:kiro` ("Active-target selection": any other registry target already present in the repo is added to the active set, and `agents:<list>` is an explicit opt-in). Kiro 3.7.1+ also reads `.agents/skills/` directly. Kiro also installs a skill directly from a GitHub subdirectory on a pinned tag. |
+| Skill discovery | Native. Setup writes the `.kiro/skills/` relay (the `kiro` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md)) into the canonical `.agents/skills/` tree only when `.kiro/` already exists or with `agents:kiro` ("Active-target selection": any other registry target already present in the repo is added to the active set, and `agents:<list>` is an explicit opt-in). Kiro CLI 3.7.1 or later also reads `.agents/skills/` directly, and the Kiro IDE can import one skill from a repository URL. |
 | Tool bridges | Skills invoke the existing `tools/*` CLI adapters through Kiro's shell tool (`execute_bash`); authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | The V3 `PreToolUse` hook in `.kiro/hooks/` on the `shell` matcher (every built-in shell tool), from the [template](../../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json). Kiro pipes the event to the hook command and **blocks** the call when it exits `2`, returning stderr to the model — the Kiro equivalent of a Claude Code `PreToolUse` deny. |
 | Spec-loop | The `kiro` profile passes the prompt positionally to `kiro-cli chat --v3 --no-interactive --trust-all-tools`. |
 | Credential isolation | `kiro-iso` launches the CLI through the clean-environment wrapper, and sourcing the wrapper aliases `kiro-cli` to it. |
 
-## Installing skills
+## Installing Magpie
 
-There is no marketplace to add. Point Kiro's *install from GitHub* at the
-subdirectory of the skill you want, on a pinned tag:
+There are three routes; the first works on every Kiro surface.
+
+### Setup snapshot (recommended)
+
+The [`setup`](../../../plugins/magpie-setup/skills/setup/SKILL.md) skill writes the pinned skills to `.agents/skills/`, which Kiro CLI 3.7.1 or later reads natively ([Kiro skills](https://kiro.dev/docs/skills/)).
+The `.kiro/skills/` relay, which setup writes when `.kiro/` already exists or with `agents:kiro`, serves older CLIs and the Kiro IDE.
+Upgrades go through `setup-upgrade` or `setup update`, as for every other snapshot harness.
+
+### Kiro Power
+
+Magpie's repository root is an Agent Plugins 1.0 package, which Kiro installs as a [Power](https://kiro.dev/docs/powers/).
+Kiro copies the whole repository (about 89 MB, every skill family), not a single family plugin.
+
+In the Kiro CLI, install from a fresh clone: Kiro copies the whole directory, and a working checkout can fail on untracked local files such as sockets.
+
+```bash
+git clone --depth 1 https://github.com/apache/magpie
+kiro-cli powers install ./magpie
+```
+
+`kiro-cli powers uninstall magpie` removes it.
+The CLI has no update command: pull or re-clone, then install again.
+
+In the Kiro IDE, open the Powers panel, choose **Add Custom Power**, then **Import power from repository URL** (**Import power from GitHub** before IDE 1.4.236), enter `https://github.com/apache/magpie` and choose **Install** ([Kiro: installing powers](https://kiro.dev/docs/powers/installation/)).
+A URL that names a tag or branch pins that version.
+To update, open the power and choose **Check for updates**, then **Install updates**.
+
+Magpie has verified only the CLI install, with Kiro CLI 3.12.1, which reports `Installed power "magpie"`.
+Whether a session then activates Magpie's skills, and the IDE route, are not verified yet.
+The manifest carries no hooks, so nothing runs when a power updates.
+
+### One skill in Kiro IDE
+
+Only the Kiro IDE imports a single skill from a URL: open **Agent Steering & Skills** in the Kiro panel, choose **+**, **Import skill**, then **Import skill from repository URL**.
+The URL must name the skill's folder, not the repository root.
+The `skills/<name>` entries are symlinks that GitHub's tree view does not open, so use the skill's real path on a release tag:
 
 ```text
 https://github.com/apache/magpie/tree/<tag>/plugins/magpie-release-management/skills/vote-tally
 ```
 
-`<tag>` is a Magpie release tag.
-The path is the skill's own directory under its family plugin, because the `skills/<name>` entries are symlinks, which GitHub's tree view does not open.
-
-Kiro reads the `SKILL.md` there. Pin a tag rather than tracking
-`main`: without a marketplace there is no update command to run later, so the
-version you install is the version you keep until you install again.
-
-That per-skill shape is why Kiro is absent from the family-plugin story. A
-family plugin is a bundle, and Kiro does not consume bundles — you take the
-skills you want, one at a time.
+The Kiro CLI has no URL import: copy the skill's folder into `.kiro/skills/` or `~/.kiro/skills/`.
 
 ## Deterministic guard rules
 
@@ -113,9 +141,13 @@ isolation requires a sandbox the adopter runs around the whole agent.
 
 ## Upgrade Magpie
 
-Kiro has no update command: install each skill again from the new tag.
-If you installed `setup-upgrade` (`plugins/magpie-setup/skills/upgrade`), ask *"upgrade magpie"* afterwards for the check-and-fix phase.
-Nothing prompts you.
+How Magpie moves to a new version depends on how it was installed:
+
+- Setup snapshot: ask *"upgrade magpie"* to run [`setup-upgrade`](../../../plugins/magpie-setup/skills/upgrade/SKILL.md), or run `setup update`.
+- Kiro Power in the CLI: pull or re-clone, then run `kiro-cli powers install` again; the CLI has no update command.
+- Kiro Power in the IDE: **Check for updates**, then **Install updates**.
+- One skill in the IDE: import it again from the new tag.
+
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 
 ## Validation

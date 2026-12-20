@@ -111,7 +111,7 @@ predate the standard still read their own:
 
 | Manifest | Read by | Why it is still needed |
 |---|---|---|
-| [`plugin.json`](../../plugin.json) (root) | VS Code, GitHub Copilot (CLI + app + SDK), Google Antigravity | The AP1 manifest. VS Code auto-detects the format from the root manifest and treats the `$schema` value as the AP1 marker |
+| [`plugin.json`](../../plugin.json) (root) | VS Code, GitHub Copilot (CLI + app + SDK), Google Antigravity, Kiro (as a Power) | The AP1 manifest. VS Code auto-detects the format from the root manifest and treats the `$schema` value as the AP1 marker |
 | [`.claude-plugin/plugin.json`](../../.claude-plugin/plugin.json) | Claude Code (also read by VS Code) | Claude Code documents only this path, and AP1's schema is closed — it has no place for the `hooks` block or the `skills` path |
 | [`.codex-plugin/plugin.json`](../../.codex-plugin/plugin.json) | OpenAI Codex CLI | Codex documents this as its plugin entry point, with its own `interface` / `apps` / `hooks` fields |
 | [`package.json`](../../package.json) (root, `pi` key) | Pi | A Pi package manifest: it names the `skills/` tree and the Magpie extension (guard, permission rules, OS sandbox), and carries the extension's one runtime dependency. Private — Magpie is not published to npm |
@@ -334,7 +334,7 @@ Quick reference:
 | **Google Antigravity** | `agy plugin install https://github.com/apache/magpie` | root `plugin.json` + `skills/` |
 | **Cursor** | add via the plugin/skill install flow pointing at the repo | root `plugin.json` (AP1) |
 | **microsoft/apm** | `apm install apache/magpie --target copilot` (Copilot only) | root `plugin.json` (AP1) |
-| **Kiro** | install per-skill from a GitHub subdirectory, or the AP1 package | root `plugin.json` (AP1), native `skills/<name>/SKILL.md` |
+| **Kiro** | the setup snapshot (`.agents/skills/`, read natively by Kiro CLI 3.7.1 or later), or the repository as a Kiro Power (`kiro-cli powers install <fresh clone>`; in the IDE, **Import power from repository URL**) | root `plugin.json` (AP1), installed as a Power; skills at `skills/<name>/SKILL.md` |
 | **OpenCode** | no marketplace: the pinned snapshot's `.agents/skills/` (project), or skills linked into `~/.agents/skills/` (personal) | native `skills/<name>/SKILL.md` |
 | **Pi** | `pi install git:github.com/apache/magpie` (once per user) | root `package.json` (`pi` key) + `skills/` |
 | **Goose** | `goose plugin install https://github.com/apache/magpie` (once per user), then `npm ci` of the sandbox runtime | `.goose-plugin/plugin.json` + `hooks/hooks.json` |
@@ -507,17 +507,14 @@ A single skill cannot be installed by subpath, because the entries in the root `
 
 ### Kiro (AWS)
 
-Kiro installs skills **per-skill from a GitHub subdirectory** (it does not
-consume the repo root). For each skill you want, point Kiro's "install from
-GitHub" at that skill's subdir on a pinned tag, e.g.:
+Kiro has no `marketplace add`.
+It gets Magpie through one of three routes, with the steps in [the Kiro harness guide](../adapters/harnesses/kiro.md#installing-magpie):
 
-```text
-https://github.com/apache/magpie/tree/<tag>/plugins/magpie-release-management/skills/vote-tally
-```
-
-`<tag>` is a Magpie release tag.
-The path is the skill's own directory under its family plugin, because the `skills/<name>` entries are symlinks, which GitHub's tree view does not open.
-Kiro reads the `SKILL.md` there.
+- **Setup snapshot (recommended):** `setup` writes `.agents/skills/`, which Kiro CLI 3.7.1 or later reads natively, and the `.kiro/skills/` relay serves older CLIs and the IDE.
+- **Kiro Power:** the repository root is an AP1 package.
+  In the CLI, `kiro-cli powers install <fresh clone>` copies the whole repository; in the IDE, choose **Add Custom Power**, then **Import power from repository URL** with `https://github.com/apache/magpie`.
+  Only the CLI install is verified (Kiro CLI 3.12.1); skill activation in a session and the IDE route are not.
+- **One skill, Kiro IDE only:** import its real directory URL on a release tag, `https://github.com/apache/magpie/tree/<tag>/plugins/<family-plugin>/skills/<alias>`, not the `skills/<name>` symlink path.
 
 ### OpenCode
 
@@ -733,13 +730,13 @@ A pinned snapshot is asked on every harness: a snapshot behind the committed loc
 | **Claude Code** | `/magpie-setup:upgrade` | `/plugin marketplace update apache-magpie`, or auto-update | ✅ (session hook marker) |
 | **Codex CLI** | `$magpie-setup:upgrade` (Codex lists it under the plugin name on a snapshot too) | `codex plugin marketplace upgrade apache-magpie` | ✅ when `codex plugin list` is readable; the session hook prompts once ([trust it first](#automatic-upgrade-detection)) |
 | **Antigravity** | `/magpie-setup:upgrade` | re-run `agy plugin install https://github.com/apache/magpie` | ✅ when the plugin listing is readable |
-| **VS Code / Copilot, Cursor, Kiro (AP1 plugin)** | `/magpie-setup:upgrade` | the editor's plugin update | ❌ run it after updating |
+| **VS Code / Copilot, Cursor (AP1 plugin)** | `/magpie-setup:upgrade` | the editor's plugin update | ❌ run it after updating |
 | **Copilot CLI** | `magpie-setup-upgrade` | the pinned snapshot: `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Pi** | `/skill:upgrade` | `pi update --extensions` | ❌ run it after updating |
 | **Goose** | `magpie:upgrade` | `goose plugin update magpie`, then the `npm ci` from [the Goose page](../adapters/harnesses/goose.md#install) | ❌ run it after updating |
 | **Grok Build** | `/magpie-setup:upgrade` | the Claude-compatible plugin update | not verified; run it after updating |
 | **Cursor, Junie, OpenCode, Aider** (`.agents/skills/` from a pinned snapshot) | `magpie-setup-upgrade` (Aider: load its `SKILL.md` with `/read-only`) | `upgrade` runs `setup update` | ✅ snapshot drift |
-| **Kiro CLI** (per-skill installs) | `setup-upgrade`, when installed | re-install each skill from the new tag | ❌ run it after re-installing |
+| **Kiro** (setup snapshot, or a Kiro Power) | `setup-upgrade` for a snapshot | snapshot: `upgrade` runs `setup update`; Power in the CLI: pull or re-clone, then `kiro-cli powers install` again (no update command); Power in the IDE: **Check for updates** | snapshot: ✅ snapshot drift; Power: ❌ |
 
 A framework checkout that links its own skills (`method: local`) upgrades with `git pull`; `upgrade` then does the check-and-fix phase.
 
@@ -758,7 +755,8 @@ automatic while the *changes* stay confirmed.
 |---|---|
 | **Claude Code** | `SessionStart` hook [`plugins/magpie-setup/hooks/check-upgrade.sh`](../../plugins/magpie-setup/hooks/check-upgrade.sh) compares the installed version to a marker in the plugin's persistent data dir and prompts on change. Deterministic. |
 | **Codex CLI** | The same [`plugins/magpie-setup/hooks/check-upgrade.sh`](../../plugins/magpie-setup/hooks/check-upgrade.sh), on the same `startup` `SessionStart` event, wired in [`plugins/magpie-setup/hooks/codex-hooks.json`](../../plugins/magpie-setup/hooks/codex-hooks.json) as `/bin/bash -p "${PLUGIN_ROOT}/hooks/check-upgrade.sh"`. The plugin's [`.codex-plugin/plugin.json`](../../plugins/magpie-setup/.codex-plugin/plugin.json) names that file, because Codex cannot parse the Claude Code `hooks/hooks.json` (see [Which manifest Codex reads](#which-manifest-codex-reads)). `PLUGIN_ROOT` is the installed `magpie-setup` root, where the script finds its manifests and `skills/setup`. Codex sets `PLUGIN_ROOT`/`PLUGIN_DATA` (and the `CLAUDE_*` pair for compatibility), which the script reads. It runs only once you have trusted it — see the caveat below. |
-| **VS Code / Copilot, Cursor, Kiro (AP1)** | None. Agent Plugins 1.0 specifies no hook component and VS Code ignores client extension directories, so there is nothing to fire. Run `/magpie-setup:upgrade` after updating. |
+| **VS Code / Copilot, Cursor (AP1)** | None. Agent Plugins 1.0 specifies no hook component and VS Code ignores client extension directories, so there is nothing to fire. Run `/magpie-setup:upgrade` after updating. |
+| **Kiro** | None shipped. Magpie's manifest is Agent Plugins 1.0, which has no hook component; Kiro CLI 3.9.0 or later runs hooks only from a 1.1 manifest with `hooks.json`, which Magpie does not ship. Upgrade by the route's own step ([Kiro harness guide](../adapters/harnesses/kiro.md#upgrade-magpie)). |
 | **Antigravity** | None yet. Plugins can carry a `SessionStart` hook, but Magpie does not ship one for Antigravity until a plugin-root path for it is verified. Run `/magpie-setup:upgrade` after refreshing the plugin. |
 | **Pi** | None. Run `/skill:upgrade` after `pi update --extensions`. |
 | **Goose** | None. Run `magpie:upgrade` after `goose plugin update magpie` and the `npm ci` that restores the sandbox runtime. |
