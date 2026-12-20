@@ -1317,6 +1317,7 @@ def test_signing_render_workflow_and_config_diff() -> None:
     text = out["content"]
     assert (
         "  PROJECT: foo " in text
+        and "  ATR_PROJECT: foo " in text
         and "ARTEFACT_PREFIX: apache-foo " in text
         and "SOURCE_FORMAT: tar.gz " in text
     )
@@ -1328,6 +1329,12 @@ def test_signing_render_workflow_and_config_diff() -> None:
         "proposed": True,
     }
     assert out["unpinned_actions"]
+    configured = signing.workflow(
+        _signing_load(config__atr_project="foo-addons"), TEMPLATE.read_text(), project="foo"
+    )["content"]
+    assert "  PROJECT: foo " in configured
+    assert "  ATR_PROJECT: foo-addons " in configured
+    assert "project: ${{ env.ATR_PROJECT }}" in configured
     with pytest.raises(signing.RenderError):
         signing.workflow(_signing_load(), TEMPLATE.read_text(), project="foo; rm -rf")
     diff = signing.config_diff(_signing_load(config__ci_release_workflow=".github/workflows/rc.yml"))
@@ -1336,6 +1343,11 @@ def test_signing_render_workflow_and_config_diff() -> None:
         "ci_release_workflow: .github/workflows/rc.yml",
         "ci_signing_infra_ticket: (once the ticket exists)",
     ]
+
+
+def test_signing_render_refuses_a_leading_dash_atr_project() -> None:
+    with pytest.raises(signing.RenderError, match="atr_project '-foo'"):
+        signing.workflow(_signing_load(config__atr_project="-foo"), TEMPLATE.read_text(), project="foo")
 
 
 # --------------------------------------------------------------------------- CLI

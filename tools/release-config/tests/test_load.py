@@ -100,6 +100,15 @@ def test_defaults_and_derived(project, load):
     assert loaded["build"]["reproducibility_binaries"] == "off"
 
 
+def test_atr_project_is_loaded_and_template_default_is_unset(project, load):
+    configured = load(project({"atr_project": "airflow-providers"}), None)
+    assert configured["config"]["atr_project"] == "airflow-providers"
+    template = TEMPLATES / "release-management-config.md"
+    assert template.is_file(), f"missing release-management config template: {template}"
+    loaded = cli.run(["load", "--project-root", str(FRAMEWORK), "--config-dir", str(TEMPLATES)])
+    assert loaded["config"].get("atr_project") is None
+
+
 def test_non_asf_derived_from_organization(project, load):
     derived = load(project({"is_asf_tlp": "true"}, org="independent"), None)["derived"]
     assert derived["non_asf"] is True

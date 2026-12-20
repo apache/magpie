@@ -108,6 +108,7 @@ The version-bump + `CHANGELOG` + `NOTICE`/`LICENSE` prep PR was merged so
 
 ```bash
 export VERSION=0.1.0
+export ATR_PROJECT=magpie                  # atr_project, or the <project> slug when unset
 export RC=rc2                              # rc1 was superseded — see Caveats
 export ASF_ID=potiuk
 export RC_TAG="${VERSION}-${RC}"           # 0.1.0-rc2
@@ -174,11 +175,12 @@ Upload the **same** signed artefacts to ATR so it runs the checks
 (signature / checksum / license / notice / source-headers), then poll:
 
 ```bash
-atr release start magpie "${VERSION}"
-atr upload magpie "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
-atr upload magpie "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
-atr upload magpie "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
-atr check status magpie "${VERSION}" --verbose
+atr release list "${ATR_PROJECT}"   # stop here if this fails: the ATR project does not exist
+atr release start "${ATR_PROJECT}" "${VERSION}"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
+atr check status "${ATR_PROJECT}" "${VERSION}" --verbose
 ```
 
 ATR is beta and its client is not yet stable — treat client verbs as

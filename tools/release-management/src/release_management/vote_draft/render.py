@@ -31,6 +31,7 @@ from typing import Any
 from release_management.podling import vote_list
 from release_management.product import fill_product
 from release_management.shell import dq, w
+from release_management.validation import configured_slug
 
 DEFAULT_SUBJECT = "[VOTE] Release <product-name> <version> from <version>-rcN"
 VERIFY_HEADING = "How to verify this candidate"
@@ -556,12 +557,16 @@ def step2(
         body = "\n\n".join(blocks)
     atr = ""
     if draft.vote_backend == "atr":
+        project_slug = project or draft.config.get("project_dist_name") or "<project>"
+        atr_project = configured_slug(
+            draft.config, key="atr_project", fallback=project_slug, error=RenderError
+        )
         atr = ATR_COMMAND.format(
             vote_list=w(draft.vote_list),
             hours=w(hours),
             subject=dq(subject),
             revision=f"--revision {w(atr_revision)} \\\n  " if atr_revision else "",
-            project=w(project or draft.config.get("project_dist_name") or "<project>"),
+            project=w(atr_project),
             version=w(draft.version),
         )
     warnings = embargo_warnings(

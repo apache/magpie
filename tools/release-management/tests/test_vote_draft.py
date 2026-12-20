@@ -657,6 +657,47 @@ def test_step2_atr_backend_adds_the_candidate_page_and_the_command() -> None:
     assert "--revision 00003 \\\n  airflow 2.11.0" in with_rev
 
 
+def test_step2_atr_project_unset_falls_back_to_project_slug() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    cmd = render.step2(
+        d,
+        svn_revision="1",
+        atr_candidate_url="u",
+        project="airflow",
+        **urls("2.11.0-rc1"),
+    )["atr_vote_command"]
+    assert "  airflow 2.11.0\n" in cmd
+    assert "atr check concerns airflow 2.11.0" in cmd
+
+
+def test_step2_atr_project_changes_the_vote_and_check_commands() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    d.config["atr_project"] = "airflow-providers"
+    cmd = render.step2(
+        d,
+        svn_revision="1",
+        atr_candidate_url="u",
+        project="airflow",
+        **urls("2.11.0-rc1"),
+    )["atr_vote_command"]
+    assert "  airflow-providers 2.11.0\n" in cmd
+    assert "atr check concerns airflow-providers 2.11.0" in cmd
+    assert " airflow 2.11.0" not in cmd
+
+
+def test_step2_atr_project_refuses_a_space() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    d.config["atr_project"] = "airflow providers"
+    with pytest.raises(render.RenderError, match="atr_project 'airflow providers'"):
+        render.step2(
+            d,
+            svn_revision="1",
+            atr_candidate_url="u",
+            project="airflow",
+            **urls("2.11.0-rc1"),
+        )
+
+
 def test_step2_atr_command_quotes_a_hostile_subject() -> None:
     d = draft(vote_backend="atr", backend="svnpubsub", subject_template='[VOTE] $(touch pwned) "x" <version>')
     cmd = render.step2(d, svn_revision="1", atr_candidate_url="u", **urls("2.11.0-rc1"))["atr_vote_command"]
