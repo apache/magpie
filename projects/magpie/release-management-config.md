@@ -204,7 +204,7 @@ it must never be staged under `dist/dev/`.
 ATR can also manage the committee `KEYS` file itself once the RM loads
 their key into ATR — an opt-in on the committee configuration page. Magpie
 has not enabled it; the RM commits `KEYS` to SVN via
-[`release-keys-sync`](../../skills/release-keys-sync/SKILL.md). Worth
+[`release-keys-sync`](../../plugins/magpie-release-management/skills/keys-sync/SKILL.md). Worth
 revisiting now that `release_dist_backend = atr`, since it would remove
 the last hand-run `svn commit` from the release flow.
 

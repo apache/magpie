@@ -23,7 +23,7 @@
 Magpie's **own** review criteria map (Magpie self-adopts the framework —
 see [`.apache-magpie.lock`](../../.apache-magpie.lock)). This is the live
 config the
-[`pr-management-code-review`](../../skills/pr-management-code-review/SKILL.md)
+[`pr-management-code-review`](../../plugins/magpie-pr-management/skills/code-review/SKILL.md)
 skill reads when reviewing a PR against `apache/magpie` itself, not a
 scaffold. The adopter template lives at
 [`projects/_template/pr-management-code-review-criteria.md`](../../plugins/magpie-setup/templates/pr-management-code-review-criteria.md);
@@ -34,7 +34,7 @@ already live in [`AGENTS.md`](../../AGENTS.md),
 [`PRINCIPLES.md`](../../PRINCIPLES.md), and
 [`CONTRIBUTING.md`](../../CONTRIBUTING.md); the rows below point at those
 sections so the skill can quote the source rule verbatim. Per
-[`criteria.md`](../../skills/pr-management-code-review/criteria.md), if you
+[`criteria.md`](../../plugins/magpie-pr-management/skills/code-review/criteria.md), if you
 find yourself wanting to summarise a rule here, link to its section
 instead — summaries drift, links don't.
 
@@ -74,13 +74,13 @@ known-but-documented limitations, (c) deployment-hardening opportunities.
 
 | File | Used by |
 |---|---|
-| [`docs/security/threat-model.md`](../../docs/security/threat-model.md) | The `Security model — calibration` section of the skill's [`review-flow.md`](../../skills/pr-management-code-review/review-flow.md). |
+| [`docs/security/threat-model.md`](../../docs/security/threat-model.md) | The `Security model — calibration` section of the skill's [`review-flow.md`](../../plugins/magpie-pr-management/skills/code-review/review-flow.md). |
 
 ## Backports / version-specific PRs
 
 | Concept | Pattern | Notes |
 |---|---|---|
-| Backport branch pattern | *(none)* | Magpie releases from a single `main` (see [`release-management-config.md`](release-management-config.md) → `release_branch_base`) and maintains no release-train branches, so no PR is ever a backport. Every PR gets the same calibration; the lighter-touch backport path in [`criteria.md` § Backports](../../skills/pr-management-code-review/criteria.md#backports-and-version-specific-prs) is a no-op here. |
+| Backport branch pattern | *(none)* | Magpie releases from a single `main` (see [`release-management-config.md`](release-management-config.md) → `release_branch_base`) and maintains no release-train branches, so no PR is ever a backport. Every PR gets the same calibration; the lighter-touch backport path in [`criteria.md` § Backports](../../plugins/magpie-pr-management/skills/code-review/criteria.md#backports-and-version-specific-prs) is a no-op here. |
 
 ## Section anchors
 

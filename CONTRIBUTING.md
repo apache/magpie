@@ -153,7 +153,7 @@ their identity, rosters, canned responses, release trains, and
 security model in their own `<project-config>/` directory in their
 adopter tracker repo, alongside a gitignored snapshot of this
 framework managed by the
-[`setup`](skills/setup/SKILL.md) skill.
+[`setup`](plugins/magpie-setup/skills/setup/SKILL.md) skill.
 None of that adopter-side content lives here.
 
 The framework's normative commitments are codified in
@@ -351,7 +351,7 @@ skills and all tools.
 4. **Conversational, correctable.** A maintainer override
    (`.apache-magpie-overrides/<skill>.md` in the adopter repo)
    modifies skill behaviour without forking the framework. The
-   [`setup-override-upstream`](skills/setup-override-upstream/SKILL.md)
+   [`setup-override-upstream`](plugins/magpie-setup/skills/override-upstream/SKILL.md)
    skill promotes useful overrides back into the framework as PRs.
 5. **Write-access discipline.** Outbound messages (PR comments,
    reporter emails, mailing-list posts) are *always* drafted for
@@ -568,9 +568,9 @@ show; see
 
 If you intend to actually run framework skills against an adopter
 project (not just edit the framework), follow the
-[`setup-isolated-setup-install`](skills/setup-isolated-setup-install/SKILL.md)
+[`setup-isolated-setup-install`](plugins/magpie-setup/skills/isolated-setup-install/SKILL.md)
 skill to install the bubblewrap sandbox and pinned tools, then
-[`setup-isolated-setup-verify`](skills/setup-isolated-setup-verify/SKILL.md)
+[`setup-isolated-setup-verify`](plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md)
 to confirm the install. The install tutorial lives at
 [`docs/setup/install-recipes.md`](docs/quick-start/other-install-methods.md).
 
@@ -583,7 +583,7 @@ Everything else (the `gh` read allows, the remaining sandbox exclusions, extra n
 domains, and paths for your own tools such as GnuPG or Docker) ships as
 [`tools/agent-isolation/claude-settings.local.template.json`](tools/agent-isolation/claude-settings.local.template.json)
 and belongs in your gitignored `.claude/settings.local.json`, which Claude Code layers on
-top. [`setup-isolated-setup-install`](skills/setup-isolated-setup-install/SKILL.md) puts it
+top. [`setup-isolated-setup-install`](plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) puts it
 in place, and `setup update` reconciles it whenever the template changes; both hand you
 the copy, since an agent cannot write its own settings. The local file is per
 worktree; `setup worktree-init` reconciles each new one. Keep your own additions in the
@@ -805,7 +805,7 @@ feedback is faster. When working on a Python bridge:
 **Concrete first moves.** The framework provides agent entry
 points for the two most common authoring tasks:
 
-- **New skill** — invoke [`/magpie-write-skill`](skills/write-skill/SKILL.md).
+- **New skill** — invoke [`/magpie-write-skill`](plugins/magpie-utilities/skills/write-skill/SKILL.md).
   The meta-skill walks you through the framework's skill shape
   (frontmatter, resources, placeholder convention, prompt-injection
   defences, privacy-LLM gate-check), scaffolds the directory, and
@@ -1165,7 +1165,7 @@ Good entry points, in rough order of ramp-up cost:
    [`tools/skill-evals/README.md`](tools/skill-evals/README.md)
    for the fixture format.
 
-4. **A new skill via [`/magpie-write-skill`](skills/write-skill/SKILL.md).**
+4. **A new skill via [`/magpie-write-skill`](plugins/magpie-utilities/skills/write-skill/SKILL.md).**
    The meta-skill walks you through the framework's skill shape
    (frontmatter, resources, placeholder convention, prompt-injection
    defences, privacy-LLM gate-check) and validates via
