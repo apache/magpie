@@ -20,7 +20,7 @@
 
 # Trusted publishing from a signed tag, in repository hardening
 
-**Status:** proposed; the work is tracked as sub-issues of the repository-hardening umbrella issue apache/magpie#2885, one per task.
+**Status:** built for PyPI: the audit measures (apache/magpie#3184), the workflow and settings drafts (apache/magpie#3185), and the package-owner steps with the registration script; other registries are not built. Part of the repository-hardening umbrella issue apache/magpie#2885.
 **Family:** repo-health.
 **Spec:** [`repo-hardening`](../../tools/spec-loop/specs/repo-hardening.md).
 **Builds on:** [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md).
@@ -180,7 +180,7 @@ PyPI has no API for adding a trusted publisher, so a project with many packages 
 Magpie ships the browser-automation script Apache Airflow used for its 110 provider packages, generalised to take
 the package list, the repository, the workflow file name and the environment from the generated plan.
 The package owner runs it on their own machine, signs in to the registry themselves, and watches it fill each form;
-it stores no credential, and the agent never runs it.
+it never sees the password, keeps only the browser profile the owner points it at (so a login lasts between runs), and the agent never runs it.
 It reports, per package, whether the entry was added, already present, or refused.
 
 The skill side is a new step in `hardening-apply`, shaped like the cloud drafts:

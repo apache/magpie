@@ -89,6 +89,13 @@ _TAG_GLOB = re.compile(r"^[A-Za-z0-9._*/+-]{1,100}$")
 #: A regular expression put unquoted after ``=~`` in a bash test: no spaces, quotes or expansions.
 _BASH_REGEX = re.compile(r"^[A-Za-z0-9_.^$*+?()\[\]{}|\\/-]{1,200}$")
 _URL = re.compile(r"^https://[A-Za-z0-9.-]+(?::\d+)?(/[A-Za-z0-9._~/%+-]*)?$")
+#: A PyPI project name (PEP 508), as it appears in the project's URL.
+_DISTRIBUTION = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?$")
+_SECRET = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,99}$")
+#: Where the registration script lives, from the framework root.
+REGISTRATION_SCRIPT = (
+    "plugins/magpie-repo-health/skills/hardening-apply/scripts/configure_pypi_trusted_publishers.py"
+)
 _VOTED_URL = re.compile(r"^https://[A-Za-z0-9.-]+(?::\d+)?(/[A-Za-z0-9._~/%+{}-]*)?$")
 
 
@@ -110,6 +117,8 @@ class PublishInputs:
     dist_dir: str = "dist"
     release_managers_team: str | None = None
     admin_contact: str | None = None
+    packages: tuple[str, ...] = ()
+    token_secrets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -220,6 +229,10 @@ def check_inputs(inputs: PublishInputs) -> PublishInputs:
         _need(_LOGIN, login, "reviewer", "a GitHub login")
     if inputs.release_managers_team is not None:
         _need(_TEAM, inputs.release_managers_team, "release-managers team", "a team slug")
+    for package in inputs.packages:
+        _need(_DISTRIBUTION, package, "package", "a PyPI project name")
+    for secret in inputs.token_secrets:
+        _need(_SECRET, secret, "token secret", "a GitHub secret name")
     return PublishInputs(
         registry=inputs.registry,
         keys_url=inputs.keys_url,
@@ -235,6 +248,8 @@ def check_inputs(inputs: PublishInputs) -> PublishInputs:
         dist_dir=inputs.dist_dir,
         release_managers_team=inputs.release_managers_team,
         admin_contact=inputs.admin_contact,
+        packages=tuple(sorted(set(inputs.packages))),
+        token_secrets=tuple(dict.fromkeys(inputs.token_secrets)),
     )
 
 
@@ -535,6 +550,182 @@ def admin_request(inputs: PublishInputs, repository: str) -> str:
     return "\n".join(lines)
 
 
+# --- package owners and the stored token -------------------------------------------------------
+
+
+def _secrets_text(inputs: PublishInputs) -> str:
+    if inputs.token_secrets:
+        return ", ".join(f"`{s}`" for s in inputs.token_secrets)
+    return "the secrets that hold the registry token (name them before sending)"
+
+
+def owner_steps(inputs: PublishInputs, repository: str, profile: str) -> str:
+    """The steps for the package owners: register the publisher, then retire the stored token."""
+    owner, name = repository.split("/", 1)
+    workflow = f"publish-{inputs.name}.yml"
+    lines = [
+        f"# Trusted publishers for {repository} on {REGISTRIES[inputs.registry]}",
+        "",
+        "An owner of each package does this on their own machine, before the first upload from the new workflow.",
+        "PyPI has no API for it, and Magpie never registers a publisher.",
+        "",
+        "Add this GitHub publisher to every package, under the project's Publishing settings:",
+        "",
+        f"- Owner: `{owner}`",
+        f"- Repository: `{name}`",
+        f"- Workflow: `{workflow}`",
+        f"- Environment: `{inputs.environment}`",
+        "",
+        "## Packages",
+        "",
+    ]
+    if inputs.packages:
+        lines += [
+            f"- `{p}`: https://pypi.org/manage/project/{p}/settings/publishing/" for p in inputs.packages
+        ]
+        lines += ["", "The same list is in `packages.txt`, for the script below."]
+    else:
+        lines.append(
+            "Name the PyPI projects the upload workflow publishes; the plan was made without `--package`."
+        )
+    lines += [
+        "",
+        (
+            "A package not yet on PyPI gets a pending publisher with the same values, at "
+            "https://pypi.org/manage/account/publishing/, before its first release."
+        ),
+        "",
+        "## Many packages: the registration script",
+        "",
+        "The script fills in each project's form in a browser on your machine.",
+        "You log in to PyPI yourself, with your second factor; the script never sees your password.",
+        (
+            "It skips packages that already have the publisher, and stops at PyPI's daily limit with the "
+            "`--start-from` argument that resumes there, the next day or for another owner."
+        ),
+        "",
+        "```bash",
+        f"uv run <framework>/{REGISTRATION_SCRIPT} \\",
+        f"  --owner {owner} --repository {name} --workflow {workflow} --environment {inputs.environment} \\",
+        "  --packages-file packages.txt --dry-run",
+        "```",
+        "",
+        "Run it again without `--dry-run` to make the changes.",
+        "",
+        "## After the first trusted upload",
+        "",
+        (
+            "Once one upload from the new workflow has worked, retire the stored registry token: "
+            "the workflows no longer read it, and while it exists it can still upload."
+        ),
+        "",
+    ]
+    if profile == "asf":
+        lines.append(
+            f"1. File `infra-token-ticket.md` to remove {_secrets_text(inputs)} from the repository."
+        )
+    elif profile == "delegated":
+        lines.append(f"1. Send `admin-token-request.md` to have {_secrets_text(inputs)} removed.")
+    else:
+        lines.append(
+            f"1. Delete {_secrets_text(inputs)} under the repository's (or organisation's) Actions secrets."
+        )
+    lines += [
+        "2. Revoke the token itself on PyPI (Account settings, API tokens), as its owner.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def token_infra_ticket(inputs: PublishInputs, repository: str) -> str:
+    """The INFRA ticket to remove the stored token, filed after the first trusted upload."""
+    return "\n".join(
+        [
+            f"Summary: {repository}: remove the stored PyPI token secrets",
+            "",
+            (
+                f"Uploads of {repository} to PyPI now use trusted publishing from the `publish-{inputs.name}.yml` "
+                f"workflow in the `{inputs.environment}` environment, and the first upload with it has worked "
+                "(<link to the run>)."
+            ),
+            "",
+            (
+                f"Please remove {_secrets_text(inputs)} from the repository, and from the organisation if it is "
+                "shared there only for this repository. No workflow reads them any more."
+            ),
+            "We revoke the tokens on PyPI ourselves.",
+            "",
+        ]
+    )
+
+
+def token_admin_request(inputs: PublishInputs, repository: str) -> str:
+    contact = inputs.admin_contact or "the repository admins"
+    return "\n".join(
+        [
+            f"To: {contact}",
+            f"Subject: {repository}: remove the stored PyPI token secrets",
+            "",
+            (
+                f"Uploads of {repository} to PyPI now use trusted publishing, and the first upload with it has "
+                "worked (<link to the run>)."
+            ),
+            (
+                f"Please remove {_secrets_text(inputs)}: no workflow reads them any more. "
+                "We revoke the tokens on PyPI ourselves."
+            ),
+            "",
+        ]
+    )
+
+
+def _owner_drafts(profile: str, inputs: PublishInputs, repository: str) -> list[Draft]:
+    drafts = [
+        Draft(
+            "owner-steps.md",
+            "owner-steps",
+            "Package owners: register the trusted publisher, then retire the stored token",
+            ("H-RL-01",),
+            "Steps for the package owners; Magpie registers nothing.",
+            owner_steps(inputs, repository, profile),
+        )
+    ]
+    if inputs.packages:
+        drafts.append(
+            Draft(
+                "packages.txt",
+                "packages-list",
+                "Packages for the registration script",
+                ("H-RL-01",),
+                "One PyPI project per line, for --packages-file.",
+                "".join(f"{p}\n" for p in inputs.packages),
+            )
+        )
+    if profile == "asf":
+        drafts.append(
+            Draft(
+                "infra-token-ticket.md",
+                "infra-ticket",
+                "INFRA ticket: remove the stored token, after the first trusted upload",
+                ("H-RL-01",),
+                "A draft for the user to file once the first trusted upload has worked; Magpie files nothing.",
+                token_infra_ticket(inputs, repository),
+            )
+        )
+    elif profile == "delegated":
+        drafts.append(
+            Draft(
+                "admin-token-request.md",
+                "admin-request",
+                "Request to remove the stored token, after the first trusted upload",
+                ("H-RL-01",),
+                "A draft for the user to send once the first trusted upload has worked; Magpie sends nothing.",
+                token_admin_request(inputs, repository),
+            )
+        )
+    return drafts
+
+
 def _settings_drafts(profile: str, inputs: PublishInputs, repository: str) -> list[Draft]:
     if profile == "asf":
         return [
@@ -611,20 +802,21 @@ def plan_publish_drafts(
     directory = skill_dir or SKILL_DIR
     plan = PublishPlan(profile=profile, repository=repository, registry=checked.registry, measures=gaps)
     plan.workflows = _workflow_drafts(checked, directory)
-    plan.settings = _settings_drafts(profile, checked, repository)
+    plan.settings = _settings_drafts(profile, checked, repository) + _owner_drafts(
+        profile, checked, repository
+    )
     if checked.voted_url is None:
         plan.notes.append(
             "No voted files URL: the upload workflow does not compare final releases with voted files, "
             "so H-RL-13 stays a GAP; a project that does not vote on its artefacts opts out of it."
         )
     plan.notes.append(
-        "Register the trusted publisher for each package before the first upload: owner and repository "
-        f"{repository}, workflow publish-{checked.name}.yml, environment {checked.environment}."
+        "Register the trusted publisher for each package before the first upload (owner-steps.md, with the "
+        "registration script for many packages); retire the stored token only after the first trusted "
+        "upload has worked."
     )
-    plan.notes.append(
-        "Retire the stored registry token only after the first trusted upload has worked; "
-        "the workflows never read it."
-    )
+    if not checked.packages:
+        plan.notes.append("No --package: owner-steps.md asks for the PyPI projects to register.")
     return plan
 
 
@@ -653,7 +845,7 @@ def _pr_body(plan: PublishPlan, inputs: PublishInputs) -> str:
         "it checks, builds and compares, and uploads nothing.",
         (
             f"2. Register the trusted publisher for each package: workflow `publish-{inputs.name}.yml`, "
-            f"environment `{inputs.environment}`."
+            f"environment `{inputs.environment}` (package owners; a browser script does many packages at once)."
         ),
         "3. Put the settings below in place.",
         "4. Retire the stored registry token after the first trusted upload has worked.",
@@ -742,6 +934,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--default-branch", default="main")
     parser.add_argument("--release-managers-team", help="slug of an existing visible release-managers team")
     parser.add_argument("--admin-contact", help="where admin requests go (delegated)")
+    parser.add_argument("--package", action="append", default=[], help="PyPI project the workflow uploads")
+    parser.add_argument(
+        "--token-secret", action="append", default=[], help="secret holding the stored token, to retire"
+    )
     parser.add_argument("--measure", action="append", help="restrict to this measure ID (repeatable)")
     parser.add_argument("--drafts-dir", type=Path, required=True, help="write drafts and review notes here")
     parser.add_argument("--out", type=Path, help="write the plan JSON here")
@@ -764,6 +960,8 @@ def inputs_from_args(args: argparse.Namespace) -> PublishInputs:
         dist_dir=args.dist_dir,
         release_managers_team=args.release_managers_team,
         admin_contact=args.admin_contact,
+        packages=tuple(args.package),
+        token_secrets=tuple(args.token_secret),
     )
 
 
