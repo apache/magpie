@@ -125,6 +125,10 @@ jobs:
             echo
             cat report.md
           } >> "$GITHUB_STEP_SUMMARY"
+          # The same report in the log, for anyone reading the failed job there.
+          echo "::group::Skill and agent-instruction file sizes"
+          cat report.md
+          echo "::endgroup::"
           if [ "$status" -eq 0 ]; then
             exit 0
           fi
@@ -137,7 +141,7 @@ jobs:
             echo "Run the named optimize skill on each file and push the result,"
             echo "or ask a maintainer to add the \`skill-size-accepted\` label to accept the growth."
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::this pull request grows a skill or agent-instruction file past its budget; see the job summary"
+          echo "::error::this pull request grows a skill or agent-instruction file past its budget; see the size report above or the job summary"
           exit 1
 
   # A dispatched run's checks reach no pull request: post the result as commit
