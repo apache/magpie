@@ -331,7 +331,7 @@ Present `text` to the RM, who runs the sections in order, and ask for confirmati
 Return the render's `section_1_tag_commands`, `atr_project_check`, `section_2_build_command`, `section_3_sign_commands`, `section_4_checksum_commands`,
 `prohibited_digests_omitted` and `proposed` as this step's JSON.
 
-When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3. When that flow stages to ATR, Section 1 starts with `atr_project_check`; stop before the tag push if it fails.
+When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3. That flow always uploads to ATR, so Section 1 starts with `atr_project_check`; stop before the tag push if it fails.
 
 ---
 

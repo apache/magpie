@@ -1335,6 +1335,9 @@ def test_signing_render_workflow_and_config_diff() -> None:
     assert "  PROJECT: foo " in configured
     assert "  ATR_PROJECT: foo-addons " in configured
     assert "project: ${{ env.ATR_PROJECT }}" in configured
+    long_slug = "a" * 40
+    long = signing.workflow(_signing_load(config__atr_project=long_slug), TEMPLATE.read_text(), project="foo")
+    assert f"  ATR_PROJECT: {long_slug} #" in long["content"]
     with pytest.raises(signing.RenderError):
         signing.workflow(_signing_load(), TEMPLATE.read_text(), project="foo; rm -rf")
     diff = signing.config_diff(_signing_load(config__ci_release_workflow=".github/workflows/rc.yml"))

@@ -121,7 +121,9 @@ def workflow(load: dict[str, Any], template: str, *, project: str) -> dict[str, 
     text = text.replace("ARTEFACT_PREFIX: apache-<project>        ", f"ARTEFACT_PREFIX: {prefix:<24}", 1)
     text = text.replace("SOURCE_FORMAT: tar.gz                    ", f"SOURCE_FORMAT: {fmt:<26}", 1)
     text = text.replace("PROJECT: <project>                       ", f"PROJECT: {project:<32}", 1)
-    text = text.replace('ATR_PROJECT: "<atr-project>"             ', f"ATR_PROJECT: {atr_project:<30}", 1)
+    text = text.replace(
+        'ATR_PROJECT: "<atr-project>"             ', f"ATR_PROJECT: {atr_project} ".ljust(41), 1
+    )
     text = text.replace("<project>", project)
     warnings: list[str] = []
     command = build.get("build_command")

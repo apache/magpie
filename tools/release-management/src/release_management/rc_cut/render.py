@@ -120,11 +120,6 @@ class RcCut:
         return configured_slug(self.config, key="atr_project", fallback=self.project, error=RenderError)
 
     @property
-    def stages_to_atr(self) -> bool:
-        """Whether this cut's configured flow stages a candidate in ATR."""
-        return "atr" in (self.meta.get("backend"), self.meta.get("vote_backend"))
-
-    @property
     def rc_label(self) -> str:
         """`rc1` → `RC1`, as the tag message and release title spell it."""
         return "RC" + self.rc[2:] if self.rc.lower().startswith("rc") else self.rc
@@ -274,9 +269,8 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
 
 def step2(cut: RcCut) -> dict[str, Any]:
     """Step 2: tag, build, sign and checksum commands."""
-    atr_project_check = (
-        f"atr release list {w(cut.atr_project)}" if cut.ci_automated and cut.stages_to_atr else ""
-    )
+    # The CI release workflow always uploads to ATR, whatever the backends say.
+    atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
     tag_lines = [
         f"git tag -s {w(cut.tag)} \\",
         f"  -m {dq(f'Release {cut.version} {cut.rc_label}')} \\",

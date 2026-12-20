@@ -818,10 +818,16 @@ def test_atr_project_refuses_a_list() -> None:
         )
 
 
-def test_ci_without_an_atr_backend_has_no_project_check() -> None:
+def test_ci_without_an_atr_backend_still_checks_the_project() -> None:
     out = render.step2(
         cut(signing_mode="ci-automated", config={"ci_release_workflow": ".github/workflows/release.yml"})
     )
+    assert out["atr_project_check"] == "atr release list airflow"
+    assert out["text"].index("atr release list airflow") < out["text"].index("git push")
+
+
+def test_rm_key_cut_without_an_atr_backend_has_no_step2_project_check() -> None:
+    out = render.step2(cut())
     assert out["atr_project_check"] == ""
     assert "atr release list" not in out["text"]
 
