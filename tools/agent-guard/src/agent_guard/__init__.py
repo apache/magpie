@@ -3097,6 +3097,7 @@ def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
 VETTED_ENTRY_POINTS = {
     "vetted-op": "vetted-ops",
     "vetted-op-read": "vetted-ops",
+    "vetted-op-label": "vetted-ops",
     "vetted-op-tracker": "vetted-ops",
     "vetted-op-tracker-batch": "vetted-ops",
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
@@ -3183,6 +3184,7 @@ _LAUNCHER_ENTRIES = frozenset(
     {
         "vetted-op",
         "vetted-op-read",
+        "vetted-op-label",
         "vetted-op-tracker",
         "vetted-op-tracker-batch",
         "vetted-op-tracker-batch-unprompted",
@@ -3329,7 +3331,9 @@ VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     """``(operation, arguments)`` when ``argv`` launches a ``vetted-op`` operation.
 
-    Only the write dispatcher is recognised: ``vetted-op-read`` and the tracker
+    Only the write dispatchers are recognised: ``vetted-op`` and ``vetted-op-label``,
+    which runs the same label writes without a prompt, so a guard on
+    ``pr-add-label`` sees it from either. ``vetted-op-read`` and the tracker
     entry points run operations no guard has a rule for. Options come before the
     operation and ``--opt=value`` is accepted, as `argparse` accepts them, with
     ``--`` ending them as it does. An option the catalogue does not define ends
@@ -3340,7 +3344,7 @@ def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     if launch is None:
         return None
     _option, _base, entry, index = launch
-    if entry != "vetted-op":
+    if entry not in ("vetted-op", "vetted-op-label"):
         return None
     args = argv[index + 1 :]
     i = 0

@@ -567,6 +567,7 @@ The full block below is the two merged, annotated.
     "excludedCommands": [
       "gh *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
@@ -740,6 +741,12 @@ The full block below is the two merged, annotated.
       // protected cache the sandbox cannot write. See "Read-only vetted ops
       // never prompt" below.
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+      // The one write dispatcher on allow: it adds or removes one upstream
+      // label and refuses every label a guard matches (CI, test, merge,
+      // release, backport, deploy, and the policy's own guards), even a listed
+      // one, so a label that makes the forge act still goes through
+      // `vetted-op` and its prompt. Move it to `ask` to confirm every label.
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)",
       // Read-only MCP tools the security skills call on every sync / import /
       // triage run. Without these, each read of a named thread or message
       // prompts, and a bulk sync fans out into hundreds of prompts. Whole-mailbox

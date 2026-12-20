@@ -29,7 +29,9 @@ writes structurally.
 ```jsonc
 "permissions": {
   "allow": [
-    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+    // adds or removes one upstream label; refuses every guarded one (CI, merge, release)
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)"
   ],
   "ask": [
     "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",
@@ -83,14 +85,19 @@ The plugin's `SessionStart` hook creates it: it makes one directory per plugin v
 If the launcher stops and names `mkdir -p ~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, start a new session so the hook runs, or have the operator run that command in their own terminal;
 the sandbox denies writes under `~/.local/share/apache-magpie/`, so neither the agent nor a `!` command can create it.
 
-Add `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op` to `sandbox.excludedCommands` as well, one launcher entry each
-(`"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *"`,
+Add `vetted-op-label`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op` to `sandbox.excludedCommands` as well, one launcher entry each
+(`"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *"`,
+`"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *"`,
 `"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *"`,
 `"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *"`,
 `"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *"` and
 `"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *"`):
 their writes need a `gh` that can verify TLS, which a sandboxed one cannot,
 and a sandboxed `vetted-op` cannot even read `~/.claude/magpie/` to start.
+`vetted-op-label` is the one write dispatcher on `allow`: it runs only the four label writes, and refuses every label a guard matches
+(the framework's defaults, `ci`, `test`, `merg`, `release`, `backport`, `deploy`, plus the policy's own), even one the policy lists,
+so a label that starts CI or a merge still goes through `vetted-op` and its prompt.
+An operator who wants every label change confirmed moves its rule to `ask` instead; the `vetted-op *` ask rule does not match it.
 `vetted-op-git` does what cannot happen inside at all: an SSH push gets no connection through the sandbox's proxy,
 and a linked worktree's administrative directory is read-only there.
 Excluding them is acceptable because every operation is a fixed `gh` argv with no shell

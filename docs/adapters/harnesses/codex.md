@@ -228,7 +228,7 @@ Anything chained, redirected, substituted or spanning lines is left alone, and s
 It grants nothing: the rewritten command is checked by the rules above like any other, and even if a hook's `allow` were read as an approval, it could only approve that lone read, which the rules already allow.
 Never register this hook for Claude Code: Codex needs `permissionDecision: "allow"` to carry the rewrite, while Claude Code reads that field as a permission grant. As a backstop the hook stays silent unless the event carries the `turn_id` and `model` fields only Codex sends.
 
-`<installed-path>/launcher/vetted-op vetted-op-read` is `allow`.
+`<installed-path>/launcher/vetted-op vetted-op-read` is `allow`, and so is `vetted-op-label`, which runs only the four upstream label writes and refuses every guarded label.
 The launcher with `vetted-op` or `vetted-op-tracker` is `prompt`.
 The launcher is the only form the rules name: it points uv at the protected cache `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, which the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
 There is no general `uv` or `uvx` allow rule and no catalogue-wide write exemption.

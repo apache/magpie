@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-20 | `13a0d5c9` (feat/vetted-op-label) | `opus[1m]` | 1 | pass |  |
 | 2026-12-19 | `c2f5a66c` (feat/vetted-op-read-host-probes) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |

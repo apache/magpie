@@ -717,6 +717,16 @@ def test_mark_ready_checks_the_policy_upstream_not_the_checkout(monkeypatch, tmp
     assert not any(args[:3] == ["gh", "repo", "view"] for args in calls)
 
 
+def test_mark_ready_holds_on_the_unprompted_label_dispatcher(monkeypatch, tmp_path):
+    # `vetted-op-label` adds the same label without a prompt: rule 1b must still hold.
+    write_policy(tmp_path, "apache/up")
+    command = VETTED_READY.replace("vetted-op vetted-op --caller", "vetted-op vetted-op-label --caller")
+    assert "vetted-op-label" in command
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", []))(command)
+    assert reason and "awaiting approval" in reason
+    assert in_checkout(tmp_path, monkeypatch, _vetted_handler("0", []))(command) is None
+
+
 def test_mark_ready_allows_a_clean_target_upstream(monkeypatch, tmp_path):
     # The policy's upstream has no run awaiting approval: the label may go on.
     write_policy(tmp_path, "apache/up")

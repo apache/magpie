@@ -55,6 +55,7 @@ cannot verify TLS) while its writes keep their confirmation.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -65,7 +66,15 @@ from pathlib import Path
 from . import batch as batch_mod
 from . import cve_tool, discussions, host_probes, procedures, tracker_backends, transient, trust, wiki
 from . import ops as ops_mod
-from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
+from .config import (
+    DEFAULT_LABEL_GUARDS,
+    Config,
+    ConfigError,
+    approval_status,
+    describe,
+    load,
+    unapproved_policy_error,
+)
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -351,11 +360,39 @@ def _reject_repeated_caller(argv: Sequence[str]) -> None:
         )
 
 
-def _entry_point_admits(op: ops_mod.Op, *, read_only: bool, tracker_only: bool) -> bool:
+def _entry_point_admits(
+    op: ops_mod.Op, *, read_only: bool, tracker_only: bool, label_only: bool = False
+) -> bool:
     """Whether an operation exists at all on this entry point."""
     if read_only and op.writes:
         return False
+    if label_only and op.name not in LABEL_OPS:
+        return False
     return not (tracker_only and not _tracker_entry(op))
+
+
+#: What `vetted-op-label` runs: adding or removing one upstream label, nothing else.
+LABEL_OPS = frozenset({"pr-add-label", "pr-remove-label", "repo-issue-add-label", "repo-issue-remove-label"})
+
+
+def _refuse_guarded_label(params: dict[str, str], config: Config) -> None:
+    """
+    Refuse, on `vetted-op-label`, a label a guard matches, even one `upstream_labels` names.
+
+    The entry point is meant to run without a prompt, so a label that makes the
+    forge act (CI with the project's secrets, a merge, a release) goes through
+    `vetted-op`, which keeps the confirmation. The framework's default guards
+    always apply here, on top of the policy's own: a policy that narrows or
+    empties `upstream_labels_guarded` relaxes `vetted-op`, never this entry point.
+    """
+    label = params.get("label", "")
+    guards = [*config.label_guards(), *(re.compile(p) for p in DEFAULT_LABEL_GUARDS)]
+    hit = next((g.pattern for g in guards if g.search(label)), None)
+    if hit is not None:
+        raise ops_mod.ParamError(
+            f"label {label!r} matches the guarded pattern {hit!r}, and this is the unprompted label "
+            "dispatcher; run it through 'vetted-op', which stays behind confirmation"
+        )
 
 
 def _tracker_entry(op: ops_mod.Op) -> bool:
@@ -365,9 +402,18 @@ def _tracker_entry(op: ops_mod.Op) -> bool:
     return op.backend == "procedure" or op.tracker_entry
 
 
-def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only: bool = False) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    read_only: bool = False,
+    tracker_only: bool = False,
+    label_only: bool = False,
+) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
-    if read_only:
+    if label_only:
+        prog = "vetted-op-label"
+        description = "Add or remove one upstream label that no guard matches. No pass-through arguments."
+    elif read_only:
         prog = "vetted-op-read"
         description = "Run one fixed, policy-scoped read operation. No pass-through arguments."
     elif tracker_only:
@@ -419,7 +465,9 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
 
     if args.operation in (None, "list-ops"):
         for name, op in sorted(ops_mod.OPS.items()):
-            if not _entry_point_admits(op, read_only=read_only, tracker_only=tracker_only):
+            if not _entry_point_admits(
+                op, read_only=read_only, tracker_only=tracker_only, label_only=label_only
+            ):
                 continue
             kind = "write" if op.writes else "read "
             print(f"{kind}  {name:<22} {' '.join(op.params)}\n        {op.summary}")
@@ -529,6 +577,13 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"{op.name!r} is not a tracker procedure, and this is the tracker dispatcher; "
                 f"run it through 'vetted-op' or 'vetted-op-read'"
             )
+        # And for the label entry point, which runs without a prompt: only the
+        # four label writes exist on it, whatever the policy grants the caller.
+        if label_only and op.name not in LABEL_OPS:
+            raise ops_mod.ParamError(
+                f"{op.name!r} is not a label operation, and this is the label dispatcher; "
+                f"run it through 'vetted-op' or 'vetted-op-read'"
+            )
         permitted = config.ops_for(args.caller)
         if op.name not in permitted:
             raise ops_mod.ParamError(
@@ -536,6 +591,10 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"permitted: {', '.join(sorted(permitted)) or '(none)'}"
             )
         params, body = _validate_params(op, list(args.params), config)
+        if label_only:
+            # After the policy's own check, so an unlisted label still gets the
+            # offer to add it; a guarded one never runs here, listed or not.
+            _refuse_guarded_label(params, config)
         if (args.expected_block_hash is not None or args.update_only) and op.name != "release-plan-put":
             raise ops_mod.ParamError("--expected-block-hash and --update-only apply to release-plan-put only")
         if args.expected_block_hash is not None:
@@ -1047,6 +1106,20 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
     except TimeoutError as exc:
         print(f"vetted-op: http request timed out: {exc}", file=sys.stderr)
         return EXIT_COMMAND
+
+
+def main_label(argv: list[str] | None = None) -> int:
+    """
+    The `vetted-op-label` console script: `main`, with everything but the four
+    upstream label writes made unreachable, and every guarded label refused.
+
+    It is the one write entry point meant for `permissions.allow`: adding or
+    removing an ordinary label (an area, a kind, a triage marker) is routine and
+    reversible, while a label that starts CI, merges, releases or deploys is
+    refused here whatever the policy says, and runs only through `vetted-op`,
+    behind the harness's confirmation.
+    """
+    return main(argv, label_only=True)
 
 
 def main_read(argv: list[str] | None = None) -> int:

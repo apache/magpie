@@ -218,3 +218,71 @@ def test_a_missing_guard_key_keeps_the_defaults(tmp_path: Path) -> None:
 def test_malformed_label_keys_are_refused_at_load(tmp_path: Path, extra: str, message: str) -> None:
     with pytest.raises(config.ConfigError, match=message):
         config.load(_policy(tmp_path, extra))
+
+
+# -- the unprompted label dispatcher ---------------------------------------------------
+
+
+def _label(path: Path, *argv: str) -> int:
+    return cli.main_label(["--caller", "pr-management-triage", "--config", str(path), "--dry-run", *argv])
+
+
+def test_the_label_dispatcher_adds_and_removes_an_ordinary_label(tmp_path: Path, gh: _Gh) -> None:
+    path = _policy(tmp_path, "upstream_labels_patterns = ['area:[a-z-]+']")
+    assert _label(path, "pr-add-label", "7", "ready for maintainer review") == cli.EXIT_OK
+    assert _label(path, "pr-remove-label", "7", "area:scheduler") == cli.EXIT_OK
+    assert _label(path, "repo-issue-add-label", "7", "area:scheduler") == cli.EXIT_OK
+
+
+def test_the_label_dispatcher_refuses_a_listed_guarded_label(
+    tmp_path: Path, gh: _Gh, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `vetted-op` admits it (the policy names it); the unprompted entry point never does.
+    path = _policy(tmp_path)
+    assert _run(path, "pr-add-label", "7", "use project ci") == cli.EXIT_OK
+    assert _label(path, "pr-add-label", "7", "use project ci") == cli.EXIT_POLICY
+    assert "run it through 'vetted-op'" in capsys.readouterr().err
+
+
+def test_the_label_dispatcher_keeps_the_default_guards_when_the_policy_drops_them(
+    tmp_path: Path, gh: _Gh
+) -> None:
+    path = _policy(tmp_path, "upstream_labels_guarded = []")
+    assert _run(path, "pr-add-label", "7", "use project ci") == cli.EXIT_OK
+    assert _label(path, "pr-add-label", "7", "use project ci") == cli.EXIT_POLICY
+
+
+def test_the_label_dispatcher_also_applies_the_guards_the_policy_names(tmp_path: Path, gh: _Gh) -> None:
+    path = _policy(tmp_path, "upstream_labels_guarded = ['(?i)maintainer']")
+    assert _label(path, "pr-add-label", "7", "ready for maintainer review") == cli.EXIT_POLICY
+
+
+def test_the_label_dispatcher_still_offers_to_list_an_unlisted_label(tmp_path: Path, gh: _Gh) -> None:
+    assert _label(_policy(tmp_path), "pr-add-label", "7", "area:nowhere") == cli.EXIT_UNLISTED
+
+
+@pytest.mark.parametrize("operation", ["pr-list-label", "pr-comment", "pr-close"])
+def test_the_label_dispatcher_runs_nothing_but_the_label_writes(
+    tmp_path: Path, gh: _Gh, operation: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pr-list-label is granted to the caller: the entry point refuses it anyway.
+    assert _label(_policy(tmp_path), operation, "7", "area:scheduler") == cli.EXIT_POLICY
+    assert "this is the label dispatcher" in capsys.readouterr().err
+
+
+def test_the_label_dispatcher_still_needs_the_callers_grant(tmp_path: Path, gh: _Gh) -> None:
+    path = _policy(tmp_path)
+    path.write_text(path.read_text().replace('"pr-add-label", ', ""))
+    assert _label(path, "pr-add-label", "7", "ready for maintainer review") == cli.EXIT_POLICY
+
+
+def test_the_label_dispatcher_lists_only_the_label_writes(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main_label(["list-ops"]) == cli.EXIT_OK
+    listed = {line.split()[1] for line in capsys.readouterr().out.splitlines() if line.startswith("write")}
+    assert listed == set(cli.LABEL_OPS)
+
+
+def test_every_label_operation_is_an_upstream_label_write() -> None:
+    for name in cli.LABEL_OPS:
+        op = ops.resolve(name)
+        assert op.writes and op.params == ("number", "label") and op.enums == {"label": "upstream_labels"}

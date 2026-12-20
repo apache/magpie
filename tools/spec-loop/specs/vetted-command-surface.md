@@ -268,6 +268,14 @@ read block off in every scope, and the three vetted-ops `Edit` deny rules presen
 The install skill applies it (Step V.1), verify checks it (check 16), update
 reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
+`vetted-op-label` is the one write entry point the shipped settings allow (and exclude):
+it runs only `pr-add-label`, `pr-remove-label`, `repo-issue-add-label` and `repo-issue-remove-label`,
+whatever the policy grants, and refuses any label a guard matches even when `upstream_labels` names it,
+the framework's default guards always applying on top of the policy's `upstream_labels_guarded`;
+such a label runs only through `vetted-op`, behind the prompt.
+agent-guard reads its calls as `vetted-op` calls, so a contributed guard on `pr-add-label` (pr-triage's `mark_ready`) still holds;
+sandbox-lint accepts its allow in the committed floor and requires `allow` or `ask` once it is excluded;
+verify check 9 and the update drift check report it, and the Codex rules allow it.
 Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
 If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
 `pr-management-stack-review`'s layer readers and the `security-issue-sync`
@@ -895,7 +903,7 @@ or a relative `~` directory). `--hook` prints a Codex-only PreToolUse hook that
 rewrites a command that is exactly one `vetted-op-read` call in the `~` spelling
 to the absolute path fixed at render time, before the rules evaluate it.
 The hook leaves cloud reads, writes and compound commands untouched.
-The launcher rules allow only `vetted-op-read` and prompt for the other dispatchers,
+The launcher rules allow only `vetted-op-read` and `vetted-op-label` and prompt for the other dispatchers,
 including `vetted-op-cloud`. There is no general uv allowance or automatic policy edit.
 Codex escalation and native rules replace Claude's sandbox exclusions.
 
