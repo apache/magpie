@@ -6,7 +6,7 @@ method: local
 source: skills/
 
 reconciled:
-  version: 0.9.0.dev202612201453
+  version: 0.9.0.dev202612201516
   at:      2026-12-20
   skills:
     activity-sweep:             sha256:a39919af92a37e2d
