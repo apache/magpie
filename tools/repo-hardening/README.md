@@ -21,6 +21,7 @@
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
   - [Cloud drafts](#cloud-drafts)
+  - [Publish drafts](#publish-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -463,3 +464,30 @@ uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
 - **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
 
 The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
+
+## Publish drafts
+
+`repo-hardening-apply-publish` drafts trusted publishing from signed release tags for the H-RL-08 to H-RL-13 GAP measures of a summary ([design](../../docs/designs/2026-12-20-trusted-publishing-hardening.md)).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/`](../../plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/), one Markdown file per registry (PyPI first), and name the whole-file templates in [`templates/publish/`](../../plugins/magpie-repo-health/skills/hardening-apply/templates/publish/).
+It starts no process, makes no network call and changes no setting.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-publish plan \
+  --summary <scratch>/hardening-summary.json --repository example/project \
+  --keys-url https://downloads.example.org/project/KEYS --build-command 'uv build' \
+  --tag-regex '^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$' --release-tag 'v*' \
+  --voted-url 'https://downloads.example.org/project/{tag}' --reviewer alice --reviewer bob \
+  --drafts-dir <workspace>/hardening-publish --out <scratch>/hardening-publish-plan.json
+```
+
+- **Workflows.** `start-<name>-publish.yml` runs on the default branch, checks the tag name, its signature against KEYS and that it is on the default branch, and starts `publish-<name>.yml` on the tag with its run id.
+  The upload workflow checks that run, builds from the tag in a job with no registry identity, compares a final release byte for byte with the voted files after checking their signatures and checksums, attests provenance and an SBOM, and uploads from the only job with `id-token: write`, in the protected environment, after refusing an approval by whoever started the publish.
+  Release candidates are built once and uploaded under their candidate version; `dry_run` (on by default) stops before the upload.
+- **Inputs.** Every value that lands in a workflow is checked first: https URLs without quotes or expansions, a one-line build command without workflow expressions, tag and candidate regular expressions safe after `=~`, two to six reviewer logins, tag patterns, a relative dist directory. An unusable value exits `2` with `error`.
+- **Settings, per profile.** `asf`: `asf-yaml-fragment.yml` (the environment with user reviewers, `prevent_self_review`, tag deployment policies, and a no-bypass ruleset blocking tag update and deletion) and `infra-ticket.md` for the release-managers team and the tag-creation ruleset, which names a team and so stays out of `.asf.yaml` (H-ASF-01).
+  `self-admin`: `settings-steps.md`; the no-bypass ruleset is H-RL-08's recipe in `repo-hardening-apply-settings` (shared with H-BR-07), and the environment, the team and the creation ruleset are by hand, as no grant creates an environment or a team bypass.
+  `delegated`: `admin-request.md`.
+- **Drafts.** `paths.txt` (the workflows, and `.asf.yaml` under `asf`), `commit-message.txt`, `pr-body.md` (dry run first, then publisher registration, settings and token removal) and, with `--out`, the JSON plan of schema 1.
+- **No voted files.** Without `--voted-url` the compare step is left out and H-RL-13 stays a GAP; a project that does not vote on its artefacts opts out of it.
+
+The tests write the rendered workflows into a checkout and run the audit's file checks on them, run the API checks of H-RL-08 and H-RL-11 on the settings the drafts describe, check every action is pinned by SHA with a version comment, and run zizmor offline when it is installed.

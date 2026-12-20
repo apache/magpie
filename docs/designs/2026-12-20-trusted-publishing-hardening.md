@@ -111,7 +111,7 @@ Titles, detection and routes use no ASF wording outside the `asf` route, as the 
 | H-RL-13 | A final release uploads the voted artefacts, after a fresh build from the tag matched them byte for byte | R | 4 | needs a reproducible build |
 
 H-RL-08 through H-RL-12 apply to every repository with a publishing workflow (`ctx.publishing()`); a repository with none passes them.
-H-RL-13 applies when the release configuration names a voted distribution site; elsewhere it is UNKNOWN with a question.
+H-RL-13 is a GAP wherever the comparison is missing; a project that does not vote on artefacts before publishing opts out of it, since a file check cannot tell whether it votes.
 
 Detection, all from saved files and saved reads:
 
@@ -147,8 +147,8 @@ It runs after the audit, for the H-RL-01 and H-RL-08 to H-RL-13 gaps.
 | environment: reviewers, `prevent_self_review`, tag deployment policy, `wait_timer: 0` | asf | `.asf.yaml` edit in the same PR |
 | | self-admin | a by-hand step with the exact settings; `environment-put` stays ungranted, so Magpie never creates an environment that gates a registry identity |
 | | delegated | request to the repository admins |
-| release-tag rulesets: `update` and `deletion` with no bypass; `creation` with the release-managers team as the only bypass | asf | `.asf.yaml` edit in the same PR, and an INFRA ticket for the release-managers team when the project has none |
-| | self-admin | `ruleset-create` (granted); the team is created by hand |
+| release-tag rulesets: `update` and `deletion` with no bypass; `creation` with the release-managers team as the only bypass | asf | the `update` and `deletion` ruleset in `.asf.yaml` in the same PR; an INFRA ticket for the release-managers team and the `creation` ruleset, which names a team and so stays out of `.asf.yaml` (H-ASF-01) |
+| | self-admin | `ruleset-create` (granted) for the `update` and `deletion` ruleset; the team and the `creation` ruleset by hand, as `ruleset-create` refuses a team bypass actor |
 | | delegated | request to the repository admins |
 | registry trusted-publisher entries | all | step list for the package owners: per package, owner, repository, workflow file name, environment; for many packages, the registration script below |
 | retire stored registry tokens | asf | INFRA ticket naming the secrets, once the first trusted upload has worked |

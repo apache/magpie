@@ -495,6 +495,16 @@ def _required_checks(
     return [_ruleset_step(measure_id, title, document)], None
 
 
+def _upload_tags(
+    measure_id: str, inputs: Inputs, statuses: Mapping[str, str]
+) -> tuple[list[Step], str | None]:
+    """H-RL-08's no-bypass part: the release-tag ruleset of H-BR-07, so the two share one write."""
+    steps, reason = _release_tags("H-BR-07", inputs, statuses)
+    for step in steps:
+        step.measures = [measure_id]
+    return steps, reason
+
+
 #: The measures the plan can change, each with its recipe.  Every other measure
 #: whose route goes through the API is made by hand: the grant has no operation
 #: for it (secrets, environments, deploy keys, the fork approval policy,
@@ -505,6 +515,7 @@ RECIPES: dict[str, Recipe] = {
     "H-BR-04": _required_checks,
     "H-BR-06": _code_owners,
     "H-BR-07": _release_tags,
+    "H-RL-08": _upload_tags,
     "H-BR-08": _signatures,
     "H-WF-01": _restrict_token,
     "H-WF-14": _restrict_token,
@@ -514,6 +525,14 @@ RECIPES: dict[str, Recipe] = {
 }
 
 NO_OPERATION = "no operation of the repo-hardening-apply grant changes this setting; change it by hand"
+
+#: What stays by hand for a measure whose recipe covers only part of it.
+PARTLY_BY_HAND = {
+    "H-RL-08": (
+        "the upload environment, the release-managers team and the tag-creation ruleset with that team "
+        "as its only bypass actor: repo-hardening-apply-publish writes the exact settings"
+    ),
+}
 
 
 @dataclass
@@ -562,6 +581,10 @@ def plan_self_admin(summary: Mapping[str, Any], inputs: Inputs, measures: set[st
         if reason is not None:
             plan.by_hand.append({"id": measure_id, "reason": reason, "where": CONFIRM.get(measure_id, "")})
             continue
+        if measure_id in PARTLY_BY_HAND:
+            plan.by_hand.append(
+                {"id": measure_id, "reason": PARTLY_BY_HAND[measure_id], "where": CONFIRM.get(measure_id, "")}
+            )
         for step in steps:
             if step.op not in APPLY_WRITES:  # pragma: no cover - a recipe bug, kept as a guard
                 raise AssertionError(f"{measure_id}: {step.op} is not in the {CALLER} grant")

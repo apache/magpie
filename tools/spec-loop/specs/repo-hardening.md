@@ -36,6 +36,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
 - Cloud draft recipes: `tools/repo-hardening/src/repo_hardening/apply_cloud.py` (`repo-hardening-apply-cloud`) and `plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`, tested against the shared conformance scenarios under `tools/repo-hardening/tests/cloud/`.
+- Publish drafts: `tools/repo-hardening/src/repo_hardening/apply_publish.py` (`repo-hardening-apply-publish`), `plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/` and `templates/publish/`; the skill step is `hardening-apply/publish-drafts.md`.
 - Cloud contract: `tools/repo-hardening/src/repo_hardening/cloud/contract.py`, with the shared recorded conformance scenarios and adapter harness under `tools/repo-hardening/tests/cloud/conformance/`.
 - Cloud adapters: `cloud/aws.py` (#2969), `cloud/gcp.py` and `cloud/azure.py` (#2970) in the same package, each with recorded fixtures under `tools/repo-hardening/tests/cloud/fixtures/<provider>/`.
 - Family documentation: the hardening sections, the `repo_health.hardening` block of the adopter contract and the `.asf.yaml` routes in `docs/repo-health/README.md`, `docs/repo-health/hardening-levels.md`, and the `.asf.yaml` capability table beside the design's catalogue (#3069).
@@ -143,6 +144,11 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   The templates' layer directories (`cloud/access`, `cloud/workload`) and environments (`cloud-plan`, `cloud-apply`) are defaults, changed only in the copied workflow's `paths:` filters, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines and in the access layer's `github_repository`, `plan_environment` and `apply_environment` inputs; no workflow step names a directory (#3079).
   `repo-hardening-apply-cloud plan` drafts the provider's recipes for every H-CL GAP measure of a summary into a drafts directory, each marked as an access or workload layer target with an apply order; every access layer draft precedes the workload layer drafts, and H-CL-06 and H-CL-09 carry drafts for both layers.
   Magpie never runs `plan` or `apply`.
+- **Trusted publishing drafts.**
+  `repo-hardening-apply-publish plan` drafts, for the H-RL-08 to H-RL-13 GAP measures, a start workflow on the default branch that checks a release tag's name, signature against KEYS and ancestry before starting the upload on the tag, and an upload workflow that checks its starter, builds without a registry identity, compares a final release with the voted files, attests provenance and an SBOM, and uploads from the one job with `id-token: write` in an environment whose approval by the starter it refuses; release candidates are uploaded under their candidate version, and `dry_run` is on by default.
+  Every value put into a workflow is validated first; the reviewers are two to six release-manager logins the user gives (`repo_health.hardening.publish`), with past release managers from the mail archive offered as candidates for an ASF project.
+  Under `asf` the environment and the no-bypass tag-update ruleset go into `.asf.yaml` and the release-managers team and the tag-creation ruleset into an INFRA ticket draft, as `.asf.yaml` names no team (H-ASF-01); under `self-admin` the no-bypass ruleset is H-RL-08's `repo-hardening-apply-settings` recipe (shared with H-BR-07) and the rest is by hand; under `delegated` it is one admin request draft.
+  Magpie registers no trusted publisher, creates no environment, and files or sends nothing.
 - **Secrets.**
   No part of the family reads, prints or sets a secret value.
 - **Wording.**
