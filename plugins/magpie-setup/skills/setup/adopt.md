@@ -695,7 +695,7 @@ as they are and are not re-asked.
    To pin the workflow to a reviewed commit, run the vetted read:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup magpie-hardening-release
+   ~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller setup magpie-hardening-release
    ```
 
    It returns `{"tag": "<release>", "sha": "<full commit SHA>", "committed": "<date>"}`

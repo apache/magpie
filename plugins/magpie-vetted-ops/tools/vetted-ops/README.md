@@ -981,7 +981,7 @@ and refuse by name on the other [tracker backends](#tracker-backends).
 That read is fixed to `apache/magpie`, not the policy's `[repos] upstream`:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller setup magpie-hardening-release
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller setup magpie-hardening-release
 ```
 
 | Operation | Kind | Parameters | Returns |
