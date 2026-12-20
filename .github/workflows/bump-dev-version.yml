@@ -38,14 +38,14 @@
 # SHAPE.
 #
 #   prepare  ->  branch carrying the signed candidate commit
-#   open-pr  ->  open the pull request as a draft
+#   open-pr  ->  start the required checks, then open the pull request
 #   cleanup  ->  delete the branch when something failed
 #
 # This workflow runs no checks of its own. It used to call `pre-commit.yml`,
 # `tests.yml`, `rat.yml` and `zizmor.yml` against the candidate before opening
-# the PR, which was a second copy of a suite the pull request already runs the
-# moment it is marked ready — see below. One run of the gate is enough, and the
-# run that matters is the one attached to the commit being merged.
+# the PR, which was a second copy of a suite the pull request already runs —
+# see below. One run of the gate is enough, and the run that matters is the one
+# attached to the commit being merged.
 #
 # A pull request is also the only shape that works. The first version of this
 # workflow committed straight to `main` and run #1 was refused outright:
@@ -58,20 +58,22 @@
 # special enough to route around that, so the bump goes through review like
 # every other change.
 #
-# WHY THE PULL REQUEST IS A DRAFT. GitHub raises no `pull_request` events for
-# anything done with `GITHUB_TOKEN`, so a PR opened from here starts no checks
-# of its own, and the checks this workflow ran are attached to the run's own
-# commit rather than to the PR head — evidence in the run log, not green ticks
-# on the PR. Left as a ready PR it would sit forever on "N of N required status
+# HOW THE PULL REQUEST GETS ITS CHECKS. GitHub raises no `pull_request` events
+# for anything done with `GITHUB_TOKEN`, so a PR opened from here starts no
+# checks of its own. Left alone it would sit forever on "N of N required status
 # checks are expected".
 #
-# Opening it as a draft turns that into a normal gesture: marking a draft ready
-# raises `pull_request: ready_for_review`, which *is* a real event because a
-# human does it. `pre-commit.yml`, `tests.yml`, `rat.yml` and `zizmor.yml` list
-# that type explicitly — it is not in the default set — so pressing *Ready for
-# review* starts the required checks against the PR head, exactly as an ordinary
-# PR gets them. That is also why this workflow needs to run none of them itself.
-# Review the diff, mark it ready, let the checks run, merge.
+# The one run that token may start is a `workflow_dispatch` one, so `open-pr`
+# dispatches every workflow behind a required check — `ci.yml` (prek, tests,
+# CodeQL), `rat.yml`, `zizmor.yml` and `skill-size.yml` — on the PR branch.
+# Their check runs land on the PR head under the same names, so they count for
+# branch protection exactly as an ordinary PR's do, and the PR opens ready.
+#
+# It used to open as a draft, so that pressing *Ready for review* raised the
+# real event that started the checks. On GitHub's redesigned pull request page
+# that button sits next to *Approve workflows*; pressing both started two runs,
+# and the one the concurrency group cancelled left its required checks failed.
+# Review the diff, wait for the checks, merge.
 ---
 name: bump dev version
 
@@ -212,6 +214,8 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
+      # Dispatching the workflows behind the required checks.
+      actions: write
       contents: read
       pull-requests: write
     steps:
@@ -237,20 +241,20 @@ jobs:
           [Bumping the dev version](CONTRIBUTING.md#bumping-the-dev-version)).
 
           Requested from the Actions tab by @$ACTOR, who is credited on the commit. The
-          commit is signed by GitHub and the candidate was checked before this PR was
-          opened — prek, tests, rat and zizmor all passed in [the run that produced it]($RUN_URL).
-
-          Those runs are attached to that workflow run rather than to this PR, so the
-          required checks here start out unstarted: GitHub raises no events for anything
-          \`GITHUB_TOKEN\` does. **Press *Ready for review* to start them** — that raises
-          a real event, and the check workflows listen for it.
+          commit is signed by GitHub. GitHub raises no events for a PR that
+          \`GITHUB_TOKEN\` opens, so [the run that produced it]($RUN_URL) also started
+          the required checks here. Review the diff, wait for the checks, merge.
 
           Opened by [\`bump-dev-version.yml\`](.github/workflows/bump-dev-version.yml).
           EOF
           )
-          # Draft on purpose — see the note at the top of this file. Marking it
-          # ready is what starts the required checks.
-          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
+          # GitHub raises no events for this PR, so start the workflows behind
+          # its required checks here, before it exists: a failed dispatch then
+          # leaves no PR behind. Their check runs land on the branch head.
+          for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
+            gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH"
+          done
+          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"

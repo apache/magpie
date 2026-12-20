@@ -41,14 +41,13 @@
 # SHAPE, as in `bump-dev-version.yml`, whose header explains each choice:
 #
 #   prepare  ->  signed candidate commit, then the PR branch moved onto it
-#   open-pr  ->  open the draft PR, or refresh the open one and return it to draft
+#   open-pr  ->  start the required checks, then open the PR or refresh the open one
 #   cleanup  ->  delete the throwaway branch, whatever happened
 #
-# The PR is a draft because GitHub raises no `pull_request` events for what
-# `GITHUB_TOKEN` does, so its checks start only when a maintainer presses
-# *Ready for review*. An update puts an already-ready PR back into draft for
-# the same reason: the new commit has no checks until it is marked ready
-# again. Those checks include the `check-claude-mods` step of `prek`, which
+# GitHub raises no `pull_request` events for what `GITHUB_TOKEN` does, so
+# `open-pr` dispatches the workflows behind the required checks on the PR
+# branch, for a new PR and for every update, as `bump-dev-version.yml` does.
+# Those checks include the `check-claude-mods` step of `prek`, which
 # re-checks every mod against the new pin — the point of the bump.
 ---
 name: bump hook npm pins
@@ -174,6 +173,8 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
+      # Dispatching the workflows behind the required checks.
+      actions: write
       contents: read
       pull-requests: write
     steps:
@@ -196,23 +197,26 @@ jobs:
             echo "update this PR in place until it is merged."
             echo
             echo "The commit is signed by GitHub. GitHub raises no events for anything"
-            echo "\`GITHUB_TOKEN\` does, so the required checks start out unstarted:"
-            echo "**press *Ready for review* to start them.** The \`prek\` run includes"
-            echo "\`check-claude-mods\`, which re-checks every mod against the new pin."
+            echo "\`GITHUB_TOKEN\` does, so the run that made this commit also started the"
+            echo "required checks. The \`prek\` run includes \`check-claude-mods\`, which"
+            echo "re-checks every mod against the new pin."
             echo
             echo "Opened by [\`bump-hook-npm-pins.yml\`](.github/workflows/bump-hook-npm-pins.yml)."
           } > "$RUNNER_TEMP/body.md"
 
+          # GitHub raises no events for this PR, so start the workflows behind
+          # its required checks here, before the PR is opened or updated.
+          # Their check runs land on the branch head.
+          for workflow in ci.yml rat.yml zizmor.yml skill-size.yml; do
+            gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH"
+          done
           number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
             --json number --jq '.[0].number // empty')
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --repo "$REPO" --body-file "$RUNNER_TEMP/body.md"
-            # The new commit has no checks yet; back to draft so marking it
-            # ready starts them, as for a fresh bump PR.
-            gh pr ready "$number" --repo "$REPO" --undo || true
             echo "Updated #$number with the new bump." >> "$GITHUB_STEP_SUMMARY"
           else
-            url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
+            url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
               --title "chore: bump npm pins in prek hooks" \
               --body-file "$RUNNER_TEMP/body.md")
             echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"

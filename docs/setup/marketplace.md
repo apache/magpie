@@ -869,13 +869,13 @@ when a batch of merged work has piled up behind a stale stamp.
 [Bumping the dev version](../../CONTRIBUTING.md#bumping-the-dev-version)), then from the
 Actions tab: **bump dev version** -> *Run workflow*.
 [`bump-dev-version.yml`](../../.github/workflows/bump-dev-version.yml) runs the
-three steps below, refreshes the framework checkout's own reconciliation stamp, puts the result through the same checks a pull request gets,
-and opens it as a **draft PR** crediting whoever pressed the button. Review the
-diff, press *Ready for review* to start the required checks, then merge.
+three steps below, refreshes the framework checkout's own reconciliation stamp,
+opens the result as a pull request crediting whoever pressed the button, and starts its required checks.
+Review the diff, wait for the checks, then merge.
 `workflow_dispatch` is restricted by GitHub to accounts with write access, so
 the button is committers-only. See
 [Running the dev loop](../../CONTRIBUTING.md#running-the-dev-loop) for why it is
-a draft and what each job does.
+not a draft and what each job does.
 
 It is manual on purpose: *when* a bump is wanted is the judgement above, not
 something a merge trigger can make. The same three steps still work by hand for

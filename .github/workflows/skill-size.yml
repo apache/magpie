@@ -42,6 +42,9 @@ on:  # yamllint disable-line rule:truthy
     # branch below, which is that PR's own change.
     # `ready_for_review`, as in ci.yml, so a draft marked ready is measured.
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  # Started on their PR branch by the bump workflows, as in ci.yml: GitHub
+  # raises no `pull_request` events for a PR that `GITHUB_TOKEN` opens.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -53,7 +56,7 @@ concurrency:
   # nor is cancelled by it. It is never skipped, since a skipped required check
   # would count as passed.
   group: >-
-    ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
     contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
     && github.event.label.name != 'skill-size-accepted'
     && github.run_id || 'measure' }}
@@ -68,6 +71,8 @@ jobs:
     steps:
       # The default ref is the pull request merged into its base, so its first
       # parent is the base's tip and the diff between them is exactly the change.
+      # A dispatched run checks out the branch head instead; a bump branch is one
+      # commit on `main`, so its first parent is `main` and the same holds.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 2
