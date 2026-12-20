@@ -7,20 +7,18 @@ mode: Drafting
 requires_config:
   - project.md
 description: |
-  Prepare the repository-hardening changes a maintainer picks from the
-  audit summary. File changes (workflows, dependabot.yml, CODEOWNERS,
-  SECURITY.md, and .asf.yaml under the asf profile) become one local
-  commit after the user approves the diff, with a PR draft the user
-  confirms. Settings become confirmed vetted writes (self-admin) or
-  INFRA ticket and admin request drafts. Cloud gaps become Terraform
-  or OpenTofu drafts in apply order; Magpie never runs plan or apply.
-  Registry-upload gaps become trusted-publishing workflow drafts from
-  signed release tags, with the settings they need as drafts.
+  Prepare the repository-hardening changes picked from the audit summary.
+  File changes (workflows, dependabot.yml, CODEOWNERS, SECURITY.md,
+  .asf.yaml under asf) become one local commit after the diff is
+  approved, with a PR draft. Settings become confirmed vetted writes or
+  INFRA ticket and admin request drafts. Cloud gaps become Terraform or
+  OpenTofu drafts, never applied. Registry-upload gaps become
+  trusted-publishing workflow drafts.
 when_to_use: |
-  Invoke when a maintainer says "apply the hardening changes", "fix the
-  hardening gaps", "harden the workflows", or picks measures from a
-  repo-hardening-audit summary to change. Run the audit first when there
-  is no summary from this session.
+  Invoke on "apply the hardening changes", "fix the hardening gaps",
+  "harden the workflows", "move uploads to trusted publishing", or
+  measures picked from a repo-hardening-audit summary. Run the audit
+  first when there is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
 surface_hash: sha256:8aaf5d556714bbb8
