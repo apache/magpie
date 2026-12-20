@@ -20,8 +20,8 @@ import argparse
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -84,8 +84,8 @@ class InputsTest(unittest.TestCase):
 class DryRunTest(unittest.TestCase):
     def test_dry_run_opens_no_browser(self) -> None:
         with (
-            mock.patch.object(script, "is_on_pypi", side_effect=lambda name: name != "example-new"),
-            mock.patch("builtins.print") as printed,
+            unittest.mock.patch.object(script, "is_on_pypi", side_effect=lambda name: name != "example-new"),
+            unittest.mock.patch("builtins.print") as printed,
         ):
             code = script.main(
                 [
@@ -112,8 +112,8 @@ class RateLimitTest(unittest.TestCase):
     def test_a_long_retry_after_stops_at_that_project(self) -> None:
         report = script.Report()
         with (
-            mock.patch.object(script, "configure", side_effect=script.RateLimited(7200.0)),
-            mock.patch("builtins.print"),
+            unittest.mock.patch.object(script, "configure", side_effect=script.RateLimited(7200.0)),
+            unittest.mock.patch("builtins.print"),
         ):
             stopped = script.process(object(), ["a-pkg", "b-pkg"], PUBLISHER, report, self._args())
         self.assertEqual(stopped, "a-pkg")
@@ -128,7 +128,10 @@ class RateLimitTest(unittest.TestCase):
             report.added.append(name)
 
         report = script.Report()
-        with mock.patch.object(script, "configure", side_effect=configure), mock.patch("builtins.print"):
+        with (
+            unittest.mock.patch.object(script, "configure", side_effect=configure),
+            unittest.mock.patch("builtins.print"),
+        ):
             stopped = script.process(object(), ["a-pkg"], PUBLISHER, report, self._args())
         self.assertIsNone(stopped)
         self.assertEqual(calls, ["a-pkg", "a-pkg"])
@@ -141,7 +144,10 @@ class RateLimitTest(unittest.TestCase):
             report.added.append(name)
 
         report = script.Report()
-        with mock.patch.object(script, "configure", side_effect=configure), mock.patch("builtins.print"):
+        with (
+            unittest.mock.patch.object(script, "configure", side_effect=configure),
+            unittest.mock.patch("builtins.print"),
+        ):
             stopped = script.process(object(), ["a-pkg", "b-pkg"], PUBLISHER, report, self._args())
         self.assertIsNone(stopped)
         self.assertEqual(report.failed, {"a-pkg": "form error"})
