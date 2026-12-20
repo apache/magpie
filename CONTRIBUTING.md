@@ -26,7 +26,7 @@
   - [Authoring with an agent](#authoring-with-an-agent)
   - [Running the dev loop](#running-the-dev-loop)
   - [Bumping the dev version](#bumping-the-dev-version)
-    - [Why the PR is a draft](#why-the-pr-is-a-draft)
+    - [How the PR gets its checks](#how-the-pr-gets-its-checks)
   - [Opening a pull request](#opening-a-pull-request)
     - [Stacking dependent pull requests](#stacking-dependent-pull-requests)
   - [Your first contribution](#your-first-contribution)
@@ -981,7 +981,7 @@ that whole branch, not just the bump.
 One run is three jobs:
 
 ```text
-prepare ──> open-pr   draft PR
+prepare ──> open-pr   PR, with its checks started
         └─> cleanup   (on failure only)
 ```
 
@@ -999,38 +999,38 @@ prepare ──> open-pr   draft PR
   `git commit`, so it comes back signed by GitHub and shows as
   **Verified** with no key material anywhere in CI. Whoever pressed the
   button is credited as `Co-Authored-By`.
-- **`open-pr`** opens that branch as a draft pull request.
+- **`open-pr`** starts the required checks on that branch, then opens it as a pull request.
 - **`cleanup`** deletes the branch if either failed, so a bad run leaves
   nothing behind.
 
 **The workflow runs no checks of its own.** It briefly called
 `pre-commit.yml`, `tests.yml`, `rat.yml` and `zizmor.yml` against the
 candidate before opening the PR, which was a second copy of the suite the
-pull request already runs the moment it is marked ready. One run of the
+pull request already runs. One run of the
 gate is enough, and the run worth having is the one attached to the
 commit being merged — the checks a reviewer sees on the PR, not checks
 buried in a dispatch log.
 
-### Why the PR is a draft
+### How the PR gets its checks
 
 GitHub raises no `pull_request` events for anything done with
 `GITHUB_TOKEN`. A pull request opened by a workflow therefore starts no
-checks of its own, and the checks the workflow *did* run are attached to
-its own run rather than to the PR head — they are evidence in the run
-log, not green ticks on the PR. Left as a ready PR it would sit forever
-on *"N of N required status checks are expected"*.
+checks of its own; left alone it would sit forever on
+*"N of N required status checks are expected"*.
 
-Opening it as a draft turns that into a normal gesture. Marking a draft
-ready raises `pull_request: ready_for_review`, which **is** a real event
-because a human does it, so `ci.yml` (which calls the prek, tests and
-CodeQL workflows), `rat.yml` and `zizmor.yml` list that activity type explicitly — it is not in the
-default `opened` / `synchronize` / `reopened` set. Pressing *Ready for
-review* starts the required checks against the PR head exactly as an
-ordinary PR gets them.
+The one run that token may start is a `workflow_dispatch` one.
+So `open-pr` dispatches every workflow behind a required check on the PR branch:
+`ci.yml` (which calls the prek, tests and CodeQL workflows), `rat.yml`, `zizmor.yml` and `skill-size.yml`.
+Their check runs land on the PR head under the same names,
+so they count for branch protection exactly as an ordinary PR's do, and the PR opens ready for review.
+[`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) does the same for its PR, on every update.
 
-That also means **any** draft PR in this repo starts its checks when it
-is marked ready, which is the behaviour most people already expect — and
-it is what lets the bump workflow carry no check jobs of its own.
+The PR used to open as a draft, so that pressing *Ready for review* raised the real event that started the checks.
+On GitHub's redesigned pull request page that button sits next to *Approve workflows*:
+pressing both started two runs, and the one the concurrency group cancelled left its required checks failed.
+
+Any draft PR in this repo still starts its checks when it is marked ready:
+`ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` list `ready_for_review`, which is not in the default set.
 
 Reviewing a bump PR is quick. Outside `.apache-magpie.lock`, every
 changed line should be the version string and nothing else. Inside it,
