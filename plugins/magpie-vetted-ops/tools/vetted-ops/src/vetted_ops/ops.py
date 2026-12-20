@@ -2602,6 +2602,16 @@ _register(
 
 _register(
     Op(
+        name="pr-reopen",
+        params=("number",),
+        writes=True,
+        summary="Reopen a closed upstream PR.",
+        build=lambda cfg, number: ["gh", "pr", "reopen", number, "--repo", _upstream(cfg)],
+    )
+)
+
+_register(
+    Op(
         name="pr-update-branch",
         params=("number",),
         writes=True,
