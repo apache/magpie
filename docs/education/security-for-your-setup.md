@@ -66,7 +66,8 @@ Each layer stops a different problem, and none of them stops everything.
 | Layer | What it does | What it does not stop |
 |---|---|---|
 | **Clean environment** | Starts the agent with your secret tokens removed from its environment. | A credential stored in a file the agent can read. That is the sandbox's job. |
-| **Sandbox** | The operating system blocks reads of `~/.ssh`, your other projects and your cloud credentials, and blocks network traffic to hosts you did not allow. | A command that is allowed but unwanted, such as a real `gh pr comment` on a real PR. |
+| **Sandbox** | The operating system blocks reads of `~/.ssh`, your other projects and your cloud credentials. | Sending what the agent can read to a server somewhere else. That is egress's job. |
+| **Egress** | The sandbox's network allowlist: a command can reach only the hosts you allowed, and every other host is refused. | A command that is allowed but unwanted, such as a real `gh pr comment` on a real PR. |
 | **Action guard** | A hook in front of every shell command. It refuses known bad shapes: an AI listed as a commit's co-author, a force-push of an empty branch that would close a PR, a triage comment that pings maintainers who did not ask, security language in a public PR before the advisory is out. | A harmful command it has no pattern for. It is a list, not a judge. |
 | **Permission rules** | `deny` rules refuse a command; `ask` rules make the agent ask you first. | The same command spelled differently, or run through a script. A rule matches only the command as written. |
 | **Your approval, and vetted operations** | Every public write (a comment, a push, a mail draft) is a proposal you read and confirm. Vetted operations are small, reviewed commands for steps the sandbox would otherwise block. | Approving without reading. Your attention is part of the system. |

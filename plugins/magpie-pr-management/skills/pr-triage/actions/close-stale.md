@@ -13,7 +13,7 @@ Batchable, but each PR still shows its preview and waits for `Y` / `n`: these cl
 3. **Close:**
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-close <N>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-close <N>
    ```
 
    If the close is refused or fails, report it for that PR; never retry it with plain `gh`.

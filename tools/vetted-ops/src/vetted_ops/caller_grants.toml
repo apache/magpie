@@ -273,7 +273,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
                            "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
                            "pr-comment", "pr-update-branch", "run-rerun-failed", "run-rerun",
-                           "workflow-approve", "pr-close"]
+                           "workflow-approve", "pr-close", "pr-reopen"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
                                "pr-files", "pr-diff", "pr-comments", "pr-reviews",
                                "pr-checks", "pr-list", "pr-list-label",

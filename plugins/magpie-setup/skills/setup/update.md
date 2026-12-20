@@ -919,8 +919,11 @@ rather than pulls in via symlink. Examples:
   reported as removable. Staged copies of earlier versions are
   reported as removable, with the command from
   [After an update](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#after-an-update).
-- The committed `.codex/config.toml` and `.codex/rules/magpie.rules`:
-  compare them with the current snapshot policy, whose guard hook is
+- Codex project policy: skip this item unless the project has
+  `.codex/rules/magpie.rules` or a `hooks.PreToolUse` command in `.codex/config.toml` that starts agent-guard (`-m agent_guard`, or the older `agent_guard/__init__.py`).
+  Report a partial profile and ask before restoring missing files.
+  Restore or add the project hook only after Step 4's copy for `codex` exists: when Step 4 did not list `codex`, print its staging command and ask the operator to run it first.
+  Compare the config and rules with the current snapshot policy, whose guard hook is
   the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
   (an older entry loading `.apache-magpie/tools/agent-guard/src` is
   replaced with it). Preserve unrelated
@@ -1174,7 +1177,7 @@ directory holding the `index.js` in its `args`, such as
 [`comdev-mcp.md`](../isolated-setup-update/comdev-mcp.md) defines
 them. Print commands with those absolute paths, never a
 placeholder. When the sandbox keeps the agent from reading the
-registration, print that file's self-resolving script instead
+registration, hand the operator the `comdev-mcp-check` command that file names instead
 ([When the registration cannot be read](../isolated-setup-update/comdev-mcp.md#when-the-registration-cannot-be-read)).
 Then — **surface only, never auto-pull** (same contract as Step 6b):
 

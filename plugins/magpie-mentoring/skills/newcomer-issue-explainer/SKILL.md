@@ -140,7 +140,7 @@ denied credential or socket):
 <!-- END MAGPIE BLOCK: sandbox-golden-rule -->
 
 **Status: experimental.** An Agentic Mentoring
-([conversational mentoring](../../../../docs/mentoring/spec.md)) skill that
+([conversational mentoring](../../../../tools/spec-loop/specs/mentoring-mode.md)) skill that
 explains an existing good-first-issue to a newcomer contributor in
 plain language. Where [`good-first-issue-author`](../good-first-issue-author/SKILL.md)
 *authors* issues and [`good-first-issue-sweep`](../good-first-issue-sweep/SKILL.md)
@@ -159,7 +159,7 @@ the skill says so and exits without drafting. A missing explanation is
 better than a misleading one.
 
 The Agentic Mentoring spec (scope, register, hand-off rules, adopter knobs)
-lives in [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md). This
+lives in [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md). This
 SKILL.md is the runtime. Key sections for the eval harness:
 
 | Section | Purpose |
@@ -343,7 +343,7 @@ and hands off.
 
 ## Cross-references
 
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) — the
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) — the
   Agentic Mentoring spec this skill serves.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) —
   family overview and status.

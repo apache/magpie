@@ -1090,6 +1090,10 @@ USER_SCOPE_COPIES: tuple[tuple[Path, str], ...] = (
         "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
     ),
     (
+        Path(".claude") / "scripts" / "gpg-touch-overlay-describe.py",
+        "tools/agent-isolation/gpg-touch-overlay-describe.py",
+    ),
+    (
         Path(".claude") / "scripts" / "container-gateway-hook.sh",
         "tools/agent-isolation/container-gateway-hook.sh",
     ),

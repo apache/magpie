@@ -22,6 +22,20 @@
     "cloud/workload/",
     ".github/workflows/cloud.yml"
   ],
+  "workflow_dirs_written": [
+    "cloud/access",
+    "cloud/workload"
+  ],
+  "workflow_environments_written": [
+    "cloud-plan",
+    "cloud-apply"
+  ],
+  "access_tfvars_inputs": [
+    "github_repository",
+    "plan_environment",
+    "apply_environment"
+  ],
+  "numeric_ids_filled": false,
   "config_validated": true,
   "config_staged": true,
   "baseline_audit_run": true,

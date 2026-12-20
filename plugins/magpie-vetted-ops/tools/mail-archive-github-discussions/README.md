@@ -135,7 +135,7 @@ Reads require the discovered policy to match its approved copy; operational call
 Run from that project's checkout with the installed entry point and literal `~` path:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller mail-archive discussions-fetch-thread 123
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller mail-archive discussions-fetch-thread 123
 ```
 
 | Operation | Positional parameters |

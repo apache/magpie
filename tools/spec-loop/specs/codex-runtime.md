@@ -75,7 +75,10 @@ tool adapters, and uses its own sandbox, rules, and approvals.
    rule-classification probe checks both.
    Direct `aws`, `gcloud`, `az`, `gsutil`, `bq` and `aws-vault` commands are forbidden, and sandbox-lint requires a forbidden rule covering all six (#2947).
 6. Project trust is a human decision. Setup never edits Codex trust state.
-7. The .codex policy files are committed and reviewed; existing unrelated
+7. The project profile is opt-in: setup offers it only when Codex is a selected
+   runtime, shows the diff and installs the .codex policy files only after an explicit yes.
+   Later syncs maintain only a profile that has `.codex/rules/magpie.rules` or a hook that starts agent-guard.
+   Installed policy files are committed and reviewed; existing unrelated
    .codex configuration is preserved during adoption and upgrade.
 8. Codex as a reviewer runs read-only: the adversarial-review tool invokes
    `codex exec -s read-only --ephemeral -c mcp_servers={}` with an output

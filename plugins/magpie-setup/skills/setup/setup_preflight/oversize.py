@@ -65,28 +65,12 @@ INSTRUCTION_CHARS_BUDGET = 40000
 #: as adding an entry.
 SKILL_BODY_EXCEPTIONS: dict[str, int] = {
     # Over the budget.
-    "plugins/magpie-security/skills/issue-import/SKILL.md": 6500,  # 6,344
-    "plugins/magpie-setup/skills/upgrade/SKILL.md": 6500,  # 6,324
-    "plugins/magpie-security/skills/issue-sync/SKILL.md": 5500,  # 5,339
-    "plugins/magpie-security/skills/issue-import-from-pr/SKILL.md": 5500,  # 5,313
-    "plugins/magpie-release-management/skills/rc-cut/SKILL.md": 5500,  # 5,303
-    "plugins/magpie-security/skills/cve-allocate/SKILL.md": 5300,  # 5,090
+    "plugins/magpie-setup/skills/upgrade/SKILL.md": 5700,  # 5,547
     # Just under it.
     "plugins/magpie-setup/skills/isolated-setup-install/SKILL.md": 5200,  # 4,998
     "plugins/magpie-setup/skills/isolated-setup-update/SKILL.md": 5300,  # 5,206
-    "plugins/magpie-security/skills/issue-import-from-md/SKILL.md": 5200,  # 4,996
-    "plugins/magpie-security/skills/issue-triage/SKILL.md": 5300,  # 4,996
-    "plugins/magpie-release-management/skills/verify-rc/SKILL.md": 5200,  # 4,995
-    "plugins/magpie-security/skills/issue-deduplicate/SKILL.md": 5200,  # 4,995
-    "plugins/magpie-security/skills/issue-fix/SKILL.md": 5200,  # 4,992
     "plugins/magpie-setup/skills/isolated-setup-verify/SKILL.md": 5200,  # 4,991
-    "plugins/magpie-security/skills/issue-import-from-scan/SKILL.md": 5200,  # 4,991
-    "plugins/magpie-release-management/skills/vote-draft/SKILL.md": 5200,  # 4,990
-    "plugins/magpie-security/skills/issue-import-via-forwarder/SKILL.md": 5200,  # 4,985
     "plugins/magpie-setup/skills/setup/SKILL.md": 5200,  # 4,982
-    "plugins/magpie-release-management/skills/promote/SKILL.md": 5200,  # 4,979
-    "plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md": 5200,  # 4,957
-    "plugins/magpie-security/skills/issue-invalidate/SKILL.md": 5200,  # 4,953
     "plugins/magpie-setup/skills/upstream-fix/SKILL.md": 5200,  # 4,902
 }
 INSTRUCTION_FILES = frozenset({"AGENTS.md", "CLAUDE.md", "GEMINI.md"})

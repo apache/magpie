@@ -5,6 +5,14 @@
 
 ## Step 4 — Compose proposal comment
 
+For each classified tracker, compose **exactly one** comment: write its prose to a file and run `<sm> render-proposal` ([input fields](outcomes/proposal-input.md)).
+It lays out the `**Triage proposal**` header, the summary, the `**Proposed disposition: <CLASS>.**` line, the severity guess, the fix shape (for INVALID / INFO-ONLY the "why not" framing), the action items and the `@`-mention question.
+Write the summary as one paragraph in the triager's own words, not a copy of the report: it cites the code location and the commit it was read at ([current-code check](gather.md)), quotes the Security Model section and links comparable trackers.
+When `tracker.board_fields` turns on Area or Product, also pass the area label the code location falls under, and the product (scope) label where the mapping gives one, as `proposed_labels`, with the `label-list` read ([input fields](outcomes/proposal-input.md)): the tool refuses a label that is unmapped, missing from the tracker, or not in its kind's colour, so triage never invents one.
+
+The tool adds what each class always carries, links bare references, replaces bare names, and refuses a CVSS score as severity, more than 3 handles, a handle off the roster or the triager.
+`@`-mention routing (`<sm> mentions`) and the coherence self-check before presenting the draft: [`proposal-composition.md`](proposal-composition.md).
+
 ### `@`-mention routing
 
 The skill picks **1-3 security-team handles** per comment from

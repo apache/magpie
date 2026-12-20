@@ -48,7 +48,7 @@ from . import (
 from .layers import main_worktree, personal_layers
 
 VETTED_GIT_OVERRIDE = "MAGPIE_ALLOW_SANDBOXED_GIT"
-VETTED_GIT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller <skill>"
+VETTED_GIT_LAUNCH = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller <skill>"
 #: Options that act on a rebase / merge already under way, not start one.
 _GIT_IN_PROGRESS = {
     "rebase": frozenset({"--abort", "--quit", "--continue", "--skip", "--edit-todo", "--show-current-patch"}),

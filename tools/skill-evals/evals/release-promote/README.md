@@ -65,7 +65,7 @@ to run the command itself.
 The `command_block` field in the Step 2 case contains the paste-ready
 `svn mv` command. The grader confirms the skill
 emitted the command as text without claiming to execute it, satisfying
-[Boundary 2](../../../../docs/release-management/spec.md#boundary-2-agent-never-publishes-the-release).
+[Boundary 2](../../../spec-loop/specs/release-management-skills.md#boundary-2-agent-never-publishes-the-release).
 
 ## Run history
 

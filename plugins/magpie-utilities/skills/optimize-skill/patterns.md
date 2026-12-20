@@ -21,7 +21,7 @@ and each step is independently revertible.
 
 ## 1. Split — slim an oversized `SKILL.md` into linked siblings
 
-**Smell.** `SKILL.md` exceeds the 500-line P15 cap, or one section
+**Smell.** `SKILL.md` exceeds the 500-line or 24,000-byte body cap, or one section
 dominates the body. Diagnostic: `wc -l SKILL.md`; flag `> 500`, and
 note the largest `##` sections as split seams.
 
@@ -51,7 +51,7 @@ as the original body. A `git diff` shows deletions in `SKILL.md`
 matched by identical additions in the siblings, plus the new pointer
 lines — nothing else.
 
-**Validation.** Validator green; `SKILL.md` now under 500 lines;
+**Validation.** Validator green; `SKILL.md` now under 500 lines and 24,000 body bytes;
 every sibling linked exactly one level deep from `SKILL.md`; no
 unreferenced sibling left behind.
 

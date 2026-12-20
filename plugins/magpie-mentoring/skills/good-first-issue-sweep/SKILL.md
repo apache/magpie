@@ -410,7 +410,7 @@ or the maintainer cancels.
 
 ## Cross-references
 
-- [`docs/mentoring/spec.md`](../../../../docs/mentoring/spec.md) — the
+- [`tools/spec-loop/specs/mentoring-mode.md`](../../../../tools/spec-loop/specs/mentoring-mode.md) — the
   Mentoring spec this skill serves.
 - [`docs/mentoring/README.md`](../../../../docs/mentoring/README.md) —
   family overview and status.

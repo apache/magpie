@@ -561,6 +561,37 @@ def test_hostile_numbers_are_refused(policy: config.Config, hostile: str) -> Non
         ops.database_id(hostile)
 
 
+# --- pr-reopen: the other half of pr-close ------------------------------------
+
+
+def test_pr_reopen_reopens_on_the_policy_upstream(policy: config.Config) -> None:
+    op = ops.resolve("pr-reopen")
+    assert op.writes
+    params, _body = cli._validate_params(op, ["7"], policy)
+    assert cli.build_argv(op, params, policy) == ["gh", "pr", "reopen", "7", "--repo", "acme/product"]
+
+
+@pytest.mark.parametrize("bad", ["seven", "7; gh pr merge 7", "-7", "acme/other#7"])
+def test_pr_reopen_takes_only_a_number(policy: config.Config, bad: str) -> None:
+    with pytest.raises(ops.ParamError):
+        cli._validate_params(ops.resolve("pr-reopen"), [bad], policy)
+
+
+def test_pr_triage_is_granted_pr_reopen_beside_pr_close() -> None:
+    grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())
+    assert {"pr-close", "pr-reopen"} <= set(grants["callers"]["pr-management-triage"])
+
+
+def test_pr_reopen_is_refused_for_a_caller_without_the_grant(
+    policy_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rc = cli.main(
+        ["--caller", "security-issue-sync", "--config", str(policy_path), "--dry-run", "pr-reopen", "7"]
+    )
+    assert rc == cli.EXIT_POLICY
+    assert "is not permitted to run 'pr-reopen'" in capsys.readouterr().err
+
+
 # GitHub's database ids (runs, jobs, comments) share one counter across the
 # site and passed ten digits; an issue or PR number counts per repository.
 RUN_ID = "45349846088"
@@ -861,9 +892,9 @@ def test_a_loose_pattern_still_admits_a_plain_name(tmp_path: Path) -> None:
     assert params["milestone"] == "Wave 7 (rc)"
 
 
-@pytest.mark.parametrize("key", ["labels", "assignees", "upstream_labels"])
-def test_only_milestones_may_be_widened_by_patterns(tmp_path: Path, key: str) -> None:
-    """Labels reach gh list flags and search qualifiers, logins have their own check."""
+@pytest.mark.parametrize("key", ["labels", "assignees"])
+def test_only_milestones_and_upstream_labels_may_be_widened_by_patterns(tmp_path: Path, key: str) -> None:
+    """Tracker labels drive the security lifecycle, logins have their own check (upstream labels: test_upstream_labels.py)."""
     workspace = tmp_path / "scratch"
     workspace.mkdir()
     workspace.chmod(0o700)
@@ -872,7 +903,7 @@ def test_only_milestones_may_be_widened_by_patterns(tmp_path: Path, key: str) ->
     )
     cfg_path = tmp_path / "wide.toml"
     cfg_path.write_text(text)
-    with pytest.raises(config.ConfigError, match="only \\['milestones'\\] may be widened"):
+    with pytest.raises(config.ConfigError, match="only \\['milestones', 'upstream_labels'\\] may be widened"):
         config.load(cfg_path)
 
 
@@ -2569,7 +2600,7 @@ def test_a_read_cannot_probe_an_unlisted_directory(
         assert "is not a checkout your" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("operation", ["approval-status", "source"])
+@pytest.mark.parametrize("operation", ["approval-status", "source", "host-probes"])
 def test_policy_from_is_refused_where_it_would_be_ignored(
     operation: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
