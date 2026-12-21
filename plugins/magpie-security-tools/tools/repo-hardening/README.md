@@ -17,6 +17,7 @@
     - [AWS adapter](#aws-adapter)
     - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
+  - [Guided sessions](#guided-sessions)
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -346,6 +347,25 @@ Every check command writes the same result file, and `--results` takes one or mo
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Guided sessions
+
+`repo-hardening-guide` keeps a guided hardening session in the `hardening_guide` block of `repo-health-state.json`, next to the audit results, so a session can be paused and resumed by any agent on the checkout.
+Every subcommand takes `--project-root` and `--preflight-dir`, prints JSON (`ok`, `session`, `recap`, and `changes` for `reconcile`) and exits `1` with `{"ok": false, "error": ...}` on a refusal.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-guide start \
+  --summary <scratch>/hardening-summary.json --depth targeted --known-term CODEOWNERS
+uv run --project tools/repo-hardening repo-hardening-guide mark --measure H-BR-01 --status applied --note "PR 12"
+uv run --project tools/repo-hardening repo-hardening-guide pause
+```
+
+- `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given.
+- `show`, `resume`, `finish` and `discard` read or change the session; `discard` removes only the guide block and keeps the audit results.
+- `reconcile --summary FILE` brings the plan in line with a fresh audit and lists what changed.
+- `mark` takes a status from the state module's item statuses and a note of at most 120 characters.
+- `set-learning` changes the depth and known terms, and `set-pointer memory|none` records whether a reminder is kept in a memory store.
+- A change is saved only after the new block validates; a refusal, or a state file that does not load, leaves the file as it is.
 
 ## Project type
 
