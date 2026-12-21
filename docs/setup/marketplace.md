@@ -11,6 +11,7 @@
   - [Skill names differ by install method](#skill-names-differ-by-install-method)
     - [Renamed commands](#renamed-commands)
   - [Supported agents](#supported-agents)
+    - [Stable and development channels](#stable-and-development-channels)
     - [Claude Code](#claude-code)
     - [OpenAI Codex CLI](#openai-codex-cli)
     - [VS Code and GitHub Copilot](#vs-code-and-github-copilot)
@@ -341,6 +342,23 @@ Quick reference:
 | **JetBrains IDEs** (IntelliJ, PyCharm, …) | nothing of its own — install for the agent you run inside the IDE, e.g. Claude Code's `/plugin marketplace add apache/magpie` | none; a host, not a distribution target |
 
 Detailed steps per agent follow.
+
+### Stable and development channels
+
+Choose whether to track a released version or ongoing development on `main`:
+
+| Channel | Source | Who it is for | Docs |
+|---|---|---|---|
+| **Stable (pinned tag)** | Release tag `<version>` (e.g. `0.9.0`) | Adopters and teams wanting a tested, unchanging release until they explicitly upgrade | [`magpie.apache.org`](https://magpie.apache.org/) |
+| **Development (`main`)** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | Framework contributors and early testers picking up unreleased changes via `bump-dev-version` | The [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned) |
+
+- **Stable (pinned tag):**
+  - **Claude Code:** pass `@<version>` when adding the marketplace (`/plugin marketplace add apache/magpie@0.9.0`).
+  - **Snapshot installs:** run `/magpie-setup install method:git-tag` to pin a release tag, or `method:svn-zip` for the signed source archive (`dist/release/magpie/<version>/`); see [other install methods](../quick-start/other-install-methods.md).
+  - To move to a newer release (for example `0.9.1` or `1.0.0`), update the pinned tag/ref and re-run `/magpie-setup:setup reconcile`.
+- **Development (`main`):**
+  - Omit the `@<version>` tag (`/plugin marketplace add apache/magpie` or `codex plugin marketplace add apache/magpie`) to track `main` directly.
+  - Refresh with your agent's marketplace update flow (see [Upgrading Magpie](#upgrading-magpie) and [Versioning](#versioning)).
 
 ### Claude Code
 
@@ -903,7 +921,7 @@ also inherit `author`, `homepage`, `repository`, and `license`. Bump
 same script runs as a prek hook in `--fix` mode, so a manifest left behind at
 the old version is regenerated in place and the run fails until the corrected
 file is staged. See
-[`release-management-config.md`](../../projects/magpie/release-management-config.md)
+[`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
 (`version_manifest_files`).
 
 ## Verification status

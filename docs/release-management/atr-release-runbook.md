@@ -108,7 +108,7 @@ tired human at 2am, enforced the mechanics.
 > [!IMPORTANT]
 > **Magpie runs the full ATR flow. There is no hybrid mode.**
 > Both config keys in
-> [`release-management-config.md`](../../projects/magpie/release-management-config.md)
+> [`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
 > are `atr`: `release_dist_backend = atr` **and**
 > `release_vote_backend = atr`. Every row of the table below applies —
 > Compose, Vote **and Finish**.

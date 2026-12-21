@@ -1,0 +1,80 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Opens the backport pull requests of a pull request when it merges to `main`.
+#
+# A merge is a push to `main`, so this runs on `push`, in this repository's own
+# context, with no `pull_request_target`. It reads the labels of the pull
+# request the pushed commit came from, and calls `backport-commit.yml` once for
+# each `backport-to-vX-Y-test` label. A push with no pull request, or one with
+# no such label, backports nothing.
+#
+# A label added after the merge is not seen here: run **backport commit** from
+# the Actions tab for it.
+---
+name: automatic backport
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  find-targets:
+    name: Read the backport labels
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      targets: ${{ steps.labels.outputs.targets }}
+    steps:
+      - name: Read the merged pull request's labels
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          labels=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first | .labels // [] | .[].name')
+          targets=$(grep -E '^backport-to-v[0-9]+-[0-9]+-test$' <<< "$labels" \
+            | sed 's/^backport-to-//' | jq -R -s -c 'split("\n") | map(select(length > 0))' || true)
+          targets=${targets:-[]}
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "Backport targets of $SHA: $targets" >> "$GITHUB_STEP_SUMMARY"
+
+  backport:
+    name: Backport
+    needs: find-targets
+    if: needs.find-targets.outputs.targets != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        target-branch: ${{ fromJSON(needs.find-targets.outputs.targets) }}
+    uses: ./.github/workflows/backport-commit.yml  # zizmor: ignore[self-repository]
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
+    with:
+      commit-sha: ${{ github.sha }}
+      target-branch: ${{ matrix.target-branch }}

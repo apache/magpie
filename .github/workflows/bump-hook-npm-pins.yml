@@ -40,14 +40,15 @@
 #
 # SHAPE, as in `bump-dev-version.yml`, whose header explains each choice:
 #
-#   prepare  ->  signed candidate commit, then the PR branch moved onto it
-#   open-pr  ->  start the required checks, then open the PR or refresh the open one
-#   cleanup  ->  delete the throwaway branch, whatever happened
+#   prepare         ->  signed candidate commit, then the PR branch moved onto it
+#   open-pr         ->  open the PR, or refresh the open one
+#   dispatch-checks ->  start its required checks (`dispatch-pr-ci.yml`)
+#   cleanup         ->  delete the throwaway branch, whatever happened
 #
 # GitHub holds the `pull_request` runs of a PR that `GITHUB_TOKEN` opens or
-# updates for approval, so `open-pr` dispatches the workflows behind the
-# required checks on the PR branch and deletes the held runs, for a new PR and
-# for every update, as `bump-dev-version.yml` does and explains.
+# updates for approval, so `dispatch-checks` starts the required checks by
+# dispatch and deletes the held runs, for a new PR and for every update, as
+# `dispatch-pr-ci.yml` explains.
 # Those checks include the `check-claude-mods` step of `prek`, which
 # re-checks every mod against the new pin — the point of the bump.
 ---
@@ -174,14 +175,13 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
-      # Dispatching the workflows behind the required checks.
-      actions: write
       contents: read
       pull-requests: write
-      # Posting the `skill-size` status when there is nothing to measure.
-      statuses: write
+    outputs:
+      url: ${{ steps.open.outputs.url }}
     steps:
       - name: Open the pull request, or refresh the open one
+        id: open
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -207,36 +207,12 @@ jobs:
             echo "Opened by [\`bump-hook-npm-pins.yml\`](.github/workflows/bump-hook-npm-pins.yml)."
           } > "$RUNNER_TEMP/body.md"
 
-          # This PR's own `pull_request` runs are held for approval, so start
-          # the workflows behind its required checks here, before the PR is
-          # opened or updated.
-          # skill-size measures only skill and agent-instruction files (any
-          # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`), which a bump
-          # does not change: then post its status here instead of starting a
-          # run. Only a bump that does change one dispatches it.
-          sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
-          changed=$(gh api "repos/$REPO/compare/main...$sha" --jq '.files[].filename')
-          workflows=(ci.yml rat.yml zizmor.yml)
-          measured=false
-          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$' <<< "$changed"; then
-            workflows+=(skill-size.yml)
-            measured=true
-          fi
-          # `gh workflow run` prints the new run's URL; keep them for the PR.
-          runs=""
-          for workflow in "${workflows[@]}"; do
-            run_url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$BRANCH")
-            runs+="- \`$workflow\`: $run_url"$'\n'
-          done
-          if [[ "$measured" == false ]]; then
-            gh api "repos/$REPO/statuses/$sha" -f state=success -f context=skill-size \
-              -f description="No skill or agent-instruction file changed" >/dev/null
-            runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
-          fi
+          # The PR's checks start in `dispatch-checks`.
           number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
             --json number --jq '.[0].number // empty')
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --repo "$REPO" --body-file "$RUNNER_TEMP/body.md"
+            url=$(gh pr view "$number" --repo "$REPO" --json url --jq .url)
             echo "Updated #$number with the new bump." >> "$GITHUB_STEP_SUMMARY"
           else
             url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
@@ -244,28 +220,22 @@ jobs:
               --body-file "$RUNNER_TEMP/body.md")
             echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # Link the dispatched runs from the PR: until they finish and post
-          # their statuses, the PR has no other way to reach them.
-          {
-            echo "The required checks of this commit run in these dispatched workflow runs."
-            echo "Each posts its result here as commit statuses when it finishes."
-            echo
-            printf '%s' "$runs"
-          } > "$RUNNER_TEMP/runs.md"
-          gh pr comment "${number:-$url}" --repo "$REPO" --body-file "$RUNNER_TEMP/runs.md"
-          # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
-          # updated are held for approval. The dispatched runs above already
-          # check this commit, so delete the held ones: with nothing to approve,
-          # the PR shows no *Approve workflows* button. They appear a few
-          # seconds after the PR event, so keep looking for a minute.
-          for _ in $(seq 12); do
-            sleep 5
-            for id in $(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required" \
-                --jq '.workflow_runs[].id'); do
-              gh api -X DELETE "repos/$REPO/actions/runs/$id"
-              echo "Deleted the held run $id" >> "$GITHUB_STEP_SUMMARY"
-            done
-          done
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  # The bump PR's own `pull_request` runs are held for approval, for a new PR
+  # and for every update, so this starts its required checks by dispatch (see
+  # `dispatch-pr-ci.yml`).
+  dispatch-checks:
+    name: Start the bump pull request's checks
+    needs: open-pr
+    uses: ./.github/workflows/dispatch-pr-ci.yml  # zizmor: ignore[self-repository]
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
+    with:
+      pr-url: ${{ needs.open-pr.outputs.url }}
 
   cleanup:
     name: Drop the throwaway branch
