@@ -990,3 +990,35 @@ def test_step3_atr_uploads_every_match_of_a_glob_artefact() -> None:
 def test_glob_artefact_with_unsafe_characters_is_refused(pattern: str) -> None:
     with pytest.raises(render.RenderError, match="bare shell glob"):
         render.step2(cut(artefacts=[(pattern, "source")]))
+
+
+def test_convenience_unresolved_placeholder_is_refused() -> None:
+    entry = {"name": "foo.whl", "build_command": "build --date <YYYY-MM-DD>"}
+    with pytest.raises(render.RenderError, match=r"unresolved placeholder <YYYY-MM-DD>"):
+        render.step2(cut(convenience=[entry]))
+
+
+def test_convenience_missing_build_command_without_build_source_is_refused() -> None:
+    entry = {"name": "foo.whl", "kind": "wheel", "reproducibility": "byte-identical"}
+    c = cut(convenience=[entry])
+    with pytest.raises(render.RenderError, match="has no build_command"):
+        render.step2(c)
+    with pytest.raises(render.RenderError, match="has no build_command"):
+        render.step2b(c, epoch="9")
+
+
+def test_convenience_build_source_skips_build_and_rebuild_blocks() -> None:
+    entry = {"name": "foo.whl", "kind": "wheel", "build": "source", "reproducibility": "byte-identical"}
+    c = cut(method="git-archive", repro_source="on", repro_binaries="byte-identical", convenience=[entry])
+    s2 = render.step2(c)
+    assert "<build_command>" not in s2["section_2_build_command"]
+    assert "produced by the source build above" in s2["section_2_build_command"]
+    s2b = render.step2b(c, epoch="9")
+    assert "<build_command>" not in "\n".join(s2b["binary_check_commands"])
+    assert any("rebuilt by the source build above" in line for line in s2b["binary_check_commands"])
+
+
+def test_custom_source_rebuild_missing_build_command_is_refused() -> None:
+    c = cut(method="custom", repro_source="on", build_command="")
+    with pytest.raises(render.RenderError, match="source build_command is required"):
+        render.step2b(c, epoch="9")

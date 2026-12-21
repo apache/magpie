@@ -40,6 +40,15 @@ DIGEST_TOOLS = {"sha512": "sha512sum", "sha256": "sha256sum"}
 STOP_ON = ["differs", "DIFFERS"]
 REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
+_UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
+
+
+def _reject_unresolved(rendered: str, *, field: str) -> str:
+    """Refuse any `<...>` placeholder left in a rendered command."""
+    match = _UNRESOLVED_PLACEHOLDER.search(rendered)
+    if match:
+        raise RenderError(f"unresolved placeholder {match.group(0)} in {field}")
+    return rendered
 
 
 def default_framework() -> str | None:
@@ -258,10 +267,27 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
         return ["# no convenience artefacts declared"]
     lines: list[str] = []
     for entry in entries:
+        name = entry["name"]
+        kind = entry.get("kind") or "artefact"
+        if entry.get("build") == "source":
+            lines += [
+                f"# Convenience artefact: {name} ({kind}) — produced by the source build above",
+                "",
+            ]
+            continue
+        raw_cmd = entry.get("build_command")
+        if not raw_cmd:
+            raise RenderError(
+                f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+            )
+        rendered = _reject_unresolved(
+            cut.render_entry(entry, raw_cmd),
+            field=f"convenience artefact {name!r} build_command",
+        )
         lines += [
-            f"# Convenience artefact: {entry['name']} ({entry.get('kind') or 'artefact'}) — built from the tagged source",
+            f"# Convenience artefact: {name} ({kind}) — built from the tagged source",
             cut.epoch_from_tool(),
-            cut.render_entry(entry, entry.get("build_command") or "<build_command>"),
+            rendered,
             "",
         ]
     return lines[:-1]
@@ -415,9 +441,13 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
     if source_on:
         if custom:
             rebuilt = f"{REBUILD_SRC}/{src}"
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError("source build_command is required for custom reproducible rebuild")
+            rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
             rebuild = [
                 f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-                _rebuild_command(cut.render(cut.meta.get("build_command") or "<build_command>")),
+                _rebuild_command(rendered_src_cmd),
             ]
         else:
             rebuilt = f"rebuild/{src}"
@@ -439,10 +469,22 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             skipped_names.append(name)
             continue
         rebuilt = f"{REBUILD_SRC}/{name}"
-        binary_cmds += [
-            f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-            _rebuild_command(cut.render_entry(entry, entry.get("build_command") or "<build_command>")),
-        ]
+        if entry.get("build") == "source":
+            binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
+        else:
+            raw_cmd = entry.get("build_command")
+            if not raw_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+                )
+            rendered = _reject_unresolved(
+                cut.render_entry(entry, raw_cmd),
+                field=f"convenience artefact {name!r} build_command",
+            )
+            binary_cmds += [
+                f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                _rebuild_command(rendered),
+            ]
         if mode == "documented-divergence":
             binary_cmds.append(
                 cut.render_entry(entry, entry["verification_command"])
