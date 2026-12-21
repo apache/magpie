@@ -1106,12 +1106,12 @@ change.
 
 Each supported release line (`0.9`, `1.0`, …) has a `vX-Y-test`
 integration branch and a `vX-Y-stable` release branch (see
-[`projects/magpie/release-trains.md`](projects/magpie/release-trains.md)):
+[`release-trains.md`](.apache-magpie-overrides/release-trains.md#release-branches-currently-in-flight)):
 
 | Target branch | What goes here | Who opens / how it merges |
 |---|---|---|
 | `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
-| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Backport workflow or Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Release Manager / committer via PR; requires PR and green CI. |
 | `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable`. |
 
 **Backporting a fix from `main`:**
@@ -1122,11 +1122,11 @@ integration branch and a `vX-Y-stable` release branch (see
    `backport-to-v0-9-test`) and the line's next patch milestone (e.g.
    `0.9.1`). Backports are for fixes on supported lines — note the
    reason on the PR.
-3. Once the PR merges to `main`, the push-triggered backport workflow
-   (`.github/workflows/backport.yml`) runs `git cherry-pick -x` onto
-   `vX-Y-test` and opens a draft backport PR. Press **Ready for review**
-   to start CI checks (or follow the workflow's conflict comment to
-   cherry-pick manually if it hits merge conflicts).
+3. Once the PR merges to `main`, a committer cherry-picks the squash
+   commit onto `vX-Y-test` (`git cherry-pick -x <sha>`) and opens a PR
+   against `vX-Y-test` that links the original.
+   Automating this is planned; until then the label marks what still
+   needs a backport.
 
 ### Stacking dependent pull requests
 
