@@ -142,7 +142,7 @@ wheels = [
 
 [[package]]
 name = "apache-magpie"
-version = "0.9.0.dev202612202302"
+version = "0.9.0.dev202612210043"
 source = { virtual = "." }
 
 [package.dev-dependencies]
