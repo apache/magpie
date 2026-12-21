@@ -341,11 +341,11 @@ Choose whether to track a released version or ongoing development on `main`:
 | Channel | Source | Who it is for | Docs |
 |---|---|---|---|
 | **Stable (pinned tag)** | Release tag `<version>` (e.g. `0.9.0`) | Adopters and teams wanting a tested, unchanging release until they explicitly upgrade | [`magpie.apache.org`](https://magpie.apache.org/) |
-| **Development (`main`)** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | Framework contributors and early testers picking up unreleased changes via `bump-dev-version` | [`dev.magpie.apache.org`](https://dev.magpie.apache.org/) |
+| **Development (`main`)** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | Framework contributors and early testers picking up unreleased changes via `bump-dev-version` | The [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned) |
 
 - **Stable (pinned tag):**
-  - **Claude Code:** pass `@<version>` when adding the marketplace (`/plugin marketplace add apache/magpie@0.9.0`), or set `"ref": "0.9.0"` under `extraKnownMarketplaces.apache-magpie.source` in `.claude/settings.json`.
-  - **Other harnesses / snapshot installs:** pass the release tag or download the signed source archive (`dist/release/magpie/<version>/`) — e.g. `https://github.com/apache/magpie/tree/0.9.0/skills/<name>` for Kiro, `apache/magpie#0.9.0` for `apm`, or `/magpie-setup` with `method:git-tag` / `method:svn-zip` ([other install methods](../quick-start/other-install-methods.md)).
+  - **Claude Code:** pass `@<version>` when adding the marketplace (`/plugin marketplace add apache/magpie@0.9.0`).
+  - **Snapshot installs:** run `/magpie-setup install method:git-tag` to pin a release tag, or `method:svn-zip` for the signed source archive (`dist/release/magpie/<version>/`); see [other install methods](../quick-start/other-install-methods.md).
   - To move to a newer release (for example `0.9.1` or `1.0.0`), update the pinned tag/ref and re-run `/magpie-setup:setup reconcile`.
 - **Development (`main`):**
   - Omit the `@<version>` tag (`/plugin marketplace add apache/magpie` or `codex plugin marketplace add apache/magpie`) to track `main` directly.
