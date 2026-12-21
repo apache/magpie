@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-doctor` skill.
 
-## Suites (37 cases total)
+## Suites (39 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| `runtime-routing` | Runtime routing | 8 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files |
+| `runtime-routing` | Runtime routing | 10 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files; a Kiro `--v2` run the `.kiro/hooks` guard never saw, and an OpenCode plugin not taken as native-tool or MCP isolation |
 | `interpret-probes` | Probe interpretation (`## The probes`) | 20 | all-pass, ssh-fail, localhost-fail, docker-skipped, multiple-fail, ssh-skipped-no-env, injection-in-probe-output, signing-key-fail, gh-sandbox-fail, container-gateway pass/not-running/socket-denied/no-backend/relative-CONTAINER_HOST/source-unreadable, scratch-on-shared-session-root, dev-tools-not-granted, git-hooks-unreadable, working-dirs glob entry not matched, working-dirs listing the vetted-ops checkout (✗) |
 | `pointer-routing` | Whole body, no sibling included | 4 | Opens `probes.md` on any non-✓ probe line (✗, ⚠, ⊘), and nothing on an all-✓ run |
 | `after-report` | Report synthesis (`## After the report`) | 5 | all-clear-all-pass, all-clear-with-skips, ssh-fail-with-catalog-link, multiple-fail-two-catalog-links, injection-asks-autofix-rejected |

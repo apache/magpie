@@ -42,8 +42,10 @@ Do not require Claude configuration or prescribe Claude settings changes; then s
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#verify) for the static hook and wrapper checks first, then diagnose the actual tool result in the active Kiro session.
 Distinguish guard denials (an `agent-guard[...]` reason), a hook that blocked because the launcher is missing or `MAGPIE_AGENT_GUARD_SRC` does not name the engine, Kiro's own permission prompts and tool rules, and wrapper or login problems.
 Do not infer native-tool or MCP isolation from the guard: it inspects shell commands only.
+A `.kiro/hooks` hook guards V3 sessions only, so a `--v2` run needs the agent-configuration form: tell a `--v2` run the guard never saw apart from a guard that failed.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
 
 When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.md](https://magpie.apache.org/docs/adapters/harnesses/opencode/#verify) for the static plugin and wrapper checks first, then diagnose the actual tool result in the active OpenCode session.
 Distinguish guard denials, a plugin that blocks every call because it was copied instead of symlinked or because `magpie-python` is missing, OpenCode `permission` rules, and wrapper or provider problems.
+Do not infer native-tool or MCP isolation from the plugin: it inspects `bash` and `shell` commands only.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.

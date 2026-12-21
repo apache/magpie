@@ -35,10 +35,10 @@ Suites are currently implemented for:
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 68 cases across 11 steps (backport-check, classify-loop, deliver-note, guard-reroute, remove-ready-label, vetted-actions, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
-- **setup-isolated-setup-verify** — 54 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
+- **setup-isolated-setup-verify** — 55 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
 - **setup-isolated-setup-update** — 28 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
 - **setup-upgrade** — 44 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
-- **setup-isolated-setup-doctor** — 37 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
+- **setup-isolated-setup-doctor** — 39 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)

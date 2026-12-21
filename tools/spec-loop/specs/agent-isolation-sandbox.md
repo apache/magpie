@@ -1159,7 +1159,8 @@ The hook itself is specified under **Grok action guard** in `adoption-and-setup.
 
 The four `setup-isolated-setup-*` skills route Kiro CLI and OpenCode requests to `docs/adapters/harnesses/kiro.md` and `docs/adapters/harnesses/opencode.md`
 and stop before the Claude-specific procedure; `setup-upgrade` applies no `[bypass]` item on either, as on any harness other than Claude Code.
-For Kiro the install route proposes registering the guard hook from the agent-guard Kiro recipe, with `MAGPIE_AGENT_GUARD_SRC` set to the engine's `src` directory, then the `kiro-iso` clean-environment wrapper.
+For Kiro the install route proposes copying the `plugins/magpie-setup/templates/kiro-agent-guard-hook.json` template to `.kiro/hooks/magpie-agent-guard.json`, a workspace hook on the `shell` matcher, with `MAGPIE_AGENT_GUARD_SRC` set to the engine's `src` directory, then the `kiro-iso` clean-environment wrapper.
+That hook guards V3 sessions only: install, verify and doctor say that a `--v2` run needs the agent-configuration form, and doctor tells an unguarded `--v2` run apart from a guard failure.
 For OpenCode it proposes one symlink, never a copy, of the `plugin.js` guard plugin into the project or the user scope, never both, then the `opencode-iso` wrapper.
 Magpie adds no OS-level sandbox for either harness, the guard inspects shell commands only, and no Claude configuration is required or written.
 A harness with no paragraph in a skill's `runtime-routing.md` is not routed: the skill stops and reports that instead of falling into the Claude-specific procedure.

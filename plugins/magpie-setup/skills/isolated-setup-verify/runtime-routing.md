@@ -40,7 +40,7 @@ Do not require Claude configuration; then stop before the Claude-specific checks
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#verify): check that the guard hook is registered, that `magpie-python` is installed, that `MAGPIE_AGENT_GUARD_SRC` names the engine's `src` directory where Kiro runs, and that the clean-environment wrapper provides `kiro-iso`.
 Then probe one command Magpie permits (`git status --short`) and one known guard denial (`git commit --dry-run --no-verify -m hook-probe`, refused with `agent-guard[no-verify]`) through the active Kiro session.
 Where a Kiro agent configuration exists, offer `sandbox-lint --kiro` and `permission-audit audit-kiro` on it.
-Report static and live checks separately, including any checks not run and the documented limits: Magpie adds no OS-level sandbox, and the guard inspects shell commands only.
+Report static and live checks separately, including any checks not run and the documented limits: Magpie adds no OS-level sandbox, the guard inspects shell commands only, and a `.kiro/hooks` hook guards V3 sessions only, so a `--v2` run needs the agent-configuration form.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
 
 When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.md](https://magpie.apache.org/docs/adapters/harnesses/opencode/#verify): check that `plugin.js` is a symlink, not a copy, from the framework checkout in exactly one of `.opencode/plugin/` and `~/.config/opencode/plugin/`, that `magpie-python` is installed, and that the clean-environment wrapper provides `opencode-iso`.
