@@ -543,6 +543,8 @@ trustworthy as it grows.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
+  Its report goes to the job summary and, in a collapsible group, to the
+  job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
   is measured against its own body cap instead of 5,000 tokens: a skill over
   the budget, whose remaining body is safety text or text every run reads, is
