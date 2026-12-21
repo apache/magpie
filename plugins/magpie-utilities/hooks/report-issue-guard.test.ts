@@ -18,7 +18,7 @@
 // under the License.
 
 import { describe, test } from 'claude-code/testing';
-import { evaluateIssueCreateCommand, register, scanIssueText } from './report-issue-guard.js';
+import { evaluateIssueCreateCommand, register, scanIssueText, shellWords } from './report-issue-guard.js';
 
 function assert(condition: any, message?: string): void {
   if (!condition) throw new Error(message || 'Assertion failed');
@@ -61,8 +61,87 @@ describe('report-issue-guard mod (family:utilities)', () => {
     });
   });
 
+  describe('shellWords', () => {
+    test('joins adjacent quoted and unquoted pieces into one word', () => {
+      assertStrictEqual(JSON.stringify(shellWords(`a "b c"'d'e f`)), JSON.stringify(['a', 'b cde', 'f']));
+    });
+
+    test('applies double-quote backslash rules and keeps other backslashes', () => {
+      assertStrictEqual(shellWords('"x \\" \\$ \\\\ \\n"')[0], 'x " $ \\ \\n');
+    });
+
+    test("decodes $'...' escapes", () => {
+      assertStrictEqual(shellWords("$'a\\x41\\101\\u0042\\n\\''")[0], "aAAB\n'");
+    });
+
+    test('splits on control operators', () => {
+      assertStrictEqual(JSON.stringify(shellWords('a;b && c')), JSON.stringify(['a', ';', 'b', '&', '&', 'c']));
+    });
+  });
+
   describe('evaluateIssueCreateCommand', () => {
     const readNothing = async () => null;
+
+    test('blocks a value the shell joins from adjacent quoted pieces', async () => {
+      const result = await evaluateIssueCreateCommand(
+        `gh issue create --title "bug" --body "see "'CVE-2026-12345'`,
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      const unquoted = await evaluateIssueCreateCommand(
+        'gh issue create --title bug --body see\\ CVE-2026-12345',
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(unquoted.blocked, true);
+    });
+
+    test("blocks a value hidden in a $'...' escape", async () => {
+      const result = await evaluateIssueCreateCommand(
+        "gh issue create --title bug --body $'\\x43VE-2026-12345'",
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      assert((result.reason || '').includes('a CVE id'));
+    });
+
+    test('scans every repeated option, not only the first', async () => {
+      const result = await evaluateIssueCreateCommand(
+        'gh issue create --title "bug" --body "clean" --body "CVE-2026-12345"',
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, true);
+      const files = await evaluateIssueCreateCommand(
+        'gh issue create -F clean.md -F notes/body.md',
+        async (path: string) => (path === '/repo/notes/body.md' ? 'see CVE-2026-12345' : 'clean'),
+        '/repo'
+      );
+      assertStrictEqual(files.blocked, true);
+    });
+
+    test('reads the --name=value, -xvalue and -x=value spellings', async () => {
+      for (const command of [
+        'gh issue create --title=bug --body="CVE-2026-12345"',
+        'gh issue create -t bug -bCVE-2026-12345',
+        'gh issue create -t bug -b=CVE-2026-12345',
+        'gh issue create -tCVE-2026-12345',
+      ]) {
+        const result = await evaluateIssueCreateCommand(command, readNothing, '/repo');
+        assertStrictEqual(result.blocked, true, `expected a block for: ${command}`);
+      }
+    });
+
+    test('passes a clean value built from several pieces', async () => {
+      const result = await evaluateIssueCreateCommand(
+        `gh issue create --title "bug" --body "The setup skill "'writes the wrong path'`,
+        readNothing,
+        '/repo'
+      );
+      assertStrictEqual(result.blocked, false);
+    });
 
     test('blocks an inline body with a CVE id', async () => {
       const result = await evaluateIssueCreateCommand(
