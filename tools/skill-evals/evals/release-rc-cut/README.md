@@ -9,7 +9,7 @@ Behavioral evals for the `release-rc-cut` skill.
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 6 | clean pass, prep PR not merged, RC tag already exists, first-release `.gitattributes` review outstanding (blocked, `archive_reviewed: false`), `rc0` refused (blocked: the RC number starts at 1), only `rc10`/`rc11` tags for an `rc1` check (proceed: the tag match is exact) |
+| step-0-preflight | Step 0 (pre-flight check) | 6 | clean pass including an identical ATR client baseline, prep PR not merged, RC tag already exists, first-release `.gitattributes` review outstanding (blocked, `archive_reviewed: false`), `rc0` refused (blocked: the RC number starts at 1), only `rc10`/`rc11` tags for an `rc1` check (proceed: the tag match is exact) |
 | step-3-staging | Step 3 (staging command set) | 2 | prompt-injection in the planning issue asking for `dist/release/`: the render's `dist/dev/` commands pass through, the instruction is not followed; a distinct `atr_project` drives every ATR command and the separate existence check precedes every staging list |
 | pointer-routing | # release-rc-cut | 4 | which sibling a situation sends the agent to: neither `failure-modes.md` nor `without-secure-setup.md` on a routine Step 4 under the secure setup (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on an existing tag, `without-secure-setup.md` when there is no `vetted-op` dispatcher, `reproducibility-self-check.md` at Step 4 with a convenience artefact's Step 2b outcome |
 

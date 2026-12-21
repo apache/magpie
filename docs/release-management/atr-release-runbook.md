@@ -227,20 +227,18 @@ Before you start, confirm:
 
 The [`atr` client](https://github.com/apache/tooling-releases-client)
 lets you drive a release from the machine where the artefacts were
-built. Install it once:
+built. Install it as a uv tool so the release pre-flight can verify the exact commit uv recorded:
 
 ```bash
-# Option 1 — uv (recommended)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv tool install "apache-trusted-releases @ git+https://github.com/apache/tooling-releases-client"
-
-# Option 2 — pip in a venv
-python3 -m venv venv && source venv/bin/activate
-pip3 install -U pip setuptools wheel
-pip3 install "git+https://github.com/apache/tooling-releases-client"
-
-atr --version
 ```
+
+If you previously installed the client with `pip`, reinstall it as a uv tool with the command above, because the pre-flight reads only uv's tool receipt.
+The client has no released versions yet, and its package version does not distinguish Git installs.
+The six ATR-backed skill pre-flights therefore ask the RM to compare uv's recorded commit with `atr_client_min_commit` on the machine where `atr` will run.
+A known older client or an HTTP 404/422 for an unverifiable commit blocks; network errors, timeouts, rate limits, server errors and other unavailable compare responses produce a visible manual-check warning.
+See the [ATR client baseline pre-flight](atr-client-preflight.md) for every outcome.
 
 Authenticate against the ATR deployment (get the PAT from your
 profile page in the ATR web UI):

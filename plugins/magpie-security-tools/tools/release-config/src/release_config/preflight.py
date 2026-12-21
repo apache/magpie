@@ -67,6 +67,8 @@ SKILLS = (
     "prepare",
 )
 
+ATR_CLIENT_SKILLS = frozenset({"rc-cut", "vote-draft", "vote-tally", "promote", "archive-sweep", "keys-sync"})
+
 
 def normalise_skill(name: str) -> str:
     short = name.split(":", 1)[-1]
@@ -685,6 +687,8 @@ CHECKS: dict[str, Callable[[Loaded, argparse.Namespace, Result], None]] = {
 def preflight(skill: str, cfg: Loaded, args: argparse.Namespace) -> dict[str, Any]:
     result = Result(skill)
     CHECKS[skill](cfg, args, result)
+    if skill in ATR_CLIENT_SKILLS:
+        result.values["atr_client_min_commit"] = cfg.raw.get("atr_client_min_commit")
     return result.as_dict()
 
 

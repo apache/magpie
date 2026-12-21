@@ -243,6 +243,10 @@ uv run --project <framework>/tools/release-config release-config preflight \
   --skill keys-sync [--fingerprint <fp>] [--keys-url <url>] [--keyserver <host>] > <scratch>/keys-preflight.json
 ```
 
+Before emitting any `atr` command, give the RM the [ATR client baseline check](../../../../docs/release-management/atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
+
 It resolves the fingerprint, `keys_file_url` and `keyserver` from the flags, the config's Signing section and the RM's `user.md`,
 and prints `{"ok", "blockers", "warnings", "values"}`.
 Surface `warnings` and carry on.

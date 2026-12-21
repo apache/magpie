@@ -237,6 +237,10 @@ uv run --project <framework>/tools/release-config release-config preflight \
   > <scratch>/vote-tally-preflight.json
 ```
 
+Before emitting any `atr` command, give the RM the [ATR client baseline check](../../../../docs/release-management/atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
+
 It covers the RC identifier format (see *Inputs*), the required config keys,
 the pinning of an ASF project (`project.md` → `organization: ASF`) to `dev-list-vote`,
 the roster at `release_approver_roster_path` and the approval window.

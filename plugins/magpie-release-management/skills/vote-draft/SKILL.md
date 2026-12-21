@@ -244,6 +244,8 @@ uv run --project <framework>/tools/release-config release-config preflight \
   > <scratch>/vote-draft-preflight.json
 ```
 
+Before any `atr` command, give the RM the [ATR client baseline check](../../../../docs/release-management/atr-client-preflight.md); stop on its blockers, but a missing result is not a Step 0 blocker.
+
 It covers the RC identifier format, the required config keys and the 72-hour vote-window floor.
 
 Then read what the tool cannot see:

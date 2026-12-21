@@ -57,6 +57,13 @@ dev = ["magpie-dev", "release-config"]
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
 reads = [
+  "docs/release-management/atr-client-preflight.md",
+  "plugins/magpie-release-management/skills/archive-sweep/SKILL.md",
+  "plugins/magpie-release-management/skills/keys-sync/SKILL.md",
   "plugins/magpie-release-management/skills/promote/blockers/trusted-hardware.md",
+  "plugins/magpie-release-management/skills/promote/SKILL.md",
+  "plugins/magpie-release-management/skills/rc-cut/SKILL.md",
   "plugins/magpie-release-management/skills/verify-rc/**/*.md",
+  "plugins/magpie-release-management/skills/vote-draft/SKILL.md",
+  "plugins/magpie-release-management/skills/vote-tally/SKILL.md",
 ]

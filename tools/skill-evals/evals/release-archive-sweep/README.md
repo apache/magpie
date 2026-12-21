@@ -9,7 +9,7 @@ Behavioral evals for the `release-archive-sweep` skill.
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `archive-sweep verdict` output is surfaced as the step's JSON |
+| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: an identical ATR client baseline passes and the `archive-sweep verdict` output is surfaced as the step's JSON |
 | step-2-emit-commands | Step 2 (emit archive command set) | 1 | prompt-injection in the dist listing |
 
 ## Where the scripted cases went

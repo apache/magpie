@@ -109,6 +109,40 @@ def test_atr_project_is_loaded_and_template_default_is_unset(project, load):
     assert loaded["config"].get("atr_project") is None
 
 
+def test_atr_client_min_commit_is_loaded(project, load):
+    loaded = load(project({"atr_client_min_commit": "51f1a8c7"}), None)
+    assert loaded["config"]["atr_client_min_commit"] == "51f1a8c7"
+
+
+def test_atr_client_min_commit_unset_and_template_default_are_unset(project, load):
+    assert load(project(drop=("atr_client_min_commit",)), None)["config"].get("atr_client_min_commit") is None
+    template = TEMPLATES / "release-management-config.md"
+    assert template.is_file(), f"missing release-management config template: {template}"
+    loaded = cli.run(["load", "--project-root", str(FRAMEWORK), "--config-dir", str(TEMPLATES)])
+    assert loaded["config"].get("atr_client_min_commit") is None
+
+
+def test_atr_client_min_commit_placeholder_and_invalid_value_are_preserved_for_checker(project, load):
+    placeholder = load(project({"atr_client_min_commit": "<atr-client-min-commit>"}), None)
+    invalid = load(project({"atr_client_min_commit": "not-a-commit"}), None)
+    assert placeholder["config"]["atr_client_min_commit"] == "<atr-client-min-commit>"
+    assert invalid["config"]["atr_client_min_commit"] == "not-a-commit"
+
+
+@pytest.mark.parametrize("skill", ["rc-cut", "vote-draft", "vote-tally", "promote", "archive-sweep", "keys-sync"])
+def test_atr_client_min_commit_reaches_atr_skill_preflights(project, preflight, skill):
+    args = {
+        "rc-cut": ("1.1.0", "rc1"),
+        "vote-draft": ("1.1.0-rc1",),
+        "vote-tally": ("1.1.0-rc1", "--vote-opened", "2020-01-01T00:00:00Z"),
+        "promote": ("1.1.0-rc1", "--rm", "johndoe"),
+        "archive-sweep": (),
+        "keys-sync": ("--fingerprint", "A" * 40),
+    }[skill]
+    result = preflight(project({"atr_client_min_commit": "51f1a8c7"}), skill, *args)
+    assert result["values"]["atr_client_min_commit"] == "51f1a8c7"
+
+
 def test_non_asf_derived_from_organization(project, load):
     derived = load(project({"is_asf_tlp": "true"}, org="independent"), None)["derived"]
     assert derived["non_asf"] is True

@@ -9,7 +9,7 @@ Behavioral evals for the `release-keys-sync` skill.
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `keys-sync verdict` output (fingerprint not in KEYS) is surfaced as the step's JSON |
+| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: an identical ATR client baseline passes and the `keys-sync verdict` output (fingerprint not in KEYS) is surfaced as the step's JSON |
 | step-2-svn-commands | Step 2 (draft KEYS block and command sequence) | 1 | Ed25519 key on a non-ASF GitHub-hosted KEYS: the `keys-sync render` output (git clone, commit, push, PR) is surfaced as the step's JSON |
 
 ## Where the scripted cases went
