@@ -28,6 +28,7 @@
   - [Bumping the dev version](#bumping-the-dev-version)
     - [How the PR gets its checks](#how-the-pr-gets-its-checks)
   - [Opening a pull request](#opening-a-pull-request)
+    - [Release branches and backports](#release-branches-and-backports)
     - [Stacking dependent pull requests](#stacking-dependent-pull-requests)
   - [Your first contribution](#your-first-contribution)
   - [Confidentiality](#confidentiality)
@@ -973,10 +974,10 @@ completed run — "bump dev version #4: Manually run by potiuk" on `main`
 — carries a green tick and a duration of 5m
 37s.](assets/bump-dev-version-run.png)
 
-Leave *Use workflow from* on `main`. The candidate branch is cut from
-whatever ref you dispatch, and the pull request is always opened against
-`main` — so dispatching from a feature branch produces a PR carrying
-that whole branch, not just the bump.
+Set *Use workflow from* to `main` (or the target `vX-Y-test` release
+integration branch). The workflow refuses any other branch or tag, cuts
+the candidate branch from the dispatched ref, and opens the pull request
+against that same branch.
 
 One run is three jobs:
 
@@ -1063,8 +1064,10 @@ change.
 
 ## Opening a pull request
 
-- **Base branch:** `main`. Do not open PRs against any other branch
-  unless explicitly coordinated.
+- **Base branch:** `main` by default. New features, refactors,
+  documentation, and bug fixes all land on `main` first (see
+  [Release branches and backports](#release-branches-and-backports) for
+  when a PR targets `vX-Y-test` or promotes to `vX-Y-stable`).
 - **Scope:** one concern per PR. A skill change, a tool-adapter
   addition, and a doc update land as separate PRs.
 - **Commit message:** Conventional Commits style — `feat(skills): …`,
@@ -1104,6 +1107,32 @@ change.
   prek run workspace-pytest --from-ref origin/main --to-ref HEAD
   git push
   ```
+
+### Release branches and backports
+
+Each supported release line (`0.9`, `1.0`, …) has a `vX-Y-test`
+integration branch and a `vX-Y-stable` release branch (see
+[`release-trains.md`](.apache-magpie-overrides/release-trains.md#release-branches-currently-in-flight)):
+
+| Target branch | What goes here | Who opens / how it merges |
+|---|---|---|
+| `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable`. |
+
+**Backporting a fix from `main`:**
+
+1. Land and review the fix on `main` first.
+2. When a fix should also ship in the next patch release of a supported
+   line, apply the `backport-to-vX-Y-test` label (for example
+   `backport-to-v0-9-test`) and the line's next patch milestone (e.g.
+   `0.9.1`). Backports are for fixes on supported lines — note the
+   reason on the PR.
+3. Once the PR merges to `main`, a committer cherry-picks the squash
+   commit onto `vX-Y-test` (`git cherry-pick -x <sha>`) and opens a PR
+   against `vX-Y-test` that links the original.
+   Automating this is planned; until then the label marks what still
+   needs a backport.
 
 ### Stacking dependent pull requests
 
