@@ -596,7 +596,10 @@ trustworthy as it grows.
   since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
   A dispatched run's checks reach no PR, so each of those workflows posts its
   result as commit statuses under the required checks' names
-  (`dispatch-statuses.yml`), and `dispatch-pr-ci.yml` deletes the held runs and
+  (`dispatch-statuses.yml`); `dispatch-pr-ci.yml` posts those checks as
+  `pending` as soon as it dispatches each run, linked to the run and then to the
+  check's job once the run has planned it, so the PR never
+  looks green while checks are still running. It also deletes the held runs and
   comments on the PR with a link to each dispatched run; when a dispatch fails it keeps the held runs.
   `skill-size` is dispatched only when the PR changes a `SKILL.md`,
   `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise it posts that
