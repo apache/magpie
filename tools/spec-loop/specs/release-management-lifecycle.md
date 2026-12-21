@@ -181,6 +181,14 @@ code lands.
   (`promote verdict` / `render`, #1618), and the `[ANNOUNCE]` body and
   site-bump PR (`announce-draft verdict` / `render`, #1618), each refusing
   (exit `2`) what the skill must refuse.
+  Under `vote_backend = atr`, `vote-draft render --step 2` requires
+  `atr_platform_url`, `--atr-revision` and `--atr-vote-mode` (`email` or
+  `trusted`), derives the vote page (`https://<host>/vote/<atr_project>/<version>`)
+  and file manifest (`https://<host>/manifest/<atr_project>/<version>/<revision>`)
+  links, fills them plus the vote-mode instructions into the default or
+  canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
+  variable, and emits `atr vote start … --body-file <atr_body_file>` with
+  the headerless `atr_vote_body` (#3172).
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible

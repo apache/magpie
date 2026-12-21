@@ -393,8 +393,9 @@ the binding votes.
    [`release-vote-draft`](../../plugins/magpie-release-management/skills/vote-draft/SKILL.md).
    It produces the subject
    (`[VOTE] Release Apache Magpie <version> from <version>-rcN`) and
-   body — pointing voters at the ATR candidate page and its check
-   results, and carrying the **How to verify this candidate** section
+   body — pointing voters at the ATR vote page and file manifest
+   (derived from `atr_platform_url`, `atr_project`, the version and the
+   ATR revision), and carrying the **How to verify this candidate** section
    every Magpie `[VOTE]` has: the reproducibility record (source
    commit, `SOURCE_DATE_EPOCH`, sha512 from the planning issue), the
    agentic one-liner
@@ -402,24 +403,30 @@ the binding votes.
    human-readable page
    ([`manual-release-process.md` § Manual verification](manual-release-process.md#manual-verification--what-a-voter-runs-before-1)
    at the RC tag), the [reproducibility background](reproducibility.md),
-   and the voter-obligation sentence. ATR's default vote text links
-   only the candidate page, so **the drafted body is what the RM
-   supplies to ATR** (the client's body option or the vote form on the
-   candidate page; confirm with `atr vote start --help`) — do not let
-   the default stand.
+   and the voter-obligation sentence. Pass `--atr-vote-mode` (the ATR
+   project policy's `policy_vote_mode`: `email` or `trusted`) and
+   `--atr-revision`; the render fills the ATR links, refuses any leftover
+   `{{...}}` ATR variable, and returns `atr_vote_body` with the
+   `--body-file <scratch>/atr-vote-body.txt` command. Save that body to
+   the file — **the drafted body is what the RM supplies to ATR**, so
+   ATR's fixed project template never replaces the project's own vote
+   content.
 2. **Start the vote in ATR.** The RM triggers the vote for the
    composed candidate; ATR sends the `[VOTE]` email to
    `dev@magpie.apache.org` and opens the tabulation. Starting the
    vote is an **RM action** — the agent drafts, the RM starts:
 
    ```bash
-   # atr vote start PROJECT VERSION REVISION -m LIST [--duration H] [--subject S] [CONCERNS-NOTED]
+   # atr vote start PROJECT VERSION REVISION -m LIST [--duration H] [--subject S] [--body-file F] [CONCERNS-NOTED]
    # REVISION comes from `atr revisions "${ATR_PROJECT}" "${VERSION}"` (or the candidate page).
+   # Save the render's atr_vote_body to "${ATR_BODY_FILE}" first; --body-file sends it verbatim.
    # If `atr check concerns` flagged non-blocking concerns, start the vote WITH the
    # concerns-noted flag so they're acknowledged in the thread (see `atr vote start --help`).
+   ATR_BODY_FILE=<scratch>/atr-vote-body.txt
    atr vote start "${ATR_PROJECT}" "${VERSION}" <revision> \
      -m dev@magpie.apache.org --duration "${VOTE_WINDOW_HOURS:-72}" \
-     --subject "[VOTE] Release Apache Magpie ${VERSION} from ${RC_TAG}"
+     --subject "[VOTE] Release Apache Magpie ${VERSION} from ${RC_TAG}" \
+     --body-file "${ATR_BODY_FILE}"
    ```
 3. **72-hour window** (Step 8). Minimum per
    [release-policy § release approval](https://www.apache.org/legal/release-policy.html#release-approval);

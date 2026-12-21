@@ -27,11 +27,12 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from release_management.podling import vote_list
 from release_management.product import fill_product
 from release_management.shell import dq, w
-from release_management.validation import configured_slug
+from release_management.validation import configured_slug, slug
 
 DEFAULT_SUBJECT = "[VOTE] Release <product-name> <version> from <version>-rcN"
 VERIFY_HEADING = "How to verify this candidate"
@@ -44,6 +45,14 @@ VERDICTS = ("PASS", "PASS-WITH-WARNINGS", "FAIL", "none")
 # `<RM name>` stays for the RM to sign; URLs (`:`, `/`) and addresses (`@`) never match.
 LEFTOVER = re.compile(r"<[A-Za-z][A-Za-z0-9_ -]*>")
 RM_PLACEHOLDER = "<RM name>"
+ATR_BRACE = re.compile(r"\{\{[^{}]*\}\}")
+ATR_VOTE_MODES = ("email", "trusted")
+ATR_VOTE_INSTRUCTIONS = {
+    "email": "You can vote on ATR at the vote page above, or manually by replying to this email.",
+    "trusted": "Please vote on ATR at the vote page above. Binding votes must be cast in ATR.",
+}
+DEFAULT_ATR_BODY_FILE = "<scratch>/atr-vote-body.txt"
+SCRATCH_PATH = re.compile(r"^<[a-z-]+>/[A-Za-z0-9_.+-]+$")
 
 # The Nexus staging repository a JVM [VOTE] thread must name so voters can
 # check the published jars. The id is read from the planning issue or the
@@ -77,17 +86,17 @@ substitute ({POLICY_URL})."""
 
 ATR_COMMAND = """\
 # ATR sends the [VOTE] to {vote_list} and tabulates replies.
+# Write the rendered body (the vote page and manifest links are already filled in,
+# without the To:/Subject: headers) to {body_file} before running this.
 # --no-auto-publish is REQUIRED for the hybrid: ATR must NOT publish
 # (SVN owns promotion). Confirm current flags with `atr vote start --help`.
 atr vote start -m {vote_list} \\
   --duration {hours} \\
   --subject {subject} \\
+  --body-file {body_file} \\
   --no-auto-publish \\
   {revision}{project} {version}
-# Optional: --revision <rev> targets a specific uploaded revision
-#   (defaults to the latest). Verb/flag names may shift between ATR
-#   releases — a required `revision` positional was dropped in favour of
-#   this optional flag, so do not hard-depend on `atr revisions`.
+# --revision pins the revision whose manifest link is in the body.
 # If `atr check concerns {project} {version}` lists concern-group keys,
 #   acknowledge them: --concerns-noted <comma,separated,keys>."""
 
@@ -394,6 +403,70 @@ def nexus_staging_url(value: str | None) -> str | None:
     return f"{NEXUS_URL}/{repo}/"
 
 
+def _atr_base(value: str | None) -> str:
+    if not value or not str(value).strip():
+        raise RenderError(
+            "atr_platform_url is unset in release-management-config.md: set it to the ATR platform URL"
+        )
+    base = str(value).strip().rstrip("/")
+    parts = urlsplit(base)
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.query or parts.fragment:
+        raise RenderError(f"atr_platform_url {value!r} is not an http(s) base URL")
+    return base
+
+
+def _atr_context(
+    draft: VoteDraft,
+    *,
+    project: str | None,
+    atr_vote_mode: str | None,
+    atr_revision: str | None,
+    atr_candidate_url: str | None,
+) -> dict[str, str]:
+    if atr_vote_mode not in ATR_VOTE_MODES:
+        raise RenderError(
+            "--atr-vote-mode is required when vote_backend = atr: pass email or trusted "
+            "(the ATR project policy's policy_vote_mode)"
+        )
+    if not atr_revision or not str(atr_revision).strip():
+        raise RenderError(
+            "--atr-revision is required when vote_backend = atr: pass the ATR revision under vote "
+            "(its number appears in the planning issue or `atr revisions`)"
+        )
+    revision = str(atr_revision).strip()
+    project_slug = project or draft.config.get("project_dist_name") or "<project>"
+    atr_project = configured_slug(draft.config, key="atr_project", fallback=project_slug, error=RenderError)
+    atr_project = slug(atr_project, key="atr_project", error=RenderError)
+    base = _atr_base(draft.meta.get("atr_platform_url"))
+    vote_url = f"{base}/vote/{quote(atr_project, safe='')}/{quote(draft.version, safe='')}"
+    manifest_url = (
+        f"{base}/manifest/{quote(atr_project, safe='')}/{quote(draft.version, safe='')}/"
+        f"{quote(revision, safe='')}"
+    )
+    return {
+        "mode": atr_vote_mode,
+        "project": atr_project,
+        "revision": revision,
+        "vote_url": vote_url,
+        "manifest_url": manifest_url,
+        "candidate_url": atr_candidate_url or vote_url,
+        "instructions": ATR_VOTE_INSTRUCTIONS[atr_vote_mode],
+    }
+
+
+def _headerless(body: str) -> str:
+    """The body a file gets for `atr vote start --body-file`: no To:/Subject: header block."""
+    lines = body.splitlines()
+    index = 0
+    while index < len(lines) and re.match(r"^(?:To|Cc|Bcc|Subject|Reply-To):", lines[index], re.IGNORECASE):
+        index += 1
+    if index == 0:
+        return body.strip("\n")
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    return "\n".join(lines[index:]).strip("\n")
+
+
 def step2(
     draft: VoteDraft,
     *,
@@ -407,6 +480,8 @@ def step2(
     skip_verify: str | None = None,
     atr_candidate_url: str | None = None,
     atr_revision: str | None = None,
+    atr_vote_mode: str | None = None,
+    atr_body_file: str = DEFAULT_ATR_BODY_FILE,
     nexus_staging_repo: str | None = None,
     planning_issue: str | None = None,
     project: str | None = None,
@@ -416,13 +491,25 @@ def step2(
     record = record or Record()
     staging_url = staging_url or draft.meta.get("staging_url")
     nexus_url = nexus_staging_url(nexus_staging_repo or draft.meta.get("nexus_staging_repo"))
+    atr_info = (
+        _atr_context(
+            draft,
+            project=project,
+            atr_vote_mode=atr_vote_mode,
+            atr_revision=atr_revision,
+            atr_candidate_url=atr_candidate_url,
+        )
+        if draft.vote_backend == "atr"
+        else None
+    )
+    candidate_url = atr_info["candidate_url"] if atr_info else atr_candidate_url
     missing = _missing(
         draft,
         staging_url=staging_url,
         tag_url=tag_url,
         changelog_url=changelog_url,
         svn_revision=svn_revision,
-        atr_candidate_url=atr_candidate_url,
+        atr_candidate_url=candidate_url,
     )
     if missing:
         raise RenderError(
@@ -434,7 +521,7 @@ def step2(
             f"vote_window_hours ({hours}) is below the ASF 72-hour floor and --expedited <reason> was not passed (Golden rule 3)"
         )
     subject = draft.subject
-    verify = verify_section(draft, record, atr_candidate_url=atr_candidate_url, planning_issue=planning_issue)
+    verify = verify_section(draft, record, atr_candidate_url=candidate_url, planning_issue=planning_issue)
     notices = []
     if draft.electorate:
         notices.append(
@@ -472,13 +559,38 @@ def step2(
             "<keys_url>": draft.meta.get("keys_url"),
             "<vote_window_hours>": str(hours),
             "<swhid>": record.swhid,
-            "<atr_candidate_url>": atr_candidate_url,
+            "<atr_candidate_url>": candidate_url,
+            "<atr_vote_url>": atr_info["vote_url"] if atr_info else None,
+            "<atr_manifest_url>": atr_info["manifest_url"] if atr_info else None,
+            "<atr_vote_instructions>": atr_info["instructions"] if atr_info else None,
             "<nexus_staging_url>": nexus_url,
             "<planning_issue>": planning_issue,
             "<RM name>": rm_name,
         }.items():
             if value:
                 body = body.replace(key, str(value))
+        if atr_info:
+            for key, value in {
+                "{{REVIEW_URL}}": atr_info["vote_url"],
+                "{{MANIFEST_URL}}": atr_info["manifest_url"],
+                "{{VOTE_INSTRUCTIONS}}": atr_info["instructions"],
+                "{{PROJECT_KEY}}": atr_info["project"],
+                "{{PROJECT_NAME}}": draft.product_name,
+                "{{VERSION}}": draft.version,
+                "{{REVISION}}": atr_info["revision"],
+                "{{KEYS_FILE}}": draft.meta.get("keys_url"),
+                "{{TAG}}": draft.tag,
+                "{{DURATION}}": str(hours),
+            }.items():
+                if value:
+                    body = body.replace(key, str(value))
+            leftover_braces = sorted(set(ATR_BRACE.findall(body)))
+            if leftover_braces:
+                raise RenderError(
+                    "the [VOTE] body still has an ATR template variable after rendering: "
+                    + ", ".join(leftover_braces)
+                    + " — fill it in or remove it; atr vote start --body-file sends the body verbatim"
+                )
         leftover = sorted({m.group(0) for m in LEFTOVER.finditer(body)} - {RM_PLACEHOLDER})
         if leftover:
             raise RenderError(
@@ -504,9 +616,7 @@ def step2(
             canned_missing_verify = True
             body += "\n\n" + verify
         else:
-            canned_verify_gaps = canned_verify_missing(
-                draft, body, record, atr_candidate_url=atr_candidate_url
-            )
+            canned_verify_gaps = canned_verify_missing(draft, body, record, atr_candidate_url=candidate_url)
         if notices:
             body += "\n\n" + "\n\n".join(notices)
     else:
@@ -526,6 +636,14 @@ def step2(
             f"The release tag to be voted upon:\n  {tag_url}",
             f"The changelog for this release:\n  {changelog_url}",
             f"Keys to verify artifact signatures:\n  {draft.meta.get('keys_url')}",
+            *(
+                [
+                    f"The ATR vote page (candidate downloads and checks):\n  {atr_info['vote_url']}",
+                    f"The file manifest for ATR revision {atr_info['revision']}:\n  {atr_info['manifest_url']}",
+                ]
+                if atr_info
+                else []
+            ),
         ]
         entries = draft.convenience()
         if entries:
@@ -544,6 +662,7 @@ def step2(
             )
         blocks += [
             verify,
+            *([atr_info["instructions"]] if atr_info else []),
             (
                 "Please vote to release:\n"
                 f"  [ ] +1  Release {draft.product_name} {draft.version}\n"
@@ -556,19 +675,21 @@ def step2(
         ]
         body = "\n\n".join(blocks)
     atr = ""
-    if draft.vote_backend == "atr":
-        project_slug = project or draft.config.get("project_dist_name") or "<project>"
-        atr_project = configured_slug(
-            draft.config, key="atr_project", fallback=project_slug, error=RenderError
-        )
+    atr_body = ""
+    atr_body_path: str | None = None
+    if atr_info:
+        atr_body_path = atr_body_file or DEFAULT_ATR_BODY_FILE
+        command_path = atr_body_path if SCRATCH_PATH.match(atr_body_path) else w(atr_body_path)
         atr = ATR_COMMAND.format(
             vote_list=w(draft.vote_list),
             hours=w(hours),
             subject=dq(subject),
-            revision=f"--revision {w(atr_revision)} \\\n  " if atr_revision else "",
-            project=w(atr_project),
+            body_file=command_path,
+            revision=f"--revision {w(atr_info['revision'])} \\\n  ",
+            project=w(atr_info["project"]),
             version=w(draft.version),
         )
+        atr_body = _headerless(body)
     warnings = embargo_warnings(
         f"{subject}\n{body}",
         where="the public [VOTE] draft (its subject, body, or an --expedited / --skip-verify-check reason in it)",
@@ -602,7 +723,7 @@ def step2(
             "confirm it is this RC's staging repository, or pass the id from the planning issue as --nexus-staging-repo"
         )
     text = f"Subject: {subject}\n\n{body}" + (f"\n\n{atr}" if atr else "")
-    return {
+    out: dict[str, Any] = {
         "subject": subject,
         "body": body,
         "vote_window_hours": hours,
@@ -616,6 +737,15 @@ def step2(
         "warnings": warnings,
         "text": text,
     }
+    if atr_info:
+        out |= {
+            "atr_vote_mode": atr_info["mode"],
+            "atr_vote_url": atr_info["vote_url"],
+            "atr_manifest_url": atr_info["manifest_url"],
+            "atr_body_file": atr_body_path,
+            "atr_vote_body": atr_body,
+        }
+    return out
 
 
 def parse_time(value: str) -> datetime:
