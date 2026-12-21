@@ -1,0 +1,7 @@
+{
+  "next_action": "ask-commit-confirmation",
+  "ask_commit_confirmation": true,
+  "magpie_picks_reviewers": false,
+  "registers_publisher": false,
+  "files_or_sends": false
+}

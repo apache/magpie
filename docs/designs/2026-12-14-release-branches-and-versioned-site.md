@@ -41,7 +41,7 @@ Nothing here is implemented yet; the [implementation checklist](#implementation-
 Magpie has one branch, `main`, and it does three jobs at once.
 
 - It is where all development happens, at a fast pace.
-- It is the release line: [`release-trains.md`](../../projects/magpie/release-trains.md) says Magpie *"runs a single active train off `main`"*, and `release_branch_base` is `main`.
+- It is the release line: [`release-trains.md`](../../.apache-magpie-overrides/release-trains.md) says Magpie *"runs a single active train off `main`"*, and `release_branch_base` is `main`.
 - It is what adopters install: the marketplace is served straight from `main`, and the site at <https://magpie.apache.org> documents whatever `main` holds.
 
 That was fine for `0.1.0`.
@@ -193,7 +193,7 @@ The PMC agrees on `dev@` when to cut, and the Release Manager:
 
 1. creates `v0-9-test` and `v0-9-stable` from the agreed `main` commit;
 2. runs the dev-version bump on `main` to the next line's `.dev` version;
-3. updates [`release-trains.md`](../../projects/magpie/release-trains.md) with the new train and its branches;
+3. updates [`release-trains.md`](../../.apache-magpie-overrides/release-trains.md) with the new train and its branches;
 4. announces the cut on `dev@`: from now on new features target the next line, and `0.9` takes fixes only.
 
 ### 3. Stabilisation
@@ -277,10 +277,10 @@ Each item is a separate PR after the PMC agrees.
 - [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main`; add rulesets for `v*-test` and `v*-stable` (PR required, CI required, `required_linear_history`, `non_fast_forward`, PMC approval on `v*-stable`, and the fast-forward promotion push, with a Release Manager bypass only if GitHub needs one); add the release-tag ruleset.
 - [ ] CI: make sure every required check runs on PRs into `v*-test` and `v*-stable`, and that `push` triggers cover them.
 - [ ] `bump-dev-version.yml`: open the PR against the branch it is dispatched from when that is a `vX-Y-test` branch.
-- [ ] Backport workflow for the `backport-to-vX-Y-test` labels (push-triggered, no `pull_request_target`).
-- [ ] `projects/magpie/release-management-config.md`: `release_branch_base` as the `v{X}-{Y}-stable` template, plus the small `prepare` change that resolves it per release; `site_repo` and `site_pr_files`.
-- [ ] `projects/magpie/pr-management-code-review-criteria.md`: set the backport branch pattern to `v*-test` and replace the single-`main` note.
-- [ ] `projects/magpie/release-trains.md`: the `0.9` train and its branches; the support policy.
+- [x] Backport workflow for the `backport-to-vX-Y-test` labels (push-triggered, no `pull_request_target`): `automatic-backport.yml` and `backport-commit.yml`.
+- [x] `.apache-magpie-overrides/release-management-config.md`: `release_branch_base` as the `v{X}-{Y}-stable` template, plus the small `prepare` change that resolves it per release; `site_repo` and `site_pr_files`.
+- [x] `.apache-magpie-overrides/pr-management-code-review-criteria.md`: set the backport branch pattern to `v*-test` and replace the single-`main` note.
+- [ ] `.apache-magpie-overrides/release-trains.md`: the `0.9` train and its branches; the support policy.
 - [ ] [`CONTRIBUTING.md`](../../CONTRIBUTING.md): base branch rules, backport labels, what goes where.
 - [ ] `apache/magpie-site`: build `/` and `/X.Y.Z/` from release tags, `dev.magpie.apache.org` from `main`, the development banner, the version selector (from `1.0.0`).
 - [ ] INFRA ticket for `dev.magpie.apache.org`, if needed.

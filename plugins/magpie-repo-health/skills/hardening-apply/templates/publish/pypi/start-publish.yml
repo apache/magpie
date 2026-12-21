@@ -1,0 +1,76 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Starts a @@REGISTRY_TITLE@@ upload of one signed release tag (H-RL-09, H-RL-10).
+# It runs on the default branch, so a branch cannot change what it checks:
+# the tag must carry a signature from a key in the project's KEYS file and
+# point at a commit of the default branch. It then starts
+# publish-@@NAME@@.yml on the tag and passes its own run id, which the
+# upload workflow reads back before it builds anything.
+name: Start @@REGISTRY_TITLE@@ publish
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed release tag to publish
+        required: true
+        type: string
+      dry_run:
+        description: Build, verify and compare without uploading
+        required: true
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: start-@@NAME@@-publish
+  cancel-in-progress: false
+jobs:
+  check-and-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Require the default branch
+        run: test "${GITHUB_REF}" = "refs/heads/@@DEFAULT_BRANCH@@"
+      - name: Require a release tag name
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "${TAG}" =~ @@TAG_REGEX@@ ]] || { echo "::error::${TAG} is not a release tag"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag signature and its commit
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
+          mkdir -m 700 "${GNUPGHOME}"
+          curl -fsSL "@@KEYS_URL@@" | gpg --batch --import
+          git verify-tag "${TAG}"
+          git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" HEAD
+      - name: Start the publish on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          gh workflow run publish-@@NAME@@.yml --repo "${GITHUB_REPOSITORY}" --ref "${TAG}" \
+            -f starter_run_id="${GITHUB_RUN_ID}" -f dry_run="${DRY_RUN}"

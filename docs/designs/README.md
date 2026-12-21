@@ -33,6 +33,7 @@ what was designed and deliberately not built.
 | [Repository hardening in the repo-health family](2026-12-12-repo-hardening.md) | Proposed; tasks tracked in [apache/magpie#2885](https://github.com/apache/magpie/issues/2885) |
 | [OpenSandbox as the whole-agent boundary for 1.0](2026-12-08-opensandbox-integration.md) | Proposed; phase 1 launch-shape docs landed, tracks #2551 |
 | [Release branches, review rules and a versioned site](2026-12-14-release-branches-and-versioned-site.md) | Proposed, for discussion on `dev@` |
+| [Trusted publishing from a signed tag, in repository hardening](2026-12-20-trusted-publishing-hardening.md) | Proposed; tasks tracked as sub-issues of [apache/magpie#2885](https://github.com/apache/magpie/issues/2885) |
 
 One document per subject, describing the result rather than the phases it was
 built in.

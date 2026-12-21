@@ -1743,13 +1743,19 @@ def test_the_aqua_window_closes_when_it_loses_the_keyboard() -> None:
     assert "<Escape>" in bound, "the Aqua overlay no longer closes on Esc"
 
 
-def test_the_aqua_window_is_borderless_under_tk_9() -> None:
-    """The overlay covers the screen, not a titled window, on Tk 9 too.
+def test_the_aqua_window_covers_the_screen_borderless_under_tk_9() -> None:
+    """The overlay covers the screen, not a titled or tiny window, on Tk 9 too.
 
-    Tk 9 on Aqua ignores ``overrideredirect`` on its own: the overlay came
-    up as an ordinary window with a title bar and traffic lights, over part
-    of the screen. The ``plain`` MacWindowStyle has to be set, and before
-    ``overrideredirect``, while the window has not been mapped yet.
+    Tk 9 on Aqua does not apply ``overrideredirect`` to a window it has
+    not mapped since: the overlay came up as an ordinary window with a
+    title bar. Withdrawing and showing the window once, after
+    ``overrideredirect`` and the screen-sized ``geometry``, makes it
+    borderless at the full size (2056x1329+0+0 on Tk 9.0.4).
+
+    The ``plain`` MacWindowStyle is not the fix: under Tk 9.0.4 a window
+    with that style ignores ``geometry``, ``wm geometry``, ``minsize``
+    and a screen-sized child alike, and stays at Tk's default 200x200.
+    CI cannot draw an Aqua window, so the order is what is checked here.
     """
     window = SCRIPT.parent / "gpg-touch-overlay-window-macos.py"
     tree = ast.parse(window.read_text())
@@ -1758,22 +1764,29 @@ def test_the_aqua_window_is_borderless_under_tk_9() -> None:
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name == "build_window"
     )
-    style = [
-        node.lineno
+
+    def calls(name: str) -> list[int]:
+        return [
+            node.lineno
+            for node in ast.walk(build)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == name
+        ]
+
+    plain = [
+        node
         for node in ast.walk(build)
-        if isinstance(node, ast.Constant) and node.value == "::tk::unsupported::MacWindowStyle"
+        if isinstance(node, ast.Constant) and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
     ]
-    plain = [node for node in ast.walk(build) if isinstance(node, ast.Constant) and node.value == "plain"]
-    redirect = [
-        node.lineno
-        for node in ast.walk(build)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "overrideredirect"
-    ]
-    assert style and plain, "the Aqua overlay no longer sets the plain MacWindowStyle"
-    assert redirect and min(style) < min(redirect), (
-        "the plain MacWindowStyle is set after overrideredirect"
+    assert not plain, "the plain MacWindowStyle pins the Tk 9 overlay at 200x200"
+    redirect, geometry = calls("overrideredirect"), calls("geometry")
+    withdraw, deiconify = calls("withdraw"), calls("deiconify")
+    assert redirect and geometry and withdraw and deiconify, (
+        "the Aqua overlay no longer withdraws and re-shows itself once"
+    )
+    assert max(redirect[0], geometry[0]) < withdraw[0] < deiconify[0], (
+        "the window must be withdrawn after overrideredirect and geometry, then shown"
     )
 
 
@@ -2566,6 +2579,141 @@ def test_a_watcher_armed_mid_authentication_keeps_its_dismissal(
                 if watcher is not None:
                     watcher.terminate()
                     watcher.wait(timeout=5)
+
+
+@_needs_a_quiet_signer
+def test_a_watcher_counts_from_the_baseline_it_is_given(
+    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets
+) -> None:
+    """The count taken before the command started is the one that holds.
+
+    The command's connection is already open when the watcher starts, as
+    it is when ssh wins the race against a slow first ``lsof``. A watcher
+    that counted for itself would include it and never see it.
+    """
+    window, shown = _fake_window(tmp_path, 0)
+    path = agent_sock
+    (tmp_path / "runtime" / "magpie-gpg-touch").mkdir(parents=True)
+    env = {
+        **os.environ,
+        "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
+        "SSH_AUTH_SOCK": path,
+        "MAGPIE_GPG_TOUCH_OVERLAY": str(window),
+    }
+    env.pop("MAGPIE_GPG_TOUCH_WRAPPED_SIGNER", None)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(path)
+        server.listen()
+        before = _agent_socket_rows(path)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.connect(path)
+            accepted, _address = server.accept()
+            with accepted:
+                assert _wait_for(lambda: _agent_socket_rows(path) > before, timeout=5)
+                watcher = subprocess.Popen(
+                    ["bash", str(SCRIPT), "_watch"],
+                    env={**env, "MAGPIE_GPG_TOUCH_BASELINE": str(before)},
+                )
+                try:
+                    assert _wait_for(lambda: _showings(shown) >= 1, timeout=10), (
+                        "the watcher counted the connection it was waiting for"
+                    )
+                finally:
+                    watcher.terminate()
+                    watcher.wait(timeout=5)
+
+
+def _slow_first_lsof(tmp_path: Path, monkeypatch) -> None:
+    """Make the first ``lsof`` of a test slow, as on a loaded host.
+
+    Whichever count comes first then finishes well after a command started
+    beside it has connected. Sits in front of ``_isolated_agent_sockets``'
+    own stub, which keeps the scan to this test's sockets.
+    """
+    behind = shutil.which("lsof")
+    assert behind is not None, "macOS socket observation needs lsof"
+    slow = tmp_path / "slow-lsof"
+    slow.mkdir()
+    marker = tmp_path / "lsof-ran"
+    _executable(
+        slow / "lsof",
+        "#!/bin/sh\n"
+        f"if [ ! -e '{marker}' ]; then : > '{marker}'; sleep 2; fi\n"
+        f"exec '{behind}' \"$@\"\n",
+    )
+    monkeypatch.setenv("PATH", f"{slow}:{os.environ['PATH']}")
+
+
+def _hold_a_connection(path: str, seconds: float) -> str:
+    """A shell command that connects to *path* and holds it, like ssh waiting on a touch."""
+    return (
+        f"'{sys.executable}' -c 'import socket, time; "
+        f"s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); "
+        f's.connect("{path}"); time.sleep({seconds})\''
+    )
+
+
+@_needs_a_quiet_signer
+@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+def test_wrap_counts_the_connections_before_the_program_starts(
+    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
+) -> None:
+    """A terminal `git pull` over ssh gets its window when ssh connects first."""
+    _slow_first_lsof(tmp_path, monkeypatch)
+    window, shown = _fake_window(tmp_path, 0)
+    path = agent_sock
+    runtime = tmp_path / "runtime"
+    env = {
+        **_wrap_env(runtime),
+        "SSH_AUTH_SOCK": path,
+        "MAGPIE_GPG_TOUCH_OVERLAY": str(window),
+    }
+    with (
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server,
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        server.bind(path)
+        server.listen()
+        accepted = pool.submit(server.accept)
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "wrap", "sh", "-c", _hold_a_connection(path, 5)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+        )
+        accepted.result(timeout=5)[0].close()
+    assert result.returncode == 0, result.stderr
+    assert _showings(shown) >= 1, "the wrapped ssh blocked with no window"
+
+
+@_needs_a_quiet_signer
+@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+def test_arm_counts_the_connections_before_the_command_starts(
+    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
+) -> None:
+    """An agent's `git push` gets its window when ssh connects first."""
+    _slow_first_lsof(tmp_path, monkeypatch)
+    window, shown = _fake_window(tmp_path, 0)
+    path = agent_sock
+    monkeypatch.setenv("SSH_AUTH_SOCK", path)
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_OVERLAY", str(window))
+    runtime = tmp_path / "runtime"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(path)
+        server.listen()
+        _arm_session(runtime, "sess-baseline", "git push origin main")
+        try:
+            # The command starts the moment the hook returns.
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(path)
+                accepted, _address = server.accept()
+                with accepted:
+                    assert _wait_for(lambda: _showings(shown) >= 1, timeout=10), (
+                        "the agent's ssh blocked with no window"
+                    )
+        finally:
+            _disarm_session(runtime, "sess-baseline")
 
 
 @_needs_a_quiet_signer

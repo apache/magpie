@@ -1,0 +1,152 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Starts the required checks of a pull request that a workflow opened with
+# `GITHUB_TOKEN`: the bump PRs (`bump-dev-version.yml`, `bump-hook-npm-pins.yml`)
+# and the backport PRs (`backport-commit.yml`).
+#
+# GitHub holds the `pull_request` runs of such a pull request for approval, so
+# it starts no checks of its own and would sit on "N of N required status
+# checks are expected". That token may start a `workflow_dispatch` run, so this
+# dispatches every workflow behind a required check (`ci.yml`, `rat.yml`,
+# `zizmor.yml`, and `skill-size.yml` when a skill or agent-instruction file
+# changed) on the PR branch. A dispatched run's checks reach no pull request,
+# so each of those workflows ends with a `report` job that posts its result as
+# commit statuses under the required checks' names (`dispatch-statuses.yml`).
+# This also comments the runs' links on the PR, and deletes the held runs, so
+# the PR opens ready with nothing to approve.
+#
+# These PRs used to open as drafts, for a maintainer to mark them ready, which
+# raised a real event that started the checks. On GitHub's pull request page
+# that button sits next to *Approve workflows*; pressing both started two runs,
+# and the one the concurrency group cancelled left its required checks failed.
+#
+# When a dispatch fails (for instance a base branch whose workflows predate the
+# `report` jobs), the held runs are kept, for a maintainer to approve as before;
+# the job summary says so.
+---
+name: dispatch PR CI
+
+on:  # yamllint disable-line rule:truthy
+  workflow_call:
+    inputs:
+      pr-url:
+        description: URL of the pull request in this repository whose checks to start.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Start the pull request's checks
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      # Dispatching the workflows behind the required checks, and deleting the
+      # held runs.
+      actions: write
+      # Reading the PR and its changed files.
+      contents: read
+      # The comment linking the dispatched runs.
+      pull-requests: write
+      # Posting the `skill-size` status when there is nothing to measure.
+      statuses: write
+    steps:
+      - name: Dispatch the required checks on the pull request branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          PR_URL: ${{ inputs.pr-url }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_URL" =~ ^${SERVER_URL}/${REPO}/pull/[0-9]+$ ]] \
+            || { echo "::error::Not a pull request of $REPO: $PR_URL"; exit 1; }
+          pr=$(gh pr view "$PR_URL" --repo "$REPO" \
+            --json headRefName,headRefOid,baseRefName,isCrossRepository)
+          branch=$(jq -r .headRefName <<< "$pr")
+          sha=$(jq -r .headRefOid <<< "$pr")
+          base=$(jq -r .baseRefName <<< "$pr")
+          [[ "$(jq -r .isCrossRepository <<< "$pr")" == "false" ]] \
+            || { echo "::error::$PR_URL is not from a branch of $REPO"; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Unexpected head of $PR_URL: $sha"; exit 1; }
+
+          # skill-size measures only skill and agent-instruction files (any
+          # `SKILL.md`, `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`). When the PR
+          # changes none, post its status here instead of starting a run.
+          changed=$(gh api "repos/$REPO/compare/$base...$sha" --jq '.files[].filename')
+          workflows=(ci.yml rat.yml zizmor.yml)
+          measured=false
+          if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$' <<< "$changed"; then
+            workflows+=(skill-size.yml)
+            measured=true
+          fi
+
+          # `gh workflow run` prints the new run's URL; keep them for the PR.
+          runs=""
+          failed=false
+          for workflow in "${workflows[@]}"; do
+            if run_url=$(gh workflow run "$workflow" --repo "$REPO" --ref "$branch" 2>&1); then
+              runs+="- \`$workflow\`: $run_url"$'\n'
+            else
+              failed=true
+              echo "::warning::Could not dispatch $workflow on $branch: $run_url"
+              runs+="- \`$workflow\`: could not be dispatched"$'\n'
+            fi
+          done
+          if [[ "$measured" == false ]]; then
+            gh api "repos/$REPO/statuses/$sha" -f state=success -f context=skill-size \
+              -f description="No skill or agent-instruction file changed" >/dev/null
+            runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
+          fi
+
+          # Link the dispatched runs from the PR: until they finish and post
+          # their statuses, the PR has no other way to reach them.
+          {
+            echo "The required checks of this commit run in these dispatched workflow runs."
+            echo "Each posts its result here as commit statuses when it finishes."
+            echo
+            printf '%s' "$runs"
+            if [[ "$failed" == true ]]; then
+              echo
+              echo "A dispatch failed, so this PR's held \`pull_request\` runs are kept:"
+              echo "a maintainer approves them to run the checks instead."
+            fi
+          } > "$RUNNER_TEMP/runs.md"
+          gh pr comment "$PR_URL" --repo "$REPO" --body-file "$RUNNER_TEMP/runs.md"
+          echo "Dispatched the checks of $PR_URL ($sha) on \`$branch\`." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$failed" == true ]]; then
+            echo "A dispatch failed: the held runs of $PR_URL are kept, approve them instead." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The `pull_request` runs of a PR that `GITHUB_TOKEN` opened or
+          # updated are held for approval. The dispatched runs above already
+          # check this commit, so delete the held ones: with nothing to approve,
+          # the PR shows no *Approve workflows* button. They appear a few
+          # seconds after the PR event, so keep looking for a minute.
+          held="repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&status=action_required"
+          for _ in $(seq 12); do
+            sleep 5
+            for id in $(gh api "$held" --jq '.workflow_runs[].id'); do
+              gh api -X DELETE "repos/$REPO/actions/runs/$id"
+              echo "Deleted the held run $id" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done

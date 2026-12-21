@@ -63,7 +63,11 @@ const CHECKS: ReadonlyArray<Check> = [
 
 const ISSUE_CREATE = /\bgh\s+issue\s+create\b/;
 const ALLOW_OVERRIDE = /\bMAGPIE_ALLOW_PUBLIC_SCRUB=1\b/;
-const SHELL_VALUE = String.raw`(?:"(?:\\.|[^"\\])*")|(?:'[^']*')|(?:\S+)`;
+const SHELL_OPERATORS = new Set([';', '&', '|', '(', ')', '<', '>', '\n']);
+const ANSI_C_ESCAPES: Record<string, string> = {
+  a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v',
+  '\\': '\\', "'": "'", '"': '"', '?': '?',
+};
 
 /**
  * Reports the Step 2 public-disclosure categories still present in a title or body.
@@ -83,26 +87,137 @@ export function scanIssueText(text: unknown): IssueCreateFinding[] {
   return found;
 }
 
-function stripQuotes(value: string): string {
-  if (value.length >= 2) {
-    const first = value[0];
-    const last = value[value.length - 1];
-    if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
-      return value.slice(1, -1);
+/** Decodes the body of a `$'...'` word from `start` (just past the opening quote); returns the text and the index past the closing quote. */
+function readAnsiC(command: string, start: number): [string, number] {
+  let out = '';
+  let i = start;
+  while (i < command.length && command.charAt(i) !== "'") {
+    const ch = command.charAt(i);
+    if (ch !== '\\' || i + 1 >= command.length) {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    const next = command.charAt(i + 1);
+    if (next in ANSI_C_ESCAPES) {
+      out += ANSI_C_ESCAPES[next];
+      i += 2;
+    } else if (next === 'x' && /^[0-9A-Fa-f]{1,2}/.test(command.slice(i + 2))) {
+      const hex = /^[0-9A-Fa-f]{1,2}/.exec(command.slice(i + 2))![0];
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 2 + hex.length;
+    } else if ((next === 'u' || next === 'U') && /^[0-9A-Fa-f]{1,8}/.test(command.slice(i + 2))) {
+      const hex = /^[0-9A-Fa-f]{1,8}/.exec(command.slice(i + 2))![0].slice(0, next === 'u' ? 4 : 8);
+      const code = parseInt(hex, 16);
+      out += code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      i += 2 + hex.length;
+    } else if (/[0-7]/.test(next)) {
+      const oct = /^[0-7]{1,3}/.exec(command.slice(i + 1))![0];
+      out += String.fromCharCode(parseInt(oct, 8) & 0xff);
+      i += 1 + oct.length;
+    } else {
+      out += `\\${next}`;
+      i += 2;
     }
   }
-  return value;
+  return [out, i + 1];
 }
 
-function optionValue(command: string, names: ReadonlyArray<string>): string | null {
-  for (const name of names) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const attached = new RegExp(`(?:^|\\s)${escaped}=(${SHELL_VALUE})`).exec(command);
-    if (attached?.[1]) return stripQuotes(attached[1]);
-    const spaced = new RegExp(`(?:^|\\s)${escaped}\\s+(${SHELL_VALUE})`).exec(command);
-    if (spaced?.[1]) return stripQuotes(spaced[1]);
+/**
+ * Splits a command into the words the shell passes on, so a value built from
+ * adjacent quoted and unquoted pieces (`"a "'b'c`) is read as the one argument
+ * `gh` receives. Handles single quotes, double quotes with their backslash
+ * rules, `$'...'` escapes, `$"..."`, and unquoted backslashes; control
+ * operators end a word and are returned as words of their own.
+ */
+export function shellWords(command: string): string[] {
+  const words: string[] = [];
+  let word = '';
+  let inWord = false;
+  const flush = () => {
+    if (inWord) words.push(word);
+    word = '';
+    inWord = false;
+  };
+  let i = 0;
+  while (i < command.length) {
+    const ch = command.charAt(i);
+    if (ch === "'") {
+      const end = command.indexOf("'", i + 1);
+      const stop = end === -1 ? command.length : end;
+      word += command.slice(i + 1, stop);
+      inWord = true;
+      i = stop + 1;
+    } else if (ch === '$' && command.charAt(i + 1) === "'") {
+      const [text, next] = readAnsiC(command, i + 2);
+      word += text;
+      inWord = true;
+      i = next;
+    } else if (ch === '"' || (ch === '$' && command.charAt(i + 1) === '"')) {
+      i += ch === '$' ? 2 : 1;
+      while (i < command.length && command.charAt(i) !== '"') {
+        if (command.charAt(i) === '\\' && i + 1 < command.length && '"\\$`\n'.includes(command.charAt(i + 1))) {
+          if (command.charAt(i + 1) !== '\n') word += command.charAt(i + 1);
+          i += 2;
+        } else {
+          word += command.charAt(i);
+          i += 1;
+        }
+      }
+      inWord = true;
+      i += 1;
+    } else if (ch === '\\') {
+      if (i + 1 < command.length && command.charAt(i + 1) !== '\n') word += command.charAt(i + 1);
+      inWord = inWord || command.charAt(i + 1) !== '\n';
+      i += 2;
+    } else if (SHELL_OPERATORS.has(ch)) {
+      flush();
+      words.push(ch);
+      i += 1;
+    } else if (/\s/.test(ch)) {
+      flush();
+      i += 1;
+    } else {
+      word += ch;
+      inWord = true;
+      i += 1;
+    }
   }
-  return null;
+  flush();
+  return words;
+}
+
+/**
+ * Every value given to one of the options, in each spelling `gh` accepts:
+ * `--name value`, `--name=value`, `-x value`, `-xvalue` and `-x=value`.
+ * Repeated options are all returned, so no occurrence goes unscanned.
+ */
+function optionValues(words: ReadonlyArray<string>, long: string, short: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i] ?? '';
+    if (word === long || word === short) {
+      const next = words[i + 1];
+      if (next !== undefined && !SHELL_OPERATORS.has(next)) {
+        values.push(next);
+        i += 1;
+      }
+    } else if (word.startsWith(`${long}=`)) {
+      values.push(word.slice(long.length + 1));
+    } else if (word.startsWith(short) && word.length > short.length && !word.startsWith('--')) {
+      const rest = word.slice(short.length);
+      values.push(rest.startsWith('=') ? rest.slice(1) : rest);
+    }
+  }
+  return values;
+}
+
+function isIssueCreate(command: string, words: ReadonlyArray<string>): boolean {
+  if (ISSUE_CREATE.test(command)) return true;
+  for (let i = 0; i + 2 < words.length; i += 1) {
+    if (/(?:^|\/)gh$/.test(words[i] ?? '') && words[i + 1] === 'issue' && words[i + 2] === 'create') return true;
+  }
+  return false;
 }
 
 function resolveBodyPath(workspaceDir: string, path: string): string {
@@ -121,16 +236,16 @@ export async function evaluateIssueCreateCommand(
   read: FsFileReader,
   workspaceDir: string
 ): Promise<{ blocked: boolean; reason?: string }> {
-  if (typeof command !== 'string' || !ISSUE_CREATE.test(command)) return { blocked: false };
+  if (typeof command !== 'string') return { blocked: false };
+  const words = shellWords(command);
+  if (!isIssueCreate(command, words)) return { blocked: false };
   if (ALLOW_OVERRIDE.test(command)) return { blocked: false };
 
   let text = '';
-  const title = optionValue(command, ['--title', '-t']);
-  if (title) text += `${title}\n`;
-  const inlineBody = optionValue(command, ['--body', '-b']);
-  if (inlineBody) text += `${inlineBody}\n`;
-  const bodyFile = optionValue(command, ['--body-file', '-F']);
-  if (bodyFile && bodyFile !== '-') {
+  for (const title of optionValues(words, '--title', '-t')) text += `${title}\n`;
+  for (const inlineBody of optionValues(words, '--body', '-b')) text += `${inlineBody}\n`;
+  for (const bodyFile of optionValues(words, '--body-file', '-F')) {
+    if (!bodyFile || bodyFile === '-') continue;
     try {
       const content = await read(resolveBodyPath(workspaceDir, bodyFile));
       if (content) text += `${content}\n`;
