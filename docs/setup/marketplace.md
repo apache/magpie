@@ -903,7 +903,7 @@ also inherit `author`, `homepage`, `repository`, and `license`. Bump
 same script runs as a prek hook in `--fix` mode, so a manifest left behind at
 the old version is regenerated in place and the run fails until the corrected
 file is staged. See
-[`release-management-config.md`](../../projects/magpie/release-management-config.md)
+[`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
 (`version_manifest_files`).
 
 ## Verification status
