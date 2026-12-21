@@ -608,8 +608,12 @@ trustworthy as it grows.
   once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
   `backport-commit.yml`, also run by hand from the Actions tab,
   cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
-  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR,
-  or comments the manual commands on the merged PR when the pick conflicts. On an ordinary PR the required `skill-size` job still
+  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR
+  in the milestone of the version the target releases next (its `project.version` without `.dev`,
+  checked after setting since GitHub drops a milestone it may not set; a missing one only warns),
+  or comments the manual commands on the merged PR when the pick conflicts.
+  After a line's release is announced, the `release-announce-draft` override moves its `vX-Y-test`
+  to the next patch's dev version and has the next milestone created. On an ordinary PR the required `skill-size` job still
   runs, but skips its setup and measurement when none of those files, the
   checker or the workflow changed.
   A green PR check is therefore not a
