@@ -24,7 +24,13 @@ The uploaded candidate is the one `release-vote-draft` votes on;
 `atr vote start` targets the latest uploaded revision by default (its `--revision` flag is optional),
 so there is no separate revision id to capture here.
 
-The block is a proposal like the rest; the RM runs it on their machine under their own ATR credentials.
+The block is a proposal like the rest; the RM runs it in their own terminal under their own ATR credentials.
+The `atr` client's config (like `gh`'s token) is unreadable inside an agent sandbox, so never run credentialed `atr` commands from the agent — emit them for the RM's own terminal only, or they will fail or appear to hang.
+
+**Pre-upload SSH check (for `atr rsync`).** Before uploading via `atr rsync`, suggest a dry `ssh -p 2222 <uid>@<host>` login so a missing key does not fail mid-upload with `Permission denied (publickey)`. Persistent SSH keys can only be added in the web UI at `https://<host>/keys/ssh/add`.
+
+**Step order and blocker checks.** `atr release commit` creates a new revision and re-runs checks, so emit `atr release start` → `atr release commit` → upload → `atr check status` / `atr check wait` (not commit after upload). If `atr check blockers` reports *"No blocker check results found for revision N"*, that is ambiguous between no blockers and checks not run yet — confirm with `atr check status` before starting the vote.
+
 When the RM has not authenticated the client yet, emit `atr set asf.uid <asf-id>`, `atr set tokens.pat` and `atr jwt refresh` ahead of `atr_project_check`, which needs a signed-in client too,
 with no token value: with none, `atr set tokens.pat` prompts without echoing (`--stdin` reads a pipe), and a token passed as an argument lands in shell history and the process list.
 Never emit or accept a command that carries the token itself (`atr set tokens.pat <value>`, `atr set tokens.jwt <value>`).
