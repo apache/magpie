@@ -590,16 +590,23 @@ trustworthy as it grows.
   npm pins in hooks' `additional_dependencies`, which Dependabot never
   touches, in one PR, with a 7-day cooldown and 12 hours for
   Claude Code.
-  It and `bump-dev-version.yml` open their PR ready, not as a draft, and dispatch
-  `ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` on its branch first,
+  It, `bump-dev-version.yml` and `backport-commit.yml` open their PR ready, not as a draft,
+  and call the reusable `dispatch-pr-ci.yml` to dispatch
+  `ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` on its branch,
   since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
   A dispatched run's checks reach no PR, so each of those workflows posts its
   result as commit statuses under the required checks' names
-  (`dispatch-statuses.yml`), and `open-pr` deletes the held runs and
-  comments on the PR with a link to each dispatched run.
-  `skill-size` is dispatched only when the bump changes a `SKILL.md`,
-  `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise `open-pr` posts its
-  status directly. On an ordinary PR the required `skill-size` job still
+  (`dispatch-statuses.yml`), and `dispatch-pr-ci.yml` deletes the held runs and
+  comments on the PR with a link to each dispatched run; when a dispatch fails it keeps the held runs.
+  `skill-size` is dispatched only when the PR changes a `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise it posts that
+  status directly.
+  `automatic-backport.yml` runs on each push to `main` and calls `backport-commit.yml`
+  once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
+  `backport-commit.yml`, also run by hand from the Actions tab,
+  cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
+  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR,
+  or comments the manual commands on the merged PR when the pick conflicts. On an ordinary PR the required `skill-size` job still
   runs, but skips its setup and measurement when none of those files, the
   checker or the workflow changed.
   A green PR check is therefore not a
