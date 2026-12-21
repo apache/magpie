@@ -142,6 +142,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-21 | `1a7ff750` (fix/setup-kiro-opencode-routing) | `opus` | 1 | `interpret-probes/case-19-working-dirs-magpie-writable` failed 1 of 1 | PR #3095 review fixes |
 | 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 2 | pass | apache/magpie#3086 |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing after the skill-size fix |
 | 2026-12-05 | `4f0d98bb` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing on main 01535bd: every case whose prompt the change alters |
