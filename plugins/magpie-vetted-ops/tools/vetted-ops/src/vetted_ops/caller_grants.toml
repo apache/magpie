@@ -121,7 +121,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
-                           "git-delete-fork-branch"]
+                           "git-delete-fork-branch",
+                           # Step 1c: the release plan on the private tracker's
+                           # wiki, read first, then created or updated (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",

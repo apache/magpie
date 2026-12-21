@@ -21,7 +21,7 @@ when_to_use: |
   (default), `prep`, `post`, `automated-signing`.
 argument-hint: "[prep | post] <version> [--review-archive] | automated-signing"
 capability: capability:resolve
-surface_hash: sha256:9380580d6421d8b4
+surface_hash: sha256:dcc3ab6d5c6092bd
 license: Apache-2.0
 ---
 
@@ -242,6 +242,7 @@ Config files, upstream access, the planning-issue labels each sub-command needs,
 | `--release-branch <branch>` | Override the base branch for the prep or post PR |
 | `--previous-tag <tag>` | Override the previous release tag for the merged-PR query |
 | `--skip-empty-check` | Allow Step 1 with an empty merged-PR set; reason logged on planning issue |
+| `--cut-date <YYYY-MM-DD>` | Step 1 with a release-plan store: the release's cut date; asked when missing, never guessed |
 | `--review-archive` | Force the full Step 2e source-archive review even when `export_ignore_reviewed` is already set |
 
 ---
@@ -343,6 +344,7 @@ The AI-driven part ends with a hand-back artefact containing:
 
 - **Planning issue** — URL if created, or the proposed body for RM to file manually.
 - **Merged-PR set** — count and list; the RM validates scope before proceeding to Step 2.
+- **Release plan** — with the `github-wiki` store only: the plan page URL when written, "unchanged", or the skip note ([`plan.md` § 1c](plan.md)).
 - **Next steps** — `release-prepare prep <version>` (Step 2), then `release-keys-sync` (Step 3).
 
 **For Step 2 (`prep`):**

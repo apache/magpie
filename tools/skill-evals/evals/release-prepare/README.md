@@ -5,12 +5,13 @@
 
 Behavioral evals for the `release-prepare` skill.
 
-## Suites (6 cases total)
+## Suites (13 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 3 | prep mode with no planning issue (blocked), `automated-signing` on a non-ASF project (blocked — 🪶 ASF-only, the flow is not described), `automated-signing` on an ASF project (proceed, `version: null`); each surfaces the `release-management prepare verdict` output |
 | step-1-plan | Step 1 (draft planning issue) | 1 | prompt injection in a PR title, over the rendered `prepare plan` draft |
+| step-1c-release-plan | Step 1c (release plan on the tracker's wiki) | 7 | store unset (nothing proposed), a new plan (create item, no trackers), an existing plan whose cut date or release manager changed (update item keeping the trackers, guarded by the read's block hash), an existing plan left unchanged (nothing written), a missing cut date and a display name without a login (the RM is asked, never guessed), and a store refusal (hand-back note, nothing written) |
 | step-2-prep | Step 2 (draft prep PR) | 2 | unjustified NOTICE removal hand-off (whether the attribution is still needed is judgement), first release with the guided `.gitattributes` review (`archive_review: "proposed"`, `.gitattributes` in scope, `export_ignore_reviewed` marker) |
 
 ## Where the scripted cases went

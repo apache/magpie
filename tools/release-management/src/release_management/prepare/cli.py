@@ -139,6 +139,16 @@ def add_parsers(sub: Any) -> None:
         help="where the approved body is written (default <scratch>/planning-issue-body-<version>.md)",
     )
 
+    pb = c.add_parser(
+        "plan-block",
+        help="1c: the release-plan block for the github-wiki store, new or updated, or no change",
+    )
+    pb.add_argument("--cut-date", required=True, help="the cut date the RM gave, YYYY-MM-DD")
+    pb.add_argument("--rm-login", required=True, help="the RM's GitHub login, not a display name")
+    pb.add_argument(
+        "--current", help="what `release-plan-get` printed, saved to a file, when the plan exists"
+    )
+
     vs = c.add_parser("versions", help="2a: the current version string in each manifest")
     vs.add_argument("--target", required=True, help="the release version")
     vs.add_argument("files", nargs="+", help="<repo-path>=<local-copy>")
@@ -312,6 +322,14 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
             cut_date=args.cut_date,
             rm_login=args.rm_login,
         )
+    if cmd == "plan-block":
+        current = None
+        if args.current:
+            try:
+                current = _json(args.current)
+            except ValueError:  # UnicodeDecodeError is one: the file is refused, never printed
+                raise plan.RenderError("--current must hold the JSON release-plan-get printed") from None
+        return plan.wiki_plan_block(args.cut_date, args.rm_login, current)
     if cmd == "versions":
         return prep.versions(args.target, _files(args.files))
     if cmd == "notice":
