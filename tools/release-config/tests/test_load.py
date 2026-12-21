@@ -206,6 +206,12 @@ def test_rc_cut_metadata(project, load):
     assert meta["source_archive_prefix"] == "apache-foo-1.1.0"
     assert meta["digest_set"] == ["sha512"]
     assert meta["signing_key_fingerprint"] == ""
+    assert meta["release_branch"] == "main"
+
+
+def test_rc_cut_metadata_resolves_release_branch_template(project, load):
+    meta = load(project({"release_branch_base": "v{X}-{Y}-stable"}), "rc-cut", "0.9.2", "rc1")["metadata"]
+    assert meta["release_branch"] == "v0-9-stable"
 
 
 def test_announce_metadata_promote_clear(project, load):

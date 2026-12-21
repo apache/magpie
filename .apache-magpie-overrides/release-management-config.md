@@ -57,8 +57,12 @@ ship in the same adopter directory and are referenced from here:
 | `project_dist_name` | `foo` |
 | `git_upstream_remote` | `origin` |
 | `release_planning_issue_template` | `<project-config>/release-planning-issue.md` |
-| `release_branch_base` | `main` |
+| `release_branch_base` | `v{X}-{Y}-stable` |
 | `version_manifest_files` | `setup.cfg`, `foo/__init__.py` |
+
+`release_branch_base` is a template resolved from the release version (`0.9.0` → `v0-9-stable`).
+`release-prepare` and `release-rc-cut` expand `{X}` and `{Y}` for each release,
+so patch releases on `0.9.x` resolve to `v0-9-stable` without editing config when `1.0` opens its own line.
 
 > `git_upstream_remote` is the **git remote name** in the RM's local
 > checkout that points at the upstream release repo (`<upstream>`), used
@@ -282,8 +286,8 @@ variants* below).
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `<dev-list>`, `<users-list>` *(e.g. `dev@foo.apache.org`, `users@foo.apache.org`)* |
 | `announce_subject_template` | `[ANNOUNCE] <product-name> <version> released` |
-| `site_repo` | `<site-repo>` *(e.g. `apache/foo-site`)* |
-| `site_pr_files` | `landing-pages/site/content/en/_index.md`, `landing-pages/site/content/en/announcements/<version>.md` |
+| `site_repo` | `apache/magpie-site` |
+| `site_pr_files` | `src/data/versions.json` |
 
 `announce@apache.org` is mandatory for ASF TLP releases per
 [`release-policy.html § announcements`](https://www.apache.org/legal/release-policy.html#release-announcements).
