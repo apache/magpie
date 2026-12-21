@@ -131,9 +131,12 @@ test("provider host variables and config.yaml hosts reach the sandbox", () => {
 	const proxy = providerAccess({ GOOSE_PROVIDER: "xai", XAI_HOST: "https://proxy.example" }, absentConfig);
 	assert.ok(proxy.hosts.includes("proxy.example"));
 	const config = join(ws, "custom-goose-config.yaml");
-	writeFileSync(config, 'GOOSE_PROVIDER: "openai"\nOPENAI_HOST: http://127.0.0.1:18431\n');
+	writeFileSync(config, "GOOSE_PROVIDER: openai  # main provider\nOPENAI_HOST: http://127.0.0.1:18431 # local mock\n");
 	const fromConfig = providerAccess({}, config);
 	assert.deepEqual(fromConfig.hosts, ["api.openai.com", "127.0.0.1"]);
+	const quotedConfig = join(ws, "quoted-goose-config.yaml");
+	writeFileSync(quotedConfig, 'GOOSE_PROVIDER: "openai" # quoted provider\nOPENAI_HOST: "http://127.0.0.1:18431" # quoted host\n');
+	assert.deepEqual(providerAccess({}, quotedConfig).hosts, ["api.openai.com", "127.0.0.1"]);
 	const plugin = join(homedir(), ".agents", "plugins", "magpie");
 	const settings = gooseSandboxSettings(policy, ws, plugin, {}, config);
 	assert.ok(settings.network.allowedDomains.includes("127.0.0.1"));

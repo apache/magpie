@@ -73,10 +73,9 @@ function configValues(path: string): Record<string, string> {
 		for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
 			const match = /^([A-Z][A-Z0-9_]*):[ \t]*(.*)$/.exec(line);
 			if (!match) continue;
-			let value = match[2].trim();
-			if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-				value = value.slice(1, -1);
-			}
+			const raw = match[2].trim();
+			const quoted = /^(["'])(.*?)\1/.exec(raw);
+			const value = quoted ? quoted[2] : raw.replace(/\s+#.*$/, "").trim();
 			if (value) values[match[1]] = value;
 		}
 	} catch {
