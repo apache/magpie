@@ -71,6 +71,12 @@ Two manifest families, because the ecosystems have not converged:
   Goose reads `.goose-plugin/plugin.json` first, which lists the family `plugins/*/skills` directories
   (Goose's installer does not copy the root `skills/` symlinks), and the root `hooks/hooks.json` for its
   guard hook; `goose plugin install https://github.com/apache/magpie` installs it per user.
+  Kiro has no `marketplace add` and reads no file of its own.
+  It reads the setup snapshot's `.agents/skills/` (Kiro CLI 3.7.1 or later; the `.kiro/skills/` relay serves older CLIs and the IDE),
+  or installs the repository root as a Kiro Power from the AP1 `plugin.json`
+  (`kiro-cli powers install <fresh clone>`; in the IDE, **Import power from repository URL**).
+  Only the CLI Power install is verified (Kiro CLI 3.12.1). A Power has no update command,
+  so upgrade detection covers the snapshot route only (#3094).
   The root `marketplace.json` names each plugin's `source` as a bare
   relative path (`"./plugins/magpie-<family>"`), not a `{"source": "local",
   "path": …}` object, which is not a source type Claude Code documents
