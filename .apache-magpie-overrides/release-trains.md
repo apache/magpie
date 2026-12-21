@@ -32,6 +32,11 @@ release branch opens, or a security-team member joins / rotates off.
   where every `0.9.x` tag (`<version>-rcN`, then `<version>`) is cut.
   Latest release before this line: `0.1.0` (2026-07-12), tagged from `main`.
 
+**Install refs** (what adopters track; created at the `0.9.0` tag once its vote passes):
+`stable` (latest release overall), `v0` (latest `0.*`), `v0-9` (latest `0.9.*`).
+They move only after a release vote passes, through the release workflow;
+the rules are in [Install refs for adopters](../docs/designs/2026-12-14-release-branches-and-versioned-site.md#install-refs-for-adopters).
+
 **Support policy:** only the latest release of each supported line receives fixes
 (recorded in [`SECURITY.md`](../SECURITY.md#supported-versions)).
 `0.9` remains supported for security fixes for a PMC-set window after `1.0.0`.
