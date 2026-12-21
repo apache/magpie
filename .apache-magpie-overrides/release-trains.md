@@ -25,9 +25,17 @@ release branch opens, or a security-team member joins / rotates off.
 
 ## Release branches currently in flight
 
-- **`main`** — the only release train. Releases are tagged from `main`
-  (`<version>-rcN`, then `<version>`); there are no maintenance branches.
-  Latest release: `0.1.0` (2026-07-12).
+- **`main`** — the development line; becomes the next minor release (`0.10.0` or `1.0.0`).
+  Only unreleased `.dev` builds come from it, and every change, security fixes included, lands here first.
+- **`v0-9-test`** — integration branch for the `0.9.x` series. Next release is `0.9.0`.
+  Fixes are cherry-picked from `main` (`git cherry-pick -x`) and promoted by fast-forward onto `v0-9-stable`,
+  where every `0.9.x` tag (`<version>-rcN`, then `<version>`) is cut.
+  Latest release before this line: `0.1.0` (2026-07-12), tagged from `main`.
+
+**Support policy:** only the latest release of each supported line receives fixes
+(recorded in [`SECURITY.md`](../SECURITY.md#supported-versions)).
+`0.9` remains supported for security fixes for a PMC-set window after `1.0.0`.
+When a line reaches end-of-life, its `vX-Y-test` / `vX-Y-stable` branches stay as a read-only record.
 
 Template guidance — for each branch list:
 

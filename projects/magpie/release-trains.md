@@ -20,27 +20,19 @@ skills (and the security family) read. Template:
 
 ## Trains
 
-Magpie separates ongoing development on `main` from release lines.
-Fixes land on `main` first, are cherry-picked (`git cherry-pick -x`)
-onto the line's `vX-Y-test` integration branch, and are promoted by
-fast-forward onto `vX-Y-stable`, where every release tag is cut.
+Magpie is pre-1.0 and runs a **single active train** off `main`. There
+is no maintenance/backport line yet; that convention is added here when
+the first `X.Y` line needs one.
 
-| Train | Branches | Status | Supported |
+| Train | Branch | Status | Supported |
 |---|---|---|---|
-| `0.9` | `v0-9-test` / `v0-9-stable` | active | Latest `0.9.x` release only (stabilisation and security/bug fixes; remains supported for security fixes for a PMC-set window after `1.0.0`) |
-| Next (`0.10` / `1.0`) | `main` | development | Unreleased `.dev` snapshots only; every change lands here first |
-
-**Support policy:** Only the latest release of each supported line
-receives fixes (recorded in [`SECURITY.md`](../../SECURITY.md)).
-When a line reaches end-of-life, its status here moves to `eol` and its
-`vX-Y-test` / `vX-Y-stable` branches remain as a read-only record.
+| `0.x` | `main` | active | latest `0.x` release only |
 
 ## Releases
 
 | Version | Train | Release Manager | Notes |
 |---|---|---|---|
-| `0.1.0` | `0.x` (`main`) | Jarek Potiuk (`potiuk`) | First Apache Magpie release (prior to release-train branches; superseded by `0.9`). |
-| `0.9.0` | `0.9` | Jarek Potiuk (`potiuk`) | First release on the `v0-9-stable` line. |
+| `0.1.0` | `0.x` | Jarek Potiuk (`potiuk`) | First Apache Magpie release. |
 
 ## Release Manager roster
 

@@ -25,7 +25,7 @@ Do not open public issues or pull requests for security reports.
 Only the latest patch release of each supported line receives security
 fixes. Fixes land on `main` first, are cherry-picked onto the line's
 `vX-Y-test` branch, and are released from `vX-Y-stable` (see
-[`projects/magpie/release-trains.md`](projects/magpie/release-trains.md)).
+[`release-trains.md`](.apache-magpie-overrides/release-trains.md#release-branches-currently-in-flight)).
 
 | Line | Branches | Supported | Notes |
 |---|---|---|---|
