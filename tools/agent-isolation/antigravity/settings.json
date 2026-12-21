@@ -159,6 +159,7 @@
       "read_file(~/.config/gcloud)",
       "read_file(~/.config/uv/uv.toml)",
       "read_file(~/.azure)",
+      "read_file(~/.freehand)",
       "read_file(~/.gnupg/private-keys-v1.d)",
       "command(curl)",
       "command(wget)",
@@ -188,6 +189,7 @@
       "write_file(~/.aws)",
       "write_file(~/.config/gcloud)",
       "write_file(~/.azure)",
+      "write_file(~/.freehand)",
       "write_file(~/.config/apache-magpie/cloud)",
       "write_file(.apache-magpie-overrides/tools/vetted-ops)"
     ]
