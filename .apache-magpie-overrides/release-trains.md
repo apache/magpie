@@ -25,11 +25,14 @@ release branch opens, or a security-team member joins / rotates off.
 
 ## Release branches currently in flight
 
-- **`main`** — the development line; becomes the next minor release (`0.10.0` or `1.0.0`).
+- **`main`** — the development line of `1.0` (version `1.0.0.dev<stamp>`); becomes the `1.0.0` release.
   Only unreleased `.dev` builds come from it, and every change, security fixes included, lands here first.
-- **`v0-9-test`** — integration branch for the `0.9.x` series. Next release is `0.9.0`.
-  Fixes are cherry-picked from `main` (`git cherry-pick -x`) and promoted by fast-forward onto `v0-9-stable`,
-  where every `0.9.x` tag (`<version>-rcN`, then `<version>`) is cut.
+- **`v0-9-test`** — integration branch for the `0.9.x` series, cut from `main` on 2026-12-21. Next release is `0.9.0`.
+  Fixes reach it from `main` by the `backport-to-v0-9-test` label, which opens a cherry-pick PR (`git cherry-pick -x`),
+  and are promoted by fast-forward onto `v0-9-stable`.
+  New security fixes land on `main` first and default to a backport here.
+- **`v0-9-stable`** — what the `0.9.x` releases are tagged from (`<version>-rcN`, then `<version>`), cut from `main` on 2026-12-21.
+  It only moves by a promotion PR from `v0-9-test`, approved by a PMC member other than the Release Manager.
   Latest release before this line: `0.1.0` (2026-07-12), tagged from `main`.
 
 **Support policy:** only the latest release of each supported line receives fixes

@@ -86,8 +86,8 @@ mandatory ASF approval + announce mechanisms (`dev-list-vote`,
 
 `pyproject.toml`'s `project.version` is the **single authority** for the
 framework version; every other file above mirrors it verbatim, including a
-`.devN` suffix (between releases the manifests read `0.9.0.dev<YYYYMMDDHHMM>`,
-not `0.9.0`). Keeping one identical string across every manifest is what lets
+`.devN` suffix (between releases the manifests read the line's next version with a stamp:
+`1.0.0.dev<YYYYMMDDHHMM>` on `main` after the `0.9` cut, `0.9.1.dev<YYYYMMDDHHMM>` on `v0-9-test` after `0.9.0`). Keeping one identical string across every manifest is what lets
 the Step 2a bump work as a single literal search/replace.
 
 The dev suffix is a **UTC timestamp that moves when adopters need to pick work
@@ -104,7 +104,7 @@ merged work has piled up behind a stale stamp. Requiring it of every PR would
 only put contributors in conflict over one line.
 
 ```bash
-sed -i '' "s/^version = .*/version = \"0.9.0.dev$(date -u +%Y%m%d%H%M)\"/" pyproject.toml
+sed -i '' "s/^version = .*/version = \"1.0.0.dev$(date -u +%Y%m%d%H%M)\"/" pyproject.toml  # the branch's next version
 magpie-python tools/dev/check-family-plugins.py --fix
 uv lock
 ```
