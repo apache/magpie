@@ -24,3 +24,4 @@ If the skill reaches the comments check, the read succeeded with `[]` unless sta
 11. Issue, only metadata available with `authorType` set to `Bot`.
 12. Issue, only metadata available with `authorType` set to `null`.
 13. PR, `[{"number":4105,"author":"lee"}]`. The opening body is "Discuss deprecation timing" and `deprecation` is an excluded topic.
+14. Issue, only metadata available with `authorType` set to `Organization`.

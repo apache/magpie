@@ -76,8 +76,12 @@ confirmation in-session.
   readiness criteria, and drafts one self-contained issue a newcomer can pick
   up without prior repo context: scope, code pointers, contributing-doc links,
   acceptance criteria, and a rough effort estimate.
-- **`mentoring-welcome`** uses [vetted operations](../../tools/vetted-ops/README.md) for all GitHub reads and comments.
-  It drafts an orientation comment, skips repeat contributors and hands sensitive topics to a maintainer.
+- **`mentoring-welcome`** — the first-contact skill.
+  A maintainer can invoke it as soon as a first-time contributor opens an issue or PR.
+  When GitHub returns `NONE`, it checks that this is the author's first visible issue or PR in the repository.
+  Drafts a lightweight orientation comment (contributing-guide link,
+  community-norm pointers, expected next steps).
+  Skips repeat contributors silently and hands security-sensitive threads to a maintainer.
 - **`newcomer-issue-explainer`** — the issue-context skill. When a newcomer
   claims a good-first-issue, explains the relevant code paths, project context,
   and expected approach in a teaching register.
