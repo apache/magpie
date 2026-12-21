@@ -108,7 +108,7 @@ Every RC tag, and so every voted release, is a commit on `v0-9-stable`.
 Promotion is a pull request from `v0-9-test` into `v0-9-stable` for review and checks, and is completed by **fast-forwarding** `v0-9-stable` to the PR's head: `git push upstream v0-9-test:v0-9-stable` by the Release Manager after approval, which GitHub records as merging the PR.
 `v0-9-stable` therefore holds exactly the commits reviewed on `v0-9-test`, with no merge or squash commits, and the next promotion always fast-forwards from the last one.
 The merge buttons are never used for promotion, so the repository stays squash-only: `main` keeps `required_linear_history`, and the `v*-test` and `v*-stable` rulesets set it too, with `non_fast_forward` blocking anything but a fast-forward.
-Whether the ruleset accepts the push of an approved PR's head as is, or needs the Release Manager role as a bypass actor, is confirmed when the ruleset is written.
+A ruleset that requires a pull request rejects every direct push, the fast-forward included, so the `v*-stable` pull-request rule sits in a ruleset of its own that committers (the Write role) may bypass; force pushes and deletion stay blocked, with no bypass, in another ([`.asf.yaml`](../../.asf.yaml)).
 Nothing is ever committed to `v0-9-stable` except by promotion, so the fast-forward always applies.
 
 ### Install refs for adopters
@@ -432,7 +432,8 @@ Rejected: the project's home page should describe what users can install today; 
 Each item is a separate PR after the PMC agrees.
 
 - [ ] Run `hardening-audit` on `apache/magpie` and keep its report as the baseline.
-- [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main`; add rulesets for `v*-test` (no force-push, no deletion) and `v*-stable` (PR required, CI required, `required_linear_history`, `non_fast_forward`, PMC approval, and the fast-forward promotion push, with a Release Manager bypass only if GitHub needs one); add the release- and RC-tag ruleset (no update, no deletion).
+- [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main` (and on the release branches with it); add the release- and RC-tag ruleset (no update, no deletion).
+- [x] `.asf.yaml`: rulesets for `v*-test` and `v*-stable` as for `main` (CI required, PR required, `required_linear_history`, no force-push, no deletion), with a committer bypass on the `v*-stable` pull-request rule only, for the fast-forward promotion push.
 - [ ] Rulesets for the `stable`, `vX` and `vX-Y` install branches: no force-push, no deletion, updates only by the release workflow; signed commits required on `stable` and `vX`.
 - [ ] Release workflow: started from the default branch, in a deployment environment with a second Release Manager's approval. It checks the RC tag's signature against `KEYS`, creates the `X.Y.Z` tag on the voted RC commit, checks the voted archive on `dist/release/magpie/` against the RC workflow's attestation and the `.asc` against `KEYS`, publishes the immutable GitHub Release with the voted archive, `.asc` and `.sha512`, fast-forwards `vX-Y`, creates the GitHub-signed two-parent commits on `vX` and `stable` through the REST API (tree-hash checked), and skips a branch where the release is not the highest.
   Confirm at implementation that the workflow's commits come back `verified`, and that `.asf.yaml` rulesets can limit release-tag creation and install-branch updates to that workflow.
