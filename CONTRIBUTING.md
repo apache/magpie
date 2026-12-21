@@ -1129,15 +1129,19 @@ integration branch and a `vX-Y-stable` release branch (see
 **Backporting a fix from `main`:**
 
 1. Land and review the fix on `main` first.
-2. When a fix should also ship in the next patch release of a supported
+2. When a fix should also ship in the next release of a supported
    line, apply the `backport-to-vX-Y-test` label (for example
-   `backport-to-v0-9-test`) and the line's next patch milestone (e.g.
-   `0.9.1`). Backports are for fixes on supported lines — note the
+   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
    reason on the PR.
 3. When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
    commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
    against `vX-Y-test` that links the original, with its required checks started.
+   The backport PR gets the milestone of the version `vX-Y-test` releases next:
+   its `project.version` without the `.dev` suffix (`0.9.1.dev…` → `0.9.1`).
+   After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
+   ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
+   so later backports land in the next milestone.
    Review and merge it like any other PR.
    A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
    with the commit SHA and the target branch.
