@@ -139,8 +139,19 @@ The `agents-md` suite passed 13 of 23 in exact mode; the ten failures all added
 a `reason` key that the exact comparator rejects, so they need the prose grader
 to judge and are not a content result.
 
-This does not establish full parity: Linux, the desktop app and IDE, the live
-guard probes, and the non-exact grader remain unverified.
+A second probe on 2026-12-18 with OpenCode v2.6.1 on macOS 26.6.2 and the
+`opencode-go/deepseek-v4.1-flash` model ran the two live guard probes from
+[Verify](#verify) in a temporary Git repository, with the plugin symlinked at
+`.opencode/plugin/agent-guard.js` and the checkout's `magpie-python` launcher
+on `PATH`: `git status --short` ran and printed the untracked directory, and
+`git commit --dry-run --no-verify -m hook-probe` was blocked before Git
+started with `agent-guard[no-verify]` and the prek-hook reason.
+This exercises the V2 `setup(ctx)` entrypoint and the OpenCode V2 `shell`
+tool; it does not cover a full secure setup or sandboxed skill runs.
+
+This does not establish full parity: Linux, the desktop app and IDE, the
+secure setup's verify and doctor flows and sandboxed skill runs, and the
+non-exact grader remain unverified.
 
 ## Verify
 
