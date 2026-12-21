@@ -23,6 +23,7 @@
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
     - [Searching the upstream repository](#searching-the-upstream-repository)
     - [Scanning the tracker for identifiers and replies](#scanning-the-tracker-for-identifiers-and-replies)
+    - [The Magpie hardening action release](#the-magpie-hardening-action-release)
     - [The Vulnogram CVE-tool operations](#the-vulnogram-cve-tool-operations)
     - [The project board](#the-project-board)
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
@@ -372,8 +373,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                              "git-merge-upstream", "git-switch", "git-switch-create", "git-stage", "git-commit",
                              "git-push-branch", "git-pr-create", "pr-add-label",
                              "upstream-label-list", "git-delete-fork-branch"]
-# `setup adopt`'s repo-health step: the admin check that picks the management model.
-"setup"                 = ["repo-viewer-permissions"]
+# `setup adopt`'s repo-health step: the admin check that picks the management model,
+# and the weekly hardening workflow's release commit.
+"setup"                 = ["repo-viewer-permissions", "magpie-hardening-release"]
 # The sweep's Step 5, one PR per approved row; `areas:A` alone is the spec sync before a dev bump.
 "pre-release-sweep"     = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
@@ -1054,6 +1056,22 @@ The match is a literal substring test by `gh`'s own `--jq`, not a GitHub search,
 wrapped in backticks and, through `issue-search`, cannot `OR` several: the ids are embedded as a JSON array
 of strings, which the pattern leaves no character to break out of. The three tracker scans are GitHub-only
 and refuse by name on the other [tracker backends](#tracker-backends).
+
+### The Magpie hardening action release
+
+`setup adopt` offers a weekly GitHub Actions workflow pinned to `tools/repo-hardening/action.yml`.
+That read is fixed to `apache/magpie`, not the policy's `[repos] upstream`:
+
+```bash
+~/.claude/magpie/vetted-ops/vetted-op vetted-op-read --caller setup magpie-hardening-release
+```
+
+| Operation | Kind | Parameters | Returns |
+|---|---|---|---|
+| `magpie-hardening-release` | read | — | `{"tag", "sha", "committed"}`: the latest published `apache/magpie` release when its tag commit contains `tools/repo-hardening/action.yml`, with its full 40-character commit SHA. Fails when the release does not contain the action or there is no published release. |
+
+The repository, action path and GraphQL document are fixed in `ops.py`; the operation takes no parameters.
+It never reads the policy's upstream or tracker.
 
 ### The Vulnogram CVE-tool operations
 

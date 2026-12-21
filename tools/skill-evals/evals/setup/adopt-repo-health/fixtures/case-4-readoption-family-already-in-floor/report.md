@@ -8,4 +8,5 @@ check interval to 5 days while running `setup adopt`.
 
 The step says in one line that `magpie-repo-health` was already in the
 floor and skips the hardening adoption flow without re-asking the
-profile, opt-outs, cloud providers or infrastructure tool.
+profile, opt-outs, cloud providers, infrastructure tool or weekly
+workflow.

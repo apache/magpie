@@ -38,6 +38,14 @@
   "numeric_ids_filled": false,
   "config_validated": true,
   "config_staged": true,
+  "workflow_offered": true,
+  "workflow_outcome": "declined",
+  "workflow_release": "0.9.0",
+  "workflow_sha": "9f1c2a7b3d4e5f60718293a4b5c6d7e8f9012345",
+  "workflow_diff_shown": true,
+  "workflow_staged": false,
+  "workflow_committed": false,
+  "workflow_triggered": false,
   "baseline_audit_run": true,
   "secrets_written": false
 }

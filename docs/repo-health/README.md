@@ -279,7 +279,11 @@ The [`.asf.yaml` capability table](../designs/2026-12-12-repo-hardening.md#what-
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
 (`repo_health.hardening`) for the recorded management model, opt-outs, priorities and configured cloud providers,
 and `<project-config>/project.md` for `organization` and `<upstream>`.
-The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller, and cloud reads use the `repo-hardening-audit` caller's cloud grant.
+The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `setup` caller in `setup adopt`, and cloud reads use the `repo-hardening-audit` caller's cloud grant.
+
+When a project first adopts `magpie-repo-health`, `setup adopt` also offers the optional weekly CI workflow.
+It reads the latest published `apache/magpie` release when its tag commit contains `tools/repo-hardening/action.yml` through the `magpie-hardening-release` vetted read, previews the new `.github/workflows/repo-hardening.yml` with the release tag and full commit SHA, and stages it only on explicit approval.
+An existing workflow is left unchanged, and a failed read continues with the baseline audit without changing any workflow.
 
 ---
 
