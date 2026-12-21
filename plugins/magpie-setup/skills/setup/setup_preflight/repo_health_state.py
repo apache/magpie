@@ -32,8 +32,28 @@ configured.  The layout, with one block per family:
         "inputs_fingerprint": "sha256:…",
         "results": {"H-BR-01": "PASS", "H-CL-02": "GAP"},
         "external_answers": {"H-RL-01": {"answer": "yes", "at": "2026-12-12"}}
+      },
+      "hardening_guide": {
+        "status": "paused",
+        "started_at": "2026-12-12T15:00:00Z",
+        "updated_at": "2026-12-12T15:40:00Z",
+        "learning": {"depth": "targeted", "known_terms": ["SHA pinning"]},
+        "pointer": "memory",
+        "profile": "asf-project",
+        "project_type": "library",
+        "target_level": 3,
+        "review_policy": "rtc",
+        "audit_checked_at": "2026-12-12T15:30:00Z",
+        "plan": [{"id": "H-BR-01", "level": 1, "status": "applied", "at": "2026-12-12T15:35:00Z"}],
+        "later": ["H-RL-01"]
       }
     }
+
+The `hardening_guide` block is a paused or running hardening-guide session:
+what the user chose to learn, the plan and how far it got.
+Only `status`, `updated_at` and `plan` are required.
+`record_check` never touches it.
+`note` and `known_terms` must never hold a secret, a token or a setting value.
 
 A missing file reads as the empty state.  A file that cannot be parsed, or
 that carries another `schema_version`, raises `StateError` on load, and
@@ -98,6 +118,32 @@ DUE_INTERVAL_ELAPSED = "interval-elapsed"
 DUE_NEVER_CHECKED = "never-checked"
 NOT_DUE = "not-due"
 NOT_DUE_INTERVAL_OFF = "interval-off"
+
+#: The hardening guide block (`hardening_guide`): its key and the values its fields may hold.
+GUIDE_KEY = "hardening_guide"
+GUIDE_STATUSES = frozenset({"active", "paused", "finished"})
+ITEM_STATUSES = frozenset({"pending", "in_progress", "applied", "verified", "skipped", "opt-out-proposed"})
+DEPTHS = frozenset({"full", "targeted", "brief"})
+POINTERS = frozenset({"memory", "none", "unasked"})
+REVIEW_POLICIES = frozenset({"rtc", "ctr"})
+_GUIDE_KEYS = frozenset(
+    {
+        "status",
+        "started_at",
+        "updated_at",
+        "learning",
+        "pointer",
+        "profile",
+        "project_type",
+        "target_level",
+        "review_policy",
+        "audit_checked_at",
+        "plan",
+        "later",
+    }
+)
+_GUIDE_REQUIRED = ("status", "updated_at", "plan")
+_ITEM_KEYS = frozenset({"id", "level", "status", "note", "at", "new"})
 
 
 class StateError(Exception):
@@ -165,6 +211,8 @@ def validate(state: object) -> State:
             raise StateError(f"`hardening.{key}` is not a string")
     _validate_results(hardening.get("results", {}))
     _validate_answers(hardening.get("external_answers", {}))
+    if GUIDE_KEY in state:
+        _validate_guide(state[GUIDE_KEY])
     return state
 
 
@@ -186,6 +234,88 @@ def _validate_answers(answers: object) -> None:
             raise StateError(f"`hardening.external_answers.{measure}` must hold exactly `answer` and `at`")
         if not all(isinstance(entry[key], str) for key in ("answer", "at")):
             raise StateError(f"`hardening.external_answers.{measure}` values must be strings")
+
+
+def _is_level(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 5
+
+
+def _check_timestamp(name: str, value: object) -> None:
+    if not isinstance(value, str):
+        raise StateError(f"`{GUIDE_KEY}.{name}` is not a timestamp string")
+    try:
+        parse_timestamp(value)
+    except ValueError as exc:
+        raise StateError(f"`{GUIDE_KEY}.{name}`: {exc}") from exc
+
+
+def _check_choice(key: str, value: object, allowed: frozenset[str]) -> None:
+    if not isinstance(value, str) or value not in allowed:
+        raise StateError(f"`{GUIDE_KEY}.{key}` is {value!r}, not one of {', '.join(sorted(allowed))}")
+
+
+def _validate_guide(block: object) -> None:
+    if not isinstance(block, dict):
+        raise StateError(f"`{GUIDE_KEY}` is not an object")
+    unknown = sorted(set(block) - _GUIDE_KEYS)
+    if unknown:
+        raise StateError(f"`{GUIDE_KEY}` has unknown keys: {', '.join(unknown)}")
+    missing = [key for key in _GUIDE_REQUIRED if key not in block]
+    if missing:
+        raise StateError(f"`{GUIDE_KEY}` is missing: {', '.join(missing)}")
+    _check_choice("status", block["status"], GUIDE_STATUSES)
+    if "pointer" in block:
+        _check_choice("pointer", block["pointer"], POINTERS)
+    if block.get("review_policy") is not None:
+        _check_choice("review_policy", block["review_policy"], REVIEW_POLICIES)
+    for key in ("started_at", "updated_at", "audit_checked_at"):
+        if block.get(key) is not None:
+            _check_timestamp(key, block[key])
+    for key in ("profile", "project_type"):
+        if block.get(key) is not None and not isinstance(block[key], str):
+            raise StateError(f"`{GUIDE_KEY}.{key}` is not a string or null")
+    if block.get("target_level") is not None and not _is_level(block["target_level"]):
+        raise StateError(f"`{GUIDE_KEY}.target_level` is not an integer from 1 to 5 or null")
+    if "learning" in block:
+        _validate_learning(block["learning"])
+    _validate_plan(block["plan"])
+    later = block.get("later", [])
+    if not isinstance(later, list) or not all(isinstance(item, str) for item in later):
+        raise StateError(f"`{GUIDE_KEY}.later` is not a list of strings")
+
+
+def _validate_learning(learning: object) -> None:
+    if not isinstance(learning, dict) or set(learning) - {"depth", "known_terms"}:
+        raise StateError(f"`{GUIDE_KEY}.learning` must be an object of `depth` and `known_terms`")
+    _check_choice("learning.depth", learning.get("depth"), DEPTHS)
+    terms = learning.get("known_terms", [])
+    if not isinstance(terms, list) or not all(isinstance(term, str) for term in terms):
+        raise StateError(f"`{GUIDE_KEY}.learning.known_terms` is not a list of strings")
+
+
+def _validate_plan(plan: object) -> None:
+    if not isinstance(plan, list):
+        raise StateError(f"`{GUIDE_KEY}.plan` is not a list")
+    for position, item in enumerate(plan):
+        where = f"{GUIDE_KEY}.plan[{position}]"
+        if not isinstance(item, dict):
+            raise StateError(f"`{where}` is not an object")
+        unknown = sorted(set(item) - _ITEM_KEYS)
+        if unknown:
+            raise StateError(f"`{where}` has unknown keys: {', '.join(unknown)}")
+        if not isinstance(item.get("id"), str):
+            raise StateError(f"`{where}.id` is not a string")
+        if not _is_level(item.get("level")):
+            raise StateError(f"`{where}.level` is not an integer from 1 to 5")
+        status = item.get("status")
+        if not isinstance(status, str) or status not in ITEM_STATUSES:
+            raise StateError(f"`{where}.status` is {status!r}, not one of {', '.join(sorted(ITEM_STATUSES))}")
+        if "note" in item and not isinstance(item["note"], str):
+            raise StateError(f"`{where}.note` is not a string")
+        if "new" in item and not isinstance(item["new"], bool):
+            raise StateError(f"`{where}.new` is not a boolean")
+        if "at" in item:
+            _check_timestamp(f"plan[{position}].at", item["at"])
 
 
 # --- read and write -------------------------------------------------------------
@@ -329,6 +459,32 @@ def record_suggestion(state: Mapping[str, object], now: datetime, fingerprint: s
     if fingerprint is not None:
         block["inputs_fingerprint"] = fingerprint
     updated["hardening"] = block
+    return validate(updated)
+
+
+def guide(state: Mapping[str, object]) -> dict[str, Any] | None:
+    """The hardening guide block of `state`, or `None` when no session was recorded."""
+    block = state.get(GUIDE_KEY)
+    return block if isinstance(block, dict) else None
+
+
+def record_guide(state: Mapping[str, object], block: Mapping[str, object], now: datetime) -> State:
+    """A copy of `state` holding `block` as the guide session, `updated_at` set to `now`.
+
+    The block replaces the previous one whole.  Every other block, the
+    hardening check's included, is kept as it is.
+    """
+    updated = copy.deepcopy(dict(state))
+    recorded = copy.deepcopy(dict(block))
+    recorded["updated_at"] = format_timestamp(now)
+    updated[GUIDE_KEY] = recorded
+    return validate(updated)
+
+
+def clear_guide(state: Mapping[str, object]) -> State:
+    """A copy of `state` without the guide session."""
+    updated = copy.deepcopy(dict(state))
+    updated.pop(GUIDE_KEY, None)
     return validate(updated)
 
 
