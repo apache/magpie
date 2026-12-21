@@ -234,18 +234,18 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
 
 
 def _kiro_hook(
-    env: dict[str, str], command: str, tool_name: str = "execute_bash"
+    env: dict[str, str], command: str, tool_name: str = "execute_bash", cwd: Path = REPO_ROOT
 ) -> subprocess.CompletedProcess[str]:
     """Run the shipped Kiro V3 hook on a ``PreToolUse`` event for the shell tool."""
     event = {
         "hook_event_name": "PreToolUse",
         "tool_name": tool_name,
         "tool_input": {"command": command},
-        "cwd": str(REPO_ROOT),
+        "cwd": str(cwd),
     }
     return subprocess.run(
         ["/bin/sh", "-c", _command(*KIRO_HOOK)],
-        cwd=REPO_ROOT,
+        cwd=cwd,
         env=env,
         input=json.dumps(event),
         capture_output=True,
@@ -265,15 +265,84 @@ def test_kiro_hook_with_the_launcher_denies_no_verify_and_allows_status(
     assert allowed.returncode == 0, allowed.stderr
 
 
+def _stage_kiro(home: Path, version: str = "1.2.3", engine: str | None = "") -> Path:
+    """Lay out a staged Kiro copy under ``home`` as stage-engine.sh does; return its src directory."""
+    root = home / ".local" / "share" / "apache-magpie" / "kiro" / "agent-guard"
+    src = root / version / "tools" / "agent-guard" / "src"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "current").write_text(f"{version}\n", encoding="utf-8")
+    if engine is not None:
+        (src / "agent_guard").mkdir(parents=True)
+        (src / "agent_guard" / "__init__.py").write_text(engine, encoding="utf-8")
+    return src
+
+
+def _without_override(env: dict[str, str]) -> dict[str, str]:
+    return {k: v for k, v in env.items() if k != "MAGPIE_AGENT_GUARD_SRC"}
+
+
 @POSIX_SH
-def test_kiro_hook_without_the_engine_path_blocks_with_exit_2(
+@pytest.mark.parametrize(
+    ("shape", "current"),
+    [("no-current", "none"), ("empty-current", "none"), ("missing-copy", "1.2.3")],
+)
+def test_kiro_hook_without_an_override_or_a_staged_engine_blocks_with_exit_2(
+    shape: str,
+    current: str,
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    tmp_path: Path,
 ) -> None:
-    env = {k: v for k, v in launcher_env(dict(os.environ)).items() if k != "MAGPIE_AGENT_GUARD_SRC"}
+    home = tmp_path / "home"
+    home.mkdir()
+    if shape == "empty-current":
+        _stage_kiro(home, version="", engine=None)
+    elif shape == "missing-copy":
+        _stage_kiro(home, engine=None)
+    env = {**_without_override(launcher_env(dict(os.environ))), "HOME": str(home)}
     result = _kiro_hook(env, "git status --short")
     # Kiro lets a call through on any non-zero exit other than 2, so this must be 2.
     assert result.returncode == 2
-    assert "MAGPIE_AGENT_GUARD_SRC is not set" in result.stderr
+    assert "no staged guard engine for Kiro" in result.stderr
+    assert f"current: {current})" in result.stderr
+    assert "stage-engine.sh kiro" in result.stderr
+    assert "staged-guard-engine.md" in result.stderr
+
+
+@POSIX_SH
+def test_kiro_hook_loads_the_staged_current_copy(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    src = _stage_kiro(home)
+    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(src)
+
+
+@POSIX_SH
+def test_kiro_hook_override_wins_over_the_staged_copy(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _stage_kiro(home)
+    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    env = {"PATH": path, "HOME": str(home), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
+    result = _kiro_hook(env, "git status --short")
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(CHECKOUT_ENGINE)
+
+
+@POSIX_SH
+def test_kiro_hook_blocks_when_the_staged_engine_cannot_run(
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    _stage_kiro(home)  # an empty agent_guard/__init__.py: ``-m agent_guard`` has no __main__ and exits 1
+    env = {**_without_override(launcher_env(dict(os.environ))), "HOME": str(home)}
+    # A project directory beside home: the launcher refuses a launch directory that holds home.
+    project = tmp_path / "project"
+    project.mkdir()
+    result = _kiro_hook(env, "git status --short", cwd=project)
+    assert result.returncode == 2, result.stderr
+    assert "agent-guard: blocked, the guard engine failed to run (exit 1)" in result.stderr
 
 
 @POSIX_SH

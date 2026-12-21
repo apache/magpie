@@ -101,6 +101,7 @@ Register it by copying the [hook template](../../../plugins/magpie-setup/templat
 to `.kiro/hooks/magpie-agent-guard.json`; the full recipe, including the event
 shape Kiro sends, is in the
 [agent-guard Kiro recipe](../../../tools/agent-guard/README.md#kiro-cli).
+The hook loads the engine you [stage for Kiro](../../setup/staged-guard-engine.md#kiro-without-a-snapshot) in your own terminal, or the one `MAGPIE_AGENT_GUARD_SRC` names, and blocks every shell call while it has neither.
 A `.kiro/hooks` guard protects V3 sessions only: a `--v2` run needs the agent-configuration form described in the same recipe.
 
 Because Kiro calls the same core as every other harness, the bundled and
@@ -133,7 +134,7 @@ kiro-iso
 The `kiro` name normalises to the `kiro-cli` binary, and sourcing the wrapper
 aliases `kiro-cli` (the binary you type) to `kiro-iso`, not `kiro`, which is Kiro's IDE launcher.
 To keep `kiro-cli` unwrapped, put `kiro-cli` or `kiro` in `AGENT_ISO_EXCLUDE`, or set `AGENT_ISO_DISABLE_KIRO=1`; `kiro-iso` stays available.
-The wrapper also keeps `MAGPIE_AGENT_GUARD_SRC` when it is set in your shell, for Kiro only: it is a path, not a credential, and without it the guard hook blocks every shell call.
+The wrapper also keeps `MAGPIE_AGENT_GUARD_SRC` when it is set in your shell, for Kiro only: it is a path, not a credential, and it overrides the staged guard engine.
 Like OpenCode and unlike
 Claude Code, it takes no `--settings` filesystem grant or OS-level filesystem
 isolation from Magpie. Its agent-guard hook still applies, but filesystem
@@ -147,6 +148,7 @@ How Magpie moves to a new version depends on how it was installed:
 - Kiro Power in the CLI: pull or re-clone, then run `kiro-cli powers install` again; the CLI has no update command.
 - Kiro Power in the IDE: **Check for updates**, then **Install updates**.
 - One skill in the IDE: import it again from the new tag.
+- The guard engine: stage the new tag for Kiro ([Kiro without a snapshot](../../setup/staged-guard-engine.md#kiro-without-a-snapshot)).
 
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 
@@ -159,7 +161,7 @@ Kiro 3.x has two harnesses: interactive `kiro-cli` runs V3 by default, and a hea
   On first V3 launch Kiro rewrites a V2 agent file to its own format and keeps a `.bak`.
   A `.kiro/hooks` guard did not fire in a `--v2` headless run.
 - **`kiro-iso`:** login survives the clean environment (`kiro-iso whoami`).
-  With the guard hook installed and `MAGPIE_AGENT_GUARD_SRC` stripped, every shell call is blocked; with it kept, the guard allows `git status` and denies `--no-verify`.
+  With the guard hook installed, no staged engine and `MAGPIE_AGENT_GUARD_SRC` stripped, every shell call is blocked; with it kept, the guard allows `git status` and denies `--no-verify`.
 - **Skill discovery:** with the `.agents/skills/` and `.kiro/skills/` relays in place, Kiro lists `vote-tally` by its frontmatter name.
 - **Spec-loop:** a headless run without `--trust-all-tools` refuses every tool call ("tool permission approval is not supported in non-interactive mode"), which is why the profile passes it.
 - **Skill evals:** `--cli "kiro-cli chat --v3 --no-interactive"` on the `local-smoke` cases of `ci-runner-audit` passed 4 of 4, as did `--cli "claude -p"`.
@@ -178,7 +180,7 @@ the exit-`2`-plus-stderr deny protocol, and that a decision from the shared
 core survives unchanged. The runner fixtures verify the positional prompt and
 the `--v3`, `--no-interactive` and `--trust-all-tools` flags.
 
-To verify in a live V3 session with `.kiro/hooks/magpie-agent-guard.json` in place (and `MAGPIE_AGENT_GUARD_SRC` set; under `kiro-iso` the wrapper keeps it), ask Kiro to run `git status --short`; it should
+To verify in a live V3 session with `.kiro/hooks/magpie-agent-guard.json` in place (and the engine staged for Kiro, or `MAGPIE_AGENT_GUARD_SRC` set; under `kiro-iso` the wrapper keeps it), ask Kiro to run `git status --short`; it should
 pass the guard. For a harmless denial probe, ask it to run
 `git commit --dry-run --no-verify -m hook-probe` — the expected result is an
 `agent-guard[no-verify]` denial before Git starts. The `--dry-run` flag

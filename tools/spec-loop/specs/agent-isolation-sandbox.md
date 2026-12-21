@@ -765,7 +765,7 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
-   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): the Kiro guard hook reads it and blocks every shell call without it.
+   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): it overrides the engine the Kiro guard hook otherwise loads from the copy staged for Kiro, and the hook blocks every shell call while it has neither.
    The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
    and the like) get no `--settings` grant and no OS-level filesystem isolation
    from Magpie unless the adopter runs a sandbox around the whole agent.

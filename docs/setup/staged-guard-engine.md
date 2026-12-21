@@ -9,6 +9,7 @@
   - [Stage a version](#stage-a-version)
   - [After an update](#after-an-update)
   - [Linked worktrees](#linked-worktrees)
+  - [Kiro without a snapshot](#kiro-without-a-snapshot)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -22,7 +23,7 @@ never from the project's `.apache-magpie/` snapshot:
 ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
 ```
 
-`<harness>` is `claude`, `codex`, `copilot` or `grok`.
+`<harness>` is `claude`, `codex`, `copilot`, `grok` or `kiro`.
 The copy holds the engine and every plugin's skills (their guards, `SKILL.md` and other files) of `<version>`,
 and a `STAGED` file recording the version, the source directory, its git commit and the time.
 
@@ -120,3 +121,28 @@ The staging script leaves each harness's `agent-guard` directory, its version di
 
 Nothing is staged per worktree.
 Each worktree's `.apache-magpie/` links to the main checkout's snapshot, so every worktree reads the same version and loads the same staged copy.
+
+## Kiro without a snapshot
+
+A Kiro Power or a skill imported on its own has no `.apache-magpie/` snapshot, so the Kiro guard hook
+([template](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json)) has no snapshot version to match.
+It loads the copy that `~/.local/share/apache-magpie/kiro/agent-guard/current` names, whatever its version,
+and fails closed (exit code 2) when `current` is missing or names a copy that is not staged.
+The copy's `STAGED` file records where it came from.
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides the staged copy: the hook then loads the engine from that `src` directory.
+
+Stage the copy in your own terminal, from a clone of the release tag you installed
+(`<version>` is the `version` in that tag's `pyproject.toml`):
+
+```bash
+t="$(mktemp -d)" && git clone --quiet --depth 1 --branch <tag> https://github.com/apache/magpie "$t/magpie" \
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" --version <version> kiro; rm -rf "$t"
+```
+
+Or use the SHA-512-verified release source archive, with the `svn-zip` command in [Stage a version](#stage-a-version) and `kiro` as the harness.
+After an upgrade, stage the new tag the same way: `current` moves to it only once the new copy is in place.
+
+The staged copy is protected only by being read-only.
+An agent that can write to your home directory could still change it,
+so full protection against tampering needs the whole agent inside a sandbox
+([`tools/agent-isolation`](../../tools/agent-isolation/), a container or a VM).
