@@ -1007,15 +1007,52 @@ def test_convenience_missing_build_command_without_build_source_is_refused() -> 
         render.step2b(c, epoch="9")
 
 
+def test_step2_source_build_unresolved_placeholder_is_refused() -> None:
+    for method in ("custom", "git-archive"):
+        with pytest.raises(render.RenderError, match=r"unresolved placeholder <YYYY-MM-DD>"):
+            render.step2(cut(method=method, build_command="build --date <YYYY-MM-DD>"))
+
+
 def test_convenience_build_source_skips_build_and_rebuild_blocks() -> None:
     entry = {"name": "foo.whl", "kind": "wheel", "build": "source", "reproducibility": "byte-identical"}
-    c = cut(method="git-archive", repro_source="on", repro_binaries="byte-identical", convenience=[entry])
+    # Under git-archive with a project build_command: Step 2 skips a duplicate convenience block,
+    # and Step 2b runs the project build_command once in rebuild/src.
+    c = cut(
+        method="git-archive",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="make dist",
+        convenience=[entry],
+    )
     s2 = render.step2(c)
     assert "<build_command>" not in s2["section_2_build_command"]
     assert "produced by the source build above" in s2["section_2_build_command"]
     s2b = render.step2b(c, epoch="9")
     assert "<build_command>" not in "\n".join(s2b["binary_check_commands"])
-    assert any("rebuilt by the source build above" in line for line in s2b["binary_check_commands"])
+    assert any("make dist" in line for line in s2b["binary_check_commands"])
+    # Without a project build_command, build: source is refused in both Step 2 and Step 2b.
+    c_no_cmd = cut(
+        method="git-archive",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="",
+        convenience=[entry],
+    )
+    with pytest.raises(render.RenderError, match="no project build_command"):
+        render.step2(c_no_cmd)
+    with pytest.raises(render.RenderError, match="no project build_command"):
+        render.step2b(c_no_cmd, epoch="9")
+    # Under custom with repro_source on, Step 2b already ran build_command for the source check.
+    c_custom = cut(
+        method="custom",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="make dist",
+        convenience=[entry],
+    )
+    s2b_custom = render.step2b(c_custom, epoch="9")
+    assert not any("make dist" in line for line in s2b_custom["binary_check_commands"])
+    assert any("rebuilt by the source build above" in line for line in s2b_custom["binary_check_commands"])
 
 
 def test_custom_source_rebuild_missing_build_command_is_refused() -> None:

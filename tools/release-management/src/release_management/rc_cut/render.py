@@ -230,7 +230,7 @@ def _source_block(cut: RcCut) -> list[str]:
             raise RenderError("source_archive_method is custom but build_command is unset")
         build_and_record = [
             f'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct {dq(cut.tag)})"',
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
             "# Record the custom archive for Step 4:",
             f"printf 'commit %s\\n' \"$(git rev-parse {dq(cut.tag + '^{commit}')})\"",
             "printf 'SOURCE_DATE_EPOCH %s\\n' \"$SOURCE_DATE_EPOCH\"",
@@ -256,7 +256,7 @@ def _source_block(cut: RcCut) -> list[str]:
             "",
             "# Convenience binaries (build_command):",
             cut.epoch_from_tool(),
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
         ]
     return lines
 
@@ -270,6 +270,10 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
         name = entry["name"]
         kind = entry.get("kind") or "artefact"
         if entry.get("build") == "source":
+            if not cut.meta.get("build_command"):
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
             lines += [
                 f"# Convenience artefact: {name} ({kind}) — produced by the source build above",
                 "",
@@ -462,6 +466,7 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
         ]
     binary_cmds: list[str] = []
     skipped_names: list[str] = []
+    source_build_rebuilt = source_on and custom
     for entry in entries:
         mode = cut.entry_mode(entry)
         name = entry["name"]
@@ -470,7 +475,20 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             continue
         rebuilt = f"{REBUILD_SRC}/{name}"
         if entry.get("build") == "source":
-            binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
+            if not source_build_rebuilt:
+                rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
+                binary_cmds += [
+                    f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                    _rebuild_command(rendered_src_cmd),
+                ]
+                source_build_rebuilt = True
+            else:
+                binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
         else:
             raw_cmd = entry.get("build_command")
             if not raw_cmd:
