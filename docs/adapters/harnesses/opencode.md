@@ -35,6 +35,7 @@ through a different registration mechanism.
 | Magpie requirement | OpenCode implementation |
 |---|---|
 | Skill discovery | OpenCode is part of the cluster that converged on `.agents/skills/`, which is the canonical target the `universal` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) already writes. It also reads `.opencode/skills/` and `.claude/skills/` in the project, and `~/.config/opencode/skills/`, `~/.claude/skills/` and `~/.agents/skills/` for the user. OpenCode has no plugin marketplace (`opencode plugin <module>` installs npm modules only, and Magpie is not on npm), so a personal install links skill directories from a framework checkout into `~/.agents/skills/`. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through OpenCode's shell tool (`bash`, or `shell` in V2); authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | A [plugin](https://opencode.ai/docs/build/plugins/) supporting OpenCode V1 (`tool.execute.before`) and V2 (`ctx.tool.hook("execute.before", ...)`) forwards each `bash`/`shell` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and throws the deny reason, which aborts the tool call. |
 | Spec-loop | The `opencode` profile passes the prompt positionally to `opencode run`, with `--auto`, `--model`, and `--format json`. |
 | Credential isolation | `opencode-iso` launches the CLI through the clean-environment wrapper. |

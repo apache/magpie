@@ -17,7 +17,7 @@ uv run --project <framework>/tools/pr-management pr-management triage guard prom
 
   ```bash
   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-ready <N>
-  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
   ```
 
   If `pr-ready` is refused or fails, stop before labelling and let the next run re-classify the PR.

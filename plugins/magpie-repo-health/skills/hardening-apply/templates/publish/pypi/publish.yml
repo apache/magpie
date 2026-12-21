@@ -1,0 +1,179 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Uploads one signed release tag to @@REGISTRY_TITLE@@ with trusted publishing.
+# Only start-@@NAME@@-publish.yml starts it, on the tag (H-RL-10). The build job
+# builds from the tag with no registry identity (H-RL-12); for a final release it
+# compares the build with the voted files and uploads those (H-RL-13). The upload
+# job is the only one with id-token: write, in the @@ENVIRONMENT@@ environment,
+# which deploys only release tags and needs a release manager other than the one
+# who started the publish (H-RL-08, H-RL-11).
+name: Publish to @@REGISTRY_TITLE@@
+on:
+  workflow_dispatch:
+    inputs:
+      starter_run_id:
+        description: Run of start-@@NAME@@-publish.yml that started this one
+        required: true
+        type: string
+      dry_run:
+        description: Build, verify and compare without uploading (true or false)
+        required: true
+        type: string
+        default: "true"
+permissions: {}
+concurrency:
+  group: publish-@@NAME@@-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require a start from the default branch, on a tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTER_RUN_ID: ${{ inputs.starter_run_id }}
+        run: |
+          test "${GITHUB_REF_TYPE}" = tag
+          [[ "${STARTER_RUN_ID}" =~ ^[0-9]+$ ]]
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${STARTER_RUN_ID}" \
+            --jq '.path + " " + .head_branch + " " + .event' \
+            | grep -qx '.github/workflows/start-@@NAME@@-publish.yml @@DEFAULT_BRANCH@@ workflow_dispatch'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the tag signature
+        run: |
+          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
+          mkdir -m 700 "${GNUPGHOME}"
+          curl -fsSL "@@KEYS_URL@@" | gpg --batch --import
+          git verify-tag "${GITHUB_REF_NAME}"
+      - name: Tell a release candidate from a final release
+        id: kind
+        run: |
+          if [[ "${GITHUB_REF_NAME}" =~ @@RC_REGEX@@ ]]; then
+            echo "final=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "final=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false
+      - name: Build from the tag
+        run: |
+          @@BUILD_COMMAND@@
+#@@IF_VOTED@@
+      - name: Compare a final release with the voted files
+        if: ${{ steps.kind.outputs.final == 'true' }}
+        run: |
+          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
+          base="@@VOTED_URL@@"
+          base="${base//\{tag\}/${GITHUB_REF_NAME}}"
+          for built in @@DIST_DIR@@/*; do
+            name="$(basename "${built}")"
+            curl -fsSL -o "${RUNNER_TEMP}/${name}" "${base}/${name}"
+            curl -fsSL -o "${RUNNER_TEMP}/${name}.asc" "${base}/${name}.asc"
+            curl -fsSL -o "${RUNNER_TEMP}/${name}.sha512" "${base}/${name}.sha512"
+            gpg --batch --verify "${RUNNER_TEMP}/${name}.asc" "${RUNNER_TEMP}/${name}"
+            (cd "${RUNNER_TEMP}" && sha512sum --check "${name}.sha512")
+            cmp "${built}" "${RUNNER_TEMP}/${name}"
+            mv "${RUNNER_TEMP}/${name}" "${built}"
+          done
+#@@END_VOTED@@
+      - name: List what will be uploaded
+        run: |
+          {
+            echo "### Files for @@REGISTRY_TITLE@@"
+            echo
+            echo '```'
+            (cd @@DIST_DIR@@ && sha256sum -- *)
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: "@@DIST_DIR@@/"
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: "@@NAME@@-${{ github.run_id }}"
+          path: |
+            @@DIST_DIR@@/
+            sbom.spdx.json
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: ${{ inputs.dry_run == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: "@@ENVIRONMENT@@"
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Refuse an approval by whoever started the publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTER_RUN_ID: ${{ inputs.starter_run_id }}
+        run: |
+          starter="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${STARTER_RUN_ID}" --jq .triggering_actor.login)"
+          approvers="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/approvals" --jq '.[].user.login')"
+          test -n "${approvers}"
+          if grep -qx -- "${starter}" <<< "${approvers}"; then
+            echo "::error::${starter} started this publish and cannot approve it"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: "@@NAME@@-${{ github.run_id }}"
+          path: .
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: "@@DIST_DIR@@/*"
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e  # v4.1.0
+        with:
+          subject-path: "@@DIST_DIR@@/*"
+          sbom-path: sbom.spdx.json
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: "@@DIST_DIR@@/"
+  notify:
+    needs: [build, publish]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Post the result
+        if: ${{ always() }}
+        env:
+          RELEASE_WEBHOOK_URL: ${{ secrets.RELEASE_WEBHOOK_URL }}
+          BUILD: ${{ needs.build.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          [ -n "${RELEASE_WEBHOOK_URL}" ] || { echo "::warning::RELEASE_WEBHOOK_URL is not set"; exit 0; }
+          text="@@REGISTRY_TITLE@@ publish ${GITHUB_REF_NAME}: build ${BUILD}, upload ${PUBLISH} (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          jq -n --arg text "${text}" '{text: $text}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "${RELEASE_WEBHOOK_URL}"

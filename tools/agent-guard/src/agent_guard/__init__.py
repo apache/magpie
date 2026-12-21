@@ -3097,6 +3097,7 @@ def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
 VETTED_ENTRY_POINTS = {
     "vetted-op": "vetted-ops",
     "vetted-op-read": "vetted-ops",
+    "vetted-op-label": "vetted-ops",
     "vetted-op-tracker": "vetted-ops",
     "vetted-op-tracker-batch": "vetted-ops",
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
@@ -3183,6 +3184,7 @@ _LAUNCHER_ENTRIES = frozenset(
     {
         "vetted-op",
         "vetted-op-read",
+        "vetted-op-label",
         "vetted-op-tracker",
         "vetted-op-tracker-batch",
         "vetted-op-tracker-batch-unprompted",
@@ -3325,11 +3327,18 @@ _VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--s
 #: entry is added with the rule that needs it.
 VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 
+#: The entry points that run those writes: `vetted-op`, and `vetted-op-label`,
+#: which runs the label writes without a prompt. A guard sees both alike, and
+#: reads the same policy behind both.
+VETTED_WRITE_ENTRIES = frozenset({"vetted-op", "vetted-op-label"})
+
 
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     """``(operation, arguments)`` when ``argv`` launches a ``vetted-op`` operation.
 
-    Only the write dispatcher is recognised: ``vetted-op-read`` and the tracker
+    Only the write dispatchers are recognised: ``vetted-op`` and ``vetted-op-label``,
+    which runs the same label writes without a prompt, so a guard on
+    ``pr-add-label`` sees it from either. ``vetted-op-read`` and the tracker
     entry points run operations no guard has a rule for. Options come before the
     operation and ``--opt=value`` is accepted, as `argparse` accepts them, with
     ``--`` ending them as it does. An option the catalogue does not define ends
@@ -3340,7 +3349,7 @@ def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     if launch is None:
         return None
     _option, _base, entry, index = launch
-    if entry != "vetted-op":
+    if entry not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[index + 1 :]
     i = 0
@@ -3402,13 +3411,13 @@ def vetted_policy(
     dispatcher would run agent-authored code before the write is approved.
     Approval of the copy is still the dispatcher's to check.
 
-    Returns None when ``argv`` is not a ``vetted-op`` launch. Otherwise a dict
+    Returns None when ``argv`` launches neither ``vetted-op`` nor ``vetted-op-label``. Otherwise a dict
     with ``upstream_repo`` (``None`` when it is not certain), ``policy`` (the
     file that takes effect), ``policies`` (every candidate path) and ``error``
     (why the target is not certain, if it is not).
     """
     launch = _vetted_launch(argv)
-    if launch is None or launch[2] != "vetted-op":
+    if launch is None or launch[2] not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[launch[3] + 1 :]
     policy_from, given = _vetted_policy_from(args)
@@ -3691,6 +3700,31 @@ def _launcher_spelling(
     )
 
 
+#: The sandbox-readable copy of vetted-ops that `vetted-op-checks` also starts from.
+VETTED_OPS_SANDBOX_COPY = "~/.cache/apache-magpie/vetted-ops/current"
+
+
+def _in_sandbox_grant_plan(seg: Segment, entry: str) -> bool:
+    """Whether ``seg`` is `vetted-op-grant plan` started inside the sandbox, as documented.
+
+    `plan` only reads the policy and the installed example, and it runs inside the
+    sandbox, where the launcher's protected cache is not writable. No exclusion names
+    a uv launch, so the uv cache it reuses cannot steer code outside the sandbox:
+    the risk the launcher rule guards against does not arise. `add`, which writes,
+    stays on the launcher. Only the one spelling the docs give is let through, with
+    nothing else on the line: no other uv option (`--with` would add code), and no
+    argument but `--json`.
+    """
+    expected = ["uv", "run", "--project", VETTED_OPS_SANDBOX_COPY, "vetted-op-grant", "plan"]
+    return (
+        entry == "vetted-op-grant"
+        and seg.argv in (expected, [*expected, "--json"])
+        and _bare_base(seg.command, "--project", VETTED_OPS_SANDBOX_COPY)
+        and not seg.wrapped
+        and not seg.env
+    )
+
+
 def guard_vetted_ops_spelling(
     seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
 ) -> str | None:
@@ -3701,6 +3735,8 @@ def guard_vetted_ops_spelling(
     tool = VETTED_ENTRY_POINTS[entry]
     if option == LAUNCHER_OPTION:
         return _launcher_spelling(seg, base, entry, cwd, extra_vetted_read_roots)
+    if _in_sandbox_grant_plan(seg, entry):
+        return None
     if tool == "vetted-ops":
         # A dispatcher started by uv directly reuses `~/.cache/uv`, which the
         # sandbox can write, so a sandboxed command could change the code that
@@ -4816,7 +4852,7 @@ USAGE_EXIT = 64
 # them and the hook commands stay as they were.
 from .harnesses.antigravity import antigravity_main  # noqa: E402
 from .harnesses.claude import claude_event, main  # noqa: E402
-from .harnesses.codex import codex_main  # noqa: E402
+from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
@@ -4832,7 +4868,8 @@ def cli(argv: list[str] | None = None) -> int:
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
     camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
-    :func:`claude_event`.
+    :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
+    ``model``, which routes it to the Codex handler (no ``ask``).
     ``--opencode`` → the OpenCode adapter (:func:`opencode_main`).
     ``--pi`` / ``--goose`` → the Pi extension and the Goose hook, which use
     the same ``{"command", "cwd"}``
@@ -4874,6 +4911,9 @@ def cli(argv: list[str] | None = None) -> int:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
             return grok_event(event)
+        # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
+        if isinstance(event, dict) and "turn_id" in event and "model" in event:
+            return codex_event(event)
         return claude_event(event)
     if args and args[0] == "--check":
         return check_main(args[1:])

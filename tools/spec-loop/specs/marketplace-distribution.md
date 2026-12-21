@@ -62,12 +62,21 @@ Two manifest families, because the ecosystems have not converged:
   There is no `apm.yml`: `microsoft/apm` reads the AP1 root `plugin.json`, and an `apm.yml` carrying the same identity fields makes it refuse the install.
   Antigravity CLI reads the AP1 root `plugin.json` and the root `skills/` tree
   (`agy plugin install https://github.com/apache/magpie`); it needs no file of its own.
+  Antigravity cannot install from Magpie's marketplace catalogues: its CLI (1.5.31)
+  cannot add a marketplace (`unknown marketplace`), and its validator refuses
+  repository-relative plugin sources, so the root install is its only route (#3071).
   Pi reads the root `package.json`, whose `pi` key names the `skills/` tree and the Magpie extension
   (`pi install git:github.com/apache/magpie`, once per user); the manifest is private — Magpie is not published to npm —
   and carries the extension's single pinned runtime dependency, which Pi installs itself.
   Goose reads `.goose-plugin/plugin.json` first, which lists the family `plugins/*/skills` directories
   (Goose's installer does not copy the root `skills/` symlinks), and the root `hooks/hooks.json` for its
   guard hook; `goose plugin install https://github.com/apache/magpie` installs it per user.
+  Kiro has no `marketplace add` and reads no file of its own.
+  It reads the setup snapshot's `.agents/skills/` (Kiro CLI 3.7.1 or later; the `.kiro/skills/` relay serves older CLIs and the IDE),
+  or installs the repository root as a Kiro Power from the AP1 `plugin.json`
+  (`kiro-cli powers install <fresh clone>`; in the IDE, **Import power from repository URL**).
+  Only the CLI Power install is verified (Kiro CLI 3.12.1). A Power has no update command,
+  so upgrade detection covers the snapshot route only (#3094).
   The root `marketplace.json` names each plugin's `source` as a bare
   relative path (`"./plugins/magpie-<family>"`), not a `{"source": "local",
   "path": …}` object, which is not a source type Claude Code documents
@@ -161,6 +170,15 @@ adopter-facing page.
   `.claude-plugin/plugin.json` in turn feeds the ten per-family manifests and
   the marketplace entries, which also inherit `author`, `homepage`,
   `repository`, and `license`.
+
+- **Release-time AP1 family materialisation.** `check-family-plugins.py
+  --materialize-dir DIR` writes one self-contained `magpie-<family>/`
+  directory per family from the same `family:` frontmatter and root AP1
+  manifest, with a closed-field `plugin.json`, real skill copies and no
+  symlinks. The output is deterministic, idempotent, never committed source,
+  and refused when the destination contains unexpected entries or a skill
+  source contains a symlink. Publishing and live AP1 client installation stay
+  tracked in #1087.
 
 - **Between releases the version carries a moving dev suffix, and it is
   load-bearing.** The manifests read `0.9.0.dev<YYYYMMDDHHMM>` (the base moved
@@ -277,7 +295,7 @@ adopter-facing page.
   share one registration.
   The hook starts the engine as `PYTHONPATH=<engine src> magpie-python -m
   agent_guard` and, when the launcher is not on `PATH`, blocks with exit 2 and
-  prints `uv python install 3.14` and the install command (#2488);
+  prints `uv python install 3.14` and the install command (#2488), and turns any engine exit other than 0 or 2 into a block with exit 2 (#3106);
   `magpie-agent-guard` and `magpie-vetted-ops` each carry
   `launcher/magpie-python`, a copy of `plugins/magpie-setup/launcher/magpie-python`, for
   that message to name (vetted-ops' session hook also runs through it);

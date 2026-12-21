@@ -30,6 +30,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from release_management.shell import dq, w
+from release_management.validation import configured_slug
 
 PROHIBITED_DIGESTS = frozenset({"md5", "sha1"})
 ALLOWED_DIGESTS = frozenset({"sha512", "sha256"})
@@ -112,6 +113,11 @@ class RcCut:
     @property
     def tag(self) -> str:
         return f"{self.version}-{self.rc}"
+
+    @property
+    def atr_project(self) -> str:
+        """The ATR product, defaulting to the release skill's ``<project>`` slug."""
+        return configured_slug(self.config, key="atr_project", fallback=self.project, error=RenderError)
 
     @property
     def rc_label(self) -> str:
@@ -263,14 +269,22 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
 
 def step2(cut: RcCut) -> dict[str, Any]:
     """Step 2: tag, build, sign and checksum commands."""
-    tag_cmds = "\n".join(
-        [
-            f"git tag -s {w(cut.tag)} \\",
-            f"  -m {dq(f'Release {cut.version} {cut.rc_label}')} \\",
-            "  HEAD",
-            f"git push {w(cut.remote)} {w(cut.tag)}",
+    # The CI release workflow always uploads to ATR, whatever the backends say.
+    atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
+    tag_lines = [
+        f"git tag -s {w(cut.tag)} \\",
+        f"  -m {dq(f'Release {cut.version} {cut.rc_label}')} \\",
+        "  HEAD",
+        f"git push {w(cut.remote)} {w(cut.tag)}",
+    ]
+    if atr_project_check:
+        tag_lines = [
+            "# Confirm the ATR project exists first. Stop here and stage nothing if this fails.",
+            atr_project_check,
+            "",
+            *tag_lines,
         ]
-    )
+    tag_cmds = "\n".join(tag_lines)
     build = "\n".join([*_source_block(cut), "", *_convenience_blocks(cut)])
     warnings = []
     fmt = str(cut.meta.get("source_archive_format") or "tar.gz")
@@ -284,9 +298,16 @@ def step2(cut: RcCut) -> dict[str, Any]:
         sign: list[str] = []
         sums: list[str] = []
     else:
-        sign = [f"gpg --detach-sign --armor {w(a)}" for a in cut.artefacts]
+        sign = [
+            _for_each(a, 'gpg --detach-sign --armor "$f"')
+            if _is_glob(a)
+            else f"gpg --detach-sign --armor {w(a)}"
+            for a in cut.artefacts
+        ]
         sums = [
-            f"{DIGEST_TOOLS.get(d, d + 'sum')} {w(a)} > {w(f'{a}.{d}')}"
+            _for_each(a, f'{DIGEST_TOOLS.get(d, d + "sum")} "$f" > "$f.{d}"')
+            if _is_glob(a)
+            else f"{DIGEST_TOOLS.get(d, d + 'sum')} {w(a)} > {w(f'{a}.{d}')}"
             for a in cut.artefacts
             for d in cut.digests
         ]
@@ -305,6 +326,7 @@ def step2(cut: RcCut) -> dict[str, Any]:
         ]
     return {
         "section_1_tag_commands": tag_cmds,
+        "atr_project_check": atr_project_check,
         "section_2_build_command": build,
         "section_3_sign_commands": sign,
         "section_4_checksum_commands": sums,
@@ -314,6 +336,30 @@ def step2(cut: RcCut) -> dict[str, Any]:
         "warnings": warnings,
         "text": "\n\n".join(sections),
     }
+
+
+_GLOB = re.compile(r"[*?\[]")
+#: A glob artefact is emitted unquoted, so it may hold only plainly safe characters and glob wildcards.
+_SAFE_GLOB = re.compile(r"[A-Za-z0-9_./:=@%+,*?-]+")
+
+
+def _is_glob(name: str) -> bool:
+    """Whether an `expected_artefacts` entry is an `fnmatch` pattern rather than one file name."""
+    return bool(_GLOB.search(name))
+
+
+def _for_each(pattern: str, body: str) -> str:
+    """`body` once per file `pattern` matches, with the file in `$f`.
+
+    Quoting the pattern (as `w` would) names a literal `*` file, so a glob
+    stays bare. It is refused unless it holds only safe characters and `*`/`?`.
+    """
+    if not _SAFE_GLOB.fullmatch(pattern):
+        raise RenderError(
+            f"expected artefact pattern {pattern!r} has characters a bare shell glob cannot carry safely: "
+            "use only letters, digits, `_./:=@%+,-` and the wildcards `*` and `?`"
+        )
+    return f"for f in {pattern}; do {body}; done"
 
 
 def _rebuild_command(command: str) -> str:
@@ -448,7 +494,7 @@ def step2c(cut: RcCut, *, organization: str = "ASF") -> dict[str, Any]:
         f"git push {w(cut.remote)} {w(cut.tag)}",
         f"gh run list --repo {w(cut.upstream)} --workflow {w(workflow)} --branch {w(cut.tag)}",
         f"gh run watch --repo {w(cut.upstream)} {dq('<run-id>')}",  # quoted: a bare <run-id> is a redirect
-        f"atr check status {w(cut.project)} {w(cut.version)} --verbose",
+        f"atr check status {w(cut.atr_project)} {w(cut.version)} --verbose",
     ]
     text = "\n".join(
         [
@@ -500,17 +546,28 @@ def _assert_dev_only(url: str) -> None:
 
 def _atr_uploads(cut: RcCut) -> list[str]:
     """One `atr upload PROJECT VERSION PATH FILEPATH` per artefact, signature and checksum."""
-    return [
-        f"atr upload {w(cut.project)} {w(cut.version)} {w(name)} {w(name)}"
-        for a in cut.artefacts
-        for name in (a, f"{a}.asc", *(f"{a}.{d}" for d in cut.digests))
-    ]
+    out: list[str] = []
+    for a in cut.artefacts:
+        if _is_glob(a):
+            names = " ".join(f'"$f{s}"' for s in ("", ".asc", *(f".{d}" for d in cut.digests)))
+            out.append(
+                _for_each(
+                    a,
+                    f'for n in {names}; do atr upload {w(cut.atr_project)} {w(cut.version)} "$n" "$n"; done',
+                )
+            )
+            continue
+        out += [
+            f"atr upload {w(cut.atr_project)} {w(cut.version)} {w(name)} {w(name)}"
+            for name in (a, f"{a}.asc", *(f"{a}.{d}" for d in cut.digests))
+        ]
+    return out
 
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
-        f"atr check status   {w(cut.project)} {w(cut.version)} --verbose   # confirm checks pass",
-        f"atr check concerns {w(cut.project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
+        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass",
+        f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
     ]
 
 
@@ -563,7 +620,7 @@ def step3(
     elif backend == "atr":
         # The full ATR flow: Compose is the staging, and ATR is the only staging location.
         staging = [
-            f"atr release start {w(cut.project)} {w(cut.version)}",
+            f"atr release start {w(cut.atr_project)} {w(cut.version)}",
             *_atr_uploads(cut),
             *_atr_checks(cut),
         ]
@@ -580,13 +637,20 @@ def step3(
             registry.append(cut.render_entry(entry, entry.get("stage_command") or "<stage_command>"))
         else:
             travelling.append(entry["name"])
+    atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
     heading = (
-        "# Compose in ATR: start the release, upload the signed + checksummed artefacts, confirm the checks.\n"
+        "# Compose in ATR: start the release, upload the signed + checksummed artefacts, and confirm the checks.\n"
         "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging."
         if backend == "atr"
         else f"# Stage to {backend}"
     )
-    blocks = [heading + "\n" + "\n".join(staging)]
+    blocks = []
+    if atr_project_check:
+        blocks.append(
+            "# Confirm the ATR project exists first. Stop here and stage nothing if this fails.\n"
+            + atr_project_check
+        )
+    blocks.append(heading + "\n" + "\n".join(staging))
     if atr:
         blocks.append(
             "# Upload the SAME signed + checksummed artefacts to ATR (Compose) so it runs its checks and can drive the [VOTE].\n"
@@ -605,6 +669,7 @@ def step3(
     return {
         "backend": backend,
         "vote_backend": vote_backend,
+        "atr_project_check": atr_project_check,
         "staging_commands": staging,
         "atr_upload_commands": atr,
         "registry_staging_commands": registry,

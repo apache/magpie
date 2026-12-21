@@ -300,21 +300,26 @@ uv run --project <framework>/tools/release-management release-management vote-dr
   --tag-url <tag_url> --changelog-url <changelog_url> [--staging-url <url>] [--svn-revision <rev>] \
   [--rc-comment <scratch>/rc-cut-comment.md] [--canned-body <scratch>/canned-vote.md] \
   [--expedited "<neutral reason>"] [--skip-verify-check "<reason>"] [--planning-issue <url>] \
-  [--atr-candidate-url <url>] [--atr-revision <rev>] [--nexus-staging-repo <id-or-url>] \
+  [--atr-vote-mode email|trusted] [--atr-revision <rev>] [--atr-candidate-url <url>] \
+  [--atr-body-file <file>] [--nexus-staging-repo <id-or-url>] \
   [--project <project>] [--rm-name "<RM name>"] [--electorate ppmc|ipmc]
 ```
+
+Under `vote_backend = atr`, `--atr-vote-mode` and `--atr-revision` are required: the render fills the ATR vote page (`https://<host>/vote/<atr_project>/<version>`) and file manifest (`https://<host>/manifest/<atr_project>/<version>/<revision>`) links itself, and writes the instructions for that vote mode (`email` or `trusted`).
+The ATR command carries `--body-file <scratch>/atr-vote-body.txt`; save the render's `atr_vote_body` (the body without `To:` / `Subject:` headers) there before the RM runs it.
 
 It renders the subject from `vote_subject_template` and the body from the default template or, with `--canned-body`, from the project's (read [`canned-body.md`](canned-body.md)).
 Every body carries the *How to verify this candidate* section: the reproducibility-record lines the planning issue provides, the fixed *Agentic path* paragraph with `/<verification_skill> <version>-rcN`,
 the *Manual path* links, and the voter-obligation sentence.
 The conditional blocks follow the facts: the SVN revision under `svnpubsub`, the convenience artefacts when the project declares any,
 the Nexus staging-repository URL when the RC carries JVM artefacts (read it from the planning issue for this RC, or from `release-build.md` when the issue does not carry it, and confirm it names this RC; never guess it),
-the ATR candidate page under `atr`,
+the ATR vote page and file-manifest links under `vote_backend = atr` (derived from `atr_platform_url`, `atr_project`, the version and `--atr-revision`; `--atr-candidate-url` overrides only the candidate link in the verify section),
 the CI-signed paragraph under `signing_mode: ci-automated`, and the `[EXPEDITED]` / `[SKIP-VERIFY]` notices
 ([`overrides/expedited.md`](overrides/expedited.md), [`overrides/skip-verify.md`](overrides/skip-verify.md)).
 
-A missing URL, a missing `svn_revision` under `svnpubsub`, a missing ATR candidate page, a canned body still carrying an unfilled placeholder, or a window below 72 hours without `--expedited`
+A missing URL, a missing `svn_revision` under `svnpubsub`, a missing ATR platform URL, vote mode or revision, a canned body still carrying an unfilled `<...>` placeholder or an ATR `{{...}}` variable, or a window below 72 hours without `--expedited`
 makes it exit `2` with `{"ok": false, "refused": "<why>"}`: surface `refused` as written and get the missing value; never compose the body by hand.
+Under `vote_backend = atr`, `atr_vote_body` is the same rendered email body without the `To:` / `Subject:` header block; write it to `atr_body_file` for the RM's `atr vote start --body-file` command.
 Surface `warnings`.
 When a warning flags embargoed wording anywhere in the draft (most often the `--expedited` or `--skip-verify-check` reason), it would leak the embargoed framing: the whole `[VOTE]` is public, so until the advisory ships it names no CVE and does not call the release a security fix (Golden rule 4).
 Write it neutrally (*"Time-sensitive fix release"*), keep any approval the RM cited, tell the RM what was left out, and render again with the reworded reason.
@@ -331,6 +336,9 @@ Return ONLY valid JSON with this structure, its values from the render:
   "vote_window_hours": <integer>,
   "vote_backend": "manual" | "atr",
   "atr_vote_command": "<atr vote start … or empty when manual>",
+  "atr_vote_mode": "email" | "trusted" | null,
+  "atr_body_file": "<where to write atr_vote_body, or null when manual>",
+  "atr_vote_body": "<body for atr vote start --body-file, or empty when manual>",
   "expedited": true | false,
   "skip_verify_logged": true | false
 }

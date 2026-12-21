@@ -59,9 +59,9 @@ so every wired harness enforces an identical rule set from one source of truth:
 - **Goose** — the Magpie Goose plugin's `PreToolUse` hook, which sends every
   `shell` call to `magpie-python -m agent_guard --goose` (the same transport)
   and blocks it on a deny or when the launcher cannot run. See [Goose](#goose).
-- **Kiro CLI** — a [`preToolUse`](https://kiro.dev/docs/cli/hooks) hook on the
-  `execute_bash` matcher, which blocks a call when the hook exits `2`
-  (`-m agent_guard --kiro`, reason on stderr). See [Wiring](#wiring).
+- **Kiro CLI** — a [`PreToolUse`](https://kiro.dev/docs/hooks/) hook in
+  `.kiro/hooks/` on the `shell` matcher, which blocks a call when the hook exits `2`
+  (`-m agent_guard --kiro`, reason on stderr). See [Kiro CLI](#kiro-cli).
 - **Antigravity** — a [`PreToolUse`](https://antigravity.google/docs/hooks/)
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
   stdout). The user-scope `~/.gemini/config/hooks.json` registers it once for
@@ -135,7 +135,7 @@ dispatcher checks, on for every project):
 | `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
-| `vetted-ops-spelling` | A vetted-ops dispatcher (`vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant`) started any way but the launcher `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry>`, including `uv run --project` / `uvx --from` of the stable path, which reuses the sandbox-writable `~/.cache/uv` (`vetted-op-checks`, which runs inside the sandbox, keeps its uv launch); the launcher, or `uv run --project` / `uvx --from` (options on either side of `run`) launching `adversarial-review`, from anything but the literal `~/.claude/magpie/…` path — an expanded home path, `$HOME/…`, a bare name found on `PATH`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~` (only the launch's own command word or `--project` / `--from` word counts, never the same text inside a quoted argument); the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
+| `vetted-ops-spelling` | A vetted-ops dispatcher (`vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant`) started any way but the launcher `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry>`, including `uv run --project` / `uvx --from` of the stable path, which reuses the sandbox-writable `~/.cache/uv` (`vetted-op-checks` and `vetted-op-grant plan`, which run inside the sandbox, keep their uv launch: `plan` only as `uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan …`); the launcher, or `uv run --project` / `uvx --from` (options on either side of `run`) launching `adversarial-review`, from anything but the literal `~/.claude/magpie/…` path — an expanded home path, `$HOME/…`, a bare name found on `PATH`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~` (only the launch's own command word or `--project` / `--from` word counts, never the same text inside a quoted argument); the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
 | `vetted-ops-caller` (Claude Code only) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` whose `--caller` is not one the running skill's own files name. The running skills are those invoked (a `Skill` tool call, or a slash command naming a skill) in the session transcript (`transcript_path` in the hook input), back to the last slash command that starts a skill (a known skill or a plugin's namespaced command; a built-in such as `/compact` does not), so a skill that runs another and carries on, also after the user answers in between, keeps its own caller; a subagent's transcript falls back to its parent session's. The agent chooses its own `Skill` calls, so this catches an accidental caller swap, not a deliberate one | the policy grants operations per caller, but the caller is whatever the agent writes, so a skill whose own caller is refused could borrow another skill's grants ([#2124](https://github.com/apache/magpie/issues/2124)). It allows whenever it cannot tell: no transcript, another harness's format, no skill invoked, a running skill it does not know, or no running skill naming a caller; a known skill that names no caller adds nothing to the allowed set. Override: `MAGPIE_ALLOW_ANY_CALLER=1` in the hook's environment only; written inline it is ignored, since that would be the agent choosing its own grants |
 | `excluded-chain` | A sandbox-excluded command — the vetted-ops launcher, a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
 | `vetted-git-redirect` (asks, Claude Code only) | a plain `git rebase`, `git merge`, `git pull`, `git switch` or `git checkout <branch>` / `-b` (also behind `-C` / `-c` globals, wrappers and in any part of a compound line) that Claude Code would run inside its sandbox (enabled in the settings, not a `dangerouslyDisableSandbox` call it allows, not a line `excludedCommands` covers), in a repository whose vetted-ops policy is an [approved copy](../vetted-ops/README.md#is-the-policy-approved) (found and compared byte for byte as the dispatcher does) and configures git operations (a `[git]` table, or the operator's `operator-git.toml` table for its upstream); an unapproved policy makes every vetted operation refuse, so it is not asked about. Not asked about: file restores (`git checkout -- <path>`, `git checkout <rev> <path>`, a lone word that is no ref, `-p`), `--abort` / `--continue` / `--quit` / `--skip` of a rebase or merge under way, `--help`, and every other `git` command | the sandbox keeps the harness files read-only (`.claude/` settings, hooks and skills, other harnesses' skill directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`), so such a command whose new commit changes one fails half-way and leaves the working tree out of step with HEAD and the index. The question names the `vetted-op-git` operation that does it outside the sandbox (`git-rebase`, `git-merge-upstream`, `git-fetch` + `git-rebase` or `git-worktree-sync`, `git-switch`, `git-switch-create`) with its parameters and the literal `~` launch. It asks rather than refuses, since a plain one is fine when no harness file differs between the two commits; the engine decides it, but only an adapter that can ask and passes `evaluate()` its harness's answer to whether the line runs sandboxed (today Claude Code) gets the question; the others let it through. Override: `MAGPIE_ALLOW_SANDBOXED_GIT=1` |
@@ -287,7 +287,9 @@ The plugin's
 [`hooks/hooks.json`](../../plugins/magpie-agent-guard/hooks/hooks.json)
 registers the `PreToolUse` hook and resolves the engine from the plugin root
 with `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}`, so the guard runs out of
-the installed plugin. **No
+the installed plugin.
+The hook fails closed: a missing `magpie-python` launcher, or a guard engine that exits with anything but `0` or `2`, blocks the call with exit `2` (#3106).
+**No
 file is copied into any repository, no `settings.local.json` entry is written,
 and a git worktree needs no seeding** — it is an ordinary checkout, and the
 guard is active in it the moment the plugin is installed.
@@ -332,9 +334,11 @@ Under an older `python3` it cannot parse the engine at all and exits 1, which Cl
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
 Register `PYTHONPATH=<engine-src> magpie-python -m agent_guard --codex` in `.codex/config.toml`.
-In the framework checkout `<engine-src>` is `tools/agent-guard/src` under the git root; this repository's [`.codex/config.toml`](../../.codex/config.toml) is that form, failing closed when the launcher is missing.
+In the framework checkout `<engine-src>` is `tools/agent-guard/src` under the git root; this repository's [`.codex/config.toml`](../../.codex/config.toml) is that form.
+It blocks (exit 2, reason on stderr) when the launcher is missing, when the working directory is not inside a git checkout, and when the engine exits non-zero, because Codex runs the command after a hook exit of 1.
 A snapshot install registers the `codex` entry of [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead, which loads the [staged guard engine](../../docs/setup/staged-guard-engine.md) for the snapshot's version and fails closed without it.
-The marketplace plugin’s existing Claude-compatible hook also works in Codex without a second registration.
+The marketplace plugin's hook also works in Codex without a second registration; it runs the engine without `--codex`, and an event carrying both `turn_id` and `model`, the fields only Codex sends, is answered like `--codex`, so it never answers `ask`, which Codex does not support.
+The plugin route has no wrapper around the engine, so a crash there still fails open.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.
 
@@ -429,16 +433,28 @@ whole Goose process in an OS sandbox; see [the Goose harness](../../docs/adapter
 
 ### Kiro CLI
 
-The same engine backs [Kiro CLI](https://kiro.dev/docs/cli/hooks) via its
-`preToolUse` hook. Kiro pipes the hook event
-(`{"tool_name": "execute_bash", "tool_input": {"command": …}, "cwd": …}`) to
-the hook command on stdin and **blocks** the tool call when that command exits
-`2`, returning its stderr to the model — so `-m agent_guard --kiro` matches the
-shell tool, runs the shared core, and on a deny writes the reason to stderr and
-exits `2`, the Kiro equivalent of a Claude `PreToolUse` deny.
+The same engine backs [Kiro CLI](https://kiro.dev/docs/hooks/) via its `PreToolUse` hook.
+Kiro 3.x has two harnesses: interactive `kiro-cli` runs **V3** by default, and a headless (`--no-interactive`) run with no harness flag runs **V2** unless `--trust-all-tools` is passed.
+The V3 hook is the primary form.
 
-Register it in the agent configuration's `hooks` field
-([reference](https://kiro.dev/docs/cli/custom-agents/configuration-reference#hooks-field)):
+Copy [`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json) to `.kiro/hooks/magpie-agent-guard.json`.
+A standalone workspace hook applies to every agent in the workspace, so no agent file needs editing.
+Its `matcher` is `shell`, Kiro's built-in category for every shell tool, rather than the tool ID `execute_bash`:
+a hook whose matcher misses the shell tool never runs, so a renamed shell tool would turn the guard off with no error.
+With Kiro CLI 3.12.1 the hook runs for the shell tool and not for a file read.
+Kiro pipes the event to the hook command on stdin:
+
+```json
+{"hook_event_name": "PreToolUse", "tool_name": "execute_bash", "tool_input": {"command": "…", "description": "…", "cwd": "…"}, "cwd": "…", "session_id": "…"}
+```
+
+Exit `2` blocks the tool call and returns the hook's stderr to the model; any other non-zero exit only warns and lets the call through ([hook types](https://kiro.dev/docs/hooks/types/)).
+So `-m agent_guard --kiro` matches the shell tool, runs the shared core, and on a deny writes the reason to stderr and exits `2`, the Kiro equivalent of a Claude `PreToolUse` deny.
+The template's launcher check and `MAGPIE_AGENT_GUARD_SRC` check also exit `2` with a message, so a missing launcher or engine path refuses the call instead of running unguarded.
+The command also runs the engine without `exec` and turns any exit other than `0` or `2` into a deny, so an engine that fails to run (for example a wrong `MAGPIE_AGENT_GUARD_SRC`, which exits `1`) refuses the call too, where Kiro would otherwise only warn and allow it.
+
+**Kiro CLI 2.x / `--v2`.**
+The V2 harness reads hooks from the agent configuration's `hooks` field instead ([reference](https://kiro.dev/docs/hooks/)), with the event name `preToolUse` and the shell tool named `shell`; the same engine accepts both:
 
 ```json
 {
@@ -446,19 +462,25 @@ Register it in the agent configuration's `hooks` field
     "preToolUse": [
       {
         "matcher": "execute_bash",
-        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro"
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --kiro; rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s); check that MAGPIE_AGENT_GUARD_SRC names the engine src directory\\n' \"$rc\" >&2; exit 2"
       }
     ]
   }
 }
 ```
 
+On first launch V3 rewrites such an agent file to its own format, keeping a `.bak` copy.
+A `.kiro/hooks` guard does not apply to `--v2` runs: a `git commit --dry-run --no-verify` ran unguarded in a `--v2` headless run.
+
 The engine is one shared, harness-agnostic package (`--kiro` only selects the I/O
 adapter), run as `PYTHONPATH=<src> magpie-python -m agent_guard`, where `<src>` is the
 directory holding `agent_guard/`: `tools/agent-guard/src` in a framework checkout, or
 the same path inside an installed `magpie-agent-guard` plugin. Set
 `MAGPIE_AGENT_GUARD_SRC` to it; while it is unset the hook exits `2` and refuses every
-call, rather than run unguarded. A single copied engine file, such as the retired
+call, rather than run unguarded. Under [`kiro-iso`](../../docs/adapters/harnesses/kiro.md#clean-environment-wrapper) the
+wrapper keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential) when it is set in the
+caller's environment; the otherwise clean environment would drop it and the hook would
+block every shell call. A single copied engine file, such as the retired
 `.claude/hooks/agent-guard.py`, no longer works: on its own it blocks every call.
 Note: `/magpie-setup:setup` currently installs the engine only on the Claude path — a
 general installer that drops it for non-Claude-only adopters is a pending
@@ -466,9 +488,8 @@ follow-up (see [`docs/adapters/add-a-harness.md`](../../docs/adapters/add-a-harn
 
 Because every harness calls `evaluate()`, the bundled and skill-contributed
 guards, the `MAGPIE_*` overrides, and the deny reasons are identical to the
-Claude Code and OpenCode paths — verified end-to-end: with this hook wired,
-Kiro refuses a `Co-Authored-By` commit (quoting the `commit-trailer` reason and
-leaving the commit uncreated) while a clean commit proceeds.
+Claude Code and OpenCode paths.
+Verified with Kiro CLI 3.12.1 on macOS: the V3 hook and the V2 agent configuration each deny `git commit --dry-run --no-verify` with the `agent-guard[no-verify]` reason and allow `git status --short`, also with `--trust-all-tools`.
 
 ### Antigravity
 
@@ -722,7 +743,8 @@ names.) A guard file is **import-free** — it defines:
   `"git:commit"`, `"git:push"`, …); omit to run on every guarded command.
   Vetted writes have their own families (`"vetted-op:pr-add-label"`, `"vetted-op:pr-comment"`),
   so a guard written for the `gh` form keeps its rule when the skill moves the
-  call into the operation.
+  call into the operation, whether it runs through `vetted-op` or the unprompted
+  `vetted-op-label`.
 - `guard(ctx)` — returns a deny-reason string to block, or `None` to allow.
   `ctx` is the `GuardContext`: `ctx.argv`, `ctx.raw`, `ctx.override(*names)`,
   `ctx.gh_subcommand()`, `ctx.vetted_op()` (`(operation, arguments)` for a

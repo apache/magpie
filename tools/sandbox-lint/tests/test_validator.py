@@ -372,6 +372,40 @@ def test_the_unprompted_batch_dispatcher_alone_may_be_allowed(baseline: dict[str
     assert not [e for e in errors if "vetted-op-tracker-batch" in e], errors
 
 
+LABEL = VETTED_OP_READ.replace("vetted-op-read", "vetted-op-label")
+
+
+def test_baseline_excludes_and_allows_the_label_dispatcher(baseline: dict[str, Any]) -> None:
+    # It adds or removes one upstream label and refuses every guarded one, so
+    # it runs outside the sandbox (gh verifies TLS) without a prompt.
+    assert LABEL in baseline["sandbox"]["excludedCommands"]
+    assert f"Bash({LABEL})" in baseline["permissions"]["allow"]
+    assert f"Bash({LABEL})" not in baseline["permissions"]["ask"]
+
+
+def test_the_label_dispatcher_may_be_asked_instead(baseline: dict[str, Any]) -> None:
+    asked = copy.deepcopy(baseline)
+    asked["permissions"]["allow"].remove(f"Bash({LABEL})")
+    asked["permissions"]["ask"].append(f"Bash({LABEL})")
+    assert not [e for e in check_invariants(asked) if "vetted-op-label" in e]
+
+
+def test_an_excluded_label_dispatcher_with_neither_rule_is_an_error(baseline: dict[str, Any]) -> None:
+    weakened = copy.deepcopy(baseline)
+    weakened["permissions"]["allow"].remove(f"Bash({LABEL})")
+    errors = check_invariants(weakened)
+    assert any("vetted-op-label" in e and "excludedCommands" in e for e in errors), errors
+
+
+def test_the_write_ask_rule_does_not_cover_the_label_dispatcher() -> None:
+    # `vetted-op *` needs the space: it never matches `vetted-op-label`, so an
+    # allowed label call is not overridden by the write dispatchers' ask.
+    from sandbox_lint import VETTED_OP_LABEL_SAMPLE_COMMANDS, _bash_rule_matches
+
+    write_ask = f"Bash({VETTED_OP_READ.replace('vetted-op-read', 'vetted-op')})"
+    assert not any(_bash_rule_matches(write_ask, c) for c in VETTED_OP_LABEL_SAMPLE_COMMANDS)
+
+
 def test_the_prompted_batch_dispatcher_may_not_be_allowed(baseline: dict[str, Any]) -> None:
     # vetted-op-tracker-batch also runs `batch` policies, whose adopters asked
     # for a prompt per batch: an allow on it would skip that prompt.

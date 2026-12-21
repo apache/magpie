@@ -22,10 +22,10 @@ Add
   3. mentoring-config.md (needed by mentor) → scaffold, 1 value to ask
   4. [bypass] sandbox allowlist for 3 worktrees → ~/.claude/scripts/sandbox-add-project-root.sh --all-worktrees
 Check
-  5. [bypass] claude-iso sourced in ~/.zshrc → read-only grep
+  5. [bypass] ~/.claude-config scripts → read-only diff against the framework
 
 Run these yourself (blocked by a hard line) — shown again at the end
-  • grep cache-dir ~/.config/uv/uv.toml   (credential file: absolute path outside ~/.cache expected)
+  • gh auth status   (credential store: "Logged in to github.com" expected)
 
 Apply all? (yes / drop 2,5 / details 1 / no)
 ```
@@ -52,7 +52,7 @@ Apply all? (yes / drop 2,5 / details 1 / no)
 ## Classification
 
 The groups and the first-match-wins rule that assigns items to them are in [`SKILL.md` → Plan](SKILL.md#plan).
-Examples of a *Check* item: a `~/.zshrc` grep, a `~/.claude-config` diff, the overlay `_gui_available` probe, the `~/.claude.json` MCP projection, the out-of-sandbox read of the user-scope settings that confirms no isolated setup (harness file-read tool or `/usr/bin/jq`, never the personal layer's `setup_preflight`).
+Examples of a *Check* item: a `~/.claude-config` diff, the overlay `_gui_available` probe, the `~/.claude.json` MCP projection, the out-of-sandbox read of the user-scope settings that confirms no isolated setup (harness file-read tool or `/usr/bin/jq`, never the personal layer's `setup_preflight`).
 
 A *Check* item reads only.
 What it finds is handled by the second plan in [`SKILL.md` → Apply](SKILL.md#apply).

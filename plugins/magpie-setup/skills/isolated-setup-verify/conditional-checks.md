@@ -132,6 +132,9 @@ reading this file; read the section for a check whose condition holds.
    `vetted-op-tracker-batch-unprompted` belongs in `sandbox.excludedCommands` (launcher form) and in `ask`;
    in `allow` it is ✓ only when the approved policy sets `[approval] private_tracker_writes = "none"`
    (`vetted-op-read policy` prints it), and ✗ otherwise.
+   `vetted-op-label` belongs in `sandbox.excludedCommands` (launcher form) and in `allow`, or in `ask` for an operator who wants every label change confirmed:
+   it runs only the four upstream label writes and refuses every guarded label, so `allow` is ✓.
+   Excluded with neither rule is ✗. Not wired at all is still ✓, since it is optional: label changes then go through `vetted-op` and its prompt.
 
    A `vetted-op` rule, in `allow` or in `sandbox.excludedCommands`,
    that spells the versioned plugin-cache path with a `*`
@@ -240,7 +243,12 @@ reading this file; read the section for a check whose condition holds.
     as seen, and suggest `cached` on the slot that signs where it is
     `Off` (`sig` for OpenPGP signing, `aut` with `gpg.format=ssh`) and,
     with OpenPGP signing, `off` on `aut` where it carries a policy —
-    a transport touch is a prompt on every fetch and pull — per
+    a transport touch is a prompt on every fetch and pull — unless the
+    operator chose touch on push only (`sig` `Off`, `aut` with a
+    policy, and every ssh remote fetching over https with an ssh
+    `pushurl`), where neither suggestion applies: report that as the
+    chosen setup, not a finding, and
+    report an ssh remote that also *fetches* over ssh as ⚠, per
     [`docs/setup/secure-agent-setup.md` → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication).
 
     **10a — wiring and scripts.** User-scope `~/.claude/settings.json`
@@ -255,7 +263,10 @@ reading this file; read the section for a check whose condition holds.
     pending. The scripts must also be present and
     executable: `~/.claude/scripts/gpg-touch-overlay.sh`, plus
     `gpg-touch-overlay-window.py` (Linux) or
-    `gpg-touch-overlay-window-macos.py` (macOS) beside it. Compare
+    `gpg-touch-overlay-window-macos.py` (macOS) beside it, and
+    `gpg-touch-overlay-describe.py` — without it the window still comes
+    up but says only that a git operation is waiting, so a missing
+    describer is ⚠, not ✗. Compare
     each against `tools/agent-isolation/` in the framework checkout:
     a copy that differs is ⚠ (stale — the watcher's behaviour has
     changed more than once, and a stale copy fails silently), a
@@ -710,4 +721,8 @@ reading this file; read the section for a check whose condition holds.
 
 ## Additive Claude Code Mod Inspection
 
-When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls. On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.
+When running on Claude Code with the `magpie-setup` plugin mod enabled, `/magpie-mod-doctor` provides a zero-token static audit of workspace and user mods for unapproved `process.*` or `http.fetch` / network calls.
+In an official `magpie-*` plugin, a `$.process.run` call is vetted when it runs the `magpie-python` launcher,
+or when it is exactly `scrubLookupRunner((argv, init) => $.process.run(argv, init))` in the `magpie-security` plugin's `hooks/public-surface-scrub.ts`, which defines that function;
+the doctor checks that call's shape and place, not what the function runs (it runs only that mod's pinned `git` and `gh api` lookups).
+On any harness (including when mods are disabled), the same read-only inspector is available directly via `sh <plugin>/launcher/magpie-python <plugin>/skills/isolated-setup-verify/scripts/inspect_mods.py --repo .`.

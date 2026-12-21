@@ -37,7 +37,7 @@ on:  # yamllint disable-line rule:truthy
       - "tools/sandbox-lint/**"
       - ".github/workflows/sandbox-lint.yml"
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
     paths:
       - ".claude/settings.json"
       # Each contributor's own layer, never tracked: a change here means
