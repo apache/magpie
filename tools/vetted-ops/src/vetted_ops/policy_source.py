@@ -159,6 +159,35 @@ def read_regular_file(path: Path) -> bytes | None:
         os.close(fd)
 
 
+def advisory_read(path: Path) -> bytes | None:
+    """The bytes of the regular file at ``path``, opened by its full path.
+
+    For a caller that only reports, run inside the sandbox: the secure setup
+    denies reads on the account home and allows the checkouts under it again,
+    so the component walk of `read_regular_file` cannot open the home directory
+    on its way down, although the file itself is readable. A symlink as the
+    last component and a non-regular file are still refused. Never use it for
+    a read that a write or an approval acts on.
+    """
+    if os.name == "nt":
+        return read_regular_file(path)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise TamperedPath(f"{path} is a symlink") from None
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise TamperedPath(f"{path} is not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read()
+    finally:
+        os.close(fd)
+
+
 def approved_dir(home: Path) -> Path:
     """The directory of approved policies for the write entry points."""
     return home / APPROVED_RELATIVE_DIR
@@ -307,21 +336,30 @@ def candidates(base: Path, personal: Sequence[Path]) -> list[Path]:
     ]
 
 
-def discover_optional(base: Path, personal: Sequence[Path]) -> tuple[Path, bytes] | None:
-    """The discovered policy and its bytes, ``None`` when there is none."""
+def discover_optional(
+    base: Path,
+    personal: Sequence[Path],
+    *,
+    reader: Callable[[Path], bytes | None] = read_regular_file,
+) -> tuple[Path, bytes] | None:
+    """The discovered policy and its bytes, ``None`` when there is none.
+
+    ``reader`` is `read_regular_file` for anything an entry point acts on;
+    only a report run inside the sandbox passes `advisory_read`.
+    """
     tried = candidates(base, personal)
     committed, fallbacks = tried[0], tried[1:]
     # A symlink on the committed path would redirect the read to a file the
     # agent can write. Refuse rather than fall through, so it shows.
     try:
-        data = read_regular_file(committed)
+        data = reader(committed)
     except TamperedPath as exc:
         raise ConfigError(f"refusing the vetted-ops config: {exc}") from None
     if data is not None:
         return committed, data
     for candidate in fallbacks:
         try:
-            data = read_regular_file(candidate)
+            data = reader(candidate)
         except TamperedPath:
             continue
         if data is not None:
