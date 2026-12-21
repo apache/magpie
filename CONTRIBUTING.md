@@ -1030,6 +1030,10 @@ so each of those workflows ends with a `report` job that posts its result as com
 through [`dispatch-statuses.yml`](.github/workflows/dispatch-statuses.yml).
 A status belongs to the commit, so the PR sees it,
 and the required checks are not pinned to the GitHub Actions app, so the status satisfies them.
+Until a run reports, its checks show on the PR as `pending`:
+`dispatch-pr-ci.yml` posts them as soon as it dispatches the run, so the PR never looks green while checks are still running.
+Each first links to the run, then to its job once the run has planned it
+(for a gate check such as `prek / prek-ok`, the first job of its group, where the work runs).
 It then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
 It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
 `skill-size` is dispatched only when the PR changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
