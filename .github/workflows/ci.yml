@@ -41,7 +41,7 @@ on:  # yamllint disable-line rule:truthy
   # `report` job posts the result where the PR sees it (`dispatch-statuses.yml`).
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
 
 permissions: {}
 
