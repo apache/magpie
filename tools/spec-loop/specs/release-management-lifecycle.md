@@ -74,12 +74,12 @@ code lands.
   `tools/dev/check-family-plugins.py`).
   The filled-example values in the template use the neutral `Apache Foo`
   project rather than a real adopter (#1407).
-- Magpie's own release configuration: `projects/magpie/` holds the filled
-  `release-management-config.md` (ATR for both distribution and vote),
-  `release-build.md`, `release-trains.md`, and `pmc-roster.md`; #1412 also
-  committed `release-management-config.md`, `release-build.md`,
-  `release-trains.md`, and `pmc-roster.md` under
-  `.apache-magpie-overrides/` for the framework checkout's self-adoption.
+- Magpie's own release configuration lives in `.apache-magpie-overrides/`,
+  the layer the release tools read for the framework checkout's self-adoption:
+  the filled `release-management-config.md` (ATR for both distribution and vote,
+  `release_branch_base` `v{X}-{Y}-stable`), `release-build.md`,
+  `release-trains.md`, and `pmc-roster.md`. The former unread copy under
+  `projects/magpie/` is gone.
 - Skills (all ten shipped, all `experimental`, under
   `plugins/magpie-release-management/skills/<alias>/` with
   `skills/release-<alias>` symlinks): `release-prepare`
@@ -497,13 +497,3 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-an
   `tools/release-management/tests/test_audit_report.py` validates
   incomplete records, including the former `case-4-all-required-missing`
   eval case.
-- **Magpie's committed override is the unfilled template.** Per-file
-  `<project-config>` resolution reads
-  `.apache-magpie-overrides/release-management-config.md` in this
-  repository, and that file (added by #1412) is the template's
-  `Apache Foo` example with `release_dist_backend = svnpubsub` and
-  `release_vote_backend = manual`, whereas
-  `projects/magpie/release-management-config.md` carries Magpie's real
-  values (`project_dist_name: magpie`, ATR for both backends).
-  `.apache-magpie-overrides/release-build.md` likewise differs from
-  `projects/magpie/release-build.md`.
