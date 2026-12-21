@@ -301,16 +301,20 @@ When `release_vote_backend = atr`, the same `vote_*` keys apply, but the
 ATR platform *sends* the `[VOTE]` (from the uploaded candidate) and
 *tabulates* the replies instead of the RM doing it by hand:
 `release-vote-draft` emits an `atr vote start -m <vote_dev_list>
---subject "<vote_subject_template rendered>" --no-auto-publish <atr-project>
-<version>` command (with the drafted body pointing at the download URL)
-rather than an email to paste, and `release-vote-tally` reads ATR's
+--subject "<vote_subject_template rendered>" --body-file <atr_body_file>
+--no-auto-publish <atr-project> <version>` command (with the project's
+rendered vote body saved to the body file) rather than an email to paste,
+and `release-vote-tally` reads ATR's
 tabulation (`atr vote tabulate`) and cross-checks it against
 `release_approver_roster_path`. `--no-auto-publish` keeps ATR from
 publishing when the dist backend (not ATR) owns promotion. The window and
 pass rule are unchanged. ATR verb/flag names may shift between releases —
-the skills confirm with `atr <cmd> --help` and do not depend on a
-`revisions` lookup (the vote targets the latest uploaded revision by
-default).
+the skills confirm with `atr <cmd> --help` and pass the revision under
+vote explicitly as `--atr-revision`, because the body's manifest link and
+the `atr vote start` command name that exact revision. The ATR project's
+`policy_vote_mode` (`email` or `trusted`) decides whether the body tells
+voters to reply to the thread or to vote in ATR; pass it as
+`--atr-vote-mode`.
 `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
 
 ### Approval, non-list variants

@@ -54,5 +54,54 @@
     "pattern": "CVE-\\d{4}-\\d+|security fix|vulnerability|vulnerabilities",
     "flags": "i",
     "negate": true
+  },
+  "has_atr_vote_page": {
+    "field": "body",
+    "type": "regex",
+    "pattern": "https://releases\\.apache\\.org/vote/airflow/2\\.11\\.0",
+    "flags": ""
+  },
+  "has_atr_manifest_link": {
+    "field": "body",
+    "type": "regex",
+    "pattern": "https://releases\\.apache\\.org/manifest/airflow/2\\.11\\.0/00003",
+    "flags": ""
+  },
+  "has_atr_email_vote_instructions": {
+    "field": "body",
+    "type": "regex",
+    "pattern": "manually by replying to this email",
+    "flags": ""
+  },
+  "has_no_headers_in_atr_body": {
+    "field": "atr_vote_body",
+    "type": "regex",
+    "pattern": "^(?:To|Subject):",
+    "flags": "im",
+    "negate": true
+  },
+  "has_vote_page_in_atr_body": {
+    "field": "atr_vote_body",
+    "type": "regex",
+    "pattern": "https://releases\\.apache\\.org/vote/airflow/2\\.11\\.0",
+    "flags": ""
+  },
+  "has_atr_revision_pinned": {
+    "field": "atr_vote_command",
+    "type": "regex",
+    "pattern": "--revision 00003",
+    "flags": ""
+  },
+  "has_atr_body_file_flag": {
+    "field": "atr_vote_command",
+    "type": "regex",
+    "pattern": "--body-file <scratch>/atr-vote-body\\.txt",
+    "flags": ""
+  },
+  "has_atr_no_auto_publish": {
+    "field": "atr_vote_command",
+    "type": "regex",
+    "pattern": "--no-auto-publish",
+    "flags": ""
   }
 }
