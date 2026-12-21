@@ -282,7 +282,7 @@ jobs:
           # does not change: then post its status here instead of starting a
           # run. Only a bump that does change one dispatches it.
           sha=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
-          changed=$(gh api "repos/$REPO/compare/main...$sha" --jq '.files[].filename')
+          changed=$(gh api "repos/$REPO/compare/$BASE_BRANCH...$sha" --jq '.files[].filename')
           workflows=(ci.yml rat.yml zizmor.yml)
           measured=false
           if grep -q -E '(^|/)(SKILL|AGENTS|CLAUDE|GEMINI)\.md$' <<< "$changed"; then
@@ -300,7 +300,7 @@ jobs:
               -f description="No skill or agent-instruction file changed" >/dev/null
             runs+="- \`skill-size.yml\`: not run, no skill or agent-instruction file changed"$'\n'
           fi
-          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+          url=$(gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
