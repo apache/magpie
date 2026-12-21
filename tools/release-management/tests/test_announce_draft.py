@@ -82,13 +82,19 @@ def loaded(
     organization: str | None = None,
     config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    default_cc = ["dev@airflow.apache.org", "users@airflow.apache.org"]
+    if (
+        organization == "ASF"
+        and str((config or {}).get("project_stage") or "").strip().lower() == "incubating"
+    ):
+        default_cc.append("general@incubator.apache.org")
     out = {
         "metadata": {
             "version": version,
             "promote_timestamp": "2026-06-10T08:00:00Z",
             "keys_url": keys,
             "announce_list": announce_list,
-            "announce_cc_lists": ["dev@airflow.apache.org", "users@airflow.apache.org"] if cc is None else cc,
+            "announce_cc_lists": default_cc if cc is None else cc,
             "subject_template": subject,
             "site_repo": site_repo,
             "site_pr_files": SITE_FILES if site_files is None else site_files,
@@ -361,6 +367,39 @@ def test_step2_asf_podling_backends_require_an_incubation_disclaimer(backend: st
         "manager must confirm the disclaimer appears as visible text in the published announcement "
         "(check where the placeholder sits); the tool only matches text"
     )
+
+
+def test_step2_asf_podling_announcement_requires_the_incubator_list_in_cc() -> None:
+    out = render.step2(
+        announce(organization="ASF", config={"project_stage": "incubating"}),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+    )
+    assert render.INCUBATOR_CC_WARNING not in out["warnings"]
+    assert (
+        "Cc: dev@airflow.apache.org, users@airflow.apache.org, general@incubator.apache.org\n" in out["body"]
+    )
+
+
+def test_step2_asf_podling_announcement_warns_when_incubator_list_is_missing() -> None:
+    load = loaded(
+        organization="ASF",
+        config={"project_stage": "incubating"},
+        cc=["dev@airflow.apache.org"],
+    )
+    out = render.step2(
+        render.Announce.from_load(load, product_name="Apache Airflow"),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+    )
+    assert out["warnings"][0] == render.INCUBATOR_CC_WARNING
+    assert out["body"].startswith("To: announce@apache.org\nCc: dev@airflow.apache.org\n")
+    top = render.step2(
+        announce(organization="ASF", config={"project_stage": "top-level"}, cc=["dev@airflow.apache.org"]),
+        download_page=DOWNLOAD,
+        changelog_url=CHANGELOG,
+    )
+    assert render.INCUBATOR_CC_WARNING not in top["warnings"]
 
 
 def test_step2_asf_podling_canned_body_gets_the_placeholder_and_warning() -> None:
