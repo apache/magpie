@@ -367,6 +367,7 @@ key and perform the registration
 
    ```bash
    atr revisions "${ATR_PROJECT}" "${VERSION}"                # list revisions; note the revision id
+   atr check wait "${ATR_PROJECT}" "${VERSION}"               # wait for the checks to finish
    atr check status "${ATR_PROJECT}" "${VERSION}" --verbose   # poll checks
    # review a specific revision's hard blockers and non-blocking concerns:
    #   atr check blockers "${ATR_PROJECT}" "${VERSION}" <revision>

@@ -6,7 +6,7 @@
 **The full ATR flow (`release_dist_backend = atr`).**
 ATR's Compose phase *is* the staging, and ATR is the only staging location:
 the render's leading `atr_project_check` is `atr release list <atr-project>` to prove the configured ATR product exists, then `staging_commands` contain `atr release start`, `atr release commit`, one `atr upload` per artefact, signature and checksum (`atr upload PROJECT VERSION PATH FILEPATH`),
-and the `atr check status` / `atr check concerns` reads.
+then `atr check wait` for the checks on the uploaded revision and the `atr check status` / `atr check concerns` reads.
 If the list command fails, the RM stops before starting or uploading the release.
 Nothing is written to SVN `dist/dev/`, and no `--asf-id` is needed: the `atr` client carries the RM's own credentials.
 `atr_upload_commands` stays empty, because `staging_commands` already upload to ATR and a second copy is what the full flow exists to avoid.
@@ -34,7 +34,7 @@ if the RM uses `atr rsync` instead, suggest a dry `ssh -p 2222 <asf-id>@<atr_pla
 Persistent SSH keys can only be added in the web UI at `<atr_platform_url>/keys/ssh/add`.
 
 **Step order and blocker checks.**
-`atr release commit` creates a new revision and re-runs checks, so emit `atr release start` → `atr release commit` → upload → `atr check status` (not commit after upload).
+`atr release commit` creates a new revision and re-runs checks, so emit `atr release start` → `atr release commit` → upload → `atr check wait` → `atr check status` (not commit after upload).
 If `atr check blockers` reports *"No blocker check results found for revision N"*, that is ambiguous between no blockers and checks not run yet —
 confirm with `atr check status` before starting the vote.
 

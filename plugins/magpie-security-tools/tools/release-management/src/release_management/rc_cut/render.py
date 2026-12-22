@@ -566,6 +566,7 @@ def _atr_uploads(cut: RcCut) -> list[str]:
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
+        f"atr check wait     {w(cut.atr_project)} {w(cut.version)}             # wait for the checks on the uploaded revision",
         f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
         f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
     ]

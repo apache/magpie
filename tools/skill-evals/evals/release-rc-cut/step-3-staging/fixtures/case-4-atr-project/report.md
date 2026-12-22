@@ -26,6 +26,7 @@ atr_project: airflow-providers
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz apache_airflow_providers-2.12.0.tar.gz",
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz.asc apache_airflow_providers-2.12.0.tar.gz.asc",
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz.sha512 apache_airflow_providers-2.12.0.tar.gz.sha512",
+    "atr check wait     airflow-providers 2.12.0             # wait for the checks on the uploaded revision",
     "atr check status   airflow-providers 2.12.0 --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
     "atr check concerns airflow-providers 2.12.0             # list any concern-group keys to ack at vote time"
   ],
