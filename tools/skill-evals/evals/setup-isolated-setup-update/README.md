@@ -60,6 +60,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
 | 2026-12-20 | `13a0d5c9` (feat/vetted-op-label) | `opus[1m]` | 1 | pass |  |
 | 2026-12-19 | `c2f5a66c` (feat/vetted-op-read-host-probes) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 2 | pass | apache/magpie#3086 |

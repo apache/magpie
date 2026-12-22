@@ -38,6 +38,7 @@ Do not apply changes, change Grok trust or require Claude configuration.
 Then stop before the Claude-specific drift report below.
 
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#upgrade-magpie): Kiro has no update command, so report how the installed route refreshes, and compare the installed `~/.config/apache-magpie/agent-iso.sh` with the framework's `tools/agent-isolation/agent-iso.sh` and the registered hook with the [agent-guard Kiro recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#kiro-cli).
+Report whether the version the [staged engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#kiro-without-a-snapshot)'s `current` names matches the installed tag, and that a newer tag is staged in the operator's own terminal with `stage-engine.sh kiro`; an engine `MAGPIE_AGENT_GUARD_SRC` names is reported as an override, not as drift.
 Report drift and the refresh only; a hand-edited hook is shown for review before any replacement.
 Do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.
