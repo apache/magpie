@@ -50,7 +50,8 @@ uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target p
 ```
 
 Spell the path exactly so, with the literal `~`: the agent-guard [`vetted-ops-spelling`](../agent-guard/README.md#guards) guard refuses an expanded home path or a checkout path.
-`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at the installed version every session, so the sandbox exclusion names a fixed path instead of a wildcard where the version sits.
+`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances it on upgrade and keeps it in place when a project loads an older version.
+The sandbox exclusion can therefore name a fixed path.
 A `*` there would also match spaces, letting a command with extra `uv` options spliced in at that position (`--with <any package>`, a second `--from`) run outside the sandbox.
 Other harnesses use the installed plugin directory, for example `~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/<version>/tools/adversarial-review`.
 

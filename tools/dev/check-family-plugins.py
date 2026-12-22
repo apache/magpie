@@ -373,6 +373,7 @@ AGENT_GUARD_HOOK_COMMAND = (
 # can edit `ops.py` has defeated the whole design, so the catalogue has to sit in
 # the installed plugin tree rather than in a consumer repository.
 VETTED_OPS_ENTRY = "tools/vetted-ops/src/vetted_ops/cli.py"
+PLUGIN_LINKS = "tools/plugin-links.sh"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
@@ -509,7 +510,7 @@ CONTAINER_GATEWAY_PACKAGE = "tools/container-gateway/src/container_gateway"
 
 
 def _security_tool_copies() -> dict[str, str]:
-    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK}
+    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK, PLUGIN_LINKS: PLUGIN_LINKS}
     for tool, package in SECURITY_TOOLS.items():
         for part in (f"src/{package}", "pyproject.toml", "README.md"):
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
@@ -621,6 +622,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         "links": {},
         "copies": {
             "tools/vetted-ops/src/vetted_ops": "tools/vetted-ops/src/vetted_ops",
+            PLUGIN_LINKS: PLUGIN_LINKS,
             "tools/vetted-ops/hooks": "tools/vetted-ops/hooks",
             "tools/vetted-ops/pyproject.toml": "tools/vetted-ops/pyproject.toml",
             "tools/vetted-ops/README.md": "tools/vetted-ops/README.md",
@@ -717,6 +719,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "Antigravity, Pi, Grok, Goose, Claude) read-only over a change before its PR is created, and "
             "merges their findings. Runs from the installed plugin, so no repository needs a copy."
         ),
+        "copies": {PLUGIN_LINKS: PLUGIN_LINKS},
         # The Claude Code command is a generated file in the tool (pinned there by a
         # test against the generator), published at the plugin's `commands/`.
         "links": {

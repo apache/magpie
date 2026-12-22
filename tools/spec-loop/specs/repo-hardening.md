@@ -79,6 +79,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   Every check writes one record per measure in the shared result shape (schema 1, `source` `files` or `api`).
 - **Changes.**
   `repo-hardening-apply` writes local commits until the maintainer confirms push and PR.
+  Its file recipes edit a file whose lines all end in CRLF as they edit an LF one and write the CRLF back;
+  a file with mixed endings keeps them as they are (#3212).
   Under `self-admin`, `repo-hardening-apply-settings plan` turns each GAP routed through the API into a numbered step (#2943, #2946).
   A step holds the exact `vetted-op` write, limited to the `repo-hardening-apply` grant, the `vetted-op-read --save` reads before and after it, and the values the read-back must show.
   Rulesets are written active with no bypass actor.

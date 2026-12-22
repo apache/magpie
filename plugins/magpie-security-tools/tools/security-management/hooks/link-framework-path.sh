@@ -152,7 +152,9 @@ unsafe_parent() {
   fi
 }
 
-version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1)"
+# shellcheck source=tools/plugin-links.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
+version="$(plugin_version "$root")"
 [ -n "$version" ] || version="unversioned"
 stable_dir="$HOME/.claude/magpie"
 stable="$stable_dir/security-tools"
@@ -162,7 +164,9 @@ elif [ -e "$stable" ] && [ ! -L "$stable" ]; then
   echo "magpie-security-tools: $stable exists and is not a symlink; not replacing it" >&2
 elif [ ! -L "$stable" ] || [ "$(readlink "$stable")" != "$root/tools" ]; then
   mkdir -p "$stable_dir"
-  point "$root/tools" "$stable" || true
+  if ! unsafe_parent "$stable_dir"; then
+    advance_link "$root/tools" "$stable" "$version" "$root" point || true
+  fi
 fi
 
 base="$HOME/.cache/apache-magpie/framework"
@@ -225,4 +229,4 @@ if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
   exit 0
 fi
 unsafe_parent "$target" && exit 0
-point "$target" "$link" || exit 0
+advance_link "$target" "$link" "$version" "" point || exit 0

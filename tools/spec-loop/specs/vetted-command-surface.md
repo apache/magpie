@@ -242,8 +242,8 @@ vetted operation keeps its prompt, and verify treats such rules as a failure.
 
 Permission rules and sandbox exclusions name the fixed path
 `~/.claude/magpie/vetted-ops`, never the versioned plugin-cache directory. The
-plugin's `SessionStart` hook points that path at the installed version each
-session, and it is `Edit`-denied alongside the catalogue. A `*` in place of the
+plugin's `SessionStart` hook advances that path on upgrade and keeps it in place
+when a project loads an older version. It is `Edit`-denied alongside the catalogue. A `*` in place of the
 version would also match spaces, approving a command with extra `uv` options
 spliced in at that position; sandbox-lint rejects any Bash `allow` rule with a
 `*` before its end.
@@ -466,7 +466,9 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    (`issue-search`, `issue-view`) and its Step 2c upstream search
    (`repo-pr-search`, which `security-issue-sync` also runs in Step 1b);
    `security-issue-invalidate` posts the closing GHSA comment
-   (`advisory-comment`).
+   (`advisory-comment`);
+   `security-issue-sync` checks that a fix is on the release branch before it proposes `fix released` (`repo-file`);
+   `security-issue-import` checks after a stopped batch whether a rollup entry of unknown outcome was posted (`issue-comments`, #3258).
    `security-issue-import-from-scan` has its own caller for the import and
    triage steps it reuses: the open-tracker list (`issue-list-with-bodies`),
    the duplicate and precedent searches (`issue-search`, `issue-view`), the

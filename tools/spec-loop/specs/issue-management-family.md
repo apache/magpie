@@ -209,6 +209,9 @@ unchanged.
   `issue-reassess`, `issue-stale-sweep`) process a bounded candidate pool
   per run. They do not persist incremental sweep state between runs; each
   run is a fresh snapshot of the configured pool.
+  Without a selector, `issue-triage` takes its pool from the *triage pool* query under *Default query templates* in `issue-tracker-config.md`.
+  Unless given issue numbers, `issue-stale-sweep` drops issues carrying an `exclude_labels` label,
+  then applies the selector's filter, else `default_component_filter`, both from `stale-sweep-config.md` (#3255).
 
 - **Within-tracker deduplication only.** `issue-deduplicate` resolves
   duplicate pairs within the same tracker. Cross-tracker duplicates (e.g.,
@@ -317,10 +320,6 @@ weakened.
   fixes exceed the skill's scope and must be handed back to a human-led
   workflow. This boundary is intentional, not a tooling gap, but adopters
   should be aware of it.
-- **`reviewer-routing` row is present in `docs/modes.md` Triage table.**
-  The row was added in #701. The Privacy-LLM gate preflight that
-  `reviewer-routing.md` was waiting on landed separately in #731. The
-  `modes-doc-reviewer-routing-row` work item is resolved.
 - **`/magpie-backlog-stats` is not registered.**
   It has only a `command.run` handler: `duplicate-picker.ts` never passes it to `$.command.register` at session start, and it calls `$.proc.run` where the other mods use `$.process.run` (#2815).
   <!-- gap-closes-when: none (narrative) -->

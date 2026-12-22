@@ -24,6 +24,10 @@ root="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}"
 target="$root/tools/adversarial-review"
 [ -d "$target" ] || exit 0
 
+# shellcheck source=tools/plugin-links.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
+version="$(plugin_version "$root")"
+[ -n "$version" ] || version="unversioned"
 link_dir="$HOME/.claude/magpie"
 link="$link_dir/adversarial-review"
 
@@ -36,4 +40,4 @@ if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
 fi
 
 mkdir -p "$link_dir"
-ln -sfn "$target" "$link"
+advance_link "$target" "$link" "$version" "$root" ln -sfn
