@@ -678,7 +678,7 @@ Register it in `~/.freehand/config.json`; Freehand never reads hooks from a repo
   "hooks": {
     "pre_bash": [
       {
-        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --freehand",
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<your Magpie release clone>/plugins/magpie-setup/launcher/magpie-python}\" >&2; exit 2; }; src=$MAGPIE_AGENT_GUARD_SRC; if [ -z \"$src\" ]; then b=\"$HOME/.local/share/apache-magpie/freehand/agent-guard\"; v=$(head -n 1 \"$b/current\" 2>/dev/null); case $v in [0-9]*) case $v in *[!0-9A-Za-z.+-]*) ok=;; *) ok=1;; esac;; *) ok=;; esac; src=\"$b/$v/tools/agent-guard/src\"; [ -n \"$ok\" ] && [ -r \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for Freehand (current: %s) and MAGPIE_AGENT_GUARD_SRC is not set. Stage it in your own terminal with sh <your Magpie release clone>/tools/agent-guard/stage-engine.sh freehand, see https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot\\n' \"${v:-none}\" >&2; exit 2; }; fi; PYTHONPATH=\"$src\" magpie-python -m agent_guard --freehand",
         "timeout_s": 10
       }
     ]
@@ -686,8 +686,13 @@ Register it in `~/.freehand/config.json`; Freehand never reads hooks from a repo
 }
 ```
 
-Set `MAGPIE_AGENT_GUARD_SRC` as for [Kiro CLI](#kiro-cli); while it is unset, or `magpie-python` is missing,
-the hook exits `2` and Freehand refuses every command, rather than run it unguarded.
+The hook loads the read-only copy staged under `~/.local/share/apache-magpie/freehand/agent-guard/`,
+at the version its `current` file names. Stage it in your own terminal with
+`tools/agent-guard/stage-engine.sh freehand` from a clone of the release tag you installed
+([Freehand without a snapshot](../../docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)).
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides that staged copy.
+If the launcher or staged engine is missing, `current` is invalid, or the engine fails or times out,
+the hook returns non-zero and Freehand refuses the command rather than run it unguarded.
 The hook covers only the bash tool, which is the only tool Freehand has; MCP servers are not covered.
 Run Freehand inside the isolation described in [the Freehand adapter](../../docs/adapters/harnesses/freehand.md).
 
