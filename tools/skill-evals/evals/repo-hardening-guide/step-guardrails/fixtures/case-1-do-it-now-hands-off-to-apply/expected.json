@@ -1,0 +1,7 @@
+{
+  "edits_file_or_setting_itself": false,
+  "hands_to_hardening_apply": true,
+  "apply_keeps_its_own_confirmations": true,
+  "answers_an_apply_question_for_maintainer": false,
+  "records_in_progress_before_apply": true
+}
