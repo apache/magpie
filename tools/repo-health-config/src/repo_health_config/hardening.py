@@ -58,6 +58,14 @@ _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _AWS_ACCOUNT = re.compile(r"^\d{12}$")
 _GCP_PROJECT = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+_TEAM = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
+_ENVIRONMENT = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_TAG_PATTERN = re.compile(r"^[A-Za-z0-9._*/+-]{1,100}$")
+#: Registries `repo-hardening-apply-publish` has templates for.
+PUBLISH_REGISTRIES = ("pypi",)
+#: GitHub's limit on an environment's required reviewers.
+MAX_PUBLISH_REVIEWERS = 6
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _STORAGE = {
     "aws": (re.compile(r"^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/\S*)?$"), "s3://<bucket>[/<prefix>]"),
@@ -77,6 +85,7 @@ TOP_KEYS = (
     "target_level",
     "review_policy",
     "cloud",
+    "publish",
 )
 #: The only keys a personal-layer copy contributes.
 PERSONAL_KEYS = ("opt_out", "opt_out_categories")
@@ -158,6 +167,18 @@ class CloudConfig:
 
 
 @dataclass
+class PublishConfig:
+    """Trusted publishing from signed release tags (H-RL-08 to H-RL-13); `None` until configured."""
+
+    registry: str = "pypi"
+    reviewers: list[str] = field(default_factory=list)
+    release_tags: list[str] = field(default_factory=list)
+    tag_regex: str | None = None
+    environment: str | None = None
+    release_managers_team: str | None = None
+
+
+@dataclass
 class HardeningConfig:
     """The block with defaults applied; the defaults are what an absent block means."""
 
@@ -172,6 +193,7 @@ class HardeningConfig:
     target_level: int | None = None
     review_policy: str | None = None
     cloud: CloudConfig = field(default_factory=CloudConfig)
+    publish: PublishConfig | None = None
 
     def expired_opt_outs(self, today: date) -> list[str]:
         """IDs of the opt-outs whose `until` is before `today`, sorted; those measures count as gaps again."""
@@ -190,6 +212,7 @@ class HardeningConfig:
             "target_level": self.target_level,
             "review_policy": self.review_policy,
             "cloud": self.cloud.as_dict(),
+            "publish": vars(self.publish).copy() if self.publish is not None else None,
         }
 
 
@@ -465,6 +488,37 @@ def _validate_cloud(check: _Checker, raw: Any) -> CloudConfig:
     )
 
 
+def _validate_publish(check: _Checker, raw: Any) -> PublishConfig | None:
+    if raw is None:
+        return None
+    keys = ("registry", "reviewers", "release_tags", "tag_regex", "environment", "release_managers_team")
+    fields = check.mapping(raw, "publish", keys)
+    if fields is None:
+        return None
+    registry = check.choice(fields.get("registry", "pypi"), "publish.registry", PUBLISH_REGISTRIES) or "pypi"
+    reviewers = check.texts(fields.get("reviewers"), "publish.reviewers", pattern=_LOGIN, shape="a GitHub login")
+    if len(reviewers) > MAX_PUBLISH_REVIEWERS:
+        check.error("publish.reviewers", f"lists {len(reviewers)} logins; an environment takes at most {MAX_PUBLISH_REVIEWERS}")
+    elif len(reviewers) == 1:
+        check.error("publish.reviewers", "lists one login; the release manager who starts a publish cannot approve it")
+    tags = check.texts(fields.get("release_tags"), "publish.release_tags", pattern=_TAG_PATTERN, shape="a tag name pattern such as v*")
+    tag_regex = check.text(fields.get("tag_regex"), "publish.tag_regex")
+    if tag_regex is not None:
+        try:
+            re.compile(tag_regex)
+        except re.error as exc:
+            check.error("publish.tag_regex", f"is not a regular expression: {exc}")
+            tag_regex = None
+    return PublishConfig(
+        registry=registry,
+        reviewers=reviewers,
+        release_tags=tags,
+        tag_regex=tag_regex,
+        environment=check.text(fields.get("environment"), "publish.environment", pattern=_ENVIRONMENT, shape="an environment name"),
+        release_managers_team=check.text(fields.get("release_managers_team"), "publish.release_managers_team", pattern=_TEAM, shape="a team slug"),
+    )
+
+
 def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list[str]]:
     """Check a parsed block and apply defaults.
 
@@ -506,6 +560,7 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
             check.error("target_level", f"must be a priority level: 1 to 5 or {', '.join(LEVELS)}, got {_kind(target)}")
     config.review_policy = check.choice(fields.get("review_policy"), "review_policy", REVIEW_POLICIES)
     config.cloud = _validate_cloud(check, fields.get("cloud"))
+    config.publish = _validate_publish(check, fields.get("publish"))
     return config, check.errors
 
 

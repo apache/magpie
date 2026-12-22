@@ -30,7 +30,7 @@ on:  # yamllint disable-line rule:truthy
       - "tools/repo-hardening/tests/test_cloud_templates.py"
       - ".github/workflows/cloud-templates.yml"
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
     paths:
       - "plugins/magpie-repo-health/skills/hardening-apply/templates/cloud/**"
       - "tools/repo-hardening/tests/test_cloud_templates.py"

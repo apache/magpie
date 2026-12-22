@@ -29,6 +29,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 STAGE = REPO_ROOT / "tools" / "agent-guard" / "stage-engine.sh"
 TEMPLATE = REPO_ROOT / "plugins" / "magpie-setup" / "templates" / "snapshot-agent-guard-hooks.json"
+KIRO_TEMPLATE = REPO_ROOT / "plugins" / "magpie-setup" / "templates" / "kiro-agent-guard-hook.json"
 HARNESSES = ("claude", "codex", "copilot", "grok")
 
 pytestmark = pytest.mark.skipif(
@@ -498,6 +499,44 @@ def test_staged_real_engine_denies_through_the_codex_snapshot_hook(
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_staged_real_engine_denies_and_allows_through_the_kiro_hook(
+    tmp_path: Path, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+) -> None:
+    """Stage this checkout's own engine for Kiro and run the Kiro template, which has no snapshot to match."""
+    version = "0.0.0.dev1"
+    home = tmp_path / "home"
+    assert _stage(_real_framework(tmp_path, version), home, "kiro").returncode == 0
+    staged = home / ".local/share/apache-magpie/kiro/agent-guard" / version
+    assert f"version: {version}" in (staged / "STAGED").read_text()
+    project = tmp_path / "project"
+    project.mkdir()
+    command = json.loads(KIRO_TEMPLATE.read_text())["hooks"][0]["action"]["command"]
+    env = {k: v for k, v in os.environ.items() if k not in ("MAGPIE_AGENT_GUARD_SRC", "MAGPIE_GUARD_OFF")}
+
+    def run(shell_command: str) -> subprocess.CompletedProcess[str]:
+        event = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "execute_bash",
+            "tool_input": {"command": shell_command},
+            "cwd": str(project),
+        }
+        return subprocess.run(
+            ["/bin/sh", "-c", command],
+            cwd=project,
+            env=launcher_env({**env, "HOME": str(home)}),
+            input=json.dumps(event),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    denied = run("git commit --no-verify -m x")
+    assert denied.returncode == 2, denied.stderr
+    assert "agent-guard[no-verify]" in denied.stderr
+    allowed = run("git status --short")
+    assert allowed.returncode == 0, allowed.stderr
 
 
 @pytest.mark.parametrize(("caller", "blocked"), [("x-other", True), ("x-sync", False)])

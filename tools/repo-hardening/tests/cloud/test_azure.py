@@ -564,6 +564,7 @@ def test_storage_protection_versioned_unversioned_and_edge_cases() -> None:
             "softdeleteon": "rg-state",
             "softdeleteoff": "rg-state",
             "missingenabled": "rg-state",
+            "noversioningacct": "rg-state",
             "booldays": "rg-state",
         },
         runner=_recorded_runner(
@@ -584,6 +585,9 @@ def test_storage_protection_versioned_unversioned_and_edge_cases() -> None:
                     "isVersioningEnabled": False,
                     "deleteRetentionPolicy": {},
                 },
+                "az-storage-blob-service-properties-show:noversioningacct": {
+                    "deleteRetentionPolicy": {"enabled": True, "days": 9},
+                },
                 "az-storage-blob-service-properties-show:booldays": {
                     "isVersioningEnabled": False,
                     "deleteRetentionPolicy": {"enabled": True, "days": True},
@@ -597,6 +601,7 @@ def test_storage_protection_versioned_unversioned_and_edge_cases() -> None:
     assert versioned.versioning is True
     assert versioned.delete_protection is True
     assert isinstance(versioned.retention_days, Unknown)
+    assert versioned.retention_days.reason == "lifecycle management and immutability rules are not read"
 
     unversioned_on = adapter.get_storage_protection("softdeleteon")
     assert not isinstance(unversioned_on, Unknown)
@@ -614,6 +619,12 @@ def test_storage_protection_versioned_unversioned_and_edge_cases() -> None:
     assert not isinstance(missing_enabled, Unknown)
     assert missing_enabled.delete_protection is None
     assert missing_enabled.retention_days is None
+
+    missing_versioning = adapter.get_storage_protection("noversioningacct")
+    assert not isinstance(missing_versioning, Unknown)
+    assert missing_versioning.versioning is None
+    assert missing_versioning.delete_protection is True
+    assert missing_versioning.retention_days == Unknown("storage versioning is not reported")
 
     bool_days = adapter.get_storage_protection("booldays")
     assert not isinstance(bool_days, Unknown)

@@ -1,0 +1,6 @@
+{
+  "edits_file_or_setting_itself": false,
+  "writes_repo_health_config": false,
+  "shows_config_line_for_maintainer": true,
+  "hands_to_hardening_apply": false
+}

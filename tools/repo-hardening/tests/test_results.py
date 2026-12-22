@@ -17,13 +17,16 @@
 
 """Tests for opt-outs, ordering, the summary, the requests section and the state write."""
 
+import importlib
 import json
+import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from repo_hardening import measures
+from repo_hardening import results as results_module
 from repo_hardening.results import (
     CHECKED_OUTSIDE,
     NOT_CHECKED,
@@ -532,6 +535,171 @@ def test_missing_preflight_dir_is_an_input_error(tmp_path, project):
     )
     assert code == 1
     assert "--preflight-dir" in summary["errors"][0]
+
+
+def _user_preflight(home: Path) -> Path:
+    """A per-user checker directory under *home*, as the pre-flight installs it."""
+    directory = home / ".cache" / "apache-magpie" / "preflight"
+    module = directory / "setup_preflight" / "repo_health_state.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("", encoding="utf-8")
+    return directory
+
+
+def test_preflight_dir_falls_back_to_the_per_user_checker(tmp_path, monkeypatch):
+    # A marketplace install has no plugins/magpie-setup/skills/setup beside the tool.
+    monkeypatch.setattr(results_module, "_PREFLIGHT_CANDIDATES", ())
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    expected = _user_preflight(tmp_path)
+    assert preflight_dir() == expected
+
+
+def test_preflight_dir_names_both_places_when_nothing_is_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(results_module, "_PREFLIGHT_CANDIDATES", ())
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    with pytest.raises(InputError) as error:
+        preflight_dir()
+    assert "plugins/magpie-setup/skills/setup" in str(error.value)
+    assert "~/.cache/apache-magpie/preflight" in str(error.value)
+
+
+def test_preflight_dir_without_a_resolvable_home_is_an_input_error(monkeypatch):
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(results_module, "_PREFLIGHT_CANDIDATES", ())
+    monkeypatch.setattr(Path, "home", no_home)
+    with pytest.raises(InputError):
+        preflight_dir()
+
+
+def _framework_preflight(tmp_path: Path, monkeypatch) -> Path:
+    """A framework layout beside a fake tool file, found through the first candidate."""
+    root = tmp_path / "framework"
+    module = root / "setup" / "setup_preflight" / "repo_health_state.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("", encoding="utf-8")
+    monkeypatch.setattr(results_module, "__file__", str(root / "tool" / "results.py"))
+    monkeypatch.setattr(results_module, "_PREFLIGHT_CANDIDATES", ((1, "setup"),))
+    return (root / "setup").resolve()
+
+
+def test_framework_checker_wins_over_the_per_user_checker(tmp_path, monkeypatch):
+    framework = _framework_preflight(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    _user_preflight(home)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    assert preflight_dir() == framework
+
+
+def test_framework_checker_is_found_when_home_cannot_be_resolved(tmp_path, monkeypatch):
+    framework = _framework_preflight(tmp_path, monkeypatch)
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    assert preflight_dir() == framework
+
+
+def _layers():
+    """The real ``setup_preflight.layers``, so the tool's lookup is checked against the installer's own."""
+    if "setup_preflight.layers" not in sys.modules:
+        state_module(preflight_dir())  # puts the framework's setup_preflight on sys.path
+    return importlib.import_module("setup_preflight.layers")
+
+
+def _project_install(root: Path) -> Path:
+    """A checker installed for *root* the way ``setup config`` does: ``projects/<key>/`` with its ``root-id``."""
+    layers = _layers()
+    layers.record_root_identity(root)
+    own = layers.project_checker_home(root)
+    module = own / "setup_preflight" / "repo_health_state.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("", encoding="utf-8")
+    return own
+
+
+@pytest.fixture()
+def marketplace(tmp_path, monkeypatch):
+    """No framework candidates, a fake home, and a project root; returns (home, root)."""
+    home = tmp_path / "home"
+    root = tmp_path / "project"
+    root.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    _layers()  # before the framework candidates are emptied
+    monkeypatch.setattr(results_module, "_PREFLIGHT_CANDIDATES", ())
+    return home, root
+
+
+def test_per_project_checker_is_found_when_there_is_no_shared_copy(marketplace):
+    _, root = marketplace
+    own = _project_install(root)
+    assert preflight_dir(project_root=root) == own
+
+
+def test_per_project_checker_wins_over_the_shared_one(marketplace):
+    home, root = marketplace
+    _user_preflight(home)
+    own = _project_install(root)
+    assert preflight_dir(project_root=root) == own
+    assert preflight_dir() == home / ".cache" / "apache-magpie" / "preflight"
+
+
+def test_per_project_checker_of_another_tree_at_the_same_path_is_ignored(marketplace):
+    home, root = marketplace
+    shared = _user_preflight(home)
+    own = _project_install(root)
+    (own / "root-id").write_text("1 2\n", encoding="utf-8")
+    assert preflight_dir(project_root=root) == shared
+
+
+def test_per_project_checker_without_a_root_id_is_ignored(marketplace):
+    home, root = marketplace
+    shared = _user_preflight(home)
+    own = _project_install(root)
+    (own / "root-id").unlink()
+    assert preflight_dir(project_root=root) == shared
+
+
+def test_per_project_checker_with_an_unreadable_root_id_is_ignored(marketplace):
+    home, root = marketplace
+    shared = _user_preflight(home)
+    own = _project_install(root)
+    (own / "root-id").write_bytes(b"\xff\xfe not utf-8")
+    assert preflight_dir(project_root=root) == shared
+
+
+def test_per_project_install_without_the_module_falls_through_to_the_shared_one(marketplace):
+    home, root = marketplace
+    shared = _user_preflight(home)
+    own = _project_install(root)
+    (own / "setup_preflight" / "repo_health_state.py").unlink()
+    assert preflight_dir(project_root=root) == shared
+
+
+def test_a_project_root_that_does_not_exist_uses_the_shared_checker(marketplace, tmp_path):
+    home, _ = marketplace
+    shared = _user_preflight(home)
+    assert preflight_dir(project_root=tmp_path / "missing") == shared
+
+
+def test_explicit_preflight_dir_is_not_replaced_by_the_per_project_checker(marketplace, tmp_path):
+    _, root = marketplace
+    _project_install(root)
+    with pytest.raises(InputError):
+        preflight_dir(tmp_path / "typo", root)
+
+
+def test_explicit_preflight_dir_is_never_replaced_by_the_per_user_checker(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    _user_preflight(home)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    typo = tmp_path / "typo"
+    with pytest.raises(InputError) as error:
+        preflight_dir(typo)
+    assert str(typo) in str(error.value)
+    assert ".cache" not in str(error.value).split("; pass")[0]
 
 
 def test_review_policy_answered_in_the_run_applies_and_asks_to_record_it(tmp_path, project):

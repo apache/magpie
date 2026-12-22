@@ -17,10 +17,12 @@
     - [AWS adapter](#aws-adapter)
     - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
+  - [Guided sessions](#guided-sessions)
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
   - [Cloud drafts](#cloud-drafts)
+  - [Publish drafts](#publish-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -210,6 +212,10 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 - **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
 - **Checkout.** `--repo` is a checkout of the repository.
   The secret checks compare the stored secret names with the secrets the workflows reference.
+  H-RL-08 and H-RL-11 find the jobs that upload to a package registry in the workflows and check their environments:
+  H-RL-08 that the environment deploys only from tags, that a tag ruleset with no bypass blocks updating and deleting those tags, and that a tag ruleset lets only a team (the release managers) create them;
+  H-RL-11 that the environment has required reviewers with prevent self-review, and that the upload job reads the run's approvals to refuse the starter's.
+  Without `--repo` both are UNKNOWN.
   Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` with `yaml_subset.py` (YAML 1.1 booleans; anchors, aliases, tags and a second document are refused) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
   Under other profiles `.asf.yaml` is never opened.
 - **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
@@ -281,7 +287,9 @@ Wiring this input from adopter configuration is a later task.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
 Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
 Only enabled lifecycle rules contribute retention and owner hints.
-Object Lock retention years are normalized as 365 days per year.
+With versioning on, the shortest `NoncurrentVersionExpiration.NoncurrentDays` sets retention, no noncurrent expiry rule reports `UNBOUNDED`, and a rule using `NewerNoncurrentVersions` or an unreadable age reports `Unknown`; `Expiration` rules for current objects do not shorten retention.
+With versioning off, retention is `0` because S3 has no soft delete.
+An Object Lock default retention is a floor for finite retention and leaves `UNBOUNDED` unchanged; retention years are normalized as 365 days per year.
 The adapter refuses to treat an AWS response marked `IsTruncated` as complete because the closed catalogue exposes no pagination token parameters (the AWS CLI normally auto-paginates these operations).
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
@@ -296,7 +304,7 @@ It normalizes federated credentials on Entra app registrations and user-assigned
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
-With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count; with versioning on, lifecycle and immutability rules are not read so retention stays `Unknown`, and a response without a versioning state reports `Unknown("storage versioning is not reported")`.
 
 ## Results, summary and state
 
@@ -337,10 +345,37 @@ Every check command writes the same result file, and `--results` takes one or mo
   then the open measures beyond the target, listed apart.
 - The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
-  The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, or from `--preflight-dir`.
+  The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (the copy under `projects/<key>/` installed for this very tree, then the shared one), or from `--preflight-dir`, which is never replaced by that fallback.
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Guided sessions
+
+`repo-hardening-guide` keeps a guided hardening session in the `hardening_guide` block of `repo-health-state.json`, next to the audit results, so a session can be paused and resumed by any agent on the checkout.
+Every subcommand takes `--project-root` and `--preflight-dir`, prints JSON (`ok`, `session`, `recap`, and `changes` for `reconcile`) and exits `1` with `{"ok": false, "error": ...}` on a refusal.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-guide start \
+  --summary <scratch>/hardening-summary.json --depth targeted --known-term code-owners
+uv run --project tools/repo-hardening repo-hardening-guide mark --measure H-BR-01 --status applied --note "PR 12"
+uv run --project tools/repo-hardening repo-hardening-guide pause
+```
+
+- `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given; `--replace` keeps the session's `pointer` answer.
+  Without `--summary` it saves the learning choice with an empty plan, so a pause before the first audit keeps it; the first `reconcile` then builds the plan.
+- `show`, `resume`, `finish` and `discard` read or change the session; `discard` removes only the guide block and keeps the audit results.
+  `discard` also removes a block this version cannot read (a key a newer guide added, a damaged value), which the other subcommands refuse with `{"ok": false}`; `start --replace` replaces such a block.
+  The audit only needs the block to be an object, so a block the guide cannot read never stops the audit from recording its results.
+- `pause [--step N]` pauses the session and records the guide step (1 to 7) to pick up from; without `--step` no step is kept, and `resume` clears it.
+- `reconcile --summary FILE` brings the plan in line with a fresh audit and lists what changed.
+  Pulled-in measures stay in the plan whatever the target, and deferred ones stay in `later` until they pass.
+  When the target is lowered, `pending` and `skipped` measures beyond it move to `later`; `in_progress`, `applied` and `opt-out-proposed` ones stay in the plan with their notes.
+- `defer --measure ID` moves a planned `pending` or `skipped` measure to `later` (any other status is refused) and records it in `deferred`; `pull --measure ID [--summary FILE]` moves a measure from `later` into the plan as a pinned `pending` item, at its level from the summary, else from the catalogue.
+- `mark` takes a status from the state module's item statuses other than `verified`, which only `reconcile` sets from a PASS, and a note of at most 120 characters.
+- `set-learning` changes the depth and known terms, and `start` and `set-learning` take each `--known-term` as a glossary slug (lowercase words joined by hyphens, at most 40 characters).
+- `set-pointer memory|none` records whether a reminder is kept in a memory store.
+- A change is saved only after the new block validates; a refusal, or a state file that does not load, leaves the file as it is.
 
 ## Project type
 
@@ -459,3 +494,31 @@ uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
 - **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
 
 The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
+
+## Publish drafts
+
+`repo-hardening-apply-publish` drafts trusted publishing from signed release tags for the H-RL-08 to H-RL-13 GAP measures of a summary ([design](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-20-trusted-publishing-hardening.md)).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/recipes/publish), one Markdown file per registry (PyPI first), and name the whole-file templates in [`templates/publish/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/templates/publish).
+It starts no process, makes no network call and changes no setting.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-publish plan \
+  --summary <scratch>/hardening-summary.json --repository example/project \
+  --keys-url https://downloads.example.org/project/KEYS --build-command 'uv build' \
+  --tag-regex '^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$' --release-tag 'v*' \
+  --voted-url 'https://downloads.example.org/project/{tag}' --reviewer alice --reviewer bob \
+  --drafts-dir <workspace>/hardening-publish --out <scratch>/hardening-publish-plan.json
+```
+
+- **Workflows.** `start-<name>-publish.yml` runs on the default branch, checks the tag name, its signature against KEYS and that it is on the default branch, and starts `publish-<name>.yml` on the tag with its run id.
+  The upload workflow checks that run, builds from the tag in a job with no registry identity, compares a final release byte for byte with the voted files after checking their signatures and checksums, attests provenance and an SBOM, and uploads from the only job with `id-token: write`, in the protected environment, after refusing an approval by whoever started the publish.
+  Release candidates are built once and uploaded under their candidate version; `dry_run` (on by default) stops before the upload.
+- **Inputs.** Every value that lands in a workflow is checked first: https URLs without quotes or expansions, a one-line build command without workflow expressions, tag and candidate regular expressions safe after `=~`, two to six reviewer logins, tag patterns, a relative dist directory. An unusable value exits `2` with `error`.
+- **Settings, per profile.** `asf`: `asf-yaml-fragment.yml` (the environment with user reviewers, `prevent_self_review`, tag deployment policies, and a no-bypass ruleset blocking tag update and deletion) and `infra-ticket.md` for the release-managers team and the tag-creation ruleset, which names a team and so stays out of `.asf.yaml` (H-ASF-01).
+  `self-admin`: `settings-steps.md`; the no-bypass ruleset is H-RL-08's recipe in `repo-hardening-apply-settings` (shared with H-BR-07), and the environment, the team and the creation ruleset are by hand, as no grant creates an environment or a team bypass.
+  `delegated`: `admin-request.md`.
+- **Package owners.** `owner-steps.md`, for every profile: the publisher to register on each package given with `--package` (also written to `packages.txt`), the [registration script](../../plugins/magpie-repo-health/skills/hardening-apply/scripts/configure_pypi_trusted_publishers.py) that fills in PyPI's form per package in the owner's own browser session, and, after the first trusted upload, the retirement of the stored token named with `--token-secret`: `infra-token-ticket.md` under `asf`, `admin-token-request.md` under `delegated`, by hand under `self-admin`.
+- **Drafts.** `paths.txt` (the workflows, and `.asf.yaml` under `asf`), `commit-message.txt`, `pr-body.md` (dry run first, then publisher registration, settings and token removal) and, with `--out`, the JSON plan of schema 1.
+- **No voted files.** Without `--voted-url` the compare step is left out and H-RL-13 stays a GAP; a project that does not vote on its artefacts opts out of it.
+
+The tests write the rendered workflows into a checkout and run the audit's file checks on them, run the API checks of H-RL-08 and H-RL-11 on the settings the drafts describe, check every action is pinned by SHA with a version comment, and run zizmor offline when it is installed.

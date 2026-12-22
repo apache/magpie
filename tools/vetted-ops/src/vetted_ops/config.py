@@ -31,6 +31,7 @@ import re
 import shlex
 import tomllib
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -443,9 +444,11 @@ def _discover(base: Path) -> tuple[Path, bytes]:
     return policy_source.discover(base, layers.personal_layers(base))
 
 
-def _discover_optional(base: Path) -> tuple[Path, bytes] | None:
-    """The discovered policy and its bytes, ``None`` when there is none."""
-    return policy_source.discover_optional(base, layers.personal_layers(base))
+def _discover_optional(
+    base: Path, *, reader: Callable[[Path], bytes | None] = policy_source.read_regular_file
+) -> tuple[Path, bytes] | None:
+    """The discovered policy and its bytes, ``None`` when there is none (``reader``: see `policy_source`)."""
+    return policy_source.discover_optional(base, layers.personal_layers(base), reader=reader)
 
 
 #: The approval command, run from the checkout in the user's own terminal. The

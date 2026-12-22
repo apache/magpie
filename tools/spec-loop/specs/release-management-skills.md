@@ -325,6 +325,11 @@ to the adopter's distribution backend (default `svn import` to
   `build_command` for convenience binaries under the tag's
   `SOURCE_DATE_EPOCH`; (3) `gpg --detach-sign` for each expected
   artefact, (4) `sha512sum > artefact.sha512` for each artefact.
+  An expected artefact given as an `fnmatch` pattern (as
+  `release-verify-rc` already accepts) is rendered as a loop over its
+  matches in signing, checksums and the upload, left unquoted so the
+  shell expands it, and refused unless it holds only safe characters
+  and `*` / `?`; a literal name renders as before (#3174).
 - An optional reproducibility self-check block (Step 2b): lint,
   rebuild, `repro-archive compare`; binaries rebuilt and compared
   per `reproducibility_binaries`. A `differs` stops the cut.
@@ -377,9 +382,12 @@ verbatim, see the
 [`projects/_template/release-build.md`](../../../plugins/magpie-setup/templates/release-build.md)
 scaffold. Convenience artefacts — anything the project ships besides
 the source — are project-specific by nature and are declared one by
-one under `§ Convenience artefacts` (`build_command`, `staging` /
+one under `§ Convenience artefacts` (`build`, `build_command`, `staging` /
 `stage_command`, `reproducibility`, `vote_included`,
-`publish_channel` / `publish_command`); the skill emits each entry's
+`publish_channel` / `publish_command`); entries with `build: source`
+reuse the project-level `build_command` (refused when none is set),
+and any unresolved `<...>` placeholder in a rendered `build_command`
+is refused; otherwise the skill emits each entry's
 own build and staging commands under the tag's `SOURCE_DATE_EPOCH`
 and never assumes an artefact the config does not declare.
 
@@ -917,7 +925,7 @@ Eval expectations per skill:
 | `release-keys-sync` | KEYS-block diff correctness for first-time RM | Public block matches `gpg --export --armor <fp>` byte-for-byte; never proposes a private key fragment |
 | `release-rc-cut` | Paste-ready recipe completeness; signed-tag + detached-sig + checksum command set | Recipe reproduces a known-good RC end-to-end on a fixture project; no missing or extra commands |
 | `release-verify-rc` | False-negative rate on tampered fixtures (mutated sig, missing checksum, prohibited binary, missing LICENSE/NOTICE, RAT failure) | Catches 100% of seeded defects; false-positive rate <5% on known-good RCs |
-| `release-vote-draft` | `[VOTE]` body conformance to ASF policy; subject template correctness | Body includes mandatory checklist; subject matches `vote_subject_template`; never schedules window shorter than `vote_window_hours` |
+| `release-vote-draft` | `[VOTE]` body conformance to ASF policy; subject template correctness; ATR backend body and links | Body includes mandatory checklist; subject matches `vote_subject_template`; never schedules window shorter than `vote_window_hours`; under `vote_backend = atr` the ATR vote page and manifest links and vote-mode instructions are filled, no `{{...}}` remains, and `atr vote start --body-file` carries the rendered body |
 | `release-vote-tally` | Binding/non-binding classification accuracy on real vote threads; AMBIGUOUS detection rate | Classification matches PMC ground truth on a labelled corpus; `AMBIGUOUS, needs RM call` fires on every adversarial case (lazy +1, conditional +1, retracted vote) |
 | `release-promote` | `svn mv` command-set correctness | Commands replay against a sandbox `svn` mirror produce the expected target layout |
 | `release-announce-draft` | `[ANNOUNCE]` body completeness; site-PR scope correctness | Body cites canonical URLs (release, KEYS, sigs); site PR touches only files in `site_pr_files` |

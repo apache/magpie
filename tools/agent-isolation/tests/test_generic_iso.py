@@ -608,7 +608,24 @@ class TestGenericIsoSourced:
         )
         assert res.returncode == 0, res.stderr
         assert "[copilot-iso] running in isolated env" in res.stderr
-        assert "GH_TOKEN" not in _parse_env(res.stdout)
+        env = _parse_env(res.stdout)
+        assert "GH_TOKEN" not in env
+        assert env["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+
+    def test_copilot_disables_login_shell_environment_read(self, tmp_path: Path) -> None:
+        res = _run_direct(
+            tmp_path,
+            "copilot",
+            extra_env={
+                "COPILOT_DISABLE_LOGIN_SHELL_ENV": "0",
+                "AGENT_ISO_ALLOW": "COPILOT_DISABLE_LOGIN_SHELL_ENV",
+                "MAGPIE_LOGIN_PROBE": "leaked",
+            },
+        )
+        assert res.returncode == 0, res.stderr
+        env = _parse_env(res.stdout)
+        assert env["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+        assert "MAGPIE_LOGIN_PROBE" not in env
 
     def test_sourced_supported_aliases_are_all_defined(self, tmp_path: Path) -> None:
         aliases = {

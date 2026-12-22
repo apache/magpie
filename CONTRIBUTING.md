@@ -26,8 +26,9 @@
   - [Authoring with an agent](#authoring-with-an-agent)
   - [Running the dev loop](#running-the-dev-loop)
   - [Bumping the dev version](#bumping-the-dev-version)
-    - [Why the PR is a draft](#why-the-pr-is-a-draft)
+    - [How the PR gets its checks](#how-the-pr-gets-its-checks)
   - [Opening a pull request](#opening-a-pull-request)
+    - [Release branches and backports](#release-branches-and-backports)
     - [Stacking dependent pull requests](#stacking-dependent-pull-requests)
   - [Your first contribution](#your-first-contribution)
   - [Confidentiality](#confidentiality)
@@ -897,9 +898,12 @@ Separate GitHub workflows:
   patterns; runs on every PR. zizmor is declared in the root
   `pyproject.toml` dev group, so `uv run zizmor --config .zizmor.yml .`
   reproduces the CI run locally.
-- **`bump-dev-version.yml`** — the one workflow a human starts by
-  hand, and the only one that writes to the repository. See
+- **`bump-dev-version.yml`** — started by hand to move the dev stamp in a pull request. See
   [Bumping the dev version](#bumping-the-dev-version) below.
+- **`automatic-backport.yml`** and **`backport-commit.yml`** — open the backport pull requests of a merged PR.
+  See [Release branches and backports](#release-branches-and-backports) below.
+- **`dispatch-pr-ci.yml`** — called by the workflows above to start the required checks of the PRs they open
+  ([How the PR gets its checks](#how-the-pr-gets-its-checks)).
 The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
 `pre-commit.yml` workflow above (over the whole tree on every event,
@@ -973,16 +977,16 @@ completed run — "bump dev version #4: Manually run by potiuk" on `main`
 — carries a green tick and a duration of 5m
 37s.](assets/bump-dev-version-run.png)
 
-Leave *Use workflow from* on `main`. The candidate branch is cut from
-whatever ref you dispatch, and the pull request is always opened against
-`main` — so dispatching from a feature branch produces a PR carrying
-that whole branch, not just the bump.
+Set *Use workflow from* to `main` (or the target `vX-Y-test` release
+integration branch). The workflow refuses any other branch or tag, cuts
+the candidate branch from the dispatched ref, and opens the pull request
+against that same branch.
 
-One run is three jobs:
+One run is four jobs:
 
 ```text
-prepare ──> open-pr   draft PR
-        └─> cleanup   (on failure only)
+prepare ──> open-pr ──> dispatch-checks   PR, with its checks started
+        └─> cleanup   (only when no PR was opened)
 ```
 
 - **`prepare`** runs the three documented steps —
@@ -999,38 +1003,51 @@ prepare ──> open-pr   draft PR
   `git commit`, so it comes back signed by GitHub and shows as
   **Verified** with no key material anywhere in CI. Whoever pressed the
   button is credited as `Co-Authored-By`.
-- **`open-pr`** opens that branch as a draft pull request.
-- **`cleanup`** deletes the branch if either failed, so a bad run leaves
+- **`open-pr`** opens that branch as a pull request, ready for review.
+- **`dispatch-checks`** starts the PR's required checks (see below).
+- **`cleanup`** deletes the branch if `prepare` or `open-pr` failed, so a bad run leaves
   nothing behind.
 
 **The workflow runs no checks of its own.** It briefly called
 `pre-commit.yml`, `tests.yml`, `rat.yml` and `zizmor.yml` against the
 candidate before opening the PR, which was a second copy of the suite the
-pull request already runs the moment it is marked ready. One run of the
+pull request already runs. One run of the
 gate is enough, and the run worth having is the one attached to the
 commit being merged — the checks a reviewer sees on the PR, not checks
 buried in a dispatch log.
 
-### Why the PR is a draft
+### How the PR gets its checks
 
-GitHub raises no `pull_request` events for anything done with
-`GITHUB_TOKEN`. A pull request opened by a workflow therefore starts no
-checks of its own, and the checks the workflow *did* run are attached to
-its own run rather than to the PR head — they are evidence in the run
-log, not green ticks on the PR. Left as a ready PR it would sit forever
-on *"N of N required status checks are expected"*.
+GitHub holds the `pull_request` runs of a pull request that `GITHUB_TOKEN` opens for approval.
+A pull request opened by a workflow therefore starts no checks of its own;
+left alone it would sit forever on *"N of N required status checks are expected"*.
 
-Opening it as a draft turns that into a normal gesture. Marking a draft
-ready raises `pull_request: ready_for_review`, which **is** a real event
-because a human does it, so `ci.yml` (which calls the prek, tests and
-CodeQL workflows), `rat.yml` and `zizmor.yml` list that activity type explicitly — it is not in the
-default `opened` / `synchronize` / `reopened` set. Pressing *Ready for
-review* starts the required checks against the PR head exactly as an
-ordinary PR gets them.
+That token may start a `workflow_dispatch` run.
+So [`dispatch-pr-ci.yml`](.github/workflows/dispatch-pr-ci.yml), which `dispatch-checks` calls, dispatches every workflow behind a required check on the PR branch:
+`ci.yml` (which calls the prek, tests and CodeQL workflows), `rat.yml`, `zizmor.yml` and `skill-size.yml`.
+GitHub attaches a dispatched run's checks to no pull request,
+so each of those workflows ends with a `report` job that posts its result as commit statuses under the required checks' names,
+through [`dispatch-statuses.yml`](.github/workflows/dispatch-statuses.yml).
+A status belongs to the commit, so the PR sees it,
+and the required checks are not pinned to the GitHub Actions app, so the status satisfies them.
+Until a run reports, its checks show on the PR as `pending`:
+`dispatch-pr-ci.yml` posts them as soon as it dispatches the run, so the PR never looks green while checks are still running.
+Each first links to the run, then to its job once the run has planned it
+(for a gate check such as `prek / prek-ok`, the first job of its group, where the work runs).
+It then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
+It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
+`skill-size` is dispatched only when the PR changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
+otherwise, the usual case for a bump, it posts that status itself, since there is nothing to measure.
+When a dispatch fails, the held runs are kept, for a maintainer to approve instead.
+[`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) calls it for its PR on every update,
+and [`backport-commit.yml`](.github/workflows/backport-commit.yml) for each backport PR.
 
-That also means **any** draft PR in this repo starts its checks when it
-is marked ready, which is the behaviour most people already expect — and
-it is what lets the bump workflow carry no check jobs of its own.
+The PR used to open as a draft, so that pressing *Ready for review* raised the real event that started the checks.
+On GitHub's redesigned pull request page that button sits next to *Approve workflows*:
+pressing both started two runs, and the one the concurrency group cancelled left its required checks failed.
+
+Any draft PR in this repo still starts its checks when it is marked ready:
+`ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` list `ready_for_review`, which is not in the default set.
 
 Reviewing a bump PR is quick. Outside `.apache-magpie.lock`, every
 changed line should be the version string and nothing else. Inside it,
@@ -1057,8 +1074,10 @@ change.
 
 ## Opening a pull request
 
-- **Base branch:** `main`. Do not open PRs against any other branch
-  unless explicitly coordinated.
+- **Base branch:** `main` by default. New features, refactors,
+  documentation, and bug fixes all land on `main` first (see
+  [Release branches and backports](#release-branches-and-backports) for
+  when a PR targets `vX-Y-test` or promotes to `vX-Y-stable`).
 - **Scope:** one concern per PR. A skill change, a tool-adapter
   addition, and a doc update land as separate PRs.
 - **Commit message:** Conventional Commits style — `feat(skills): …`,
@@ -1098,6 +1117,39 @@ change.
   prek run workspace-pytest --from-ref origin/main --to-ref HEAD
   git push
   ```
+
+### Release branches and backports
+
+Each supported release line (`0.9`, `1.0`, …) has a `vX-Y-test`
+integration branch and a `vX-Y-stable` release branch (see
+[`release-trains.md`](.apache-magpie-overrides/release-trains.md#release-branches-currently-in-flight)):
+
+| Target branch | What goes here | Who opens / how it merges |
+|---|---|---|
+| `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
+
+**Backporting a fix from `main`:**
+
+1. Land and review the fix on `main` first.
+2. When a fix should also ship in the next release of a supported
+   line, apply the `backport-to-vX-Y-test` label (for example
+   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
+   reason on the PR.
+3. When the PR merges to `main`,
+   [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
+   commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
+   against `vX-Y-test` that links the original, with its required checks started.
+   The backport PR gets the milestone of the version `vX-Y-test` releases next:
+   its `project.version` without the `.dev` suffix (`0.9.1.dev…` → `0.9.1`).
+   After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
+   ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
+   so later backports land in the next milestone.
+   Review and merge it like any other PR.
+   A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
+   with the commit SHA and the target branch.
+   When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.
 
 ### Stacking dependent pull requests
 

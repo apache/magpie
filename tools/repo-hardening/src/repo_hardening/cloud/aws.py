@@ -28,6 +28,7 @@ from typing import Any
 
 from .contract import (
     NEVER_USED,
+    UNBOUNDED,
     UNKNOWN,
     CiIdentity,
     CredentialLastUsed,
@@ -39,6 +40,7 @@ from .contract import (
     StaticCredential,
     StorageProtection,
     Trust,
+    Unbounded,
     Unknown,
     _is_github_actions_issuer,
 )
@@ -335,18 +337,17 @@ class AwsAdapter:
         else:
             versioning = versioning_response.get("Status") == "Enabled"
 
-        retention_days: int | Unknown | None = None
+        lifecycle_retention: int | Unknown | None = None
         owner: str | Unknown | None = None
         if isinstance(lifecycle_response, Unknown):
             if lifecycle_response.reason != "not configured":
-                retention_days = _field_unknown("storage.lifecycle", lifecycle_response)
+                lifecycle_retention = _field_unknown("storage.lifecycle", lifecycle_response)
                 owner = _field_unknown("storage.lifecycle", lifecycle_response)
         else:
             rules = tuple(
                 rule for rule in _items(lifecycle_response, "Rules") if rule.get("Status") == "Enabled"
             )
-            days = [day for rule in rules for day in _retention_days(rule)]
-            retention_days = min(days) if days else None
+            lifecycle_retention = _noncurrent_delete_days(rules)
             owners = _unique(
                 value
                 for rule in rules
@@ -355,6 +356,18 @@ class AwsAdapter:
             owner = (
                 owners[0] if len(owners) == 1 else (Unknown("multiple lifecycle owners") if owners else None)
             )
+
+        retention_days: int | Unbounded | Unknown | None
+        if versioning is False:
+            retention_days = 0
+        elif isinstance(lifecycle_retention, Unknown):
+            retention_days = lifecycle_retention
+        elif lifecycle_retention is None:
+            retention_days = (
+                UNBOUNDED if versioning is True else Unknown("storage versioning is not reported")
+            )
+        else:
+            retention_days = lifecycle_retention
 
         delete_protection: bool | Unknown
         if isinstance(lock_response, Unknown):
@@ -376,8 +389,8 @@ class AwsAdapter:
             )
             if type(lock_years) is int:
                 lock_days = lock_years * 365
-            if delete_protection and type(lock_days) is int and not isinstance(retention_days, Unknown):
-                retention_days = max(retention_days or 0, lock_days)
+            if delete_protection and type(lock_days) is int and isinstance(retention_days, int):
+                retention_days = max(retention_days, lock_days)
 
         can_delete = self._cached_action_capability(bucket, _DELETE_VERSION_ACTIONS)
         can_change = self._cached_action_capability(bucket, _CHANGE_PROTECTION_ACTIONS)
@@ -739,12 +752,30 @@ def _action_can_cover_writes(action: str) -> bool:
     return not operation.startswith(("describe", "get", "head", "list", "select"))
 
 
-def _retention_days(rule: Mapping[str, Any]) -> tuple[int, ...]:
-    candidates = (
-        _mapping(rule.get("Expiration")).get("Days"),
-        _mapping(rule.get("NoncurrentVersionExpiration")).get("NoncurrentDays"),
-    )
-    return tuple(value for value in candidates if isinstance(value, int))
+def _noncurrent_delete_days(rules: Sequence[Mapping[str, Any]]) -> int | Unknown | None:
+    """Shortest age at which an enabled rule deletes noncurrent versions, if stated."""
+    days: list[int] = []
+    reasons: list[str] = []
+    for rule in rules:
+        raw = rule.get("NoncurrentVersionExpiration")
+        if raw is None:
+            continue
+        if not isinstance(raw, Mapping):
+            reasons.append("lifecycle rule has an unreadable NoncurrentVersionExpiration")
+            continue
+        if raw.get("NewerNoncurrentVersions") is not None:
+            reasons.append("lifecycle rule uses NewerNoncurrentVersions rather than a NoncurrentDays age")
+        elif type(raw.get("NoncurrentDays")) is int:
+            days.append(raw["NoncurrentDays"])
+        elif "NoncurrentDays" in raw:
+            reasons.append("lifecycle rule has an unreadable NoncurrentDays")
+        else:
+            reasons.append("lifecycle rule has no NoncurrentDays")
+    if days and min(days) <= 0:
+        return min(days)
+    if reasons:
+        return Unknown("; ".join(dict.fromkeys(reasons)))
+    return min(days) if days else None
 
 
 def _action_covers(pattern: str, action: str) -> bool:
