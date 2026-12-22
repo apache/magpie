@@ -14,9 +14,121 @@
     "storage_resource_groups": {
       "acmewidgetlive": "rg-state"
     },
-    "scope": "00000000-0000-0000-0000-000000000001"
+    "scope": "00000000-0000-0000-0000-000000000001",
+    "key_vaults": [
+      "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/acme-widget-kv"
+    ]
   },
   "responses": [
+    {
+      "operation": "az-monitor-diagnostic-settings-subscription-list",
+      "params": {},
+      "result": {
+        "value": [
+          {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/microsoft.insights/diagnosticSettings/activity-to-audit",
+            "name": "activity-to-audit",
+            "type": "Microsoft.Insights/diagnosticSettings",
+            "storageAccountId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit",
+            "workspaceId": null,
+            "eventHubAuthorizationRuleId": null,
+            "eventHubName": null,
+            "serviceBusRuleId": null,
+            "logs": [
+              {"category": "Administrative", "enabled": true},
+              {"category": "Security", "enabled": true},
+              {"category": "ServiceHealth", "enabled": true},
+              {"category": "Alert", "enabled": true},
+              {"category": "Recommendation", "enabled": true},
+              {"category": "Policy", "enabled": true},
+              {"category": "Autoscale", "enabled": true},
+              {"category": "ResourceHealth", "enabled": true}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "operation": "az-monitor-diagnostic-settings-list",
+      "params": {
+        "resource": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/acme-widget-kv"
+      },
+      "result": [
+        {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/acme-widget-kv/providers/microsoft.insights/diagnosticSettings/kv-audit",
+          "name": "kv-audit",
+          "type": "Microsoft.Insights/diagnosticSettings",
+          "resourceGroup": "rg-security",
+          "storageAccountId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit",
+          "workspaceId": null,
+          "eventHubAuthorizationRuleId": null,
+          "eventHubName": null,
+          "logAnalyticsDestinationType": null,
+          "logs": [
+            {
+              "category": null,
+              "categoryGroup": "audit",
+              "enabled": true,
+              "retentionPolicy": {"days": 0, "enabled": false}
+            }
+          ],
+          "metrics": [
+            {
+              "category": "AllMetrics",
+              "enabled": false,
+              "retentionPolicy": {"days": 0, "enabled": false}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "operation": "az-monitor-diagnostic-settings-list",
+      "params": {
+        "resource": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive/blobServices/default"
+      },
+      "result": [
+        {
+          "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive/blobServices/default/providers/microsoft.insights/diagnosticSettings/blob-writes",
+          "name": "blob-writes",
+          "type": "Microsoft.Insights/diagnosticSettings",
+          "resourceGroup": "rg-state",
+          "storageAccountId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit",
+          "workspaceId": null,
+          "eventHubAuthorizationRuleId": null,
+          "eventHubName": null,
+          "logAnalyticsDestinationType": null,
+          "logs": [
+            {"category": "StorageRead", "categoryGroup": null, "enabled": false, "retentionPolicy": {"days": 0, "enabled": false}},
+            {"category": "StorageWrite", "categoryGroup": null, "enabled": true, "retentionPolicy": {"days": 0, "enabled": false}},
+            {"category": "StorageDelete", "categoryGroup": null, "enabled": true, "retentionPolicy": {"days": 0, "enabled": false}}
+          ],
+          "metrics": []
+        }
+      ]
+    },
+    {
+      "operation": "az-storage-account-show",
+      "params": {
+        "storage_account": "acmewidgetaudit"
+      },
+      "result": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit",
+        "name": "acmewidgetaudit",
+        "kind": "StorageV2",
+        "location": "westeurope",
+        "resourceGroup": "rg-audit",
+        "type": "Microsoft.Storage/storageAccounts",
+        "immutableStorageWithVersioning": {
+          "enabled": true,
+          "immutabilityPolicy": {
+            "allowProtectedAppendWrites": true,
+            "immutabilityPeriodSinceCreationInDays": 365,
+            "state": "Locked"
+          }
+        }
+      }
+    },
     {
       "operation": "az-ad-app-federated-credential-list",
       "params": {
@@ -149,7 +261,8 @@
         "11111111-1111-1111-1111-111111111111": [
           "repo:acme/widget:environment:release:repository_id:123:repository_owner_id:456"
         ]
-      }
+      },
+      "records.audit_logging.log_validation": null
     },
     "unknown": {
       "H-CL-04": "no vetted-op-cloud operation reads Azure RBAC deny assignments",

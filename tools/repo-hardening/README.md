@@ -229,7 +229,7 @@ Secret checks see names only: the reads never return a value, and the variable r
 Adapters represent a field hidden by a permission error with `Unknown`, while `None` means that the provider does not record or support that field.
 For `StaticCredential.last_used`, adapters use `NeverUsed` only when the provider explicitly reports that the credential has never been used, such as the N/A result from AWS `get-access-key-last-used`.
 `collect_snapshot` calls the operation interface and keeps only normalized records, including the `owner/name` repository passed to identity discovery.
-`evaluate_cloud` applies one set of pass rules to H-CL-01 through H-CL-08 and emits the same `PASS`, `GAP` and `UNKNOWN` result records as the other checks.
+`evaluate_cloud` applies one set of pass rules to H-CL-01 through H-CL-08 and H-CL-13 through H-CL-15 and emits the same `PASS`, `GAP` and `UNKNOWN` result records as the other checks.
 An unreadable field remains in the evidence, but does not hide a definite GAP found in other readable data; UNKNOWN is used only when no gap is established.
 Workflow facts that the cloud contract cannot discover, including purpose, longest job duration, whether the cloud change was applied before the relying workflow, whether a current workflow logs in as each identity, the unused-credential cutoff and expected OIDC subjects, are explicit `EvaluationParameters`; a missing required mapping key makes its dependent measure UNKNOWN with a `not configured` reason.
 H-CL-02 accepts the GitHub Actions issuer with an optional trailing slash or one enterprise-slug path, and accepts either the default repository/environment subject or a wildcard-free customized key:value subject that names an environment and the repository.
@@ -493,7 +493,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
 - **Recipe files.** A recipe section names its `Layer`, `Target` and `Format` (`hcl` or `yaml`), carries notes and one fenced code block. The parser refuses an unknown measure or layer, an unsafe target path, mismatched fence language, duplicate targets and an empty code block or notes.
 - **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
 
-The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
+The tests check every provider covers H-CL-01 to H-CL-15 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
 
 ## Publish drafts
 

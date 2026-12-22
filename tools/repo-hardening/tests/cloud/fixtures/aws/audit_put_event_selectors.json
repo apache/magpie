@@ -1,0 +1,25 @@
+{
+  "responses": [
+    {
+      "operation": "aws-iam-get-policy-version",
+      "params": {"policy_arn": "arn:aws:iam::123456789012:policy/widget-publish", "version": "v3"},
+      "result": {
+        "PolicyVersion": {
+          "Document": {
+            "Version": "2012-10-17",
+            "Statement": [
+              {"Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::acme-widget-live/*"},
+              {
+                "Effect": "Allow",
+                "Action": ["cloudtrail:PutEventSelectors", "cloudtrail:GetEventSelectors"],
+                "Resource": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"
+              }
+            ]
+          },
+          "VersionId": "v3",
+          "IsDefaultVersion": true
+        }
+      }
+    }
+  ]
+}

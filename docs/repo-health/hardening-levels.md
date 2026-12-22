@@ -32,9 +32,9 @@ Each name says who should handle the level.
 |---|---|---|---|
 | 1 | `critical` | Every repository, now | Attacks that are used in practice and mostly cheap to stop: untrusted pull request code reaching secrets, moving action tags, unreviewed pushes to the default branch, long-lived publishing and cloud credentials, pull request code on self-hosted runners |
 | 2 | `essential` | Every project, before its next release | Release tags that cannot move, required checks, code owners on CI and release files, secrets scoped to the steps that use them, no cache in release workflows, a security contact |
-| 3 | `standard` | Every active project | Least privilege for cloud identities, separate build and publish jobs, immutable releases, static analysis, dependency updates with a cooldown |
-| 4 | `advanced` | Projects that publish from CI or run their own cloud or runners | Infrastructure as code with reviewed plan and apply, provenance and SBOM attestations, credential rotation, short token lifetimes |
-| 5 | `exemplary` | Nice to have | Signed commits, Scorecard, settings read back after every change, drift detection |
+| 3 | `standard` | Every active project | Least privilege for cloud identities, separate build and publish jobs, immutable releases, static analysis, dependency updates with a cooldown, cloud audit logs of every administrative operation kept where CI cannot change them |
+| 4 | `advanced` | Projects that publish from CI or run their own cloud or runners | Infrastructure as code with reviewed plan and apply, provenance and SBOM attestations, credential rotation, short token lifetimes, logged secret and key access, the GitHub audit log streamed to storage that cannot be edited |
+| 5 | `exemplary` | Nice to have | Signed commits, Scorecard, settings read back after every change, drift detection, Git and token events in the audit log stream |
 
 The ranking weighs, in order: whether the attack has been used against real projects, what an attacker gains (the default branch, the secrets, the published artefacts), and what the measure costs.
 A measure that only applies to some setups, such as cloud access or publishing, keeps its level; where the setup is absent the audit finds nothing to check, so the project never has to decide whether a measure applies, only how deep to go.

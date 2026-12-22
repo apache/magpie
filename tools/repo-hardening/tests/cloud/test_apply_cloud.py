@@ -83,6 +83,12 @@ def test_every_provider_has_a_recipe_for_each_cloud_measure(provider):
     assert {recipe.layer for recipe in recipes["H-CL-09"]} == set(LAYERS)
 
 
+def test_measure_ids_cover_every_cloud_measure_of_the_catalogue():
+    from repo_hardening import measures
+
+    assert MEASURE_IDS == tuple(m["id"] for m in measures() if m["category"] == "CL")
+
+
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_recipe_targets_are_unique_within_a_provider(provider):
     targets = [recipe.target for entries in load_recipes(provider).values() for recipe in entries]

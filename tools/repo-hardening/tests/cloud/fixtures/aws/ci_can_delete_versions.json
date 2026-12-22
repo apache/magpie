@@ -9,7 +9,7 @@
             "Version": "2012-10-17",
             "Statement": [
               {"Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::acme-widget-live/*"},
-              {"Effect": "Allow", "Action": "s3:DeleteObjectVersion", "Resource": "*"}
+              {"Effect": "Allow", "Action": "s3:DeleteObjectVersion", "Resource": "arn:aws:s3:::acme-widget-live/*"}
             ]
           },
           "VersionId": "v3",

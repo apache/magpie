@@ -29,6 +29,16 @@ commands, and the loaded ``repo_health.hardening`` configuration
   through its ``until`` day; after it the check's status applies again and
   the opt-out is listed as expired.  Opt-outs from the personal layer are
   marked as personal;
+* turns an ``UNKNOWN`` row into ``PASS`` (confirmed) when the committed
+  ``confirm`` map holds an owner's confirmation of it that has not lapsed
+  (``until``, by default one year after ``date``) and the catalogue marks the
+  measure ``confirmable``.  A confirmation never overrides a check's ``PASS``
+  or ``GAP``, and an opt-out wins over it.  A personal-layer, expired,
+  unconfirmable or unattributed confirmation is not applied and is listed
+  with why;
+* gives the measures that need GitHub Enterprise Cloud (``ENTERPRISE_MEASURES``)
+  the "nothing to check" ``PASS`` when the config records
+  ``github_enterprise: false`` or ``owner_type: user``;
 * gives every measure its priority level (1 critical to 5 exemplary): the
   catalogue's ``priority``; under the asf profile its ``asf_priority``, and its
   ``ctr_priority`` when the project records ``review_policy: ctr``; or the project's
@@ -73,7 +83,7 @@ import re
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -97,6 +107,25 @@ MAX_TEXT = 300
 
 NOT_CHECKED = "no check in this run covered this measure"
 CHECKED_OUTSIDE = "checked outside the repository and its settings; confirm it with whoever runs it"
+
+#: How long a confirmation without ``until`` holds, from its ``date``.
+CONFIRMATION_DAYS = 365
+#: Why a confirmation is not applied, as ``active_confirmation`` names it, and what the summary says.
+CONFIRMATION_PROBLEMS = {
+    "personal": "from the personal layer; a confirmation counts only from the committed, reviewed config",
+    "expired": "expired; confirm it again with the owner and update `until`",
+    "not confirmable": "this measure cannot be confirmed by hand; its check decides",
+    "missing by": "names no one; record who confirmed it in `by` (a role or handle)",
+}
+#: The evidence of a measure with nothing to check here: the evaluators' not-applicable PASS.
+NOTHING_TO_CHECK = "nothing to check: "
+#: Measures on the audit log of a GitHub Enterprise Cloud organization.
+ENTERPRISE_MEASURES = ("H-MN-06", "H-MN-07")
+NO_ENTERPRISE = (
+    "the organization is not on GitHub Enterprise Cloud (`github_enterprise: false`), "
+    "which audit log streaming needs"
+)
+USER_OWNED = "the repository is owned by a user account, which has no organization audit log to stream"
 
 
 def owner(measure: Mapping[str, Any]) -> str:
@@ -143,6 +172,8 @@ class Row:
     opt_out: dict[str, Any] | None = None
     #: Where ``priority`` came from: ``catalogue``, ``ctr`` (review_policy: ctr) or ``override``.
     priority_source: str = "catalogue"
+    #: The owner's confirmation that turned this UNKNOWN row into PASS: ``by``, ``date``, ``until``.
+    confirmation: dict[str, Any] | None = None
 
     @property
     def level(self) -> str:
@@ -163,6 +194,7 @@ class Row:
             "level": self.level,
             "priority_source": self.priority_source,
             "opt_out": self.opt_out,
+            "confirmation": self.confirmation,
         }
 
 
@@ -196,6 +228,8 @@ class Outcome:
     today: date
     rows: list[Row]
     expired: list[dict[str, Any]] = field(default_factory=list)
+    #: Confirmations not applied: ``id``, ``by``, ``date``, ``until``, ``reason`` and the row's ``status``.
+    unconfirmed: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     target: Target = field(default_factory=lambda: Target(None))
     review_policy: str | None = None
@@ -337,6 +371,60 @@ def active_opt_out(
     return None, expired
 
 
+def active_confirmation(
+    measure_id: str, config: Mapping[str, Any], catalogue_entry: Mapping[str, Any], today: date
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(holding, problem)`` for one measure's entry in the ``confirm`` map.
+
+    ``holding`` is ``{by, date, until}`` when the confirmation counts today;
+    ``problem`` is the same with a ``reason`` (a key of ``CONFIRMATION_PROBLEMS``)
+    when it does not: from the personal layer, of a measure the catalogue does
+    not mark ``confirmable``, naming no one in ``by``, or past its ``until``
+    (by default ``CONFIRMATION_DAYS`` after ``date``; it holds through that day).
+    A confirmation with neither a valid ``until`` nor a valid ``date`` is expired.
+    Whether the row is UNKNOWN is the caller's concern.
+    """
+    entry = (config.get("confirm") or {}).get(measure_id)
+    if not isinstance(entry, dict):
+        return None, None
+    confirmed = _until(entry.get("date"))
+    until = _until(entry.get("until"))
+    if until is None and confirmed is not None:
+        until = confirmed + timedelta(days=CONFIRMATION_DAYS)
+    by = entry.get("by")
+    found = {
+        "by": by.strip() if isinstance(by, str) and by.strip() else None,
+        "date": confirmed.isoformat() if confirmed else None,
+        "until": until.isoformat() if until else None,
+    }
+    if entry.get("personal"):
+        reason = "personal"
+    elif catalogue_entry.get("confirmable") is not True:
+        reason = "not confirmable"
+    elif found["by"] is None:
+        reason = "missing by"
+    elif until is None or today > until:
+        reason = "expired"
+    else:
+        return found, None
+    return None, {**found, "reason": reason}
+
+
+def not_applicable(measure_id: str, config: Mapping[str, Any]) -> str | None:
+    """Why *measure_id* has nothing to check in this repository, or ``None`` when it may apply.
+
+    The audit log streaming measures need an organization on GitHub
+    Enterprise Cloud; the config says when there is none.
+    """
+    if measure_id not in ENTERPRISE_MEASURES:
+        return None
+    if config.get("owner_type") == "user":
+        return USER_OWNED
+    if config.get("github_enterprise") is False:
+        return NO_ENTERPRISE
+    return None
+
+
 def effective_priority(
     measure: Mapping[str, Any], config: Mapping[str, Any], profile: str
 ) -> tuple[int, str]:
@@ -401,7 +489,7 @@ def combine(
     today: date,
     inferred: Mapping[str, Any] | None = None,
 ) -> Outcome:
-    """One row per selected measure, opt-outs applied, in listing order."""
+    """One row per selected measure, opt-outs and confirmations applied, in listing order."""
     measures = list(selection["measures"])
     profile = str(selection["profile"])
     position = {str(m["id"]): index for index, m in enumerate(measures)}
@@ -409,10 +497,14 @@ def combine(
     merged = _merge(records, set(position), warnings)
     rows: list[Row] = []
     expired: list[dict[str, Any]] = []
+    unconfirmed: list[dict[str, Any]] = []
     for measure in measures:
         measure_id = str(measure["id"])
         record = merged.get(measure_id)
-        if record is None:
+        nothing = not_applicable(measure_id, config)
+        if record is None and nothing is not None:
+            checked, evidence, confirm, source = "PASS", NOTHING_TO_CHECK + nothing, "", None
+        elif record is None:
             checked, evidence, confirm, source = (
                 "UNKNOWN",
                 CHECKED_OUTSIDE if owner(measure) == "external" else NOT_CHECKED,
@@ -427,6 +519,20 @@ def combine(
         holding, lapsed = active_opt_out(measure_id, config, today)
         if lapsed is not None:
             expired.append({"id": measure_id, **lapsed, "status": checked})
+        confirmed, problem = active_confirmation(measure_id, config, measure, today)
+        if problem is not None:
+            unconfirmed.append({"id": measure_id, **problem, "status": checked})
+        status = checked
+        if confirmed is not None and checked != "UNKNOWN":
+            warnings.append(
+                f"{measure_id}: confirmed by {confirmed['by']}, but the check reported {checked}; the check's status is kept"
+            )
+            confirmed = None
+        if confirmed is not None and not holding:
+            status, confirm = "PASS", ""
+            evidence = f"confirmed by {confirmed['by']} on {confirmed['date']}, until {confirmed['until']}"
+        else:
+            confirmed = None
         priority, priority_source = effective_priority(measure, config, profile)
         rows.append(
             Row(
@@ -436,12 +542,13 @@ def combine(
                 route=measure.get("route"),
                 priority=priority,
                 priority_source=priority_source,
-                status=OPTED_OUT if holding else checked,
+                status=OPTED_OUT if holding else status,
                 checked_status=checked,
                 evidence=evidence,
                 confirm=confirm,
                 source=source,
                 opt_out=holding,
+                confirmation=confirmed,
             )
         )
     rows.sort(key=lambda row: (row.priority, position.get(row.id, 0)))
@@ -457,6 +564,7 @@ def combine(
         today=today,
         rows=rows,
         expired=expired,
+        unconfirmed=unconfirmed,
         warnings=warnings,
         target=resolve_target(config, inferred),
         review_policy=policy if isinstance(policy, str) else None,
@@ -511,6 +619,15 @@ def _opt_out_note(opt_out: Mapping[str, Any]) -> str:
     if opt_out.get("personal"):
         parts.append("personal")
     return "; ".join(p for p in parts if p)
+
+
+def _confirmation_note(confirmation: Mapping[str, Any]) -> str:
+    parts = [f"by {cell(str(confirmation.get('by') or 'no one'))}"]
+    if confirmation.get("date"):
+        parts.append(f"on {confirmation['date']}")
+    if confirmation.get("until"):
+        parts.append(f"until {confirmation['until']}")
+    return " ".join(parts)
 
 
 def _level_label(priority: int) -> str:
@@ -626,7 +743,8 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
         rows = [r for r in outcome.rows if r.category == category]
         open_rows = [r for r in rows if r.status in ("GAP", "UNKNOWN") and outcome.target.covers(r)]
         opted = [r for r in rows if r.status == OPTED_OUT]
-        if not open_rows and not opted:
+        confirmed = [r for r in rows if r.confirmation is not None]
+        if not open_rows and not opted and not confirmed:
             continue
         lines += ["", f"## H-{category}"]
         if open_rows:
@@ -644,6 +762,13 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
             lines += [
                 "",
                 "Opted out: " + "; ".join(f"{r.id} ({_opt_out_note(r.opt_out or {})})" for r in opted) + ".",
+            ]
+        if confirmed:
+            lines += [
+                "",
+                "PASS (confirmed): "
+                + "; ".join(f"{r.id} ({_confirmation_note(r.confirmation or {})})" for r in confirmed)
+                + ".",
             ]
     beyond = [r for r in outcome.rows if r.status in ("GAP", "UNKNOWN") and not outcome.target.covers(r)]
     if beyond:
@@ -666,6 +791,18 @@ def render(outcome: Outcome, admin_contact: str | None = None) -> str:
         lines += [
             f"- {e['id']}: {e['status']}, opt-out ended {e['until']} ({_opt_out_note({**e, 'until': None})})"
             for e in outcome.expired
+        ]
+    if outcome.unconfirmed:
+        lines += [
+            "",
+            "## Confirmations not applied",
+            "",
+            "These confirmations were not counted; the check's status is shown instead.",
+            "",
+        ]
+        lines += [
+            f"- {u['id']}: {u['status']}, confirmation {_confirmation_note(u)}: {CONFIRMATION_PROBLEMS[u['reason']]}"
+            for u in outcome.unconfirmed
         ]
     lines += _render_requests(outcome, admin_contact)
     if outcome.warnings:
@@ -710,6 +847,7 @@ def as_json(outcome: Outcome, state: Mapping[str, Any]) -> dict[str, Any]:
         },
         "results": [row.as_dict() for row in outcome.rows],
         "expired_opt_outs": outcome.expired,
+        "unapplied_confirmations": outcome.unconfirmed,
         "requests": {who: [r.id for r in rows] for who, rows in requests(outcome).items()},
         "warnings": outcome.warnings,
         "state": dict(state),
@@ -843,7 +981,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", type=Path, help="also write the summary as JSON to this file")
     parser.add_argument(
-        "--today", type=date.fromisoformat, help="date opt-out expiry is judged on (default: today, UTC)"
+        "--today",
+        type=date.fromisoformat,
+        help="date opt-out and confirmation expiry is judged on (default: today, UTC)",
     )
     parser.add_argument(
         "--preflight-dir",

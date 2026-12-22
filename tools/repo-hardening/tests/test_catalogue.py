@@ -126,6 +126,36 @@ def test_catalogue_matches_design_ids() -> None:
         assert (DESIGN.parent / link).resolve() == (PAGES / f"{measure_id}.md").resolve(), measure_id
 
 
+def test_audit_log_measures_present() -> None:
+    by_id = {m["id"]: m for m in measures()}
+    expected = {"H-CL-13": 3, "H-CL-14": 4, "H-CL-15": 3, "H-MN-06": 4, "H-MN-07": 5}
+    github_routes = {
+        "asf": "Ask ASF Infra",
+        "self-admin": "Enterprise settings (enterprise owner)",
+        "delegated": "Ask the enterprise owner",
+    }
+    for ident, priority in expected.items():
+        measure = by_id[ident]
+        assert measure["priority"] == priority, ident
+        assert measure["check_kind"] == ["E"], ident
+        assert measure["applies_to"] == "all", ident
+        assert measure["confirmable"] is True, ident
+        if ident.startswith("H-CL"):
+            assert set(measure["routes"].values()) == {"Infrastructure code"}, ident
+        else:
+            assert measure["routes"] == github_routes, ident
+
+
+def test_confirmable_must_be_bool() -> None:
+    assert any("'confirmable' must be true or false" in m for m in _messages(_doc(_entry(confirmable="yes"))))
+
+
+def test_confirmable_only_on_e_measures() -> None:
+    assert any("first check_kind is E" in m for m in _messages(_doc(_entry(confirmable=True))))
+    assert _messages(_doc(_entry(check_kind=["E", "R"], confirmable=True))) == []
+    assert _messages(_doc(_entry(confirmable=False))) == []
+
+
 def test_design_first_set_is_critical() -> None:
     critical = {m["id"] for m in measures() if m["priority"] == 1}
     assert FIRST_PRIORITY <= critical
