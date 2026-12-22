@@ -213,7 +213,7 @@ harness-neutral when it is `agnostic` or supports two or more harnesses.
 | `mode:Mentoring` | Agentic Mentoring — teaching-register issue/PR interventions + good-first-issue authoring |
 | `mode:Drafting` | Agentic Drafting — agent-authored fix, human-reviewed PR |
 | `mode:Pairing` | Agentic Pairing — developer-side dev-cycle skills with mentorship intrinsic |
-| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped auto-merge (off until Triage/Mentoring/Drafting run 2 quarters) |
+| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped fix-and-merge, every merge confirmed by a maintainer (off until Triage/Mentoring/Drafting/Pairing run 2 quarters) |
 | `mode:cross-cutting` | Spans multiple modes |
 | `mode:platform` | Substrate / infra — not a mode (sandbox, CI, validators) |
 
