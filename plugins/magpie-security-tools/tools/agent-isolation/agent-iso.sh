@@ -616,7 +616,7 @@ PY
     SSH_AUTH_SOCK
   )
   # The Kiro guard hook reads MAGPIE_AGENT_GUARD_SRC (a path, not a credential);
-  # without it the hook blocks every shell call.
+  # it overrides the hook's staged guard engine.
   if [[ "$agent" == "kiro-cli" ]]; then
     passthrough+=(MAGPIE_AGENT_GUARD_SRC)
   fi
