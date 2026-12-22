@@ -543,12 +543,17 @@ committed version with drift detection.
 
 ## Behaviour & contract
 
-- **Active harness.** By default `setup-detect-harness` returns one JSON object with a single `harness` field.
+- **Active harness.** `setup-detect-harness` returns a JSON object with `harness` and `source`.
   Resolve it from local session markers without writing state, even on first use.
-  Prefer session markers over name hints and return `unknown` for absent or conflicting evidence at the selected level.
-  With `--require-session`, a name hint alone yields `unknown`.
-  Validate a previous result with `--validate-result STATUS` and its stdout on stdin.
-  A failed helper or malformed response yields only `{"harness":"unknown"}`.
+  Prefer a supported ID from a session marker (`session`) over a hint (`hint`).
+  With `--require-session`, a hint yields `{"harness":"unknown","source":"hint"}`.
+  Return `unknown` with source `absent` for no signal or `unsupported` for an unrecognized signal.
+  Conflicting supported IDs at the highest matching tier yield `unknown` with source `ambiguous`.
+  Only then include `candidates`, a sorted list of the distinct supported IDs at that tier.
+  Never expose raw marker values.
+  Validate a previous result with `--validate-result STATUS` and its unmodified stdout on stdin.
+  Reject missing, extra or duplicate fields and invalid value combinations.
+  A failed helper or malformed response yields only `{"harness":"unknown","source":"invalid"}`.
   Never infer a default from registrations, the model, installed software or documentation.
   Shared skill prompts can route by this ID without naming a vendor or encoding its detection rules.
 - **Marketplace first.** `setup install` with no `method:` proposes the

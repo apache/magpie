@@ -26,72 +26,153 @@ import pytest
 
 from setup_preflight import harness
 
+_VERSIONED_CLAUDE = "claude-code_2-1-354_agent"
+
+
+def _session(name: str, **env: str):
+    return env, {"harness": name, "source": "session"}
+
+
+def _hint(name: str, **env: str):
+    return env, {"harness": name, "source": "hint"}
+
+
+def _unknown(source: str = "absent", **env: str):
+    return env, {"harness": "unknown", "source": source}
+
+
+def _conflict(*names: str, **env: str):
+    return env, {"harness": "unknown", "source": "ambiguous", "candidates": list(names)}
+
 
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
-        ({}, None),
-        ({"CLAUDECODE": "0"}, None),
-        ({"CODEX_THREAD_ID": " ", "GROK_SESSION_ID": ""}, None),
-        ({"CODEX_HOME": "/installed", "CODEX_COMPANION_SESSION_ID": "x", "MODEL": "claude"}, None),
-        ({"CLAUDECODE": "1"}, "claude"),
-        ({"CODEX_THREAD_ID": "abc"}, "codex"),
-        ({"CODEX_SESSION_ID": "abc"}, "codex"),
-        ({"CODEX_SANDBOX": "0", "COPILOT_CLI": "false", "PI_CODING_AGENT": "false"}, None),
-        ({"CODEX_SESSION_ID": "abc", "CODEX_THREAD_ID": "xyz"}, "codex"),
-        ({"COPILOT_CLI": "1"}, "copilot"),
-        ({"ANTIGRAVITY_CONVERSATION_ID": "abc"}, "antigravity"),
-        ({"ANTIGRAVITY_AGENT": "1", "ANTIGRAVITY_TRAJECTORY_ID": "abc"}, "antigravity"),
-        ({"ANTIGRAVITY_AGENT": "1"}, None),
-        ({"ANTIGRAVITY_TRAJECTORY_ID": "abc"}, None),
-        ({"GEMINI_CLI": "1"}, "gemini"),
-        ({"JUNIE_SESSION_ID": "resume-option"}, None),
-        ({"JUNIE_SESSION_ID": "resume-option", "AI_AGENT": "junie-cli", "CLAUDECODE": "1"}, "junie"),
-        ({"OPENCODE": "1", "AGENT": "1", "AI_AGENT": "outer", "OPENCODE_SESSION_ID": "s"}, "opencode"),
-        ({"OPENCODE": "1", "OPENCODE_SESSION_ID": "s", "CODEX_THREAD_ID": "t"}, None),
-        ({"OPENCODE": "1", "CLAUDECODE": "1", "OPENCODE_SESSION_ID": "s"}, "opencode"),
-        ({"OPENCODE_SESSION_ID": "stale"}, None),
-        ({"AGENT": "1"}, None),
-        ({"AGENT": "1", "AI_AGENT": "opencode"}, "opencode"),
-        ({"CURSOR_TRACE_ID": "terminal"}, None),
-        ({"CURSOR_EXTENSION_HOST_ROLE": "agent-exec"}, "cursor"),
-        ({"CURSOR_AGENT": "1", "CURSOR_TRACE_ID": "abc"}, "cursor"),
-        ({"CURSOR_AGENT": "0", "CURSOR_EXTENSION_HOST_ROLE": "terminal"}, None),
-        ({"PI_CODING_AGENT": "true", "CLAUDECODE": "1"}, "pi"),
-        ({"AI_AGENT": "pi", "PI_CODING_AGENT": "true", "CODEX_THREAD_ID": "t"}, "codex"),
-        ({"GOOSE_PROVIDER": "example"}, None),
-        ({"GOOSE_TERMINAL": "1"}, "goose"),
-        ({"GOOSE_TERMINAL": "1", "AGENT": "goose", "CODEX_THREAD_ID": "t"}, None),
-        ({"GOOSE_TERMINAL": "1", "AGENT": "not-goose"}, None),
-        ({"GROK_SESSION_ID": "abc", "CLAUDECODE": "1"}, "grok"),
-        ({"PI_SESSION_ID": "abc", "AGENT_SESSION_ID": "abc"}, "pi"),
-        ({"CODEX_SANDBOX": "seatbelt", "CLAUDECODE": "1"}, "codex"),
-        ({"CODEX_THREAD_ID": "abc", "COPILOT_CLI": "1", "CLAUDECODE": "1"}, None),
-        ({"AI_AGENT": " codex "}, "codex"),
-        ({"AGENT": "CLI-Unknown", "CLAUDECODE": "1"}, None),
-        ({"AI_AGENT": "unsupported", "AGENT_SESSION_ID": "generic"}, None),
-        ({"AI_AGENT": "Claude-Code", "AGENT": "claude"}, "claude"),
-        ({"AI_AGENT": "github_copilot_vscode_agent"}, "copilot-vscode"),
-        ({"AI_AGENT": "github_copilot_cloud_agent"}, "copilot-cloud"),
-        ({"AI_AGENT": "github-copilot"}, "copilot"),
-        ({"AI_AGENT": "copilot-cli"}, "copilot"),
-        ({"AGENT": "goose", "CLAUDECODE": "1"}, "goose"),
-        ({"AI_AGENT": "pi", "AGENT": "codex"}, None),
-        ({"AI_AGENT": "codex", "PI_CODING_AGENT": "true"}, None),
-        ({"AGENT": "unrecognized", "AI_AGENT": "codex"}, None),
-        ({"AI_AGENT": " ", "AGENT": "kiro-cli"}, "kiro"),
-        ({"AI_AGENT": "codex-extra"}, None),
+        # Session markers and weaker signals from the same tools.
+        _session("codex", CODEX_THREAD_ID="abc"),
+        _session("codex", CODEX_SESSION_ID="abc"),
+        _session("codex", CODEX_SESSION_ID="abc", CODEX_THREAD_ID="xyz"),
+        _hint("codex", CODEX_SANDBOX="seatbelt", CLAUDECODE="1"),
+        _session("codex", AI_AGENT="pi", PI_CODING_AGENT="true", CODEX_THREAD_ID="t"),
+        _session("codex", OMPCODE="1", CLAUDECODE="1", CODEX_THREAD_ID="t"),
+        _session("codex", FREEHAND_SESSION="/tmp/session", CODEX_THREAD_ID="t"),
+        _session("copilot", COPILOT_CLI="1"),
+        _hint("copilot", COPILOT_AGENT_SESSION_ID="s"),
+        _unknown("unsupported", AI_AGENT="github_copilot_app_agent", COPILOT_CLI="1"),
+        _session("antigravity", ANTIGRAVITY_CONVERSATION_ID="abc"),
+        _hint("antigravity", ANTIGRAVITY_AGENT="1", ANTIGRAVITY_TRAJECTORY_ID="abc"),
+        _session("gemini", GEMINI_SESSION_ID="s"),
+        _session("gemini", GEMINI_CLI="1", GEMINI_CLI_IN_SHELL="1"),
+        _hint("gemini", GEMINI_CLI="1"),
+        _session("opencode", OPENCODE="1", AGENT="1", AI_AGENT="outer", OPENCODE_SESSION_ID="s"),
+        _session("opencode", OPENCODE="1", CLAUDECODE="1", OPENCODE_SESSION_ID="s"),
+        _session("opencode", OPENCODE="1", OPENCODE_SESSION_ID="s", AI_AGENT=_VERSIONED_CLAUDE),
+        _hint("cursor", CURSOR_EXTENSION_HOST_ROLE="agent-exec"),
+        _hint("cursor", CURSOR_AGENT="1", CURSOR_TRACE_ID="abc"),
+        _session("grok", GROK_SESSION_ID="abc", CURSOR_AGENT="1"),
+        _session("pi", PI_SESSION_ID="abc", AGENT_SESSION_ID="abc"),
+        _session("goose", AGENT="goose", GOOSE_TERMINAL="1", CLAUDECODE="1"),
+        # Claude markers can be inherited by another harness.
+        _session("claude", AI_AGENT="claude-code", CLAUDECODE="1"),
+        _session("claude", CLAUDE_CODE_SESSION_ID="s", CLAUDECODE="1", KIRO_SESSION_ID="parent"),
+        _conflict("claude", "kiro", AI_AGENT=_VERSIONED_CLAUDE, CLAUDECODE="1", KIRO_SESSION_ID="k"),
+        _conflict("claude", "codex", CLAUDE_CODE_SESSION_ID="s", CLAUDECODE="1", CODEX_THREAD_ID="t"),
+        # Names, aliases and other hints without a confirmed session.
+        *(_hint(name, AI_AGENT=name) for name in harness.SUPPORTED_HARNESSES),
+        *(_hint(name, AI_AGENT=f"{name}_1-2-3_agent") for name in harness.SUPPORTED_HARNESSES),
+        _hint("codex", AI_AGENT=" codex "),
+        _hint("claude", AI_AGENT="Claude-Code", AGENT="claude"),
+        _hint("claude", AI_AGENT=_VERSIONED_CLAUDE),
+        _hint("claude", AI_AGENT=_VERSIONED_CLAUDE, CLAUDECODE="1", AGENT_SESSION_ID="s"),
+        _hint("goose", CLAUDE_CODE_SESSION_ID="c", CLAUDECODE="1", AGENT_SESSION_ID="s"),
+        _hint("copilot-vscode", AI_AGENT="github_copilot_vscode_agent", COPILOT_AGENT="1"),
+        _hint("copilot-cloud", AI_AGENT="github_copilot_cloud_agent", COPILOT_CLI="1"),
+        _hint("copilot", AI_AGENT="github-copilot"),
+        _hint("copilot", AI_AGENT="github-copilot-cli"),
+        _hint("copilot", AI_AGENT="copilot-cli"),
+        _hint("freehand", FREEHAND_SESSION="custom-session"),
+        _hint("goose", AGENT="goose", CLAUDECODE="1"),
+        _hint("goose", GOOSE_TERMINAL="1"),
+        _hint("junie", JUNIE_SESSION_ID="resume-option", AI_AGENT="junie-cli", CLAUDECODE="1"),
+        _hint("kiro", AI_AGENT=" ", AGENT="kiro-cli"),
+        _hint("kiro", KIRO_SESSION_ID="parent"),
+        _hint("opencode", AGENT="1", AI_AGENT="opencode"),
+        _hint("pi", PI_CODING_AGENT="true", CLAUDECODE="1"),
+        # Inactive, incomplete or unrelated markers.
+        _unknown(),
+        _unknown(CLAUDECODE="1"),
+        _unknown(CLAUDE_CODE_SESSION_ID="compat"),
+        _unknown(CODEX_THREAD_ID=" ", GROK_SESSION_ID=""),
+        _unknown(CODEX_HOME="/installed", CODEX_COMPANION_SESSION_ID="x", MODEL="claude"),
+        _unknown(CODEX_SANDBOX="0", COPILOT_CLI="true", PI_CODING_AGENT="false"),
+        _unknown(ANTIGRAVITY_AGENT="1"),
+        _unknown(ANTIGRAVITY_TRAJECTORY_ID="abc"),
+        _unknown(FREEHAND_HOME="/home/test"),
+        *(_unknown(FREEHAND_SESSION=flag) for flag in ("1", "off", " ")),
+        _unknown(JUNIE_SESSION_ID="resume-option"),
+        _unknown(OPENCODE_SESSION_ID="stale"),
+        _unknown(AGENT="1"),
+        _unknown(CURSOR_TRACE_ID="terminal"),
+        _unknown(CURSOR_AGENT="0", CURSOR_EXTENSION_HOST_ROLE="terminal"),
+        _unknown(GOOSE_PROVIDER="example"),
+        # Unsupported names and malformed version suffixes.
+        _unknown("unsupported", AGENT="CLI-Unknown", CLAUDECODE="1"),
+        _unknown("unsupported", AI_AGENT="unsupported", AGENT_SESSION_ID="generic"),
+        _unknown("unsupported", AI_AGENT="codex-extra"),
+        _unknown("unsupported", AI_AGENT="pine_1-2-3_agent"),
+        _unknown("unsupported", AI_AGENT="claude-code_junk", CLAUDECODE="1"),
+        _unknown("unsupported", AI_AGENT="claude-code_2-1-354_agent_extra"),
+        _unknown("unsupported", AI_AGENT="\N{KELVIN SIGN}iro", CLAUDECODE="1"),
+        _unknown("unsupported", AGENT="\N{KELVIN SIGN}iro", CLAUDECODE="1"),
+        _unknown("unsupported", AI_AGENT="pi_" + "1" * 52 + "-2-3_agent"),  # 65 characters
+        _unknown("unsupported", AGENT="pi_1-2-3_agent"),
+        # Competing sessions or hints.
+        _conflict("codex", "opencode", OPENCODE="1", OPENCODE_SESSION_ID="s", CODEX_THREAD_ID="t"),
+        _conflict("codex", "copilot", CODEX_THREAD_ID="abc", COPILOT_CLI="1", CLAUDECODE="1"),
+        _conflict("codex", "goose", GOOSE_TERMINAL="1", AGENT="goose", CODEX_THREAD_ID="t"),
+        _unknown("unsupported", GOOSE_TERMINAL="1", AGENT="not-goose"),
+        _conflict("codex", "pi", AI_AGENT="pi", AGENT="codex"),
+        _conflict("codex", "pi", AI_AGENT="codex", PI_CODING_AGENT="true"),
+        _conflict("codex", "freehand", AI_AGENT="codex", FREEHAND_SESSION="/tmp/session"),
+        _unknown("unsupported", AGENT="unrecognized", AI_AGENT="codex"),
+        # Oh My Pi can also set Pi and Claude markers.
+        _unknown("unsupported", OMPCODE="1", PI_SESSION_ID="s", CODEX_THREAD_ID="t"),
+        _unknown("unsupported", OMPCODE="1", CLAUDECODE="1", AI_AGENT=_VERSIONED_CLAUDE),
+        _unknown("unsupported", OMPCODE="1", CLAUDECODE="1", PI_SESSION_ID="s"),
+    ],
+    ids=lambda data: data.get("source") or "+".join(f"{k}={v!r}" for k, v in data.items()) or "empty",
+)
+def test_detection(env: dict[str, str], expected: dict[str, object]) -> None:
+    assert harness.session_detection(env).report() == expected
+    assert harness.detect_harness(env, require_session=True) == (
+        expected["harness"] if expected["source"] == "session" else None
+    )
+    assert harness.validate_result(0, json.dumps(expected).encode()) == expected
+
+
+_INVALID = {"harness": "unknown", "source": "invalid"}
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        b"invalid",
+        b'{"harness":"codex"}',
+        b'{"harness":"pi","harness":"codex","source":"session"}',
+        b'{"harness":"codex","source":"session","thread_id":"private"}',
+        b'{"harness":"private","source":"session"}',
+        b'{"harness":["codex"],"source":"hint"}',
+        b'{"harness":"unknown","source":"session"}',
+        b'{"harness":"codex","source":"hint","candidates":["codex","pi"]}',
+        b'{"harness":"unknown","source":"ambiguous"}',
+        b'{"harness":"unknown","source":"ambiguous","candidates":["pi"]}',
+        b'{"harness":"unknown","source":"ambiguous","candidates":["pi","codex"]}',
+        b'{"harness":"unknown","source":"ambiguous","candidates":["pi","pi"]}',
+        b'{"harness":"unknown","source":"ambiguous","candidates":["codex","private"]}',
     ],
 )
-def test_detection(env: dict[str, str], expected: str | None) -> None:
-    assert harness.detect_harness(env) == expected
-
-
-def test_supported_harnesses_round_trip_as_agent_names() -> None:
-    for name in harness.SUPPORTED_HARNESSES:
-        env = {"AI_AGENT": name}
-        assert harness.detect_harness(env) == name
-        assert harness.detect_harness(env, require_session=True) is None
+def test_reject_invalid_report(output: bytes) -> None:
+    assert harness.validate_result(0, output) == _INVALID
 
 
 @pytest.fixture
@@ -119,34 +200,21 @@ def cli(tmp_path: Path):
     assert not any(project.iterdir())
 
 
-@pytest.mark.parametrize(
-    ("env", "active", "confirmed"),
-    [
-        ({"AGENT": "goose", "GOOSE_TERMINAL": "1", "CLAUDECODE": "1"}, "goose", "goose"),
-        ({"AGENT_SESSION_ID": "s", "CLAUDECODE": "1"}, "goose", "unknown"),
-        ({"AI_AGENT": "codex"}, "codex", "unknown"),
-        ({"AI_AGENT": "claude-code", "CLAUDECODE": "1"}, "claude", "claude"),
-        ({"AI_AGENT": "claude-code", "CLAUDECODE": "1", "AGENT_SESSION_ID": "s"}, "claude", "unknown"),
-    ],
-)
-def test_standalone_command(cli, env: dict[str, str], active: str, confirmed: str) -> None:
-    assert cli(env=env) == {"harness": active}
-    assert cli("--require-session", env=env) == {"harness": confirmed}
+def test_standalone_command(cli) -> None:
+    session = {"AI_AGENT": _VERSIONED_CLAUDE, "CLAUDECODE": "1"}
+    hint = {"FREEHAND_SESSION": "/tmp/session"}
+    claude = {"harness": "claude", "source": "session"}
+    assert cli(env=session) == claude
+    assert cli("--require-session", env=session) == claude
+    assert cli(env=hint) == {"harness": "freehand", "source": "hint"}
+    assert cli("--require-session", env=hint) == {"harness": "unknown", "source": "hint"}
+    conflict = {"harness": "unknown", "source": "ambiguous", "candidates": ["codex", "pi"]}
+    assert cli(env={"PI_SESSION_ID": "p", "CODEX_THREAD_ID": "c"}) == conflict
 
 
-@pytest.mark.parametrize(
-    ("status", "output", "expected"),
-    [
-        ("0", '{"harness":"codex"}', "codex"),
-        ("1", '{"harness":"codex"}', "unknown"),
-        ("0", "invalid", "unknown"),
-        ("0", '{"harness":"codex"}\n{"harness":"pi"}', "unknown"),
-        ("0", '{"harness":"pi","harness":"codex"}', "unknown"),
-        ("0", '{"harness":"codex","thread_id":"private"}', "unknown"),
-        ("0", '{"harness":"private"}', "unknown"),
-        ("0", '{"harness":"codex"}' + " " * 16384, "unknown"),
-        ("0", '{"harness":["codex"]}', "unknown"),
-    ],
-)
-def test_validate_result(cli, status: str, output: str, expected: str) -> None:
-    assert cli("--validate-result", status, stdin=output) == {"harness": expected}
+def test_validate_result_command(cli) -> None:
+    report = '{"harness":"freehand","source":"hint"}'
+    assert cli("--validate-result", "0", stdin=report) == json.loads(report)
+    assert cli("--validate-result", "1", stdin=report) == _INVALID
+    assert cli("--validate-result", "0", stdin=f"{report}\n{report}") == _INVALID
+    assert cli("--validate-result", "0", stdin=report + " " * 16384) == _INVALID

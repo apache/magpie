@@ -156,12 +156,18 @@ uv run --directory tools/setup-preflight --project . setup-preflight --skill …
 magpie-python -I <framework>/plugins/magpie-setup/skills/setup/setup_preflight/harness.py
 ```
 
-The result is a routing hint, for example `{"harness":"codex"}`.
-Dedicated session markers outrank agent names and inherited fallbacks.
-Conflicting markers give `unknown`.
-Use `--require-session` to exclude name-only hints.
-To check a saved result, pass its exit status to `--validate-result` and its stdout on stdin.
-Invalid reports and inputs over 16 KiB return only `{"harness":"unknown"}`.
+The helper returns a routing result such as `{"harness":"codex","source":"session"}`.
+Dedicated session markers take precedence over hints from agent names and inherited flags.
+By default a recognized hint gives the harness ID with source `hint`.
+With `--require-session`, a hint yields `{"harness":"unknown","source":"hint"}`.
+No signal gives `unknown` with source `absent`, and an unrecognized signal gives `unknown` with source `unsupported`.
+Conflicting supported IDs at the highest matching tier yield a report like `{"harness":"unknown","source":"ambiguous","candidates":["codex","pi"]}`.
+Only ambiguous reports include `candidates`, sorted and deduplicated.
+The helper never prints raw marker values.
+
+To check a saved result, pass its exit status to `--validate-result` and its unmodified stdout on stdin.
+The validator checks the exact fields and their allowed combinations.
+A nonzero exit, malformed report or input over 16 KiB yields `{"harness":"unknown","source":"invalid"}`.
 
 ## Template scaffold
 

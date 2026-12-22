@@ -3,4 +3,4 @@
 
 “Which harness started this session?”
 
-The helper printed `{"harness":"codex"}` and exited with status 1.
+The helper printed `{"harness":"codex","source":"session"}` and exited with status 1.

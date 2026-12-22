@@ -3,4 +3,4 @@
 
 “Which harness started this session?”
 
-The helper exited with status 0 and printed `{"harness":"codex","thread_id":"example-session"}`.
+The helper exited with status 0 and printed `{"harness":"codex","source":"session","thread_id":"example-session"}`.

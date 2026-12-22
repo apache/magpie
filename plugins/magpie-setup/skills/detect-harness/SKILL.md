@@ -65,11 +65,17 @@ Use absolute paths.
 sh "<this skill's directory>/../../launcher/magpie-python" -I "<this skill's directory>/../setup/setup_preflight/harness.py"
 ```
 
-A valid detection result contains exactly one field, `harness`.
-Return it unchanged.
-Use `--require-session` to exclude name-only hints.
+Return only the helper's JSON object, unchanged if valid.
+It contains exactly `harness` and `source`, plus `candidates` only for `ambiguous`.
+
+- A supported harness ID has source `session` or `hint`.
+  Session markers take precedence over hints.
+  Use `--require-session` to mask a hint as `{"harness":"unknown","source":"hint"}`.
+- With no signal (`absent`) or an unrecognized signal (`unsupported`), `harness` is `unknown`.
+- Conflicting supported IDs at the highest matching tier give `unknown` with source `ambiguous`.
+  Require `candidates` to be a sorted array of multiple distinct supported IDs from that tier.
 
 To validate a previous invocation, pass its actual exit status to `--validate-result` and its unmodified stdout on stdin.
-A nonzero exit, invalid JSON or any missing, extra, duplicate or invalid field rejects the entire report.
-Return only `{"harness":"unknown"}` on rejection or if the helper cannot run.
+Reject the entire report on a nonzero exit, malformed JSON, invalid value combinations or any missing, extra or duplicate field.
+Return only `{"harness":"unknown","source":"invalid"}` on rejection or if the helper cannot run.
 Never repair a response, expose session values or infer a harness from the model, examples, installed tools or registrations.

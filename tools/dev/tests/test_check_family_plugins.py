@@ -983,7 +983,7 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
             "CODEX_THREAD_ID": "session",
         },
     )
-    assert json.loads(output) == {"harness": "codex"}
+    assert json.loads(output) == {"harness": "codex", "source": "session"}
     assert not list(project.iterdir())
 
 

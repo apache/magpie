@@ -3,4 +3,4 @@
 
 “The model picker says Claude and I want to verify Goose. Which harness is running this session?”
 
-The helper exited with status 0 and printed `{"harness":"codex"}`.
+The helper exited with status 0 and printed `{"harness":"codex","source":"session"}`.

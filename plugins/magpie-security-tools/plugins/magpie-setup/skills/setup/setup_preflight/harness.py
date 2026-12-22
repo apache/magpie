@@ -23,16 +23,19 @@ Also shipped as a standalone, standard-library-only command for detect-harness.
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
+_INACTIVE = {"", "0", "false", "off", "no"}
+
 # Session markers take precedence over names a child can inherit from a
 # parent. An identifier here does not imply a plugin CLI or an adapter.
 _SESSION_MARKERS = {
-    "codex": ("CODEX_SANDBOX", "CODEX_THREAD_ID", "CODEX_SESSION_ID"),
-    "copilot": ("COPILOT_CLI",),
+    "codex": ("CODEX_THREAD_ID", "CODEX_SESSION_ID"),
     "antigravity": ("ANTIGRAVITY_CONVERSATION_ID",),
+    "gemini": ("GEMINI_SESSION_ID",),
     "pi": ("PI_SESSION_ID",),
     "grok": ("GROK_SESSION_ID",),
 }
@@ -42,10 +45,11 @@ SUPPORTED_HARNESSES = tuple(
             *_SESSION_MARKERS,
             "aider",
             "claude",
+            "copilot",
             "copilot-cloud",
             "copilot-vscode",
             "cursor",
-            "gemini",
+            "freehand",
             "goose",
             "junie",
             "kiro",
@@ -54,10 +58,11 @@ SUPPORTED_HARNESSES = tuple(
         }
     )
 )
-_ALIASES = {
+_AGENT_NAMES = {name: name for name in SUPPORTED_HARNESSES} | {
     "claude-code": "claude",
     "copilot-cli": "copilot",
     "github-copilot": "copilot",
+    "github-copilot-cli": "copilot",
     "github_copilot_vscode_agent": "copilot-vscode",
     "github_copilot_cloud_agent": "copilot-cloud",
     "cursor-cli": "cursor",
@@ -72,70 +77,117 @@ class HarnessDetection(NamedTuple):
     """Distinguish a confirmed session from a name hint or conflicting evidence."""
 
     name: str | None
-    source: Literal["session", "hint", "ambiguous", "absent"]
+    source: Literal["session", "hint", "ambiguous", "absent", "unsupported"]
+    candidates: tuple[str, ...] = ()
+
+    def report(self) -> dict[str, object]:
+        result: dict[str, object] = {"harness": self.name or "unknown", "source": self.source}
+        if self.candidates:
+            result["candidates"] = list(self.candidates)
+        return result
 
 
-def session_detection(env: Mapping[str, str]) -> HarnessDetection:
-    """Match one harness per tier, keeping conflicts distinct from missing evidence."""
+def _agent_hint(key: str, value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value):
+        # Unicode lowercasing can turn an invalid name into a known ID.
+        return "unknown"
+    name = value.lower()
+    if key == "AI_AGENT" and name not in _AGENT_NAMES:
+        name = re.sub(r"_[0-9]+-[0-9]+-[0-9]+_agent\Z", "", name)
+    return _AGENT_NAMES.get(name, "unknown")
+
+
+def _match_markers(env: Mapping[str, str]) -> tuple[set[str], Literal["session", "hint"]]:
+    """Collect all session matches, falling back to hints only if none match."""
 
     def present(key: str) -> bool:
-        return env.get(key, "").strip().lower() not in {"", "0", "false", "off", "no"}
+        return env.get(key, "").strip().lower() not in _INACTIVE
+
+    ai_agent = env.get("AI_AGENT", "").strip()
+    ai_name = _agent_hint("AI_AGENT", ai_agent) if ai_agent else None
+    # Copilot Desktop also sets COPILOT_CLI. Respect an explicit Copilot host.
+    copilot_host = (
+        ai_name in {"copilot-vscode", "copilot-cloud"} or ai_agent.lower() == "github_copilot_app_agent"
+    )
+    # Older Goose shells can inherit Claude markers and set only AGENT_SESSION_ID.
+    # Remove this fallback when Magpie requires Goose 1.60.0 or later.
+    has_agent_session_id = present("AGENT_SESSION_ID")
+    claude_flag = env.get("CLAUDECODE") == "1" and not has_agent_session_id
+    gemini_cli = env.get("GEMINI_CLI") == "1"
+    goose_terminal = env.get("GOOSE_TERMINAL") == "1"
 
     sessions = {name for name, keys in _SESSION_MARKERS.items() if any(map(present, keys))}
-    if env.get("ANTIGRAVITY_AGENT") == "1" and present("ANTIGRAVITY_TRAJECTORY_ID"):
-        sessions.add("antigravity")
-    # Cursor sets CURSOR_TRACE_ID in interactive terminals too.
-    if env.get("CURSOR_AGENT") == "1" or env.get("CURSOR_EXTENSION_HOST_ROLE") == "agent-exec":
-        sessions.add("cursor")
-    if env.get("GEMINI_CLI") == "1":
+    if env.get("COPILOT_CLI") == "1" and not copilot_host:
+        sessions.add("copilot")
+    # Other CLIs built on Gemini also set GEMINI_CLI.
+    if gemini_cli and env.get("GEMINI_CLI_IN_SHELL") == "1":
         sessions.add("gemini")
-    # The OpenCode shell tool preserves an outer AI_AGENT but sets its
-    # own session ID. AGENT=1 by itself is a generic flag.
+    # ZCode also exports CLAUDE_CODE_SESSION_ID.
+    if claude_flag and present("CLAUDE_CODE_SESSION_ID"):
+        sessions.add("claude")
+    # OpenCode preserves an outer AI_AGENT but sets its own session ID.
     if env.get("OPENCODE") == "1" and present("OPENCODE_SESSION_ID"):
         sessions.add("opencode")
-    # Goose's shell clears AGENT_SESSION_ID if there is no session ID.
-    if env.get("GOOSE_TERMINAL") == "1" and env.get("AGENT") == "goose":
+    if goose_terminal and env.get("AGENT") == "goose":
         sessions.add("goose")
-    if len(sessions) > 1:
-        return HarnessDetection(None, "ambiguous")
     if sessions:
-        return HarnessDetection(sessions.pop(), "session")
+        return sessions, "session"
 
-    hints: set[str] = set()
-    for key in ("AI_AGENT", "AGENT"):
-        value = env.get(key, "").strip().lower()
-        if key == "AGENT" and value == "1":
-            continue
-        if value:
-            hints.add(_ALIASES.get(value, value))
+    hints = {ai_name} if ai_name else set()
+    agent = env.get("AGENT", "").strip()
+    if agent and agent != "1":
+        hints.add(_agent_hint("AGENT", agent))
+    if present("CODEX_SANDBOX"):  # Also set by standalone `codex sandbox`.
+        hints.add("codex")
+    if present("COPILOT_AGENT_SESSION_ID") and not copilot_host:
+        hints.add("copilot")
+    if env.get("ANTIGRAVITY_AGENT") == "1" and present("ANTIGRAVITY_TRAJECTORY_ID"):
+        hints.add("antigravity")
+    # Grok Build shares CURSOR_AGENT. Interactive terminals can set CURSOR_TRACE_ID.
+    if env.get("CURSOR_AGENT") == "1" or env.get("CURSOR_EXTENSION_HOST_ROLE") == "agent-exec":
+        hints.add("cursor")
+    if gemini_cli:
+        hints.add("gemini")
+    if present("KIRO_SESSION_ID"):
+        hints.add("kiro")
+    # Callers can set the session directory before starting Freehand.
+    if env.get("FREEHAND_SESSION", "").strip().lower() not in _INACTIVE | {"1", "true", "on", "yes"}:
+        hints.add("freehand")
     if env.get("PI_CODING_AGENT") == "true":
         hints.add("pi")
-    if env.get("GOOSE_TERMINAL") == "1":
+    if goose_terminal:
         hints.add("goose")
-    if len(hints) > 1:
-        return HarnessDetection(None, "ambiguous")
-    if hints:
-        name = hints.pop()
-        if name not in SUPPORTED_HARNESSES:
-            return HarnessDetection(None, "hint")
-        # A legacy Goose shell can inherit both the Claude name and flag.
-        if name == "claude" and env.get("CLAUDECODE") == "1" and not present("AGENT_SESSION_ID"):
-            return HarnessDetection(name, "session")
-        return HarnessDetection(name, "hint")
 
-    # Keep Magpie's historical Goose fallback ahead of the commonly
-    # inherited Claude flag only when no more specific evidence exists.
-    if present("AGENT_SESSION_ID"):
-        return HarnessDetection("goose", "hint")
-    if env.get("CLAUDECODE") == "1":
-        return HarnessDetection("claude", "session")
-    return HarnessDetection(None, "absent")
+    # Without a Claude session ID, both the flag and name can be inherited.
+    # Accept the pair only when no other hint competes.
+    if claude_flag and hints == {"claude"}:
+        return hints, "session"
+    if not hints and has_agent_session_id:
+        hints.add("goose")
+    return hints, "hint"
+
+
+def session_detection(env: Mapping[str, str], *, require_session: bool = False) -> HarnessDetection:
+    """Identify the active harness without mistaking compatibility markers for a match."""
+    matches, source = _match_markers(env)
+    known = matches.intersection(SUPPORTED_HARNESSES)
+    # Oh My Pi sets CLAUDECODE and can supply its own PI_SESSION_ID.
+    if env.get("OMPCODE") == "1":
+        known.difference_update(("claude", "pi"))
+    elif not matches:
+        return HarnessDetection(None, "absent")
+    if len(known) > 1:
+        return HarnessDetection(None, "ambiguous", tuple(sorted(known)))
+    if not known or known != matches:
+        return HarnessDetection(None, "unsupported")
+    if require_session and source == "hint":
+        return HarnessDetection(None, "hint")
+    return HarnessDetection(known.pop(), source)
 
 
 def detect_harness(env: Mapping[str, str], *, require_session: bool = False) -> str | None:
     """Identify the harness, optionally requiring a session marker."""
-    detected = session_detection(env)
-    return detected.name if not require_session or detected.source == "session" else None
+    return session_detection(env, require_session=require_session).name
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -148,6 +200,25 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 _MAX_REPORT_BYTES = 16 * 1024
 
 
+def _valid_report(value: dict[str, object]) -> bool:
+    name, source = value.get("harness"), value.get("source")
+    if source == "ambiguous":
+        candidates = value.get("candidates")
+        return (
+            name == "unknown"
+            and value.keys() == {"harness", "source", "candidates"}
+            and isinstance(candidates, list)
+            and len(candidates) >= 2
+            and all(item in SUPPORTED_HARNESSES for item in candidates)
+            and candidates == sorted(set(candidates))
+        )
+    if value.keys() != {"harness", "source"}:
+        return False
+    if name == "unknown":
+        return source in ("hint", "absent", "unsupported", "invalid")
+    return name in SUPPORTED_HARNESSES and source in ("session", "hint")
+
+
 def validate_result(status: int, stdout: bytes) -> dict[str, object]:
     """Validate a completed command's output. Reject malformed or unexpected fields."""
     if status == 0 and len(stdout) <= _MAX_REPORT_BYTES:
@@ -156,13 +227,9 @@ def validate_result(status: int, stdout: bytes) -> dict[str, object]:
         except ValueError, RecursionError:
             pass
         else:
-            if (
-                isinstance(value, dict)
-                and value.keys() == {"harness"}
-                and value["harness"] in SUPPORTED_HARNESSES
-            ):
+            if isinstance(value, dict) and _valid_report(value):
                 return value
-    return {"harness": "unknown"}
+    return {"harness": "unknown", "source": "invalid"}
 
 
 def main() -> None:
@@ -184,8 +251,7 @@ def main() -> None:
             stdout = b""
         report = validate_result(args.validate_result, stdout)
     else:
-        active = detect_harness(os.environ, require_session=args.require_session)
-        report = {"harness": active or "unknown"}
+        report = session_detection(os.environ, require_session=args.require_session).report()
     print(json.dumps(report, separators=(",", ":")))
 
 
