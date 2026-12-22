@@ -276,11 +276,11 @@ load-bearing parts of the workflow.
 **Status: off. Deliberately not implemented.**
 
 [`MISSION.md` § Agentic Autonomous](../MISSION.md#technical-scope) holds
-auto-merge off until Agentic Triage, Agentic Mentoring, Agentic Drafting, and Agentic Pairing
+the mode off until Agentic Triage, Agentic Mentoring, Agentic Drafting, and Agentic Pairing
 have been running for two quarters and contributor-sentiment
 data says the project is healthier, not just faster.
-Security-class changes are explicitly **out** of Agentic Autonomous — no
-auto-merge ever touches anything embargoed or CVE-tagged.
+Security-class changes are explicitly **out** of Agentic Autonomous:
+it never touches anything embargoed or CVE-tagged.
 
 Autonomous here means the analysis and the proposal, not the decision:
 the agent finds, prepares, checks and proposes the merges, and a maintainer
