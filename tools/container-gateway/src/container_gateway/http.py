@@ -56,7 +56,7 @@ _METHOD_RE = re.compile(r"[A-Z]+")
 _VERSION_RE = re.compile(r"HTTP/1\.[01]")
 _STATUS_RE = re.compile(r"[1-5][0-9]{2}")
 _CONTENT_LENGTH_RE = re.compile(r"[0-9]{1,18}")
-_CHUNK_SIZE_RE = re.compile(rb"[0-9A-Fa-f]{1,8}")
+_CHUNK_SIZE_RE = re.compile(r"[0-9A-Fa-f]{1,8}")
 
 
 class HttpError(Exception):
@@ -246,6 +246,27 @@ def parse_request_line(line: str) -> tuple[str, str, dict[str, list[str]]]:
     return parts[0], url.path or "/", parse_qs(url.query, keep_blank_values=True)
 
 
+def _framing_line(raw: bytes, what: str) -> str:
+    """One CRLF-terminated chunk-size or trailer line, without its CRLF.
+
+    A bare CR or LF, or any other control character, is refused: the daemon
+    could end the line somewhere else than this module does.
+    """
+    line = raw[:-2].decode("latin-1")
+    _check_no_control_chars(line, what)
+    return line
+
+
+def _trailer_field(line: str) -> tuple[str, str]:
+    if line[0] == " ":
+        raise HttpError(f"obsolete line folding: {line!r}")
+    name, sep, value = line.partition(":")
+    if not sep:
+        raise HttpError(f"bad chunk trailer: {line!r}")
+    _check_header_name(name)
+    return name, value.strip()
+
+
 async def _read_chunked(
     reader: asyncio.StreamReader,
     sink: asyncio.StreamWriter | None,
@@ -254,6 +275,12 @@ async def _read_chunked(
     on_chunk: Callable[[bytes], None] | None = None,
     before_finish: Callable[[], Awaitable[None]] | None = None,
 ) -> bytes:
+    """Read a chunked body, into memory or (with ``sink``) straight through.
+
+    What reaches ``sink`` is framed by the gateway, never by the client's
+    own bytes: each chunk goes out as a plain hexadecimal size, its chunk
+    extensions dropped, and trailers as re-rendered header fields.
+    """
     out = bytearray()
     while True:
         try:
@@ -262,7 +289,7 @@ async def _read_chunked(
             raise HttpError("truncated chunk size") from exc
         except asyncio.LimitOverrunError as exc:
             raise HttpError("chunk size line too large") from exc
-        size_token = size_line.split(b";", 1)[0].split(b"\r", 1)[0]
+        size_token = _framing_line(size_line, "chunk size line").split(";", 1)[0]
         if not _CHUNK_SIZE_RE.fullmatch(size_token):
             raise HttpError(f"bad chunk size: {size_token!r}")
         size = int(size_token, 16)
@@ -278,15 +305,17 @@ async def _read_chunked(
                 raise HttpError("bad chunk terminator")
         if size == 0:
             # trailers, if any, end with an empty line
-            tail = bytearray(size_line)
+            tail = bytearray(b"0\r\n")
             while True:
                 try:
                     line = await reader.readuntil(b"\r\n")
                 except (asyncio.IncompleteReadError, asyncio.LimitOverrunError) as exc:
                     raise HttpError("bad chunk trailer") from exc
-                tail.extend(line)
                 if line == b"\r\n":
                     break
+                name, value = _trailer_field(_framing_line(line, "chunk trailer"))
+                tail += f"{name}: {value}\r\n".encode("latin-1")
+            tail += b"\r\n"
             if sink is not None:
                 if before_finish is not None:
                     await before_finish()
@@ -294,7 +323,7 @@ async def _read_chunked(
                 await sink.drain()
             return bytes(out)
         if sink is not None:
-            sink.write(size_line + chunk)
+            sink.write(f"{size:x}\r\n".encode("ascii") + chunk)
             await sink.drain()
             if on_chunk is not None:
                 await asyncio.to_thread(on_chunk, chunk[:-2])
@@ -324,7 +353,10 @@ async def pump(
     on_chunk: Callable[[bytes], None] | None = None,
     before_finish: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
-    """Stream a body from ``reader`` to ``writer`` exactly as framed by ``head``.
+    """Stream a body from ``reader`` to ``writer`` with the framing ``head`` declares.
+
+    A chunked body keeps its chunk boundaries but is re-framed by the
+    gateway (see ``_read_chunked``).
 
     Await each observer call in order so a slow archive decoder neither
     blocks other connections nor queues an unbounded number of chunks.
