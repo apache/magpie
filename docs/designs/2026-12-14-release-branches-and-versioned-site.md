@@ -432,7 +432,8 @@ Rejected: the project's home page should describe what users can install today; 
 Each item is a separate PR after the PMC agrees.
 
 - [ ] Run `hardening-audit` on `apache/magpie` and keep its report as the baseline.
-- [ ] `.asf.yaml` (proposed through `hardening-apply`): restore `required_approving_review_count: 1` on `main` (and on the release branches with it); add the release- and RC-tag ruleset (no update, no deletion).
+- [ ] `.asf.yaml`: restore `required_approving_review_count: 1` on `main` (and on the release branches with it).
+- [x] `.asf.yaml`: the release- and RC-tag ruleset (no update, no deletion, no bypass).
 - [x] `.asf.yaml`: rulesets for `v*-test` and `v*-stable` as for `main` (CI required, PR required, `required_linear_history`, no force-push, no deletion), with a committer bypass on the `v*-stable` pull-request rule only, for the fast-forward promotion push.
 - [ ] Rulesets for the `stable`, `vX` and `vX-Y` install branches: no force-push, no deletion, updates only by the release workflow; signed commits required on `stable` and `vX`.
 - [ ] Release workflow: started from the default branch, in a deployment environment with a second Release Manager's approval. It checks the RC tag's signature against `KEYS`, creates the `X.Y.Z` tag on the voted RC commit, checks the voted archive on `dist/release/magpie/` against the RC workflow's attestation and the `.asc` against `KEYS`, publishes the immutable GitHub Release with the voted archive, `.asc` and `.sha512`, fast-forwards `vX-Y`, creates the GitHub-signed two-parent commits on `vX` and `stable` through the REST API (tree-hash checked), and skips a branch where the release is not the highest.
