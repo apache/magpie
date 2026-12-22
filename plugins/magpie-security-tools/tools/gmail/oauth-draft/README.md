@@ -42,7 +42,7 @@ user-provided OAuth refresh token. Six console scripts:
 | Console script | Purpose |
 |---|---|
 | `oauth-draft-setup` | One-time interactive OAuth consent flow that writes the credentials JSON. |
-| `oauth-draft-create` | Create a Gmail draft with `threadId` attachment. (As of the `replyToMessageId` parameter on the claude.ai Gmail MCP `create_draft`, the MCP can also produce thread-attached drafts — see [`../draft-backends.md`](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md). This script remains useful when you have a `threadId` on hand and would rather skip the extra `get_thread` round-trip the MCP path requires, and is the only path that lets the skills delete drafts via the Gmail API afterwards.) |
+| `oauth-draft-create` | Create a Gmail draft with `threadId` attachment. (As of the `replyToMessageId` parameter on the claude.ai Gmail MCP `create_draft`, the MCP can also produce thread-attached drafts — see [`../draft-backends.md`](../draft-backends.md). This script remains useful when you have a `threadId` on hand and would rather skip the extra `get_thread` round-trip the MCP path requires, and is the only path that lets the skills delete drafts via the Gmail API afterwards.) |
 | `oauth-draft-mark-read` | Bulk-modify Gmail threads matching a search query (default: mark as read by removing the `UNREAD` label). No MCP equivalent today. |
 | `oauth-draft-message-id` | Resolve the root RFC-5322 `Message-ID` header of one or more threads (`threads.get?format=metadata`). No MCP equivalent — the claude.ai Gmail MCP `get_thread` surfaces only Gmail's opaque per-message IDs, never the `Message-ID:` header. `security-issue-import` records the result in the *Security mailing list thread* tracker field. |
 | `oauth-draft-fetch-message` | Save one message's full RFC-5322 source to a local `.eml` file (`messages.get?format=raw`; read-only) and print only its identifying headers. For messages too big for the claude.ai Gmail MCP — a scanner disclosure of several MB — whose text rendering also drops control characters such as NUL. `security-issue-import-from-scan` parses the file with `parse-email`. |
@@ -52,7 +52,7 @@ The **strongly preferred** drafting backend is this `oauth_curl` tool:
 the claude.ai Gmail MCP `create_draft` silently rewrites embedded URLs
 into Google tracking redirects, so it must not be used for drafts that
 contain links — see
-[`../draft-backends.md`](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md#privacy-warning--the-claudeai-gmail-mcp-rewrites-embedded-urls-into-google-tracking-redirects).
+[`../draft-backends.md`](../draft-backends.md#privacy-warning--the-claudeai-gmail-mcp-rewrites-embedded-urls-into-google-tracking-redirects).
 This README covers local-setup, day-to-day invocation, and the
 project's own test/lint workflow.
 
@@ -236,7 +236,7 @@ three tools:
 
 Prefer `create_draft` over the claude.ai Gmail connector's `create_draft`,
 which rewrites embedded URLs into Google tracking redirects (see
-[`../draft-backends.md`](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md#privacy-warning--the-claudeai-gmail-mcp-rewrites-embedded-urls-into-google-tracking-redirects)).
+[`../draft-backends.md`](../draft-backends.md#privacy-warning--the-claudeai-gmail-mcp-rewrites-embedded-urls-into-google-tracking-redirects)).
 
 The `mcp` SDK is an **optional extra** (kept out of the base deps so the
 stdlib-only console scripts stay lightweight). Register the server once,
@@ -312,6 +312,6 @@ that touches them.
 
 ## Referenced by
 
-- [`../operations.md`](https://github.com/apache/magpie/blob/main/tools/gmail/operations.md#drafting-backends) — two-backend overview.
-- [`../threading.md`](https://github.com/apache/magpie/blob/main/tools/gmail/threading.md) — threading guarantees per backend.
-- [`../draft-backends.md`](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md) — the config knob.
+- [`../operations.md`](../operations.md#drafting-backends) — two-backend overview.
+- [`../threading.md`](../threading.md) — threading guarantees per backend.
+- [`../draft-backends.md`](../draft-backends.md) — the config knob.

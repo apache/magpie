@@ -730,6 +730,20 @@ def _packaging_hook_files_pattern() -> str:
     return match.group(1)
 
 
+def test_shipped_comment_templates_keep_their_url_placeholders():
+    # The skill replaces `RECORD_URL` and friends in the posted comment; a shipped
+    # template that had them rewritten to framework URLs would post wrong links.
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    placeholder = re.compile(r"\]\([A-Z][A-Z_]*_URL[#)]")
+    templates = [p for p in mod.SKILL_READ_TOOL_DOCS if p.endswith(("-comment.md", "-oauth-pushed.md"))]
+    assert templates
+    for path in templates:
+        source = REPO_ROOT / path
+        want = placeholder.findall(source.read_text(encoding="utf-8"))
+        shipped = mod.packaged_file_bytes(source, copies).decode()
+        assert placeholder.findall(shipped) == want, path
+
+
 def test_every_copied_file_triggers_packaging_hook():
     # A source the plugins copy, but the hook pattern misses, goes stale in its
     # plugin copy whenever a commit touches only that file (#2166). Walk every
