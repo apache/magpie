@@ -1409,7 +1409,7 @@ so these operations clone it, and the write commits and pushes.
   (read as [`vetted-op-git`](#git-operations-the-sandbox-blocks) reads it), built from the policy's tracker;
   no parameter reaches a URL, and the runner refuses a clone or push naming any other remote, the other transport's included.
 - **A closed set of git commands.** Every command goes through `WikiRunner` ([`wiki.py`](src/vetted_ops/wiki.py)),
-  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only temporary directory,
+  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only directory under `~/.local/share/apache-magpie/vetted-ops/clones/`, which sandboxed commands cannot write,
   `rev-parse` there, `add -- reports/report-<name>.md`, `commit --no-verify -m "Update report <name>"`,
   `push --no-verify -- <wiki> HEAD:refs/heads/<default branch>`, and `git -C / config --get` for the few
   user settings below. Anything else is refused, and so are add, commit and push from a read operation.
@@ -1910,9 +1910,12 @@ What makes running git unsandboxed acceptable here:
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
   store, and a push could send them) is refused, and so is one with a
-  symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
-  directory of its git directory: git follows such a link when it writes
-  objects, refs or reflogs. The check runs with the configuration check, so a link
+  link git could write through: a symbolic or hard link at the top of its git
+  directory (`COMMIT_EDITMSG`, `index`, `HEAD`, …), a symbolic link anywhere
+  under `objects`, `refs`, `logs`, `reftable`, `rr-cache` or the state
+  directories of a rebase or cherry-pick, or a hard-linked reflog. A linked
+  `hooks` directory is fine, since no repository hook runs.
+  The check runs with the configuration check, so a link
   created between that check and the git command is not caught, as for
   grafts.
 - **Pinned on every call**, so a key added between that check and the command
