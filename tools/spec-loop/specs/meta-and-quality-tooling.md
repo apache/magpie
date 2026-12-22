@@ -596,7 +596,10 @@ trustworthy as it grows.
   since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
   A dispatched run's checks reach no PR, so each of those workflows posts its
   result as commit statuses under the required checks' names
-  (`dispatch-statuses.yml`), and `dispatch-pr-ci.yml` deletes the held runs and
+  (`dispatch-statuses.yml`); `dispatch-pr-ci.yml` posts those checks as
+  `pending` as soon as it dispatches each run, linked to the run and then to the
+  check's job once the run has planned it, so the PR never
+  looks green while checks are still running. It also deletes the held runs and
   comments on the PR with a link to each dispatched run; when a dispatch fails it keeps the held runs.
   `skill-size` is dispatched only when the PR changes a `SKILL.md`,
   `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise it posts that
@@ -605,8 +608,12 @@ trustworthy as it grows.
   once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
   `backport-commit.yml`, also run by hand from the Actions tab,
   cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
-  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR,
-  or comments the manual commands on the merged PR when the pick conflicts. On an ordinary PR the required `skill-size` job still
+  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR
+  in the milestone of the version the target releases next (its `project.version` without `.dev`,
+  checked after setting since GitHub drops a milestone it may not set; a missing one only warns),
+  or comments the manual commands on the merged PR when the pick conflicts.
+  After a line's release is announced, the `release-announce-draft` override moves its `vX-Y-test`
+  to the next patch's dev version and has the next milestone created. On an ordinary PR the required `skill-size` job still
   runs, but skips its setup and measurement when none of those files, the
   checker or the workflow changed.
   A green PR check is therefore not a

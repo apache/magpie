@@ -159,6 +159,7 @@ They route Pi to its [setup lifecycle](../adapters/harnesses/pi.md#setup-isolate
 They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-isolated-lifecycle): one per-user plugin install carries the guard hook and the baseline's deny rules, and `agent-iso goose` runs the whole Goose process in sandbox-runtime in approve mode.
 They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
 Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
+They route Kiro CLI to its [adapter page](../adapters/harnesses/kiro.md) and OpenCode to its [adapter page](../adapters/harnesses/opencode.md): a guard hook for Kiro and one symlinked guard plugin for OpenCode, each with a `*-iso` clean-environment wrapper and no Magpie OS-level sandbox.
 
 ### Agent-guided (recommended)
 
@@ -3270,8 +3271,9 @@ So with touch on signing only a push arms nothing, and with touch on push only a
 ([Choose where the touch goes](#choose-where-the-touch-goes)).
 It reads the two policies from `gpg --card-status --with-colons` (the `uif:` record, `0` for off) before the command runs, not from `ykman`, which needs PC/SC and competes with scdaemon for the card.
 `Cached` counts as a touch policy like `On`, because the first signature of each burst still waits.
-The answer is kept per slot: an `On` for ten minutes, an `Off` for one, so turning touch on with `ykman openpgp keys set-touch` is noticed within a minute; a stale `Off` would leave a signature waiting for a touch with nothing on screen.
-To pick up a change at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
+An `On` is kept for ten minutes, per slot.
+An `Off` is asked again every time, so turning touch on with `ykman openpgp keys set-touch` counts from the next command: a stale `Off` would leave a signature waiting for a touch with nothing on screen.
+To pick up touch being turned off at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
 No card, no gpg, or a token whose listing has no `uif:` record means the policy is unknown, and an unknown policy keeps the window.
 
 This is the operator-facing half of the hardware-key rule in
@@ -3321,10 +3323,10 @@ alike from the outside, and a touch given to the wrong one is not
 recoverable — the key fires its OTP slot into whatever has focus. The
 command and directory come from the hook payload of the command about to run
 (`arm`), or from the wrapper's own `$PWD` and argv when git calls it
-directly (`wrap`); a second command arming into a session that is
-already watched replaces them, and drops the previous command's signed object,
-so the window always names the operation
-actually blocked rather than the one that started the watcher.
+directly (`wrap`), and each command keeps its own.
+While several commands of one session are armed at once,
+the wrapper cannot tell which of them is signing,
+so the window describes the command without the commit's subject.
 
 A password embedded in a URL — `git push https://user:token@host/repo`
 — is masked to `user:***@` before it is recorded, and a remote is shown as host and path, without its user part. A commit subject is
@@ -3381,10 +3383,22 @@ in the `Bash` matcher groups you already have:
 ```
 
 **Disarm is wired to three events, not one.**
-`PreToolUse` fires *before* the permission prompt, so a command the operator rejects has already armed a watcher that `PostToolUse` will never tear down.
-It then lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
+`PreToolUse` fires *before* the permission prompt, so a command that is then refused has already armed a watcher that `PostToolUse` will never tear down.
+Left alone it lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
 The touch that follows lands while no signature waits, which fires the key's OTP slot and types `cccc…` into whatever has focus.
-`PermissionDenied` and `PostToolUseFailure` are the events that fire when a Bash call does not run; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+`PostToolUseFailure` fires when a Bash call fails, and `PermissionDenied` when auto mode refuses one; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+Each of them takes down the watcher of the command it names (`tool_use_id`) and no other, so a command that ends leaves a parallel one that is still waiting for its touch watched.
+
+**A command in the background stays watched for two minutes.**
+Claude Code fires `PostToolUse` as such a command launches, and no hook when it ends.
+`disarm` recognises it by the `backgroundTaskId` in the payload and leaves the watcher to end by itself, never while something still waits on the key.
+A touch asked for later than that, such as a commit whose hooks run for minutes, has no window: run it in the foreground.
+Within the two minutes an unrelated signature can raise the window too, so read what it says before touching.
+
+**A refused command ends its own watch.**
+No event fires when another `PreToolUse` hook blocks the call or the operator rejects it at the prompt.
+For those the watcher looks for the call's error result in the session transcript, about once a second, and ends itself when it finds one.
+The transcript's format is not documented by Claude Code: if it changes, such a watcher lasts until `MAX_WAIT` again.
 
 On Linux this needs `python3` with PyGObject for the dimmed overlay;
 where that is missing it falls back to a `zenity` dialog. On macOS it
@@ -3468,7 +3482,7 @@ What this covers, and what it costs:
 - Every signature — a commit, a tag, each commit a rebase replays — and every ssh transport, from any terminal, IDE or agent, with the same window after the same grace.
 - Verify-only calls pass straight through: `git log --show-signature` runs `ssh-keygen -Y verify` once per commit, and none of those gets a watcher or a display probe.
 - The toolkit probe runs once per signature or ssh connection, about a third of a second.
-- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each agent session, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
+- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each command an agent session runs, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
 The shim directory below does not double it either: the lookup that finds the real program skips every `PATH` entry resolving back to this script, so a wrapped git reaches `/usr/bin/ssh` and not the shim.
 
 **Under the sandbox this needs one more grant.** Global git config is read by the git the agent runs too, and the sandbox denies reads under `~/.claude/` wholesale — so without it every sandboxed `git commit` fails at once with `fatal: cannot exec '…/gpg-touch-wrap-ssh-keygen': Operation not permitted`, before the key is asked for anything.

@@ -5,6 +5,21 @@
 
 A registry upload should run only from a release tag that only release managers can create and that no one can move or delete.
 
+## Why it matters
+
+**What it is.** The job that uploads to a package registry runs only from a release tag that only release managers can create and that nobody can move or delete.
+
+**What it protects.** The link between what you publish and a fixed, reviewed commit.
+
+**If you skip it.** Whoever can push a tag, or start the upload some other way, can publish code that was never reviewed, and the release looks like any other.
+
+**Before you turn it on.** Only members of a release managers team can create release tags, so the team must exist and include everyone who cuts releases; rulesets cannot name single people.
+A repository owned by a personal account has no teams: there the rule can exempt only a role, such as the repository admin role, which in such a repository is the owner alone.
+The upload job gets an environment that accepts only tag deployments, and uploads started by a branch push, a pull request, a schedule or another workflow stop.
+Part of the setup is done by a repository admin by hand.
+
+## How it is checked
+
 - **GitHub API** Check that the upload job's environment allows only tag deployments,
   that an active tag ruleset with no bypass blocks updating and deleting those tags,
   and that an active tag ruleset blocks creating them for everyone but a release-managers team.

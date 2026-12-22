@@ -210,7 +210,7 @@ An ASF podling (`project_stage: incubating`) stages and releases under
 | `keys_file_url` | `https://dist.apache.org/repos/dist/release/foo/KEYS` |
 | `keys_file_branch` | *(optional; only for a `KEYS` file in a git repository whose branch contains `/`, e.g. `release/1.x`)* |
 | `keyserver` | `keys.openpgp.org` |
-| `rm_key_fingerprint` | *(per-RM; lives in `.apache-magpie-overrides/user.md` under `release_manager.gpg_fingerprint`)* |
+| `rm_key_fingerprint` | *(per-RM; lives in the RM's `user.md` under `release_manager.gpg_fingerprint`)* |
 
 The agent never reads or stores the private key half. The
 fingerprint is the only signing-related value the skill consumes;
@@ -336,6 +336,7 @@ variants* below).
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `<dev-list>`, `<users-list>` *(e.g. `dev@foo.apache.org`, `users@foo.apache.org`)* |
 | `announce_subject_template` | `[ANNOUNCE] <product-name> <version> released` |
+| `download_page_url` | `https://foo.apache.org/download/` — the project's Download Page, which the announcement links; required unless the planning issue names it or `--download-page` is passed |
 | `site_repo` | `<site-repo>` *(e.g. `apache/foo-site`)* |
 | `site_pr_files` | `landing-pages/site/content/en/_index.md`, `landing-pages/site/content/en/announcements/<version>.md` |
 

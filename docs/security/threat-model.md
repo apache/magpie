@@ -133,7 +133,8 @@ A maintainer running a Magpie skill in a supported harness against their own pro
 
 **Non-goals.** `documented` unless marked.
 
-- *Agentic Autonomous* mode (auto-merge without a human) — "deliberately not implemented" ([docs/modes.md](../modes.md)).
+- *Agentic Autonomous* mode (autonomous analysis and proposals, every merge confirmed by a maintainer) — "deliberately not implemented" ([docs/modes.md](../modes.md)).
+- Merging without a maintainer's confirmation — not a goal of any mode ([RFC-AI-0004, Principle 1](../rfcs/RFC-AI-0004.md#agentic-autonomous-autonomous-analysis-confirmed-merges)).
 - The LLM provider's own infrastructure and data handling — "treated as a trusted component subject to its own provider-side threat model" ([Appendix B → Out of scope](#out-of-scope)).
 - The harness's sandbox implementation (Seatbelt, bubblewrap, the harness's permission engine). Magpie configures it and relies on it; defects in it are the harness vendor's ([secure-agent-internals.md](../setup/secure-agent-internals.md)).
 - Physical access to, or a compromised OS account on, the operator's workstation ([Appendix B → Out of scope](#out-of-scope)).
@@ -580,7 +581,7 @@ The intended readers are:
 
 In scope for this document:
 
-- the fifteen skills in the [security workflow skill family](README.md#skills);
+- the skills in the [security workflow skill family](README.md#skills);
 - the privacy-LLM tooling (redactor + checker) those skills invoke
   on inbound content;
 - the agent host's sandbox configuration in [`.claude/settings.json`](../../.claude/settings.json)
@@ -600,7 +601,7 @@ In scope for this document:
 The following are out of scope and should be addressed in their
 own threat model when they are introduced:
 
-- Agentic Autonomous auto-merge — not implemented in v1; see
+- Agentic Autonomous — not implemented in v1; see
   [`docs/modes.md`](../modes.md). When proposed, Agentic Autonomous requires
   its own threat model entry and a separate foundation-level security
   review (named example: ASF Security review for `airflow-s`).
@@ -671,7 +672,8 @@ and triggers a re-audit.
   this window the existence and detail of the issue are confidential.
 - **Agentic Triage / Agentic Mentoring / Agentic Drafting / Agentic Autonomous** — see [`docs/modes.md`](../modes.md). Agentic Triage
   is read-only triage; Agentic Mentoring is mentoring; Agentic Drafting is agent-authored
-  PRs gated on human review; Agentic Autonomous is auto-merge (not shipped).
+  PRs gated on human review; Agentic Autonomous is
+  autonomous analysis with every merge confirmed by a maintainer (not shipped).
 - **Privileged egress** — any agent action that publishes content
   outside the agent host: a comment on the public upstream, a CVE
   record submission, a mailing-list reply, a `gh pr create`.

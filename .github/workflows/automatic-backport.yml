@@ -73,6 +73,7 @@ jobs:
     permissions:
       actions: write
       contents: write
+      issues: write
       pull-requests: write
       statuses: write
     with:

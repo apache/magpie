@@ -144,7 +144,7 @@ rm -f ${ZIP} ${ZIP}.sha512 ${ZIP}.asc
 # 2. Copy the `setup` skill into the canonical .agents/skills/,
 #    then relay it from each agent-specific dir you use.
 mkdir -p .agents/skills .claude/skills .github/skills
-cp -r .apache-magpie/skills/setup .agents/skills/magpie-setup
+cp -RL .apache-magpie/skills/setup .agents/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .claude/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .github/skills/magpie-setup
 #    (Drop the .claude or .github relay if you don't use that agent;
@@ -210,7 +210,7 @@ GITIGNORE
 ```bash
 # === Magpie bootstrap — pinned git tag ===
 # Replace <TAG> with the framework tag you want
-# (e.g. `v1.0.0` once tags exist on apache/magpie).
+# (e.g. `0.9.0`; release tags carry no `v` prefix).
 
 cd /path/to/your/repo
 
@@ -222,7 +222,7 @@ git clone --depth=1 \
 
 # Copy the `setup` skill to canonical + relays (see the zip recipe, step 2)
 mkdir -p .agents/skills .claude/skills .github/skills
-cp -r .apache-magpie/skills/setup .agents/skills/magpie-setup
+cp -RL .apache-magpie/skills/setup .agents/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .claude/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .github/skills/magpie-setup
 
@@ -253,7 +253,7 @@ git clone --depth=1 \
 
 # Copy the `setup` skill to canonical + relays (see the zip recipe, step 2)
 mkdir -p .agents/skills .claude/skills .github/skills
-cp -r .apache-magpie/skills/setup .agents/skills/magpie-setup
+cp -RL .apache-magpie/skills/setup .agents/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .claude/skills/magpie-setup
 ln -sf ../../.agents/skills/magpie-setup .github/skills/magpie-setup
 

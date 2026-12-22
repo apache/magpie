@@ -58,7 +58,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 90 skills into your agent and is complete
+> A marketplace install drops the 91 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -187,7 +187,7 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-release-management` | 10 | ~1.5k |
 | `magpie-pr-management` | 10 | ~1.7k |
 | `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 10 | ~1.7k |
+| `magpie-repo-health` | 11 | ~1.9k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |
@@ -321,9 +321,8 @@ The runtime `pr-management mentor` and `pr-management quick-merge` tool commands
 
 Every agent below adds the **same** Apache Magpie Marketplace — the
 [`apache/magpie`](https://github.com/apache/magpie) repository. What differs
-is only the command each one uses to add it and the manifest it reads. Pin to
-a released tag (e.g. `0.2.0`) for reproducibility, or track `main` for the
-latest.
+is only the command each one uses to add it and the manifest it reads.
+Follow a release ref, or track `main` for the latest development build: see [Stable and development channels](#stable-and-development-channels).
 
 Quick reference:
 
@@ -345,17 +344,27 @@ Detailed steps per agent follow.
 
 ### Stable and development channels
 
-Choose whether to track a released version or ongoing development on `main`:
+Choose whether to follow releases or ongoing development on `main`:
 
-| Channel | Source | Who it is for | Docs |
+| Channel | Ref | Moves | Who it is for |
 |---|---|---|---|
-| **Stable (pinned tag)** | Release tag `<version>` (e.g. `0.9.0`) | Adopters and teams wanting a tested, unchanging release until they explicitly upgrade | [`magpie.apache.org`](https://magpie.apache.org/) |
-| **Development (`main`)** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | Framework contributors and early testers picking up unreleased changes via `bump-dev-version` | The [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned) |
+| **Stable** | `stable` branch | to every new highest release, across lines (`0.9.0`, `0.9.1`, `1.0.0`, …) | most adopters: the recommended default |
+| **Major line** | `vX` branch (`v0`, `v1`) | to every new highest release of that major line | adopters who stay on `0.*` until they choose `1.*` |
+| **Minor line** | `vX-Y` branch (`v0-9`, `v1-0`) | to every release of that minor line | adopters who stay on `0.9.*` until they choose `0.10` or `1.0` |
+| **Exact release** | tag `X.Y.Z` (`0.9.0`) | never | teams that want one fixed release until they upgrade by hand |
+| **Development** | `main` branch (`.dev<YYYYMMDDHHMM>` stamps) | with every `bump-dev-version` | framework contributors and early testers |
 
-- **Stable (pinned tag):**
-  - **Claude Code:** pass `@<version>` when adding the marketplace (`/plugin marketplace add apache/magpie@0.9.0`).
-  - **Snapshot installs:** run `/magpie-setup install method:git-tag` to pin a release tag, or `method:svn-zip` for the signed source archive (`dist/release/magpie/<version>/`); see [other install methods](../quick-start/other-install-methods.md).
-  - To move to a newer release (for example `0.9.1` or `1.0.0`), update the pinned tag/ref and re-run `/magpie-setup:setup reconcile`.
+The release refs move only after a release vote passes, and only ever forward, so your agent's normal update picks up each new release.
+`stable`, `v0` and `v0-9` are created when `0.9.0` is released; until then, pin the exact tag.
+The rules behind them are in the [release-branches design](../designs/2026-12-14-release-branches-and-versioned-site.md#install-refs-for-adopters).
+The documentation for releases is on [`magpie.apache.org`](https://magpie.apache.org/); for `main`, in the [`main` tree](https://github.com/apache/magpie/tree/main/docs) (a `dev.magpie.apache.org` build from `main` is planned).
+
+- **Release refs:**
+  - **Claude Code:** pass the ref when adding the marketplace: `/plugin marketplace add apache/magpie@stable` (or `@v0`, `@v0-9`, `@0.9.0`).
+  - **Snapshot installs:** run `/magpie-setup install method:git-tag` to pin a release tag, the [git branch](../quick-start/other-install-methods.md#git-branch-development) method with `stable`, `v0` or `v0-9` to follow one, or `method:svn-zip` for the signed source archive (`dist/release/magpie/<version>/`); see [other install methods](../quick-start/other-install-methods.md).
+  - Other agents take a ref in their own syntax; each is listed here once it has been tested with a branch ref.
+  - With an exact tag, move to a newer release (for example `0.9.1` or `1.0.0`) by updating the pinned tag and re-running `/magpie-setup:setup reconcile`.
+  - Switching from `main` to a release ref is a downgrade by version string (`1.0.0.dev<stamp>` to `0.9.0`), which agents do not apply as an update: remove the marketplace and add it again at the new ref.
 - **Development (`main`):**
   - Omit the `@<version>` tag (`/plugin marketplace add apache/magpie` or `codex plugin marketplace add apache/magpie`) to track `main` directly.
   - Refresh with your agent's marketplace update flow (see [Upgrading Magpie](#upgrading-magpie) and [Versioning](#versioning)).
@@ -716,8 +725,9 @@ configured. Without the sandbox every vetted operation keeps its prompt.
 > it. That asymmetry is the argument for defaulting it on rather than
 > documenting it as optional.
 
-Pin the marketplace to a released tag by using `"repo": "apache/magpie@0.2.0"`
-if the project would rather not track `main`.
+Point the marketplace at a release ref, for example `"repo": "apache/magpie@stable"`,
+if the project would rather not track `main`
+([which refs exist](#stable-and-development-channels)).
 
 Contributors keep the last word: a plugin enabled this way still appears in
 `/plugin`, and anyone can disable it locally.
@@ -862,7 +872,7 @@ Mechanics: [`welcome-guide`](../../plugins/magpie-setup/skills/welcome-guide/SKI
 The plugin version tracks the framework version in `pyproject.toml`, which is
 the single authority every manifest mirrors verbatim — **including the `.devN`
 suffix**. Between releases the manifests therefore read
-`0.2.0.dev<YYYYMMDDHHMM>`, not `0.2.0`: a bare `0.2.0` would advertise a
+`1.0.0.dev<YYYYMMDDHHMM>`, not `1.0.0`: a bare `1.0.0` would advertise a
 release that does not exist yet. Only a tagged release carries a bare version.
 
 **The dev suffix is a UTC timestamp, and it has to move for adopters to pick

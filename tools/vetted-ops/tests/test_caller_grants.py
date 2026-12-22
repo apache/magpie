@@ -196,6 +196,32 @@ def test_the_readme_template_grants_what_the_docs_run(caller: str) -> None:
     assert not missing, f"{README.relative_to(REPO_ROOT)} does not grant {caller}: {missing}"
 
 
+def _main_example_grants() -> dict[str, set[str]]:
+    """The first `[callers]` example: the project's own policy, without the site policies'."""
+    for toml in re.findall(r"```toml\n(.*?)```", README.read_text(encoding="utf-8"), re.S):
+        if "[callers]" in toml:
+            return {caller: set(ops) for caller, ops in tomllib.loads(toml)["callers"].items()}
+    raise AssertionError("no [callers] example in the README")
+
+
+def test_a_call_without_a_site_policy_is_granted_by_the_main_example() -> None:
+    # A later example (the advisory-records site policy) grants a caller more, but
+    # only to a call that names that policy with `--policy-from`.
+    granted = _main_example_grants()
+    missing = set()
+    for path in _docs():
+        text = re.sub(r"\\\n\s*", " ", path.read_text(encoding="utf-8", errors="replace"))
+        for match in ENTRY.finditer(text):
+            line = text[match.start() :].split("\n", 1)[0]
+            for caller, operation in calls(line)[:1]:
+                own_call = line.split(f" {operation}", 1)[0]
+                if "--policy-from" in own_call or operation in NOT_NEEDED.get(caller, set()):
+                    continue
+                if operation in _known_ops() and operation not in granted.get(caller, set()):
+                    missing.add((caller, operation, path.relative_to(REPO_ROOT).as_posix()))
+    assert not missing, f"the main [callers] example does not grant: {sorted(missing)}"
+
+
 #: Body directories the dispatchers never read from: a body file lives only under the policy's
 #: `workspace`, so a doc naming another directory sends the write to a refusal.
 STALE_BODY_DIRS = ("apache-magpie/vetted-ops-bodies",)

@@ -382,9 +382,12 @@ verbatim, see the
 [`projects/_template/release-build.md`](../../../plugins/magpie-setup/templates/release-build.md)
 scaffold. Convenience artefacts — anything the project ships besides
 the source — are project-specific by nature and are declared one by
-one under `§ Convenience artefacts` (`build_command`, `staging` /
+one under `§ Convenience artefacts` (`build`, `build_command`, `staging` /
 `stage_command`, `reproducibility`, `vote_included`,
-`publish_channel` / `publish_command`); the skill emits each entry's
+`publish_channel` / `publish_command`); entries with `build: source`
+reuse the project-level `build_command` (refused when none is set),
+and any unresolved `<...>` placeholder in a rendered `build_command`
+is refused; otherwise the skill emits each entry's
 own build and staging commands under the tag's `SOURCE_DATE_EPOCH`
 and never assumes an artefact the config does not declare.
 

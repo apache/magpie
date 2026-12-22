@@ -5,6 +5,19 @@
 
 CI identities authenticate only through the GitHub Actions OIDC issuer.
 
+## Why it matters
+
+**What it is.** The identities your CI uses in a cloud account can log in only through federation with the GitHub Actions OIDC issuer, and have no static keys.
+
+**What it protects.** The cloud account, and everything CI is allowed to do in it.
+
+**If you skip it.** A leftover static key keeps working wherever it was copied, so even after the workflow moved to federated login, a key in an old secret, a log or a laptop still opens the account.
+
+**Before you turn it on.** This is a change in the cloud account, made by its administrator from a change the guide drafts.
+The trust must exist before the workflow that relies on it is merged, and the old key is deleted only after the federated login has worked in a real run.
+
+## How it is checked
+
 - **External** Compare each discovered or configured identity's trust with its static credential inventory, using key metadata only.
   Confirm there are no other login paths.
 

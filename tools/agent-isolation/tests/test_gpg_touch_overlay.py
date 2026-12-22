@@ -429,16 +429,16 @@ def test_a_missing_gpg_keeps_the_watcher(tmp_path: Path) -> None:
     assert _arm_with_card(tmp_path, str(tmp_path / "no-such-gpg")) == "arm"
 
 
-def test_the_touch_policy_is_cached_and_unknown_is_not(tmp_path: Path) -> None:
+def test_a_touch_policy_of_on_is_cached_and_unknown_is_not(tmp_path: Path) -> None:
     calls = tmp_path / "calls"
     gpg = tmp_path / "counting-gpg"
-    _executable(gpg, f"#!/bin/sh\necho x >>'{calls}'\nprintf 'uif:0:0:0:\\n'\n")
+    _executable(gpg, f"#!/bin/sh\necho x >>'{calls}'\nprintf 'uif:1:0:1:\\n'\n")
 
-    assert _arm_with_card(tmp_path, str(gpg)) == ""
-    assert _arm_with_card(tmp_path, str(gpg)) == ""
+    assert _arm_with_card(tmp_path, str(gpg)) == "arm"
+    assert _arm_with_card(tmp_path, str(gpg)) == "arm"
     assert calls.read_text().count("x") == 1
     cache = tmp_path / "run" / "magpie-gpg-touch" / "touch-policy"
-    assert cache.read_text().strip() == "off off"
+    assert cache.read_text().strip() == "on on"
 
     cache.unlink()
     assert _arm_with_card(tmp_path, _card(tmp_path, None)) == "arm"
@@ -450,15 +450,16 @@ def _age(path: Path, minutes: float) -> None:
     os.utime(path, (then, then))
 
 
-def test_a_cached_off_is_asked_again_after_a_minute(tmp_path: Path) -> None:
-    # `ykman openpgp keys set-touch aut cached` after an `off` was cached: a
-    # stale `off` would keep the window away from a key that now waits.
+def test_an_off_is_never_believed_from_the_cache(tmp_path: Path) -> None:
+    # `ykman openpgp keys set-touch sig on` seconds after an `off` was read:
+    # a remembered `off` would leave the very next commit waiting for a touch
+    # with nothing on screen.
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == ""
     cache = tmp_path / "run" / "magpie-gpg-touch" / "touch-policy"
-    _age(cache, 2)
+    assert cache.read_text().strip() == "off off"
 
-    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
-    assert cache.read_text().strip() == "off on"
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("1:0:0"))) == "arm"
+    assert cache.read_text().strip() == "on off"
 
 
 def test_a_cached_on_is_trusted_for_ten_minutes(tmp_path: Path) -> None:
@@ -1016,8 +1017,9 @@ def _agent_env(tmp_path: Path, session: str = "sess-1") -> dict[str, str]:
 WATCHED = 'echo "${MAGPIE_GPG_TOUCH_REGISTRATION:-bare}"; exit 3'
 
 
+@pytest.mark.parametrize("registration", ["s-sess-1", "s-sess-1.toolu_01"])
 def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
-    tmp_path: Path,
+    tmp_path: Path, registration: str
 ) -> None:
     """One signature, one window: in an agent session the hook owns it.
 
@@ -1029,7 +1031,7 @@ def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
     hook_watcher = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
-    (owners / "s-sess-1").write_text(f"{os.getpid()} {hook_watcher.pid}\n")
+    (owners / registration).write_text(f"{os.getpid()} {hook_watcher.pid}\n")
     try:
         result = subprocess.run(
             ["bash", str(SCRIPT), "wrap", "sh", "-c", WATCHED],
@@ -1039,7 +1041,7 @@ def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
         )
         assert result.returncode == 3, result.stderr
         assert result.stdout.strip() == "bare"
-        assert sorted(p.name for p in owners.iterdir()) == ["s-sess-1"]
+        assert sorted(p.name for p in owners.iterdir()) == [registration]
     finally:
         hook_watcher.kill()
         hook_watcher.wait()
@@ -1281,7 +1283,7 @@ def _registration(runtime_root: Path, session: str) -> Path:
 
 
 def _read_registration(runtime_root: Path, session: str) -> tuple[int, int]:
-    owner, watcher = _registration(runtime_root, session).read_text().split()
+    owner, watcher = _registration(runtime_root, session).read_text().split()[:2]
     return int(owner), int(watcher)
 
 
@@ -1307,6 +1309,40 @@ def _disarm_session(runtime_root: Path, session: str):
     )
     assert result.returncode == 0, result.stderr
     return result
+
+
+def _hook(
+    runtime_root: Path,
+    mode: str,
+    session: str,
+    tool: str,
+    command: str,
+    extra: dict[str, object] | None = None,
+    background_wait: int | None = None,
+) -> None:
+    """One hook call as the harness makes it: the session and the tool call.
+
+    ``extra`` holds payload fields the harness sends for some calls only;
+    ``background_wait`` shortens the watch on a command in the background.
+    """
+    env = _hook_env(runtime_root)
+    if background_wait is not None:
+        env["MAGPIE_GPG_TOUCH_BACKGROUND_WAIT"] = str(background_wait)
+    result = subprocess.run(
+        ["bash", str(SCRIPT), mode],
+        input=json.dumps(
+            {
+                "session_id": session,
+                "tool_use_id": tool,
+                "tool_input": {"command": command},
+                **(extra or {}),
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def _wait_gone(pid: int, timeout: float = 5) -> bool:
@@ -1364,6 +1400,195 @@ def test_rearming_the_same_session_keeps_one_watcher(tmp_path: Path) -> None:
         _disarm_session(tmp_path, "aaa")
 
 
+def test_a_parallel_command_does_not_disarm_its_sibling(tmp_path: Path) -> None:
+    """A tool call that ends takes down its own watcher and no sibling's.
+
+    An agent runs Bash calls in parallel, and every one of them ends in a
+    disarm, an `ls` that armed nothing included. Keyed by session alone,
+    that disarm took down the watcher of the `git fetch` still waiting for
+    its touch.
+    """
+    _hook(tmp_path, "arm", "par", "toolu_fetch", "git fetch origin")
+    _hook(tmp_path, "arm", "par", "toolu_commit", "git commit -m x")
+    try:
+        fetch = _read_registration(tmp_path, "par.toolu_fetch")[1]
+        commit = _read_registration(tmp_path, "par.toolu_commit")[1]
+        assert fetch != commit
+        _hook(tmp_path, "disarm", "par", "toolu_ls", "ls")
+        assert _alive(fetch) and _alive(commit), "an unrelated command disarmed them"
+
+        _hook(tmp_path, "disarm", "par", "toolu_commit", "git commit -m x")
+        assert _wait_gone(commit), "disarm left its own watcher running"
+        assert _alive(fetch), "a sibling's disarm killed this command's watcher"
+        assert _context_file(tmp_path, "par.toolu_fetch").exists()
+
+        _hook(tmp_path, "disarm", "par", "toolu_fetch", "git fetch origin")
+        assert _wait_gone(fetch)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "par")
+
+
+#: What Claude Code sends when a command went to the background: the call has
+#: "finished", with a task id and no output, while the command still runs.
+_BACKGROUNDED: dict[str, object] = {
+    "hook_event_name": "PostToolUse",
+    "tool_response": {"stdout": "", "stderr": "", "backgroundTaskId": "b1"},
+}
+
+
+def test_a_command_in_the_background_stays_watched_for_a_while(tmp_path: Path) -> None:
+    """The call ends at launch, before the command has asked for its touch."""
+    fetch = ("bg", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch, background_wait=3)
+    try:
+        watcher = _read_registration(tmp_path, "bg.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(1)
+        assert _alive(watcher), "launching in the background ended the watch"
+        assert _context_file(tmp_path, "bg.toolu_1").exists()
+
+        assert _wait_gone(watcher, timeout=15), "the watch never ended"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+        assert not _context_file(tmp_path, "bg.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "bg")
+
+
+@pytest.mark.parametrize("event", ["PostToolUseFailure", "PermissionDenied"])
+def test_a_background_command_that_never_started_is_not_kept(
+    tmp_path: Path, event: str
+) -> None:
+    """Asking for the background is not enough: nothing runs, so nothing waits."""
+    fetch = ("no", "toolu_1", "git fetch origin")
+    asked: dict[str, object] = {
+        "hook_event_name": event,
+        "tool_input": {"command": fetch[2], "run_in_background": True},
+    }
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "no.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=asked)
+        assert _wait_gone(watcher)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "no")
+
+
+def test_a_background_command_that_armed_nothing_leaves_nothing(tmp_path: Path) -> None:
+    """Only a command that has a watcher gets a mark to keep it."""
+    _hook(tmp_path, "arm", "nil", "toolu_1", "git fetch origin")
+    try:
+        _hook(tmp_path, "disarm", "nil", "toolu_ls", "sleep 60", extra=_BACKGROUNDED)
+        assert not list(tmp_path.rglob("*toolu_ls*"))
+    finally:
+        _disarm_session(tmp_path, "nil")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof's rows can",
+)
+def test_a_background_watch_never_ends_under_a_waiting_touch(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A touch asked for just before the time is up keeps its window."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    rows = tmp_path / "rows"
+    sock = "/nonexistent/agent.sock"
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", f"#!/bin/sh\ncat '{rows}'\n")
+    monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
+    monkeypatch.setenv("SSH_AUTH_SOCK", sock)
+
+    fetch = ("wait", "toolu_1", "git fetch origin")
+    rows.write_text("")
+    _hook(tmp_path, "arm", *fetch, background_wait=2)
+    try:
+        watcher = _read_registration(tmp_path, "wait.toolu_1")[1]
+        rows.write_text(f"{sock}\n")
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(5)
+        assert _alive(watcher), "the watch ended while the key was waiting"
+
+        rows.write_text("")
+        assert _wait_gone(watcher, timeout=15), "the watch outlived the touch"
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "wait")
+
+
+def test_ending_the_session_ends_a_background_watch(tmp_path: Path) -> None:
+    """A disarm that names no command still takes everything down at once."""
+    fetch = ("end", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "end.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "end")
+    assert _wait_gone(watcher)
+    assert _no_registrations(tmp_path)
+
+
+def test_a_disarm_without_a_tool_call_ends_the_whole_session(tmp_path: Path) -> None:
+    """With no command named, every watcher of that session goes, no other's."""
+    _hook(tmp_path, "arm", "all", "toolu_1", "git commit -m x")
+    _hook(tmp_path, "arm", "all", "toolu_2", "git commit -m y")
+    _hook(tmp_path, "arm", "all-2", "toolu_3", "git commit -m z")
+    try:
+        mine = [_read_registration(tmp_path, f"all.toolu_{n}")[1] for n in (1, 2)]
+        other = _read_registration(tmp_path, "all-2.toolu_3")[1]
+        _disarm_session(tmp_path, "all")
+        assert all(_wait_gone(pid) for pid in mine)
+        assert _alive(other), "a session whose name starts the same was disarmed"
+    finally:
+        _disarm_session(tmp_path, "all")
+        _disarm_session(tmp_path, "all-2")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof's rows can",
+)
+def test_a_sibling_counts_from_the_sessions_first_baseline(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A command armed while another waits must not count that one's connection.
+
+    Its own count would include it, so once the first touch lands the count
+    is back at that baseline and the second command, still waiting, would
+    have no window.
+    """
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    rows = tmp_path / "rows"
+    sock = "/nonexistent/agent.sock"
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", f"#!/bin/sh\ncat '{rows}'\n")
+    monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
+    monkeypatch.setenv("SSH_AUTH_SOCK", sock)
+
+    def baseline(owner: str) -> str:
+        return _registration(tmp_path, owner).read_text().split()[2]
+
+    try:
+        rows.write_text(f"{sock}\n")
+        _hook(tmp_path, "arm", "base", "toolu_a", "git fetch origin")
+        rows.write_text(f"{sock}\n{sock}\n")
+        _hook(tmp_path, "arm", "base", "toolu_b", "git push origin main")
+        assert (baseline("base.toolu_a"), baseline("base.toolu_b")) == ("1", "1")
+
+        # Another session has no sibling to take a count from.
+        _hook(tmp_path, "arm", "lone", "toolu_c", "git push origin main")
+        assert baseline("lone.toolu_c") == "2"
+    finally:
+        _disarm_session(tmp_path, "base")
+        _disarm_session(tmp_path, "lone")
+
+
 def test_watcher_outlives_the_shell_the_hook_ran_in(tmp_path: Path) -> None:
     """The owner is the harness, not the ``sh -c`` it runs the hook through.
 
@@ -1388,6 +1613,127 @@ def test_watcher_outlives_the_shell_the_hook_ran_in(tmp_path: Path) -> None:
         assert _alive(watcher)
     finally:
         _disarm_session(tmp_path, "wrapped")
+
+
+def _arm_with_transcript(
+    runtime_root: Path, transcript: Path, session: str, tool: str, **payload: str
+) -> int:
+    """Arm for a fetch as Claude Code does, naming the transcript; the watcher's pid."""
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "arm"],
+        input=json.dumps(
+            {
+                "session_id": session,
+                "tool_use_id": tool,
+                "transcript_path": str(transcript),
+                "tool_input": {"command": "git fetch origin"},
+                **payload,
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env=_hook_env(runtime_root),
+    )
+    assert result.returncode == 0, result.stderr
+    return _read_registration(runtime_root, f"{session}.{tool}")[1]
+
+
+def _record(transcript: Path, *results: dict[str, object]) -> None:
+    """Append one line of tool results, as Claude Code writes them."""
+    content = [{"type": "tool_result", **result} for result in results]
+    line = {"type": "user", "message": {"role": "user", "content": content}}
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    with transcript.open("a") as f:
+        f.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
+def _refused(tool: str) -> dict[str, object]:
+    return {"tool_use_id": tool, "is_error": True, "content": "blocked by a hook"}
+
+
+def test_a_command_that_never_ran_ends_its_watch(tmp_path: Path) -> None:
+    """Blocked by another hook, or rejected at the prompt: no disarm comes."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    refused = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_1")
+    waiting = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_2")
+    try:
+        _record(transcript, _refused("toolu_1"))
+        assert _wait_gone(refused, timeout=15), "a refused command stayed watched"
+        assert not _registration(tmp_path, "nr.toolu_1").exists()
+        assert not _context_file(tmp_path, "nr.toolu_1").exists()
+        assert _alive(waiting), "its sibling's watcher went with it"
+        assert _registration(tmp_path, "nr.toolu_2").exists()
+    finally:
+        _disarm_session(tmp_path, "nr")
+
+
+def test_only_a_refusal_of_this_very_command_ends_its_watch(tmp_path: Path) -> None:
+    """Not a launch in the background, not another call's error, not a quote of the id."""
+    transcript = tmp_path / "sess.jsonl"
+    # Older than the command, so never looked at.
+    _record(transcript, _refused("toolu_1"))
+    watcher = _arm_with_transcript(tmp_path, transcript, "own", "toolu_1")
+    try:
+        launched: dict[str, object] = {**_refused("toolu_1"), "is_error": False}
+        quoted = json.dumps(_refused("toolu_1"), separators=(",", ":"))
+        _record(transcript, launched, _refused("toolu_2"))
+        _record(transcript, {**_refused("toolu_3"), "content": quoted})
+        with transcript.open("a") as f:
+            f.write('{"half a line": "tool_use_id":"toolu_1"')
+        time.sleep(4)
+        assert _alive(watcher)
+        assert _registration(tmp_path, "own.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "own")
+
+
+def test_a_subagents_refusal_is_read_from_its_own_transcript(tmp_path: Path) -> None:
+    """The payload names the main transcript; the subagent's calls are beside it."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    watcher = _arm_with_transcript(
+        tmp_path, transcript, "sub", "toolu_1", agent_id="a1"
+    )
+    try:
+        _record(tmp_path / "sess" / "subagents" / "agent-a1.jsonl", _refused("toolu_1"))
+        assert _wait_gone(watcher, timeout=15)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "sub")
+
+
+def test_a_watcher_without_a_transcript_waits_for_its_disarm(tmp_path: Path) -> None:
+    watcher = _arm_with_transcript(tmp_path, tmp_path / "missing", "none", "toolu_1")
+    try:
+        time.sleep(3)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "none")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof can",
+)
+def test_the_longest_wait_is_counted_in_time_not_in_polls(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Each poll runs lsof, and a slow one must not stretch the limit."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", "#!/bin/sh\nsleep 1\n")
+    monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/nonexistent/agent.sock")
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_MAX_WAIT", "3")
+    _hook(tmp_path, "arm", "max", "toolu_1", "git fetch origin")
+    try:
+        watcher = _read_registration(tmp_path, "max.toolu_1")[1]
+        assert _wait_gone(watcher, timeout=9), "the limit counted polls, not seconds"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+    finally:
+        _disarm_session(tmp_path, "max")
 
 
 def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
@@ -2875,7 +3221,7 @@ def test_runtime_files_are_created_exclusively() -> None:
     """Every write of a registration, context, lease or signer file is made
     with noclobber set, and the debug log is removed before it is created."""
     text = SCRIPT.read_text()
-    assert """(set -C; printf '%s %s\\n' "$owner" "$watcher" >"$tmp")""" in text
+    assert """(set -C; printf '%s %s%s\\n' "$owner" "$watcher" "${baseline:+ $baseline}" >"$tmp")""" in text
     assert text.count("""(set -C; printf '%s\\n' "$$" >"$WINDOW_LOCK/holder")""") == 2
     assert '\'set -C; printf "%s\\n" "$$" 2>/dev/null >"$1"' in text
     assert text.count('(set -C; : >"$log") 2>/dev/null || log=/dev/null') == 2
@@ -3376,14 +3722,27 @@ def test_wrap_names_a_tag_from_the_file_ssh_keygen_signs(tmp_path: Path) -> None
     assert summary.read_text() == "tag\tv0.9.0\n"
 
 
-def test_standing_aside_still_tells_the_session_what_is_signed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("registrations", "named"),
+    [
+        (["s-sess-1"], ["s-sess-1"]),
+        (["s-sess-1.toolu_01"], ["s-sess-1.toolu_01"]),
+        # Two commands armed: which one git is signing for is not known here,
+        # and a window with no subject beats one naming the wrong command.
+        (["s-sess-1.toolu_01", "s-sess-1.toolu_02"], []),
+    ],
+)
+def test_standing_aside_still_tells_the_session_what_is_signed(
+    tmp_path: Path, registrations: list[str], named: list[str]
+) -> None:
     """Inside an agent session the hook's watcher draws the window; the
     wrapper runs the signer itself but leaves the commit's subject where
     that watcher reads it, and gpg still gets every byte."""
     hook_watcher = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
-    (owners / "s-sess-1").write_text(f"{os.getpid()} {hook_watcher.pid}\n")
+    for registration in registrations:
+        (owners / registration).write_text(f"{os.getpid()} {hook_watcher.pid}\n")
     seen = tmp_path / "seen"
     _executable(tmp_path / "gpg", f"#!/bin/sh\ncat >'{seen}'\necho SIG\n")
     try:
@@ -3396,8 +3755,11 @@ def test_standing_aside_still_tells_the_session_what_is_signed(tmp_path: Path) -
         assert result.returncode == 0, result.stderr
         assert result.stdout == b"SIG\n"
         assert seen.read_bytes() == COMMIT_OBJECT.encode()
-        context = tmp_path / "magpie-gpg-touch" / "context" / "s-sess-1.object"
-        assert context.read_text() == "commit\tFix the vote tally & <escape> it\n"
+        context = tmp_path / "magpie-gpg-touch" / "context"
+        assert {p.name: p.read_text() for p in context.glob("*.object")} == {
+            f"{registration}.object": "commit\tFix the vote tally & <escape> it\n"
+            for registration in named
+        }
     finally:
         hook_watcher.kill()
         hook_watcher.wait()

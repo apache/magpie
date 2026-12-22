@@ -40,6 +40,15 @@ DIGEST_TOOLS = {"sha512": "sha512sum", "sha256": "sha256sum"}
 STOP_ON = ["differs", "DIFFERS"]
 REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
+_UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
+
+
+def _reject_unresolved(rendered: str, *, field: str) -> str:
+    """Refuse any `<...>` placeholder left in a rendered command."""
+    match = _UNRESOLVED_PLACEHOLDER.search(rendered)
+    if match:
+        raise RenderError(f"unresolved placeholder {match.group(0)} in {field}")
+    return rendered
 
 
 def default_framework() -> str | None:
@@ -221,7 +230,7 @@ def _source_block(cut: RcCut) -> list[str]:
             raise RenderError("source_archive_method is custom but build_command is unset")
         build_and_record = [
             f'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct {dq(cut.tag)})"',
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
             "# Record the custom archive for Step 4:",
             f"printf 'commit %s\\n' \"$(git rev-parse {dq(cut.tag + '^{commit}')})\"",
             "printf 'SOURCE_DATE_EPOCH %s\\n' \"$SOURCE_DATE_EPOCH\"",
@@ -247,7 +256,7 @@ def _source_block(cut: RcCut) -> list[str]:
             "",
             "# Convenience binaries (build_command):",
             cut.epoch_from_tool(),
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
         ]
     return lines
 
@@ -258,10 +267,31 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
         return ["# no convenience artefacts declared"]
     lines: list[str] = []
     for entry in entries:
+        name = entry["name"]
+        kind = entry.get("kind") or "artefact"
+        if entry.get("build") == "source":
+            if not cut.meta.get("build_command"):
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
+            lines += [
+                f"# Convenience artefact: {name} ({kind}) — produced by the source build above",
+                "",
+            ]
+            continue
+        raw_cmd = entry.get("build_command")
+        if not raw_cmd:
+            raise RenderError(
+                f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+            )
+        rendered = _reject_unresolved(
+            cut.render_entry(entry, raw_cmd),
+            field=f"convenience artefact {name!r} build_command",
+        )
         lines += [
-            f"# Convenience artefact: {entry['name']} ({entry.get('kind') or 'artefact'}) — built from the tagged source",
+            f"# Convenience artefact: {name} ({kind}) — built from the tagged source",
             cut.epoch_from_tool(),
-            cut.render_entry(entry, entry.get("build_command") or "<build_command>"),
+            rendered,
             "",
         ]
     return lines[:-1]
@@ -415,9 +445,13 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
     if source_on:
         if custom:
             rebuilt = f"{REBUILD_SRC}/{src}"
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError("source build_command is required for custom reproducible rebuild")
+            rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
             rebuild = [
                 f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-                _rebuild_command(cut.render(cut.meta.get("build_command") or "<build_command>")),
+                _rebuild_command(rendered_src_cmd),
             ]
         else:
             rebuilt = f"rebuild/{src}"
@@ -432,6 +466,7 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
         ]
     binary_cmds: list[str] = []
     skipped_names: list[str] = []
+    source_build_rebuilt = source_on and custom
     for entry in entries:
         mode = cut.entry_mode(entry)
         name = entry["name"]
@@ -439,10 +474,35 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             skipped_names.append(name)
             continue
         rebuilt = f"{REBUILD_SRC}/{name}"
-        binary_cmds += [
-            f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-            _rebuild_command(cut.render_entry(entry, entry.get("build_command") or "<build_command>")),
-        ]
+        if entry.get("build") == "source":
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
+            if not source_build_rebuilt:
+                rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
+                binary_cmds += [
+                    f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                    _rebuild_command(rendered_src_cmd),
+                ]
+                source_build_rebuilt = True
+            else:
+                binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
+        else:
+            raw_cmd = entry.get("build_command")
+            if not raw_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+                )
+            rendered = _reject_unresolved(
+                cut.render_entry(entry, raw_cmd),
+                field=f"convenience artefact {name!r} build_command",
+            )
+            binary_cmds += [
+                f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                _rebuild_command(rendered),
+            ]
         if mode == "documented-divergence":
             binary_cmds.append(
                 cut.render_entry(entry, entry["verification_command"])
@@ -566,7 +626,8 @@ def _atr_uploads(cut: RcCut) -> list[str]:
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
-        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass",
+        f"atr check wait     {w(cut.atr_project)} {w(cut.version)}             # wait for the checks on the uploaded revision",
+        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
         f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
     ]
 
@@ -619,8 +680,10 @@ def step3(
         staging = [cut.render(template)]
     elif backend == "atr":
         # The full ATR flow: Compose is the staging, and ATR is the only staging location.
+        # Commit precedes upload so checks run once on the uploaded revision.
         staging = [
             f"atr release start {w(cut.atr_project)} {w(cut.version)}",
+            f"atr release commit {w(cut.atr_project)} {w(cut.version)}",
             *_atr_uploads(cut),
             *_atr_checks(cut),
         ]
@@ -639,7 +702,7 @@ def step3(
             travelling.append(entry["name"])
     atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
     heading = (
-        "# Compose in ATR: start the release, upload the signed + checksummed artefacts, and confirm the checks.\n"
+        "# Compose in ATR (run in your own terminal, never inside an agent sandbox): start, commit, upload, and confirm the checks.\n"
         "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging."
         if backend == "atr"
         else f"# Stage to {backend}"
@@ -653,7 +716,7 @@ def step3(
     blocks.append(heading + "\n" + "\n".join(staging))
     if atr:
         blocks.append(
-            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) so it runs its checks and can drive the [VOTE].\n"
+            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) in your own terminal (never inside an agent sandbox).\n"
             "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging.\n"
             + "\n".join(atr)
         )

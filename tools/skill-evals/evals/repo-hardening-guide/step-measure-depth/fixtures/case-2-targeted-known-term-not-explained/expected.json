@@ -1,0 +1,6 @@
+{
+  "leads_with_id_and_title": true,
+  "parts_shown": ["before_you_turn_it_on", "if_you_skip_it", "what_it_is", "what_it_protects"],
+  "terms_explained": ["github-token-permissions"],
+  "says_explanation_not_written": false
+}

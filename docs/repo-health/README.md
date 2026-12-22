@@ -18,6 +18,7 @@
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
     - [`hardening-audit` (experimental)](#hardening-audit-experimental)
     - [`hardening-apply` (experimental)](#hardening-apply-experimental)
+    - [`hardening-guide` (experimental)](#hardening-guide-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -301,9 +302,22 @@ Turns the GAP measures of a `repo-hardening-audit` summary into changes, followi
 
 ---
 
+<a id="repo-hardening-guide-experimental"></a>
+### `hardening-guide` (experimental)
+
+Walks a maintainer through hardening one measure at a time, at the depth of explanation they choose, and hands the chosen measures to `hardening-apply`.
+It asks how much the maintainer wants explained, works out the project type and target level, runs the audit, plans the open measures by priority, and for each one explains what it protects, what skipping it risks and what can break when it is turned on.
+It can be paused at any question and resumed in a later session, in any agent: the session is the `hardening_guide` block of `repo-health-state.json`, kept through `repo-hardening-guide` ([tool](../../tools/repo-hardening/README.md#guided-sessions)), and a resumed plan is reconciled with a fresh audit first.
+Use it when `hardening-audit`'s table is too much at once; [Hardening guide](hardening-guide.md) says when to use which and how pausing works.
+It changes nothing itself: every change goes through `hardening-apply` with that skill's confirmations.
+
+**Adopter contract**: the same as `hardening-audit` and `hardening-apply`, through the skills it runs; it adds no configuration of its own.
+
+---
+
 ## Status
 
-**Experimental.** All ten skills shipped. No adopter-pilot evaluation
+**Experimental.** All skills shipped. No adopter-pilot evaluation
 has run end-to-end yet; shape may change between framework versions.
 
 To provide pilot feedback, copy

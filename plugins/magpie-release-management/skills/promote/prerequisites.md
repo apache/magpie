@@ -9,4 +9,4 @@
 - **`<project-config>/release-management-config.md` readable** — required keys: `release_dist_backend`, `release_dist_url_template`.
 - **Approver roster readable** — the file at `release_approver_roster_path` (default `<project-config>/pmc-roster.md`), to check PMC membership of the current RM;
   skipped when `non_asf` is true (`project.md` does not declare `organization: ASF`), where PMC concepts do not apply.
-- **RM identity known** — from the resolved `user.md` (field `release_manager.github_handle` or `release_manager.apache_id`).
+- **RM identity known** — from the resolved `user.md` (field `release_manager.apache_id`), or passed as `--rm <apache-id|email|github-handle>`.
