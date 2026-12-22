@@ -23,7 +23,9 @@ You then learn of the break-in from its effects, with no record of how it happen
 **Before you turn it on.** Compliance-mode Object Lock is permanent for objects already written: nobody, not even the account's root user, can shorten their retention or delete them before it ends.
 A retention set too long therefore cannot be undone for anything already logged, and is paid for in storage; one set too short can still be extended.
 The bucket's default retention can still be lowered for new objects by whoever may change the bucket, which is why no CI identity may hold `s3:PutBucket*` on it.
-A locked retention on a Google Cloud log bucket or an Azure container cannot be shortened either, so choose the period with care.
+A locked Google Cloud log bucket's retention cannot be changed at all, neither shortened nor extended; to keep logs longer, route them to a new locked bucket.
+A locked Azure immutability policy cannot be shortened, only extended.
+Choose the period with care.
 The retention is the project's choice; keep the logs at least a year, because attacks are often found months after they began.
 This measure protects the logs from CI identities, not from a maintainer's administrator session, or an attacker holding one, which can still stop or redirect the logging.
 The step beyond it is a separate log-archive account, project or subscription that the project's own administrators cannot change.

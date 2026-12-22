@@ -294,7 +294,31 @@ Leave out a result file whose step did not run; measures no check covered are UN
 The command applies the opt-outs (an expired `until` no longer applies and is listed as expired; personal opt-outs are marked), gives each measure its priority level and orders by it, and prints the summary: the project type and target level with what they mean, counts per level and per category, the GAP and UNKNOWN rows within the target with evidence and what to confirm, the opted-out measures, the open measures beyond the target, and the requests (measures within the target whose route is a request to someone else, grouped by recipient).
 When the maintainer asks what to fix first, start from the critical rows.
 Show that summary as printed.
-It records the run in `repo-health-state.json`, which the pre-flight suggestion reads; when `state.error` is set in the `--out` file, name it and leave the file for the maintainer.
+
+The audit cannot read some measures, such as cloud audit logging that another team runs or the GitHub audit log stream, so their owner confirms them instead.
+When showing the summary:
+
+- **Confirmed rows.** A row listed as `PASS (confirmed)`, its `confirmation` set, passes on an owner's recorded word, not on a check: name who confirmed it and until when.
+- **Confirmations not applied.** Show each entry of that section with its reason (from the personal layer, expired, naming no one, or a measure that cannot be confirmed); its row keeps the checked status, so a personal confirmation never turns a row into PASS.
+- **Centrally owned rows.** An UNKNOWN row whose evidence reads `managed by <owner>` is run outside the project: name that owner and say the maintainer confirms the measure with them; it is not the maintainer's GAP.
+  When the evidence says the owner is not identified, say so and ask the maintainer who runs the logging.
+- **Nothing to check.** A PASS row whose evidence starts `nothing to check:` does not apply here (a user-owned repository, no GitHub Enterprise Cloud, or no cloud account configured, which comes from the cloud evaluator once it is run); show its reason, never as a setting the project has hardened.
+
+Recording a confirmation is the maintainer's change, through a reviewed PR to the committed `.apache-magpie-overrides/repo-health-config.md`; this skill never writes the config.
+Offer it only for an UNKNOWN row of a measure the catalogue marks `confirmable` (H-CL-13 to H-CL-15, H-MN-06, H-MN-07), once the maintainer has the owner's answer, with the lines to add:
+
+```yaml
+repo_health:
+  hardening:
+    confirm:
+      H-CL-13:
+        by: "platform-team"   # the role or handle that confirmed it, never a credential
+        date: 2026-12-22      # the day the owner confirmed it
+        until: 2027-12-22     # optional; one year after date when left out
+```
+
+For H-MN-06 and H-MN-07, `github_enterprise: false` or `owner_type: user` in the same block records that there is no organization audit log to stream.
+`repo-hardening-report` records the run in `repo-health-state.json`, which the pre-flight suggestion reads; when `state.error` is set in the `--out` file, name it and leave the file for the maintainer.
 Exit 1 means an input file is unusable: show the `errors` and stop.
 
 ---

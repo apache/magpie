@@ -28,7 +28,7 @@ The change is made in the cloud account by its administrator, from infrastructur
 - **External** Read the logging configuration through the audit's cloud reads, which describe, list and get only.
   AWS: secret and key reads and writes follow H-CL-13's management-event coverage, and the data-event selectors of a logging, multi-region trail must record writes to each publishing bucket.
   Google Cloud: the audit configuration as it takes effect, including what the folders and the organization set, since inherited settings do not appear in the project's own policy; a setting for `allServices` counts, a CI identity listed among the exempted members fails the measure, and the logs must reach a sink.
-  Azure: the diagnostic settings of each Key Vault and of the blob service of each publishing storage account, where the `audit` or `allLogs` category group also counts.
+  Azure: the diagnostic settings of each Key Vault, once the vaults can be named, and of the blob service of each publishing storage account, where the `audit` or `allLogs` category group also counts.
 
 The publishing storage is the storage H-CL-06 protects; with none, the publishing part is UNKNOWN.
 The audit's Azure reads do not list a subscription's Key Vaults, and the vaults CI uses cannot yet be named in the project configuration, so on Azure the secret and key part is UNKNOWN for now.

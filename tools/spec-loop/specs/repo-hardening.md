@@ -8,6 +8,7 @@ kind: feature
 mode: Triage
 source: >
   Design docs/designs/2026-12-12-repo-hardening.md; the task list is apache/magpie#2885.
+  Audit logging and owners' confirmations: docs/designs/2026-12-22-audit-log-hardening.md.
   Extends repo-health-family.md with a catalogue of repository-setup measures,
   a read-only audit, a drafting skill, a scheduled suggestion and per-measure opt-outs.
 acceptance:
@@ -98,6 +99,12 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   and settles the target level from `target_level`, the recorded `project_type`, or the type `repo-hardening-project-type` infers from the workflows and the git history.
   Open measures beyond the target are listed apart and left out of requests.
   It prints counts per category, the GAP and UNKNOWN rows with evidence, the opted-out measures, and the requests grouped by recipient (#2935).
+- **Owners' confirmations.**
+  The catalogue marks `confirmable = true` the measures an owner may confirm because the audit cannot read them: H-CL-13 to H-CL-15 for logging run outside the project, H-MN-06 and H-MN-07.
+  The committed `confirm` map of `repo_health.hardening`, keyed by measure ID with `by` (a role or handle), `date` and an optional `until` (one year after `date` by default), turns only an UNKNOWN row into PASS, marked confirmed; a check's PASS or GAP is kept, with a warning, and an opt-out wins.
+  A confirmation from the personal layer, past its `until`, naming no one in `by`, or of a measure that is not confirmable is listed under "Confirmations not applied", and the row keeps its status.
+  `github_enterprise: false` or `owner_type: user` in the committed configuration makes H-MN-06 and H-MN-07 PASS with evidence starting `nothing to check: `.
+  `repo-health-config hardening` validates the keys; the audit shows confirmed rows, unapplied confirmations and owner-run UNKNOWN rows, and offers the `confirm` lines for the maintainer to land, never writing the configuration itself.
 - **Workflow evidence.**
   `workflow-security-audit --hardening-json` runs `repo-hardening-zizmor` on the local upstream checkout.
   It maps findings by `zizmor_audits` (including H-DP-01), retaining unmapped findings and checking `pull_request_target` even under an opt-out.
@@ -123,6 +130,9 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   A refused, denied or unparsable read, or a `vetted-op-cloud` launcher that cannot start, is a field-specific UNKNOWN, never a crash or an empty pass (#3013).
   Facts the catalogue has no read for stay UNKNOWN: for AWS, bucket and IAM user policies, so a version-delete capability is proven only by a role grant, and a response marked truncated; for Azure, deny assignments, token lifetime policies, last use and storage lifecycle or immutability rules.
   The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 are checked from the infrastructure code by `repo-hardening-check-files`, H-CL-11 finding a GAP for a root module with no remote state backend and leaving the backend's locking, versioning, encryption and identity access to confirm (#3036).
+  It also evaluates the audit-logging measures H-CL-13 to H-CL-15 from an audit-logging record each adapter builds from the trail, sink, diagnostic-setting and log-storage reads (CloudTrail on AWS, log sinks, buckets, exclusions and the inherited audit configuration on Google Cloud, diagnostic settings and storage immutability on Azure).
+  Logging run from another account, project or subscription is UNKNOWN naming that owner, confirmable; a permission of an in-scope CI identity that can disable, narrow or redirect the logging is still a GAP; each log class needs one intact, locked copy.
+  The audit reads only the log storage the vetted-ops policy lists (`[cloud.aws] buckets`, `[cloud.azure] storage_accounts`); Azure Key Vaults come from an adapter `key_vaults` argument that no project configuration sets yet.
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
   H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
@@ -190,6 +200,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 9. Under `self-admin`, an applied batch is read back and a second audit shows the changed measures as PASS.
 10. `hardening-guide` validates under `skill-and-tool-validate` and ships an eval suite; a paused session survives the end of the agent session and a resume re-reads the audit before continuing.
 11. The catalogue validator refuses a `## Why it matters` section whose four labelled parts are missing, out of order, or do not open with a whole sentence.
+12. A committed confirmation of a confirmable UNKNOWN measure shows as PASS (confirmed); a personal, expired, unattributed or unconfirmable one is listed under "Confirmations not applied" and the row keeps its status.
+13. Cloud audit logging run outside the selected account, project or subscription is UNKNOWN with the owner named, unless an in-scope CI permission can disable or redirect it, which is a GAP.
 
 ## Validation
 
@@ -214,7 +226,12 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 ## Known gaps
 
 - **The audit does not run the cloud adapters yet.**
-  The AWS, Google Cloud and Azure adapters have shipped, but no command-line entry point or skill step calls `evaluate_cloud` with one (`tools/repo-hardening/pyproject.toml` has no cloud script, and `hardening-audit/SKILL.md` names none), so the audit has no cloud-read path for H-CL-01 through H-CL-08; the AWS adapter's `iam_users_by_identity` input is not yet wired from adopter configuration.
+  The AWS, Google Cloud and Azure adapters have shipped, but no command-line entry point or skill step calls `evaluate_cloud` with one (`tools/repo-hardening/pyproject.toml` has no cloud script, and `hardening-audit/SKILL.md` names none), so the audit has no cloud-read path for H-CL-01 through H-CL-08 or H-CL-13 through H-CL-15; the AWS adapter's `iam_users_by_identity` input is not yet wired from adopter configuration.
+  <!-- gap-closes-when: none (narrative) -->
+- **Limits of the cloud audit-logging reads.**
+  Azure Key Vaults cannot be named in the project configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
+  An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
+  Bucket policies on the log bucket are not read.
   <!-- gap-closes-when: none (narrative) -->
 - **No pilot has run.**
   The catalogue, configuration block, state file, audit, apply skill's file, settings and cloud draft steps (#3068), the cloud templates, the adopt flow, the documentation (#3069) and both eval suites have shipped; the pilots on an ASF, a `self-admin` and a `delegated` repository are tracked in [apache/magpie#2914](https://github.com/apache/magpie/issues/2914), and the status stays `proposed` until they run ([apache/magpie#2885](https://github.com/apache/magpie/issues/2885)).

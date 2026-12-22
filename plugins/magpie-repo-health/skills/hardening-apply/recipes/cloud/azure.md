@@ -428,3 +428,176 @@ jobs:
       - name: Plan for drift
         run: terraform -chdir=cloud/workload plan -lock=false -detailed-exitcode
 ```
+
+## H-CL-13: Record administrative and identity operations in all regions
+
+Layer: access
+Target: cloud/access/h-cl-13-activity-log.tf
+Format: hcl
+
+Add a diagnostic setting on the subscription that sends every activity-log category to the log storage account of the H-CL-15 recipe.
+Where that measure already passes, replace `azurerm_storage_account.audit_log.id` with the resource ID of the existing log storage account.
+The activity log is global, so one setting covers every region.
+The subscription needs its own setting for this measure, even when a management-group setting also exports its activity log.
+An administrator applies this file through single sign-on; it belongs to the access layer, never to the workload layer that CI applies.
+Where the organization keeps the activity log centrally, for example in another subscription's storage, confirm its protection with whoever runs it and record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+data "azurerm_subscription" "current" {}
+
+locals {
+  activity_log_categories = [
+    "Administrative",
+    "Security",
+    "ServiceHealth",
+    "Alert",
+    "Recommendation",
+    "Policy",
+    "Autoscale",
+    "ResourceHealth",
+  ]
+}
+
+resource "azurerm_monitor_diagnostic_setting" "activity_log" {
+  name               = "audit-activity-log"
+  target_resource_id = data.azurerm_subscription.current.id
+  storage_account_id = azurerm_storage_account.audit_log.id
+
+  dynamic "enabled_log" {
+    for_each = local.activity_log_categories
+    content {
+      category = enabled_log.value
+    }
+  }
+}
+```
+
+## H-CL-14: Record secret, key and publishing writes
+
+Layer: access
+Target: cloud/access/h-cl-14-resource-logs.tf
+Format: hcl
+
+Send each Key Vault's `AuditEvent` logs, which record secret and key reads and writes, and each publishing storage account's blob `StorageWrite` logs to the log storage account of the H-CL-15 recipe.
+Where H-CL-15 already passes, replace `azurerm_storage_account.audit_log.id` with the resource ID of the existing log storage account.
+The `audit` or `allLogs` category group counts too, but the single categories keep the volume, and the storage it is paid for in, low.
+Azure sends a resource's logs only to a storage account in the resource's own region, so a vault or publishing account in another region needs a log storage account there, set up as the H-CL-15 recipe sets up this one.
+An administrator applies this file through single sign-on.
+
+```hcl
+variable "key_vault_ids" {
+  description = "Resource IDs of the Key Vaults that CI reads secrets or keys from."
+  type        = list(string)
+}
+
+variable "publishing_storage_account_ids" {
+  description = "Resource IDs of the storage accounts that receive published content."
+  type        = list(string)
+}
+
+resource "azurerm_monitor_diagnostic_setting" "key_vault" {
+  for_each           = toset(var.key_vault_ids)
+  name               = "audit-key-vault"
+  target_resource_id = each.value
+  storage_account_id = azurerm_storage_account.audit_log.id
+
+  enabled_log {
+    category = "AuditEvent"
+  }
+}
+
+resource "azurerm_monitor_diagnostic_setting" "publishing_writes" {
+  for_each           = toset(var.publishing_storage_account_ids)
+  name               = "audit-publishing-writes"
+  target_resource_id = "${each.value}/blobServices/default"
+  storage_account_id = azurerm_storage_account.audit_log.id
+
+  enabled_log {
+    category = "StorageWrite"
+  }
+}
+```
+
+## H-CL-15: Keep audit logs where CI cannot change them
+
+Layer: access
+Target: cloud/access/h-cl-15-log-storage.tf
+Format: hcl
+
+Declare the log storage account with blob versioning and version-level immutability under a default policy that allows protected append writes, since Azure Monitor writes its logs as append blobs.
+Azure creates the policy unlocked, and the provider replaces the whole storage account when `immutability_policy` changes, so the lock is never set through Terraform.
+Apply first with `audit_log_immutability_state = "Unlocked"` and check the period.
+Then lock it outside Terraform from the maintainer's administrator session with `az storage account update --resource-group <resource-group> --name <account> --immutability-state Locked`, and set `audit_log_immutability_state = "Locked"` so the next plan shows no change; the audit passes only once it is locked.
+Extend a locked period the same way, with `az storage account update` and the variable changed to match.
+If a plan ever shows that the log storage account must be replaced, stop: do not apply it.
+`prevent_destroy` makes such a plan fail instead.
+The lock is irreversible: a locked policy cannot be unlocked, and nobody can change or delete a log blob before its period ends.
+A retention set too long cannot be undone for anything already logged, and is paid for in storage; one set too short can be extended.
+The retention is the project's choice and has no default; keep the logs at least a year, because attacks are often found months after they began.
+No CI identity may change the diagnostic settings, the immutability policy, the storage account or role assignments: keep `Owner`, `Contributor`, `Storage Account Contributor`, `Monitoring Contributor`, `Log Analytics Contributor`, `User Access Administrator` and `Role Based Access Control Administrator` out of the CI identities' role assignments on the subscription, this account, the vaults and the publishing accounts.
+The access layer holds those assignments, so the workload layer CI applies can never grant them back.
+These measures stop CI identities, not an administrator session, which can still stop or redirect the logging; a separate log-archive subscription that the project's own administrators cannot change is the next step.
+List the account under `storage_accounts` in the `[cloud.azure]` section of the vetted-ops cloud policy, or the audit cannot read its immutability and reports UNKNOWN.
+An administrator applies this file through single sign-on, before the diagnostic settings that send to it.
+Where the logs land in a storage account of another subscription, confirm its protection with that subscription's owner and record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+variable "audit_log_storage_account_name" {
+  description = "Name of the storage account that receives the audit logs."
+  type        = string
+}
+
+variable "audit_log_resource_group_name" {
+  description = "Resource group of the audit log storage account."
+  type        = string
+}
+
+variable "audit_log_retention_days" {
+  description = "Days each log blob stays immutable; once locked, extend it only with az storage account update."
+  type        = number
+  validation {
+    condition     = var.audit_log_retention_days >= 1
+    error_message = "The immutability period needs at least one day."
+  }
+}
+
+variable "audit_log_immutability_state" {
+  description = "Unlocked to create the account; Locked only after az storage account update has locked it, so the plan matches."
+  type        = string
+  validation {
+    condition     = contains(["Unlocked", "Locked"], var.audit_log_immutability_state)
+    error_message = "Use Unlocked to create the account, and Locked once the policy is locked with az storage account update."
+  }
+}
+
+resource "azurerm_storage_account" "audit_log" {
+  name                            = var.audit_log_storage_account_name
+  resource_group_name             = var.audit_log_resource_group_name
+  location                        = var.azure_location
+  account_tier                    = "Standard"
+  account_replication_type        = "GRS"
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false
+
+  blob_properties {
+    versioning_enabled = true
+  }
+
+  immutability_policy {
+    state                         = var.audit_log_immutability_state
+    allow_protected_append_writes = true
+    period_since_creation_in_days = var.audit_log_retention_days
+  }
+
+  # A change to immutability_policy replaces the account; never let a plan do that.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "azurerm_management_lock" "audit_log" {
+  name       = "protect-audit-log-storage"
+  scope      = azurerm_storage_account.audit_log.id
+  lock_level = "CanNotDelete"
+}
+```

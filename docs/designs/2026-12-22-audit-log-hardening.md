@@ -25,7 +25,7 @@
 
 # Audit logging: a complete, tamper-proof record of access and sensitive operations
 
-**Status:** proposed
+**Status:** accepted
 
 ## Intent
 
