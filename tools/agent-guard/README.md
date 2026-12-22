@@ -255,6 +255,7 @@ MAGPIE_ALLOW_MARK_READY=1   gh pr edit 123 --add-label "ready for maintainer rev
 MAGPIE_ALLOW_SECURITY_LANG=1 gh pr create --title "…"    # disclosure already public
 MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1 lefthook install --reset-hooks-path  # whole-user setup is being removed on purpose
 MAGPIE_ALLOW_EMPTY_PUSH=1   git push --force …
+MAGPIE_ALLOW_NO_VERIFY=1    git commit --no-verify -m "…"  # the prek hooks are skipped on purpose
 MAGPIE_ALLOW_VETTED_PATH=1  uv run --project tools/vetted-ops vetted-op-read …  # developing the dispatcher
 MAGPIE_ALLOW_SANDBOXED_GIT=1 git rebase upstream/main   # no harness file differs between the two commits
 ```
