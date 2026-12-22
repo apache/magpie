@@ -178,11 +178,13 @@ The state-change boundaries are backend-independent.
 | `archive_url_template` | `https://archive.apache.org/dist/foo/` |
 | `atr_project` | *(optional; defaults to the `<project>` slug passed to the release skill)* |
 | `atr_platform_url` | *(set when `release_vote_backend = atr` or `release_dist_backend = atr`; `https://releases.apache.org/` — the former `release-test.apache.org` redirects there. Static catalogue: `https://release-catalog.apache.org/`)* |
-| `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> <artefacts>` for `github-releases`, `aws s3 cp --recursive <local> s3://<bucket>/<version>/` for `s3`)* |
+| `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> dist/*` for `github-releases`, `aws s3 cp --recursive dist/ s3://foo-releases/<version>/` for `s3`)* |
 
-`<bucket>` resolves to `dev` (staging) or `release` (promoted)
-depending on the lifecycle step the skill is executing. The
-`<bucket>` semantics are `svnpubsub`-shaped; backends that have no
+In `release_dist_url_template`, `<bucket>` resolves to `dev` (staging)
+or `release` (promoted) depending on the lifecycle step the skill is
+executing.
+The `<bucket>` semantics are `svnpubsub`-shaped;
+backends that have no
 staging area (`github-releases` draft, `s3` versioned prefix) use
 the analogous draft/promote convention and document it in
 `release_publish_command_template`. When `release_vote_backend = atr`
