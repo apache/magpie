@@ -286,7 +286,9 @@ Wiring this input from adopter configuration is a later task.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
 Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
 Only enabled lifecycle rules contribute retention and owner hints.
-Object Lock retention years are normalized as 365 days per year.
+With versioning on, the shortest `NoncurrentVersionExpiration.NoncurrentDays` sets retention, no noncurrent expiry rule reports `UNBOUNDED`, and a rule using `NewerNoncurrentVersions` or an unreadable age reports `Unknown`; `Expiration` rules for current objects do not shorten retention.
+With versioning off, retention is `0` because S3 has no soft delete.
+An Object Lock default retention is a floor for finite retention and leaves `UNBOUNDED` unchanged; retention years are normalized as 365 days per year.
 The adapter refuses to treat an AWS response marked `IsTruncated` as complete because the closed catalogue exposes no pagination token parameters (the AWS CLI normally auto-paginates these operations).
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
@@ -301,7 +303,7 @@ It normalizes federated credentials on Entra app registrations and user-assigned
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
-With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count; with versioning on, lifecycle and immutability rules are not read so retention stays `Unknown`, and a response without a versioning state reports `Unknown("storage versioning is not reported")`.
 
 ## Results, summary and state
 
