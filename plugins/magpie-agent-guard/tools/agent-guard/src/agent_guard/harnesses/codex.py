@@ -76,25 +76,23 @@ def _toml_commands(node: object) -> list[str]:
     return found
 
 
-def _codex_event(event: object) -> int:
+def codex_event(event: object) -> int:
     """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
 
     Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
-    about is refused. Its transcript is passed on for the vetted-ops-caller
-    rule, which reads Codex's own transcript format.
+    about is refused. Its transcript is in its own format and is not read.
+    Both the ``--codex`` route and the plugin route call this, so it owns the input checks.
     """
+    if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
+        return ALLOW_EXIT
+    tool_input = event.get("tool_input")
+    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
+        return ALLOW_EXIT
     parsed = bash_event(event)
     if parsed is None:
         return ALLOW_EXIT
     command, cwd, _tool_input = parsed
-    transcript = event.get("transcript_path") if isinstance(event, dict) else None
-    verdict = evaluate(
-        command,
-        cwd,
-        can_ask=False,
-        transcript_path=transcript if isinstance(transcript, str) else None,
-        extra_vetted_read_roots=codex_stable_roots(),
-    )
+    verdict = evaluate(command, cwd, can_ask=False, extra_vetted_read_roots=codex_stable_roots())
     if verdict:
         emit_decision("deny", verdict.reason)
     return ALLOW_EXIT
@@ -112,9 +110,4 @@ def codex_main() -> int:
         event = json.load(sys.stdin)
     except json.JSONDecodeError, ValueError:
         return ALLOW_EXIT
-    if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
-        return ALLOW_EXIT
-    tool_input = event.get("tool_input")
-    if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
-        return ALLOW_EXIT
-    return _codex_event(event)
+    return codex_event(event)
