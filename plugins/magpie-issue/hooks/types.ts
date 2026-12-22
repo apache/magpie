@@ -87,6 +87,8 @@ export interface IssueDispositionCounts {
  */
 export interface IssueSweepProgressState {
   skill: 'issue-triage' | 'issue-stale-sweep' | 'issue-backlog-stats' | (string & {});
+  skillInferredFromList?: boolean;
+  finalNoticeIssueNumber?: number;
   total: number;
   evaluated: number;
   remaining: number;
