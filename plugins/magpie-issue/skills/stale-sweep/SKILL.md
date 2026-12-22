@@ -232,6 +232,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
   [`<project-config>/issue-tracker-config.md`](../../../magpie-setup/templates/issue-tracker-config.md).
 - **Tracker comment-write access** for the apply phase; the skill stops
   before any apply if write credentials are missing.
+  GitHub writes need an approved vetted-ops policy.
 - **`<project-config>/project.md`** / **`<project-config>/issue-tracker-config.md`**
   populated — identifiers, `upstream_repo`, `upstream_default_branch`,
   mailing-list addresses, tracker URL, project key, auth model.
