@@ -114,6 +114,7 @@ A probe with Goose 1.56.0 on macOS, under the launcher's sandbox, observed:
 | `echo $GH_TOKEN` | Empty. |
 
 The launcher refuses to start Goose without the sandbox runtime, and `agent-iso goose` refuses without Node or the plugin.
+Neither Goose nor Node is taken from a directory the session can write, such as the project's `node_modules/.bin`.
 
 ### Limits
 
