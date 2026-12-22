@@ -17,14 +17,16 @@
 # under the License.
 """`vetted-op-grant`: only the framework example's grants, only onto an approved policy."""
 
+import errno
 import json
+import os
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from vetted_ops import config, grant
+from vetted_ops import config, grant, policy_source
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 README = REPO_ROOT / "tools" / "vetted-ops" / "README.md"
@@ -89,7 +91,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, approved: Path) -> 
     policy.write_text(POLICY.format(workspace=workspace))
     monkeypatch.chdir(root)
 
-    def locate(_cwd: Path) -> tuple[Path, Path, bytes, Path]:
+    def locate(_cwd: Path, **_kwargs: Any) -> tuple[Path, Path, bytes, Path]:
         return root, policy, policy.read_bytes(), approved / "checkout.toml"
 
     monkeypatch.setattr(grant, "_locate", locate)
@@ -354,7 +356,7 @@ def test_plan_lists_the_missing_grants_and_the_add_command(
         ("pr-management-code-review", "pr-diff"),
     }
     assert report["conditional_callers"] == ["release-announce-draft"]
-    assert report["command"].startswith("uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add ")
+    assert report["command"].startswith("~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add ")
     assert "pr-management-code-review:pr-diff" in report["command"]
 
 
@@ -384,3 +386,81 @@ def test_plan_finds_the_committed_policy(
     monkeypatch.chdir(root)
     assert grant.main(["plan", "--json"]) == grant.EXIT_OK
     assert json.loads(capsys.readouterr().out)["policy"] == str(policy)
+
+
+def _deny_opening_directory(monkeypatch: pytest.MonkeyPatch, denied: str) -> None:
+    """Refuse to open ``denied`` as a directory relative to its parent, as the secure setup's
+    macOS sandbox refuses the account home while allowing a checkout under it by full path."""
+    real_open = os.open
+
+    def fake_open(path: Any, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if dir_fd is not None and path == denied and flags & os.O_DIRECTORY:
+            raise PermissionError(errno.EPERM, "Operation not permitted", path)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "open", fake_open)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the component walk is POSIX-only")
+def test_plan_reads_the_policy_under_a_directory_the_sandbox_will_not_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    catalogue: grant.Catalogue,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root = tmp_path / "home" / "checkout"
+    policy = root / config.DEFAULT_RELATIVE_PATH
+    policy.parent.mkdir(parents=True)
+    (root / "scratch").mkdir(mode=0o700)
+    policy.write_text(POLICY.format(workspace=root / "scratch"))
+    monkeypatch.chdir(root)
+    _deny_opening_directory(monkeypatch, "home")
+    # The strict reader every write and approval uses still cannot get there.
+    with pytest.raises(PermissionError):
+        policy_source.read_regular_file(policy)
+    assert grant.main(["plan", "--json"]) == grant.EXIT_OK
+    report = json.loads(capsys.readouterr().out)
+    assert report["policy"] == str(policy)
+    assert ("pr-management-code-review", "pr-diff") in {(m["caller"], m["op"]) for m in report["missing"]}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the component walk is POSIX-only")
+def test_the_advisory_read_reaches_a_file_under_a_directory_the_walk_cannot_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "home" / "checkout" / "policy.toml"
+    target.parent.mkdir(parents=True)
+    target.write_text("[callers]\n")
+    _deny_opening_directory(monkeypatch, "home")
+    with pytest.raises(PermissionError):
+        policy_source.read_regular_file(target)
+    assert policy_source.advisory_read(target) == b"[callers]\n"
+
+
+def test_plan_discovers_with_the_advisory_read_and_add_with_the_strict_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalogue: grant.Catalogue
+) -> None:
+    policy = tmp_path / "policy.toml"
+    policy.write_text(POLICY.format(workspace=tmp_path))
+    readers: list[Any] = []
+
+    def discover(_base: Path, *, reader: Any) -> tuple[Path, bytes]:
+        readers.append(reader)
+        return policy, policy.read_bytes()
+
+    monkeypatch.setattr(config, "_discover_optional", discover)
+    monkeypatch.chdir(tmp_path)
+    assert grant.main(["plan", "--json"]) == grant.EXIT_OK
+    grant._locate(tmp_path)
+    assert readers == [policy_source.advisory_read, policy_source.read_regular_file]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_the_advisory_read_still_refuses_a_symlinked_policy(tmp_path: Path) -> None:
+    real = tmp_path / "elsewhere.toml"
+    real.write_text("[callers]\n")
+    link = tmp_path / "config.toml"
+    link.symlink_to(real)
+    with pytest.raises(policy_source.TamperedPath):
+        policy_source.advisory_read(link)
+    assert policy_source.advisory_read(tmp_path / "missing.toml") is None

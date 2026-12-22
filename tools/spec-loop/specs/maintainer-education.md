@@ -114,7 +114,7 @@ it front to back, each page assuming only the ones before it:
   through the framework's contribution process.
 - `docs/education/security-for-your-setup.md` — **step 12**, the last
   stage (#2519). The machine the skills run on: why a maintainer's agent is
-  a target, the sandbox and guard layers and what each stops, permission
+  a target, the sandbox, egress and guard layers and what each stops, permission
   modes and why permissions are never skipped, reading the setup's posture
   at a glance, and what to do when the sandbox blocks something needed.
 - `docs/education/training/` — the stream repackaged as a reusable,

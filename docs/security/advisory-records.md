@@ -197,7 +197,7 @@ one confirmed operation at a time, from a linked worktree of the site checkout.
 No sandboxed command reads the site checkout: what sync needs to know about the site comes from the forge or from a vetted operation.
 
 The proposal is planned from the forge. For each file the record touches (the JSON file, or each release-line page),
-sync reads the site's copy at the base branch with `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
+sync reads the site's copy at the base branch with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --policy-from <site checkout> --save <name> repo-file <path> <base>`
 and runs the planner with `--vetted-git --from-saved <path>=<saved file>`, or `--site-absent <path>` for a 404 (the file is new);
 the planner refuses a path answered by neither, so an unread file is never taken as absent.
 `--policy-from` accepts only a checkout the operator's own `operator-git.toml` lists for the site repository:
@@ -221,7 +221,7 @@ The commit message file ends with the attribution trailer [`commit-attribution.m
 the project's convention (`--commit-trailer`, or `--no-commit-trailer` for none), else the framework's own `Generated-by: <agent name and version>` (`--agent`);
 the site repository has not adopted Magpie, so the tracker project's convention is the one that applies.
 The planner prints these with `--vetted-git`; every `vetted-op-git` call is spelled
-`uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller security-issue-sync --policy-from <site checkout> …`.
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller security-issue-sync --policy-from <site checkout> …`.
 Between steps 6 and 7 sync runs the adversarial review, as in the table above.
 After the pull request merges, `git-worktree-remove <worktree>` and `git-delete-fork-branch <site checkout> <branch> <head-sha>` clean up, each confirmed.
 
@@ -273,8 +273,11 @@ Four guards look at publishing commands; each was checked against the commands a
   so the planner puts it on step 11, where the user sees it in the command they confirm.
   Without it the default title (`Add {cve_id} to the security pages`) is refused.
 - **The `public-surface-scrub` hook** (the `magpie-security` plugin's mod) scrubs only commands aimed at the project's `upstream_repo`, a repository of the same name, or an undetermined one.
-  `gh pr create --repo <site repo>` names its target, so a site repository named differently from the source repository passes.
-  A project whose site lives in the source repository itself, or that has no `upstream_repo` configured, is refused (`CVE`, `CVE id`);
+  `gh pr create --repo <site repo>` names its target, so a site repository named differently from the source repository passes,
+  once the hook confirms the upstream from the tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the tracker named by the manifest at `HEAD`, naming itself `tracker_repo`, and private on GitHub);
+  and GitHub gives the site repository no name (after a rename redirect, or as a fork's parent or source) that is the upstream or a fork of it;
+  a local manifest or `user.md` can add an upstream but never make a repository unrelated.
+  A project whose site lives in the source repository itself, whose tracker's GitHub manifest names no `upstream_repo`, or where that lookup fails, is refused (`CVE`, `CVE id`);
   that hook honours only `MAGPIE_ALLOW_EMBARGO_TERMS=1` set before the session starts, never an inline one, so such a project should keep the direct mode or have a maintainer open the pull request.
 - **`magpie-vcs`** scrubs a commit message or a branch name only with `--scrub`, which the planner does not pass,
   and the hook does not inspect `magpie-vcs` commands, so the commit message and the `advisory-records/<CVE-ID>` branch name are not refused.

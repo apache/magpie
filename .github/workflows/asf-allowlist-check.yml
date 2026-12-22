@@ -20,7 +20,7 @@ name: "ASF Allowlist Check"
   pull_request:
     paths: [".github/**"]
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
     paths: [".github/**"]
 permissions:
   contents: read

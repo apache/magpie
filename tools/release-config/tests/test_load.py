@@ -100,6 +100,15 @@ def test_defaults_and_derived(project, load):
     assert loaded["build"]["reproducibility_binaries"] == "off"
 
 
+def test_atr_project_is_loaded_and_template_default_is_unset(project, load):
+    configured = load(project({"atr_project": "airflow-providers"}), None)
+    assert configured["config"]["atr_project"] == "airflow-providers"
+    template = TEMPLATES / "release-management-config.md"
+    assert template.is_file(), f"missing release-management config template: {template}"
+    loaded = cli.run(["load", "--project-root", str(FRAMEWORK), "--config-dir", str(TEMPLATES)])
+    assert loaded["config"].get("atr_project") is None
+
+
 def test_non_asf_derived_from_organization(project, load):
     derived = load(project({"is_asf_tlp": "true"}, org="independent"), None)["derived"]
     assert derived["non_asf"] is True
@@ -197,6 +206,12 @@ def test_rc_cut_metadata(project, load):
     assert meta["source_archive_prefix"] == "apache-foo-1.1.0"
     assert meta["digest_set"] == ["sha512"]
     assert meta["signing_key_fingerprint"] == ""
+    assert meta["release_branch"] == "main"
+
+
+def test_rc_cut_metadata_resolves_release_branch_template(project, load):
+    meta = load(project({"release_branch_base": "v{X}-{Y}-stable"}), "rc-cut", "0.9.2", "rc1")["metadata"]
+    assert meta["release_branch"] == "v0-9-stable"
 
 
 def test_announce_metadata_promote_clear(project, load):
@@ -508,3 +523,19 @@ def test_the_asf_manifest_declares_the_title_product_prefix() -> None:
     text = manifest.read_text(encoding="utf-8")
     assert md.dotted_value(text, "cve_authority.vulnogram.title_product_prefix") == "true"
     assert md.dotted_value(text, "cve_authority.tool") == "vulnogram"
+
+
+def test_expected_artefacts_skip_an_intro_paragraph_before_the_list():
+    build = load_build(
+        "## Expected artefact list\n\n"
+        "Staged in the wave's folder under `dev/foo/` on dist.apache.org.\n"
+        "Each entry is matched as an `fnmatch` glob:\n\n"
+        "- `apache_foo-*-source.tar.gz`, canonical source artefact (required, signed, checksummed).\n"
+        "- `apache_foo_*.whl`, convenience wheel (optional, signed, checksummed).\n\n"
+        "Pass the unpacked directory, e.g. `apache_foo-1.0-source`.\n"
+    )
+    assert build.expected_artefacts == [
+        {"name": "apache_foo-*-source.tar.gz", "kind": "source"},
+        {"name": "apache_foo_*.whl", "kind": "convenience"},
+    ]
+    assert build.optional_artefacts == ["apache_foo_*.whl"]

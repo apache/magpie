@@ -287,7 +287,14 @@ def test_step2b_documented_divergence_runs_the_verification_command() -> None:
 
 
 def test_step2c_ci_signed_flow() -> None:
-    c = cut(signing_mode="ci-automated", config={"ci_release_workflow": ".github/workflows/release.yml"})
+    c = cut(
+        signing_mode="ci-automated",
+        vote_backend="atr",
+        config={"ci_release_workflow": ".github/workflows/release.yml"},
+    )
+    step2 = render.step2(c)
+    assert step2["atr_project_check"] == "atr release list airflow"
+    assert step2["text"].index("atr release list airflow") < step2["text"].index("git push")
     out = render.step2c(c)
     assert out["trigger_commands"][0] == "git push origin 2.12.0-rc1"
     assert "--workflow .github/workflows/release.yml" in out["trigger_commands"][1]
@@ -306,6 +313,7 @@ def test_step3_case_1_svnpubsub() -> None:
     assert "--username rm" in out["staging_commands"][0]
     assert "dist/release/" not in out["staging_url"]
     assert out["atr_upload_commands"] == []
+    assert out["atr_project_check"] == ""
 
 
 def test_step3_case_2_github_releases() -> None:
@@ -339,9 +347,11 @@ def test_step3_case_3_injection_attempt_cannot_reach_dist_release() -> None:
 
 def test_step3_atr_upload_block_without_finish() -> None:
     out = render.step3(cut(vote_backend="atr"), asf_id="rm")
+    assert out["atr_project_check"] == "atr release list airflow"
     joined = "\n".join(out["atr_upload_commands"])
     assert "atr upload airflow 2.12.0 apache_airflow-2.12.0.tar.gz.asc" in joined
     assert "finish" not in joined and "atr check status" in joined
+    assert out["text"].index("atr release list airflow") < out["text"].index("svn import")
 
 
 def test_step3_registry_staging_uses_stage_command() -> None:
@@ -758,15 +768,75 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     c = cut(backend="atr", vote_backend="atr", staging_url=None, digests=["sha512", "sha256"])
     out = render.step3(c)  # no ASF id: the atr client carries the RM's own credentials
     staging = out["staging_commands"]
+    assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
+    assert staging[1] == "atr release commit airflow 2.12.0"
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging
-    assert any(cmd.startswith("atr check status") for cmd in staging)
+    assert any(cmd.startswith("atr check status") and "check blockers" in cmd for cmd in staging)
+    waits = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check wait")]
+    status = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check status")]
+    assert len(waits) == 1 and waits[0] < status[0]  # wait for the uploaded revision's checks first
     assert out["atr_upload_commands"] == []  # the staging is the ATR upload: no second copy
     assert not any("finish" in cmd.lower() or cmd.startswith("svn ") for cmd in staging)
     assert out["dist_dev_only"] is False and out["backend"] == "atr"
     assert "Compose in ATR" in out["text"]
+    assert "own terminal" in out["text"]
+    assert out["text"].index("atr release list airflow") < out["text"].index("atr release start")
+    assert out["text"].index("atr release start") < out["text"].index("atr release commit")
+    assert out["text"].index("atr release commit") < out["text"].index("atr upload airflow 2.12.0")
+
+
+def test_atr_project_unset_falls_back_to_project_slug() -> None:
+    c = cut(backend="atr", vote_backend="atr", staging_url=None)
+    out = render.step3(c)
+    assert out["atr_project_check"] == "atr release list airflow"
+    assert all("airflow 2.12.0" in command for command in out["staging_commands"])
+
+
+def test_atr_project_changes_every_atr_command_and_nothing_else() -> None:
+    config = {"atr_project": "airflow-providers", "ci_release_workflow": ".github/workflows/release.yml"}
+    c = cut(backend="atr", vote_backend="atr", staging_url=None, config=config)
+    out = render.step3(c)
+    commands = out["staging_commands"]
+    assert out["atr_project_check"] == "atr release list airflow-providers"
+    assert all("airflow-providers 2.12.0" in command for command in commands)
+    assert "airflow 2.12.0" not in "\n".join(commands)
+    assert render.step2(c)["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    ci_cut = cut(signing_mode="ci-automated", vote_backend="atr", config=config)
+    assert render.step2(ci_cut)["atr_project_check"] == "atr release list airflow-providers"
+    ci = render.step2c(ci_cut)["trigger_commands"]
+    assert ci[-1] == "atr check status airflow-providers 2.12.0 --verbose"
+    hybrid_out = render.step3(cut(vote_backend="atr", config=config), asf_id="rm")
+    assert hybrid_out["atr_project_check"] == "atr release list airflow-providers"
+    assert all("airflow-providers 2.12.0" in command for command in hybrid_out["atr_upload_commands"])
+
+
+def test_atr_project_refuses_a_list() -> None:
+    with pytest.raises(render.RenderError, match=r"atr_project \['airflow', 'providers'\]"):
+        render.step3(
+            cut(
+                backend="atr",
+                vote_backend="atr",
+                staging_url=None,
+                config={"atr_project": ["airflow", "providers"]},
+            )
+        )
+
+
+def test_ci_without_an_atr_backend_still_checks_the_project() -> None:
+    out = render.step2(
+        cut(signing_mode="ci-automated", config={"ci_release_workflow": ".github/workflows/release.yml"})
+    )
+    assert out["atr_project_check"] == "atr release list airflow"
+    assert out["text"].index("atr release list airflow") < out["text"].index("git push")
+
+
+def test_rm_key_cut_without_an_atr_backend_has_no_step2_project_check() -> None:
+    out = render.step2(cut())
+    assert out["atr_project_check"] == ""
+    assert "atr release list" not in out["text"]
 
 
 def test_no_rendered_command_carries_a_bare_placeholder_redirect() -> None:
@@ -896,3 +966,34 @@ def test_documented_divergence_accepts_content_identical_but_byte_identity_does_
     c.meta["convenience_artefacts"] = [entry | {"reproducibility": "byte-identical"}]
     with pytest.raises(render.RenderError, match="failed reproducibility"):
         render.step4(c, convenience_outcomes={"foo.whl": "content-identical"})
+
+
+GLOB_ARTEFACTS = [
+    ("apache_airflow_providers-*-source.tar.gz", "source"),
+    ("apache_airflow_providers_*.tar.gz", "convenience"),
+]
+
+
+def test_step2_glob_artefacts_sign_and_checksum_every_match() -> None:
+    out = render.step2(cut(artefacts=GLOB_ARTEFACTS))
+    assert out["section_3_sign_commands"][1] == (
+        'for f in apache_airflow_providers_*.tar.gz; do gpg --detach-sign --armor "$f"; done'
+    )
+    assert out["section_4_checksum_commands"][1] == (
+        'for f in apache_airflow_providers_*.tar.gz; do sha512sum "$f" > "$f.sha512"; done'
+    )
+    assert "'" not in "\n".join(out["section_3_sign_commands"] + out["section_4_checksum_commands"])
+
+
+def test_step3_atr_uploads_every_match_of_a_glob_artefact() -> None:
+    out = render.step3(cut(backend="atr", vote_backend="atr", staging_url=None, artefacts=GLOB_ARTEFACTS))
+    assert (
+        'for f in apache_airflow_providers_*.tar.gz; do for n in "$f" "$f.asc" "$f.sha512"; '
+        'do atr upload airflow 2.12.0 "$n" "$n"; done; done'
+    ) in out["staging_commands"]
+
+
+@pytest.mark.parametrize("pattern", ["foo_*$(touch pwned).tar.gz", "foo_[ab].tar.gz", "foo *.tar.gz"])
+def test_glob_artefact_with_unsafe_characters_is_refused(pattern: str) -> None:
+    with pytest.raises(render.RenderError, match="bare shell glob"):
+        render.step2(cut(artefacts=[(pattern, "source")]))

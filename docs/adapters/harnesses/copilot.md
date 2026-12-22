@@ -215,6 +215,7 @@ agent-iso copilot
 ```
 
 The `agent-iso` launcher scrubs ambient cloud tokens while preserving local developer tooling (`git`, `uv`, `gh`, `copilot`).
+It also sets `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`, so the CLI's login-shell environment read cannot bring the stripped variables back into the shell commands it runs.
 
 > [!WARNING]
 > **Layer 0 Isolation Caveat:** As documented in [`tools/agent-isolation/README.md`](../../../tools/agent-isolation/README.md), generic harness invocations (`agent-iso <cli>`) provide **Layer 0 environment stripping only — no push gate**. Copilot receives the live `SSH_AUTH_SOCK` with nothing gating a `git push` at the wrapper boundary. Gating remote pushes relies on operator diligence, keeping `--allow-all` / `--yolo` off, and branch protection rules.
@@ -274,7 +275,7 @@ make that unforgeable.
 - `allow` is emitted only for a single simple command: any shell metacharacter,
   redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
   or write-shaped `gh api` flag falls back to the prompt, and so does a
-  `vetted-op-read` launch whose `uvx --from` / `uv run --project` words are quoted.
+  `vetted-op-read` launch whose launcher path or entry-point words are quoted.
 - `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie

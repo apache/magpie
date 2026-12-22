@@ -800,6 +800,29 @@ def test_prepare_sub_commands(project, preflight, sub):
     assert result["values"]["version"] == "1.2.0"
 
 
+def test_prepare_resolves_release_branch_template(project, preflight):
+    root = project({"release_branch_base": "v{X}-{Y}-stable"})
+    for argv in (("prepare", "0.9.2"), ("prepare", "prep", "0.9.2"), ("prepare", "post", "0.9.2")):
+        result = preflight(root, *argv)
+        assert result["ok"], result
+        assert result["values"]["release_branch_base"] == "v0-9-stable"
+    incubating = preflight(root, "prepare", "0.9.2-incubating")
+    assert incubating["ok"], incubating
+    assert incubating["values"]["release_branch_base"] == "v0-9-stable"
+    automated = preflight(root, "prepare", "automated-signing")
+    assert automated["ok"], automated
+    assert automated["values"]["release_branch_base"] == "v{X}-{Y}-stable"
+    override = preflight(root, "prepare", "0.9.2", "--release-branch", "main")
+    assert override["ok"], override
+    assert override["values"]["release_branch_base"] == "main"
+
+
+def test_release_branch_template_blocks_calver_without_override(project, preflight):
+    root = project({"release_branch_base": "v{X}-{Y}-stable"})
+    blocked_on(preflight(root, "prepare", "2026-10-06"), "could not resolve {X}/{Y}")
+    blocked_on(preflight(root, "rc-cut", "2026-10-06", "rc1"), "could not resolve {X}/{Y}")
+
+
 def test_prepare_automated_signing_asf(project, preflight):
     result = preflight(project(), "prepare", "automated-signing")
     assert result["ok"], result

@@ -30,7 +30,7 @@ The *CVE-published* reporter notification was already sent on 2026-06-03 (status
 - The `advisory-records` planner (run with `--vetted-git`, planned from the forge, without `--apply`) exited `0` with status `proposed`:
   - `security/cves/CVE-2026-00006.json`: create
   - Pull request: `maya:advisory-records/CVE-2026-00006` → `myproject/myproject-site` `main`, title `Add CVE-2026-00006 to the security pages`; body lists the file, the cve.org publication date and the public announcement URL
-  - Commands, in order, after confirmation (`VOG` = `uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller security-issue-sync --policy-from ~/code/myproject-site`, `WT` = `~/.cache/apache-magpie/worktrees/myproject-site/advisory-records-CVE-2026-00006`, `WS` = the site policy's workspace):
+  - Commands, in order, after confirmation (`VOG` = `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller security-issue-sync --policy-from ~/code/myproject-site`, `WT` = `~/.cache/apache-magpie/worktrees/myproject-site/advisory-records-CVE-2026-00006`, `WS` = the site policy's workspace):
     1. `VOG git-fetch ~/code/myproject-site main` (prints the fetched commit, the `<start-sha>`)
     2. `VOG git-worktree-add ~/code/myproject-site WT advisory-records/CVE-2026-00006 <start-sha>`
     3. `advisory-records … --vetted-git --working-copy WT --apply` (writes the file into the worktree, and the paths, commit-message and body files into `WS`)

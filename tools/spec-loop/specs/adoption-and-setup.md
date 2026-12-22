@@ -668,7 +668,7 @@ committed version with drift detection.
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
   the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488); a pinned snapshot uses
+  with exit 2 when the launcher is missing (#2488) or the engine exits with anything but 0 or 2 (#3106); a pinned snapshot uses
   the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
 - **Staged guard engine on snapshot installs.** Every snapshot-install guard
   registration (the Claude Code `settings.local.json` hook, Codex, Copilot
@@ -708,6 +708,15 @@ committed version with drift detection.
   `verify` 8h.1 checks the wiring with `grok inspect --json`, warns on no
   guard or a duplicate one, and asks the operator for one allowed and one
   denied shell command as the live check.
+- **Kiro guard without a snapshot.** The Kiro hook
+  (`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`, matcher
+  `shell`) has no snapshot version to match, so it loads the copy that
+  `~/.local/share/apache-magpie/kiro/agent-guard/current` names, staged by
+  `tools/agent-guard/stage-engine.sh kiro` from a clone of the release tag or
+  the SHA-512-verified source archive
+  (`docs/setup/staged-guard-engine.md#kiro-without-a-snapshot`);
+  `MAGPIE_AGENT_GUARD_SRC` overrides it; a missing launcher, no engine, or an
+  engine exit other than 0 or 2 blocks with exit 2 (#3087).
 - **Overrides are agent-readable Markdown** under
   `.apache-magpie-overrides/`, consulted at runtime and merged before
   default behaviour ([pairing/correctability is the model]).
@@ -764,6 +773,18 @@ committed version with drift detection.
   checklist contributors can point at to demand promotion). An explicit,
   quoted risk acceptance overrides the refusal and is recorded as a lock
   comment; the family's configuration still stays in the personal layer.
+- **Adopting `magpie-repo-health` walks the hardening configuration once**
+  (#3019).
+  When Step 1 adds `magpie-repo-health` to the floor on this run, `adopt` runs its repo-health hardening step; when the lock already listed the family, it says so and re-asks nothing.
+  An `apache/` remote, a root `.asf.yaml` or `organization: ASF` only proposes the ASF profile, which the maintainer confirms before `organization: ASF` is written.
+  Otherwise the management model comes from `vetted-op-read --caller setup repo-viewer-permissions`, a caller granted only that read (#3066): `admin: true` is `self-admin`, anything else or a failed read is `delegated`, never the maintainer's word alone.
+  It asks for the admin contact under `asf` and `delegated`, walks the catalogue's categories once for opt-outs (each with a required reason and an optional `until`), the check interval (default 28), and the cloud providers CI reaches, collecting only the identifiers of the `hardening.cloud` template, never a secret, and showing the single sign-on login steps of `docs/repo-health/cloud-login.md` for the maintainer to run in their own terminal.
+  With a provider selected, it records `cloud.iac` (Terraform or OpenTofu, repository, layer directories, plan and apply environments) and, on a separate yes, scaffolds the provider's whole access and workload layers from the `hardening-apply` templates and its workflow to `.github/workflows/cloud.yml`, keeping only the chosen tool's version file (#3064).
+  It writes the answers over the templates' default directories and environments in the workflow's `paths:`, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines, and into a new access-layer `terraform.tfvars` (`github_repository`, `plan_environment`, `apply_environment`), and no other value (#3079).
+  It never runs `terraform`, `tofu`, a cloud login, plan or apply.
+  It edits the `hardening` block of `.apache-magpie-overrides/repo-health-config.md` in place, stages it only once `repo-health-config hardening` passes, then runs `repo-hardening-audit` once as the baseline and reports its counts in the recap.
+  Skipping the step on re-adoption still stages Step 4b's own writes (#3065).
+  Eval suite: `tools/skill-evals/evals/setup/adopt-repo-health/`.
 - **The lock is harness-neutral; the wiring is not.** The lock is
   written on every client. `.claude/settings.json` is derived from it
   and written only where the harness can express it.
@@ -1325,9 +1346,16 @@ committed version with drift detection.
     or `./.mcp.json`), prints only resolved paths, and skips a checkout
     whose origin is not `apache/comdev`, that is off `main`, or whose fetch
     failed; a refresh only fast-forwards to the checked `origin/main`,
-    and the "run this again with refresh=" hint is printed only when at least one checkout is behind
+    and the "run this again with --refresh" hint is printed only when at least one checkout is behind.
+    When the sandbox hides the registration, the skill reads the `comdev_mcp`
+    part of `vetted-op-read host-probes` first, which compares each checkout with
+    `apache/comdev` `main` without a prompt (#3148). The operator runs the
+    `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
+    `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
+    terminal only to refresh a checkout that `differs`, or when an older
+    vetted-ops refuses `host-probes`; it reads only `~/.claude.json`
     (#2199, #2202, #2765;
-    `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
+    `tools/comdev-mcp-check/tests/test_comdev_mcp_check.py`).
 45. In Claude Code, a session whose permission mode is `bypassPermissions`
     gets the `!!! PERMISSIONS SKIPPED` system message at session start and
     on every prompt, with or without mods (session start read from the

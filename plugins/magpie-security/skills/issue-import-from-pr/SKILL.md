@@ -227,7 +227,7 @@ If either check fails, do **not** proceed: the skill would fail mid-flow leaving
 Pull everything needed in one vetted-ops read (it runs outside the sandbox and asks nothing, per [`tools/vetted-ops`](../../../../tools/vetted-ops/README.md)):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-import-from-pr pr-view-with-body <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-import-from-pr pr-view-with-body <N>
 ```
 
 Save it as `<scratch>/pr-<N>.json` with the Write tool; later steps pass parts of it to `<sm>`.

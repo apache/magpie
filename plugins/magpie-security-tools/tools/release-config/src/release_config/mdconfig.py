@@ -251,6 +251,25 @@ def first_text_block(lines: list[str] | None, sep: str = " ") -> str | None:
     return None
 
 
+_LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
+
+
+def first_list_block(lines: list[str] | None, sep: str = " ") -> str | None:
+    """The section's first bullet / numbered list, else `first_text_block`.
+
+    For sections whose value is a list: an intro sentence before the list
+    (its own paragraph) is skipped instead of being read as the value.
+    """
+    if lines is None:
+        return None
+    if first_text_block(lines, sep) is None:
+        return None
+    for kind, block in _blocks(lines):
+        if kind == "text" and _LIST_ITEM.match(block[0]):
+            return sep.join(part.strip() for part in block)
+    return first_text_block(lines, sep)
+
+
 def first_fence(lines: list[str] | None, language: str | None = None) -> str | None:
     """Content of the first non-blockquoted fenced block (optionally of a language)."""
     if lines is None:

@@ -74,12 +74,12 @@ code lands.
   `tools/dev/check-family-plugins.py`).
   The filled-example values in the template use the neutral `Apache Foo`
   project rather than a real adopter (#1407).
-- Magpie's own release configuration: `projects/magpie/` holds the filled
-  `release-management-config.md` (ATR for both distribution and vote),
-  `release-build.md`, `release-trains.md`, and `pmc-roster.md`; #1412 also
-  committed `release-management-config.md`, `release-build.md`,
-  `release-trains.md`, and `pmc-roster.md` under
-  `.apache-magpie-overrides/` for the framework checkout's self-adoption.
+- Magpie's own release configuration lives in `.apache-magpie-overrides/`,
+  the layer the release tools read for the framework checkout's self-adoption:
+  the filled `release-management-config.md` (ATR for both distribution and vote,
+  `release_branch_base` `v{X}-{Y}-stable`), `release-build.md`,
+  `release-trains.md`, and `pmc-roster.md`. The former unread copy under
+  `projects/magpie/` is gone.
 - Skills (all ten shipped, all `experimental`, under
   `plugins/magpie-release-management/skills/<alias>/` with
   `skills/release-<alias>` symlinks): `release-prepare`
@@ -152,6 +152,8 @@ code lands.
   `values`) and the Step 1 config metadata (`release-config load`), with
   shared rules (version / RC format, approver roster, ASF identity,
   automated-signing offer, archive destination) implemented once.
+  A config path it reports relative to the project root is written with `/` on every platform, Windows included (#3020).
+  `§ Expected artefact list` is read from the section's first bullet or numbered list, so an intro sentence above the list is not taken for the value; without a list it falls back to the first prose block, and a TODO or template-guidance lead still reads as unset (#3175).
   `render_dist_url` fills `<project>` in `release_dist_url_template` from
   `project_dist_name`, so preflight's `staging_url` / `target_url` carry no
   literal placeholder (#2451).
@@ -162,6 +164,8 @@ code lands.
   Top-level build commands resolve release placeholders; custom builds emit
   their reproducibility record. Per-entry modes describe the checks actually
   run, and a failed outcome cannot propose a staging label.
+  `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
+  When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and
@@ -177,6 +181,14 @@ code lands.
   (`promote verdict` / `render`, #1618), and the `[ANNOUNCE]` body and
   site-bump PR (`announce-draft verdict` / `render`, #1618), each refusing
   (exit `2`) what the skill must refuse.
+  Under `vote_backend = atr`, `vote-draft render --step 2` requires
+  `atr_platform_url`, `--atr-revision` and `--atr-vote-mode` (`email` or
+  `trusted`), derives the vote page (`https://<host>/vote/<atr_project>/<version>`)
+  and file manifest (`https://<host>/manifest/<atr_project>/<version>/<revision>`)
+  links, fills them plus the vote-mode instructions into the default or
+  canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
+  variable, and emits `atr vote start … --body-file <atr_body_file>` with
+  the headerless `atr_vote_body` (#3172).
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
@@ -277,6 +289,12 @@ code lands.
   terminal, or as a macOS / Linux dialog when an agent runs the step — and
   passes it only to that one command's environment, so it never reaches a
   file, the shell history, or the agent's transcript.
+  The ATR client's token never goes on a command line either: rc-cut's ATR
+  staging emits `atr set asf.uid`, `atr set tokens.pat` with no value (it
+  prompts without echoing; `--stdin` reads a pipe) and `atr jwt refresh`
+  ahead of the block when the client is not yet authenticated, and never
+  emits or accepts a command carrying the token itself; the ATR runbook
+  says the same (#3176).
 - **The agent never publishes the release.** Step 10 (promotion) and step
   11 (`[ANNOUNCE]` send + site-bump merge) are the moments of release; the
   agent drafts artefacts, the RM and PMC execute and merge.
@@ -479,13 +497,3 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/release-an
   `tools/release-management/tests/test_audit_report.py` validates
   incomplete records, including the former `case-4-all-required-missing`
   eval case.
-- **Magpie's committed override is the unfilled template.** Per-file
-  `<project-config>` resolution reads
-  `.apache-magpie-overrides/release-management-config.md` in this
-  repository, and that file (added by #1412) is the template's
-  `Apache Foo` example with `release_dist_backend = svnpubsub` and
-  `release_vote_backend = manual`, whereas
-  `projects/magpie/release-management-config.md` carries Magpie's real
-  values (`project_dist_name: magpie`, ATR for both backends).
-  `.apache-magpie-overrides/release-build.md` likewise differs from
-  `projects/magpie/release-build.md`.

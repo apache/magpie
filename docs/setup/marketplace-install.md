@@ -229,18 +229,16 @@ updates:
 
 ## Kiro CLI
 
-Kiro has **no marketplace**: it installs skills one at a time from a GitHub
-subdirectory. Point its *install from GitHub* at the skill you want, on a
-pinned tag:
+Kiro has no `marketplace add`.
+The recommended route is the setup snapshot: `setup` writes `.agents/skills/`, which Kiro CLI 3.7.1 or later reads natively, plus the `.kiro/skills/` relay for older CLIs and the IDE.
+Alternatively, install the repository as a Kiro Power: `kiro-cli powers install <fresh clone>` in the CLI, or **Import power from repository URL** in the IDE.
+The IDE alone can also import one skill, from its real directory URL on a release tag:
 
 ```text
-https://github.com/apache/magpie/tree/0.2.0/skills/setup
+https://github.com/apache/magpie/tree/<tag>/plugins/magpie-setup/skills/setup
 ```
 
-Pin a tag rather than tracking `main` — without a marketplace there is no
-update command later, so what you install is what you keep until you install
-again. [The Kiro harness guide](../adapters/harnesses/kiro.md) covers the guard hook and
-the rest of the wiring.
+[The Kiro harness guide](../adapters/harnesses/kiro.md#installing-magpie) has the steps, what is verified, and the guard hook wiring.
 
 ## Pi
 

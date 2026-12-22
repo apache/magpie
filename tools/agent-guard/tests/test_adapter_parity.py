@@ -32,7 +32,7 @@ import agent_guard
 from agent_guard.harnesses import shell
 
 CORE_DENY = "git commit -m 'x\n\nCo-Authored-By: A <a@b.c>'"
-CHECKOUT_LAUNCH = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x viewer"
+CHECKOUT_LAUNCH = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x viewer"
 PLAIN = "git status"
 COMMANDS = {
     "core-deny": CORE_DENY,
@@ -83,6 +83,19 @@ def _claude_event(command: str) -> dict[str, object]:
         "tool_input": {"command": command},
         "cwd": os.getcwd(),
     }
+
+
+def _codex_plugin_event(command: str) -> dict[str, object]:
+    # Codex adds `turn_id` and `model`; only a no-flag plugin hook sees them without `--codex`.
+    return {**_claude_event(command), "turn_id": "t1", "model": "m"}
+
+
+def _claude_with_model_event(command: str) -> dict[str, object]:
+    return {**_claude_event(command), "model": "m"}
+
+
+def _claude_with_turn_id_event(command: str) -> dict[str, object]:
+    return {**_claude_event(command), "turn_id": "t1"}
 
 
 def _opencode_event(command: str) -> dict[str, str]:
@@ -357,6 +370,27 @@ ADAPTERS = {
         {
             "core-deny": ("deny", "commit-trailer"),
             "checkout-launch": ("ask", "vetted-ops-source"),
+            "plain": ("no-op", ""),
+        },
+    ),
+    # One of the two Codex-only fields is not enough: still the Claude route, which asks.
+    "claude-with-model": Adapter(
+        _invoke_json(None, _claude_with_model_event),
+        _normalise_claude,
+        {"checkout-launch": ("ask", "vetted-ops-source")},
+    ),
+    "claude-with-turn-id": Adapter(
+        _invoke_json(None, _claude_with_turn_id_event),
+        _normalise_claude,
+        {"checkout-launch": ("ask", "vetted-ops-source")},
+    ),
+    # The plugin route (no flag) must answer a Codex event like `--codex`: Codex ignores `ask`.
+    "codex-plugin": Adapter(
+        _invoke_json(None, _codex_plugin_event),
+        _normalise_codex,
+        {
+            "core-deny": ("deny", "commit-trailer"),
+            "checkout-launch": ("deny", "vetted-ops-source"),
             "plain": ("no-op", ""),
         },
     ),

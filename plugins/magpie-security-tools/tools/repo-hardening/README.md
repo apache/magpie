@@ -21,6 +21,7 @@
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
   - [Cloud drafts](#cloud-drafts)
+  - [Publish drafts](#publish-drafts)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -210,6 +211,10 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
 - **Measures without a read.** Where the grant has no read for a setting (collaborators, deploy keys, the OIDC subject format, the private advisory intake, the code scanning default setup), the measure is UNKNOWN with the setting to confirm.
 - **Checkout.** `--repo` is a checkout of the repository.
   The secret checks compare the stored secret names with the secrets the workflows reference.
+  H-RL-08 and H-RL-11 find the jobs that upload to a package registry in the workflows and check their environments:
+  H-RL-08 that the environment deploys only from tags, that a tag ruleset with no bypass blocks updating and deleting those tags, and that a tag ruleset lets only a team (the release managers) create them;
+  H-RL-11 that the environment has required reviewers with prevent self-review, and that the upload job reads the run's approvals to refuse the starter's.
+  Without `--repo` both are UNKNOWN.
   Under the `asf` profile, H-ASF-03 also parses `.asf.yaml` with `yaml_subset.py` (YAML 1.1 booleans; anchors, aliases, tags and a second document are refused) and compares the `github` keys it declares (`protected_branches`, `rulesets` by name, `environments`, `pull_requests`, `enabled_merge_buttons`, `dependabot_alerts`) with the live settings; each difference is listed in the GAP evidence.
   Under other profiles `.asf.yaml` is never opened.
 - **Output.** `--out` writes `{"schema": 1, "profile", "source": "api", "results": [{"id", "status", "evidence", "confirm"}]}` in catalogue order, `confirm` only for UNKNOWN.
@@ -255,7 +260,7 @@ An overlay never touches an expected result except to turn it into UNKNOWN, with
 ### Google Cloud adapter
 
 [`src/repo_hardening/cloud/gcp.py`](src/repo_hardening/cloud/gcp.py) calls only the Google Cloud reads of the closed `vetted-op-cloud` catalogue.
-Its default runner launches `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
+Its default runner launches `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <project>] <operation> name=value …` without a shell; exit codes 2 and 3 (refused) and 4 (the `gcloud` call failed) become `Unknown` with a reason, as does output that is not JSON.
 A CI identity is a service account of the project that a principal of a workload identity pool with the GitHub Actions issuer may impersonate, through `roles/iam.workloadIdentityUser`, `roles/iam.serviceAccountTokenCreator`, `roles/owner` or a custom role on the account, the project or an ancestor.
 Its ID is the account ID (the part of the email before `@`) and its scope the project; every read names the account by its email, and IAM bindings match the member string `serviceAccount:<email>` only.
 Trust combines every active provider of every pool that can impersonate the account: different issuers are `Unknown("multiple issuers on one identity: …")`, and providers with different attribute mappings or conditions leave subjects, pins and conditions `Unknown`.
@@ -339,7 +344,7 @@ Every check command writes the same result file, and `--results` takes one or mo
   then the open measures beyond the target, listed apart.
 - The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
-  The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, or from `--preflight-dir`.
+  The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (the copy under `projects/<key>/` installed for this very tree, then the shared one), or from `--preflight-dir`, which is never replaced by that fallback.
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
@@ -416,7 +421,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
 ```
 
 - **`plan` under `self-admin`.** The GAP measures whose route goes through the API, in the summary's listing order, become numbered steps.
-  Each step holds the exact write command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
+  Each step holds the exact write command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller repo-hardening-apply <op> <args>`, and the read-back command line, `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-apply --save hardening-<plan id>-step-NN-after.json <read-op> <args>`, with the values it must show.
   Most steps also carry a read of the same setting before the write (`hardening-<plan id>-step-NN-before.json`).
   The plan id is random per plan, so a read saved for an earlier plan is never taken for this one.
   Only the writes of the grant are emitted (`apply_settings.APPLY_WRITES`, never `environment-put`), and a test keeps the list equal to the grant in the vetted-ops README.
@@ -461,3 +466,31 @@ uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
 - **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
 
 The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
+
+## Publish drafts
+
+`repo-hardening-apply-publish` drafts trusted publishing from signed release tags for the H-RL-08 to H-RL-13 GAP measures of a summary ([design](https://github.com/apache/magpie/blob/main/docs/designs/2026-12-20-trusted-publishing-hardening.md)).
+The recipes live in [`plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/recipes/publish), one Markdown file per registry (PyPI first), and name the whole-file templates in [`templates/publish/`](https://github.com/apache/magpie/blob/main/plugins/magpie-repo-health/skills/hardening-apply/templates/publish).
+It starts no process, makes no network call and changes no setting.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-apply-publish plan \
+  --summary <scratch>/hardening-summary.json --repository example/project \
+  --keys-url https://downloads.example.org/project/KEYS --build-command 'uv build' \
+  --tag-regex '^v[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$' --release-tag 'v*' \
+  --voted-url 'https://downloads.example.org/project/{tag}' --reviewer alice --reviewer bob \
+  --drafts-dir <workspace>/hardening-publish --out <scratch>/hardening-publish-plan.json
+```
+
+- **Workflows.** `start-<name>-publish.yml` runs on the default branch, checks the tag name, its signature against KEYS and that it is on the default branch, and starts `publish-<name>.yml` on the tag with its run id.
+  The upload workflow checks that run, builds from the tag in a job with no registry identity, compares a final release byte for byte with the voted files after checking their signatures and checksums, attests provenance and an SBOM, and uploads from the only job with `id-token: write`, in the protected environment, after refusing an approval by whoever started the publish.
+  Release candidates are built once and uploaded under their candidate version; `dry_run` (on by default) stops before the upload.
+- **Inputs.** Every value that lands in a workflow is checked first: https URLs without quotes or expansions, a one-line build command without workflow expressions, tag and candidate regular expressions safe after `=~`, two to six reviewer logins, tag patterns, a relative dist directory. An unusable value exits `2` with `error`.
+- **Settings, per profile.** `asf`: `asf-yaml-fragment.yml` (the environment with user reviewers, `prevent_self_review`, tag deployment policies, and a no-bypass ruleset blocking tag update and deletion) and `infra-ticket.md` for the release-managers team and the tag-creation ruleset, which names a team and so stays out of `.asf.yaml` (H-ASF-01).
+  `self-admin`: `settings-steps.md`; the no-bypass ruleset is H-RL-08's recipe in `repo-hardening-apply-settings` (shared with H-BR-07), and the environment, the team and the creation ruleset are by hand, as no grant creates an environment or a team bypass.
+  `delegated`: `admin-request.md`.
+- **Package owners.** `owner-steps.md`, for every profile: the publisher to register on each package given with `--package` (also written to `packages.txt`), the [registration script](../../plugins/magpie-repo-health/skills/hardening-apply/scripts/configure_pypi_trusted_publishers.py) that fills in PyPI's form per package in the owner's own browser session, and, after the first trusted upload, the retirement of the stored token named with `--token-secret`: `infra-token-ticket.md` under `asf`, `admin-token-request.md` under `delegated`, by hand under `self-admin`.
+- **Drafts.** `paths.txt` (the workflows, and `.asf.yaml` under `asf`), `commit-message.txt`, `pr-body.md` (dry run first, then publisher registration, settings and token removal) and, with `--out`, the JSON plan of schema 1.
+- **No voted files.** Without `--voted-url` the compare step is left out and H-RL-13 stays a GAP; a project that does not vote on its artefacts opts out of it.
+
+The tests write the rendered workflows into a checkout and run the audit's file checks on them, run the API checks of H-RL-08 and H-RL-11 on the settings the drafts describe, check every action is pinned by SHA with a version comment, and run zizmor offline when it is installed.

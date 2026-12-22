@@ -40,15 +40,16 @@
 #
 # SHAPE, as in `bump-dev-version.yml`, whose header explains each choice:
 #
-#   prepare  ->  signed candidate commit, then the PR branch moved onto it
-#   open-pr  ->  open the draft PR, or refresh the open one and return it to draft
-#   cleanup  ->  delete the throwaway branch, whatever happened
+#   prepare         ->  signed candidate commit, then the PR branch moved onto it
+#   open-pr         ->  open the PR, or refresh the open one
+#   dispatch-checks ->  start its required checks (`dispatch-pr-ci.yml`)
+#   cleanup         ->  delete the throwaway branch, whatever happened
 #
-# The PR is a draft because GitHub raises no `pull_request` events for what
-# `GITHUB_TOKEN` does, so its checks start only when a maintainer presses
-# *Ready for review*. An update puts an already-ready PR back into draft for
-# the same reason: the new commit has no checks until it is marked ready
-# again. Those checks include the `check-claude-mods` step of `prek`, which
+# GitHub holds the `pull_request` runs of a PR that `GITHUB_TOKEN` opens or
+# updates for approval, so `dispatch-checks` starts the required checks by
+# dispatch and deletes the held runs, for a new PR and for every update, as
+# `dispatch-pr-ci.yml` explains.
+# Those checks include the `check-claude-mods` step of `prek`, which
 # re-checks every mod against the new pin — the point of the bump.
 ---
 name: bump hook npm pins
@@ -176,8 +177,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      url: ${{ steps.open.outputs.url }}
     steps:
       - name: Open the pull request, or refresh the open one
+        id: open
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -195,28 +199,43 @@ jobs:
             echo "Code, 7 days otherwise) — see \`tools/dev/bump-hook-npm-pins.py\`. Later runs"
             echo "update this PR in place until it is merged."
             echo
-            echo "The commit is signed by GitHub. GitHub raises no events for anything"
-            echo "\`GITHUB_TOKEN\` does, so the required checks start out unstarted:"
-            echo "**press *Ready for review* to start them.** The \`prek\` run includes"
-            echo "\`check-claude-mods\`, which re-checks every mod against the new pin."
+            echo "The commit is signed by GitHub. The run that made this commit also started"
+            echo "the required checks, which report back as commit statuses; there is nothing"
+            echo "to approve. The \`prek\` run includes \`check-claude-mods\`, which re-checks"
+            echo "every mod against the new pin."
             echo
             echo "Opened by [\`bump-hook-npm-pins.yml\`](.github/workflows/bump-hook-npm-pins.yml)."
           } > "$RUNNER_TEMP/body.md"
 
+          # The PR's checks start in `dispatch-checks`.
           number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
             --json number --jq '.[0].number // empty')
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --repo "$REPO" --body-file "$RUNNER_TEMP/body.md"
-            # The new commit has no checks yet; back to draft so marking it
-            # ready starts them, as for a fresh bump PR.
-            gh pr ready "$number" --repo "$REPO" --undo || true
+            url=$(gh pr view "$number" --repo "$REPO" --json url --jq .url)
             echo "Updated #$number with the new bump." >> "$GITHUB_STEP_SUMMARY"
           else
-            url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
+            url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
               --title "chore: bump npm pins in prek hooks" \
               --body-file "$RUNNER_TEMP/body.md")
             echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  # The bump PR's own `pull_request` runs are held for approval, for a new PR
+  # and for every update, so this starts its required checks by dispatch (see
+  # `dispatch-pr-ci.yml`).
+  dispatch-checks:
+    name: Start the bump pull request's checks
+    needs: open-pr
+    uses: ./.github/workflows/dispatch-pr-ci.yml  # zizmor: ignore[self-repository]
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
+    with:
+      pr-url: ${{ needs.open-pr.outputs.url }}
 
   cleanup:
     name: Drop the throwaway branch

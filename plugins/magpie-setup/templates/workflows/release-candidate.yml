@@ -54,7 +54,8 @@ on:
 permissions: {}
 
 env:
-  PROJECT: <project>                       # ASF project slug, e.g. foo
+  PROJECT: <project>                       # release skill's project slug, e.g. foo
+  ATR_PROJECT: "<atr-project>"             # release-management-config.md atr_project, else PROJECT
   ARTEFACT_PREFIX: apache-<project>        # apache-<project>-<version>-source.<fmt>
   SOURCE_FORMAT: tar.gz                    # release-build.md → source_archive_format
 
@@ -178,7 +179,7 @@ jobs:
         # https://github.com/apache/tooling-actions — pin by commit SHA.
         uses: apache/tooling-actions/upload-to-atr@<COMMIT_SHA>
         with:
-          project: ${{ env.PROJECT }}
+          project: ${{ env.ATR_PROJECT }}
           version: ${{ needs.build.outputs.version }}
           # files: dist/*   # confirm the current input names with the action's README
 

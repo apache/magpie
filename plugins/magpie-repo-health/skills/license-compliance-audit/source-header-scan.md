@@ -26,7 +26,7 @@ Fetch each as its own command, numbering the saves by the path's line in that fi
 with the path in single quotes:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller license-compliance-audit --save lca-src-<n>.b64 repo-file '<path>' HEAD
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller license-compliance-audit --save lca-src-<n>.b64 repo-file '<path>' HEAD
 ```
 
 Fetch only a path that matches `^[A-Za-z0-9._][A-Za-z0-9._/-]*$` and has no `..` segment;

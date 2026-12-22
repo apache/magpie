@@ -269,7 +269,7 @@ def _guarded_word(text: str) -> str | None:
             continue
         if words:
             seg = Segment(words, text)
-            launch = _uv_launch(seg.argv)
+            launch = _uv_launch(seg.argv) or _launcher_launch(seg.argv)
             if launch and command_name(launch[2]).lower() in _CLOUD_HEADS:
                 return launch[2]
             if seg.argv and (seg.argv[0].lower() in _CLOUD_HEADS or _credential_runner(seg.argv)):
@@ -3097,6 +3097,7 @@ def guard_buildx_security(seg: Segment, cwd: str | None) -> str | None:
 VETTED_ENTRY_POINTS = {
     "vetted-op": "vetted-ops",
     "vetted-op-read": "vetted-ops",
+    "vetted-op-label": "vetted-ops",
     "vetted-op-tracker": "vetted-ops",
     "vetted-op-tracker-batch": "vetted-ops",
     "vetted-op-tracker-batch-unprompted": "vetted-ops",
@@ -3169,11 +3170,66 @@ def _uv_launch(argv: list[str]) -> tuple[str, str | None, str, int] | None:
     return option, base, rest[i], len(argv) - len(rest) + i
 
 
-def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
-    """``(option, base, entry_point, index)`` for a ``uv run --project`` /
-    ``uvx --from`` launch of a vetted dispatcher, or None for any other command.
-    ``index`` is the entry point's position in ``argv``, so the caller can read
-    what the dispatcher was asked to run."""
+#: The protected-cache launcher (tools/vetted-ops/launcher/vetted-op), relative
+#: to the vetted-ops stable directory. It is the only supported way to start a
+#: vetted-ops dispatcher outside the sandbox: it points uv at a cache the
+#: sandbox cannot write, where a bare `uv run` / `uvx` reuses `~/.cache/uv`.
+VETTED_LAUNCHER = "launcher/vetted-op"
+VETTED_LAUNCHER_STABLE = VETTED_STABLE_BASE + "vetted-ops/" + VETTED_LAUNCHER
+#: The ``option`` ``_vetted_launch`` reports for a launcher launch.
+LAUNCHER_OPTION = "launcher"
+#: Entry points the launcher selects with its first argument; with none of
+#: these first, it runs the write dispatcher ``vetted-op``.
+_LAUNCHER_ENTRIES = frozenset(
+    {
+        "vetted-op",
+        "vetted-op-read",
+        "vetted-op-label",
+        "vetted-op-tracker",
+        "vetted-op-tracker-batch",
+        "vetted-op-tracker-batch-unprompted",
+        "vetted-op-git",
+        "vetted-op-checks",
+        "vetted-op-cloud",
+        "vetted-op-approve",
+        "vetted-op-grant",
+        "vetted-ops-codex-rules",
+    }
+)
+
+
+def _launcher_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
+    """``(LAUNCHER_OPTION, "", entry_point, index)`` for a launcher command, or None.
+
+    The tokeniser keeps only the basename in ``argv[0]``; where the launcher
+    was spelled is ``Segment.head``, which :func:`_vetted_launch` takes.
+    """
+    if not argv or argv[0] != "vetted-op":
+        return None
+    if len(argv) > 1 and argv[1] in _LAUNCHER_ENTRIES:
+        return LAUNCHER_OPTION, "", argv[1], 1
+    return LAUNCHER_OPTION, "", "vetted-op", 0
+
+
+def _vetted_launch(argv: list[str], head: str | None = None) -> tuple[str, str, str, int] | None:
+    """``(option, base, entry_point, index)`` for a launch of a vetted
+    dispatcher, or None for any other command.
+
+    A launcher launch reports ``LAUNCHER_OPTION`` and, as ``base``, the
+    directory above the launcher's ``launcher/`` as ``head`` (the command name
+    as written) spells it. A ``uv run --project`` / ``uvx --from`` launch
+    reports that flag and its value. ``index`` is the entry point's position in
+    ``argv``, so the caller can read what the dispatcher was asked to run.
+    """
+    launcher = _launcher_launch(argv)
+    if launcher is not None:
+        option, _, entry, index = launcher
+        if entry not in VETTED_ENTRY_POINTS:
+            return None  # vetted-op-checks and the helpers: nothing to guard
+        written = (head or argv[0]).replace("\\", "/")
+        suffix = "/" + VETTED_LAUNCHER
+        base = written[: -len(suffix)] if written.endswith(suffix) else written
+        return option, base, entry, index
     launch = _uv_launch(argv)
     if launch is None:
         return None
@@ -3181,6 +3237,14 @@ def _vetted_launch(argv: list[str]) -> tuple[str, str, str, int] | None:
     if base is None or entry not in VETTED_ENTRY_POINTS:
         return None
     return option, base, entry, index
+
+
+def _vetted_spelling(entry: str) -> str:
+    """The one spelling of ``entry`` the sandbox exclusion and permission rules name."""
+    tool = VETTED_ENTRY_POINTS[entry]
+    if tool == "vetted-ops":
+        return f"{VETTED_LAUNCHER_STABLE} {entry}"
+    return f"uvx --from {VETTED_STABLE_BASE}{tool} {entry}"
 
 
 _CLOUD_CLIS = frozenset({"aws", "gcloud", "az", "gsutil", "bq"})
@@ -3216,30 +3280,28 @@ def guard_cloud_cli(
         return (
             f"agent-guard[cloud-cli]: `{seg.argv[0]} exec` starts a program with provider credentials "
             "and is refused. For a cloud read use "
-            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+            f"`{VETTED_LAUNCHER_STABLE} vetted-op-cloud --caller <skill> <operation>`."
         )
-    launch = _uv_launch(seg.argv)
+    launch = _launcher_launch(seg.argv) or _uv_launch(seg.argv)
     head = command_name(launch[2]).lower() if launch else seg.argv[0].lower()
     if head not in _CLOUD_HEADS or seg.override():
         return None
     if head in _CLOUD_CLIS:
         return (
             f"agent-guard[cloud-cli]: direct `{head}` calls are refused. For a cloud read use "
-            "`uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud --caller <skill> <operation>`."
+            f"`{VETTED_LAUNCHER_STABLE} vetted-op-cloud --caller <skill> <operation>`."
         )
-    if launch and standalone and not seg.wrapped and not seg.env:
-        _, base, _, index = launch
-        prefix = ["uv", "run", "--project"] if seg.argv[0] == "uv" else ["uvx", "--from"]
-        stable = VETTED_STABLE_BASE + "vetted-ops"
+    if launch and launch[0] == LAUNCHER_OPTION and standalone and not seg.wrapped and not seg.env:
+        index = launch[3]
         # Check the raw prefix too. A leading redirection is absent from argv,
         # and quoted words can miss the harness's literal exclusion and ask rule.
         raw = seg.command.strip()
-        expected = " ".join([*prefix, stable, "vetted-op-cloud"])
-        literal = raw == expected or raw.startswith(expected + " ")
+        expected = f"{VETTED_LAUNCHER_STABLE} vetted-op-cloud"
+        literal = index == 1 and (raw == expected or raw.startswith(expected + " "))
         native = (
-            base in extra_vetted_read_roots
-            and raw.startswith(" ".join(prefix) + " ")
-            and seg.argv[: index + 1] == [*prefix, base, "vetted-op-cloud"]
+            index == 1
+            and any(seg.head == f"{root.rstrip('/')}/{VETTED_LAUNCHER}" for root in extra_vetted_read_roots)
+            and raw.startswith(f"{seg.head} vetted-op-cloud")
         )
         if (literal or native) and not any(
             token.partition("=")[0] in {"--config", "--policy-from"} or _REDIRECTION_RE.fullmatch(token)
@@ -3247,8 +3309,7 @@ def guard_cloud_cli(
         ):
             return None
     return (
-        "agent-guard[cloud-cli]: run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud …` "
-        "or `uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud …` alone, "
+        f"agent-guard[cloud-cli]: run `{VETTED_LAUNCHER_STABLE} vetted-op-cloud …` alone, "
         "with the current checkout's policy and no launcher options or policy overrides."
     )
 
@@ -3266,11 +3327,18 @@ _VETTED_VALUE_OPTIONS = frozenset({"--caller", "--config", "--policy-from", "--s
 #: entry is added with the rule that needs it.
 VETTED_GUARDED_OPS = frozenset({"pr-add-label", "pr-comment"})
 
+#: The entry points that run those writes: `vetted-op`, and `vetted-op-label`,
+#: which runs the label writes without a prompt. A guard sees both alike, and
+#: reads the same policy behind both.
+VETTED_WRITE_ENTRIES = frozenset({"vetted-op", "vetted-op-label"})
+
 
 def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     """``(operation, arguments)`` when ``argv`` launches a ``vetted-op`` operation.
 
-    Only the write dispatcher is recognised: ``vetted-op-read`` and the tracker
+    Only the write dispatchers are recognised: ``vetted-op`` and ``vetted-op-label``,
+    which runs the same label writes without a prompt, so a guard on
+    ``pr-add-label`` sees it from either. ``vetted-op-read`` and the tracker
     entry points run operations no guard has a rule for. Options come before the
     operation and ``--opt=value`` is accepted, as `argparse` accepts them, with
     ``--`` ending them as it does. An option the catalogue does not define ends
@@ -3281,7 +3349,7 @@ def vetted_op_call(argv: list[str]) -> tuple[str, list[str]] | None:
     if launch is None:
         return None
     _option, _base, entry, index = launch
-    if entry != "vetted-op":
+    if entry not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[index + 1 :]
     i = 0
@@ -3343,13 +3411,13 @@ def vetted_policy(
     dispatcher would run agent-authored code before the write is approved.
     Approval of the copy is still the dispatcher's to check.
 
-    Returns None when ``argv`` is not a ``vetted-op`` launch. Otherwise a dict
+    Returns None when ``argv`` launches neither ``vetted-op`` nor ``vetted-op-label``. Otherwise a dict
     with ``upstream_repo`` (``None`` when it is not certain), ``policy`` (the
     file that takes effect), ``policies`` (every candidate path) and ``error``
     (why the target is not certain, if it is not).
     """
     launch = _vetted_launch(argv)
-    if launch is None or launch[2] != "vetted-op":
+    if launch is None or launch[2] not in VETTED_WRITE_ENTRIES:
         return None
     args = argv[launch[3] + 1 :]
     policy_from, given = _vetted_policy_from(args)
@@ -3485,13 +3553,16 @@ def guard_excluded_script_spelling(seg: Segment) -> str | None:
 def _excluded_launch(seg: Segment) -> str | None:
     """The sandbox-excluded command ``seg`` launches, as written, or None.
 
-    That is a user-scope script the exclusion names, or a ``uv run --project`` /
-    ``uvx --from`` launch from a stable ``~/.claude/magpie/…`` link (vetted-ops,
-    adversarial-review and any later tool installed the same way).
+    That is a user-scope script the exclusion names, the vetted-ops launcher
+    under the stable ``~/.claude/magpie/…`` link, or a ``uv run --project`` /
+    ``uvx --from`` launch from such a link (adversarial-review and any later
+    tool installed the same way).
     """
     if not seg.argv:
         return None
     if seg.argv[0] in EXCLUDED_SCRIPTS:
+        return seg.head
+    if seg.argv[0] == "vetted-op" and seg.head.startswith(VETTED_STABLE_BASE):
         return seg.head
     if seg.argv[0] not in ("uv", "uvx"):
         return None
@@ -3576,14 +3647,110 @@ def _bare_base(command: str, option: str, base: str) -> bool:
     return False
 
 
+def _launcher_spelling(
+    seg: Segment, base: str, entry: str, cwd: str | None, extra_vetted_read_roots: Collection[str]
+) -> str | None:
+    """The spelling rule for a launcher launch (see guard_vetted_ops_spelling)."""
+    head = seg.head.replace("\\", "/")
+    if head == VETTED_LAUNCHER_STABLE:
+        # Tokenising drops quotes, but a quoted or escaped `~` is not expanded:
+        # the raw line must carry the bare spelling, and the exclusion matches a
+        # command line only by its start, so not behind `env` / `command` either.
+        bare = re.search(rf"(?:^|[\s;&|(]){re.escape(VETTED_LAUNCHER_STABLE)}(?=\s|$)", seg.command)
+        if bare and not seg.wrapped:
+            return None
+        if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+            return None
+        how = "behind `env` / `command`" if bare else "with a quoted or escaped `~`"
+        return (
+            f"agent-guard[vetted-ops-spelling]: run `{_vetted_spelling(entry)} …` as the whole "
+            f"command with a bare `~`, not {how}: the sandbox exclusion matches only a command "
+            "line that starts with that spelling."
+        )
+    if entry in {"vetted-op-read", "vetted-op-cloud"} and any(
+        base == root.replace("\\", "/").rstrip("/") for root in extra_vetted_read_roots
+    ):
+        # A harness whose own rewrite hook substitutes an absolute stable root.
+        return None
+    # Refused: the stable path spelled any other way (expanded home, `$HOME`),
+    # a bare or relative name (resolved from PATH or the working directory),
+    # and a path inside the working tree, which is a checkout the agent can
+    # edit. Another absolute or `~` path is a harness's own installed plugin
+    # directory and is left to that harness's rules.
+    stable_elsewhere = "/.claude/magpie/" in head or head.startswith(VETTED_STABLE_BASE)
+    is_abs = head.startswith("/") or os.path.isabs(head)
+    relative = not head.startswith("~") and not is_abs
+    checkout = (
+        (is_abs or head.startswith("~"))
+        and not stable_elsewhere
+        and _inside_checkout(os.path.expanduser(head), cwd)
+    )
+    if not (stable_elsewhere or relative or checkout or head.startswith("$")):
+        return None
+    if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+        return None
+    return (
+        f"agent-guard[vetted-ops-spelling]: `{entry}` must be launched as "
+        f"`{_vetted_spelling(entry)} …`, spelled with the literal `~`, not `{seg.head}`. "
+        "The sandbox exclusion and the permission rules name only that spelling: an expanded "
+        "home path runs inside the sandbox, where gh cannot verify TLS, and a checkout path "
+        "runs code the agent can edit, which must never be excluded from the sandbox. "
+        "Re-run it with the `~` form. Override (developing the dispatcher itself): "
+        "MAGPIE_ALLOW_VETTED_PATH=1."
+    )
+
+
+#: The sandbox-readable copy of vetted-ops that `vetted-op-checks` also starts from.
+VETTED_OPS_SANDBOX_COPY = "~/.cache/apache-magpie/vetted-ops/current"
+
+
+def _in_sandbox_grant_plan(seg: Segment, entry: str) -> bool:
+    """Whether ``seg`` is `vetted-op-grant plan` started inside the sandbox, as documented.
+
+    `plan` only reads the policy and the installed example, and it runs inside the
+    sandbox, where the launcher's protected cache is not writable. No exclusion names
+    a uv launch, so the uv cache it reuses cannot steer code outside the sandbox:
+    the risk the launcher rule guards against does not arise. `add`, which writes,
+    stays on the launcher. Only the one spelling the docs give is let through, with
+    nothing else on the line: no other uv option (`--with` would add code), and no
+    argument but `--json`.
+    """
+    expected = ["uv", "run", "--project", VETTED_OPS_SANDBOX_COPY, "vetted-op-grant", "plan"]
+    return (
+        entry == "vetted-op-grant"
+        and seg.argv in (expected, [*expected, "--json"])
+        and _bare_base(seg.command, "--project", VETTED_OPS_SANDBOX_COPY)
+        and not seg.wrapped
+        and not seg.env
+    )
+
+
 def guard_vetted_ops_spelling(
     seg: Segment, cwd: str | None = None, extra_vetted_read_roots: Collection[str] = ()
 ) -> str | None:
-    launch = _vetted_launch(seg.argv)
+    launch = _vetted_launch(seg.argv, seg.head)
     if launch is None:
         return None
     option, base, entry, _index = launch
     tool = VETTED_ENTRY_POINTS[entry]
+    if option == LAUNCHER_OPTION:
+        return _launcher_spelling(seg, base, entry, cwd, extra_vetted_read_roots)
+    if _in_sandbox_grant_plan(seg, entry):
+        return None
+    if tool == "vetted-ops":
+        # A dispatcher started by uv directly reuses `~/.cache/uv`, which the
+        # sandbox can write, so a sandboxed command could change the code that
+        # then runs outside it. Only the launcher points uv at the protected cache.
+        if seg.override("MAGPIE_ALLOW_VETTED_PATH"):
+            return None
+        return (
+            f"agent-guard[vetted-ops-spelling]: start `{entry}` through the launcher, "
+            f"`{_vetted_spelling(entry)} …`, not `{seg.argv[0]} {option} {base}`. "
+            "The launcher runs it from a uv cache the sandbox cannot write; a direct "
+            "`uv run` / `uvx` reuses `~/.cache/uv`, which a sandboxed command can change, "
+            "and the sandbox exclusion no longer names that form. "
+            "Override (developing the dispatcher itself): MAGPIE_ALLOW_VETTED_PATH=1."
+        )
     stable = VETTED_STABLE_BASE + tool
     base = base.rstrip("/")
     if base.startswith("~") and not _bare_base(seg.command, option, base):
@@ -3658,9 +3825,9 @@ _SLASH_COMMAND = re.compile(
 )
 
 
-def _caller_values(argv: list[str], entry: str) -> list[str]:
-    """Every ``--caller`` value after the dispatcher's entry point."""
-    rest = argv[argv.index(entry) + 1 :]
+def _caller_values(argv: list[str], index: int) -> list[str]:
+    """Every ``--caller`` value after the dispatcher's entry point, at ``argv[index]``."""
+    rest = argv[index + 1 :]
     values: list[str] = []
     for i, tok in enumerate(rest):
         if tok == "--":
@@ -3851,10 +4018,10 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     it does not know, or no running skill naming a caller) it allows, as
     before. A known skill that names no caller adds nothing to the allowed set.
     """
-    launch = _vetted_launch(seg.argv)
+    launch = _vetted_launch(seg.argv, seg.head)
     if launch is None or not launch[2].startswith("vetted-op") or not transcript_path:
         return None
-    passed = _caller_values(seg.argv, launch[2])
+    passed = _caller_values(seg.argv, launch[3])
     if not passed:
         return None  # the dispatcher itself refuses a launch with no caller
     if _truthy(os.environ.get(GLOBAL_OFF_ENV)) or _truthy(os.environ.get(CALLER_OVERRIDE_ENV)):
@@ -4525,7 +4692,7 @@ def dispatch(
         )
         if reason:
             return reason
-        if seg.argv and seg.argv[0] in ("uv", "uvx"):
+        if seg.argv and seg.argv[0] in ("uv", "uvx", "vetted-op"):
             # `command_kinds` still tags the label operations a contributed
             # guard enforces, so those reach it like their `gh` form.
             reason = guard_vetted_ops_spelling(seg, cwd, extra_vetted_read_roots) or guard_vetted_ops_caller(
@@ -4586,7 +4753,7 @@ def vetted_ops_ask(command: str, home: str | None = None, extra_roots: Collectio
     # expanded home form, and the roots the harness's own rewrite hook substitutes.
     absolute_roots = {root / ".claude" / "magpie"} | {Path(r).parent for r in extra_roots}
     for seg in split_segments(command):
-        launch = _vetted_launch(seg.argv)
+        launch = _vetted_launch(seg.argv, seg.head)
         if launch is None:
             continue
         _option, base, entry, _index = launch
@@ -4685,7 +4852,7 @@ USAGE_EXIT = 64
 # them and the hook commands stay as they were.
 from .harnesses.antigravity import antigravity_main  # noqa: E402
 from .harnesses.claude import claude_event, main  # noqa: E402
-from .harnesses.codex import codex_main  # noqa: E402
+from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
@@ -4701,7 +4868,8 @@ def cli(argv: list[str] | None = None) -> int:
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
     camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
-    :func:`claude_event`.
+    :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
+    ``model``, which routes it to the Codex handler (no ``ask``).
     ``--opencode`` → the OpenCode adapter (:func:`opencode_main`).
     ``--pi`` / ``--goose`` → the Pi extension and the Goose hook, which use
     the same ``{"command", "cwd"}``
@@ -4743,6 +4911,9 @@ def cli(argv: list[str] | None = None) -> int:
             return ALLOW_EXIT
         if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
             return grok_event(event)
+        # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
+        if isinstance(event, dict) and "turn_id" in event and "model" in event:
+            return codex_event(event)
         return claude_event(event)
     if args and args[0] == "--check":
         return check_main(args[1:])

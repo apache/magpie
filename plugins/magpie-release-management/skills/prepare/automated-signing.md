@@ -45,7 +45,7 @@ Otherwise draft the Infra ticket and the Security Team mail per [`automated-sign
 ## A4 — Propose the workflow PR
 
 Render [`projects/_template/workflows/release-candidate.yml`](../../../magpie-setup/templates/workflows/release-candidate.yml)
-with the project's slug, artefact prefix, source format and `build_command`, placed at `ci_release_workflow`, together with the A5 config diff:
+with the project's slug, ATR project slug, artefact prefix, source format and `build_command`, placed at `ci_release_workflow`, together with the A5 config diff:
 
 ```bash
 prepare signing-render --load <scratch>/signing-load.json --project <project> \

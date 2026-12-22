@@ -214,6 +214,7 @@ pmcs = ["magpie"]
     "pr-list",
     "pr-view",
     "pr-checks",
+    "pr-reopen",
 ]
 
 # pr-management-stats is a read-only dashboard: its reads are saved with
@@ -615,6 +616,9 @@ pmcs = ["magpie"]
     "release-list",
     "repo-pr-search",
     "tags",
+    "wiki-page-put",
+    "wiki-page-get",
+    "wiki-page-list",
 ]
 "security-issue-invalidate" = [
     "advisory-comment",
@@ -670,6 +674,9 @@ pmcs = ["magpie"]
     "rollup-amend-latest",
     "rollup-append",
     "rollup-fold",
+    "release-plan-get",
+    "release-plan-put",
+    "release-plan-issue-get",
 ]
 "security-issue-triage" = [
     "compare-behind",

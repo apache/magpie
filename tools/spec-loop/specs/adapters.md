@@ -69,11 +69,17 @@ by swapping the adapter, not the skill.
 - `tools/maildir/` — private-mail drafting to a local Maildir spool
   (`maildir-draft-create`, plus the read-only `maildir-draft-find` for the
   existing-draft check); an offline alternative to Gmail, selected per
-  project with a per-person override. It is also the vendor home for the
+  project with a per-person override.
+  `maildir-draft-find` lists every matching message in the Drafts Maildir except those with the `T` (trashed) flag,
+  including drafts saved without the `D` flag (Thunderbird, mutt);
+  its `draft_flag` field says whether `D` is set (#3034).
+  It is also the vendor home for the
   local-files `contract:mail-source` backend: `maildir-source-threads`,
   `maildir-source-read` and `maildir-source-thread-url` read a static
   mbox / Maildir / `.eml` directory — forensics, air-gapped triage and
   compliance exports — with no credentials and no network.
+  A part declared `Content-Disposition: attachment` is not the message body even without a filename,
+  unless the message has no other text, and an empty text part does not hide a later one of the same type (#3119).
 - `tools/ponymail/` — public mailing-list archive search.
   An explicit date range is written `dfr=yyyy-mm-dd|dto=yyyy-mm-dd`: with a
   space the search reports 0 hits and no error (#1980).

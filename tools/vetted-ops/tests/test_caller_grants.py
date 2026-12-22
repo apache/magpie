@@ -140,9 +140,9 @@ def _named_calls() -> dict[tuple[str, str], list[str]]:
 
 def test_the_parser_reads_the_call_shapes_the_docs_use() -> None:
     text = (
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage "
         'issue-list-label open "<label>"\n'
-        "uv run --project ~/.claude/magpie/vetted-ops \\\n"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op \\\n"
         "  vetted-op-read --caller security-issue-import \\\n"
         "  --save security-import-index.json issue-list-with-bodies\n"
         "(`vetted-op --caller security-issue-invalidate advisory-comment <GHSA> <file>`)\n"
@@ -150,7 +150,7 @@ def test_the_parser_reads_the_call_shapes_the_docs_use() -> None:
         "vetted-op-read --caller <caller> issue-view <N>\n"
         "vetted-op-read --caller security-issue-sync policy\n"
         "vetted-op-git --dry-run --caller setup-upstream-fix git-commit <file>\n"
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-ops-is-not-an-entry --caller x y\n"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-ops-is-not-an-entry --caller x y\n"
     )
     assert calls(text) == [
         ("security-issue-triage", "issue-list-label"),

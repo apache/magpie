@@ -51,6 +51,7 @@ CONFIG_WRITE_DENIES = (
     "write_file(~/.aws)",
     "write_file(~/.config/gcloud)",
     "write_file(~/.azure)",
+    "write_file(~/.freehand)",
     "write_file(~/.config/apache-magpie/cloud)",
     "write_file(.apache-magpie-overrides/tools/vetted-ops)",
 )

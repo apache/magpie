@@ -55,14 +55,20 @@ The result file every check command writes::
                   "evidence": "...", "confirm": "..."}]}
 
 Standard library only.  The state module is loaded from the framework's
-``plugins/magpie-setup/skills/setup`` directory (or ``--preflight-dir``).
+``plugins/magpie-setup/skills/setup`` directory, else from the per-user
+``~/.cache/apache-magpie/preflight``: this project's own copy under
+``projects/<key>/`` when it was installed for this very tree, else the shared
+one (or ``--preflight-dir``).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import importlib
 import json
+import os
 import re
 import sys
 from collections.abc import Iterable, Mapping
@@ -107,6 +113,8 @@ _PREFLIGHT_CANDIDATES = (
     (4, "plugins/magpie-setup/skills/setup"),
     (5, "magpie-setup/skills/setup"),
 )
+#: Where the pre-flight installs the checker for a marketplace install, relative to home.
+_USER_PREFLIGHT = ".cache/apache-magpie/preflight"
 
 # A route that hands the change to someone else: INFRA (asf), or a request to /
 # a review with the repository, organisation or registry owners.
@@ -711,19 +719,65 @@ def as_json(outcome: Outcome, state: Mapping[str, Any]) -> dict[str, Any]:
 # --- state ----------------------------------------------------------------------
 
 
-def preflight_dir(explicit: Path | None = None) -> Path:
-    """The directory that holds the ``setup_preflight`` package."""
+def _project_preflight(project_root: Path, user_dir: Path) -> Path | None:
+    """The checker installed for exactly this tree under *user_dir*, or None.
+
+    Mirrors ``setup_preflight.layers.import_dir``: the copy lives in
+    ``projects/<sha256 of the resolved root, 16 hex digits>/`` and counts only
+    while its ``root-id`` still names this root's device and inode, so a new tree
+    at an old path does not pick up an old install.
+    """
+    try:
+        real = os.path.realpath(project_root)
+        info = os.stat(real)
+        recorded = (user_dir / "projects" / _project_key(real) / "root-id").read_text(encoding="utf-8")
+    except OSError, ValueError:  # a missing, unreadable or non-UTF-8 root-id is not this tree's install
+        return None
+    if recorded.split() != [str(info.st_dev), str(info.st_ino)]:
+        return None
+    return user_dir / "projects" / _project_key(real)
+
+
+def _project_key(real_root: str) -> str:
+    """The key ``setup_preflight.layers.project_key`` gives *real_root*.
+
+    Repeated here because this tool is standard library only and has to find
+    the checker before it can import ``layers``; the tests compare the two.
+    """
+    return hashlib.sha256(real_root.encode()).hexdigest()[:16]
+
+
+def preflight_dir(explicit: Path | None = None, project_root: Path | None = None) -> Path:
+    """The directory that holds the ``setup_preflight`` package.
+
+    An explicit directory is the only place looked at.  Otherwise the framework
+    candidates come first, then the per-user checker of a marketplace install:
+    the copy installed for *project_root*, then the shared one.
+    """
     if explicit is not None:
         candidates = [explicit]
     else:
         here = Path(__file__).resolve()
         candidates = [here.parents[up] / rel for up, rel in _PREFLIGHT_CANDIDATES if len(here.parents) > up]
+        # A marketplace install has no framework checkout; the pre-flight installs the checker here.
+        # With no resolvable home, only the framework candidates apply.
+        with contextlib.suppress(RuntimeError):
+            user_dir = Path.home() / _USER_PREFLIGHT
+            own = _project_preflight(project_root, user_dir) if project_root is not None else None
+            if own is not None:
+                candidates.append(own)
+            candidates.append(user_dir)
     for candidate in candidates:
         if (candidate / "setup_preflight" / "repo_health_state.py").is_file():
             return candidate
+    where = (
+        str(explicit)
+        if explicit is not None
+        else f"the framework's plugins/magpie-setup/skills/setup or ~/{_USER_PREFLIGHT}"
+    )
     raise InputError(
-        "setup_preflight/repo_health_state.py not found; pass --preflight-dir "
-        "<framework>/plugins/magpie-setup/skills/setup"
+        f"setup_preflight/repo_health_state.py not found in {where}; pass --preflight-dir "
+        "<framework>/plugins/magpie-setup/skills/setup or ~/.cache/apache-magpie/preflight"
     )
 
 
@@ -792,7 +846,12 @@ def _parser() -> argparse.ArgumentParser:
         "--today", type=date.fromisoformat, help="date opt-out expiry is judged on (default: today, UTC)"
     )
     parser.add_argument(
-        "--preflight-dir", type=Path, help="directory holding setup_preflight (default: found)"
+        "--preflight-dir",
+        type=Path,
+        help=(
+            "directory holding setup_preflight (default: the framework's plugins/magpie-setup/skills/setup, "
+            "else ~/.cache/apache-magpie/preflight: this project's copy under projects/<key>/, else the shared one)"
+        ),
     )
     parser.add_argument("--now", type=datetime.fromisoformat, help=argparse.SUPPRESS)
     return parser
@@ -810,7 +869,7 @@ def run(argv: list[str] | None = None) -> tuple[str, dict[str, Any], int]:
         records = [r for path in args.results for r in load_results(path, str(selection["profile"]))]
         config = load_config(args.config) if args.config is not None else {}
         inferred = _read_json(args.project_type, "project type") if args.project_type is not None else None
-        directory = preflight_dir(args.preflight_dir)
+        directory = preflight_dir(args.preflight_dir, args.project_root)
     except InputError as exc:
         return "", {"ok": False, "errors": [str(exc)]}, 1
     answered = bool(args.review_policy) and not config.get("review_policy")

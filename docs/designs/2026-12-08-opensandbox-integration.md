@@ -18,7 +18,7 @@
 
 # OpenSandbox as the whole-agent boundary for 1.0
 
-**Status:** Proposed, not built. Tracks [apache/magpie#2551](https://github.com/apache/magpie/issues/2551).
+**Status:** Proposed. Phase 1 launch-shape documentation is in [`docs/adapters/harnesses/opensandbox.md`](../adapters/harnesses/opensandbox.md); phases 2 to 4 are not built. Tracks [apache/magpie#2551](https://github.com/apache/magpie/issues/2551).
 **Family:** `setup`, `security`.
 **Capability:** `substrate:sandbox`, `capability:platform`.
 
