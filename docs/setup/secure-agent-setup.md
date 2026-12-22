@@ -3382,10 +3382,10 @@ in the `Bash` matcher groups you already have:
 ```
 
 **Disarm is wired to three events, not one.**
-`PreToolUse` fires *before* the permission prompt, so a command the operator rejects has already armed a watcher that `PostToolUse` will never tear down.
-It then lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
+`PreToolUse` fires *before* the permission prompt, so a command that is then refused has already armed a watcher that `PostToolUse` will never tear down.
+Left alone it lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
 The touch that follows lands while no signature waits, which fires the key's OTP slot and types `cccc…` into whatever has focus.
-`PermissionDenied` and `PostToolUseFailure` are the events that fire when a Bash call does not run; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+`PostToolUseFailure` fires when a Bash call fails, and `PermissionDenied` when auto mode refuses one; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
 Each of them takes down the watcher of the command it names (`tool_use_id`) and no other, so a command that ends leaves a parallel one that is still waiting for its touch watched.
 
 **A command in the background stays watched for two minutes.**
@@ -3393,6 +3393,11 @@ Claude Code fires `PostToolUse` as such a command launches, and no hook when it 
 `disarm` recognises it by the `backgroundTaskId` in the payload and leaves the watcher to end by itself, never while something still waits on the key.
 A touch asked for later than that, such as a commit whose hooks run for minutes, has no window: run it in the foreground.
 Within the two minutes an unrelated signature can raise the window too, so read what it says before touching.
+
+**A refused command ends its own watch.**
+No event fires when another `PreToolUse` hook blocks the call or the operator rejects it at the prompt.
+For those the watcher looks for the call's error result in the session transcript, about once a second, and ends itself when it finds one.
+The transcript's format is not documented by Claude Code: if it changes, such a watcher lasts until `MAX_WAIT` again.
 
 On Linux this needs `python3` with PyGObject for the dimmed overlay;
 where that is missing it falls back to a `zenity` dialog. On macOS it
