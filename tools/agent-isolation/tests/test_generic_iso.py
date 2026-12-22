@@ -222,6 +222,60 @@ class TestGenericIsoDirectExec:
         assert res.returncode == 0, res.stderr
         assert _argv(res.stdout) == ["--flag", "value", "positional"]
 
+    def test_codex_disables_login_shells(self, tmp_path: Path) -> None:
+        res = _run_direct(
+            tmp_path,
+            cli_name="codex",
+            extra_cli_args=["exec", "check the environment"],
+        )
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == [
+            "-c",
+            "allow_login_shell=false",
+            "exec",
+            "check the environment",
+        ]
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            ["-c", "allow_login_shell=true"],
+            ["--config", "allow_login_shell=true"],
+            ["--config=allow_login_shell=true"],
+            ["-c=allow_login_shell=true"],
+            ["-callow_login_shell=true"],
+        ],
+    )
+    @pytest.mark.parametrize("position", ["before", "after"])
+    def test_agent_iso_codex_rejects_login_shell_override(
+        self,
+        tmp_path: Path,
+        override: list[str],
+        position: str,
+    ) -> None:
+        args = [*override, "exec"] if position == "before" else ["exec", *override]
+        res = _run_direct(tmp_path, cli_name="codex", extra_cli_args=args)
+
+        assert res.returncode == 2
+        assert "do not override the required allow_login_shell=false setting" in res.stderr
+        assert not res.stdout
+
+    def test_agent_iso_codex_stops_config_scan_at_separator(self, tmp_path: Path) -> None:
+        res = _run_direct(
+            tmp_path,
+            cli_name="codex",
+            extra_cli_args=["exec", "--", "--config=allow_login_shell=true"],
+        )
+
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == [
+            "-c",
+            "allow_login_shell=false",
+            "exec",
+            "--",
+            "--config=allow_login_shell=true",
+        ]
+
     def test_junie_requires_restricted_policy_and_enables_sandbox(self, tmp_path: Path) -> None:
         home = tmp_path / "home"
         sandbox = home / ".junie" / "sandbox.json"
@@ -563,6 +617,117 @@ class TestGenericIsoSourced:
         argv = _argv(res.stdout)
         assert "--settings" not in argv
         assert argv == ["run", "hello"]
+
+    def test_codex_iso_disables_login_shells(self, tmp_path: Path) -> None:
+        _make_fake_cli(tmp_path, "codex")
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/sh",
+            "TERM": "xterm",
+            "LANG": "en_US.UTF-8",
+        }
+        script_body = f'source "{SCRIPT}"\ncodex-iso exec "check the environment"\n'
+        res = subprocess.run(
+            [BASH, "-c", script_body],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == [
+            "-c",
+            "allow_login_shell=false",
+            "exec",
+            "check the environment",
+        ]
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            ["-c", "allow_login_shell=true"],
+            ["--config", "allow_login_shell=true"],
+            ["--config=allow_login_shell=true"],
+            ["-c=allow_login_shell=true"],
+            ["-callow_login_shell=true"],
+        ],
+    )
+    @pytest.mark.parametrize("position", ["before", "after"])
+    def test_codex_iso_rejects_login_shell_override(
+        self,
+        tmp_path: Path,
+        override: list[str],
+        position: str,
+    ) -> None:
+        _make_fake_cli(tmp_path, "codex")
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/sh",
+            "TERM": "xterm",
+            "LANG": "en_US.UTF-8",
+        }
+        args = [*override, "exec"] if position == "before" else ["exec", *override]
+        res = subprocess.run(
+            [
+                BASH,
+                "-c",
+                'source "$1"; shift; codex-iso "$@"',
+                "bash",
+                str(SCRIPT),
+                *args,
+            ],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+
+        assert res.returncode == 2
+        assert "do not override the required allow_login_shell=false setting" in res.stderr
+        assert not res.stdout
+
+    def test_codex_iso_stops_config_scan_at_separator(self, tmp_path: Path) -> None:
+        _make_fake_cli(tmp_path, "codex")
+        env = {
+            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": "/tmp/testhome",
+            "USER": "testuser",
+            "SHELL": "/bin/sh",
+            "TERM": "xterm",
+            "LANG": "en_US.UTF-8",
+        }
+        res = subprocess.run(
+            [
+                BASH,
+                "-c",
+                'source "$1"; shift; codex-iso "$@"',
+                "bash",
+                str(SCRIPT),
+                "exec",
+                "--",
+                "--config=allow_login_shell=true",
+            ],
+            check=False,
+            env=env,
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == [
+            "-c",
+            "allow_login_shell=false",
+            "exec",
+            "--",
+            "--config=allow_login_shell=true",
+        ]
 
     def test_sourced_different_cli_names(self, tmp_path: Path) -> None:
         for cli in ("codex", "cursor", "agy"):

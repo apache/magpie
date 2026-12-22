@@ -151,9 +151,9 @@ The Claude Code and Codex marketplace plugins do not ship it; see [where the wra
 
 A ChatGPT login stored under `~/.codex` works through the wrapper: `codex-iso login status` reports `Logged in using ChatGPT` (verified), and sourcing the wrapper aliases `codex` to `codex-iso`.
 The wrapper starts Codex with `env -i` and a fixed variable list, so an API-key login or a custom `CODEX_HOME` needs `AGENT_ISO_ALLOW="OPENAI_API_KEY CODEX_HOME"` (or `CODEX_API_KEY`) to pass those variables through; [Pi](pi.md) words the equivalent for its own credentials.
-Codex's shell tool runs login shells by default (`allow_login_shell` defaults to `true`), so variables exported in the user's shell startup files come back inside the session.
-In the probe, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the wrapper strips.
-The Codex configuration reference documents `allow_login_shell = false` and `shell_environment_policy`; neither was tried here.
+Codex's shell tool runs login shells by default (`allow_login_shell` defaults to `true`), which would let variables exported in the user's shell startup files come back inside the session.
+The wrapper therefore adds the per-launch override `-c allow_login_shell=false`, after starting Codex with the clean environment.
+The override takes precedence over user and project configuration, applies to both `codex-iso` and `agent-iso codex`, and does not modify either configuration file.
 
 On Windows, run the POSIX isolation layer through WSL when that layer is
 required. Codex's native Windows sandbox and the project policy still apply to
@@ -371,13 +371,14 @@ It also says plugin hooks receive `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT`, and th
 The same session also checked:
 
 - `codex-iso login status`, after sourcing `tools/agent-isolation/agent-iso.sh`, reported `Logged in using ChatGPT`; sourcing aliases `codex` to `codex-iso`.
-- Inside `codex-iso`, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the wrapper strips; Codex's shell tool uses login-shell semantics by default.
+- Before the wrapper supplied `allow_login_shell=false`, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the clean parent environment had stripped; Codex's default login-shell semantics re-imported them from startup files.
 - Codex listed the Magpie skills as `magpie-<family>:<alias>`, for example `magpie-contributor-growth:activity-sweep`.
 - The skill-evals runner with `--cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd <empty directory> --tag local-smoke` on `tools/skill-evals/evals/ci-runner-audit/` passed 4 of 4 cases; the same suite with `--cli "claude -p"` also passed 4 of 4.
 - The framework checkout's own `.codex/config.toml` hook, in a linked worktree after trusting it once in `/hooks`: `codex exec -s workspace-write` ran `git status --short`, and did not run `git commit --dry-run --no-verify -m probe` (Codex logged `Command blocked by PreToolUse hook: agent-guard[no-verify]`).
 
 Not exercised in a live Codex session, and covered by offline tests only: the `magpie-agent-guard` marketplace plugin's hook (the no-flag route, `tests/test_adapter_parity.py` and `tests/test_codex.py`), and the checkout hook's engine-failure path (`tests/test_codex.py`), since a changed hook needs a new trust in `/hooks`.
-Not exercised at all: `allow_login_shell = false`, `shell_environment_policy`, Linux, the IDE and the desktop app.
+The `allow_login_shell=false` launch override is covered by offline wrapper tests but still needs a live Codex recheck.
+Not exercised at all: `shell_environment_policy`, Linux, the IDE and the desktop app.
 
 ### Codex CLI 0.147.0 (2026-12-11)
 
@@ -423,7 +424,7 @@ The Claude checklist is [the verification skill](../../../plugins/magpie-setup/s
 | Sandbox profile and network | `workspace-write`, network disabled, native approval policy and rules; static lint covers these. Claude’s domain allowlist has no equivalent in this profile. |
 | Credential file read restrictions | **Gap:** the Codex profile restricts writes but supplies no equivalent to Claude’s home-directory `denyRead` allowlist. The clean-env wrapper strips inherited secrets but does not block file reads. |
 | User hook registration and scripts | Native plugin or project guard registration; verify `/hooks` trust separately. Claude’s bypass-warning and error-hint scripts are not installed for Codex. |
-| Isolation launcher | Shared `agent-iso codex` exists; its launch and stripped environment still need a live check. |
+| Isolation launcher | Shared `agent-iso codex` starts from the stripped environment and forces `allow_login_shell=false`; argument injection is covered offline, while the resulting live shell environment still needs a Codex recheck. |
 | Runtime version floor | **Gap:** no minimum tested Codex version is declared in `pinned-versions.toml`. Hook support was checked with CLI 0.163.0; this is not a compatibility floor. |
 | Sandbox visibility | Native Codex approvals and sandbox UI; no Magpie status-line equivalent in this profile. |
 | Live denials | Native rule-classification tests are offline evidence. Actual file-read and network denials require separate live probes; a rule result does not prove OS enforcement. |
