@@ -1032,14 +1032,30 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
     project.mkdir()
 
     def run(index):
-        subprocess.run(
+        return subprocess.run(
             ["bash", str(roots[index] / hook)],
             cwd=project,
             env=_hook_env(tmp_path, home, roots[index]),
             input="",
             text=True,
             check=True,
-        )
+            stderr=subprocess.PIPE,
+        ).stderr
+
+    def check_kept(stderr, expected, session):
+        # One line for each link that stays on a version nothing can vouch for.
+        kept = [stable / name for name in links]
+        if cache:
+            kept.append(home / ".cache" / "apache-magpie" / cache / "current")
+        lines = [line for line in stderr.splitlines() if "cannot check whether" in line]
+        assert len(lines) == len(kept), stderr
+        for link in kept:
+            name = link if link.parent == stable else f"/{cache}/current"
+            assert any(
+                f"{versions[expected]} is still installed; " in line
+                and f"{name} stays on it, not {versions[session]}" in line
+                for line in lines
+            ), stderr
 
     def check(expected):
         for name in links:
@@ -1054,7 +1070,7 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
     for index in range(1, len(versions)):
         run(index)
         check(index)
-        run(index - 1)
+        check_kept(run(index - 1), index, index - 1)
         check(index)
 
     # Uninstall the newer version without deleting either cache. Another
@@ -1067,14 +1083,14 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
     ]
     plugins = {f"{plugin}@magpie": installs, "other@magpie": [dict(installs[-1], installPath="/other")]}
     registry.write_text("{invalid")
-    run(0)
+    check_kept(run(0), -1, 0)
     check(-1)
     registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
-    run(0)
+    assert "cannot check whether" not in run(0)
     check(-1)
     installs.pop()
     registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
-    run(0)
+    assert "cannot check whether" not in run(0)
     check(0)
 
     registry.unlink()

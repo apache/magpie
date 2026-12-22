@@ -65,11 +65,13 @@ newest_version() {
 
 # A complete cache can outlive an uninstall. Only allow a downgrade when
 # Claude lists this session's install and no scope still has the old version.
-# Without the launcher or a readable registry, we retain the on-disk comparison.
+# Return 0 when it was removed, 1 when it is still installed, and 2 when that
+# cannot be checked (no launcher, or no usable record of this install): the
+# caller then keeps the on-disk comparison and says so.
 version_was_removed() {
   local registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   local root="${CLAUDE_PLUGIN_ROOT:-}" result
-  [ -n "$root" ] && [ -f "$registry" ] || return 1
+  [ -n "$root" ] && [ -f "$registry" ] || return 2
   result=$(magpie-python -I -S -c '
 import json, sys
 registry, root, previous = sys.argv[1:]
@@ -79,9 +81,15 @@ for installs in plugins.values():
     if any(entry.get("installPath") == root for entry in installs):
         if all(entry.get("version") and entry["version"] != previous for entry in installs):
             print("removed")
+        elif any(entry.get("version") == previous for entry in installs):
+            print("installed")
         break
-' "$registry" "$root" "$1" 2>/dev/null) || return 1
-  [ "$result" = removed ]
+' "$registry" "$root" "$1" 2>/dev/null) || return 2
+  case "$result" in
+    removed) return 0 ;;
+    installed) return 1 ;;
+    *) return 2 ;;
+  esac
 }
 
 # advance_link TARGET LINK VERSION PLUGIN_ROOT COMMAND [ARG...]
@@ -92,7 +100,7 @@ for installs in plugins.values():
 advance_link() (
   local destination=$1 link=$2 version=$3 plugin_root=$4
   shift 4
-  local lock="$link.lock" tries=0 old old_version old_root suffix copy
+  local lock="$link.lock" tries=0 old old_version old_root suffix copy removed=0
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$destination" ]; then
     return 0
   fi
@@ -129,9 +137,13 @@ advance_link() (
       fi
     fi
     if [ -n "$old_version" ] &&
-      [ "$(printf '%s\n' "$old_version" "$version" | newest_version)" = "$old_version" ] &&
-      ! version_was_removed "$old_version"; then
-      return 0
+      [ "$(printf '%s\n' "$old_version" "$version" | newest_version)" = "$old_version" ]; then
+      version_was_removed "$old_version" || removed=$?
+      if [ "$removed" -eq 2 ]; then
+        case "$link" in /*) ;; *) link="$PWD/$link" ;; esac
+        echo "magpie: cannot check whether $old_version is still installed; $link stays on it, not $version" >&2
+      fi
+      [ "$removed" -eq 0 ] || return 0
     fi
   elif [ -e "$link" ]; then
     return 0
