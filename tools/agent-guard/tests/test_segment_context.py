@@ -809,6 +809,9 @@ def test_an_inherited_bash_env_makes_a_shell_string_unknown(root, monkeypatch):
         "git -cuser.name=x commit -m x",
         "git --config-env=user.name=NAME commit -m x",
         "git --bare log",
+        # an option after a redirection word is still git's
+        "git 2>/dev/null --git-dir=/o/.git status",
+        "git >log -c user.name=x commit -m x",
         # a shell that runs a startup file first
         "bash -lc 'gh pr view'",
         "zsh -c 'gh pr view'",
@@ -868,6 +871,8 @@ def test_an_untokenised_line_has_no_known_context(root):
     ("command", "expected"),
     [
         ("git -C sub status", "w/sub"),
+        ("git 2>/dev/null -C sub status", "w/sub"),
+        ("git -C sub 2>err -C x status", "w/sub/x"),
         ("git -C / -C {R}/abs status", "abs"),
         ("cd a && git -C ../b status", "w/b"),
         ("git -C x/y/.. status", "w/x"),

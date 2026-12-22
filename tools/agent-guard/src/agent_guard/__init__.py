@@ -2273,7 +2273,7 @@ def _redirects_itself(seg: Segment) -> bool:
         return True
     if not seg.argv or seg.argv[0] != "git":
         return False
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     for tok in seg.argv[1 : len(seg.argv) if idx is None else idx]:
         if tok == "-c" or (tok.startswith("-c") and not tok.startswith("--")):
             return True
@@ -2401,7 +2401,7 @@ def _may_redirect_later(seg: Segment, cmd: _Command) -> bool:
     if head not in _ENVIRONMENT_PRESERVING_COMMANDS:
         return True
     if head == "gh":
-        sub = gh_subcommand(argv)
+        sub = gh_subcommand(argv, seg.redirections)
         return sub is None or sub[1] not in _READ_ONLY_GH_VERBS
     if head == "git":
         # `git diff --output=.git/config` writes a file
@@ -3930,16 +3930,19 @@ def _command_dir(seg: Segment) -> str | None:
     """The directory ``seg`` acts in: its own (see :func:`split_segments`), moved
     by a ``git [-C <dir>]…`` before the subcommand; None when unknown."""
     cwd = seg.cwd
-    idx = git_subcommand_index(seg.argv)
-    i = 1
-    while idx is not None and i < idx:
-        if seg.argv[i] == "-C" and i + 1 < idx:
+    idx = git_subcommand_index(seg.argv, seg.redirections)
+    if idx is None:
+        return cwd
+    words = [k for k in _argument_indices(seg.argv, seg.redirections) if k < idx]
+    k = 1
+    while k < len(words):
+        if seg.argv[words[k]] == "-C" and k + 1 < len(words):
             # `chdir()` takes a `..` after a symlink physically, and an
             # earlier command may have replaced a directory with one
-            cwd = _resolve_dir(cwd, seg.argv[i + 1], changed=seg.repository_redirected)
-            i += 2
+            cwd = _resolve_dir(cwd, seg.argv[words[k + 1]], changed=seg.repository_redirected)
+            k += 2
             continue
-        i += 1
+        k += 1
     return cwd
 
 
