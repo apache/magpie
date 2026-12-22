@@ -57,6 +57,18 @@ def _git_config(repo: Path, key: str, value: str) -> None:
         "gh issue list --repo apache/magpie",
         "gh search issues foo",
         "gh api repos/apache/magpie/pulls/1",
+        "gh api /repos/apache/magpie/pulls --paginate --jq .number",
+        "gh api repos/apache/magpie --header 'Accept: application/vnd.github+json'",
+        "gh auth status",
+        "gh auth status --active",
+        "gh pr view https://github.com/apache/magpie/pull/12 --comments",
+        "gh pr view 12 -R apache/magpie --json=title,body -q .title",
+        "gh pr list --repo github.com/apache/magpie -L5 --search 'is:open label:x'",
+        "gh pr list -H some-branch",
+        "gh repo view apache/magpie",
+        "gh repo view magpie",
+        "gh run view 12 --log-failed",
+        "gh search prs --repo apache/magpie --merged -- -label:x",
         "git status",
         "git log --oneline -5",
         "git log --oneline -n 5",
@@ -89,6 +101,44 @@ def test_read_only_commands_are_allowed(command: str, repo: Path) -> None:
         "gh api repos/a/b/issues -X POST",
         "gh api graphql -f query=x",
         "gh auth token",
+        # an option that is not on the subcommand's list
+        "gh auth status --show-token",
+        "gh auth status -t",
+        "gh auth status -at",
+        "gh auth status --active=true",
+        "gh auth status --hostname example.com",
+        "gh pr view 1 --web",
+        "gh pr view 1 -cw",
+        "gh api repos/a/b --hostname example.com",
+        "gh api repos/a/b --method GET",
+        "gh api -iXPOST repos/a/b/issues",
+        "gh api -ifbody=x repos/a/b/issues",
+        "gh api repos/a/b --header 'X-Other: x'",
+        # the subcommand is the leading words
+        "gh pr -b view close 123",
+        "gh pr -b view merge 123 --admin",
+        "gh --repo a/b pr view 1",
+        "gh pr",
+        "gh api",
+        # an option in the place of a value, or a missing value
+        "gh pr view 1 --json --web",
+        "gh pr view 1 --json",
+        "gh pr view 1 -R=a/b",
+        # another host
+        "gh api https://example.com/repos/a/b",
+        "gh api //example.com/repos/a/b",
+        "gh api /graphql",
+        "gh api repos/a/b repos/a/c",
+        "gh pr view 1 --repo example.com/a/b",
+        "gh pr view https://example.com/a/b/pull/1",
+        "gh repo view example.com/a/b",
+        "gh repo view git@example.com:a/b",
+        # a filter that reads the environment
+        "gh pr view 1 --json title --jq env.HOME",
+        "gh api repos/a/b --jq=env",
+        # a program named by path
+        "./gh pr view 1",
+        "tools/gh pr view 1",
         "git push origin main",
         "git -c core.pager=evil log",
         "git diff --output=/tmp/x",
@@ -298,6 +348,11 @@ def test_the_users_own_global_config_does_not_prompt(
     subprocess.run(["git", "config", "--file", str(personal), "core.pager", "less"], check=True)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(personal))
     assert copilot.copilot_read_only("git status", str(repo))
+
+
+@pytest.mark.parametrize("command", ["./git status", "tools/git status", "/usr/bin/git status"])
+def test_git_named_by_a_path_prompts(command: str, repo: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(repo))
 
 
 @pytest.mark.parametrize("cwd", [None, "relative/dir", "/no/such/directory"])
