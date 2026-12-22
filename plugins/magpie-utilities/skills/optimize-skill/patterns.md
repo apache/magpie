@@ -122,7 +122,7 @@ cost + a re-injection surface) for a single-field edit.
 **Exemplar.** `feat(github-body-field): tool to rewrite one
 issue-body field without loading the body into agent context` (#412)
 and `feat(github-rollup): append helper for status-rollup comments —
-read/PATCH out of context` (#424). Both move a body/​comment mutation
+read/PATCH out of context` (#424). Both move a body/comment mutation
 behind a deterministic tool that fetches, edits one field, and writes
 back without the body ever entering the agent context.
 
