@@ -256,4 +256,4 @@ Full procedure: [`record-and-summary.md`](record-and-summary.md#summary).
 
 ## Other harnesses
 
-On Codex, Antigravity, Pi, Goose or Copilot CLI, read [`other-harnesses.md`](other-harnesses.md): no `[bypass]` item is applied there.
+On a harness other than Claude Code, read [`other-harnesses.md`](other-harnesses.md): no `[bypass]` item is applied there.
