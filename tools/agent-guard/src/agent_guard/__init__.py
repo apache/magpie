@@ -4293,7 +4293,9 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     allowed = frozenset().union(*known)
     if not allowed:
         return None  # no running skill names a caller
-    wrong = [c for c in passed if c not in allowed]
+    # `maintainer-publish` is for a maintainer's own mid-session change and may be used
+    # alongside a running skill's own callers (without widening that skill's grants).
+    wrong = [c for c in passed if c not in allowed and c != "maintainer-publish"]
     if not wrong:
         return None
     running = ", ".join(f"`{skill}`" for skill in skills)

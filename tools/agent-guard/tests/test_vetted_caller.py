@@ -181,6 +181,12 @@ def test_the_skills_own_caller_is_allowed(skills, tmp_path):
     assert check(t, "security-cve-allocate") is None
 
 
+def test_maintainer_publish_is_allowed_during_a_skill_run(skills, tmp_path):
+    t = write(tmp_path / "s.jsonl", skill_call("magpie-security:cve-allocate"))
+    assert check(t, "maintainer-publish") is None
+    assert check(t, "security-issue-sync")
+
+
 @pytest.mark.parametrize("name", ["issue-sync", "magpie-security:issue-sync"])
 def test_a_skill_is_known_bare_and_by_plugin(skills, tmp_path, name):
     t = write(tmp_path / "s.jsonl", skill_call(name))

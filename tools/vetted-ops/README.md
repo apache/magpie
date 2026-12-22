@@ -586,7 +586,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-delete-fork-branch"]
 # A maintainer's own mid-session change (bounded by the policy's fork, upstream,
 # and pr_base; pr-management-code-review stays limited to git-push-pr-head).
-"maintainer-publish"    = ["git-stage", "git-commit", "git-push-branch", "git-pr-create"]
+"maintainer-publish"    = ["git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create"]
 ```
 
 `mentoring-welcome` needs no operation of its own: it works on upstream issues
