@@ -222,10 +222,10 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   `low-confidence-asf-coupling-pass` work (mechanical cleanup + suppression
   of low-confidence hits for skills declaring `organization: ASF`), the
   catalogue produced 3 asf-coupling warnings. Re-measured at this sync from
-  `skill-and-tool-validate`'s `asf-coupling` warnings, it produces **11 hits
+  `skill-and-tool-validate`'s `asf-coupling` warnings, it produces **9 hits
   across 7 skills**: high-confidence `svn mv` or `dist/release/` in
   `release-archive-sweep` (two), `release-promote` (two) and
-  `release-rc-cut` (three) (remedy adapter or capability
+  `release-rc-cut` (one) (remedy adapter or capability
   flag; the #602 Subversion backend has since shipped in `tools/vcs`
   (#1609), but it covers source control, not the `dist` tree moves these
   skills emit), and a low-confidence bare

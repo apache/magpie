@@ -466,7 +466,9 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    (`issue-search`, `issue-view`) and its Step 2c upstream search
    (`repo-pr-search`, which `security-issue-sync` also runs in Step 1b);
    `security-issue-invalidate` posts the closing GHSA comment
-   (`advisory-comment`).
+   (`advisory-comment`);
+   `security-issue-sync` checks that a fix is on the release branch before it proposes `fix released` (`repo-file`);
+   `security-issue-import` checks after a stopped batch whether a rollup entry of unknown outcome was posted (`issue-comments`, #3258).
    `security-issue-import-from-scan` has its own caller for the import and
    triage steps it reuses: the open-tracker list (`issue-list-with-bodies`),
    the duplicate and precedent searches (`issue-search`, `issue-view`), the

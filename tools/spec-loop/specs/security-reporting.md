@@ -61,6 +61,8 @@ health without navigating the tracker issue-by-issue.
   else the fetch scripts' default; before #1444 the skill ignored the
   configured value, so it could judge freshness from a directory the
   fetch never wrote.
+  A cache older than `tracker_stats_refresh_hours` (default 24) makes the skill propose a fresh fetch,
+  and `tracker_stats_output` is the output path when none is given; both live in `security-tracker-stats.md` (#3255).
   That default is `<tempfile.gettempdir()>/tracker-stats-cache` (honouring
   `$TMPDIR` / `%TEMP%`), not a hardcoded `/tmp` a sandboxed run cannot
   write, and the default output path moved with it (#1752).

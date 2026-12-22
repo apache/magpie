@@ -16,7 +16,7 @@ source: >
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
-  tools/asf-security-dash/.
+  tools/asf-security-dash/, tools/report-store/.
 acceptance:
   - Project-specific integrations live behind adapter modules, not
     hardcoded into skills.
@@ -340,6 +340,12 @@ by swapping the adapter, not the skill.
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
+- `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
+  `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
+  Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:
+  a report built from a private source goes only to a `private` store, and otherwise stays a local file.
+  The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
+  the operations are in [vetted-command-surface.md](vetted-command-surface.md).
 - `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.

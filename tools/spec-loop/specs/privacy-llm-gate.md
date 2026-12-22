@@ -173,7 +173,8 @@ artefact for leakage before emission.
 ## Validation
 
 ```bash
-uv run --project tools/privacy-llm --group dev pytest
+uv run --directory tools/privacy-llm/checker --group dev pytest
+uv run --directory tools/privacy-llm/redactor --group dev pytest
 ```
 
 ## Known gaps
