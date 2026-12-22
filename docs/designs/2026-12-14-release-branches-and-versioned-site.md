@@ -440,8 +440,8 @@ Each item is a separate PR after the PMC agrees.
   Confirm at implementation that the workflow's commits come back `verified`, and that `.asf.yaml` rulesets can limit release-tag creation and install-branch updates to that workflow.
 - [ ] Turn on GitHub immutable releases for `apache/magpie`.
 - [ ] Later, if the PMC wants it: build, sign and upload the archive in CI with [`upload-source-to-atr`](https://github.com/apache/tooling-actions/pull/37) (or an equivalent local action) under ASF automated release signing, after the Infra key ticket and the Security Team notification (`release-prepare automated-signing` drafts both).
-- [ ] RC workflow: on a pushed RC tag on `vX-Y-stable`, verify the tag's signature against `KEYS`, build the source archive with `repro-archive build`, and create its build-provenance attestation; no signing, no upload.
-- [ ] Voter guidance: the `[VOTE]` template lists the four checks that condition a `+1` (RC tag signature, archive signature and checksum, GitHub provenance, identical local rebuild), and `verify-rc` runs `gh attestation verify` alongside its rebuild.
+- [x] RC workflow: on a pushed RC tag on `vX-Y-stable`, verify the tag's signature against `KEYS`, build the source archive with `repro-archive build`, and create its build-provenance attestation; no signing, no upload: [`release-candidate.yml`](../../.github/workflows/release-candidate.yml).
+- [x] Voter guidance, through Magpie's overrides of the two skills: the `[VOTE]` mail lists the four checks that condition a `+1` (RC tag signature, archive signature and checksum, GitHub provenance, identical local rebuild), and `verify-rc` runs `gh attestation verify` alongside its rebuild.
 - [ ] Create `stable`, `v0` and `v0-9` at the `0.9.0` tag once its vote passes.
 - [ ] Test every harness for branch refs (`@stable`) before the install docs name them.
 - [ ] CI: make sure every required check runs on PRs into `v*-test` and `v*-stable`, and that `push` triggers cover them.
