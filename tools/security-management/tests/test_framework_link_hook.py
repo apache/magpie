@@ -143,6 +143,21 @@ def test_the_stable_path_names_the_plugin_tools(tmp_path: Path) -> None:
     assert Path(os.readlink(stable)) == new / "tools"
 
 
+def test_external_link_is_preserved_only_while_its_target_exists(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    stable = home / ".claude" / "magpie" / "security-tools"
+    stable.parent.mkdir(parents=True)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    stable.symlink_to(checkout)
+    root = _plugin(tmp_path, "1.0")
+    _run(home, root)
+    assert stable.readlink() == checkout
+    checkout.rmdir()
+    _run(home, root)
+    assert stable.readlink() == root / "tools"
+
+
 def test_a_real_directory_at_the_stable_path_is_left_alone(tmp_path: Path) -> None:
     home = tmp_path / "home"
     stable = home / ".claude" / "magpie" / "security-tools"

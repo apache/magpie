@@ -1027,10 +1027,14 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
             shutil.copyfile(shipped / path, root / path)
         roots.append(root)
 
+    # The launcher refuses to run in an ancestor of HOME.
+    project = tmp_path / "project"
+    project.mkdir()
+
     def run(index):
         subprocess.run(
             ["bash", str(roots[index] / hook)],
-            cwd=tmp_path,
+            cwd=project,
             env=_hook_env(tmp_path, home, roots[index]),
             input="",
             text=True,
@@ -1053,6 +1057,29 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
         run(index - 1)
         check(index)
 
+    # Uninstall the newer version without deleting either cache. Another
+    # plugin at the same version must not keep this plugin pinned.
+    registry = home / ".claude" / "plugins" / "installed_plugins.json"
+    registry.parent.mkdir(parents=True)
+    installs = [
+        {"installPath": str(roots[i]), "version": versions[i], "scope": scope}
+        for i, scope in [(0, "project"), (-1, "user")]
+    ]
+    plugins = {f"{plugin}@magpie": installs, "other@magpie": [dict(installs[-1], installPath="/other")]}
+    registry.write_text("{invalid")
+    run(0)
+    check(-1)
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    run(0)
+    check(-1)
+    installs.pop()
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    run(0)
+    check(0)
+
+    registry.unlink()
+    run(-1)
+    check(-1)
     # A removed plugin or an incomplete copy must not pin a broken target.
     shutil.rmtree(roots[-1])
     if cache:

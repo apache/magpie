@@ -63,6 +63,28 @@ newest_version() {
   '
 }
 
+# A complete cache can outlive an uninstall. Only allow a downgrade when
+# Claude lists this session's install and no scope still has the old version.
+# Other hosts and unreadable registries retain the on-disk comparison.
+version_was_removed() {
+  local registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+  local root="${CLAUDE_PLUGIN_ROOT:-}" python=magpie-python result
+  [ -n "$root" ] && [ -f "$registry" ] || return 1
+  command -v magpie-python >/dev/null 2>&1 || python=python3
+  result=$("$python" -I -S -c '
+import json, sys
+registry, root, previous = sys.argv[1:]
+with open(registry, encoding="utf-8") as stream:
+    plugins = json.load(stream)["plugins"]
+for installs in plugins.values():
+    if any(entry.get("installPath") == root for entry in installs):
+        if all(entry.get("version") and entry["version"] != previous for entry in installs):
+            print("removed")
+        break
+' "$registry" "$root" "$1" 2>/dev/null) || return 1
+  [ "$result" = removed ]
+}
+
 # advance_link TARGET LINK VERSION PLUGIN_ROOT COMMAND [ARG...]
 # A stable link names a tool in a sibling plugin install. A cache link
 # (empty PLUGIN_ROOT) names a completed copy beside the link itself.
@@ -91,11 +113,11 @@ advance_link() (
     [ "$old" != "$destination" ] || return 0
     old_version=
     if [ -n "$plugin_root" ]; then
-      # Leave operator links (e.g. to a framework checkout) alone.
+      # Keep working operator links, but repair dangling ones.
       suffix=${destination#"$plugin_root"}
       old_root=${old%"$suffix"}
-      [ "$old_root" != "$old" ] && [ "${old_root%/*}" = "${plugin_root%/*}" ] || return 0
-      if [ -d "$old" ]; then
+      if [ -e "$link" ]; then
+        [ "$old_root" != "$old" ] && [ "${old_root%/*}" = "${plugin_root%/*}" ] || return 0
         old_version=$(plugin_version "$old_root")
       fi
     else
@@ -108,7 +130,8 @@ advance_link() (
       fi
     fi
     if [ -n "$old_version" ] &&
-      [ "$(printf '%s\n' "$old_version" "$version" | newest_version)" = "$old_version" ]; then
+      [ "$(printf '%s\n' "$old_version" "$version" | newest_version)" = "$old_version" ] &&
+      ! version_was_removed "$old_version"; then
       return 0
     fi
   elif [ -e "$link" ]; then

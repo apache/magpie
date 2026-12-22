@@ -315,7 +315,12 @@ adopter-facing page.
   and the sandbox copies at `vetted-ops/current` and `framework/current`.
   An older session keeps a newer working target, comparing numeric release components
   and ordering `.devN` builds before their release.
+  When Claude Code lists this installation in `installed_plugins.json` and
+  no scope still has the newer version of that plugin, both links follow
+  the installed version even if the newer cache is complete. Without usable
+  installation records the hooks keep comparing versions on disk.
   A missing target or incomplete copy can be repaired by the next session.
+  External links are preserved while their targets exist.
   `magpie-adversarial-review` additionally publishes a
   `commands/adversarial-review.md` link to the command file generated into
   `tools/adversarial-review/commands/`, which Claude Code exposes as
