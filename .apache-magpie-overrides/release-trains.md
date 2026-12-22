@@ -110,9 +110,11 @@ Snapshot (update in the same change as member joins / rotates):
 
 ## What this means for sync and fix skills
 
-Defaults for the generic skills — no release milestones, no backport labels
-(releases cut from `main` only), no retired milestones, no project-specific
-sync blockers. Template checklist:
+- **Milestones:** each release has one, named after its version (`0.9.0`); a backported fix and its original PR both get the milestone of the line's next release.
+- **Backport labels:** `backport-to-v0-9-test`, for a fix the `0.9.x` line needs; security fixes default to it.
+- **Retired milestones and project-specific sync blockers:** none.
+
+Template checklist:
 
 - Default milestone for a new patch-train security issue.
 - Which backport labels the fix skill should apply by default.
