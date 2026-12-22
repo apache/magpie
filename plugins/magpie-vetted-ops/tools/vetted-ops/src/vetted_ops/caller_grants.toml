@@ -76,6 +76,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step 1b: upstream PRs that mention the tracker, and the
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
+                           # Before `fix released`: whether the fix is on the release branch.
+                           "repo-file",
                            # The release-plan store: the plan's release manager and
                            # cut date, and the tracker added to it (a confirmed write);
                            # with the upstream-issue backend, the public planning
@@ -188,7 +190,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            "repo-file", "repo-file-text",
                            # Rejections ledger: find the ledger issue, and the threads it already records.
-                           "issue-list-label", "issue-comments-contain"]
+                           "issue-list-label", "issue-comments-contain",
+                           # After a stopped batch: whether an unknown rollup entry was posted.
+                           "issue-comments"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
