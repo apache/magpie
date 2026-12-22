@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from setup_preflight import layers
+from setup_preflight import repo_hardening as rh
 from setup_preflight import repo_health_state as rhs
 
 NOW = datetime(2026, 12, 12, 15, 40, tzinfo=UTC)
@@ -527,9 +528,9 @@ def _guide_block(**overrides: object) -> dict:
     block: dict = {
         "status": "paused",
         "started_at": "2026-12-12T15:00:00Z",
-        "learning": {"depth": "targeted", "known_terms": ["SHA pinning"]},
+        "learning": {"depth": "targeted", "known_terms": ["sha-pinning"]},
         "pointer": "memory",
-        "profile": "asf-project",
+        "profile": "asf",
         "project_type": "library",
         "target_level": 3,
         "review_policy": "rtc",
@@ -654,4 +655,51 @@ def test_guide_missing_required_key_is_an_error(missing: str) -> None:
     del block[missing]
     state = {**rhs.empty_state(), "hardening_guide": block}
     with pytest.raises(rhs.StateError, match=missing):
-        rhs.validate(state)
+        rhs.validate_guide(block)
+    with pytest.raises(rhs.StateError, match=missing):
+        rhs.guide(state)
+
+
+def _future_guide_file(project: Path) -> Path:
+    path = rhs.state_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    block = _guide_block(future_key=1, plan=[{"id": "H-BR-01", "level": 1, "status": "pending", "later": 2}])
+    state = {**_state(results={"H-BR-01": "GAP"}), "hardening_guide": block}
+    path.write_text(json.dumps(state), encoding="utf-8")
+    return path
+
+
+def test_an_unknown_guide_key_does_not_stop_load_record_check_or_save(project: Path) -> None:
+    _future_guide_file(project)
+    state = rhs.load(project)
+    updated = rhs.record_check(state, {"H-BR-01": "PASS"}, "2", FP, NOW)
+    rhs.save(project, updated)
+    reloaded = rhs.load(project)
+    assert reloaded["hardening"]["results"] == {"H-BR-01": "PASS"}
+    assert reloaded["hardening_guide"]["future_key"] == 1, "the guide block is kept as it was"
+    with pytest.raises(rhs.StateError, match="future_key"):
+        rhs.guide(reloaded)
+
+
+def test_an_unknown_guide_key_does_not_make_the_check_unreadable_when_due(project: Path) -> None:
+    overrides = project / ".apache-magpie-overrides"
+    overrides.mkdir(exist_ok=True)
+    (overrides / "repo-health-config.md").write_text(
+        "# Repo health\n\n```yaml\nrepo_health:\n  hardening:\n    check_interval_days: 28\n```\n",
+        encoding="utf-8",
+    )
+    _future_guide_file(project)
+    facts = rh.due(project, NOW)
+    assert facts is not None
+    assert facts["reason"] != rh.DUE_STATE_UNREADABLE
+
+
+def test_clear_guide_drops_a_malformed_block() -> None:
+    state = {**rhs.empty_state(), "hardening_guide": {"status": "dormant"}, "other": {"kept": True}}
+    cleared = rhs.clear_guide(rhs.validate(state))
+    assert "hardening_guide" not in cleared and cleared["other"] == {"kept": True}
+
+
+def test_a_guide_block_that_is_not_an_object_still_fails_load() -> None:
+    with pytest.raises(rhs.StateError, match="not an object"):
+        rhs.validate({**rhs.empty_state(), "hardening_guide": []})

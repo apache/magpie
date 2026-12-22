@@ -92,3 +92,4 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `4d1cfbf9` (feat/hardening-guide) | `opus[1m]` | 3 | pass |  |

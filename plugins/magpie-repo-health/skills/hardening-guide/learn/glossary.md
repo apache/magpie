@@ -24,7 +24,7 @@ The terms the step 1 multi-select offers: together they come up in most measures
 ### Branch ruleset
 <!-- id: branch-ruleset -->
 A branch ruleset is a set of rules GitHub enforces on matching branches or tags, such as "changes only through an approved pull request" or "no force-push".
-Rulesets replace the older branch protection rules and can target several branches or tags by pattern.
+Rulesets work alongside the older branch protection rules, which still apply where they are set, and can target several branches or tags by pattern.
 They are enforced by GitHub itself, so they hold when a contributor's or committer's token is compromised.
 A token of an admin or a bypass actor can still get around them, which is why H-BR-10 keeps the list of people who can change the rules short.
 A ruleset can list bypass actors who are exempt; every entry there is a way around the rule.

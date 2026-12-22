@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import types
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -86,10 +87,10 @@ def _start(project: Path, capsys: pytest.CaptureFixture[str], summary_file: Path
 
 
 def test_start_then_show(project, capsys, summary_file):
-    out = _start(project, capsys, summary_file, "--known-term", "CODEOWNERS")
+    out = _start(project, capsys, summary_file, "--known-term", "code-owners")
     assert out["ok"] is True
     assert out["session"]["status"] == "active"
-    assert out["session"]["learning"] == {"depth": "full", "known_terms": ["CODEOWNERS"]}
+    assert out["session"]["learning"] == {"depth": "full", "known_terms": ["code-owners"]}
     assert [i["id"] for i in out["session"]["plan"]] == ["H-BR-01", "H-WF-02", "H-DP-01"]
     assert "Next measure: H-BR-01" in out["recap"]
     code, shown = _run(project, capsys, "show")
@@ -166,10 +167,33 @@ def test_pause_resume_finish_and_pointer(project, capsys, summary_file):
 def test_set_learning(project, capsys, summary_file):
     _start(project, capsys, summary_file)
     code, out = _run(
-        project, capsys, "set-learning", "--depth", "targeted", "--known-term", "SHA", "--known-term", "OIDC"
+        project,
+        capsys,
+        "set-learning",
+        "--depth",
+        "targeted",
+        "--known-term",
+        "sha-pinning",
+        "--known-term",
+        "oidc",
     )
     assert code == 0
-    assert out["session"]["learning"] == {"depth": "targeted", "known_terms": ["SHA", "OIDC"]}
+    assert out["session"]["learning"] == {"depth": "targeted", "known_terms": ["sha-pinning", "oidc"]}
+
+
+@pytest.mark.parametrize("term", ["CODEOWNERS", "SHA pinning", "a--b", "a-", "x" * 41, ""])
+def test_known_terms_must_be_slugs(project, capsys, summary_file, term):
+    code, out = _run(
+        project, capsys, "start", "--summary", str(summary_file), "--depth", "full", "--known-term", term
+    )
+    assert (code, out["ok"]) == (1, False)
+    assert "known term" in out["error"]
+    assert not _state_file(project).exists()
+    _start(project, capsys, summary_file)
+    before = _state_file(project).read_bytes()
+    code, out = _run(project, capsys, "set-learning", "--depth", "brief", "--known-term", term)
+    assert (code, out["ok"]) == (1, False)
+    assert _state_file(project).read_bytes() == before
 
 
 def test_reconcile_reports_changes(project, capsys, summary_file, tmp_path):
@@ -293,3 +317,124 @@ def test_report_after_guide_keeps_guide(project, capsys, summary_file):
         outcome, project, datetime(2026, 12, 21, 11, tzinfo=UTC), preflight_dir(None, project)
     )
     assert rhs.guide(rhs.load(project))["plan"] == out["session"]["plan"]
+
+
+# --- refusals and malformed input -----------------------------------------------
+
+
+def _write_guide_block(project: Path, block: dict) -> Path:
+    rhs = state_module(preflight_dir(None, project))
+    state = rhs.record_check(
+        rhs.empty_state(), {"H-BR-01": "GAP"}, "1", "abc", datetime(2026, 12, 20, tzinfo=UTC)
+    )
+    path = rhs.state_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({**state, rhs.GUIDE_KEY: block, "other_family": {"kept": True}}), encoding="utf-8"
+    )
+    return path
+
+
+MALFORMED = {"status": "paused", "updated_at": "2026-12-20T00:00:00Z", "plan": [], "future_key": 1}
+
+
+@pytest.mark.parametrize("command", ["show", "resume", "pause", "finish"])
+def test_a_malformed_session_is_a_clear_error(project, capsys, command):
+    path = _write_guide_block(project, MALFORMED)
+    before = path.read_bytes()
+    code, out = _run(project, capsys, command)
+    assert (code, out["ok"]) == (1, False)
+    assert "cannot be read" in out["error"] and "future_key" in out["error"]
+    assert path.read_bytes() == before
+
+
+def test_start_refuses_a_malformed_session_unless_replaced(project, capsys, summary_file):
+    _write_guide_block(project, MALFORMED)
+    code, out = _run(project, capsys, "start", "--summary", str(summary_file), "--depth", "full")
+    assert (code, out["ok"]) == (1, False)
+    assert "--replace" in out["error"]
+    out = _start(project, capsys, summary_file, "--replace")
+    assert out["session"]["status"] == "active"
+
+
+def test_discard_clears_a_malformed_session_and_keeps_the_rest(project, capsys):
+    path = _write_guide_block(project, MALFORMED)
+    code, out = _run(project, capsys, "discard")
+    assert (code, out["ok"]) == (0, True), out
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert "hardening_guide" not in after
+    assert after["hardening"]["results"] == {"H-BR-01": "GAP"}
+    assert after["other_family"] == {"kept": True}
+
+
+def test_discard_without_a_session_errors(project, capsys):
+    code, out = _run(project, capsys, "discard")
+    assert (code, out["ok"]) == (1, False)
+
+
+def test_mark_refuses_verified(project, capsys, summary_file):
+    _start(project, capsys, summary_file)
+    before = _state_file(project).read_bytes()
+    code, out = _run(project, capsys, "mark", "--measure", "H-BR-01", "--status", "verified")
+    assert (code, out["ok"]) == (1, False)
+    assert "reconcile" in out["error"]
+    assert _state_file(project).read_bytes() == before
+
+
+@pytest.mark.parametrize("status", ["in_progress", "applied", "opt-out-proposed"])
+def test_defer_refuses_a_measure_not_pending_or_skipped(project, capsys, summary_file, status):
+    _start(project, capsys, summary_file)
+    _run(project, capsys, "mark", "--measure", "H-BR-01", "--status", status)
+    before = _state_file(project).read_bytes()
+    code, out = _run(project, capsys, "defer", "--measure", "H-BR-01")
+    assert (code, out["ok"]) == (1, False)
+    assert status in out["error"]
+    assert _state_file(project).read_bytes() == before
+
+
+@pytest.mark.parametrize("missing", ["priority", "status", "id"])
+def test_a_summary_row_missing_a_field_is_refused(project, capsys, tmp_path, missing):
+    row = _row("H-BR-01", 1)
+    del row[missing]
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps(_summary(row)), encoding="utf-8")
+    code, out = _run(project, capsys, "start", "--summary", str(path), "--depth", "full")
+    assert (code, out["ok"]) == (1, False)
+    assert "results[0]" in out["error"]
+    assert not _state_file(project).exists()
+
+
+def test_a_measure_id_without_a_category_does_not_crash(project, capsys, summary_file, tmp_path):
+    _start(project, capsys, summary_file)
+    fresh = tmp_path / "fresh.json"
+    fresh.write_text(
+        json.dumps(_summary(_row("H-BR-01", 1), {**_row("H-BR-01", 1), "id": "BOGUS"})), encoding="utf-8"
+    )
+    code, out = _run(project, capsys, "reconcile", "--summary", str(fresh))
+    assert code == 0, out
+    assert "BOGUS" in [i["id"] for i in out["session"]["plan"]]
+
+
+@pytest.mark.parametrize("error", [KeyError("priority"), IndexError("list index out of range")])
+def test_unexpected_shapes_become_a_json_error(project, capsys, summary_file, monkeypatch, error):
+    _start(project, capsys, summary_file)
+    before = _state_file(project).read_bytes()
+
+    def broken(*_args):
+        raise error
+
+    monkeypatch.setattr(guide, "reconcile", broken)
+    code, out = _run(project, capsys, "reconcile", "--summary", str(summary_file))
+    assert (code, out["ok"]) == (1, False)
+    assert "unexpected shape" in out["error"]
+    assert _state_file(project).read_bytes() == before
+
+
+@pytest.mark.parametrize("missing", ["DEPTHS", "guide"])
+def test_an_older_checker_is_named(project, capsys, monkeypatch, missing):
+    real = state_module(preflight_dir(None, project))
+    old = types.SimpleNamespace(**{name: getattr(real, name) for name in dir(real) if name != missing})
+    monkeypatch.setattr(guide, "state_module", lambda _directory: old)
+    code, out = _run(project, capsys, "show")
+    assert (code, out["ok"]) == (1, False)
+    assert out["error"] == "the installed checker predates the guide; run setup update"

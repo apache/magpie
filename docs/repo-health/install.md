@@ -114,6 +114,14 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A hardening-audit run that picked the self-admin profile, listed four measures with gaps, one it could not confirm and one opted out, and changed no setting or file](../../assets/quickstart/families/repo-health/hardening-audit.svg)
 
+**Be walked through hardening at your own pace.**
+
+```text
+/magpie-repo-health:hardening-guide
+```
+
+It asks how much you want explained, plans the measures by priority, and can be paused and resumed later; [Hardening guide](hardening-guide.md) has the details.
+
 **Close the hardening gaps you picked.**
 
 ```text

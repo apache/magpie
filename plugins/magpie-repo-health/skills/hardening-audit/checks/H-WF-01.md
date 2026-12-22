@@ -8,7 +8,7 @@ A workflow starts with read-only permissions or none and grants writes only to j
 ## Why it matters
 
 **What it is.** Workflows give their `GITHUB_TOKEN` read-only permissions, or none, and grant write permissions only to the jobs that need them.
-The repository's default for new workflows is read-only too.
+The repository's default token permissions are read-only too; that default applies to every workflow without a `permissions` block, not only to new ones.
 
 **What it protects.** The repository itself: the code, releases, packages and settings the token can write to.
 

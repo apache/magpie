@@ -14,6 +14,7 @@ A registry upload should run only from a release tag that only release managers 
 **If you skip it.** Whoever can push a tag, or start the upload some other way, can publish code that was never reviewed, and the release looks like any other.
 
 **Before you turn it on.** Only members of a release managers team can create release tags, so the team must exist and include everyone who cuts releases; rulesets cannot name single people.
+A repository owned by a personal account has no teams: there the rule can exempt only a role, such as the repository admin role, which in such a repository is the owner alone.
 The upload job gets an environment that accepts only tag deployments, and uploads started by a branch push, a pull request, a schedule or another workflow stop.
 Part of the setup is done by a repository admin by hand.
 

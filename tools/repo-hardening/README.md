@@ -355,7 +355,7 @@ Every subcommand takes `--project-root` and `--preflight-dir`, prints JSON (`ok`
 
 ```bash
 uv run --project tools/repo-hardening repo-hardening-guide start \
-  --summary <scratch>/hardening-summary.json --depth targeted --known-term CODEOWNERS
+  --summary <scratch>/hardening-summary.json --depth targeted --known-term code-owners
 uv run --project tools/repo-hardening repo-hardening-guide mark --measure H-BR-01 --status applied --note "PR 12"
 uv run --project tools/repo-hardening repo-hardening-guide pause
 ```
@@ -363,12 +363,16 @@ uv run --project tools/repo-hardening repo-hardening-guide pause
 - `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given; `--replace` keeps the session's `pointer` answer.
   Without `--summary` it saves the learning choice with an empty plan, so a pause before the first audit keeps it; the first `reconcile` then builds the plan.
 - `show`, `resume`, `finish` and `discard` read or change the session; `discard` removes only the guide block and keeps the audit results.
+  `discard` also removes a block this version cannot read (a key a newer guide added, a damaged value), which the other subcommands refuse with `{"ok": false}`; `start --replace` replaces such a block.
+  The audit only needs the block to be an object, so a block the guide cannot read never stops the audit from recording its results.
 - `pause [--step N]` pauses the session and records the guide step (1 to 7) to pick up from; without `--step` no step is kept, and `resume` clears it.
 - `reconcile --summary FILE` brings the plan in line with a fresh audit and lists what changed.
   Pulled-in measures stay in the plan whatever the target, and deferred ones stay in `later` until they pass.
-- `defer --measure ID` moves a planned measure to `later` and records it in `deferred`; `pull --measure ID [--summary FILE]` moves a measure from `later` into the plan as a pinned `pending` item, at its level from the summary, else from the catalogue.
-- `mark` takes a status from the state module's item statuses and a note of at most 120 characters.
-- `set-learning` changes the depth and known terms, and `set-pointer memory|none` records whether a reminder is kept in a memory store.
+  When the target is lowered, `pending` and `skipped` measures beyond it move to `later`; `in_progress`, `applied` and `opt-out-proposed` ones stay in the plan with their notes.
+- `defer --measure ID` moves a planned `pending` or `skipped` measure to `later` (any other status is refused) and records it in `deferred`; `pull --measure ID [--summary FILE]` moves a measure from `later` into the plan as a pinned `pending` item, at its level from the summary, else from the catalogue.
+- `mark` takes a status from the state module's item statuses other than `verified`, which only `reconcile` sets from a PASS, and a note of at most 120 characters.
+- `set-learning` changes the depth and known terms, and `start` and `set-learning` take each `--known-term` as a glossary slug (lowercase words joined by hyphens, at most 40 characters).
+- `set-pointer memory|none` records whether a reminder is kept in a memory store.
 - A change is saved only after the new block validates; a refusal, or a state file that does not load, leaves the file as it is.
 
 ## Project type

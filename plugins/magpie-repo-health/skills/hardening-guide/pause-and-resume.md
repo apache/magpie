@@ -73,14 +73,16 @@ Step 5 then builds the plan with `reconcile` instead of `start`.
 1. Run Steps 3 and 4 of the skill again: the audit's configuration, profile, project type and checks.
    Ask no project-type question when the type is unchanged; under `asf`, pass the saved `review_policy` as `--review-policy` when the configuration records none.
 2. Run `repo-hardening-guide reconcile --summary <scratch>/hardening-summary.json`.
-3. Show the recap of what changed: each line of `changes` (now verified, back to pending, new within the target, moved to later, dropped as opted out or no longer selected),
+3. Show the recap of what changed: each line of `changes` (now verified, back to pending, new within the target, moved to later, kept in progress beyond the target, dropped as opted out or no longer selected),
    then the `recap` text with the next measure.
    With no changes, say: *nothing changed since the pause.*
    When the profile differs from the saved one, say so first: the routes for the remaining measures change with it.
 4. When the recorded step was 5, show the plan again and ask the Step 5 plan question; otherwise go to Step 6 at the next measure, at the saved depth.
 
 A measure applied before the pause and still GAP stays `applied`: the change may not be merged yet.
-Say so, and ask whether to look at it again now (walk it as if pending) or leave it.
+Say so, and ask whether to look at it again now or leave it.
+To look at it again, first run `repo-hardening-guide mark --measure <ID> --status pending`, then walk it as a pending measure:
+the walk picks the next `pending` or `in_progress` item, so an item left `applied` is skipped.
 
 ## Finishing and discarding
 

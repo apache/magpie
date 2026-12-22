@@ -79,14 +79,14 @@ def test_no_target_puts_everything_in_plan():
 
 
 def test_new_session_block_is_valid_state():
-    block = guide.new_session(summary(row("H-BR-01", 1), row("H-BR-08", 5)), "targeted", ["SHA pinning"], NOW)
+    block = guide.new_session(summary(row("H-BR-01", 1), row("H-BR-08", 5)), "targeted", ["sha-pinning"], NOW)
     assert block["status"] == "active"
     assert block["pointer"] == "unasked"
-    assert block["learning"] == {"depth": "targeted", "known_terms": ["SHA pinning"]}
+    assert block["learning"] == {"depth": "targeted", "known_terms": ["sha-pinning"]}
     assert block["target_level"] == 3
     assert block["started_at"] == block["updated_at"] == "2026-12-21T10:00:00Z"
     rhs = state_module(preflight_dir())
-    rhs._validate_guide(block)
+    rhs.validate_guide(block)
 
 
 def session(*rows: dict, target: int | None = 3) -> dict:
@@ -159,7 +159,7 @@ def test_reconcile_refreshes_summary_fields_and_stays_valid():
     assert new["profile"] == "contributor"
     assert new["target_level"] == 2
     assert new["audit_checked_at"] == "2026-12-22T09:30:00Z"
-    state_module(preflight_dir())._validate_guide(new)
+    state_module(preflight_dir()).validate_guide(new)
 
 
 def test_reconcile_does_not_mutate_input():
@@ -213,18 +213,46 @@ def test_recap_when_nothing_left():
     assert "H-BR-01" not in guide.recap(block).split("Next")[-1]
 
 
-def test_reconcile_lowered_target_moves_open_items_to_later():
-    block = session(row("H-BR-01", 3), row("H-BR-02", 3), row("H-BR-03", 3), row("H-BR-04", 1))
-    block = guide.mark(block, "H-BR-01", "in_progress", None, NOW)
+def test_reconcile_lowered_target_moves_pending_and_skipped_to_later():
+    block = session(row("H-BR-02", 3), row("H-BR-03", 3), row("H-BR-04", 1))
     block = guide.mark(block, "H-BR-02", "skipped", None, NOW)
     new, changes = guide.reconcile(
         block,
-        summary(row("H-BR-01", 3), row("H-BR-02", 3), row("H-BR-03", 3), row("H-BR-04", 1), target=1),
+        summary(row("H-BR-02", 3), row("H-BR-03", 3), row("H-BR-04", 1), target=1),
         LATER,
     )
     assert [i["id"] for i in new["plan"]] == ["H-BR-04"]
-    assert new["later"] == ["H-BR-01", "H-BR-02", "H-BR-03"]
-    assert any("H-BR-01" in line and "later" in line for line in changes)
+    assert new["later"] == ["H-BR-02", "H-BR-03"]
+    assert any("H-BR-02" in line and "later" in line for line in changes)
+
+
+def test_reconcile_lowered_target_keeps_in_progress_with_its_note():
+    block = session(row("H-BR-01", 3), row("H-BR-04", 1))
+    block = guide.mark(block, "H-BR-01", "in_progress", "Branch pushed, PR not opened.", NOW)
+    new, changes = guide.reconcile(block, summary(row("H-BR-01", 3), row("H-BR-04", 1), target=1), LATER)
+    kept = next(i for i in new["plan"] if i["id"] == "H-BR-01")
+    assert (kept["status"], kept["note"]) == ("in_progress", "Branch pushed, PR not opened.")
+    assert "H-BR-01" not in new["later"]
+    assert any("H-BR-01" in line and "kept" in line for line in changes)
+    state_module(preflight_dir()).validate_guide(new)
+
+
+@pytest.mark.parametrize("status", ["in_progress", "applied", "verified", "opt-out-proposed"])
+def test_defer_refuses_work_in_flight_or_done(status):
+    block = guide.mark(session(row("H-BR-01", 1)), "H-BR-01", status, None, NOW)
+    with pytest.raises(ValueError, match=status):
+        guide.defer(block, "H-BR-01", LATER)
+
+
+def test_defer_accepts_skipped():
+    block = guide.mark(session(row("H-BR-01", 1)), "H-BR-01", "skipped", None, NOW)
+    assert guide.defer(block, "H-BR-01", LATER)["later"] == ["H-BR-01"]
+
+
+def test_plan_order_tolerates_an_id_without_a_category():
+    bogus = {**row("H-BR-01", 1), "id": "BOGUS", "category": None}
+    new, _ = guide.reconcile(session(row("H-BR-01", 1)), summary(row("H-BR-01", 1), bogus), LATER)
+    assert [i["id"] for i in new["plan"]] == ["H-BR-01", "BOGUS"]
 
 
 def test_reconcile_lowered_target_keeps_applied_and_opt_out_proposed():
@@ -249,7 +277,7 @@ def test_reconcile_refreshes_level_and_resorts():
     block = session(row("H-BR-01", 3), row("H-WF-01", 2))
     new, _ = guide.reconcile(block, summary(row("H-BR-01", 1), row("H-WF-01", 2)), LATER)
     assert [(i["id"], i["level"]) for i in new["plan"]] == [("H-BR-01", 1), ("H-WF-01", 2)]
-    state_module(preflight_dir())._validate_guide(new)
+    state_module(preflight_dir()).validate_guide(new)
 
 
 # --- sessions saved before the audit, defer and pull ------------------------------
@@ -261,7 +289,7 @@ def test_new_session_without_summary_is_valid_and_empty():
     for key in ("profile", "project_type", "target_level", "review_policy", "audit_checked_at"):
         assert block[key] is None
     assert block["learning"] == {"depth": "full", "known_terms": ["branch-ruleset"]}
-    state_module(preflight_dir())._validate_guide(block)
+    state_module(preflight_dir()).validate_guide(block)
     assert "not built yet" in guide.recap(block)
 
 
@@ -281,7 +309,7 @@ def test_reconcile_on_an_empty_plan_appends_every_open_measure_within_target():
     assert new["later"] == ["H-BR-08"]
     assert new["target_level"] == 3 and new["profile"] == "self-admin"
     assert len(changes) == 2
-    state_module(preflight_dir())._validate_guide(new)
+    state_module(preflight_dir()).validate_guide(new)
 
 
 def test_defer_moves_item_to_later_and_records_it():
@@ -289,7 +317,7 @@ def test_defer_moves_item_to_later_and_records_it():
     assert [i["id"] for i in block["plan"]] == ["H-WF-02"]
     assert block["later"] == ["H-BR-01"]
     assert block["deferred"] == ["H-BR-01"]
-    state_module(preflight_dir())._validate_guide(block)
+    state_module(preflight_dir()).validate_guide(block)
 
 
 def test_defer_unknown_raises():
@@ -303,7 +331,7 @@ def test_pull_moves_later_into_plan_pinned_in_order():
     assert [i["id"] for i in block["plan"]] == ["H-BR-01", "H-WF-02", "H-BR-08"]
     assert block["plan"][2]["pinned"] is True and block["plan"][2]["status"] == "pending"
     assert block["later"] == []
-    state_module(preflight_dir())._validate_guide(block)
+    state_module(preflight_dir()).validate_guide(block)
 
 
 def test_pull_of_a_deferred_measure_clears_deferred():

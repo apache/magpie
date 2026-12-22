@@ -37,9 +37,9 @@ configured.  The layout, with one block per family:
         "status": "paused",
         "started_at": "2026-12-12T15:00:00Z",
         "updated_at": "2026-12-12T15:40:00Z",
-        "learning": {"depth": "targeted", "known_terms": ["SHA pinning"]},
+        "learning": {"depth": "targeted", "known_terms": ["sha-pinning"]},
         "pointer": "memory",
-        "profile": "asf-project",
+        "profile": "asf",
         "project_type": "library",
         "target_level": 3,
         "review_policy": "rtc",
@@ -58,6 +58,9 @@ Optional: `deferred` (IDs the user moved to `later`, kept there whatever the tar
 (pulled in from `later`, kept in the plan whatever the target).
 `record_check` never touches it.
 `note` and `known_terms` must never hold a secret, a token or a setting value.
+`load` checks only that the block is an object, so a block a newer guide wrote
+(or a damaged one) never stops the audit's bookkeeping; `validate_guide` holds
+the full check, which `record_guide` and `guide` run before the block is used.
 
 A missing file reads as the empty state.  A file that cannot be parsed, or
 that carries another `schema_version`, raises `StateError` on load, and
@@ -196,6 +199,9 @@ def validate(state: object) -> State:
 
     Top-level keys other than `schema_version` and `hardening` are kept as
     they are, so a block another skill adds later survives a write from here.
+    The guide block is checked only for being an object: its full check
+    (`validate_guide`) runs where the block is used, so a key a newer guide
+    adds never makes the file unreadable for the audit.
     """
     if not isinstance(state, dict):
         raise StateError("the state is not a JSON object")
@@ -219,8 +225,8 @@ def validate(state: object) -> State:
             raise StateError(f"`hardening.{key}` is not a string")
     _validate_results(hardening.get("results", {}))
     _validate_answers(hardening.get("external_answers", {}))
-    if GUIDE_KEY in state:
-        _validate_guide(state[GUIDE_KEY])
+    if GUIDE_KEY in state and not isinstance(state[GUIDE_KEY], dict):
+        raise StateError(f"`{GUIDE_KEY}` is not an object")
     return state
 
 
@@ -262,7 +268,8 @@ def _check_choice(key: str, value: object, allowed: frozenset[str]) -> None:
         raise StateError(f"`{GUIDE_KEY}.{key}` is {value!r}, not one of {', '.join(sorted(allowed))}")
 
 
-def _validate_guide(block: object) -> None:
+def validate_guide(block: object) -> None:
+    """`StateError` naming the first problem when `block` is not a valid guide session."""
     if not isinstance(block, dict):
         raise StateError(f"`{GUIDE_KEY}` is not an object")
     unknown = sorted(set(block) - _GUIDE_KEYS)
@@ -476,9 +483,18 @@ def record_suggestion(state: Mapping[str, object], now: datetime, fingerprint: s
 
 
 def guide(state: Mapping[str, object]) -> dict[str, Any] | None:
-    """The hardening guide block of `state`, or `None` when no session was recorded."""
-    block = state.get(GUIDE_KEY)
-    return block if isinstance(block, dict) else None
+    """The hardening guide block of `state`, or `None` when no session was recorded.
+
+    A recorded block that fails `validate_guide` raises `StateError`: a
+    session is never used in a shape this version does not understand.
+    """
+    if GUIDE_KEY not in state:
+        return None
+    block = state[GUIDE_KEY]
+    if not isinstance(block, dict):
+        raise StateError(f"`{GUIDE_KEY}` is not an object")
+    validate_guide(block)
+    return block
 
 
 def record_guide(state: Mapping[str, object], block: Mapping[str, object], now: datetime) -> State:
@@ -490,12 +506,13 @@ def record_guide(state: Mapping[str, object], block: Mapping[str, object], now: 
     updated = copy.deepcopy(dict(state))
     recorded = copy.deepcopy(dict(block))
     recorded["updated_at"] = format_timestamp(now)
+    validate_guide(recorded)
     updated[GUIDE_KEY] = recorded
     return validate(updated)
 
 
 def clear_guide(state: Mapping[str, object]) -> State:
-    """A copy of `state` without the guide session."""
+    """A copy of `state` without the guide session, whether or not the block passes `validate_guide`."""
     updated = copy.deepcopy(dict(state))
     updated.pop(GUIDE_KEY, None)
     return validate(updated)

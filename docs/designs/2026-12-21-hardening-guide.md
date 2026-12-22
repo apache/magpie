@@ -32,7 +32,7 @@
 
 # Hardening guide: a paced, explained, resumable path through repository hardening
 
-Status: draft for approval.
+Status: accepted.
 
 ## Intent
 
@@ -101,6 +101,7 @@ start ─► saved session? ─yes─► resume / start over / discard
 Read the guide block of the state file.
 With a paused session, show a short recap (learning choice, profile, project type, target level, done / remaining counts, the next measure) and ask: resume, start over (keeps the learning choice), or discard.
 Before resuming, re-run the audit (Step 4) and reconcile the plan (see *Reconciling*).
+Start over is `start --replace`, which keeps the learning choice and the answer to the pointer question.
 
 **Step 1 — Learning choice.** One structured question:
 
@@ -124,9 +125,9 @@ Recording `project_type` or `review_policy` in `repo-health-config.md` stays the
 Under `full` / `targeted`, explain PASS / GAP / UNKNOWN / OPTED-OUT once, before the results.
 
 **Step 5 — Plan by priority.**
-`repo-hardening-guide plan` builds the plan from the summary: the GAP and UNKNOWN measures within the target, ordered by priority level, then category, then ID; measures beyond the target are listed apart as "later".
+`repo-hardening-guide start` builds the plan from the summary: the GAP and UNKNOWN measures within the target, ordered by priority level, then category, then ID; measures beyond the target are listed apart as "later".
 Show the plan grouped by level ("Critical — do now", "Essential — before the next release", …) with one line each, and how many steps there are.
-The user may accept it, drop measures to "later", or pull a "later" one in.
+The user may accept it, drop measures to "later" (`defer`, recorded in `deferred`), or pull a "later" one in (`pull`, which flags the item `pinned` so it stays in the plan whatever the target); `reconcile` leaves both choices in place until the measure passes.
 
 **Step 6 — Walk the plan.** For each measure in order:
 
@@ -142,7 +143,9 @@ A measure becomes `verified` only when a later audit reads it as PASS.
 ### Pausing
 
 Every structured question from Step 1 on includes *Pause here*, and the user can say "pause" / "stop" at any point.
-Pausing calls `repo-hardening-guide pause`, which saves the session with status `paused`, and prints a recap: what is done, what is in flight, the next measure, and how to resume (run the guide again).
+Pausing calls `repo-hardening-guide pause --step N`, which saves the session with status `paused` and the guide step (1 to 7) to pick up from, and prints a recap: what is done, what is in flight, the next measure, and how to resume (run the guide again).
+A pause before the audit has run keeps the learning choice only: `start` without a summary saves the choice with an empty plan, and the first `reconcile` builds the plan.
+`resume` clears the saved step.
 A pause in the middle of `hardening-apply` keeps whatever apply already did (a local commit, a drafted PR) and records the measure as `in_progress` with a note.
 
 ### Reconciling on resume
@@ -183,15 +186,17 @@ A new top-level block in `repo-health-state.json`, `hardening_guide`, with its o
 "hardening_guide": {
   "status": "paused",
   "started_at": "…Z", "updated_at": "…Z",
-  "learning": {"depth": "targeted", "known_terms": ["ruleset", "codeowners"]},
+  "learning": {"depth": "targeted", "known_terms": ["branch-ruleset", "code-owners"]},
   "profile": "self-admin", "project_type": "publishing", "target_level": 4,
   "review_policy": null,
   "audit_checked_at": "…Z",
   "plan": [
     {"id": "H-WF-04", "level": 1, "status": "applied", "note": "PR drafted", "at": "…Z"},
-    {"id": "H-BR-01", "level": 1, "status": "pending"}
+    {"id": "H-BR-01", "level": 1, "status": "pending", "pinned": true}
   ],
-  "later": ["H-BR-08"]
+  "later": ["H-BR-08"],
+  "deferred": ["H-BR-08"],
+  "step": 6
 }
 ```
 
@@ -216,7 +221,7 @@ The state block records `"pointer": "memory" | "none" | "unasked"` so the questi
 ### The `repo-hardening-guide` command
 
 In `tools/repo-hardening`, stdlib only like its siblings, with tests:
-`plan` (summary → plan), `show` (recap as JSON and text), `mark --measure ID --status S [--note]`, `pause`, `resume`, `reconcile --summary`, `discard`, `set-learning`.
+`start` (summary → plan; without a summary, the learning choice alone), `show` (recap as JSON and text), `mark --measure ID --status S [--note]`, `pause [--step N]`, `resume`, `reconcile --summary`, `defer` / `pull`, `finish`, `discard`, `set-learning`, `set-pointer`.
 It loads and saves the state through the `repo_health_state` module, as `repo-hardening-report` does.
 
 ### Optional pre-flight hint

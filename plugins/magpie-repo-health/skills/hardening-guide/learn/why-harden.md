@@ -16,7 +16,8 @@ Whoever can push to the default branch, or move a release tag, decides what the 
 In 2021 two malicious commits were pushed to the PHP source repository under the names of two core developers, after the project's own git server was compromised
 ([announcement](https://news-web.php.net/php.internals/113838)).
 On a hosted forge such as GitHub the matching route is a stolen maintainer token, and branch and tag rules that only an approved pull request can satisfy stop it; see the branches page.
-Required signed commits would also have shown that the authorship was forged.
+Part of the problem was that unsigned commits could carry real developers' names with nothing to show they were not theirs;
+requiring signed commits makes such forged authorship easier to spot, though signing alone would not have stopped the push.
 
 **Stealing secrets from CI.**
 A workflow holds the tokens that publish packages, push images and reach cloud accounts.
