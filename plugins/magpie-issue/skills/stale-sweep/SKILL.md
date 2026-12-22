@@ -305,7 +305,8 @@ label changes, milestone changes, status changes, body edits) in the last
 | JIRA | JQL: `project = <issue-tracker-project> AND status != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
 | Other | Project-specific query from `<project-config>/issue-tracker-config.md` |
 
-After the fetch, apply any label or component filter from the selector.
+Unless given issue numbers, drop issues with an `exclude_labels` label,
+then apply the selector's filter, else `default_component_filter`.
 
 **Echo the candidate list back to the user** and ask for confirmation
 before proceeding to Step 2. The confirmation message must include:
@@ -316,8 +317,7 @@ before proceeding to Step 2. The confirmation message must include:
   and `close_days`.
 - A prompt: `Proceed with sweep? [yes / cap-to-<N>:20 / cancel]`.
 
-This catches an overly broad pool and lets the maintainer reduce scope
-before the per-issue work starts.
+This lets the maintainer narrow the pool early.
 
 **Cap at 50 per session.** If the pool exceeds 50, tell the user and ask
 them to narrow with `stale component:`, `stale label:`, or
