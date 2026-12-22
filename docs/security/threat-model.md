@@ -581,7 +581,7 @@ The intended readers are:
 
 In scope for this document:
 
-- the fifteen skills in the [security workflow skill family](README.md#skills);
+- the skills in the [security workflow skill family](README.md#skills);
 - the privacy-LLM tooling (redactor + checker) those skills invoke
   on inbound content;
 - the agent host's sandbox configuration in [`.claude/settings.json`](../../.claude/settings.json)
