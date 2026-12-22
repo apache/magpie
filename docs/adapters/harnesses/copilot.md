@@ -257,7 +257,7 @@ What the hook decides, per shell call:
 | Command | Decision |
 |---|---|
 | Matches an agent-guard rule (push gates, trailers, ...) | `deny` with the reason |
-| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log` with only the options listed for that subcommand, in a repository whose own config names no program git would run, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
+| One simple read-only call: `gh pr view`, `gh issue list`, `gh search issues` or `git status/diff/log` with only the options listed for that subcommand (`git` also needs a repository whose own config names no program git would run), `gh api` on a REST path with only its listed read options, `vetted-op-read` | `allow` — no prompt |
 | Anything else, including every write and any compound command | no opinion — Copilot's normal prompt |
 
 Writes keep exactly one confirmation: the sync **apply gate**. Never pass
@@ -273,9 +273,20 @@ make that unforgeable.
 - Command hooks are fail-closed on a crash and fail-open on a timeout, so a
   verified denial after install is part of [Verify](#verify).
 - `allow` is emitted only for a single simple command: any shell metacharacter,
-  redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
-  or write-shaped `gh api` flag falls back to the prompt, and so does a
+  redirection, substitution, glob character (`*`, `?`, `[`) or `-c` config override
+  falls back to the prompt, and so does a
   `vetted-op-read` launch whose launcher path or entry-point words are quoted.
+- Only the bare command names `gh` and `git` skip the prompt; a path such as `./gh` or `/usr/bin/git` gets it.
+- A `gh` read starts with its subcommand words, with no option before them,
+  and carries only options on that subcommand's own list, compared by exact name.
+  An abbreviation, a cluster (`-cw`), a value written onto a short option (`-L5`, `-R=owner/repo`) and `--web` get the prompt.
+  So does a separate value that starts with `-`: write `--search=-label:bug`.
+- `gh api` takes one REST path and only `--jq`/`-q`, `--template`/`-t`, `--paginate`, `--slurp`, `--cache`,
+  and `--method GET` or `-X GET`. Every other option, a full URL and `graphql` get the prompt.
+- A `--jq` expression that uses jq's `env` gets the prompt, since it reads the environment `gh` runs in.
+- `--repo`/`-R`, a repository argument or a URL that names a host other than `github.com` gets the prompt.
+- `gh auth status` prompts with any arguments, as it does under [Codex](codex.md) and [Antigravity](antigravity.md):
+  `--show-token` prints the credential.
 - `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie
@@ -321,7 +332,7 @@ Claude-compatible shapes are accepted).
 ## Doctor
 
 Run [Verify](#verify) first, then diagnose in the live session: a prompt on a
-read-only `gh`/`git` call means the hook did not run (wrong path, hooks
+plain read such as `gh pr view 1` or `git status` means the hook did not run (wrong path, hooks
 disabled, untrusted folder); a missing `deny` means the same. Report native
 approval and network failures separately from hook failures.
 

@@ -569,9 +569,12 @@ PascalCase `PreToolUse` payload is accepted too).
 The adapter prints one JSON decision on stdout and exits `0`:
 
 - a guard hit → `permissionDecision: "deny"` with the reason;
-- one simple read-only command (`gh pr view`, `gh issue list`, `gh search`,
+- one simple read-only command (`gh pr view`, `gh issue list`, `gh search issues`,
   `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) →
-  `"allow"`, so reads never prompt.
+  `"allow"`, so ordinary reads do not prompt.
+  `gh` and `git` match only by their bare names, with the subcommand first
+  and only the options on that subcommand's own list
+  (the rules: [Copilot's security model](../../docs/adapters/harnesses/copilot.md#security-model)).
   `vetted-op-read` matches only in its one exact launch form, through the launcher,
   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation> …`,
   optionally with `--save <file>` (the dispatcher's own name rule, at most 100 characters) or `--dry-run`

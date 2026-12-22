@@ -109,8 +109,15 @@ machine and the other on shared cloud infrastructure.
   nothing to the cloud inference boundary above.
 - **Reads allowed without a prompt are matched exactly.** The
   `--copilot` hook answers allow only for one simple read-only command and
-  leaves any line with a shell metacharacter, a glob character (`*`, `?`,
-  `[`) or a write-shaped `gh api` flag to Copilot's prompt; a `git` read
+  leaves any line with a shell metacharacter or a glob character (`*`, `?`,
+  `[`) to Copilot's prompt; `gh` and `git` match only by their bare names,
+  not by a path;
+  a `gh` read starts with its subcommand words and carries only options on
+  that subcommand's own list, compared by exact name (no cluster, no
+  attached short value, no `--web`), with no host other than `github.com`
+  and no jq `env`; `gh api` takes one REST path, never `graphql`, with a
+  short list of read options and at most `--method GET`; `gh auth status`
+  always prompts, as under Codex and Antigravity; a `git` read
   skips the prompt only when every option is on its subcommand's own list,
   matched by exact name so an abbreviation git would expand is prompted,
   and `ls-remote` is not among them;

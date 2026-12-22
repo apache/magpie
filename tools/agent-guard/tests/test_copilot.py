@@ -311,3 +311,215 @@ def test_a_failing_config_read_prompts(repo: Path, monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(copilot.subprocess, "run", fail)
     assert not copilot.copilot_read_only("git status", str(repo))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "./gh pr view 1",
+        "docs/gh pr view 1",
+        "/usr/local/bin/gh pr view 1",
+        "~/bin/gh pr view 1",
+        "GH pr view 1",
+        "gh.exe pr view 1",
+        "GH_HOST=example.com gh pr view 1",
+        "./git status",
+        "docs/git status",
+        "/usr/bin/git status",
+        "docs/vetted-op vetted-op-read --caller pr-triage pr-view 12",
+        "./vetted-op-read --caller pr-triage pr-view 12",
+    ],
+)
+def test_only_the_bare_command_name_skips_the_prompt(command: str, repo: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh -t search pr merge 5 --squash",
+        "gh -R apache/magpie pr view 1",
+        "gh --repo apache/magpie pr view 1",
+        "gh pr -R apache/magpie view 1",
+        "gh --help pr view",
+        "gh -X api repos/a/b",
+        "gh pr",
+        "gh search",
+        "gh search foo",
+        "gh search --limit 5 issues foo",
+        "gh pr merge 5 --squash",
+    ],
+)
+def test_the_gh_subcommand_words_come_first(command: str) -> None:
+    assert not copilot.copilot_read_only(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh api -iXDELETE repos/a/b/issues/1/labels/x",
+        "gh api repos/a/b/issues/1/comments -if body=x",
+        "gh api repos/a/b/issues/1/comments -iFbody=x",
+        "gh api repos/a/b -XDELETE",
+        "gh api repos/a/b -XGET",
+        "gh api repos/a/b -X=GET",
+        "gh api repos/a/b -X get",
+        "gh api repos/a/b -X",
+        "gh api repos/a/b --method DELETE",
+        "gh api repos/a/b --method=PATCH",
+        "gh api repos/a/b --method GET --method DELETE",
+        "gh api repos/a/b --meth GET",
+        "gh api repos/a/b -fbody=x",
+        "gh api repos/a/b --field body=x",
+        "gh api repos/a/b --raw-field=body=x",
+        "gh api repos/a/b --method GET -f body=x",
+        "gh api repos/a/b --input body.json",
+        "gh api repos/a/b -H X-HTTP-Method-Override:DELETE",
+        "gh api repos/a/b -i",
+        "gh api repos/a/b --verbose",
+        "gh api repos/a/b --hostname example.com",
+        "gh api repos/a/b -q.name",
+        "gh api --paginate graphql",
+        "gh api /graphql",
+        "gh api GraphQL",
+        "gh api -- graphql",
+        "gh api https://example.com/repos/a/b",
+        "gh api http://api.github.com/user",
+        "gh api //example.com/user",
+        "gh api repos/a/b repos/c/d",
+        "gh api --paginate",
+        "gh api",
+    ],
+)
+def test_gh_api_allows_only_the_listed_read_options(command: str) -> None:
+    assert not copilot.copilot_read_only(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh auth status",
+        "gh auth status --show-token",
+        "gh auth status -t",
+        "gh auth status -at",
+        "gh auth status --hostname github.com",
+    ],
+)
+def test_gh_auth_status_prompts_with_any_arguments(command: str) -> None:
+    assert not copilot.copilot_read_only(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --web",
+        "gh pr view 1 --web=true",
+        "gh pr view 1 -w",
+        "gh pr view 1 -cw",
+        "gh issue list -w",
+        "gh search issues foo --web",
+        "gh run view 1 -w",
+        "gh pr view 1 --js title",
+        "gh pr view 1 --unknown",
+        "gh pr view 1 --comments=x",
+        "gh pr view 1 --json",
+        "gh pr view 1 --json --web",
+        "gh pr list -L5",
+        "gh pr list --author",
+        "gh pr view 1 --author x",
+        "gh pr view 1 -R=apache/magpie",
+        "gh pr view 1 -Rapache/magpie",
+        "gh pr diff 1 --allow-escape-sequences",
+    ],
+)
+def test_a_gh_option_that_is_not_listed_prompts(command: str) -> None:
+    assert not copilot.copilot_read_only(command)
+
+
+@pytest.mark.parametrize("flag", ["--jq", "-q"])
+@pytest.mark.parametrize("expression", ["env", "env.HOME", ".title, env", ".title,env.HOME"])
+def test_a_jq_expression_that_reads_the_environment_prompts(flag: str, expression: str) -> None:
+    assert not copilot.copilot_read_only(f'gh api user {flag} "{expression}"')
+    assert not copilot.copilot_read_only(f'gh pr view 1 --json title {flag} "{expression}"')
+
+
+def test_a_jq_expression_with_a_longer_name_skips_the_prompt() -> None:
+    assert copilot.copilot_read_only("gh api repos/a/b/environments --jq .environments")
+    assert copilot.copilot_read_only("gh api repos/a/b --jq=.my_env")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --repo example.com/a/b",
+        "gh pr view 1 --repo=example.com/a/b",
+        "gh pr view 1 -R example.com/a/b",
+        "gh pr view 1 -R https://example.com/a/b",
+        "gh pr view 1 -R git@example.com:a/b",
+        "gh pr view 1 -R github.com.example.com/a/b",
+        "gh pr view 1 -R a/b -R example.com/a/b",
+        "gh issue list -R https://github.com@example.com/a/b",
+        "gh pr view https://example.com/a/b/pull/1",
+        "gh pr view HTTPS://example.com/a/b/pull/1",
+        "gh pr view https://github.com@example.com/a/b/pull/1",
+        "gh pr view https://github.com:x@example.com/a/b/pull/1",
+        "gh pr view -- https://example.com/a/b/pull/1",
+        "gh issue view http://github.com/a/b/issues/1",
+        "gh repo view example.com/a/b",
+        "gh repo view https://example.com/a/b",
+        "gh repo view git@example.com:a/b",
+    ],
+)
+def test_a_gh_read_naming_another_host_prompts(command: str) -> None:
+    assert not copilot.copilot_read_only(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view",
+        "gh pr view 12 --repo apache/magpie --json title,body --jq .title",
+        "gh pr view 12 -R github.com/apache/magpie -c",
+        "gh pr view https://github.com/apache/magpie/pull/12 --comments",
+        "gh pr view 12 --repo https://github.com/apache/magpie",
+        "gh pr list --state open --limit 50 --author @me --label bug",
+        'gh pr list --search "review:required draft:false"',
+        "gh pr list --search=-is:draft",
+        "gh pr diff 12 --name-only",
+        "gh pr checks 12 --required",
+        "gh issue view 12 --comments",
+        "gh issue list -R apache/magpie -s all -L 5",
+        "gh repo view",
+        "gh repo view apache/magpie --json name",
+        "gh repo view magpie",
+        "gh repo view https://github.com/apache/magpie",
+        "gh repo list apache --limit 5 --no-archived",
+        "gh run view 123 --log-failed",
+        "gh run view --job 456 --log",
+        "gh run list -w tests.yml -b main",
+        "gh workflow view tests.yml --yaml",
+        "gh workflow list --all",
+        "gh release view v1.0",
+        "gh release list --exclude-drafts",
+        "gh label list --search bug",
+        "gh cache list --key k",
+        "gh search issues foo --repo apache/magpie --state open",
+        "gh search issues foo -- -label:bug",
+        "gh search prs --author @me --draft=false",
+        "gh search code foo --match path",
+        "gh search repos magpie --owner apache",
+        "gh search commits foo --author-date 2026-01-01",
+        "gh api user",
+        "gh api /user",
+        "gh api --paginate --slurp repos/apache/magpie/pulls",
+        "gh api repos/apache/magpie --jq .name",
+        "gh api repos/apache/magpie -q .name",
+        "gh api repos/apache/magpie --cache 1h --template x",
+        "gh api repos/apache/magpie -X GET",
+        "gh api --method GET repos/apache/magpie",
+        "gh api --method=GET repos/apache/magpie",
+        "gh api repos/graphql/graphql-spec",
+    ],
+)
+def test_ordinary_gh_reads_skip_the_prompt(command: str) -> None:
+    assert copilot.copilot_read_only(command)
