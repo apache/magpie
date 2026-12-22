@@ -328,10 +328,10 @@ and one checksum per artefact and digest.
 Surface `warnings` (for example a source artefact whose extension does not match `source_archive_format`).
 
 Present `text` to the RM, who runs the sections in order, and ask for confirmation before Step 3.
-Return the render's `section_1_tag_commands`, `section_2_build_command`, `section_3_sign_commands`, `section_4_checksum_commands`,
+Return the render's `section_1_tag_commands`, `atr_project_check`, `section_2_build_command`, `section_3_sign_commands`, `section_4_checksum_commands`,
 `prohibited_digests_omitted` and `proposed` as this step's JSON.
 
-When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3.
+When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3. That flow always uploads to ATR, so Section 1 starts with `atr_project_check`; stop before the tag push if it fails.
 
 ---
 

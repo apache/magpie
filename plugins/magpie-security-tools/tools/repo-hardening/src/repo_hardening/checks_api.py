@@ -60,7 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from repo_hardening import yaml_subset
+from repo_hardening import checks_files, yaml_subset
 
 SOURCE = "api"
 SCHEMA = 1
@@ -108,6 +108,8 @@ CONFIRM = {
     "conditions of each cloud trust",
     "H-DP-04": "Dependabot alerts (Settings, Advanced Security)",
     "H-RL-05": "Immutable releases (Settings, General, Releases)",
+    "H-RL-08": "the deployment tags of the upload environment (Settings, Environments), and the tag rulesets that block updating and deleting them and let only a release-managers team create them (Settings, Rules)",
+    "H-RL-11": "the required reviewers and Prevent self-review of the upload environment (Settings, Environments)",
     "H-CC-02": "the private advisory intake setting and who can see submissions (Settings, Advanced Security)",
     "H-MN-01": "Secret scanning and Push protection (Settings, Advanced Security)",
     "H-MN-02": "Code scanning (Settings, Advanced Security): default setup, or a workflow that uploads results "
@@ -895,6 +897,148 @@ def check_rl_05(ctx: Context) -> Result:
     return Result("H-RL-05", "UNKNOWN", "enabled missing from the immutable-releases read")
 
 
+def _uploads(ctx: Context) -> list[tuple[Any, list[tuple[str, Any]]]] | None:
+    """The workflows with registry upload jobs, from the checkout; ``None`` without ``--repo``."""
+    if ctx.repo is None:
+        return None
+    return checks_files.registry_uploads(checks_files.Context.load(ctx.repo, ctx.profile))
+
+
+def _environment_name(job: Any) -> str | None:
+    """The environment a job deploys to, when the file names it without an expression."""
+    value = job.get("environment")
+    if isinstance(value, dict):
+        value = value.get("name")
+    if not isinstance(value, str) or not value or "${{" in value:
+        return None
+    return value
+
+
+def _tag_sample(pattern: str) -> str:
+    """A tag name the deployment pattern *pattern* matches, to test the rulesets against."""
+    sample = re.sub(r"\[[^\]]*\]", "1", pattern)
+    return "refs/tags/" + sample.replace("**", "1").replace("*", "1")
+
+
+def check_rl_08(ctx: Context) -> Result:
+    uploads = _uploads(ctx)
+    if uploads is None:
+        return Result("H-RL-08", "UNKNOWN", "no checkout given (--repo), so the upload jobs were not found")
+    if not uploads:
+        return Result("H-RL-08", "PASS", "no workflow uploads to a package registry")
+    gaps: list[str] = []
+    names: set[str] = set()
+    for workflow, jobs in uploads:
+        gaps.extend(checks_files.upload_trigger_gaps(workflow))
+        for job_id, job in jobs:
+            name = _environment_name(job)
+            if name is None:
+                gaps.append(f"{workflow.path} job {job_id}: uploads without a named environment")
+            else:
+                names.add(name)
+    environments = {str(e["name"]): e for e in ctx.environments()}
+    custom = sorted(
+        n
+        for n in names
+        if n in environments
+        and (environments[n].get("deployment_branch_policy") or {}).get("custom_branch_policies")
+    )
+    ctx.reads.need(("ruleset-list",), *(("environment-branch-policies", n) for n in custom))
+    unknown: list[str] = []
+    patterns: list[str] = []
+    for name in sorted(names):
+        if name not in environments:
+            gaps.append(f"environment {name!r} does not exist")
+            continue
+        if name not in custom:
+            gaps.append(f"environment {name!r} does not limit deployments to tags")
+            continue
+        try:
+            policies = [
+                p for p in ctx.reads.values("environment-branch-policies", name) if isinstance(p, dict)
+            ]
+        except Unreadable as exc:
+            unknown.append(exc.name)
+            continue
+        branches = [str(p.get("name")) for p in policies if p.get("type", "branch") != "tag"]
+        tags = [str(p.get("name")) for p in policies if p.get("type") == "tag"]
+        if branches or not tags:
+            gaps.append(
+                f"environment {name!r} deploys from branches {_short(branches)}"
+                if branches
+                else f"environment {name!r} allows no tag"
+            )
+        patterns.extend(tags)
+    try:
+        rulesets, failed = ctx.rulesets("tag")
+        unknown.extend(failed)
+    except Unreadable as exc:
+        rulesets = []
+        unknown.append(exc.name)
+    default = ctx.default_branch()
+    for pattern in sorted(set(patterns)):
+        ref = _tag_sample(pattern)
+        locked = created = False
+        for ruleset in rulesets:
+            if not ref_matches(ruleset.get("conditions"), ref, default_branch=default):
+                continue
+            kinds = {r.get("type") for r in ruleset.get("rules") or [] if isinstance(r, dict)}
+            actors = [a for a in ruleset.get("bypass_actors") or [] if isinstance(a, dict)]
+            if {"update", "deletion"} <= kinds and not actors:
+                locked = True
+            if "creation" in kinds and actors and all(a.get("actor_type") == "Team" for a in actors):
+                created = True
+        if not locked:
+            gaps.append(f"tags {pattern!r}: no ruleset without bypass blocks updating and deleting them")
+        if not created:
+            gaps.append(f"tags {pattern!r}: no ruleset lets only a release-managers team create them")
+    if gaps:
+        return Result("H-RL-08", "GAP", "; ".join(gaps))
+    if unknown:
+        return _unknown("H-RL-08", unknown, "upload environments and tag rulesets only partly read")
+    return Result(
+        "H-RL-08",
+        "PASS",
+        f"uploads run only from tags {_short(sorted(set(patterns)))} that only a release-managers team creates "
+        "and no one moves or deletes",
+    )
+
+
+def check_rl_11(ctx: Context) -> Result:
+    uploads = _uploads(ctx)
+    if uploads is None:
+        return Result("H-RL-11", "UNKNOWN", "no checkout given (--repo), so the upload jobs were not found")
+    if not uploads:
+        return Result("H-RL-11", "PASS", "no workflow uploads to a package registry")
+    environments = {str(e["name"]): e for e in ctx.environments()}
+    gaps: list[str] = []
+    for workflow, jobs in uploads:
+        for job_id, job in jobs:
+            where = f"{workflow.path} job {job_id}"
+            if not any(
+                checks_files.APPROVALS_READ.search(checks_files.run_of(step))
+                for step in checks_files.steps_of(job)
+            ):
+                gaps.append(f"{where}: does not refuse an approval by whoever started the upload")
+            name = _environment_name(job)
+            env = environments.get(name) if name else None
+            if env is None:
+                gaps.append(f"{where}: no environment with reviewers")
+                continue
+            reviewers, prevent_self = _reviewers(env)
+            if not reviewers:
+                gaps.append(f"environment {name!r}: no required reviewers")
+            elif prevent_self is not True:
+                gaps.append(f"environment {name!r}: self-review allowed")
+    if gaps:
+        return Result("H-RL-11", "GAP", "; ".join(dict.fromkeys(gaps)))
+    return Result(
+        "H-RL-11",
+        "PASS",
+        "every upload waits for a reviewer other than the deployer and refuses the starter's approval",
+    )
+
+
 def check_cc_02(_ctx: Context) -> Result:
     return Result("H-CC-02", "UNKNOWN", "the audit has no read of the private advisory intake setting")
 
@@ -1248,6 +1392,8 @@ CHECKS: dict[str, Callable[[Context], Result]] = {
     "H-CL-08": check_cl_08,
     "H-DP-04": check_dp_04,
     "H-RL-05": check_rl_05,
+    "H-RL-08": check_rl_08,
+    "H-RL-11": check_rl_11,
     "H-CC-02": check_cc_02,
     "H-MN-01": check_mn_01,
     "H-MN-02": check_mn_02,
@@ -1273,6 +1419,8 @@ FIRST_READS: dict[str, tuple[str, ...]] = {
     "H-SC-08": ("environment-list",),
     "H-DP-04": ("dependabot-alerts-status",),
     "H-RL-05": ("immutable-releases",),
+    "H-RL-08": ("repo-settings", "ruleset-list", "environment-list"),
+    "H-RL-11": ("environment-list",),
     "H-MN-01": ("repo-settings",),
 }
 

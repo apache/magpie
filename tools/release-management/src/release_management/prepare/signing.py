@@ -24,9 +24,10 @@ release manager files and sends; nothing here holds or names key material.
 import re
 from typing import Any
 
+from release_management.validation import configured_slug, slug
+
 DEFAULT_WORKFLOW = ".github/workflows/release-candidate.yml"
 WORKFLOW_TITLE = "ci: add the reproducible release-candidate workflow (ATR staging, no signing step)"
-SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 FORMAT = re.compile(r"^[a-z0-9][a-z0-9.]*$")
 KEY_MATERIAL = re.compile(
@@ -108,9 +109,9 @@ def workflow(load: dict[str, Any], template: str, *, project: str) -> dict[str, 
     """A4: the template with the project's slug, artefact prefix, source format and build command."""
     build = load.get("build") or {}
     config = load.get("config") or {}
-    if not SLUG.match(project):
-        raise RenderError(f"--project {project!r} is not an ASF project slug")
+    project = slug(project, key="--project", error=RenderError)
     prefix = _artefact_prefix(build.get("source_archive_prefix"), project)
+    atr_project = configured_slug(config, key="atr_project", fallback=project, error=RenderError)
     fmt = str(build.get("source_archive_format") or "tar.gz")
     if not PREFIX.match(prefix):
         raise RenderError(f"source_archive_prefix {prefix!r} cannot be written into the workflow")
@@ -120,6 +121,9 @@ def workflow(load: dict[str, Any], template: str, *, project: str) -> dict[str, 
     text = text.replace("ARTEFACT_PREFIX: apache-<project>        ", f"ARTEFACT_PREFIX: {prefix:<24}", 1)
     text = text.replace("SOURCE_FORMAT: tar.gz                    ", f"SOURCE_FORMAT: {fmt:<26}", 1)
     text = text.replace("PROJECT: <project>                       ", f"PROJECT: {project:<32}", 1)
+    text = text.replace(
+        'ATR_PROJECT: "<atr-project>"             ', f"ATR_PROJECT: {atr_project} ".ljust(41), 1
+    )
     text = text.replace("<project>", project)
     warnings: list[str] = []
     command = build.get("build_command")

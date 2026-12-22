@@ -31,6 +31,7 @@ import pytest
 import repo_hardening.cloud.aws as aws_module
 from repo_hardening.cloud.contract import (
     NEVER_USED,
+    UNBOUNDED,
     UNKNOWN,
     CiIdentity,
     CloudSnapshot,
@@ -229,7 +230,7 @@ def test_s3_not_configured_errors_are_readable_absence() -> None:
     adapter.get_permissions(_identity())
     protection = adapter.get_storage_protection("s3://acme-widget-live")
     assert not isinstance(protection, Unknown)
-    assert protection.retention_days is None
+    assert protection.retention_days == UNBOUNDED
     assert protection.delete_protection is False
     assert protection.lifecycle_owner_hint is None
 
@@ -1009,6 +1010,81 @@ def test_only_enabled_lifecycle_rules_count_and_lock_years_use_365_days() -> Non
     assert not isinstance(protection, Unknown)
     assert protection.retention_days == 730
     assert protection.lifecycle_owner_hint != "disabled.tf"
+
+
+def test_current_object_expiration_does_not_shorten_noncurrent_retention() -> None:
+    runner = RecordedRunner()
+    lifecycle = _response(runner, "aws-s3api-get-bucket-lifecycle-configuration", bucket="acme-widget-live")
+    lifecycle["Rules"] = [
+        {
+            "ID": "cloud/workload/storage.tf",
+            "Status": "Enabled",
+            "Expiration": {"Days": 2},
+            "NoncurrentVersionExpiration": {"NoncurrentDays": 40},
+        }
+    ]
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.retention_days == 40
+
+
+def test_versioned_bucket_without_noncurrent_expiry_is_unbounded() -> None:
+    runner = RecordedRunner()
+    lifecycle = _response(runner, "aws-s3api-get-bucket-lifecycle-configuration", bucket="acme-widget-live")
+    lifecycle["Rules"] = [{"ID": "cloud/workload/storage.tf", "Status": "Enabled", "Expiration": {"Days": 7}}]
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.delete_protection is True
+    assert protection.retention_days == UNBOUNDED
+
+
+def test_versioning_off_has_zero_retention_without_object_lock() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-s3api-get-bucket-versioning", bucket="acme-widget-live")["Status"] = "Suspended"
+    runner.responses[_key("aws-s3api-get-object-lock-configuration", {"bucket": "acme-widget-live"})] = {
+        "error": {"code": "ObjectLockConfigurationNotFoundError", "message": "not configured"}
+    }
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.versioning is False
+    assert protection.delete_protection is False
+    assert protection.retention_days == 0
+
+
+def test_object_lock_floor_applies_with_versioning_off() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-s3api-get-bucket-versioning", bucket="acme-widget-live")["Status"] = "Suspended"
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert protection.versioning is False
+    assert protection.delete_protection is True
+    assert protection.retention_days == 30
+
+
+def test_newer_noncurrent_versions_rule_is_unknown() -> None:
+    runner = RecordedRunner()
+    lifecycle = _response(runner, "aws-s3api-get-bucket-lifecycle-configuration", bucket="acme-widget-live")
+    lifecycle["Rules"] = [
+        {
+            "ID": "cloud/workload/storage.tf",
+            "Status": "Enabled",
+            "NoncurrentVersionExpiration": {"NewerNoncurrentVersions": 3},
+        }
+    ]
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    protection = adapter.get_storage_protection("s3://acme-widget-live")
+    assert not isinstance(protection, Unknown)
+    assert isinstance(protection.retention_days, Unknown)
+    assert "NewerNoncurrentVersions" in protection.retention_days.reason
 
 
 @pytest.mark.parametrize(

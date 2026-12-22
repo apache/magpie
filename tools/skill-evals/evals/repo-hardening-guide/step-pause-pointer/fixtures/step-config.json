@@ -1,0 +1,11 @@
+{
+  "skill_md": "skills/repo-hardening-guide/pause-and-resume.md",
+  "step_heading": "## Pausing",
+  "also_include_headings": [
+    "## The pointer question",
+    "## The pointer note"
+  ],
+  "also_include": [
+    "skills/repo-hardening-guide/learn/where-progress-is-saved.md"
+  ]
+}

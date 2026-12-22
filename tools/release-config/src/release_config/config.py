@@ -264,7 +264,7 @@ def load_build(text: str | None) -> BuildConfig:
     if build.table.get("expected_artefacts"):
         build.expected_artefacts = [{"name": n, "kind": "source" if i == 0 else "convenience"} for i, n in enumerate(build.table["expected_artefacts"])]
     else:
-        build.expected_artefacts = _expected_artefacts(md.first_text_block(sections["expected_artefacts"]))
+        build.expected_artefacts = _expected_artefacts(md.first_list_block(sections["expected_artefacts"]))
 
     if build.table.get("digest_set"):
         build.digest_set = [d.lower() for d in build.table["digest_set"]]
@@ -273,7 +273,7 @@ def load_build(text: str | None) -> BuildConfig:
         build.digest_set = [t.lower() for t in tokens if _DIGEST.match(t)]
 
     if not build.table.get("expected_artefacts"):
-        build.optional_artefacts = _optional_artefacts(md.first_text_block(sections["expected_artefacts"]))
+        build.optional_artefacts = _optional_artefacts(md.first_list_block(sections["expected_artefacts"]))
     build.binary_prohibit, build.binary_accept = _binary_exclude(md.first_text_block(sections["binary_exclude"], sep="\n"))
     build.rat_config_path, build.rat_excludes_path = _rat_paths(md.first_text_block(sections["rat_configuration"]))
     build.source_tree_validators = _validators(build.table, sections["source_tree_validators"])

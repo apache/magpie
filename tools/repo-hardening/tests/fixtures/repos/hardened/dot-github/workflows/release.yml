@@ -45,7 +45,6 @@ jobs:
         with:
           subject-path: dist/*
           sbom-path: sbom.spdx.json
-      - uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc  # v1.12.4
       - name: Promote the image built in this run
         run: crane copy "ghcr.io/example/project@${{ needs.build.outputs.digest }}" "ghcr.io/example/project:${{ github.ref_name }}"
       - name: Post the result

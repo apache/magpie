@@ -172,6 +172,21 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
     assert config.cloud.iac is not None and config.cloud.azure is not None
 
 
+def test_the_template_publish_example_is_valid_once_uncommented() -> None:
+    lines = TEMPLATE.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "#   publish:")
+    example: list[str] = []
+    for line in lines[start:]:
+        if not line.strip().startswith("#"):
+            break
+        example.append(line.strip()[2:])
+    config, errors = validate(loads("\n".join(example)))
+    assert errors == []
+    assert config.publish is not None
+    assert config.publish.reviewers == ["alice", "bob"]
+    assert config.publish.release_tags == ["v*"]
+
+
 # --------------------------------------------------------------------------- invalid values
 
 
@@ -179,6 +194,14 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
     ("block", "key", "words"),
     [
         ("colour: blue", "colour", "unknown key"),
+        ("publish:\n  reviewers: [alice]", "publish.reviewers", "cannot approve it"),
+        ("publish:\n  reviewers: [a, b, c, d, e, f, g]", "publish.reviewers", "at most 6"),
+        ("publish:\n  reviewers: [alice, 'bad login']", "publish.reviewers[1]", "GitHub login"),
+        ("publish:\n  registry: npm", "publish.registry", "must be one of pypi"),
+        ("publish:\n  release_tags: ['v* x']", "publish.release_tags[0]", "tag name pattern"),
+        ("publish:\n  tag_regex: 'v[0-9'", "publish.tag_regex", "not a regular expression"),
+        ("publish:\n  release_managers_team: 'Release Managers'", "publish.release_managers_team", "team slug"),
+        ("publish:\n  token: x", "publish.token", "unknown key"),
         ("management_model: admin", "management_model", "must be one of asf, self-admin, delegated"),
         ("admin_contact: ''", "admin_contact", "non-empty string"),
         ("admin_contact: [a]", "admin_contact", "non-empty string"),

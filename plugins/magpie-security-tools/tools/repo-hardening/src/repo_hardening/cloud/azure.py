@@ -433,12 +433,12 @@ class AzureAdapter:
             if isinstance(days, int) and not isinstance(days, bool):
                 soft_delete_days = days
         retention_days: ProviderOptional[int]
-        if versioning_enabled:
+        if versioning_enabled is True:
             retention_days = Unknown("lifecycle management and immutability rules are not read")
-        elif delete_protection is False:
-            retention_days = 0
+        elif versioning_enabled is False:
+            retention_days = 0 if delete_protection is False else soft_delete_days
         else:
-            retention_days = soft_delete_days
+            retention_days = Unknown("storage versioning is not reported")
         return StorageProtection(
             versioning=versioning_enabled,
             retention_days=retention_days,

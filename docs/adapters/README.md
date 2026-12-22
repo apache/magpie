@@ -42,7 +42,7 @@ One page per supported agentic harness, each declaring
 - [**JetBrains Junie**](harnesses/junie.md) — native `.agents/skills/` and `AGENTS.md`, plus an Early Access `PreToolUse` action guard.
 - [**Goose**](harnesses/goose.md) — per-user plugin with a `PreToolUse` guard hook;
   `agent-iso goose` runs the whole process in sandbox-runtime, in approve mode. Experimental.
-- [**Kiro CLI**](harnesses/kiro.md) — per-skill installs, no marketplace; guard on
+- [**Kiro CLI**](harnesses/kiro.md) — setup snapshot or a Kiro Power, no marketplace; guard on
   `preToolUse`.
 - [**Local LLM**](harnesses/local-llm.md) — Ollama, llama.cpp, vLLM.
 - [**OpenCode**](harnesses/opencode.md) — guard plugin on `tool.execute.before`.
@@ -52,8 +52,8 @@ One page per supported agentic harness, each declaring
 ### What isolation each harness actually gets
 
 Not the same thing, and the differences matter more than the similarities.
-All twelve harnesses get the clean-environment layer; the action guard
-reaches nine of twelve.
+Every harness gets the clean-environment layer;
+the table below shows which ones the action guard reaches.
 
 | Harness | Clean environment | Filesystem sandbox | Action guard |
 |---|---|---|---|
@@ -64,7 +64,7 @@ reaches nine of twelve.
 | **Kiro CLI** | `kiro-iso` | ❌ **none** from Magpie (run one around the agent) | ✅ `PreToolUse` (`.kiro/hooks/`) |
 | **Grok Build** | `grok-iso` | ❌ **none** | ✅ `PreToolUse` |
 | **JetBrains Junie** | `junie --sandbox` (srt; MCP and hooks unsandboxed) | `/brave` levels and `~/.junie/allowlist.json` | ✅ `PreToolUse` (Early Access) |
-| **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ❌ **none** |
+| **OpenAI Codex CLI** | `agent-iso codex` | Codex's own sandbox and exec policy, statically validated by [sandbox-lint](../../tools/sandbox-lint/README.md) | ✅ `PreToolUse` (`--codex`) plus exec-policy rules |
 | **Cursor** | `agent-iso cursor-agent` | Cursor's own policy | ❌ **none** |
 | **Goose** | `agent-iso goose` | sandbox-runtime around the whole Goose process, from the Claude baseline; approve mode | ✅ `PreToolUse` plugin hook |
 | **Aider** | `agent-iso aider` | Aider's own policy / git repository map | ❌ **none** |
@@ -73,7 +73,7 @@ reaches nine of twelve.
 **What the last column costs.** The action guard is what deterministically
 refuses a command that would break a hard framework rule — pinging maintainers,
 a `Co-Authored-By` trailer, `--no-verify`, marking a PR ready prematurely,
-emptying a PR by force-push. On Codex, Cursor and Aider those rules are instructions
+emptying a PR by force-push. On Cursor and Aider those rules are instructions
 the model is asked to follow, not a gate that stops it. These harnesses have
 their own approval prompts, and none of them know Magpie's rules out of the box.
 

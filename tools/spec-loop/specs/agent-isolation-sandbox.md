@@ -120,7 +120,10 @@ See `docs/adapters/harnesses/junie.md`.
   `PostToolUseFailure`, because `PreToolUse` fires before the
   permission prompt and a command that never runs would otherwise
   leave its watcher armed until `MAX_WAIT`, raising the window for an
-  unrelated signature — and `wrap` as git's own signing program and ssh
+  unrelated signature; no event fires for a call another hook blocks or
+  the operator rejects, so the watcher also ends itself when the
+  session (or subagent) transcript records an error result for its tool
+  call — and `wrap` as git's own signing program and ssh
   command (`gpg.ssh.program` / `gpg.program` through an argument-free
   `gpg-touch-wrap-<program>` symlink, `core.sshCommand … wrap ssh`) for
   the commits and pushes the operator makes by hand — no git hook type
@@ -142,8 +145,18 @@ See `docs/adapters/harnesses/junie.md`.
   holding the shim re-execs the script indefinitely. Each is a signing
   context that
   owns its own watcher, registered under `owners/` and keyed by the
-  harness session id the hooks carry or by the wrapper's pid, so a
-  context can only ever tear down the watcher it started; a context
+  harness session and tool-call ids the hooks carry or by the
+  wrapper's pid, so a
+  context can only ever tear down the watcher it started, and a
+  command that ends leaves its parallel siblings watched. A command
+  armed while a sibling waits starts from the lowest agent-connection
+  count any live sibling of its session started from, since its own
+  count would include that sibling's connection. A command sent to the
+  background ends its tool call at launch, with a `backgroundTaskId` in
+  the payload and no later hook, so its `disarm` leaves the watcher to
+  end by itself after two minutes, and never while an operation still
+  waits on the key. A harness that sends
+  no tool-call id gets one context per session. A context
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
@@ -155,8 +168,9 @@ See `docs/adapters/harnesses/junie.md`.
   hook payload and `wrap` from its own `$PWD` and argv, into a per-owner
   file under `context/` keyed like the registration, and the signing
   wrapper adds the object git hands the signer (a commit's subject, a
-  tag's name, a push certificate) beside it, in the session's file when
-  it stands aside. The window never shows the command line:
+  tag's name, a push certificate) beside it. Standing aside, it adds it
+  to the session's one armed command, and to none when several are
+  armed, since it cannot tell which of them signs. The window never shows the command line:
   `gpg-touch-overlay-describe.py` turns those into one sentence (which
   commit on which branch in which repository, what is pushed to which
   remote and where it points, a force-push, a deletion, a vetted push
@@ -165,7 +179,7 @@ See `docs/adapters/harnesses/junie.md`.
   is copied to a private file and fed from there, and a copy that fails
   fails the signature rather than signing something else. The watcher holds the path
   and re-reads it each time it raises the window, which is what lets a
-  second command arming into an already-watched session replace the
+  second command arming into an already-watched context replace the
   text without a second watcher. A password in a URL is masked before
   it is written; nothing else is, and the window is full-screen. That
   registry, the context files, the lease, and the watcher's
@@ -207,6 +221,20 @@ See `docs/adapters/harnesses/junie.md`.
   with `activate`, falling back to the deprecated
   `activateIgnoringOtherApps:`; a refusal costs the keyboard, not the
   window (#1697).
+  Under Tk 9 (uv's managed Python ships it) Aqua applies
+  `overrideredirect` only when the window is mapped again, so the window
+  is withdrawn and shown once after `overrideredirect` and its
+  screen-sized `geometry`, before it first reaches the screen; never the
+  `plain` MacWindowStyle, under which Tk 9 ignores every size request and
+  the window stays at its default 200x200 (#3178).
+  An ssh authentication has no signer process to watch, so the watcher
+  sees it as the agent socket holding more connections than a baseline.
+  That baseline is counted by `arm` (when the command uses `aut`) and by
+  `wrap` (for a program that does not sign) before the command can start,
+  and handed to the watcher in `MAGPIE_GPG_TOUCH_BASELINE`: counted in the
+  background watcher it raced the command, and an ssh that connected
+  first was counted into its own baseline and blocked with no window
+  (#3179).
   An operation that reaches no slot with a touch policy draws no window
   at all: before anything signs, `arm` and `wrap` read the signature and
   authentication slots' touch policies from the `uif:` record of
@@ -751,7 +779,7 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
-   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): the Kiro guard hook reads it and blocks every shell call without it.
+   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): it overrides the engine the Kiro guard hook otherwise loads from the copy staged for Kiro, and the hook blocks every shell call while it has neither.
    The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
    and the like) get no `--settings` grant and no OS-level filesystem isolation
    from Magpie unless the adopter runs a sandbox around the whole agent.
