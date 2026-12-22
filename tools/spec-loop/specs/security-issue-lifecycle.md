@@ -444,7 +444,7 @@ publication, with a human gate and an audit-log entry at every step.
   kept identical to `tools/` by `tools/dev/check-family-plugins.py`.
   Its SessionStart hook (`security-management/hooks/link-framework-path.sh`)
   copies them once per plugin version to
-  `~/.cache/apache-magpie/framework/<version>` and points `current` at it,
+  `~/.cache/apache-magpie/framework/<version>` and advances `current` on upgrade,
   so `<framework>` on a marketplace install is
   `~/.cache/apache-magpie/framework/current` and every
   `uv run --project <framework>/tools/<tool>` works unchanged.
