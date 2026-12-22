@@ -242,8 +242,8 @@ vetted operation keeps its prompt, and verify treats such rules as a failure.
 
 Permission rules and sandbox exclusions name the fixed path
 `~/.claude/magpie/vetted-ops`, never the versioned plugin-cache directory. The
-plugin's `SessionStart` hook points that path at the installed version each
-session, and it is `Edit`-denied alongside the catalogue. A `*` in place of the
+plugin's `SessionStart` hook advances that path on upgrade and keeps it in place
+when a project loads an older version. It is `Edit`-denied alongside the catalogue. A `*` in place of the
 version would also match spaces, approving a command with extra `uv` options
 spliced in at that position; sandbox-lint rejects any Bash `allow` rule with a
 `*` before its end.

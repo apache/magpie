@@ -101,6 +101,24 @@ def test_concurrent_first_starts_publish_one_tree(tmp_path: Path) -> None:
     assert not (base / ".lock.1.0").exists()
 
 
+def test_concurrent_versions_keep_both_links_on_the_newer_install(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    old, new = _plugin(tmp_path, "0.9.0"), _plugin(tmp_path, "0.10.0")
+    runs = [
+        subprocess.Popen(
+            ["bash", HOOK.as_posix()],
+            env={**os.environ, "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)},
+            stdin=subprocess.DEVNULL,
+        )
+        for root in (new, old, new, old)
+    ]
+    assert [run.wait(timeout=10) for run in runs] == [0] * len(runs)
+    assert (home / ".claude" / "magpie" / "security-tools").readlink() == new / "tools"
+    base = home / ".cache" / "apache-magpie" / "framework"
+    assert (base / "current").readlink() == base / "0.10.0"
+
+
 def test_a_lock_left_by_a_killed_installer_is_reclaimed(tmp_path: Path) -> None:
     home = tmp_path / "home"
     base = home / ".cache" / "apache-magpie" / "framework"
@@ -123,6 +141,21 @@ def test_the_stable_path_names_the_plugin_tools(tmp_path: Path) -> None:
     assert stable.is_symlink() and Path(os.readlink(stable)) == old / "tools"
     _run(home, new)
     assert Path(os.readlink(stable)) == new / "tools"
+
+
+def test_external_link_is_preserved_only_while_its_target_exists(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    stable = home / ".claude" / "magpie" / "security-tools"
+    stable.parent.mkdir(parents=True)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    stable.symlink_to(checkout)
+    root = _plugin(tmp_path, "1.0")
+    _run(home, root)
+    assert stable.readlink() == checkout
+    checkout.rmdir()
+    _run(home, root)
+    assert stable.readlink() == root / "tools"
 
 
 def test_a_real_directory_at_the_stable_path_is_left_alone(tmp_path: Path) -> None:
