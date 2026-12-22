@@ -1312,9 +1312,22 @@ def _disarm_session(runtime_root: Path, session: str):
 
 
 def _hook(
-    runtime_root: Path, mode: str, session: str, tool: str, command: str
+    runtime_root: Path,
+    mode: str,
+    session: str,
+    tool: str,
+    command: str,
+    extra: dict[str, object] | None = None,
+    background_wait: int | None = None,
 ) -> None:
-    """One hook call as the harness makes it: the session and the tool call."""
+    """One hook call as the harness makes it: the session and the tool call.
+
+    ``extra`` holds payload fields the harness sends for some calls only;
+    ``background_wait`` shortens the watch on a command in the background.
+    """
+    env = _hook_env(runtime_root)
+    if background_wait is not None:
+        env["MAGPIE_GPG_TOUCH_BACKGROUND_WAIT"] = str(background_wait)
     result = subprocess.run(
         ["bash", str(SCRIPT), mode],
         input=json.dumps(
@@ -1322,11 +1335,12 @@ def _hook(
                 "session_id": session,
                 "tool_use_id": tool,
                 "tool_input": {"command": command},
+                **(extra or {}),
             }
         ),
         capture_output=True,
         text=True,
-        env=_hook_env(runtime_root),
+        env=env,
     )
     assert result.returncode == 0, result.stderr
 
@@ -1413,6 +1427,110 @@ def test_a_parallel_command_does_not_disarm_its_sibling(tmp_path: Path) -> None:
         assert _no_registrations(tmp_path)
     finally:
         _disarm_session(tmp_path, "par")
+
+
+#: What Claude Code sends when a command went to the background: the call has
+#: "finished", with a task id and no output, while the command still runs.
+_BACKGROUNDED: dict[str, object] = {
+    "hook_event_name": "PostToolUse",
+    "tool_response": {"stdout": "", "stderr": "", "backgroundTaskId": "b1"},
+}
+
+
+def test_a_command_in_the_background_stays_watched_for_a_while(tmp_path: Path) -> None:
+    """The call ends at launch, before the command has asked for its touch."""
+    fetch = ("bg", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch, background_wait=3)
+    try:
+        watcher = _read_registration(tmp_path, "bg.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(1)
+        assert _alive(watcher), "launching in the background ended the watch"
+        assert _context_file(tmp_path, "bg.toolu_1").exists()
+
+        assert _wait_gone(watcher, timeout=15), "the watch never ended"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+        assert not _context_file(tmp_path, "bg.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "bg")
+
+
+@pytest.mark.parametrize("event", ["PostToolUseFailure", "PermissionDenied"])
+def test_a_background_command_that_never_started_is_not_kept(
+    tmp_path: Path, event: str
+) -> None:
+    """Asking for the background is not enough: nothing runs, so nothing waits."""
+    fetch = ("no", "toolu_1", "git fetch origin")
+    asked: dict[str, object] = {
+        "hook_event_name": event,
+        "tool_input": {"command": fetch[2], "run_in_background": True},
+    }
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "no.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=asked)
+        assert _wait_gone(watcher)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "no")
+
+
+def test_a_background_command_that_armed_nothing_leaves_nothing(tmp_path: Path) -> None:
+    """Only a command that has a watcher gets a mark to keep it."""
+    _hook(tmp_path, "arm", "nil", "toolu_1", "git fetch origin")
+    try:
+        _hook(tmp_path, "disarm", "nil", "toolu_ls", "sleep 60", extra=_BACKGROUNDED)
+        assert not list(tmp_path.rglob("*toolu_ls*"))
+    finally:
+        _disarm_session(tmp_path, "nil")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof's rows can",
+)
+def test_a_background_watch_never_ends_under_a_waiting_touch(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A touch asked for just before the time is up keeps its window."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    rows = tmp_path / "rows"
+    sock = "/nonexistent/agent.sock"
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", f"#!/bin/sh\ncat '{rows}'\n")
+    monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
+    monkeypatch.setenv("SSH_AUTH_SOCK", sock)
+
+    fetch = ("wait", "toolu_1", "git fetch origin")
+    rows.write_text("")
+    _hook(tmp_path, "arm", *fetch, background_wait=2)
+    try:
+        watcher = _read_registration(tmp_path, "wait.toolu_1")[1]
+        rows.write_text(f"{sock}\n")
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(5)
+        assert _alive(watcher), "the watch ended while the key was waiting"
+
+        rows.write_text("")
+        assert _wait_gone(watcher, timeout=15), "the watch outlived the touch"
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "wait")
+
+
+def test_ending_the_session_ends_a_background_watch(tmp_path: Path) -> None:
+    """A disarm that names no command still takes everything down at once."""
+    fetch = ("end", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "end.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "end")
+    assert _wait_gone(watcher)
+    assert _no_registrations(tmp_path)
 
 
 def test_a_disarm_without_a_tool_call_ends_the_whole_session(tmp_path: Path) -> None:
