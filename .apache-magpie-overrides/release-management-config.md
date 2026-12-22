@@ -77,7 +77,7 @@ mandatory ASF approval + announce mechanisms (`dev-list-vote`,
 | `git_upstream_remote` | `upstream` |
 | `release_planning_issue_template` | *(none — uses the `release-prepare` default template)* |
 | `release_branch_base` | `v{X}-{Y}-stable` |
-| `version_manifest_files` | `pyproject.toml`, `uv.lock`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `plugin.json` (Agent Plugins 1.0), `.codex-plugin/plugin.json`, the ten generated `plugins/magpie-<family>/.claude-plugin/plugin.json` manifests, and the generated Codex manifests `plugins/magpie-setup/.codex-plugin/plugin.json` and `plugins/magpie-utilities/.codex-plugin/plugin.json` |
+| `version_manifest_files` | `pyproject.toml`, `uv.lock`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `plugin.json` (Agent Plugins 1.0), `.codex-plugin/plugin.json`, every generated `plugins/magpie-<name>/.claude-plugin/plugin.json`, and every generated Codex manifest `plugins/magpie-<family>/.codex-plugin/plugin.json` |
 
 `release_branch_base` is a template resolved from the release version
 (`0.9.0` → `v0-9-stable`); `release-prepare` and `release-rc-cut` expand
@@ -121,10 +121,10 @@ The version flows outward in two hops, neither of them hand-edited:
 1. `pyproject.toml` → the three ecosystem manifests
    (`.claude-plugin/plugin.json`, the Agent Plugins 1.0 `plugin.json`,
    `.codex-plugin/plugin.json`);
-2. `.claude-plugin/plugin.json` → the ten generated
-   `plugins/magpie-<family>/.claude-plugin/plugin.json` manifests, the two
-   generated `plugins/magpie-{setup,utilities}/.codex-plugin/plugin.json`
-   manifests, and the family entries in `.claude-plugin/marketplace.json`,
+2. `.claude-plugin/plugin.json` → every generated
+   `plugins/magpie-<name>/.claude-plugin/plugin.json` manifest, every
+   generated `plugins/magpie-<family>/.codex-plugin/plugin.json`
+   manifest, and the family entries in `.claude-plugin/marketplace.json`,
    which also inherit `author`, `homepage`, `repository`, and `license`.
 
 So a bump is one edit plus one command:
@@ -236,9 +236,9 @@ The ≥72h window and the binding-vote rule are backend-independent; when
 `release_vote_backend = atr` the platform sends the `[VOTE]` to
 `vote_dev_list` and tabulates replies, but the window and rule are
 unchanged (ATR *drives* the mandatory `dev@` vote, it does not replace the
-PMC's binding decision). The `[VOTE]` body still points voters at the SVN
-`dist/dev/magpie/<version>-rcN/` staging URL for downloads while
-`release_dist_backend = svnpubsub`.
+PMC's binding decision).
+With `release_dist_backend = atr` the `[VOTE]` body points voters at the candidate in ATR for downloads,
+not at an SVN `dist/dev/` staging URL.
 
 ## Announce
 
