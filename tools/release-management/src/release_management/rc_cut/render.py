@@ -566,7 +566,8 @@ def _atr_uploads(cut: RcCut) -> list[str]:
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
-        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass",
+        f"atr check wait     {w(cut.atr_project)} {w(cut.version)}             # wait for the checks on the uploaded revision",
+        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
         f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
     ]
 
@@ -619,8 +620,10 @@ def step3(
         staging = [cut.render(template)]
     elif backend == "atr":
         # The full ATR flow: Compose is the staging, and ATR is the only staging location.
+        # Commit precedes upload so checks run once on the uploaded revision.
         staging = [
             f"atr release start {w(cut.atr_project)} {w(cut.version)}",
+            f"atr release commit {w(cut.atr_project)} {w(cut.version)}",
             *_atr_uploads(cut),
             *_atr_checks(cut),
         ]
@@ -639,7 +642,7 @@ def step3(
             travelling.append(entry["name"])
     atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
     heading = (
-        "# Compose in ATR: start the release, upload the signed + checksummed artefacts, and confirm the checks.\n"
+        "# Compose in ATR (run in your own terminal, never inside an agent sandbox): start, commit, upload, and confirm the checks.\n"
         "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging."
         if backend == "atr"
         else f"# Stage to {backend}"
@@ -653,7 +656,7 @@ def step3(
     blocks.append(heading + "\n" + "\n".join(staging))
     if atr:
         blocks.append(
-            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) so it runs its checks and can drive the [VOTE].\n"
+            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) in your own terminal (never inside an agent sandbox).\n"
             "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging.\n"
             + "\n".join(atr)
         )
