@@ -309,6 +309,20 @@ def test_kiro_hook_without_an_override_or_a_staged_engine_blocks_with_exit_2(
 
 
 @POSIX_SH
+@pytest.mark.parametrize("current", ["../outside", "1.2.3/../../outside", "latest"])
+def test_kiro_hook_blocks_a_current_that_is_not_a_version(current: str, tmp_path: Path) -> None:
+    # An engine sits where the path would lead, so only the version check blocks it.
+    home = tmp_path / "home"
+    _stage_kiro(home, version=current)
+    path = _stub_launcher(tmp_path, f'touch "{tmp_path}/ran"\nexit 0\n')
+    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
+    assert result.returncode == 2
+    assert "no staged guard engine for Kiro" in result.stderr
+    assert f"current: {current})" in result.stderr
+    assert not (tmp_path / "ran").exists()
+
+
+@POSIX_SH
 def test_kiro_hook_loads_the_staged_current_copy(tmp_path: Path) -> None:
     home = tmp_path / "home"
     src = _stage_kiro(home)

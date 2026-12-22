@@ -127,7 +127,7 @@ Each worktree's `.apache-magpie/` links to the main checkout's snapshot, so ever
 A Kiro Power or a skill imported on its own has no `.apache-magpie/` snapshot, so the Kiro guard hook
 ([template](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json)) has no snapshot version to match.
 It loads the copy that `~/.local/share/apache-magpie/kiro/agent-guard/current` names, whatever its version,
-and fails closed (exit code 2) when `current` is missing or names a copy that is not staged.
+and fails closed (exit code 2) when `current` is missing, does not name a version (the same `[0-9][0-9A-Za-z.+-]*` form a snapshot version takes, so it cannot lead outside the staged copies), or names a copy that is not staged.
 The copy's `STAGED` file records where it came from.
 `MAGPIE_AGENT_GUARD_SRC`, when set, overrides the staged copy: the hook then loads the engine from that `src` directory.
 
