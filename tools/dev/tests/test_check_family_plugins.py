@@ -1148,6 +1148,15 @@ def test_a_codex_manifest_left_at_an_old_version_is_reported(codex_tree):
     assert any("does not match the Codex manifest" in e for e in mod.check_codex_family_hooks(SHARED))
 
 
+def test_a_codex_manifest_nothing_generates_is_reported(codex_tree):
+    extra = codex_tree / "plugins" / "magpie-extra" / ".codex-plugin"
+    extra.mkdir(parents=True)
+    (extra / "plugin.json").write_text(json.dumps({"name": "magpie-extra"}), encoding="utf-8")
+    errors = mod.check_codex_family_hooks(SHARED)
+    assert len(errors) == 1
+    assert "add magpie-extra to CODEX_FAMILY_HOOKS" in errors[0]
+
+
 def test_an_altered_codex_hook_file_is_reported(codex_tree):
     _rewrite(codex_tree / "plugins/magpie-setup/hooks/codex-hooks.json", hooks={})
     assert any("does not match the Codex hook wiring" in e for e in mod.check_codex_family_hooks(SHARED))
