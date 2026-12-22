@@ -382,7 +382,7 @@ bootstrap logic. It implements
    ```bash
    # Overwrite the canonical committed copy:
    rm -rf .agents/skills/magpie-setup
-   cp -r .apache-magpie/skills/setup \
+   cp -RL .apache-magpie/skills/setup \
          .agents/skills/magpie-setup
    # The relay symlinks (.claude/skills/magpie-setup,
    # .github/skills/magpie-setup) point at

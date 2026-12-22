@@ -387,7 +387,19 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
-  command name are skipped like leading assignments; a `case` statement's
+  command name are skipped like leading assignments; each command notes
+  which of its words are redirections, those written with an unquoted
+  operator: an unquoted `<` or `>` (not `<(` / `>(`) ends the word before
+  it unless that word is its descriptor, as does an `&` that starts `&>`,
+  a `-` after `>&` or `<&` is the close bash reads and starts a new word,
+  and zsh's numeric glob (`<->`) ends the word before it and is an
+  argument of its own, so the guards get the words of both bash and zsh;
+  the `git` and `gh` subcommand, global options and `git -C` are read
+  past those redirections, and on a `git` or `gh` command a redirection
+  the shells read differently (a descriptor of more than one digit, one a
+  line continuation joins to its operator, `{fd}`, an empty target), or a
+  `git -c alias.…` with a redirection before its subcommand, is refused;
+  a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
   still checked (#2720); any other line that cannot be split is one opaque
@@ -1182,3 +1194,14 @@ Update reports drift and the refresh without applying them;
 doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
 and provider or login problems.
 The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.
+
+## Kiro and OpenCode setup lifecycle
+
+The four `setup-isolated-setup-*` skills route Kiro CLI and OpenCode requests to `docs/adapters/harnesses/kiro.md` and `docs/adapters/harnesses/opencode.md`
+and stop before the Claude-specific procedure; `setup-upgrade` applies no `[bypass]` item on either, as on any harness other than Claude Code.
+For Kiro the install route proposes copying the `plugins/magpie-setup/templates/kiro-agent-guard-hook.json` template to `.kiro/hooks/magpie-agent-guard.json`, a workspace hook on the `shell` matcher that loads the guard engine staged for Kiro, or the one `MAGPIE_AGENT_GUARD_SRC` names as an override, then the `kiro-iso` clean-environment wrapper;
+verify accepts either engine source, doctor names a missing or invalid staged engine, and update reports a staged engine older than the installed tag.
+That hook guards V3 sessions only: install, verify and doctor say that a `--v2` run needs the agent-configuration form, and doctor tells an unguarded `--v2` run apart from a guard failure.
+For OpenCode it proposes one symlink, never a copy, of the `plugin.js` guard plugin into the project or the user scope, never both, then the `opencode-iso` wrapper.
+Magpie adds no OS-level sandbox for either harness, the guard inspects shell commands only, and no Claude configuration is required or written.
+A harness with no paragraph in a skill's `runtime-routing.md` is not routed: the skill stops and reports that instead of falling into the Claude-specific procedure.

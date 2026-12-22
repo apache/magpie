@@ -189,6 +189,22 @@ DEFAULT_ATTRIBUTION = "generated-by"
 
 
 _ASSIGNMENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*", re.DOTALL)
+# The start of a word, as written (line continuations removed), that the shell
+# reads as a redirection: an unquoted operator, after a descriptor or `{name}`
+# when there is one. `<(` and `>(` open a process substitution, which is an
+# argument, as is zsh's numeric glob (`<->`, `<1-9>`).
+_REDIRECTION_SOURCE_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\}|&)?(?!<\d*-\d*>)[<>](?!\()")
+# zsh's numeric glob, matching the file names that are numbers in a range
+# (`<->` any, `<1-9>`): part of a word in zsh, where bash reads two redirections
+# (`a<->b` is `a`, `<-` and `>b`). The lexer gives the guards the words of both:
+# the word before it ends as in bash, and the glob starts a word of its own, one
+# whose value the guards cannot know.
+_ZSH_NUMERIC_GLOB_RE = re.compile(r"<\d*-\d*>")
+# A word read so far, as written (line continuations removed), that an unquoted
+# `<` / `>` continues as one redirection: its descriptor (`2>`, `{fd}<`), or an
+# operator it lengthens (`>>`, `<>`, `<<`, `&>`, `2>>`). Any other open word
+# ends there, `<` and `>` being metacharacters (`x<a` is `x` and `<a`).
+_REDIRECTION_PREFIX_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<?|>)?|&>?")
 # A redirection word: an optional fd (or `{name}`), the operator, and the
 # target when written attached to it (`>file`, `2>&1`, `&>>log`, `<<<word`).
 _REDIRECTION_RE = re.compile(
@@ -541,6 +557,12 @@ class Segment:
         #: The whole command line as written, before tokenising: the one place
         #: quoting is still visible (a quoted `~` is not expanded by the shell).
         self.command = command
+        #: The indices in ``argv`` of the words the shell reads as a redirection,
+        #: written with an unquoted operator (``>log``, ``2>&1``, ``{fd}<x``, or
+        #: a lone ``<`` whose file is the next word); None when the words as
+        #: written are not known (see :func:`split_segments`). A quoted word that
+        #: only looks like one (``"<!-- x -->"``) is an argument.
+        self.redirections: frozenset[int] | None = None
 
     def _take_assignments(self, tokens: list[str]) -> list[str]:
         """Strip leading ``NAME=value`` assignments into ``env``, and leading
@@ -922,10 +944,12 @@ class _Command:
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
     ``Segment.raw``)."""
 
-    __slots__ = ("bodies", "next_sep", "sep", "tokens", "top_level")
+    __slots__ = ("bodies", "next_sep", "sep", "sources", "tokens", "top_level")
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
+        #: Each token as written, quotes and expansions included.
+        self.sources: list[str] = []
         self.bodies: list[str] = []
         self.top_level: bool = False
         self.sep: str = ""
@@ -1039,14 +1063,24 @@ class _Lexer:
                 if state == "pattern":
                     # `case WORD in esac`: the header is no command either
                     del cur.tokens[:]
+                    del cur.sources[:]
                 cases.pop()
             elif source == "case" and state != "pattern" and in_command_position:
                 cases.append(["subject", 0])
             cur.tokens.append(tok)
+            cur.sources.append(source)
 
         def end_command(sep_after: str = "") -> None:
             end_word()
             flush(sep_after)
+
+        def operator_ends_word() -> None:
+            # an unquoted `<` / `>` ends the open word unless that word, as
+            # written, is its descriptor or the operator so far
+            if word is not None and not _REDIRECTION_PREFIX_RE.fullmatch(
+                text[word_start:i].replace("\\\n", "")
+            ):
+                end_word()
 
         while i < n:
             c = text[i]
@@ -1126,7 +1160,42 @@ class _Lexer:
                     add(text[start:end])
                     i = end
                     continue
-            if self.heredocs and text.startswith("<<", i) and not text.startswith("<<<", i):
+            if c == "<" and (glob := _ZSH_NUMERIC_GLOB_RE.match(text, i)):
+                # bash's two redirections end the word before them, zsh's
+                # glob continues it: the word ends as in bash, and the glob
+                # starts a word of its own, which bash does not pass. Only a
+                # descriptor both shells read as one (`2<->`) or an operator so
+                # far keeps it. So does a command name, as zsh reads it, so
+                # the name is no literal one.
+                written = text[word_start:i]
+                operator = _REDIRECTION_PREFIX_RE.fullmatch(written.replace("\\\n", "")) is not None and any(
+                    ch in written for ch in "<>&"
+                )
+                if (
+                    word is not None
+                    and not written.isdigit()
+                    and not operator
+                    and not all(
+                        tok in _RESERVED_WORDS
+                        or _ASSIGNMENT_RE.fullmatch(tok)
+                        or _REDIRECTION_RE.fullmatch(tok)
+                        for tok in cur.tokens
+                    )
+                ):
+                    end_word()
+                add(glob.group())
+                i = glob.end()
+                continue
+            # a `<` a line continuation joins to the `<` before it lengthens
+            # that operator (`<\<newline><<-` is `<<<` and `-`), read a
+            # character at a time below
+            joined = (
+                c == "<"
+                and word is not None
+                and text[word_start:i].replace("\\\n", "").endswith("<")
+                and _REDIRECTION_PREFIX_RE.fullmatch(text[word_start:i].replace("\\\n", "")) is not None
+            )
+            if self.heredocs and not joined and text.startswith("<<", i) and not text.startswith("<<<", i):
                 end_word()
                 j = i + 2
                 strip_tabs = text.startswith("-", j)
@@ -1140,9 +1209,11 @@ class _Lexer:
                     raise ValueError("a heredoc delimiter this parser does not read")
                 delim, quoted, i = found
                 cur.tokens.append("<<" + ("-" if strip_tabs else "") + delim)
+                cur.sources.append(cur.tokens[-1])
                 pending.append((delim, strip_tabs, quoted, cur))
                 continue
-            if text.startswith("<<<", i):
+            if not joined and text.startswith("<<<", i):
+                operator_ends_word()
                 add("<<<")
                 i += 3
                 continue
@@ -1158,6 +1229,22 @@ class _Lexer:
                 i += 1
                 continue
             if c in ";&|":
+                if c == "&" and after_redirect:
+                    # bash reads a `-` after `>&` / `<&`, blanks or line
+                    # continuations between, as the close it names and
+                    # starts a new word after it (`>&--t` is `>&-` and `-t`)
+                    j = i + 1
+                    while j < n and (text[j] in " \t" or text.startswith("\\\n", j)):
+                        j += 2 if text[j] == "\\" else 1
+                    if j < n and text[j] == "-":
+                        add("&-")
+                        i = j + 1
+                        end_word()
+                        continue
+                if c == "&" and not after_redirect and text.startswith(">", i + 1):
+                    # `&>` takes no descriptor: it ends the word before it
+                    # (`notes.md&>log` is `notes.md` and `&>log`)
+                    end_word()
                 # `>&` / `<&` / `>|` / `&>` stay inside the redirection word
                 if (c == "&" and (after_redirect or text.startswith(">", i + 1))) or (
                     c == "|" and after_redirect and text[i - 1] == ">"
@@ -1187,6 +1274,8 @@ class _Lexer:
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
                 continue
+            if c in "<>":
+                operator_ends_word()
             add(c)
             redirect = c in "<>"
             i += 1
@@ -1730,10 +1819,58 @@ def split_segments(
         if cmd.bodies:
             raw += "\n" + "\n".join(cmd.bodies)
         seg = Segment(tokens, raw, command)
+        seg.redirections = _redirection_indices(seg.argv, tokens, cmd.sources[start:])
+        if seg.argv[:1] in (["git"], ["gh"]) and _ambiguous_redirection(seg, tokens, cmd.sources[start:]):
+            # a word the shell passes on that the guards would not see
+            seg.untokenised = True
+            seg.parse_head = seg.argv[0]
+        if seg.argv[:1] == ["git"] and seg.redirections:
+            idx = git_subcommand_index(seg.argv, seg.redirections)
+            words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections) if 0 < k < (idx or 0)]
+            if idx is not None and min(seg.redirections) < idx and _git_alias_definitions(words):
+                # the alias expansion read a redirection as the subcommand
+                # (`git -c alias.ci=commit 2>/dev/null ci`)
+                seg.unparsed = True
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
         segments.extend(_shell_segments(seg, _depth))
     return segments
+
+
+def _ambiguous_redirection(seg: Segment, tokens: list[str], sources: list[str]) -> bool:
+    """Whether a redirection of ``seg`` hides a word a shell passes on.
+
+    A target that is empty once its quotes are removed (``<<<''``) leaves the
+    operator alone in its word, which reads as if the next word were its
+    target. The descriptor rule is bash's: zsh reads a descriptor of more than
+    one digit (``10>``) or one a line continuation joins to its operator
+    (``2\\<newline>>``) as an argument, and bash 3.2 a ``{name}`` one."""
+    offset = len(tokens) - len(seg.argv)
+    for index in seg.redirections or ():
+        source = sources[offset + index]
+        written = source.replace("\\\n", "")
+        m = _REDIRECTION_RE.fullmatch(seg.argv[index])
+        as_written = _REDIRECTION_RE.fullmatch(written)
+        if m and not m.group("target") and as_written and as_written.group("target"):
+            return True
+        fd = re.match(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}", written)
+        if fd and (len(fd.group()) > 1 or not source.startswith(written[: fd.end() + 1])):
+            return True
+    return False
+
+
+def _redirection_indices(argv: list[str], tokens: list[str], sources: list[str]) -> frozenset[int] | None:
+    """The indices in ``argv`` of the words ``sources`` writes with an unquoted
+    redirection operator; None when ``argv`` is not the tail of ``tokens`` the
+    unwrapping left (an alias expansion rewrote it)."""
+    offset = len(tokens) - len(argv)
+    if not argv or offset < 0 or tokens[offset + 1 :] != argv[1:]:
+        return None
+    return frozenset(
+        index
+        for index in range(1, len(argv))
+        if _REDIRECTION_SOURCE_RE.match(sources[offset + index].replace("\\\n", ""))
+    )
 
 
 # Words `eval` may sit behind: `builtin command -- eval …`, `command -p eval …`.
@@ -2051,10 +2188,28 @@ GIT_VALUE_FLAGS = frozenset(
 )
 
 
-def git_subcommand_index(argv: list[str]) -> int | None:
+def _argument_indices(argv: list[str], redirections: Collection[int] | None) -> list[int]:
+    """The indices of the words of ``argv`` the command sees: without the
+    redirections at ``redirections`` (see ``Segment.redirections``) and, for
+    one whose operator stands alone, the word after it."""
+    redirections = redirections or ()
+    out: list[int] = []
+    i = 0
+    while i < len(argv):
+        if i in redirections:
+            m = _REDIRECTION_RE.fullmatch(argv[i])
+            i += 1 if m is None or m.group("target") else 2
+            continue
+        out.append(i)
+        i += 1
+    return out
+
+
+def git_subcommand_index(argv: list[str], redirections: Collection[int] | None = None) -> int | None:
     """Index into ``argv`` of the ``git`` subcommand (``\"commit\"``,
     ``\"push\"``, ...), skipping global flags and their values so
-    ``git -C /tmp commit`` resolves the same as ``git commit``. None if
+    ``git -C /tmp commit`` resolves the same as ``git commit``, and the
+    redirections at ``redirections`` (``git 2>/dev/null commit``). None if
     ``argv`` is not a ``git`` call, or if no subcommand can be identified.
 
     Without this, a guard anchored on a fixed ``argv[:2]`` slice is fail-open
@@ -2064,16 +2219,14 @@ def git_subcommand_index(argv: list[str]) -> int | None:
     """
     if not argv or argv[0] != "git":
         return None
-    i = 1
-    while i < len(argv):
-        tok = argv[i]
+    words = _argument_indices(argv, redirections)
+    k = 1
+    while k < len(words):
+        tok = argv[words[k]]
         if tok.startswith("-") and tok != "-":
-            if "=" not in tok and tok in GIT_VALUE_FLAGS:
-                i += 2
-                continue
-            i += 1
+            k += 2 if "=" not in tok and tok in GIT_VALUE_FLAGS else 1
             continue
-        return i
+        return words[k]
     return None
 
 
@@ -2157,9 +2310,10 @@ def _git_alias_expansion(argv: list[str]) -> list[str] | None:
     return None
 
 
-def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
+def gh_subcommand(argv: list[str], redirections: Collection[int] | None = None) -> tuple[str, str] | None:
     """For an argv whose first token is ``gh``, return ``(group, sub)`` skipping
-    global flags and their values, e.g. ``(\"pr\", \"comment\")``. None if not a
+    global flags and their values, and the redirections at ``redirections``
+    (``gh pr 2>/dev/null create``), e.g. ``(\"pr\", \"comment\")``. None if not a
     ``gh`` call, or if no command group can be identified.
 
     Flag values are *consumed*, not merely filtered out. Dropping only the
@@ -2171,6 +2325,7 @@ def gh_subcommand(argv: list[str]) -> tuple[str, str] | None:
     """
     if not argv or argv[0] != "gh":
         return None
+    argv = [argv[k] for k in _argument_indices(argv, redirections)]
 
     positional: list[str] = []
     i = 1
@@ -2552,28 +2707,35 @@ def resolve_commit_attribution(repo_root: Path | None) -> str:
     return DEFAULT_ATTRIBUTION
 
 
-def _git_start_dir(argv: list[str], sub_index: int, cwd: str | None) -> Path:
+def _git_start_dir(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> Path:
     """The directory ``git [-C <dir>]… <subcommand>`` runs as if started in."""
     base = Path(cwd) if cwd else Path.cwd()
-    i = 1
-    while i < sub_index:
-        if argv[i] == "-C" and i + 1 < sub_index:
-            base = base / argv[i + 1]
-            i += 2
+    words = [k for k in _argument_indices(argv, redirections) if k < sub_index]
+    k = 1
+    while k < len(words):
+        if argv[words[k]] == "-C" and k + 1 < len(words):
+            base = base / argv[words[k + 1]]
+            k += 2
             continue
-        i += 1
+        k += 1
     return base
 
 
-def _commit_repo_root(argv: list[str], sub_index: int, cwd: str | None) -> Path | None:
+def _commit_repo_root(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> Path | None:
     """The repository a ``git [-C <dir>]… commit`` would commit to."""
-    return find_repo_root(_git_start_dir(argv, sub_index, cwd))
+    return find_repo_root(_git_start_dir(argv, sub_index, cwd, redirections))
 
 
 COMMIT_MESSAGE_FILE_MAX = 1024 * 1024  # bytes read from a `git commit -F` file
 
 
-def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) -> str:
+def _commit_message_file_text(
+    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> str:
     """The message a ``git commit -F/--file <path>`` would read, or ``""``.
 
     AGENTS.md sends commit bodies through a file, so the command line alone
@@ -2588,7 +2750,7 @@ def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) 
         return ""
     target = Path(path)
     if not target.is_absolute():
-        target = _git_start_dir(argv, sub_index, cwd) / target
+        target = _git_start_dir(argv, sub_index, cwd, redirections) / target
     try:
         with open(target, encoding="utf-8", errors="replace") as fh:
             return fh.read(COMMIT_MESSAGE_FILE_MAX)
@@ -2597,15 +2759,15 @@ def _commit_message_file_text(argv: list[str], sub_index: int, cwd: str | None) 
 
 
 def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "commit":
         return None
-    message = seg.raw + "\n" + _commit_message_file_text(seg.argv, idx, cwd)
+    message = seg.raw + "\n" + _commit_message_file_text(seg.argv, idx, cwd, seg.redirections)
     if not re.search(r"co-authored-by:", message, re.IGNORECASE):
         return None
     if seg.override("MAGPIE_ALLOW_COAUTHOR"):
         return None
-    convention = resolve_commit_attribution(_commit_repo_root(seg.argv, idx, cwd))
+    convention = resolve_commit_attribution(_commit_repo_root(seg.argv, idx, cwd, seg.redirections))
     if convention == "co-authored-by":
         return None
     return (
@@ -2635,7 +2797,7 @@ def _push_forces(tok: str) -> bool:
 
 
 def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "push":
         return None
     # `+refspec` is git's other force spelling: git-push(1) documents it as
@@ -2650,7 +2812,7 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     # Read the refs in the repository the push runs in: `git -C <worktree> push`
     # from the main checkout pushes the worktree's HEAD, not the checkout's.
     if cwd is not None or "-C" in seg.argv[1:idx]:
-        cwd = str(_git_start_dir(seg.argv, idx, cwd))
+        cwd = str(_git_start_dir(seg.argv, idx, cwd, seg.redirections))
 
     # Resolve the source ref being pushed: last `src[:dst]` positional, else HEAD.
     positionals = [t.removeprefix("+") for t in refspecs]
@@ -3823,6 +3985,9 @@ _CALLER_IN_DOCS = re.compile(r"--caller[ =]([A-Za-z0-9][A-Za-z0-9._-]*)")
 _SLASH_COMMAND = re.compile(
     r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/?([^<\s]+)</command-name>"
 )
+#: A Codex skill prompt is a user message the harness wraps in ``<skill>`` and ``</skill>``;
+#: the name comes first.
+_CODEX_SKILL_BLOCK = re.compile(r"<skill>\s*<name>([^<]+)</name>")
 
 
 def _caller_values(argv: list[str], index: int) -> list[str]:
@@ -3955,24 +4120,73 @@ def _is_user_turn(entry: dict[str, object]) -> bool:
     )
 
 
+def _codex_skill_invocations(entry: dict[str, object]) -> list[str]:
+    """The skills a Codex transcript entry invokes, or an empty list.
+
+    Codex has no ``Skill`` tool. When a skill is selected explicitly (``$name``
+    or a structured ``skill`` input item), Codex injects its instructions as a
+    user message wrapped in ``<skill>`` and ``</skill>``, with ``<name>`` first;
+    that message is the invocation.
+    """
+    if entry.get("type") != "response_item":
+        return []
+    payload = entry.get("payload")
+    if not isinstance(payload, dict) or payload.get("type") != "message" or payload.get("role") != "user":
+        return []
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return []
+    names: list[str] = []
+    for item in content:
+        if not isinstance(item, dict) or item.get("type") not in ("input_text", "text"):
+            continue
+        text = item.get("text")
+        if not isinstance(text, str):
+            continue
+        stripped = text.strip()
+        if not (stripped.startswith("<skill>") and stripped.endswith("</skill>")):
+            continue
+        match = _CODEX_SKILL_BLOCK.match(stripped)
+        if match:
+            name = match.group(1).strip()
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def _is_codex_user_message(entry: dict[str, object]) -> bool:
+    if entry.get("type") != "response_item":
+        return False
+    payload = entry.get("payload")
+    return isinstance(payload, dict) and payload.get("type") == "message" and payload.get("role") == "user"
+
+
 def running_skills(transcript_path: str | None) -> list[str]:
-    """The skills that may be running, newest first, from a Claude Code
-    transcript: every skill invoked in the session, back to the last prompt
-    that is a slash command starting a skill. Empty when there is none or the
-    transcript cannot be read.
+    """The skills that may be running, newest first, from a Claude Code or
+    Codex transcript. Empty when there is none or the transcript cannot be read.
 
-    One skill can run another and carry on, also after the user answers in
-    between: ``security-issue-fix`` runs ``security-issue-sync``, the user
-    confirms its corrections, and issue-fix goes on writing. So the latest
-    invocation alone is not the running skill, and a run can span any number
-    of the user's prompts. The rule catches accidental caller swaps only, so
-    the wider set is a cheaper error than refusing a skill's own caller. A
-    prompt that is itself a slash command naming a skill starts that skill,
-    and nothing before it counts.
+    In a Claude Code transcript, every skill invoked in the session back to the
+    last prompt that is a slash command starting a skill counts. One skill can
+    run another and carry on, also after the user answers in between:
+    ``security-issue-fix`` runs ``security-issue-sync``, the user confirms its
+    corrections, and issue-fix goes on writing. So the latest invocation alone
+    is not the running skill, and a run can span any number of the user's
+    prompts. The rule catches accidental caller swaps only, so the wider set is
+    a cheaper error than refusing a skill's own caller. A prompt that is itself
+    a slash command naming a skill starts that skill, and nothing before it
+    counts.
 
-    A subagent's own transcript (``<session>/subagents/agent-*.jsonl``) holds no
-    skill invocation of its own when the skill that started it is its parent's,
-    so that parent session's transcript is read next.
+    In a Codex transcript, the newest ``<skill>`` instruction message names the
+    running skill, and an earlier skill prompt before it is replaced; the user's
+    plain replies in between keep it running. Codex injects that message only
+    for an explicit skill selection, so a skill the model reads implicitly is
+    not seen; after an explicit skill, an implicit skill is checked against that
+    explicit skill's callers.
+
+    A Claude Code subagent's own transcript
+    (``<session>/subagents/agent-*.jsonl``) holds no skill invocation of its own
+    when the skill that started it is its parent's, so that parent session's
+    transcript is read next.
     """
     if not transcript_path:
         return []
@@ -3988,13 +4202,28 @@ def running_skills(transcript_path: str | None) -> list[str]:
             continue
         skills: list[str] = []
         for line in lines:
-            if '"Skill"' not in line and "<command-name>" not in line:
+            if (
+                '"Skill"' not in line
+                and "<command-name>" not in line
+                and "<skill>" not in line
+                and not ('"response_item"' in line and '"user"' in line)
+            ):
                 continue
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
             if not isinstance(entry, dict):
+                continue
+            codex_names = _codex_skill_invocations(entry)
+            if codex_names:
+                for name in codex_names:
+                    if name not in skills:
+                        skills.append(name)
+                continue
+            if entry.get("type") == "response_item":
+                if skills and _is_codex_user_message(entry):
+                    break  # the prompt that selected this skill; nothing before it counts
                 continue
             skill = _skill_invocation(entry)
             if skill and skill not in skills:
@@ -4004,6 +4233,32 @@ def running_skills(transcript_path: str | None) -> list[str]:
         if skills:
             return skills
     return []
+
+
+def _is_codex_transcript(transcript_path: str | None) -> bool:
+    """Whether the transcript is a Codex one (entries of type ``response_item``)."""
+    if not transcript_path:
+        return False
+    path = Path(transcript_path)
+    candidates = [path]
+    if path.parent.name == "subagents":
+        session_dir = path.parent.parent
+        candidates.append(session_dir.parent / f"{session_dir.name}.jsonl")
+    for candidate in candidates:
+        try:
+            lines = _transcript_lines(candidate)
+        except OSError:
+            continue
+        for line in lines:
+            if '"response_item"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "response_item":
+                return True
+    return False
 
 
 def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | None:
@@ -4041,12 +4296,17 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
         return None
     running = ", ".join(f"`{skill}`" for skill in skills)
     names = ", ".join(f"`{c}`" for c in sorted(allowed))
+    codex_hint = (
+        " In Codex, start the intended skill explicitly with `$name` so it becomes the running skill."
+        if _is_codex_transcript(transcript_path)
+        else ""
+    )
     return (
         f"agent-guard[vetted-ops-caller]: this turn runs {running}, whose callers are {names}, "
         f"but this launch passes `--caller {wrong[0]}`. A skill uses only its own caller's grants: "
         "if its caller is refused an operation, stop and tell the user, so they can grant it in "
         "the policy's `[callers]` table, rather than borrowing another skill's caller. "
-        f"Override (set by whoever starts the agent, not inline): {CALLER_OVERRIDE_ENV}=1."
+        f"Override (set by whoever starts the agent, not inline): {CALLER_OVERRIDE_ENV}=1.{codex_hint}"
     )
 
 
@@ -4115,7 +4375,7 @@ class GuardContext:
         return self.seg.override(*names)
 
     def gh_subcommand(self) -> tuple[str, str] | None:
-        return gh_subcommand(self.argv)
+        return gh_subcommand(self.argv, self.seg.redirections)
 
     def vetted_op(self) -> tuple[str, list[str]] | None:
         """``(operation, arguments)`` when this segment launches ``vetted-op``.
@@ -4175,7 +4435,7 @@ class GuardContext:
         """The ``git`` subcommand (``\"commit\"``, ``\"push\"``, ...), skipping
         global flags and their values the same way :func:`gh_subcommand` does
         for ``gh``. None if this segment is not a ``git`` call."""
-        idx = git_subcommand_index(self.argv)
+        idx = git_subcommand_index(self.argv, self.seg.redirections)
         return self.argv[idx] if idx is not None else None
 
     def opt(self, short: str, long: str) -> str | None:
@@ -4491,12 +4751,12 @@ def command_kinds(seg: Segment) -> set[str]:
         # A TRIGGERS = ["git:commit"] contributed guard must still fire behind
         # an ordinary global flag (`git -C <dir> commit`); a plain seg.argv[1]
         # read is the same fail-open shape guard_commit_trailer had.
-        idx = git_subcommand_index(seg.argv)
+        idx = git_subcommand_index(seg.argv, seg.redirections)
         if idx is not None:
             kinds.add(f"git:{seg.argv[idx]}")
     elif len(seg.argv) > 1 and head == "gh":
         # Same for TRIGGERS = ["gh:pr"] behind `gh -R <repo> pr ...`.
-        sub = gh_subcommand(seg.argv)
+        sub = gh_subcommand(seg.argv, seg.redirections)
         kinds.add(f"{head}:{sub[0] if sub else seg.argv[1]}")
     elif head == "lefthook":
         # lefthook accepts global flags before the subcommand, and one can take
@@ -4656,7 +4916,8 @@ def dispatch(
             subject = f"names `{word}`" if word else "contains a possible command expansion"
             return (
                 f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
-                "(an unbalanced quote or a trailing backslash). Simplify the quoting so the "
+                "(an unbalanced quote, a trailing backslash, or a redirection bash and zsh read "
+                "differently). Simplify the quoting so the "
                 "guards can see what runs."
             )
         if seg.unparsed and not seg.override():

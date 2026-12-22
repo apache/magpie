@@ -1,0 +1,1 @@
+{"action": "post", "command": "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller issue-stale-sweep repo-issue-comment 1234 /work/issue-stale-sweep.12345678/1234.md"}

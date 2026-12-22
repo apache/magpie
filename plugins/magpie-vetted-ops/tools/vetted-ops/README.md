@@ -162,9 +162,10 @@ written as though it does. Concretely: allowlisting `vetted-op *` on the strengt
 of a read-only caller name grants **every** operation in the catalogue, because
 the next invocation can name a different caller.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no skill invoked in the session (back to the last slash command that starts one) names in its own files.
-The agent chooses its own `Skill` calls, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
-It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no running skill names in its own files.
+In Claude Code the running skills are those invoked in the session back to the last slash command that starts one; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
+It allows whenever it cannot tell which skill is running, and other harnesses do not enforce per-caller scoping, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
 command and argv cannot change which binary is running. The entry points have distinct permissions:
@@ -288,6 +289,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step 1b: upstream PRs that mention the tracker, and the
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
+                           # Before `fix released`: whether the fix is on the release branch.
+                           "repo-file",
                            # The release-plan store: the plan's release manager and
                            # cut date, and the tracker added to it (a confirmed write);
                            # with the upstream-issue backend, the public planning
@@ -400,7 +403,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            "repo-file", "repo-file-text",
                            # Rejections ledger: find the ledger issue, and the threads it already records.
-                           "issue-list-label", "issue-comments-contain"]
+                           "issue-list-label", "issue-comments-contain",
+                           # After a stopped batch: whether an unknown rollup entry was posted.
+                           "issue-comments"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
@@ -493,8 +498,6 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "pr-search-reviewed-by", "pr-search-team-review-requested",
                                "commits-by-path", "repo-file", "label-list",
                                "gql-pr-review-threads", "team-members", "gql-pr-liveness", "gql-cr-open", "gql-cr-pr", "gql-cr-pr-stack", "cr-codeowners-github", "cr-codeowners-root", "cr-codeowners-docs", "cr-pr-template", "cr-viewer-commits", "cr-commit-files", "cr-path-commits", "cr-commit-pulls",
-                               "pr-review-approve",
-                               "pr-review-request-changes", "pr-review-comment",
                                "runs-at-head", "workflow-approve", "run-rerun",
                                # The head commit's check runs, read before an APPROVE to confirm real CI
                                # ran there (code-review disposition's secondary check, #2072).
@@ -538,10 +541,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                       "pr-search-review-requested",
                       "repo-file"]
 "issue-triage"          = ["repo-issue-view", "repo-issue-comments", "repo-issue-list",
-                           "repo-issue-add-label", "repo-issue-remove-label",
                            "repo-issue-comment"]
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
-                           "repo-issue-close", "repo-issue-reopen"]
+                           "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
 # Public Discussions archive reads.
 "mail-archive" = [
@@ -556,7 +558,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+"mentoring-welcome"     = ["repo-issue-view", "pr-view"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",

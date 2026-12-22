@@ -52,6 +52,13 @@ function assertStrictEqual(actual: any, expected: any, message?: string): void {
 
 assert.strictEqual = assertStrictEqual;
 
+const launcher = '~/.claude/magpie/vetted-ops/launcher/vetted-op';
+const triage = launcher + ' vetted-op --caller issue-triage';
+const stale = launcher + ' vetted-op --caller issue-stale-sweep';
+const lock = 'uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock ';
+const notice = stale + ' repo-issue-comment 57 /workspace/notice.md';
+const comment = triage + ' repo-issue-comment 42 "/workspace/gh issue close 99.md"';
+
 function createMockEngine(overrides: any = {}): any {
   const store = new Map<string, any>();
   return {
@@ -161,6 +168,12 @@ describe('issue-sweep-band mod', () => {
   });
 
   describe('extractIssueNumberFromCommand', () => {
+    test('recognizes the default write dispatcher and the --caller=value spelling', () => {
+      const write = launcher + ' --caller=issue-triage repo-issue-comment "123" /workspace/456.md';
+      assert.strictEqual(extractIssueNumberFromCommand(write), 123);
+      assert.strictEqual(extractIssueNumberFromCommand(write.replace('"123"', '12345678901')), null);
+    });
+
     test('extracts unquoted issue number', () => {
       assert.strictEqual(extractIssueNumberFromCommand('gh issue view 123'), 123);
     });
@@ -375,6 +388,44 @@ describe('issue-sweep-band mod', () => {
   });
 
   describe('processIssueCommand', () => {
+    test('caller arguments, other operations, examples and dry runs do not count as writes or start sweeps', () => {
+      const initial = processIssueCommand('issue-stale-sweep', null);
+      assert(initial);
+      for (const command of [
+        'mktemp -d "/work/issue-triage.XXXXXXXX"',
+        'mktemp -d "/work/issue-stale-sweep.XXXXXXXX"',
+        lock + 'release issue-triage --repo apache/foo',
+        comment,
+        launcher + ' vetted-op-read --caller issue-triage repo-issue-comments 42',
+        launcher + ' vetted-op --caller mentoring-welcome repo-issue-comment 42 /workspace/body.md',
+        triage + ' repo-issue-close 42 "not planned"',
+        notice + ' --dry-run',
+        stale + ' --dry-run repo-issue-close 42 "not planned"',
+        stale + ' repo-issue-comment invalid 42',
+        'echo ' + stale + ' repo-issue-close 42 "not planned"',
+      ]) {
+        assert.strictEqual(processIssueCommand(command, initial), undefined, command);
+        assert.strictEqual(processIssueCommand(command, null), undefined, command);
+      }
+    });
+
+    test('a list takes its skill and issue from the write, not filters or the body path', () => {
+      const list = processIssueCommand('gh issue list -L 1 --search "-label:stale"', null);
+      assert(list);
+      const state = processIssueCommand(comment, list);
+      assert(state);
+      assert.strictEqual(state.skill, 'issue-triage');
+      assert.strictEqual(state.processedIssues[0], 42);
+      assert.strictEqual(state.dispositions.nudged, 1);
+      assert.strictEqual(state.dispositions.closed, 0);
+      assert.strictEqual(state.remaining, 0);
+      assert.strictEqual(processIssueCommand(notice, state), undefined);
+      const sweep = processIssueCommand(notice, list);
+      assert(sweep);
+      assert.strictEqual(sweep.skill, 'issue-stale-sweep');
+      assert.strictEqual(processIssueCommand(stale + ' repo-issue-close 58 "not planned"', sweep), undefined);
+    });
+
     test('initializes state on gh issue list with limit', () => {
       const state1 = processIssueCommand('gh issue list --limit=35', null);
       assert(state1 !== undefined && state1 !== null);
@@ -540,6 +591,56 @@ describe('issue-sweep-band mod', () => {
   });
 
   describe('hook lifecycle and auto-dismissal integration', () => {
+    test('a lock change keeps stale sweep, stats and triage counts separate', async () => {
+      const engine = createMockEngine();
+      const run = (command: string) => handleBashToolCall(engine, { command }, () => {});
+      const state = () => getIssueSweepProgressState(engine);
+      await run('gh issue list -L 500');
+      await run(notice);
+      await run(lock + 'release issue-triage --repo apache/foo');
+      assert.strictEqual((await state())?.evaluated, 1);
+      await run(lock + 'release issue-stale-sweep --repo apache/foo');
+      assert.strictEqual(await state(), null);
+
+      await run('issue-backlog-stats');
+      await run('gh issue list -L 200');
+      await run(notice);
+      assert.strictEqual((await state())?.evaluated, 0);
+      await run(lock + 'acquire issue-triage --repo apache/foo --note "stale reports"');
+      await run(notice);
+      await run(comment);
+      const result = await state();
+      assert(result);
+      assert.strictEqual(result.skill, 'issue-triage');
+      assert.strictEqual(result.total, 200);
+      assert.strictEqual(result.evaluated, 1);
+      assert.strictEqual(result.processedIssues[0], 42);
+    });
+
+    test('a final notice, re-read and vetted close show both actions for one issue', async () => {
+      const engine = createMockEngine();
+      const run = (command: string) => handleBashToolCall(engine, { command }, () => {});
+      await run('issue-stale-sweep --limit 1');
+      await run(notice);
+      const render = () => handleRenderAbovePrompt(engine, { component: 'AbovePrompt' }, () => null);
+      assert(await render());
+      assert.strictEqual(await render(), null);
+      await run(launcher + ' vetted-op-read --caller issue-stale-sweep repo-issue-view 57');
+      await run(launcher + ' vetted-op-read --caller issue-stale-sweep repo-issue-view "57"');
+      assert.strictEqual(await render(), null);
+      assert.strictEqual((await getIssueSweepProgressState(engine))?.dispositions.closed, 0);
+      await run(stale.replace('~', '/Users/test') + ' repo-issue-close 57 "not planned"');
+      assert(await render());
+      const state = await getIssueSweepProgressState(engine);
+      assert(state);
+      assert.strictEqual(state.dispositions.nudged, 1);
+      assert.strictEqual(state.dispositions.closed, 1);
+      assert.strictEqual(state.evaluated, 1);
+      assert.strictEqual(state.status, 'completed');
+      assert.strictEqual(await render(), null);
+      assert.strictEqual(await getIssueSweepProgressState(engine), null);
+    });
+
     test('handleBashToolCall updates atom state on CLI issue commands', async () => {
       const engine = createMockEngine();
       await handleBashToolCall(engine, { command: 'gh issue list --limit 20' }, () => {});
