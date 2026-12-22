@@ -135,7 +135,10 @@ class RcCut:
 
     @property
     def artefacts(self) -> list[str]:
-        return [str(a) for a in self.meta.get("expected_artefacts") or []]
+        return [
+            _reject_unresolved(self.render(a), field="expected artefact name")
+            for a in self.meta.get("expected_artefacts") or []
+        ]
 
     @property
     def source_artefact(self) -> str:
@@ -194,7 +197,11 @@ class RcCut:
         for entry in self.meta.get("convenience_artefacts") or []:
             if not isinstance(entry, dict):
                 continue
-            out.append(entry | {"name": self.render_entry(entry, entry.get("name", ""))})
+            name = _reject_unresolved(
+                self.render_entry(entry, entry.get("name", "")),
+                field="convenience artefact name",
+            )
+            out.append(entry | {"name": name})
         return out
 
     def entry_mode(self, entry: dict[str, Any]) -> str:
@@ -244,7 +251,7 @@ def _source_block(cut: RcCut) -> list[str]:
     lines += [
         f"{cut.repro} build \\",
         f"  --ref {dq(cut.tag)} --format {w(cut.meta.get('source_archive_format') or 'tar.gz')} \\",
-        f"  --prefix {dq(cut.meta.get('source_archive_prefix') or '')} \\",
+        f"  --prefix {dq(_reject_unresolved(cut.render(cut.meta.get('source_archive_prefix') or ''), field='source_archive_prefix'))} \\",
         f"  --origin {dq('https://github.com/' + cut.upstream)} \\",
         f"  -o {dq(cut.source_artefact)}",
         "# → prints: commit <sha>, SOURCE_DATE_EPOCH <epoch>, sha512 <digest>,",
@@ -433,7 +440,10 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
         return result
     src = cut.source_artefact
     fmt = cut.meta.get("source_archive_format") or "tar.gz"
-    prefix = cut.meta.get("source_archive_prefix") or ""
+    prefix = _reject_unresolved(
+        cut.render(cut.meta.get("source_archive_prefix") or ""),
+        field="source_archive_prefix",
+    )
     custom = cut.meta.get("source_archive_method") == "custom"
     tree = w(REBUILD_SRC)
     if (source_on and custom) or any_binary:
@@ -505,7 +515,10 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             ]
         if mode == "documented-divergence":
             binary_cmds.append(
-                cut.render_entry(entry, entry["verification_command"])
+                _reject_unresolved(
+                    cut.render_entry(entry, entry["verification_command"]),
+                    field=f"convenience artefact {name!r} verification_command",
+                )
                 if entry.get("verification_command")
                 else f"diffoscope {dq(name)} {dq(rebuilt)}"
             )
@@ -641,7 +654,7 @@ def step3(
             "Step 3 is skipped under signing_mode ci-automated: CI stages, Step 2c recorded the run"
         )
     backend = str(cut.meta.get("backend") or "")
-    url = str(cut.meta.get("staging_url") or "")
+    url = _reject_unresolved(cut.render(cut.meta.get("staging_url") or ""), field="staging_url")
     staging: list[str]
     if backend == "svnpubsub":
         if not url:
@@ -677,7 +690,12 @@ def step3(
             raise RenderError(
                 "release_dist_backend is self-hosted but release_publish_command_template is unset"
             )
-        staging = [cut.render(template)]
+        staging = [
+            _reject_unresolved(
+                cut.render(template),
+                field="release_publish_command_template",
+            )
+        ]
     elif backend == "atr":
         # The full ATR flow: Compose is the staging, and ATR is the only staging location.
         # Commit precedes upload so checks run once on the uploaded revision.
@@ -697,7 +715,17 @@ def step3(
     travelling = []
     for entry in cut.convenience():
         if entry.get("staging") == "registry-staging":
-            registry.append(cut.render_entry(entry, entry.get("stage_command") or "<stage_command>"))
+            raw_command = entry.get("stage_command")
+            if not raw_command:
+                raise RenderError(
+                    f"convenience artefact {entry['name']!r} uses registry-staging but has no stage_command"
+                )
+            registry.append(
+                _reject_unresolved(
+                    cut.render_entry(entry, raw_command),
+                    field=f"convenience artefact {entry['name']!r} stage_command",
+                )
+            )
         else:
             travelling.append(entry["name"])
     atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
