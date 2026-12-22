@@ -73,7 +73,18 @@ CATALOGUE_OPERATIONS = frozenset(
         "gcp-service-account-get-iam-policy",
         "gcp-service-account-keys-list",
         "gcp-storage-bucket-describe",
+        "gcp-logging-sinks-list",
+        "gcp-logging-buckets-list",
+        "gcp-logging-exclusions-list",
+        "gcp-projects-get-ancestors-iam-policy",
     }
+)
+#: The audit-logging reads, each a JSON list.
+_AUDIT_READS = (
+    "gcp-logging-sinks-list",
+    "gcp-logging-buckets-list",
+    "gcp-logging-exclusions-list",
+    "gcp-projects-get-ancestors-iam-policy",
 )
 
 #: ``vetted-op-cloud`` exit codes (tools/vetted-ops/README.md, cloud reads).
@@ -127,6 +138,52 @@ _SIMPLE_EQUALITY = re.compile(
 )
 _ASSERTION = re.compile(r"assertion\.(?P<claim>[a-z_]+)")
 _NUMERIC_CLAIMS = {"repository_id": "repository_id_pinned", "repository_owner_id": "owner_id_pinned"}
+
+# Admin Activity and System Event audit logs are always written and routed by the
+# _Required sink to the _Required bucket, whose 400-day retention nobody can change
+# and which nobody can delete; the sink takes no exclusions:
+# https://cloud.google.com/logging/docs/routing/overview#required-bucket
+_REQUIRED_SINK = "_Required"
+_REQUIRED_RETENTION_DAYS = 400
+_ADMIN_LOGS = (
+    "cloudaudit.googleapis.com/activity",
+    "cloudaudit.googleapis.com/system_event",
+    "externalaudit.googleapis.com/activity",
+    "externalaudit.googleapis.com/system_event",
+)
+_DATA_ACCESS_LOG = "cloudaudit.googleapis.com/data_access"
+#: Legacy project-level exclusions apply only to the _Default sink.
+_DEFAULT_SINK = "_Default"
+_SECRET_AND_KEY_SERVICES = ("secretmanager.googleapis.com", "cloudkms.googleapis.com")
+_STORAGE_SERVICE = "storage.googleapis.com"
+_ALL_SERVICES = "allServices"
+
+#: Permissions that disable, narrow or redirect the project's logging, or its audit configuration.
+_LOG_SINKS = "logging.sinks.*"
+_LOG_BUCKETS = "logging.buckets.*"
+_LOG_EXCLUSIONS = "logging.exclusions.*"
+_SET_IAM_POLICY = "resourcemanager.projects.setIamPolicy"
+_LOG_DISABLING_PERMISSIONS = (_LOG_SINKS, _LOG_BUCKETS, _LOG_EXCLUSIONS, _SET_IAM_POLICY)
+_LOG_CONFIG_WRITES = (_LOG_SINKS, _LOG_BUCKETS, _LOG_EXCLUSIONS)
+#: Predefined roles holding sink, bucket or exclusion writes, or the project's setIamPolicy.
+_LOG_DISABLING_ROLES: Mapping[str, tuple[str, ...]] = {
+    "roles/owner": _LOG_DISABLING_PERMISSIONS,
+    "roles/editor": _LOG_CONFIG_WRITES,
+    "roles/logging.admin": _LOG_CONFIG_WRITES,
+    "roles/logging.configWriter": _LOG_CONFIG_WRITES,
+    "roles/resourcemanager.projectIamAdmin": (_SET_IAM_POLICY,),
+    "roles/iam.securityAdmin": (_SET_IAM_POLICY,),
+    "roles/resourcemanager.organizationAdmin": (_SET_IAM_POLICY,),
+}
+
+#: One log reference in a logging query: ``LOG_ID("x")`` or ``logName = / : "x"``, maybe negated.
+_LOG_REF = re.compile(
+    r'(?P<neg>NOT\s+|-)?(?:LOG_ID\(\s*"(?P<log_id>[^"]+)"\s*\)|logName\s*(?P<op>[:=])\s*"?(?P<name>[^"\s()]+)"?)'
+)
+_LOG_BUCKET_DESTINATION = re.compile(
+    r"logging\.googleapis\.com/(?P<bucket>projects/(?P<project>[^/]+)/locations/[^/]+/buckets/[^/]+)"
+)
+_PROJECT_DESTINATION = re.compile(r"logging\.googleapis\.com/projects/(?P<project>[^/]+)")
 
 _UNREAD_ANCESTORS = (
     "organization and folder IAM policies were not supplied, and no vetted-op-cloud operation reads them; "
@@ -607,8 +664,270 @@ class GcpAdapter:
             return account
         return Unknown(_UNREAD_SA_USE)
 
+    # ---- audit logging ---------------------------------------------------
+
     def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
-        return Unknown("not implemented")
+        """Normalize the project's log routing and its effective audit configuration.
+
+        H-CL-13: Admin Activity and System Event logs always reach the
+        ``_Required`` bucket; they fail only when the ``_Required`` sink is
+        disabled or an exclusion names them. Google Cloud has no log-integrity
+        feature, so ``log_validation`` is ``None``.
+        H-CL-14: ``DATA_READ`` and ``DATA_WRITE`` for Secret Manager and Cloud
+        KMS, and ``DATA_WRITE`` for Cloud Storage, from the ``auditConfigs`` of
+        the project and every ancestor (``allServices`` counts); a CI identity
+        among the ``exemptedMembers`` fails the field. The logs must also reach
+        a sink.
+        H-CL-15: a sink routes every Data Access log to a locked log bucket with
+        a retention; the ``_Required`` bucket's fixed retention bounds the
+        combined retention. Destinations combine all-of across log classes and
+        any-of across copies of one class. When no local bucket qualifies, a
+        sink delivering to another project makes the destination facts Unknown
+        naming that project; ``owner_outside_scope`` stays None, so the
+        project's own facts are still decided here.
+        Folder and organization sinks are invisible from the project, so with
+        an ancestor a destination fact that is not true locally is Unknown
+        naming the ancestors, never false.
+        CI permissions on the project's sinks, buckets, exclusions or IAM policy
+        act inside the selected scope and are always listed.
+        """
+        reads: dict[str, list[Mapping[str, Any]] | Unknown] = {}
+        for operation in _AUDIT_READS:
+            response = self._read(operation)
+            if isinstance(response, Mapping) and response.get("nextPageToken"):
+                # gcloud pages through every list itself; a page token means the list is partial.
+                return Unknown(f"{operation}: paginated Google Cloud response was incomplete")
+            if isinstance(response, Unknown):
+                reads[operation] = Unknown(f"{operation}: {response.reason}")
+                continue
+            if not _audit_list_parses(operation, response):
+                return Unknown(f"{operation} output could not be parsed")
+            reads[operation] = response
+
+        sinks = reads["gcp-logging-sinks-list"]
+        buckets = reads["gcp-logging-buckets-list"]
+        legacy = reads["gcp-logging-exclusions-list"]
+        hierarchy = reads["gcp-projects-get-ancestors-iam-policy"]
+        ancestors: MaybeUnknown[tuple[str, ...]] = (
+            hierarchy
+            if isinstance(hierarchy, Unknown)
+            else tuple(
+                f"{_text(item.get('type'))}s/{_text(item.get('id'))}"
+                for item in hierarchy
+                if item.get("type") in ("folder", "organization")
+            )
+        )
+        if isinstance(sinks, Unknown):
+            routing = _Routing.unreadable(sinks)
+        elif isinstance(buckets, Unknown):
+            routing = _Routing.unreadable(buckets)
+        elif isinstance(legacy, Unknown):
+            routing = _Routing.unreadable(legacy)
+        else:
+            routing = self._routing(sinks, buckets, legacy, ancestors)
+
+        ci_members = self._ci_members()
+
+        def logged(service: str, log_type: str) -> bool | Unknown:
+            if isinstance(hierarchy, Unknown):
+                return hierarchy
+            policies = [_mapping(item.get("policy")) for item in hierarchy]
+            return _audit_config(policies, service, log_type, ci_members)
+
+        reads_logged = _all_of(
+            (*(logged(service, "DATA_READ") for service in _SECRET_AND_KEY_SERVICES), routing.routed)
+        )
+        writes_logged = _all_of(
+            (*(logged(service, "DATA_WRITE") for service in _SECRET_AND_KEY_SERVICES), routing.routed)
+        )
+        targets = [
+            target.strip() for target in publishing_targets if isinstance(target, str) and target.strip()
+        ]
+        foreign = [target for target in targets if not target.startswith("gs://")]
+        publishing: bool | Unknown = (
+            Unknown(f"publishing targets outside Cloud Storage: {', '.join(foreign)}")
+            if foreign
+            else _all_of((logged(_STORAGE_SERVICE, "DATA_WRITE"), routing.routed))
+        )
+        return AuditLogging(
+            management_all_regions=routing.management,
+            log_validation=None,
+            secret_and_key_reads_logged=reads_logged,
+            secret_and_key_writes_logged=writes_logged,
+            publishing_writes_logged=publishing,
+            destination_immutable=routing.immutable,
+            retention_days=routing.retention,
+            retention_locked=routing.locked,
+            ci_disabling_permissions=self._ci_logging_permissions(),
+            owner_outside_scope=routing.owner,
+        )
+
+    def _routing(
+        self,
+        sinks: Sequence[Mapping[str, Any]],
+        buckets: Sequence[Mapping[str, Any]],
+        legacy: Sequence[Mapping[str, Any]],
+        ancestors: MaybeUnknown[tuple[str, ...]],
+    ) -> _Routing:
+        projects = self._project_names()
+        management = _admin_logs_kept(sinks, projects)
+        by_name = {_text(bucket.get("name")): bucket for bucket in buckets}
+        carried: list[tuple[bool | Unknown, _Destination]] = []
+        for sink in sinks:
+            if sink.get("disabled") is True:
+                continue
+            exclusions = list(_items(sink, "exclusions"))
+            if _text(sink.get("name")) == _DEFAULT_SINK:
+                # Legacy project-level exclusions apply only to the _Default sink.
+                exclusions += legacy
+            carry = _all_of(
+                (
+                    _admits_data_access(_text(sink.get("filter")), projects),
+                    *(
+                        _not(_exclusion_drops_data_access(_text(exclusion.get("filter")), projects))
+                        for exclusion in exclusions
+                        if exclusion.get("disabled") is not True
+                    ),
+                )
+            )
+            if carry is not False:
+                carried.append((carry, self._destination(_text(sink.get("destination")), by_name)))
+        routed = _any_of(carry for carry, _ in carried)
+
+        # Destinations combine all-of across log classes (the _Required bucket for the
+        # admin logs, a locked bucket for the Data Access logs) and any-of across copies
+        # of one class: one locked copy of the Data Access logs suffices, because the
+        # _Default sink always keeps a second, mutable copy that does not weaken it.
+        qualifying = [
+            destination
+            for carry, destination in carried
+            if _all_of((carry, destination.qualifies)) is True and isinstance(destination.retention, int)
+        ]
+        if qualifying:
+            days = max(
+                destination.retention for destination in qualifying if isinstance(destination.retention, int)
+            )
+            return _Routing(management, routed, True, True, min(days, _REQUIRED_RETENTION_DAYS), None)
+        data = _any_of(_all_of((carry, destination.qualifies)) for carry, destination in carried)
+
+        # A copy in another project is managed there, but the project's own facts
+        # (H-CL-13, H-CL-14, in-scope CI permissions) stay decidable here, so only the
+        # destination facts defer to that owner; owner_outside_scope stays None.
+        owners = _unique(destination.owner for _, destination in carried if destination.owner)
+        if owners:
+            central = Unknown(f"Data Access logs are routed to {', '.join(owners)}; confirm with its owner")
+            return _Routing(management, routed, central, central, central, None)
+        if isinstance(ancestors, Unknown) or ancestors:
+            # Folder and organization sinks are not in the project's sink list. Even a
+            # readable False (an unlocked local bucket) becomes this Unknown: an
+            # aggregated sink may keep a locked copy, which these reads cannot see.
+            # An aggregated sink with interceptChildren can also stop logs reaching the
+            # project's own sinks at all; these reads cannot see that either.
+            settle = "a locked log bucket fed by a project sink that carries the Data Access logs settles it locally"
+            central = Unknown(
+                f"Data Access logs may be routed by a folder or organization sink ({ancestors.reason}); {settle}"
+                if isinstance(ancestors, Unknown)
+                else f"Data Access logs may be routed by an aggregated sink of {', '.join(ancestors)}; "
+                f"confirm with its owner, or {settle}"
+            )
+            return _Routing(
+                management, routed if routed is True else central, central, central, central, None
+            )
+        if not carried:
+            return _Routing(
+                management, routed, False, False, Unknown("no sink routes the Data Access logs"), None
+            )
+        retentions = [destination.retention for carry, destination in carried if carry is True]
+        retention: int | Unknown = next(
+            (value for value in retentions if isinstance(value, Unknown)),
+            Unknown("no sink is known to route the Data Access logs"),
+        )
+        if retentions and all(isinstance(value, int) for value in retentions):
+            retention = min(
+                min(value for value in retentions if isinstance(value, int)), _REQUIRED_RETENTION_DAYS
+            )
+        return _Routing(management, routed, data, data, retention, None)
+
+    def _destination(self, destination: str, buckets: Mapping[str, Mapping[str, Any]]) -> _Destination:
+        """Whether a sink destination is a locked log bucket with a retention, in this project."""
+        projects = self._project_names()
+        if match := _LOG_BUCKET_DESTINATION.fullmatch(destination):
+            project = match["project"]
+            # A destination may name this project by its number; the bucket list names it by ID.
+            local_name = f"projects/{self._project}" + match["bucket"].removeprefix(f"projects/{project}")
+            bucket = buckets.get(match["bucket"]) or (
+                buckets.get(local_name) if project in projects else None
+            )
+            if bucket is None:
+                if project not in projects and not project.isdigit():
+                    owner = f"projects/{project}"
+                    elsewhere = Unknown(f"the log bucket {match['bucket']} is in {owner}")
+                    return _Destination(elsewhere, elsewhere, owner)
+                missing = Unknown(f"the log bucket {match['bucket']} is not listed")
+                return _Destination(missing, missing)
+            days = bucket.get("retentionDays")
+            retention: int | Unknown = (
+                days
+                if type(days) is int and days > 0
+                else Unknown(f"the log bucket {match['bucket']} reports no retention")
+            )
+            locked = (
+                bucket.get("locked") is True
+                and bucket.get("lifecycleState", "ACTIVE") == "ACTIVE"
+                and isinstance(retention, int)
+            )
+            return _Destination(locked, retention)
+        if (
+            (match := _PROJECT_DESTINATION.fullmatch(destination))
+            and match["project"] not in projects
+            and not match["project"].isdigit()
+        ):
+            owner = f"projects/{match['project']}"
+            elsewhere = Unknown(f"the sink routes to {owner}")
+            return _Destination(elsewhere, elsewhere, owner)
+        if destination.startswith("bigquery.googleapis.com/"):
+            return _Destination(
+                False, Unknown(f"the BigQuery destination {destination} has no locked retention")
+            )
+        unread = Unknown(f"the sink destination {destination} is not a log bucket, and its lock is not read")
+        return _Destination(unread, unread)
+
+    def _project_names(self) -> frozenset[str]:
+        """This project's ID, and its number as named by the workload identity pools it holds."""
+        return frozenset({self._project, *(number for number, _ in self._providers)})
+
+    def _ci_members(self) -> frozenset[str] | Unknown:
+        if self._discovery is None:
+            return Unknown("identity discovery has not run")
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        return frozenset(f"serviceAccount:{account.email}" for account in self._accounts.values())
+
+    def _ci_logging_permissions(self) -> tuple[str, ...] | Unknown:
+        """Permissions a CI identity holds on the project to disable, narrow or redirect its logging."""
+        if self._discovery is None:
+            return Unknown("identity discovery has not run")
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        hierarchy = self._hierarchy_resources()
+        found: set[str] = set()
+        unknown: Unknown | None = None
+        for account in self._accounts.values():
+            bindings = self._bindings_for(account)
+            if isinstance(bindings, Unknown):
+                unknown = unknown or bindings
+                continue
+            for role, resource, _ in bindings:
+                # Service account and bucket bindings grant nothing on the project's logging.
+                if resource not in hierarchy:
+                    continue
+                if role in _LOG_DISABLING_ROLES:
+                    found.update(_LOG_DISABLING_ROLES[role])
+                elif not role.startswith("roles/"):
+                    unknown = unknown or Unknown(f"custom role permissions are not readable: {role}")
+        if found:
+            return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
+        return unknown or ()
 
     # ---- storage ---------------------------------------------------------
 
@@ -672,6 +991,233 @@ class GcpAdapter:
         if gaps:
             return Unknown("; ".join(dict.fromkeys(gaps)))
         return False
+
+
+# ---- audit logging helpers -----------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Destination:
+    """One sink destination: whether it is a locked log bucket with a retention, and its outside owner."""
+
+    qualifies: bool | Unknown
+    retention: int | Unknown
+    owner: str | None = None
+
+
+@dataclass(frozen=True)
+class _Routing:
+    """What the project's sinks show for H-CL-13 and the H-CL-15 destination."""
+
+    management: bool | Unknown
+    routed: bool | Unknown
+    immutable: bool | Unknown
+    locked: bool | Unknown
+    retention: int | Unknown
+    owner: str | None
+
+    @classmethod
+    def unreadable(cls, reason: Unknown) -> _Routing:
+        return cls(reason, reason, reason, reason, reason, None)
+
+
+def _all_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """False if any value is False, else the first Unknown, else True."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is False:
+            return False
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or True
+
+
+def _any_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """True if any value is True, else the first Unknown, else False."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is True:
+            return True
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or False
+
+
+def _not(value: bool | Unknown) -> bool | Unknown:
+    return value if isinstance(value, Unknown) else not value
+
+
+def _items(value: Mapping[str, Any], key: str) -> tuple[Mapping[str, Any], ...]:
+    items = value.get(key)
+    return tuple(item for item in items if isinstance(item, Mapping)) if isinstance(items, list) else ()
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
+
+
+def _unique(values: Iterable[str | None]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value for value in values if value))
+
+
+def _audit_list_parses(operation: str, response: object) -> bool:
+    """A list of the documented resources, each with the fields the adapter relies on."""
+    if not isinstance(response, list) or not all(isinstance(item, Mapping) for item in response):
+        return False
+    items: list[Mapping[str, Any]] = [item for item in response if isinstance(item, Mapping)]
+    if operation == "gcp-logging-sinks-list":
+        return all(
+            _text(item.get("name"))
+            and _text(item.get("destination"))
+            and isinstance(item.get("exclusions", []), list)
+            for item in items
+        )
+    if operation == "gcp-logging-buckets-list":
+        return all(_text(item.get("name")) for item in items)
+    if operation == "gcp-logging-exclusions-list":
+        return all(_text(item.get("filter")) for item in items)
+    # The ancestors read starts with the project itself; without it its own audit config is missing.
+    return any(item.get("type") == "project" for item in items) and all(
+        _text(item.get("id"))
+        and _text(item.get("type"))
+        and _is_policy(item.get("policy"))
+        and isinstance(_mapping(item.get("policy")).get("auditConfigs", []), list)
+        for item in items
+    )
+
+
+def _log_name(value: str) -> str:
+    return value.replace("%2F", "/").replace("%2f", "/")
+
+
+def _names_log(reference: re.Match[str], log: str, projects: frozenset[str]) -> bool | Unknown:
+    """Whether one log reference selects this project's log ``log``.
+
+    ``LOG_ID`` names the log in the project the filter runs in. A ``logName``
+    that names another project by ID selects nothing here; one naming an
+    unknown project number may be this project, so it is Unknown.
+    """
+    if reference["log_id"] is not None:
+        return _log_name(reference["log_id"]) == log
+    value = _log_name(reference["name"])
+    qualified = re.match(r"projects/(?P<project>[^/]+)", value)
+    if qualified:
+        value = value[qualified.end() :]
+    if reference["op"] == ":":
+        # ``:`` is a substring match on the full log name.
+        names = value in f"/logs/{log}"
+    elif qualified:
+        names = value == f"/logs/{log}"
+    else:
+        names = value.endswith(f"/logs/{log}")
+    if not names or not qualified or qualified["project"] in projects:
+        return names
+    if qualified["project"].isdigit():
+        return Unknown(f"projects/{qualified['project']} may be this project's number")
+    return False
+
+
+def _references(query: str) -> list[re.Match[str]] | None:
+    """The log references of a query that only joins them with one kind of AND or OR."""
+    parts = re.split(r"\s+(AND|OR)\s+", query.strip())
+    if len(set(parts[1::2])) > 1:
+        return None
+    references = [_LOG_REF.fullmatch(part.strip()) for part in parts[0::2]]
+    if any(reference is None for reference in references):
+        return None
+    return [reference for reference in references if reference is not None]
+
+
+def _joined_by(query: str, operator: str) -> bool:
+    return all(part == operator for part in re.split(r"\s+(AND|OR)\s+", query.strip())[1::2])
+
+
+def _admits_data_access(query: str, projects: frozenset[str]) -> bool | Unknown:
+    """Whether a sink filter selects every Data Access audit log of this project."""
+    if not query.strip():
+        return True
+    references = _references(query)
+    if references is not None:
+        names = [_names_log(reference, _DATA_ACCESS_LOG, projects) for reference in references]
+        if _joined_by(query, "OR") and not any(reference["neg"] for reference in references):
+            return _any_of(names)
+        if _joined_by(query, "AND") and all(reference["neg"] for reference in references):
+            return _not(_any_of(names))
+    return Unknown(f"the sink filter {query!r} is not one the adapter evaluates")
+
+
+def _exclusion_drops_data_access(query: str, projects: frozenset[str]) -> bool | Unknown:
+    """Whether an exclusion filter drops Data Access audit logs of this project.
+
+    Only a bare OR of positive log references is decided either way; a
+    conjunction that requires another log drops none of them. Anything else,
+    including a Data Access reference narrowed by other conditions, is Unknown.
+    """
+    if not query.strip():
+        return True
+    references = _references(query)
+    if references is not None:
+        names = [_names_log(reference, _DATA_ACCESS_LOG, projects) for reference in references]
+        if _joined_by(query, "OR") and not any(reference["neg"] for reference in references):
+            return _any_of(names)
+        if _joined_by(query, "AND") and any(
+            not reference["neg"] and name is False for reference, name in zip(references, names, strict=True)
+        ):
+            return False
+    return Unknown(f"the exclusion filter {query!r} may drop Data Access logs")
+
+
+def _admin_logs_kept(sinks: Sequence[Mapping[str, Any]], projects: frozenset[str]) -> bool | Unknown:
+    """The _Required sink is listed and enabled, and none of its own exclusions names the admin logs.
+
+    Legacy project-level exclusions apply only to the _Default sink, never to _Required.
+    """
+    required = next((sink for sink in sinks if _text(sink.get("name")) == _REQUIRED_SINK), None)
+    if required is None:
+        return Unknown("the _Required sink is not listed")
+    if required.get("disabled") is True:
+        return False
+    return _not(
+        _any_of(
+            _names_log(reference, log, projects)
+            for exclusion in _items(required, "exclusions")
+            if exclusion.get("disabled") is not True
+            for reference in _LOG_REF.finditer(_text(exclusion.get("filter")))
+            if not reference["neg"]
+            for log in _ADMIN_LOGS
+        )
+    )
+
+
+def _audit_config(
+    policies: Sequence[Mapping[str, Any]], service: str, log_type: str, ci_members: frozenset[str] | Unknown
+) -> bool | Unknown:
+    """Whether the effective audit configuration logs ``log_type`` for ``service`` and exempts no CI identity."""
+    enabled = False
+    unknown: Unknown | None = None
+    for policy in policies:
+        for config in _items(policy, "auditConfigs"):
+            if _text(config.get("service")) not in (service, _ALL_SERVICES):
+                continue
+            for log_config in _items(config, "auditLogConfigs"):
+                if _text(log_config.get("logType")) != log_type:
+                    continue
+                enabled = True
+                for member in _strings(log_config.get("exemptedMembers")):
+                    if isinstance(ci_members, Unknown):
+                        unknown = unknown or Unknown(
+                            f"exemptions from {log_type} logging of {service} cannot be checked: {ci_members.reason}"
+                        )
+                    elif member in ci_members:
+                        return False
+                    elif member.startswith(("group:", "principal://", "principalSet://")):
+                        unknown = unknown or Unknown(
+                            f"{member} is exempted from {log_type} logging of {service}, "
+                            "and whether it covers a CI identity is not readable"
+                        )
+    if not enabled:
+        return False
+    return unknown or True
 
 
 # ---- helpers -------------------------------------------------------------

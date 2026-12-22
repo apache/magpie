@@ -1226,6 +1226,24 @@ def test_hcl14_no_publishing_target_is_unknown(contract, baseline) -> None:
     assert contract.evaluate_measure("H-CL-14", snapshot, baseline.parameters)["status"] == "UNKNOWN"
 
 
+@pytest.mark.parametrize("validation", ["true", 1, 0, "", (), "False"])
+def test_hcl13_non_bool_log_validation_does_not_pass(contract, baseline, validation) -> None:
+    result = _audit_result(contract, baseline, "H-CL-13", log_validation=validation)
+    assert result["status"] == "GAP"
+    assert "validation" in result["evidence"]
+
+
+@pytest.mark.parametrize("targets", [("",), ("   ",), ("\t\n", " ")])
+def test_hcl14_blank_publishing_target_is_not_a_target(contract, baseline, targets) -> None:
+    snapshot = replace(baseline.snapshot, audit_logging=_audit(contract), publishing_targets=targets)
+    result = contract.evaluate_measure("H-CL-14", snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert result["evidence"] == "no publishing storage target was supplied"
+    # A blank entry beside a real target leaves the real one to decide.
+    snapshot = replace(snapshot, publishing_targets=(*targets, "s3://acme-widget-live"))
+    assert contract.evaluate_measure("H-CL-14", snapshot, baseline.parameters)["status"] == "PASS"
+
+
 @pytest.mark.parametrize(
     "field_name",
     ["secret_and_key_reads_logged", "secret_and_key_writes_logged", "publishing_writes_logged"],

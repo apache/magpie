@@ -169,7 +169,8 @@ class AuditLogging:
     ``management_all_regions`` is true when administrative, write and identity
     operations are recorded in every region (H-CL-13).
     ``log_validation`` is ``None`` where the provider has no log-integrity
-    feature; only ``False`` fails H-CL-13.
+    feature; any other value but ``True`` (``False`` or a non-boolean) fails
+    H-CL-13.
     The ``secret_and_key_*`` fields record whether reads and writes of secrets
     and keys are logged, and ``publishing_writes_logged`` whether writes to the
     publishing targets are (H-CL-14). Reads of publishing storage are not
@@ -183,8 +184,12 @@ class AuditLogging:
     its destination; a non-empty list fails H-CL-15.
     When a provider has several destinations (Google Cloud's ``_Required``
     bucket and a locked log bucket, an AWS data-event trail beside the
-    management trail), the adapter combines them so that every field holds
-    for all of them.
+    management trail), the adapter combines them all-of across log classes
+    and any-of across copies of one class: what matters is that an intact
+    copy of each log class exists, so one immutable, locked copy of a class
+    suffices and other copies of the same class may be mutable. An adapter
+    may be stricter where it cannot tell which copy holds a class; the AWS
+    adapter requires every contributing trail's bucket to hold every field.
     ``owner_outside_scope`` names the central owner when the logging is
     managed outside the selected scope (an organization trail or sink, a
     platform team); the evaluator then reports UNKNOWN naming that owner,
@@ -1155,8 +1160,10 @@ def _h_cl_13(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
             "management-event coverage",
             findings,
         )
+        # None means the provider has no log-integrity feature; anything else but True,
+        # including a value that is not a bool, is treated as validation being off.
         validation = logging.log_validation
-        if findings.field(validation, "log validation") and validation is False:
+        if validation is not None and findings.field(validation, "log validation") and validation is not True:
             findings.gaps.append("log file validation is off")
         return "administrative, write and identity operations are logged in every region"
 
@@ -1183,7 +1190,10 @@ def _h_cl_14(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
             "secret and key write logging",
             findings,
         )
-        if not snapshot.publishing_targets:
+        targets = [
+            target for target in snapshot.publishing_targets if isinstance(target, str) and target.strip()
+        ]
+        if not targets:
             findings.unknown.append("no publishing storage target was supplied")
         else:
             _audit_flag(

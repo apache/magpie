@@ -1,0 +1,58 @@
+{
+  "description": "A project with no parent whose Data Access sink delivers to an unlocked log bucket.",
+  "inputs": {"ancestor_policies": {}},
+  "responses": [
+    {
+      "operation": "gcp-logging-buckets-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Default",
+          "retentionDays": 30,
+          "lifecycleState": "ACTIVE"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Required",
+          "retentionDays": 400,
+          "locked": true,
+          "lifecycleState": "ACTIVE"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/audit-locked",
+          "description": "Data Access audit logs",
+          "retentionDays": 365,
+          "lifecycleState": "ACTIVE"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-projects-get-ancestors-iam-policy",
+      "params": {},
+      "result": [
+        {
+          "id": "acme-widget",
+          "type": "project",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "secretmanager.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              },
+              {
+                "service": "cloudkms.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              },
+              {
+                "service": "storage.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [{"role": "roles/owner", "members": ["user:owner@example.org"]}],
+            "etag": "BwYproject=",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ]
+}

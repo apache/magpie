@@ -62,8 +62,20 @@ ALLOWED_OPERATIONS = frozenset(
         "aws-s3api-get-bucket-versioning",
         "aws-s3api-get-bucket-lifecycle-configuration",
         "aws-s3api-get-object-lock-configuration",
+        "aws-cloudtrail-describe-trails",
+        "aws-cloudtrail-get-trail-status",
+        "aws-cloudtrail-get-event-selectors",
     }
 )
+
+
+# The AWS recording scopes the version-delete grant to the publishing bucket, so it
+# does not also reach the CloudTrail bucket (which would fail H-CL-15 as well).
+AWS_SCENARIO_OVERLAYS: dict[str, dict[str, Any]] = {
+    "ci_can_delete_versions": {
+        "set": {"records.identities.0.permissions.grants.1.resources": ["arn:aws:s3:::acme-widget-live/*"]}
+    },
+}
 
 
 class RecordedError(Exception):
@@ -133,14 +145,11 @@ def _assert_aws_adapter_conforms(adapter: aws_module.AwsAdapter, scenario: Scena
         )
         for state in scenario.snapshot.storage
     )
-    # The AWS adapter does not read audit logging yet.
-    assert actual == replace(scenario.snapshot, storage=storage, audit_logging=Unknown("not implemented"))
+    assert actual == replace(scenario.snapshot, storage=storage)
     results = evaluate_cloud(actual, scenario.parameters)
     expected_results = dict(scenario.expected_results)
     if expected_results["H-CL-06"] == "PASS":
         expected_results["H-CL-06"] = "UNKNOWN"
-    for measure in ("H-CL-13", "H-CL-14", "H-CL-15"):
-        expected_results[measure] = "UNKNOWN"
     assert {result["id"]: result["status"] for result in results} == expected_results
 
 
@@ -158,7 +167,7 @@ def test_fixture_directory_exists_and_each_conformance_fixture_is_read() -> None
 def test_aws_adapter_passes_every_shared_scenario() -> None:
     # This is deliberately a runtime loop: fixture paths are not read during collection.
     for name in scenario_names():
-        scenario = load_scenario(name)
+        scenario = load_scenario(name, provider_scenario=AWS_SCENARIO_OVERLAYS.get(name))
         _assert_aws_adapter_conforms(_adapter(RecordedRunner(name)), scenario)
 
 
@@ -1198,3 +1207,423 @@ def test_storage_before_discovery_is_unknown_not_none() -> None:
     protection = _adapter(RecordedRunner()).get_storage_protection("s3://acme-widget-live")
     assert not isinstance(protection, Unknown)
     assert isinstance(protection.ci_can_delete_versions, Unknown)
+
+
+# ---- audit logging (H-CL-13..15) -------------------------------------------------
+
+TRAIL_ARN = "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"
+PUBLISHING = ("s3://acme-widget-live",)
+
+
+def _audit_adapter(runner: RecordedRunner) -> aws_module.AwsAdapter:
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities("acme/widget")
+    return adapter
+
+
+def _audit_logging(runner: RecordedRunner, targets: tuple[str, ...] = PUBLISHING) -> Any:
+    return _audit_adapter(runner).get_audit_logging(targets)
+
+
+def _audit_statuses(runner: RecordedRunner) -> dict[str, str]:
+    scenario = load_scenario("pinned_trust")
+    snapshot = collect_snapshot(_adapter(runner), scenario.repo, scenario.storage_targets)
+    return {
+        measure: evaluate_measure(measure, snapshot, scenario.parameters)["status"]
+        for measure in ("H-CL-13", "H-CL-14", "H-CL-15")
+    }
+
+
+def _selectors(runner: RecordedRunner) -> dict[str, Any]:
+    return _response(runner, "aws-cloudtrail-get-event-selectors", trail=TRAIL_ARN)
+
+
+def _trail(runner: RecordedRunner) -> dict[str, Any]:
+    return _response(runner, "aws-cloudtrail-describe-trails")["trailList"][0]
+
+
+def test_aws_audit_logging_pass() -> None:
+    runner = RecordedRunner()
+    assert _audit_logging(runner) == load_scenario("pinned_trust").snapshot.audit_logging
+    assert _audit_statuses(RecordedRunner()) == {"H-CL-13": "PASS", "H-CL-14": "PASS", "H-CL-15": "PASS"}
+    # The multi-region trail is read by its ARN, which names any region's shadow copy.
+    assert ("aws-cloudtrail-get-trail-status", {"trail": TRAIL_ARN}) in runner.calls
+    assert ("aws-s3api-get-object-lock-configuration", {"bucket": "acme-audit-logs"}) in runner.calls
+
+
+def test_aws_kms_excluded_fails_hcl13() -> None:
+    logging = _audit_logging(RecordedRunner("audit_kms_excluded"))
+    assert logging.management_all_regions is False
+    assert logging.secret_and_key_reads_logged is False
+    statuses = _audit_statuses(RecordedRunner("audit_kms_excluded"))
+    assert statuses["H-CL-13"] == "GAP"
+    assert statuses["H-CL-14"] == "GAP"
+
+
+def test_aws_single_region_trail_fails_hcl13() -> None:
+    logging = _audit_logging(RecordedRunner("audit_single_region"))
+    assert logging.management_all_regions is False
+    # Writes to a bucket in another region would escape a single-region trail.
+    assert logging.publishing_writes_logged is False
+    assert _audit_statuses(RecordedRunner("audit_single_region"))["H-CL-13"] == "GAP"
+
+
+def test_aws_trail_not_logging_fails_hcl13_and_hcl14() -> None:
+    logging = _audit_logging(RecordedRunner("audit_not_logging"))
+    assert logging.management_all_regions is False
+    assert logging.publishing_writes_logged is False
+    statuses = _audit_statuses(RecordedRunner("audit_not_logging"))
+    assert statuses["H-CL-13"] == "GAP"
+    assert statuses["H-CL-14"] == "GAP"
+
+
+def test_aws_log_validation_off_fails_hcl13() -> None:
+    runner = RecordedRunner()
+    _trail(runner)["LogFileValidationEnabled"] = False
+    logging = _audit_logging(runner)
+    assert logging.management_all_regions is True
+    assert logging.log_validation is False
+
+
+def test_aws_governance_mode_is_not_immutable() -> None:
+    logging = _audit_logging(RecordedRunner("audit_governance_lock"))
+    assert logging.destination_immutable is False
+    assert logging.retention_locked is False
+    assert logging.retention_days == 365
+    assert _audit_statuses(RecordedRunner("audit_governance_lock"))["H-CL-15"] == "GAP"
+
+
+def test_aws_log_bucket_without_object_lock_is_not_immutable() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-object-lock-configuration", {"bucket": "acme-audit-logs"})] = {
+        "error": {
+            "code": "ObjectLockConfigurationNotFoundError",
+            "message": "Object Lock configuration does not exist for this bucket",
+        }
+    }
+    logging = _audit_logging(runner)
+    assert logging.destination_immutable is False
+    assert logging.retention_locked is False
+    assert isinstance(logging.retention_days, Unknown)
+
+
+def test_aws_put_event_selectors_fails_hcl15() -> None:
+    logging = _audit_logging(RecordedRunner("audit_put_event_selectors"))
+    assert logging.ci_disabling_permissions == ("cloudtrail:PutEventSelectors",)
+    assert _audit_statuses(RecordedRunner("audit_put_event_selectors"))["H-CL-15"] == "GAP"
+
+
+def test_aws_permissions_scoped_elsewhere_or_denied_do_not_fail_hcl15() -> None:
+    runner = RecordedRunner("audit_put_event_selectors")
+    document = _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]
+    document["Statement"][1]["Resource"] = "arn:aws:cloudtrail:us-west-2:123456789012:trail/other"
+    assert _audit_logging(runner).ci_disabling_permissions == ()
+
+    runner = RecordedRunner("audit_put_event_selectors")
+    inline = _response(runner, "aws-iam-get-role-policy", role="publish", policy="deny-unused-services")
+    inline["PolicyDocument"]["Statement"].append(
+        {"Effect": "Deny", "Action": "cloudtrail:*", "Resource": "*"}
+    )
+    assert _audit_logging(runner).ci_disabling_permissions == ()
+
+
+def test_aws_wildcard_bucket_grant_lists_log_bucket_actions() -> None:
+    runner = RecordedRunner("audit_put_event_selectors")
+    document = _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]
+    document["Statement"][1] = {"Effect": "Allow", "Action": "s3:*", "Resource": "arn:aws:s3:::acme-audit-*"}
+    assert _audit_logging(runner).ci_disabling_permissions == ("s3:Delete*", "s3:PutBucket*")
+
+
+def test_aws_unreadable_ci_permissions_are_unknown() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-iam-list-attached-role-policies", {"role": "publish"})] = {
+        "error": {"code": "AccessDenied", "message": "not authorized"}
+    }
+    assert isinstance(_audit_logging(runner).ci_disabling_permissions, Unknown)
+
+
+def test_aws_org_trail_from_member_is_owner_outside_scope() -> None:
+    runner = RecordedRunner("audit_org_trail_member")
+    logging = _audit_logging(runner)
+    assert logging.owner_outside_scope == "210987654321"
+    assert logging.ci_disabling_permissions == ()
+    # The vetted operation refuses another account's trail ARN, and the bucket is not ours.
+    operations = {operation for operation, _ in runner.calls}
+    assert "aws-cloudtrail-get-trail-status" not in operations
+    assert "aws-cloudtrail-get-event-selectors" not in operations
+    assert ("aws-s3api-get-object-lock-configuration", {"bucket": "org-audit-archive"}) not in runner.calls
+    assert _audit_statuses(RecordedRunner("audit_org_trail_member")) == {
+        "H-CL-13": "UNKNOWN",
+        "H-CL-14": "UNKNOWN",
+        "H-CL-15": "UNKNOWN",
+    }
+
+
+def test_aws_in_scope_trail_makes_org_trail_irrelevant() -> None:
+    runner = RecordedRunner()
+    org = json.loads((FIXTURES / "audit_org_trail_member.json").read_text(encoding="utf-8"))
+    org_trail = org["responses"][0]["result"]["trailList"][0]
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"].append(org_trail)
+    assert _audit_logging(runner) == load_scenario("pinned_trust").snapshot.audit_logging
+
+
+def _with_org_trail(runner: RecordedRunner) -> RecordedRunner:
+    org = json.loads((FIXTURES / "audit_org_trail_member.json").read_text(encoding="utf-8"))
+    org_trail = org["responses"][0]["result"]["trailList"][0]
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"].append(org_trail)
+    return runner
+
+
+def _audit_results(runner: RecordedRunner) -> dict[str, dict[str, str]]:
+    scenario = load_scenario("pinned_trust")
+    snapshot = collect_snapshot(_adapter(runner), scenario.repo, scenario.storage_targets)
+    return {
+        measure: evaluate_measure(measure, snapshot, scenario.parameters)
+        for measure in ("H-CL-13", "H-CL-14", "H-CL-15")
+    }
+
+
+def test_org_trail_may_record_what_the_local_trail_misses() -> None:
+    def runner_without_local_data(scenario: str = "pinned_trust") -> RecordedRunner:
+        runner = _with_org_trail(RecordedRunner(scenario))
+        _selectors(runner)["EventSelectors"][0]["DataResources"] = []
+        return runner
+
+    logging = _audit_logging(runner_without_local_data())
+    assert logging.owner_outside_scope is None
+    assert logging.management_all_regions is True
+    central = Unknown("may be recorded by the organization trail of 210987654321")
+    assert logging.publishing_writes_logged == central
+    assert logging.destination_immutable == central
+    assert logging.retention_locked == central
+    assert logging.retention_days == central
+
+    results = _audit_results(runner_without_local_data())
+    assert results["H-CL-13"]["status"] == "PASS"
+    assert results["H-CL-14"]["status"] == "UNKNOWN"
+    assert "210987654321" in results["H-CL-14"]["evidence"]
+    assert results["H-CL-15"]["status"] == "UNKNOWN"
+    assert "210987654321" in results["H-CL-15"]["evidence"]
+    # A CI permission on the local trail still fails H-CL-15.
+    results = _audit_results(runner_without_local_data("audit_put_event_selectors"))
+    assert results["H-CL-15"]["status"] == "GAP"
+    assert "cloudtrail:PutEventSelectors" in results["H-CL-15"]["evidence"]
+
+
+def test_central_logging_without_a_local_contributor_has_no_local_destination() -> None:
+    runner = _with_org_trail(RecordedRunner("audit_put_event_selectors"))
+    _response(runner, "aws-cloudtrail-get-trail-status", trail=TRAIL_ARN)["IsLogging"] = False
+    logging = _audit_logging(runner)
+    assert logging.owner_outside_scope == "210987654321"
+    assert logging.ci_disabling_permissions == ()
+    assert ("aws-s3api-get-object-lock-configuration", {"bucket": "acme-audit-logs"}) not in runner.calls
+
+
+def test_external_trail_without_an_account_names_no_owner() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"] = [
+        dict(_trail(runner), TrailARN="arn:aws:cloudtrail:us-east-1::trail/org-audit")
+    ]
+    assert _audit_logging(runner).owner_outside_scope == ""
+    results = _audit_results(runner)
+    assert results["H-CL-13"]["status"] == "UNKNOWN"
+    assert results["H-CL-13"]["evidence"] == "central owner not identified"
+
+
+def test_trail_that_does_not_log_publishing_writes_is_not_a_destination() -> None:
+    runner = RecordedRunner()
+    stale_arn = "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-stale"
+    stale = dict(_trail(runner), Name="acme-stale", S3BucketName="acme-stale-logs", TrailARN=stale_arn)
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"].append(stale)
+    runner.responses[_key("aws-cloudtrail-get-trail-status", {"trail": stale_arn})] = {
+        "result": {"IsLogging": False}
+    }
+    stale_selectors = copy.deepcopy(_selectors(runner))
+    stale_selectors["TrailARN"] = stale_arn
+    stale_selectors["EventSelectors"][0]["IncludeManagementEvents"] = False
+    runner.responses[_key("aws-cloudtrail-get-event-selectors", {"trail": stale_arn})] = {
+        "result": stale_selectors
+    }
+    assert _audit_logging(runner) == load_scenario("pinned_trust").snapshot.audit_logging
+    assert ("aws-s3api-get-object-lock-configuration", {"bucket": "acme-stale-logs"}) not in runner.calls
+
+
+def test_mutable_local_destination_with_an_org_trail_is_unknown_naming_its_owner() -> None:
+    results = _audit_results(_with_org_trail(RecordedRunner("audit_governance_lock")))
+    assert results["H-CL-14"]["status"] == "PASS"
+    assert results["H-CL-15"]["status"] == "UNKNOWN"
+    assert "210987654321" in results["H-CL-15"]["evidence"]
+    # Without the org trail, the same mutable local bucket is a GAP.
+    assert _audit_results(RecordedRunner("audit_governance_lock"))["H-CL-15"]["status"] == "GAP"
+
+
+def test_unscoped_delete_object_version_grant_fails_hcl15() -> None:
+    runner = RecordedRunner("ci_can_delete_versions")
+    document = _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]
+    document["Statement"][1]["Resource"] = "*"
+    assert _audit_logging(runner).ci_disabling_permissions == ("s3:Delete*",)
+    runner = RecordedRunner("ci_can_delete_versions")
+    _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]["Statement"][1]["Resource"] = "*"
+    result = _audit_results(runner)["H-CL-15"]
+    assert result["status"] == "GAP"
+    assert "s3:Delete*" in result["evidence"]
+
+
+def test_trail_list_without_trail_list_is_unknown() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-cloudtrail-describe-trails", {})] = {"result": {}}
+    assert _audit_logging(runner) == Unknown("cloudtrail.trails: response has no trailList")
+
+
+def test_truncated_trail_list_is_unknown() -> None:
+    logging = _audit_logging(RecordedRunner("audit_truncated"))
+    assert logging == Unknown("paginated AWS response was incomplete")
+    assert _audit_statuses(RecordedRunner("audit_truncated"))["H-CL-13"] == "UNKNOWN"
+
+
+def test_denied_trail_reads_are_unknown() -> None:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-cloudtrail-describe-trails", {})] = {
+        "error": {"code": "AccessDeniedException", "message": "not authorized"}
+    }
+    assert _audit_logging(runner) == Unknown("cloudtrail.trails permission denied")
+
+    runner = RecordedRunner()
+    runner.responses[_key("aws-cloudtrail-get-event-selectors", {"trail": TRAIL_ARN})] = {
+        "error": {"code": "AccessDeniedException", "message": "not authorized"}
+    }
+    logging = _audit_logging(runner)
+    assert isinstance(logging.management_all_regions, Unknown)
+    assert isinstance(logging.publishing_writes_logged, Unknown)
+    assert _audit_statuses(runner)["H-CL-13"] == "UNKNOWN"
+
+
+def test_no_trail_fails_every_audit_measure() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"] = []
+    logging = _audit_logging(runner)
+    assert logging.management_all_regions is False
+    assert logging.publishing_writes_logged is False
+    assert logging.destination_immutable is False
+    assert set(_audit_statuses(runner).values()) == {"GAP"}
+
+
+def test_publishing_bucket_needs_a_write_data_selector() -> None:
+    runner = RecordedRunner()
+    selector = _selectors(runner)["EventSelectors"][0]
+    selector["DataResources"] = [
+        {"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::acme-widget-live/docs/"]}
+    ]
+    assert _audit_logging(runner).publishing_writes_logged is False
+
+    runner = RecordedRunner()
+    _selectors(runner)["EventSelectors"][0]["DataResources"] = [
+        {"Type": "AWS::S3::Object", "Values": ["arn:aws:s3"]}
+    ]
+    assert _audit_logging(runner).publishing_writes_logged is True
+
+
+def test_blank_publishing_targets_are_ignored() -> None:
+    runner = RecordedRunner()
+    _selectors(runner)["EventSelectors"][0]["DataResources"] = []
+    assert _audit_logging(runner, ("", "  ")).publishing_writes_logged is True
+    assert _audit_logging(RecordedRunner(), ("", "s3://acme-widget-live")).publishing_writes_logged is True
+
+
+def test_advanced_event_selectors_are_read() -> None:
+    advanced: list[dict[str, Any]] = [
+        {
+            "Name": "Management events",
+            "FieldSelectors": [{"Field": "eventCategory", "Equals": ["Management"]}],
+        },
+        {
+            "Name": "Publishing writes",
+            "FieldSelectors": [
+                {"Field": "eventCategory", "Equals": ["Data"]},
+                {"Field": "resources.type", "Equals": ["AWS::S3::Object"]},
+                {"Field": "readOnly", "Equals": ["false"]},
+                {"Field": "resources.ARN", "StartsWith": ["arn:aws:s3:::acme-widget-live/"]},
+            ],
+        },
+    ]
+    runner = RecordedRunner()
+    _selectors(runner).pop("EventSelectors")
+    _selectors(runner)["AdvancedEventSelectors"] = copy.deepcopy(advanced)
+    assert _audit_logging(runner) == load_scenario("pinned_trust").snapshot.audit_logging
+
+    # Excluding KMS from management events, or logging only reads, is not full coverage.
+    runner = RecordedRunner()
+    _selectors(runner).pop("EventSelectors")
+    narrowed = copy.deepcopy(advanced)
+    narrowed[0]["FieldSelectors"].append({"Field": "eventSource", "NotEquals": ["kms.amazonaws.com"]})
+    narrowed[1]["FieldSelectors"][2] = {"Field": "readOnly", "Equals": ["true"]}
+    _selectors(runner)["AdvancedEventSelectors"] = narrowed
+    logging = _audit_logging(runner)
+    assert logging.management_all_regions is False
+    assert logging.publishing_writes_logged is False
+
+
+def test_separate_data_trail_destination_must_also_be_immutable() -> None:
+    runner = RecordedRunner()
+    data_arn = "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-data"
+    management_selector = _selectors(runner)["EventSelectors"][0]
+    management_selector["DataResources"] = []
+    data_trail = dict(_trail(runner), Name="acme-data", S3BucketName="acme-data-logs", TrailARN=data_arn)
+    _response(runner, "aws-cloudtrail-describe-trails")["trailList"].append(data_trail)
+    runner.responses[_key("aws-cloudtrail-get-trail-status", {"trail": data_arn})] = {
+        "result": {"IsLogging": True}
+    }
+    runner.responses[_key("aws-cloudtrail-get-event-selectors", {"trail": data_arn})] = {
+        "result": {
+            "TrailARN": data_arn,
+            "EventSelectors": [
+                {
+                    "ReadWriteType": "WriteOnly",
+                    "IncludeManagementEvents": False,
+                    "DataResources": [
+                        {"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::acme-widget-live/"]}
+                    ],
+                    "ExcludeManagementEventSources": [],
+                }
+            ],
+        }
+    }
+    runner.responses[_key("aws-s3api-get-object-lock-configuration", {"bucket": "acme-data-logs"})] = {
+        "error": {"code": "ObjectLockConfigurationNotFoundError", "message": "not configured"}
+    }
+    runner.responses[_key("aws-s3api-get-bucket-versioning", {"bucket": "acme-data-logs"})] = {
+        "result": {"Status": "Enabled"}
+    }
+    logging = _audit_logging(runner)
+    assert logging.publishing_writes_logged is True
+    assert logging.management_all_regions is True
+    assert logging.destination_immutable is False
+
+
+def test_audit_logging_needs_the_selected_account() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-roles")["Roles"] = []
+    assert _audit_logging(runner) == Unknown("the selected AWS account is not known")
+    adapter = _adapter(RecordedRunner(), account_id="123456789012")
+    adapter.discover_ci_identities("acme/widget")
+    assert adapter.get_audit_logging(PUBLISHING) == load_scenario("pinned_trust").snapshot.audit_logging
