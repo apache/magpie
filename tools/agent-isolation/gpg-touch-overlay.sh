@@ -152,7 +152,13 @@ readonly RESHOW_DELAY=3   # seconds before a window that closed unanswered is sh
 # with UNANSWERED in gpg-touch-overlay-window-macos.py; 0 is a dismissal.
 readonly OVERLAY_UNANSWERED=3
 readonly DISMISS_TTL_MIN=1  # minutes a dismissal holds at most
-readonly MAX_WAIT=600     # seconds the watcher may live, whatever happens
+# Seconds the watcher may live, whatever happens. The environment variable
+# is a test seam.
+if [[ ${MAGPIE_GPG_TOUCH_MAX_WAIT:-} =~ ^[0-9]+$ ]]; then
+    readonly MAX_WAIT=$MAGPIE_GPG_TOUCH_MAX_WAIT
+else
+    readonly MAX_WAIT=600
+fi
 readonly POLL=0.2
 # Seconds a command in the background stays watched after its launch. Long
 # enough for a fetch or a push to connect, short because nothing says when
@@ -790,6 +796,50 @@ _sweep_owners() {
     done
 }
 
+# The transcript that will hold the result of the tool call in payload $1:
+# the session's, or the subagent's own beside it. Nothing for a payload
+# that names none, or no tool call to look for.
+_transcript_for() {
+    local path agent
+    path="$(printf '%s' "$1" | jq -r 'select(.tool_use_id) | .transcript_path // empty' 2>/dev/null)"
+    [[ -n $path ]] || return 0
+    agent="$(printf '%s' "$1" | jq -r '.agent_id // empty' 2>/dev/null)"
+    if [[ $agent =~ ^[A-Za-z0-9_-]+$ && $path != */subagents/* ]]; then
+        path="${path%.jsonl}/subagents/agent-$agent.jsonl"
+    fi
+    printf '%s\n' "$path"
+}
+
+# Whether tool call $3 was refused, by its result in transcript $1 after
+# byte $2. A call another PreToolUse hook blocks, or the user rejects at the
+# prompt, gets an error result and no hook at all, so nothing disarms it. A
+# launch in the background gets a result too, but not an error; a command
+# that ran and failed gets one, and is over just the same.
+#
+# The transcript's format is not documented. If it changes, this finds
+# nothing and the watch lasts until MAX_WAIT.
+_refused() {
+    [[ -n $1 && -n $3 && -r $1 ]] || return 1
+    tail -c "+$(( $2 + 1 ))" "$1" 2>/dev/null |
+        grep -aF "\"tool_use_id\":\"$3\"" |
+        jq -Rn --arg id "$3" '
+            any(inputs | fromjson? | .message.content? | arrays | .[] | objects;
+                .tool_use_id == $id and .is_error == true)' 2>/dev/null |
+        grep -qx true
+}
+
+# The watch ended with no disarm to clean up after it: take its own
+# registration along. A wrapper's (`p-`) is the wrapper's to remove.
+_end_own_watch() {
+    local id=${MAGPIE_GPG_TOUCH_CONTEXT:-}
+    id=${id##*/}
+    case $id in s-*|h-*) ;; *) return 0 ;; esac
+    _read_registration "$id" && [[ $_watcher_pid == "$$" ]] || return 0
+    rm -f "$OWNERS_DIR/$id" 2>/dev/null
+    _forget_context "$id"
+    _cleanup_if_idle
+}
+
 # Nothing is signing anywhere: drop the shared state, so the next touch
 # starts from a clean slate rather than inheriting a dismissal or a lock
 # left by a holder that is no longer around.
@@ -933,9 +983,17 @@ arm() {
             break
         fi
     done
+    # Where the harness will record a refusal, and how long that file is
+    # already: only what comes after concerns this command.
+    local transcript from=0
+    transcript="$(_transcript_for "$payload")"
+    [[ -n $transcript && -r $transcript ]] && from="$(wc -c <"$transcript" | tr -d ' ')"
     MAGPIE_GPG_TOUCH_PARENT=$harness \
     MAGPIE_GPG_TOUCH_BASELINE=$baseline \
     MAGPIE_GPG_TOUCH_CONTEXT="$CONTEXT_DIR/$id" \
+    MAGPIE_GPG_TOUCH_TRANSCRIPT=$transcript \
+    MAGPIE_GPG_TOUCH_TRANSCRIPT_FROM=$from \
+    MAGPIE_GPG_TOUCH_TOOL=$tool \
         "${SESSION_LAUNCHER[@]}" "$SELF" _watch >>"$log" 2>&1 &
     _register "$id" "$harness" "$!" "$baseline"
 }
@@ -1469,26 +1527,32 @@ _watch() {
         baseline="$(agent_socket_rows "$sockets")"
     fi
 
-    # Live until disarm, or MAX_WAIT if that never comes. A signature
-    # ending is not the end of the watch — see the header. Between
+    local transcript=${MAGPIE_GPG_TOUCH_TRANSCRIPT:-} tool=${MAGPIE_GPG_TOUCH_TOOL:-}
+    local from=${MAGPIE_GPG_TOUCH_TRANSCRIPT_FROM:-0}
+
+    # Live until disarm, or MAX_WAIT if that never comes: counted in
+    # seconds, since a poll that runs `lsof` takes longer than POLL. A
+    # signature ending is not the end of the watch — see the header. Between
     # signatures the window comes down and the block count starts over.
-    for (( i = 0; i < MAX_WAIT * 5; i++ )); do
+    local until=$(( SECONDS + MAX_WAIT ))
+    for (( i = 0; SECONDS < until; i++ )); do
+        # The command was refused, so whatever is signing is not it. Asked
+        # about once a second.
+        if (( i % 5 == 0 )) && _refused "$transcript" "$from" "$tool"; then
+            break
+        fi
         # Spawned by `wrap`: the wrapper's exit is the end of the watch,
         # whether or not its trap got to send a signal.
         if [[ -n ${MAGPIE_GPG_TOUCH_PARENT:-} ]] && ! kill -0 "$MAGPIE_GPG_TOUCH_PARENT" 2>/dev/null; then
             break
         fi
         # The command went to the background: see `disarm`. No hook is
-        # coming, so the watch ends here and takes its own registration
-        # along -- but never under an operation still waiting on the key,
-        # or on its PIN.
+        # coming, so the watch ends here -- but never under an operation
+        # still waiting on the key, or on its PIN.
         if [[ -z $background_until && -n $context && -e $context.background ]]; then
             background_until=$(( SECONDS + BACKGROUND_WAIT ))
         fi
         if [[ -n $background_until ]] && (( ! in_flight && SECONDS >= background_until )); then
-            rm -f "$OWNERS_DIR/${context##*/}" 2>/dev/null
-            _forget_context "${context##*/}"
-            _cleanup_if_idle
             break
         fi
         # `signing_in_flight` is O(1) under `wrap` -- the watcher's own
@@ -1541,6 +1605,8 @@ _watch() {
         fi
         sleep "$POLL"
     done
+    hide_overlay
+    _end_own_watch
 }
 
 # Resolve an interpreter that can actually import gi, printing it on
