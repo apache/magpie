@@ -162,9 +162,10 @@ written as though it does. Concretely: allowlisting `vetted-op *` on the strengt
 of a read-only caller name grants **every** operation in the catalogue, because
 the next invocation can name a different caller.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no skill invoked in the session (back to the last slash command that starts one) names in its own files.
-The agent chooses its own `Skill` calls, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
-It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no running skill names in its own files.
+In Claude Code the running skills are those invoked in the session back to the last slash command that starts one; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
+It allows whenever it cannot tell which skill is running, and other harnesses do not enforce per-caller scoping, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
 command and argv cannot change which binary is running. The entry points have distinct permissions:
