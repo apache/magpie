@@ -50,7 +50,7 @@ PROVIDERS = ("aws", "gcp", "azure")
 TOOLS = ("terraform", "opentofu")
 LAYERS = ("access", "workload")
 FORMATS = ("hcl", "yaml")
-MEASURE_IDS = tuple(f"H-CL-{number:02d}" for number in range(1, 13))
+MEASURE_IDS = tuple(f"H-CL-{number:02d}" for number in range(1, 16))
 
 EXIT_OK = 0
 EXIT_INPUT = 2

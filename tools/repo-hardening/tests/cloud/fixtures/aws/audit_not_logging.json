@@ -1,0 +1,20 @@
+{
+  "responses": [
+    {
+      "operation": "aws-cloudtrail-get-trail-status",
+      "params": {"trail": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"},
+      "result": {
+        "IsLogging": false,
+        "LatestDeliveryTime": "2026-11-02T08:10:00+00:00",
+        "StartLoggingTime": "2025-01-01T00:00:00+00:00",
+        "StopLoggingTime": "2026-11-02T08:12:31+00:00",
+        "LatestDeliveryAttemptTime": "2026-11-02T08:10:00Z",
+        "LatestNotificationAttemptTime": "",
+        "LatestNotificationAttemptSucceeded": "",
+        "LatestDeliveryAttemptSucceeded": "2026-11-02T08:10:00Z",
+        "TimeLoggingStarted": "2025-01-01T00:00:00Z",
+        "TimeLoggingStopped": "2026-11-02T08:12:31Z"
+      }
+    }
+  ]
+}

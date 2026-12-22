@@ -149,6 +149,118 @@
         },
         "uniform_bucket_level_access": true
       }
+    },
+    {
+      "operation": "gcp-logging-sinks-list",
+      "params": {},
+      "result": [
+        {
+          "name": "_Default",
+          "destination": "logging.googleapis.com/projects/acme-widget/locations/global/buckets/_Default",
+          "filter": "NOT LOG_ID(\"cloudaudit.googleapis.com/activity\") AND NOT LOG_ID(\"externalaudit.googleapis.com/activity\") AND NOT LOG_ID(\"cloudaudit.googleapis.com/system_event\") AND NOT LOG_ID(\"externalaudit.googleapis.com/system_event\") AND NOT LOG_ID(\"cloudaudit.googleapis.com/access_transparency\") AND NOT LOG_ID(\"externalaudit.googleapis.com/access_transparency\")",
+          "createTime": "2025-01-01T00:00:00.000000Z",
+          "updateTime": "2025-01-01T00:00:00.000000Z"
+        },
+        {
+          "name": "_Required",
+          "destination": "logging.googleapis.com/projects/acme-widget/locations/global/buckets/_Required",
+          "filter": "LOG_ID(\"cloudaudit.googleapis.com/activity\") OR LOG_ID(\"externalaudit.googleapis.com/activity\") OR LOG_ID(\"cloudaudit.googleapis.com/system_event\") OR LOG_ID(\"externalaudit.googleapis.com/system_event\") OR LOG_ID(\"cloudaudit.googleapis.com/access_transparency\") OR LOG_ID(\"externalaudit.googleapis.com/access_transparency\")",
+          "createTime": "2025-01-01T00:00:00.000000Z",
+          "updateTime": "2025-01-01T00:00:00.000000Z"
+        },
+        {
+          "name": "audit-data-access",
+          "destination": "logging.googleapis.com/projects/acme-widget/locations/global/buckets/audit-locked",
+          "filter": "LOG_ID(\"cloudaudit.googleapis.com/data_access\")",
+          "writerIdentity": "serviceAccount:service-123456789012@gcp-sa-logging.iam.gserviceaccount.com",
+          "createTime": "2025-02-01T00:00:00.000000Z",
+          "updateTime": "2025-02-01T00:00:00.000000Z"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-logging-buckets-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Default",
+          "retentionDays": 30,
+          "lifecycleState": "ACTIVE",
+          "createTime": "2025-01-01T00:00:00.000000Z",
+          "updateTime": "2025-01-01T00:00:00.000000Z"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Required",
+          "description": "Audit bucket",
+          "retentionDays": 400,
+          "locked": true,
+          "lifecycleState": "ACTIVE",
+          "createTime": "2025-01-01T00:00:00.000000Z",
+          "updateTime": "2025-01-01T00:00:00.000000Z"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/audit-locked",
+          "description": "Data Access audit logs",
+          "retentionDays": 365,
+          "locked": true,
+          "lifecycleState": "ACTIVE",
+          "createTime": "2025-02-01T00:00:00.000000Z",
+          "updateTime": "2025-02-01T00:00:00.000000Z"
+        }
+      ]
+    },
+    {
+      "operation": "gcp-logging-exclusions-list",
+      "params": {},
+      "result": []
+    },
+    {
+      "operation": "gcp-projects-get-ancestors-iam-policy",
+      "params": {},
+      "result": [
+        {
+          "id": "acme-widget",
+          "type": "project",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "secretmanager.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              },
+              {
+                "service": "storage.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [
+              {"role": "roles/owner", "members": ["user:owner@example.org"]},
+              {
+                "role": "roles/logging.logWriter",
+                "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+              }
+            ],
+            "etag": "BwYproject=",
+            "version": 1
+          }
+        },
+        {
+          "id": "111111111111",
+          "type": "organization",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "cloudkms.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [
+              {"role": "roles/resourcemanager.organizationAdmin", "members": ["user:admin@example.org"]}
+            ],
+            "etag": "BwYorg=",
+            "version": 1
+          }
+        }
+      ]
     }
   ],
   "records": {
@@ -187,7 +299,8 @@
       "records.storage.0.protection.lifecycle_owner_hint": null,
       "parameters.supports_denies": {"publish": false},
       "parameters.unneeded_actions": {"publish": ["roles/compute.*"]},
-      "parameters.provider_minimum_session_seconds.gcp": 3600
+      "parameters.provider_minimum_session_seconds.gcp": 3600,
+      "records.audit_logging.log_validation": null
     },
     "unknown": {
       "H-CL-06": "Cloud Storage lifecycle rules carry no name or ID, so the adapter cannot name their one owner"

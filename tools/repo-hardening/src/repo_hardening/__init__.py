@@ -154,13 +154,22 @@ def _is_str_list(value: object) -> bool:
 
 def _check_fields(label: str, entry: dict[str, Any]) -> list[Problem]:
     problems = [Problem(label, f"missing required field '{f}'") for f in REQUIRED_FIELDS if f not in entry]
-    known = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS)
+    known = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS) | {"confirmable"}
     problems += [Problem(label, f"unknown field '{f}'") for f in sorted(set(entry) - known)]
     for field in ("id", "category", "title", "detect", "origin", "applies_to"):
         if field in entry and (not isinstance(entry[field], str) or not entry[field].strip()):
             problems.append(Problem(label, f"'{field}' must be a non-empty string"))
     if "needs_admin" in entry and not isinstance(entry["needs_admin"], bool):
         problems.append(Problem(label, "'needs_admin' must be true or false"))
+    if "confirmable" in entry:
+        if not isinstance(entry["confirmable"], bool):
+            problems.append(Problem(label, "'confirmable' must be true or false"))
+        elif entry["confirmable"]:
+            kinds = entry.get("check_kind")
+            if not _is_str_list(kinds) or not kinds or kinds[0] != "E":
+                problems.append(
+                    Problem(label, "'confirmable' fits only a measure whose first check_kind is E")
+                )
     return problems
 
 

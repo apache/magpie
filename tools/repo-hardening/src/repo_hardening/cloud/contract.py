@@ -24,7 +24,8 @@ field.
 Static credential adapters use :class:`NeverUsed` only when the provider
 explicitly reports that the credential has never been used.
 
-The evaluator decides only H-CL-01 through H-CL-08 from normalized records.
+The evaluator decides H-CL-01 through H-CL-08 and the audit-logging measures
+H-CL-13 through H-CL-15 from normalized records.
 H-CL-09 through H-CL-12 inspect configuration as code, workflows, environments,
 state backends, and drift jobs and therefore belong to plan task T20b.
 Provider adapters must not add their own pass rules.
@@ -32,16 +33,18 @@ Provider adapters must not add their own pass rules.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
 from repo_hardening import measures
-from repo_hardening.results import CHECK_STATUSES
+from repo_hardening.results import CHECK_STATUSES, NOTHING_TO_CHECK
 
 GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
-DECIDABLE_MEASURES = tuple(f"H-CL-{number:02d}" for number in range(1, 9))
+DECIDABLE_MEASURES = tuple(f"H-CL-{number:02d}" for number in (*range(1, 9), *range(13, 16)))
+#: Why the audit-logging measures have nothing to check when no cloud is configured.
+NO_CLOUD_REASON = "no cloud account, project or subscription is configured"
 
 
 @dataclass(frozen=True)
@@ -61,8 +64,14 @@ class Unbounded:
     """Earlier versions are retained with no expiry."""
 
 
+@dataclass(frozen=True)
+class NoCloud:
+    """No cloud account, project or subscription is configured: nothing to check."""
+
+
 UNKNOWN = Unknown()
 NOT_CONFIGURED = Unknown("not configured")
+NO_CLOUD = NoCloud()
 NEVER_USED = NeverUsed()
 UNBOUNDED = Unbounded()
 
@@ -153,6 +162,54 @@ class StorageProtection:
     lifecycle_owner_hint: ProviderOptional[str]
 
 
+@dataclass(frozen=True)
+class AuditLogging:
+    """The audit logging of the account, project or subscription CI uses.
+
+    ``management_all_regions`` is true when administrative, write and identity
+    operations are recorded in every region (H-CL-13).
+    ``log_validation`` is ``None`` where the provider has no log-integrity
+    feature; any other value but ``True`` (``False`` or a non-boolean) fails
+    H-CL-13.
+    The ``secret_and_key_*`` fields record whether reads and writes of secrets
+    and keys are logged, and ``publishing_writes_logged`` whether writes to the
+    publishing targets are (H-CL-14). Reads of publishing storage are not
+    required, so the record has no field for them.
+    Any ``None`` other than ``log_validation`` means the provider does not
+    record the field.
+    ``destination_immutable``, ``retention_days`` and ``retention_locked``
+    describe where the logs land (H-CL-15).
+    ``ci_disabling_permissions`` lists only the permissions held by CI
+    identities that can disable, narrow or redirect the logging, or change
+    its destination; a non-empty list fails H-CL-15.
+    When a provider has several destinations (Google Cloud's ``_Required``
+    bucket and a locked log bucket, an AWS data-event trail beside the
+    management trail), the adapter combines them all-of across log classes
+    and any-of across copies of one class: what matters is that an intact
+    copy of each log class exists, so one immutable, locked copy of a class
+    suffices and other copies of the same class may be mutable. An adapter
+    may be stricter where it cannot tell which copy holds a class; the AWS
+    adapter requires every contributing trail's bucket to hold every field.
+    ``owner_outside_scope`` names the central owner when the logging is
+    managed outside the selected scope (an organization trail or sink, a
+    platform team); the evaluator then reports UNKNOWN naming that owner,
+    never GAP, except that permissions acting inside the selected scope still
+    fail H-CL-15. When logging is central, ``ci_disabling_permissions`` lists
+    only permissions that act inside the selected scope.
+    """
+
+    management_all_regions: ProviderOptional[bool]
+    log_validation: ProviderOptional[bool | None]
+    secret_and_key_reads_logged: ProviderOptional[bool]
+    secret_and_key_writes_logged: ProviderOptional[bool]
+    publishing_writes_logged: ProviderOptional[bool]
+    destination_immutable: ProviderOptional[bool]
+    retention_days: ProviderOptional[int | Unbounded]
+    retention_locked: ProviderOptional[bool]
+    ci_disabling_permissions: ProviderOptional[tuple[str, ...]]
+    owner_outside_scope: ProviderOptional[str | None]
+
+
 class CloudAdapter(Protocol):
     """Read-only operations every AWS, Google Cloud, and Azure adapter implements."""
 
@@ -169,6 +226,9 @@ class CloudAdapter(Protocol):
     def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]: ...
 
     def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]: ...
+
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        """Read how the account logs operations, and whether a CI identity can stop or erase that."""
 
 
 @dataclass(frozen=True)
@@ -191,11 +251,19 @@ class StorageRecords:
 
 @dataclass(frozen=True)
 class CloudSnapshot:
-    """Normalized records from one adapter run, without provider response data."""
+    """Normalized records from one adapter run, without provider response data.
+
+    ``audit_logging`` is required: :data:`NO_CLOUD` says explicitly that no
+    cloud is configured, so the audit-logging measures have nothing to check.
+    ``publishing_targets`` is the storage that receives published content,
+    whose writes H-CL-14 requires to be logged; empty means none was supplied.
+    """
 
     repo: str
     identities: MaybeUnknown[tuple[IdentityRecords, ...]]
     storage: tuple[StorageRecords, ...]
+    audit_logging: MaybeUnknown[AuditLogging] | NoCloud
+    publishing_targets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -238,8 +306,18 @@ class EvaluationParameters:
     expected_owner_ids: Mapping[str, str | Unknown] | None = None
 
 
-def collect_snapshot(adapter: CloudAdapter, repo: str, storage_targets: Sequence[str] = ()) -> CloudSnapshot:
-    """Call the read-only contract and return only normalized records."""
+def collect_snapshot(
+    adapter: CloudAdapter,
+    repo: str,
+    storage_targets: Sequence[str] = (),
+    publishing_targets: Sequence[str] | None = None,
+) -> CloudSnapshot:
+    """Call the read-only contract and return only normalized records.
+
+    ``publishing_targets`` is the storage that receives published content,
+    whose writes H-CL-14 requires to be logged; it defaults to
+    ``storage_targets``, the published storage H-CL-06 protects.
+    """
     identities = adapter.discover_ci_identities(repo)
     if isinstance(identities, Unknown):
         normalized_identities: MaybeUnknown[tuple[IdentityRecords, ...]] = identities
@@ -258,7 +336,8 @@ def collect_snapshot(adapter: CloudAdapter, repo: str, storage_targets: Sequence
     storage = tuple(
         StorageRecords(target, adapter.get_storage_protection(target)) for target in storage_targets
     )
-    return CloudSnapshot(repo, normalized_identities, storage)
+    targets = tuple(storage_targets if publishing_targets is None else publishing_targets)
+    return CloudSnapshot(repo, normalized_identities, storage, adapter.get_audit_logging(targets), targets)
 
 
 def _as_tuple[T](value: MaybeUnknown[Sequence[T]]) -> MaybeUnknown[tuple[T, ...]]:
@@ -1019,6 +1098,170 @@ def _h_cl_08(snapshot: CloudSnapshot, parameters: EvaluationParameters) -> dict[
     return _finish("H-CL-08", findings, "trust subjects exactly match the repository OIDC subject format")
 
 
+def _audit_measure(
+    measure_id: str,
+    snapshot: CloudSnapshot,
+    decide: Callable[[AuditLogging, _Findings], str],
+) -> dict[str, str]:
+    """Apply the shared not-applicable and unreadable rules, then ``decide``.
+
+    ``decide`` adds the measure's own gaps and unknowns, including the
+    central-owner rule it applies, and returns its PASS evidence.
+    """
+    logging = snapshot.audit_logging
+    if isinstance(logging, NoCloud):
+        return _record(measure_id, "PASS", NOTHING_TO_CHECK + NO_CLOUD_REASON)
+    findings = _Findings.make()
+    if isinstance(logging, Unknown):
+        findings.unknown.append(f"audit logging ({logging.reason})")
+        return _finish(measure_id, findings, "")
+    if not isinstance(logging, AuditLogging):
+        findings.unknown.append("audit logging record is invalid")
+        return _finish(measure_id, findings, "")
+    passed = decide(logging, findings)
+    return _finish(measure_id, findings, passed)
+
+
+def _managed_elsewhere(logging: AuditLogging, findings: _Findings) -> bool:
+    """Record UNKNOWN for logging managed (or possibly managed) outside the selected scope."""
+    owner = logging.owner_outside_scope
+    if owner is None:
+        return False
+    if isinstance(owner, Unknown):
+        findings.unknown.append(f"audit logging owner ({owner.reason})")
+    elif not isinstance(owner, str) or not owner.strip():
+        findings.unknown.append("central owner not identified")
+        findings.confirmations.append("find who manages the audit logging and confirm with them")
+    else:
+        findings.unknown.append(f"managed by {owner}; confirm with them")
+        findings.confirmations.append(
+            f"confirm with {owner} that the audit logging meets this measure, then record the confirmation"
+        )
+    return True
+
+
+def _audit_flag(value: object, expected: bool, gap: str, label: str, findings: _Findings) -> None:
+    """Record a GAP when a readable boolean differs from ``expected``; ``None`` is unrecorded."""
+    if value is None:
+        findings.unknown.append(f"the provider does not record {label}")
+    elif findings.field(value, label) and value is not expected:
+        findings.gaps.append(gap)
+
+
+def _h_cl_13(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict[str, str]:
+    """Management operations are logged in every region, with log validation where offered."""
+
+    def decide(logging: AuditLogging, findings: _Findings) -> str:
+        if _managed_elsewhere(logging, findings):
+            return ""
+        _audit_flag(
+            logging.management_all_regions,
+            True,
+            "management operations are not logged in every region",
+            "management-event coverage",
+            findings,
+        )
+        # None means the provider has no log-integrity feature; anything else but True,
+        # including a value that is not a bool, is treated as validation being off.
+        validation = logging.log_validation
+        if validation is not None and findings.field(validation, "log validation") and validation is not True:
+            findings.gaps.append("log file validation is off")
+        return "administrative, write and identity operations are logged in every region"
+
+    return _audit_measure("H-CL-13", snapshot, decide)
+
+
+def _h_cl_14(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict[str, str]:
+    """Secret and key reads and writes, and publishing-storage writes, are logged."""
+
+    def decide(logging: AuditLogging, findings: _Findings) -> str:
+        if _managed_elsewhere(logging, findings):
+            return ""
+        _audit_flag(
+            logging.secret_and_key_reads_logged,
+            True,
+            "reads of secrets and keys are not logged",
+            "secret and key read logging",
+            findings,
+        )
+        _audit_flag(
+            logging.secret_and_key_writes_logged,
+            True,
+            "writes of secrets and keys are not logged",
+            "secret and key write logging",
+            findings,
+        )
+        targets = [
+            target for target in snapshot.publishing_targets if isinstance(target, str) and target.strip()
+        ]
+        if not targets:
+            findings.unknown.append("no publishing storage target was supplied")
+        else:
+            _audit_flag(
+                logging.publishing_writes_logged,
+                True,
+                "writes to publishing storage are not logged",
+                "publishing write logging",
+                findings,
+            )
+        return "reads and writes of secrets and keys, and writes to publishing storage, are logged"
+
+    return _audit_measure("H-CL-14", snapshot, decide)
+
+
+def _h_cl_15(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict[str, str]:
+    """The logs land in immutable storage under a locked retention that CI cannot change."""
+
+    def decide(logging: AuditLogging, findings: _Findings) -> str:
+        # Permissions acting inside the selected scope fail the measure even when the
+        # destination is managed elsewhere; only the destination facts defer to its owner.
+        permissions = logging.ci_disabling_permissions
+        label = "CI permissions that can disable or redirect the audit log"
+        if permissions is None:
+            findings.unknown.append(f"the provider does not record {label}")
+        elif findings.field(permissions, label):
+            if not isinstance(permissions, tuple) or any(
+                not isinstance(permission, str) for permission in permissions
+            ):
+                findings.unknown.append(f"{label} are invalid")
+            elif permissions:
+                findings.gaps.append(
+                    "a CI identity can disable or redirect the audit log (" + ", ".join(permissions) + ")"
+                )
+        retention = logging.retention_days
+        if _managed_elsewhere(logging, findings):
+            return ""
+        _audit_flag(
+            logging.destination_immutable,
+            True,
+            "the audit log destination is not immutable",
+            "audit log destination immutability",
+            findings,
+        )
+        _audit_flag(
+            logging.retention_locked,
+            True,
+            "the audit log retention is not locked",
+            "audit log retention lock",
+            findings,
+        )
+        if retention is None:
+            findings.unknown.append("the provider does not record audit log retention")
+        elif (
+            findings.field(retention, "audit log retention")
+            and not isinstance(retention, Unbounded)
+            and (not isinstance(retention, int) or isinstance(retention, bool) or retention <= 0)
+        ):
+            findings.gaps.append("the audit log retention is not positive")
+        kept = "with no expiry" if isinstance(retention, Unbounded) else f"for {retention} days"
+        return (
+            f"the audit logs land in immutable storage, kept {kept} under a locked retention, "
+            "and no CI identity can disable or redirect them"
+        )
+
+    return _audit_measure("H-CL-15", snapshot, decide)
+
+
 _EVALUATORS = {
     "H-CL-01": _h_cl_01,
     "H-CL-02": _h_cl_02,
@@ -1028,6 +1271,9 @@ _EVALUATORS = {
     "H-CL-06": _h_cl_06,
     "H-CL-07": _h_cl_07,
     "H-CL-08": _h_cl_08,
+    "H-CL-13": _h_cl_13,
+    "H-CL-14": _h_cl_14,
+    "H-CL-15": _h_cl_15,
 }
 
 
@@ -1045,7 +1291,7 @@ def evaluate_measure(
 def evaluate_cloud(
     snapshot: CloudSnapshot, parameters: EvaluationParameters = EvaluationParameters()
 ) -> list[dict[str, str]]:
-    """Evaluate catalogue H-CL-01..08 in catalogue order; H-CL-09..12 are T20b."""
+    """Evaluate catalogue H-CL-01..08 and H-CL-13..15 in catalogue order; H-CL-09..12 are T20b."""
     catalogue_ids = [str(measure["id"]) for measure in measures()]
     missing = set(DECIDABLE_MEASURES) - set(catalogue_ids)
     if missing:

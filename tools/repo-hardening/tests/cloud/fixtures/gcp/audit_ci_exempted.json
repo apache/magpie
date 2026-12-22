@@ -1,0 +1,53 @@
+{
+  "description": "The CI service account is exempted from Secret Manager DATA_READ audit logging at the organization, through allServices.",
+  "responses": [
+    {
+      "operation": "gcp-projects-get-ancestors-iam-policy",
+      "params": {},
+      "result": [
+        {
+          "id": "acme-widget",
+          "type": "project",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "secretmanager.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              },
+              {
+                "service": "storage.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [{"role": "roles/owner", "members": ["user:owner@example.org"]}],
+            "etag": "BwYproject=",
+            "version": 1
+          }
+        },
+        {
+          "id": "111111111111",
+          "type": "organization",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "allServices",
+                "auditLogConfigs": [
+                  {
+                    "logType": "DATA_READ",
+                    "exemptedMembers": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+                  },
+                  {"logType": "DATA_WRITE"}
+                ]
+              }
+            ],
+            "bindings": [
+              {"role": "roles/resourcemanager.organizationAdmin", "members": ["user:admin@example.org"]}
+            ],
+            "etag": "BwYorg2=",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ]
+}

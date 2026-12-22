@@ -1,0 +1,14 @@
+{
+  "responses": [
+    {
+      "operation": "aws-s3api-get-object-lock-configuration",
+      "params": {"bucket": "acme-audit-logs"},
+      "result": {
+        "ObjectLockConfiguration": {
+          "ObjectLockEnabled": "Enabled",
+          "Rule": {"DefaultRetention": {"Mode": "GOVERNANCE", "Days": 365}}
+        }
+      }
+    }
+  ]
+}
