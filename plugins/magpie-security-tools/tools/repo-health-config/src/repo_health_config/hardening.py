@@ -22,11 +22,13 @@ the project's decisions.  A personal-layer copy (the first personal
 layer of `layers.personal_layers` that has the file) may only add
 opt-outs, which are marked `personal`; it cannot remove a committed
 opt-out or change any other key, and a different value for one is
-ignored with a warning.
+ignored with a warning.  Confirmations it adds are kept, marked
+`personal`, so the audit can report them as ignored: a confirmation
+counts only from the committed copy.
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -50,6 +52,8 @@ PROJECT_TYPES = ("quiet", "active", "publishing", "infrastructure")
 LEVELS = ("critical", "essential", "standard", "advanced", "exemplary")
 #: How an ASF project lands changes: review-then-commit or commit-then-review.
 REVIEW_POLICIES = ("rtc", "ctr")
+#: Who owns the repository on GitHub: a user account or an organization.
+OWNER_TYPES = ("user", "organization")
 DEFAULT_CHECK_INTERVAL_DAYS = 28
 
 _MEASURE_ID = re.compile(r"^(H-[A-Z]+)-(\d{2,})$")
@@ -86,9 +90,12 @@ TOP_KEYS = (
     "review_policy",
     "cloud",
     "publish",
+    "confirm",
+    "github_enterprise",
+    "owner_type",
 )
-#: The only keys a personal-layer copy contributes.
-PERSONAL_KEYS = ("opt_out", "opt_out_categories")
+#: The only keys a personal-layer copy contributes; its `confirm` entries are kept only to be reported as ignored.
+PERSONAL_KEYS = ("opt_out", "opt_out_categories", "confirm")
 
 
 # --------------------------------------------------------------------------- the model
@@ -118,6 +125,30 @@ class CategoryOptOut:
 
     def as_dict(self) -> dict[str, Any]:
         return {"category": self.category, "personal": self.personal}
+
+
+@dataclass(frozen=True)
+class Confirmation:
+    """An owner's confirmation of a measure the audit cannot check: who, when, until when, from which layer.
+
+    `by` is `None` when the entry names no one; the audit refuses such a
+    confirmation and says so.  Whether the measure may be confirmed at all
+    is the catalogue's `confirmable`, which the audit checks.
+    """
+
+    measure: str
+    by: str | None
+    date: date
+    until: date | None = None
+    personal: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "by": self.by,
+            "date": self.date.isoformat(),
+            "until": self.until.isoformat() if self.until else None,
+            "personal": self.personal,
+        }
 
 
 @dataclass
@@ -194,6 +225,11 @@ class HardeningConfig:
     review_policy: str | None = None
     cloud: CloudConfig = field(default_factory=CloudConfig)
     publish: PublishConfig | None = None
+    confirm: dict[str, Confirmation] = field(default_factory=dict)
+    #: Whether the organization is on GitHub Enterprise Cloud; `None` when not recorded.
+    github_enterprise: bool | None = None
+    #: `user` or `organization`; `None` when not recorded.
+    owner_type: str | None = None
 
     def expired_opt_outs(self, today: date) -> list[str]:
         """IDs of the opt-outs whose `until` is before `today`, sorted; those measures count as gaps again."""
@@ -213,6 +249,9 @@ class HardeningConfig:
             "review_policy": self.review_policy,
             "cloud": self.cloud.as_dict(),
             "publish": vars(self.publish).copy() if self.publish is not None else None,
+            "confirm": {measure: entry.as_dict() for measure, entry in sorted(self.confirm.items())},
+            "github_enterprise": self.github_enterprise,
+            "owner_type": self.owner_type,
         }
 
 
@@ -330,6 +369,39 @@ def _validate_opt_out(check: _Checker, raw: Any) -> dict[str, OptOut]:
         if not valid:
             continue
         found[measure] = OptOut(measure, reason.strip(), until)
+    return found
+
+
+def _validate_confirm(check: _Checker, raw: Any) -> dict[str, Confirmation]:
+    """The `confirm` map: `date` is required; a missing `by` is left for the audit to refuse and report."""
+    entries = check.mapping(raw, "confirm", None)
+    if entries is None:
+        return {}
+    found: dict[str, Confirmation] = {}
+    for measure, body in entries.items():
+        path = f"confirm.{measure}"
+        if not _measure_ok(check, measure, path):
+            continue
+        fields = check.mapping(body, path, ("by", "date", "until"))
+        if fields is None:
+            continue
+        by = fields.get("by")
+        if by is not None and not isinstance(by, str):
+            check.error(f"{path}.by", f"must be the role or handle of whoever confirmed it, got {_kind(by)}")
+            continue
+        valid, confirmed = _date(check, fields.get("date"), f"{path}.date")
+        if not valid:
+            continue
+        if confirmed is None:
+            check.error(f"{path}.date", "a date is required: the day the owner confirmed the measure")
+            continue
+        valid, until = _date(check, fields.get("until"), f"{path}.until")
+        if not valid:
+            continue
+        if until is not None and until < confirmed:
+            check.error(f"{path}.until", f"{until.isoformat()} is before the confirmation date {confirmed.isoformat()}")
+            continue
+        found[measure] = Confirmation(measure, (by or "").strip() or None, confirmed, until)
     return found
 
 
@@ -561,6 +633,13 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
     config.review_policy = check.choice(fields.get("review_policy"), "review_policy", REVIEW_POLICIES)
     config.cloud = _validate_cloud(check, fields.get("cloud"))
     config.publish = _validate_publish(check, fields.get("publish"))
+    config.confirm = _validate_confirm(check, fields.get("confirm"))
+    enterprise = fields.get("github_enterprise")
+    if enterprise is not None and not isinstance(enterprise, bool):
+        check.error("github_enterprise", f"must be true or false, got {_kind(enterprise)}")
+    else:
+        config.github_enterprise = enterprise
+    config.owner_type = check.choice(fields.get("owner_type"), "owner_type", OWNER_TYPES)
     return config, check.errors
 
 
@@ -642,18 +721,12 @@ def merge_personal(committed: HardeningConfig, personal_raw: Any, personal: Hard
     The committed config is never modified; the result is a new object.
     """
     warnings: list[str] = []
-    merged = HardeningConfig(
-        management_model=committed.management_model,
-        admin_contact=committed.admin_contact,
-        check_interval_days=committed.check_interval_days,
-        share_state=committed.share_state,
+    merged = replace(
+        committed,
         opt_out=dict(committed.opt_out),
         opt_out_categories=list(committed.opt_out_categories),
         priority_overrides=dict(committed.priority_overrides),
-        project_type=committed.project_type,
-        target_level=committed.target_level,
-        review_policy=committed.review_policy,
-        cloud=committed.cloud,
+        confirm=dict(committed.confirm),
     )
     keys = personal_raw if isinstance(personal_raw, dict) else {}
     for key in TOP_KEYS:
@@ -671,6 +744,13 @@ def merge_personal(committed: HardeningConfig, personal_raw: Any, personal: Hard
     for entry in personal.opt_out_categories:
         if entry.category not in committed_categories:
             merged.opt_out_categories.append(CategoryOptOut(entry.category, personal=True))
+    for measure, confirmation in sorted(personal.confirm.items()):
+        if measure in merged.confirm:
+            if confirmation != merged.confirm[measure]:
+                warnings.append(f"{source}: {KEY_PREFIX}.confirm.{measure}: ignored; the committed config already confirms it")
+            continue
+        # Kept, marked personal, so the audit reports it as ignored rather than dropping it unseen.
+        merged.confirm[measure] = replace(confirmation, personal=True)
     return merged, warnings
 
 

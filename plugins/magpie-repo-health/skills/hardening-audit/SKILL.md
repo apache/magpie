@@ -192,7 +192,7 @@ The selection file already carries only the measures and the route for the selec
 
 - **The repository:** `<upstream>`, the upstream of the active vetted-ops policy; the GitHub reads take no repository argument.
 - **The organization:** `organization` in `<project-config>/project.md`, personal layer first.
-- **The configuration:** the `repo_health.hardening` block of `<project-config>/repo-health-config.md` (opt-outs, priority overrides, the recorded `management_model`, `project_type`, `target_level`, `review_policy`, `admin_contact`, cloud providers), committed in `.apache-magpie-overrides/` with personal opt-outs layered on top.
+- **The configuration:** the `repo_health.hardening` block of `<project-config>/repo-health-config.md` (opt-outs, priority overrides, the recorded `management_model`, `project_type`, `target_level`, `review_policy`, `admin_contact`, cloud providers, `github_enterprise` and `owner_type`, and `confirm`, the owners' confirmations of measures the audit cannot check), committed in `.apache-magpie-overrides/` with personal opt-outs layered on top; a personal-layer confirmation is reported as ignored.
 - **The catalogue:** `catalogue.toml` in `<framework>/tools/repo-hardening`, validated before every run.
 
 The skill takes no arguments.
