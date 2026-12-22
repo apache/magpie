@@ -387,7 +387,19 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
-  command name are skipped like leading assignments; a `case` statement's
+  command name are skipped like leading assignments; each command notes
+  which of its words are redirections, those written with an unquoted
+  operator: an unquoted `<` or `>` (not `<(` / `>(`) ends the word before
+  it unless that word is its descriptor, as does an `&` that starts `&>`,
+  a `-` after `>&` or `<&` is the close bash reads and starts a new word,
+  and zsh's numeric glob (`<->`) ends the word before it and is an
+  argument of its own, so the guards get the words of both bash and zsh;
+  the `git` and `gh` subcommand, global options and `git -C` are read
+  past those redirections, and on a `git` or `gh` command a redirection
+  the shells read differently (a descriptor of more than one digit, one a
+  line continuation joins to its operator, `{fd}`, an empty target), or a
+  `git -c alias.…` with a redirection before its subcommand, is refused;
+  a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
   still checked (#2720); any other line that cannot be split is one opaque
