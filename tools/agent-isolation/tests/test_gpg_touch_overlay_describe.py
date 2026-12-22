@@ -118,6 +118,20 @@ def test_a_worktree_is_named_by_its_repository(repo: Path, tmp_path: Path) -> No
             "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git --caller c git-push-branch /wt fix/a fork fix/a new",
             "Push fix/a to fork/fix/a",
         ),
+        (
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c "
+            "git-worktree-add /src/magpie /wt/x fix/a 0123abc",
+            "Check upstream before adding a worktree in magpie",
+        ),
+        (
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c "
+            "git-switch-create /src/magpie fix/a",
+            "Check upstream before creating a branch in magpie",
+        ),
+        (
+            "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git --caller c git-switch /src/magpie fix/a",
+            "Check upstream before switching branch in magpie",
+        ),
         ("gh pr checkout 3062", "Fetch pull request #3062"),
         ("gh repo clone apache/magpie", "Clone apache/magpie"),
         ("ssh -p 22 git@github.com", "Log in to github.com over ssh"),
