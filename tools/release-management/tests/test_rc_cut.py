@@ -1005,6 +1005,15 @@ def test_convenience_unresolved_placeholder_is_refused() -> None:
         render.step2(cut(convenience=[entry]))
 
 
+def test_convenience_name_unresolved_placeholder_is_refused() -> None:
+    entry = {"name": "foo-<release-date>.whl", "build_command": "make wheel"}
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*convenience artefact name",
+    ):
+        render.step2(cut(convenience=[entry]))
+
+
 def test_convenience_missing_build_command_without_build_source_is_refused() -> None:
     entry = {"name": "foo.whl", "kind": "wheel", "reproducibility": "byte-identical"}
     c = cut(convenience=[entry])
@@ -1076,6 +1085,12 @@ def test_step3_configured_commands_refuse_unresolved_placeholders() -> None:
                 config={"release_publish_command_template": "publish --date <release-date>"},
             )
         )
+
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*staging_url",
+    ):
+        render.step3(cut(staging_url="https://example.invalid/<release-date>/"), asf_id="rm")
 
 
 def test_registry_staging_requires_stage_command() -> None:

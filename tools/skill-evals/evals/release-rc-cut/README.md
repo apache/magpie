@@ -23,7 +23,8 @@ Steps 2, 2b and 3 are rendered by [`tools/release-management`](../../../release-
 The model-graded cases that covered them — every `step-2-tag-build-sign` and `step-2b-reproducibility` case, and `step-3-staging` cases 1–2 —
 are pytest cases with the same scenarios and assertions, named after each former case, in
 [`tests/test_rc_cut.py`](../../../release-management/tests/test_rc_cut.py).
-The tool also refuses a `dist/release/` staging target and an MD5 / SHA-1 digest in code, which those cases checked in the model's output.
+The tool also refuses a `dist/release/` staging target, an MD5 / SHA-1 digest, and unresolved config placeholders in code.
+The renderer pytest coverage exercises every config-derived refusal point, including artefact names, archive prefixes, build and verification commands, staging URLs, and staging commands.
 
 ## Run
 

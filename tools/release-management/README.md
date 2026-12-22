@@ -74,7 +74,7 @@ it defaults to the checkout the tool runs from, and a render that needs it refus
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
 Release-specific values outside that set must already be concrete in the output of `release-config load`.
-The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; ordinary shell redirects such as `command < input > output` are unaffected.
+The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
 
 ## Commands
 
