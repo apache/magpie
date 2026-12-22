@@ -3388,6 +3388,12 @@ The touch that follows lands while no signature waits, which fires the key's OTP
 `PermissionDenied` and `PostToolUseFailure` are the events that fire when a Bash call does not run; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
 Each of them takes down the watcher of the command it names (`tool_use_id`) and no other, so a command that ends leaves a parallel one that is still waiting for its touch watched.
 
+**A command in the background stays watched for two minutes.**
+Claude Code fires `PostToolUse` as such a command launches, and no hook when it ends.
+`disarm` recognises it by the `backgroundTaskId` in the payload and leaves the watcher to end by itself, never while something still waits on the key.
+A touch asked for later than that, such as a commit whose hooks run for minutes, has no window: run it in the foreground.
+Within the two minutes an unrelated signature can raise the window too, so read what it says before touching.
+
 On Linux this needs `python3` with PyGObject for the dimmed overlay;
 where that is missing it falls back to a `zenity` dialog. On macOS it
 needs a `python3` with Tk 8.6 or newer — a uv-managed python or
