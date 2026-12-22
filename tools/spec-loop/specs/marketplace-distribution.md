@@ -273,7 +273,7 @@ adopter-facing page.
   the skills.
   Its `SessionStart` hook (`tools/security-management/hooks/link-framework-path.sh`)
   copies the plugin's `tools/` and `plugins/` under `~/.cache/apache-magpie/framework/`
-  once per plugin version and points the `current` symlink at it; that is
+  once per plugin version and advances the `current` symlink on upgrade. That is
   `<framework>` on a marketplace install, writable so `uv run --project`
   works, and the hook only ever replaces a symlink at `current`.
   Sessions that start together may race on those links: its `point` helper
@@ -318,9 +318,21 @@ adopter-facing page.
   The others are the `SessionStart` hooks of vetted-ops (`tools/vetted-ops/hooks/link-stable-path.sh`,
   #1406) and adversarial-review (`tools/adversarial-review/hooks/link-stable-path.sh`),
   which point the fixed paths `~/.claude/magpie/vetted-ops` and
-  `~/.claude/magpie/adversarial-review` at the installed version each session
-  so permission rules and sandbox exclusions never name a versioned
-  plugin-cache glob. `magpie-adversarial-review` additionally publishes a
+  `~/.claude/magpie/adversarial-review` into the plugin cache
+  so permission rules and sandbox exclusions never name a versioned plugin-cache glob.
+  The hooks share `tools/plugin-links.sh` with security-tools (#3144).
+  Each link advances under a per-link lock, including `skill-lock`, `security-tools`
+  and the sandbox copies at `vetted-ops/current` and `framework/current`.
+  An older session keeps a newer working target, comparing numeric release components
+  and ordering `.devN` builds before their release.
+  When Claude Code lists this installation in `installed_plugins.json` and
+  no scope still has the newer version of that plugin, both links follow
+  the installed version even if the newer cache is complete. Without usable
+  installation records the hooks keep comparing versions on disk,
+  and print one line to stderr for each link they keep on a newer version.
+  A missing target or incomplete copy can be repaired by the next session.
+  External links are preserved while their targets exist.
+  `magpie-adversarial-review` additionally publishes a
   `commands/adversarial-review.md` link to the command file generated into
   `tools/adversarial-review/commands/`, which Claude Code exposes as
   `/magpie-adversarial-review:adversarial-review` (#1371); that file too must
