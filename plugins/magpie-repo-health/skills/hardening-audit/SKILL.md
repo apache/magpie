@@ -305,7 +305,11 @@ When showing the summary:
 - **Nothing to check.** A PASS row whose evidence starts `nothing to check:` does not apply here (a user-owned repository, no GitHub Enterprise Cloud, or no cloud account configured, which comes from the cloud evaluator once it is run); show its reason, never as a setting the project has hardened.
 
 Recording a confirmation is the maintainer's change, through a reviewed PR to the committed `.apache-magpie-overrides/repo-health-config.md`; this skill never writes the config.
-Offer it only for an UNKNOWN row of a measure the catalogue marks `confirmable` (H-CL-13 to H-CL-15, H-MN-06, H-MN-07), once the maintainer has the owner's answer, with the lines to add:
+A confirmation never stands in for a check the audit can make.
+Offer it only for an UNKNOWN row of a measure the catalogue marks `confirmable` (H-CL-13 to H-CL-15, H-MN-06, H-MN-07), once the maintainer has the owner's answer.
+For H-CL-13 to H-CL-15, offer it only when another team runs the logging: the evidence reads `managed by <owner>` or names a log store in another account, project or subscription, or, while the audit does not yet run the cloud evaluator, the maintainer says another team runs it.
+When the project runs its own cloud logging, offer no confirmation: point to the measure's page under [checks/](checks/) and its recipe in [the hardening-apply cloud recipes](../hardening-apply/recipes/cloud/) instead.
+The lines to add:
 
 ```yaml
 repo_health:

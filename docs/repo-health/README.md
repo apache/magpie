@@ -289,6 +289,9 @@ Known limits of the cloud audit-logging reads:
 - An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
 - The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
 - Bucket policies on the log bucket are not read, so a policy that lets an identity delete or overwrite logs is not found.
+- On Google Cloud the CI-permission checks map a fixed list of predefined roles to the permissions that can disable the logging.
+  A custom role is UNKNOWN, and other predefined roles that hold those permissions, such as folder-level IAM roles, are not recognised yet.
+- On Azure the role-assignment read includes assignments inherited from management groups, so a CI role assigned above the subscription counts; the CI-permission checks still map only a fixed list of built-in roles, and a custom role is UNKNOWN.
 
 Under `asf`, `.asf.yaml` is read as the declared state beside the GitHub API and differences are listed on H-ASF-03.
 The [`.asf.yaml` capability table](../designs/2026-12-12-repo-hardening.md#what-asfyaml-manages) lists what `.asf.yaml` can express and what goes through an INFRA ticket instead; the design's [catalogue](../designs/2026-12-12-repo-hardening.md#catalogue) links the per-measure check pages.

@@ -91,11 +91,12 @@ _DIAGNOSTIC_ACTIONS = (
     "Microsoft.Insights/diagnosticSettings/write",
     "Microsoft.Insights/diagnosticSettings/delete",
 )
+_CONTAINER_POLICY_ACTIONS = tuple(
+    f"Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/{action}"
+    for action in ("write", "delete", "extend/action", "lock/action")
+)
 _DESTINATION_ACTIONS = (
-    *(
-        f"Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/{action}"
-        for action in ("write", "delete", "extend/action", "lock/action")
-    ),
+    *_CONTAINER_POLICY_ACTIONS,
     # Account-level (version-level) immutability is a storage-account property.
     "Microsoft.Storage/storageAccounts/write",
 )
@@ -108,6 +109,8 @@ _LOG_DISABLING_ROLES: dict[str, tuple[str, ...]] = {
     "storage account contributor": (*_DIAGNOSTIC_ACTIONS, *_DESTINATION_ACTIONS),
     "monitoring contributor": _DIAGNOSTIC_ACTIONS,
     "log analytics contributor": _DIAGNOSTIC_ACTIONS,
+    # Its blobServices/containers/* actions include the containers' immutability policies.
+    "storage blob data owner": _CONTAINER_POLICY_ACTIONS,
     "user access administrator": (_ROLE_ASSIGNMENT_WRITE,),
     "role based access control administrator": (_ROLE_ASSIGNMENT_WRITE,),
 }
@@ -115,7 +118,6 @@ _LOG_DISABLING_ROLES: dict[str, tuple[str, ...]] = {
 _NO_LOGGING_ROLES = frozenset(
     {
         "storage blob data contributor",
-        "storage blob data owner",
         "storage blob data reader",
         "storage blob delegator",
         "key vault secrets user",

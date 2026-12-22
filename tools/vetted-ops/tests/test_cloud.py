@@ -1237,6 +1237,11 @@ AUDIT_LOG_ARGV: list[tuple[str, list[str], list[str]]] = [
         ["az", "monitor", "diagnostic-settings", "list", "--resource", _BLOB_ID, *_AZ_SUFFIX],
     ),
     (
+        "az-role-assignment-list",
+        [f"assignee={APP}"],
+        ["az", "role", "assignment", "list", "--assignee", APP, "--all", "--include-inherited", *_AZ_SUFFIX],
+    ),
+    (
         "az-monitor-diagnostic-settings-subscription-list",
         [],
         ["az", "monitor", "diagnostic-settings", "subscription", "list", *_AZ_SUFFIX],

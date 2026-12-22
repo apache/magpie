@@ -130,6 +130,6 @@ The bucket's default retention can still be lowered for new objects by whoever m
 <!-- id: log-retention-lock -->
 A log retention lock fixes how long stored logs are kept, so that nobody can delete them or shorten the period before it ends.
 Google Cloud locks the retention of a log bucket, and Azure locks a time-based retention policy on a storage container, or the default policy of version-level immutability on the account; S3 Object Lock in compliance mode is the AWS equivalent.
-On Azure a container's time-based policy must allow protected append writes, since Azure Monitor writes its logs as append blobs.
+On Azure either route, the account's version-level immutability policy or a container's time-based policy, must allow protected append writes, since Azure Monitor writes its logs as append blobs.
 Choose the period with care: once locked, it cannot be shortened, and the stored logs are paid for until it ends.
 On Google Cloud a locked bucket's retention cannot be extended either; on Azure and AWS a period set too short can still be extended.

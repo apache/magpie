@@ -523,8 +523,18 @@ _CATALOGUE: tuple[CloudOp, ...] = (
     CloudOp(
         "az-role-assignment-list",
         "azure",
-        "role assignments of a principal in the subscription",
-        ("az", "role", "assignment", "list", "--assignee", "{assignee}", "--all", *_AZ_SUB),
+        "role assignments of a principal in the subscription, with those inherited from management groups",
+        (
+            "az",
+            "role",
+            "assignment",
+            "list",
+            "--assignee",
+            "{assignee}",
+            "--all",
+            "--include-inherited",
+            *_AZ_SUB,
+        ),
         ("assignee",),
     ),
     CloudOp(

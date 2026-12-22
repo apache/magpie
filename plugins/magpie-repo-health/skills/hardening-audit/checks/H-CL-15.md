@@ -13,6 +13,7 @@ On Google Cloud the Admin Activity and System Event logs are already kept, locke
 On Azure the log storage account has version-level immutability under a locked default policy, or each log container has a locked time-based retention policy.
 Either must allow protected append writes, since Azure Monitor writes its logs as append blobs.
 One intact, locked copy of each kind of log is enough; other copies may stay changeable.
+The AWS check is stricter: every trail that records management events must deliver to a locked bucket.
 
 **What it protects.** The audit log itself, so that it still tells the truth after someone has broken in.
 
@@ -50,6 +51,7 @@ A project whose CI reaches no cloud account has nothing to check.
 
 **Logging run by someone else.** Where the log store sits in another account, project or subscription, the check reports UNKNOWN naming the owner, never GAP.
 That covers an AWS Organizations trail, a Google Cloud sink to another project or a folder or organization sink the project cannot see, an Azure storage account in another subscription, and an Azure management-group diagnostic setting that may keep a locked copy of the activity log.
+One exception on AWS: a trail of the project's own account whose bucket is in another account is UNKNOWN with no owner named, since the reads cannot see who owns a bucket.
 Confirm the protection with that owner and record the confirmation as [H-CL-13 describes](H-CL-13.md#how-it-is-checked).
 
 **Pitfall** Azure creates a log container only when the first logs arrive, so a check of a container's policy finds nothing before then; version-level immutability on the account does not depend on the containers.

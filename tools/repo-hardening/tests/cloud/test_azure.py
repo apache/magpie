@@ -1208,7 +1208,9 @@ def test_azure_publishing_blob_writes_off_gaps_hcl14() -> None:
             (ROLE_ASSIGNMENT_WRITE,),
         ),
         ("Contributor", f"{SUB}/resourceGroups/rg-apps", ()),
-        ("Storage Blob Data Owner", AUDIT_ACCOUNT, ()),
+        # Its blobServices/containers/* actions include the containers' immutability policies.
+        ("Storage Blob Data Owner", AUDIT_ACCOUNT, DESTINATION_ACTIONS[:4]),
+        ("Storage Blob Data Contributor", AUDIT_ACCOUNT, ()),
         ("Reader", SUB, ()),
         ("Key Vault Administrator", SUB, ()),
         ("Key Vault Crypto Officer", VAULT, ()),
@@ -1220,6 +1222,21 @@ def test_azure_roles_expand_to_log_disabling_permissions(
     runner = RecordedRunner()
     runner.set(ROLE_ASSIGNMENTS, _grant((role, scope)), assignee=ASSIGNEE)
     assert _audit(runner).ci_disabling_permissions == expected
+
+
+def test_azure_management_group_role_assignment_gaps_hcl15() -> None:
+    # az role assignment list --include-inherited returns assignments made at a
+    # management group above the subscription; they cover its logging too.
+    runner = RecordedRunner()
+    runner.set(
+        ROLE_ASSIGNMENTS,
+        _grant(("Monitoring Contributor", "/providers/Microsoft.Management/managementGroups/mg-1")),
+        assignee=ASSIGNEE,
+    )
+    assert _audit(runner).ci_disabling_permissions == DIAGNOSTIC_ACTIONS
+    result = _audit_results(runner)["H-CL-15"]
+    assert result["status"] == "GAP"
+    assert "Microsoft.Insights/diagnosticSettings/write" in result["evidence"]
 
 
 def test_azure_custom_role_or_unread_assignments_are_unknown() -> None:

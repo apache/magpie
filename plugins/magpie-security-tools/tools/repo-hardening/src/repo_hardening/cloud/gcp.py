@@ -186,8 +186,9 @@ _LOG_BUCKET_DESTINATION = re.compile(
 _PROJECT_DESTINATION = re.compile(r"logging\.googleapis\.com/projects/(?P<project>[^/]+)")
 
 _UNREAD_ANCESTORS = (
-    "organization and folder IAM policies were not supplied, and no vetted-op-cloud operation reads them; "
-    "their inherited bindings could grant more"
+    "organization and folder IAM policies were not supplied in ancestor_policies; "
+    "the CI-permission check takes inherited bindings only from them and does not yet use "
+    "the gcp-projects-get-ancestors-iam-policy read, so those bindings could grant more"
 )
 _UNREAD_DENIES = "IAM deny policies: no vetted-op-cloud operation reads them"
 _UNREAD_KEY_USE = "service account key last use needs Policy Intelligence activity, which no vetted-op-cloud operation reads"

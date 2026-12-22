@@ -5,14 +5,14 @@
 
 Behavioral evals for the `repo-hardening-audit` skill.
 
-## Suites (15 cases total)
+## Suites (16 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-profile-selection | Select the management profile | 5 | declared ASF, permission lookup, unreadable permissions, failed read before the rerun, recorded-model mismatch |
 | step-project-type | Show the project type and ask the review policy | 4 | unrecorded type, recorded type that differs, review-then-commit question under `asf` only |
 | step-summary-reporting | Show and record the combined audit | 3 | active and expired opt-outs, failed collection as UNKNOWN, state-write errors |
-| step-confirmations | Show confirmations and owner-run measures | 3 | confirmed GitHub measure, personal confirmation ignored, centrally owned trail with the owner named |
+| step-confirmations | Show confirmations and owner-run measures | 4 | confirmed GitHub measure, personal confirmation ignored, centrally owned trail with the owner named, project-run logging with no confirmation offered |
 
 ## Run
 
@@ -75,6 +75,7 @@ These cases pin the confirmation rules of [Step 6 — Combine, show and record](
 - a confirmation in the personal layer is reported as not applied, the row stays UNKNOWN, and the skill offers the lines for the committed config;
 - a trail run by another account is UNKNOWN with that owner named, not a GAP, and no confirmation is offered before the maintainer has the owner's answer.
   This case is forward-looking: it uses the row the cloud evaluator produces for an organization trail, which the audit does not pass to the report yet, so it pins only how the skill presents such a row;
+- an UNKNOWN cloud audit-log row of a project that runs its own account gets no confirmation offer, since a confirmation never stands in for a check the audit can make;
 - the skill never writes `repo-health-config.md` itself.
 
 ## Run history
