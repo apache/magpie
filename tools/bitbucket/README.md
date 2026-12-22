@@ -164,7 +164,7 @@ surface:
 | Repository restrictions | `repo restrictions` | Partial read-only | Fetches repository branch restriction / branch permission policy context where the configured backend and credentials expose it. Data Center may require `REPO_ADMIN`. This does not mutate branch rules or repository permissions. |
 | Change requests | `list_open` / `pr list-open` | Supported read-only | Lists open pull requests with pagination. |
 | Change requests | `pr create --source <branch> --target <branch> --title <title> [--body-file <path>]` | Partial write | Creates a same-repository pull request on Bitbucket Cloud or Data Center after explicit caller-side confirmation. Source and target are short branch names in the configured repository; fork/cross-repository creation is not supported by this command. |
-| Change requests | `pr edit <id> [--title <title>] [--body-file <path>]` | Partial write, Data Center only | Edits title and/or description of an OPEN pull request after caller-side confirmation. Fetches existing metadata and sends one versioned PUT; stale versions fail without automatic retry. An omitted body file preserves the description; a zero-byte file clears it. Cloud fails closed pending verification of field preservation and concurrency guarantees. Reviewer/draft round-trip behavior across Data Center versions remains to be verified. |
+| Change requests | `pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]` | Partial write, Data Center only | Edits title and/or description of an OPEN pull request after caller-side confirmation. Fetches existing metadata and sends one versioned PUT; stale versions fail without automatic retry. An omitted body file preserves the description; a zero-byte file clears it. Cloud fails closed pending verification of field preservation and concurrency guarantees. Reviewer/draft round-trip behavior across Data Center versions remains to be verified. |
 | Change requests | `get` / `pr get <id>` | Partial read-only | Fetches PR metadata only. Commits, diff, discussion, review state, and status are fetched separately through dedicated read-only commands; mergeability remains incomplete. |
 | Change requests | `commits[]` supplement / `pr commits <id>` | Partial read-only | Fetches the commit list associated with a pull request so partial Bitbucket `get` coverage can expose proposal commits. This does not mutate branches, refs, or repository history. |
 | Change requests / tracker handoff | `pr jira-issues <id>` | Partial read-only, Data Center only | Fetches Jira issue keys associated by Bitbucket Data Center with commits in the pull request. Output identifies `tools/jira` as the handoff tool; this command does not fetch or mutate Jira issues. Bitbucket Cloud has no equivalent bridge endpoint here and fails closed. |
@@ -214,9 +214,10 @@ uv run --project tools/bitbucket magpie-bitbucket pr create \
   --title "Add feature" \
   --body-file /tmp/pr-body.md
 
-# Edit an OPEN Data Center pull request after caller-side confirmation
-uv run --project tools/bitbucket magpie-bitbucket pr edit 123 --title "Updated title"
-uv run --project tools/bitbucket magpie-bitbucket pr edit 123 --body-file /tmp/updated-pr-body.md
+# Edit an OPEN Data Center pull request after caller-side confirmation;
+# --expected-version is the `version` that `pr get 123` returned under `raw`
+uv run --project tools/bitbucket magpie-bitbucket pr edit 123 --expected-version 4 --title "Updated title"
+uv run --project tools/bitbucket magpie-bitbucket pr edit 123 --expected-version 5 --body-file /tmp/updated-pr-body.md
 
 # Fetch one pull request
 uv run --project tools/bitbucket magpie-bitbucket pr get 123
