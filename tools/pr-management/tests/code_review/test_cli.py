@@ -1533,3 +1533,12 @@ def test_context_uses_configured_upstream_url_for_fork_pr(
     )
     assert "https://github.com/acme/product/pull/7" in out["headline"]
     assert out["files_tab"] == "https://github.com/acme/product/pull/7/files"
+
+
+def test_render_takes_no_security_note(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    """The security-disclosure warning is for the maintainer: `render` offers no way to publish it."""
+    argv = ["code-review", "render", "--saved-dir", str(tmp_path), "--pr", "7", "--findings", "findings.json"]
+    argv += ["--summary", "summary.txt", "--disposition", "APPROVE", "--out-dir", str(tmp_path)]
+    with pytest.raises(SystemExit):
+        cli.main([*argv, "--security-note", "note.md"])
+    assert "unrecognized arguments: --security-note" in capsys.readouterr().err
