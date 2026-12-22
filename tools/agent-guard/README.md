@@ -173,6 +173,9 @@ A `git -c alias.<name>=<value> <name> …` is checked as the command the alias
 expands to (an alias starting with `!` as the shell command it runs), unless
 `<name>` is a built-in git command, which no alias replaces; an alias whose
 value comes from `--config-env` is refused (`agent-guard[wrapper]`).
+The guards find the `git` or `gh` subcommand past any redirection written
+before it (`git 2>/dev/null commit`, `git -C 2>/dev/null . commit`),
+and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-guard[wrapper]`).
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
 includes `env -S` / `--split-string`: env splits that string with its own
 escapes (`\_`, `\c`, `${VAR}`), so the guards could not be sure they see the
@@ -188,6 +191,34 @@ process substitution (`$( … )`, backticks, `<( … )`, also inside double quot
 and `$(( … ))` / `${ … }`), and a heredoc body fed to anything but a bare `cat`
 / `tee` are checked as commands of their own, as is a substitution in a heredoc
 body whose delimiter is unquoted.
+Each command notes which of its words the shell reads as a redirection
+(`Segment.redirections`): those written with an unquoted operator,
+so a quoted `"<!-- x -->"` is an argument.
+An unquoted `<` or `>` (but not `<(` / `>(`) ends the word written before it
+unless that word is the operator's descriptor (`2>`, `{fd}<`, a `0` that a line
+continuation joins to its `<`), so `x''<a` and `x<a` are the argument `x` and
+the redirection `<a`.
+So does an unquoted `&` that starts `&>` or `&>>`, in bash and zsh alike:
+`x&>log` is the argument `x` and the redirection `&>log`.
+A line continuation inside an operator joins it, as bash reads it
+(`<\<newline><<-` is `<<<` and `-`, no heredoc).
+On a `git` or `gh` command, a redirection to an empty word (`<<<''`) is
+refused as unparsable: its word reads as the operator alone,
+as if the next word were its target.
+Where bash and zsh split a line differently, the guards get the words of both.
+The descriptor rule is bash's:
+zsh reads a descriptor of more than one digit (`10<`) or one a line
+continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
+so on a `git` or `gh` command such a redirection is refused as unparsable.
+After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
+not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
+where zsh reads one redirection to a file.
+zsh's numeric glob (`<->`, `<1-9>`) continues its word,
+where bash reads two redirections (`a<->b` is `a`, `<-` and `>b`):
+the word before it ends as bash reads it, unless that word is a descriptor
+both shells read as one (`2<->`), and the glob starts an argument of its own,
+which is no redirection.
+In a command name the glob stays, as zsh reads it, so the name is no literal one.
 
 A shell's `-c` string (`bash -c "…"`, `sh -c '…'`, `zsh -lc "…"`), or the joined arguments of `eval` (after one `--`; also behind any chain of `builtin`, `command`, `--` and `-p`; an option anywhere else in front of the string is refused), is split
 and checked like a command line of its own, and inherits the inline
