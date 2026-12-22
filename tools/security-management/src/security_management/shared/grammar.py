@@ -16,11 +16,12 @@
 # under the License.
 """The confirmation-reply grammar of the import skills.
 
-Importable candidates default to import, so the user types only to deviate:
+Importable candidates default to import once the user answers, so a reply names
+a candidate only to deviate:
 
-- `all` / `go` / `proceed` / `yes` / `ok` / no reply — import every importable
-  candidate; with an explicit go word, the proposed non-import actions are
-  confirmed too (`non_import_confirmed`).
+- `all` / `go` / `proceed` / `yes` / `ok` — import every importable candidate
+  and confirm the proposed non-import actions (`non_import_confirmed`).
+- an empty reply — `ambiguous`: it confirms nothing, so nothing runs.
 - `skip N[, M …]` — reject upfront, no tracker, no draft.
 - `N:reject-with-canned <name>` — reject upfront and draft the named canned reply.
 - `N:reject-with-public-fix <PR-URL>[, <PR-URL> …]` — reject with the
@@ -114,6 +115,9 @@ def parse_reply(
     allowed_forms: Iterable[str] = FORMS,
 ) -> dict[str, Any]:
     """The action plan for `text` over `candidates` (`{"n": int, "importable": bool}` each)."""
+    clauses = _clauses(text)
+    if not clauses:
+        return _empty("ambiguous", ["(empty reply)"], [])
     allowed = frozenset(allowed_forms)
     known = {int(c["n"]): bool(c.get("importable", True)) for c in candidates}
     # Per candidate, the rejection it was given: (kind, argument key) -> payload.
@@ -135,7 +139,7 @@ def parse_reply(
         rejections.setdefault(item, {})[(kind, key)] = payload
 
     negated = bool(_NEGATION.search(text))
-    for clause in _clauses(text):
+    for clause in clauses:
         starts = list(_DIRECTIVE.finditer(clause))
         preamble = clause[: starts[0].start()] if starts else clause
         words = re.sub(r"[^\w\s']", " ", preamble.lower()).split()

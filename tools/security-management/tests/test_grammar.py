@@ -76,10 +76,17 @@ def test_case_3_cancel() -> None:
     }
 
 
-def test_no_reply_imports_but_confirms_no_non_import_action() -> None:
-    plan = parse_reply("", [*THREE[:1], {"n": 2, "importable": False}])
+@pytest.mark.parametrize("reply", ["", "  \n ", ";"])
+def test_an_empty_reply_confirms_nothing(reply: str) -> None:
+    plan = parse_reply(reply, [*THREE[:1], {"n": 2, "importable": False}])
+    assert plan["action"] == "ambiguous" and plan["ambiguous_tokens"] == ["(empty reply)"]
+    assert plan["import_items"] == [] and plan["non_import_confirmed"] == []
+
+
+def test_a_deviation_alone_imports_the_rest_but_confirms_no_non_import_action() -> None:
+    plan = parse_reply("skip 1", [*THREE[:2], {"n": 3, "importable": False}])
     assert plan["action"] == "import"
-    assert plan["import_items"] == [1]
+    assert plan["import_items"] == [2]
     assert plan["non_import_confirmed"] == []
 
 
