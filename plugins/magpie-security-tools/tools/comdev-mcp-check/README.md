@@ -20,7 +20,7 @@
 
 Reports, and on request fast-forwards, the local `apache/comdev` checkouts the `ponymail` and `apache-projects` MCP servers run from.
 Those servers track `main` rather than a pinned release
-([`tools/ponymail/tool.md` → Keeping the checkout current](https://github.com/apache/magpie/blob/main/tools/ponymail/tool.md#keeping-the-checkout-current)),
+([`tools/ponymail/tool.md` → Keeping the checkout current](../ponymail/tool.md#keeping-the-checkout-current)),
 so the check is how an operator learns that theirs has fallen behind.
 
 It reads where the servers are registered from `~/.claude.json`, which the agent's sandbox cannot read,

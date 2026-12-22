@@ -261,6 +261,22 @@ repo_health:
     #       identities: []
     #       storage: ["https://exampledocs.blob.core.windows.net/live"]
     cloud: {}
+
+    # Trusted publishing from signed release tags (H-RL-08 to H-RL-13), for
+    # repo-hardening-apply-publish. The KEYS URL, the voted files and the build
+    # command come from the release configuration, not from here.
+    # `reviewers` are the release managers who approve an upload: two to six
+    # GitHub logins, given by whoever configures the skills (for an ASF project
+    # the apply skill proposes past release managers from the mail archive).
+    # Example:
+    #   publish:
+    #     registry: pypi
+    #     reviewers: ["alice", "bob"]
+    #     release_tags: ["v*"]                    # tag patterns the upload deploys from
+    #     tag_regex: "^v[0-9]+\\.[0-9]+\\.[0-9]+(rc[0-9]+)?$"
+    #     environment: "pypi-publish"
+    #     release_managers_team: "example-release-managers"   # a visible team, if one exists
+    publish: null
 ```
 
 Check the `hardening` block with `uv run --project <framework>/tools/repo-health-config repo-health-config hardening`.

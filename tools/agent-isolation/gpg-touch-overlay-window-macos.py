@@ -30,8 +30,10 @@ Three differences are the platform's rather than choices:
   * **`overrideredirect`, not `-fullscreen`.** A real fullscreen window
     gets its own Space and macOS animates the switch to it, pulling the
     terminal you are watching off screen. A borderless window placed over
-    the display dims what is already there. Under Tk 9 the window also
-    needs the `plain` MacWindowStyle, or Aqua draws it with a title bar.
+    the display dims what is already there. Tk 9 applies
+    `overrideredirect` only when the window is mapped again, so it is
+    withdrawn and shown once before it first appears; without that Aqua
+    draws it with a title bar.
   * **The whole window is translucent.** Tk has no per-widget alpha, so
     the dim is the window's own `-alpha` and the text rides along at the
     same value. The text is sized and coloured to stay legible through
@@ -55,7 +57,6 @@ again while the key is still waiting, rather than treating a click on
 the terminal as a dismissal of every later touch.
 """
 
-import contextlib
 import ctypes
 import ctypes.util
 import importlib.util
@@ -372,17 +373,21 @@ def build_window(stopping, unanswered):
     root.configure(bg=BG_HEX)
 
     # Borderless and placed by hand — see the module docstring on why this
-    # is not a -fullscreen window. Tk 9 on Aqua ignores overrideredirect on
-    # its own and draws an ordinary titled window; the `plain` window style,
-    # set before the window is first mapped, is what makes it borderless
-    # there, and is harmless on 8.6. A Tk without the unsupported command
-    # keeps overrideredirect alone.
-    with contextlib.suppress(tk.TclError):
-        root.tk.call("::tk::unsupported::MacWindowStyle", "style", str(root), "plain", "none")
+    # is not a -fullscreen window. Tk 9 on Aqua does not apply
+    # overrideredirect to a window it has not mapped since, and draws an
+    # ordinary titled window; withdrawing and showing it once, before it
+    # ever reaches the screen, re-creates it borderless at the full size.
+    # Tk 8.6 already honours both, and the round trip changes nothing there.
+    # Not the `plain` MacWindowStyle: under Tk 9 a window with that style
+    # ignores every size request and stays at Tk's default 200x200, with
+    # its title bar still on.
     root.overrideredirect(True)
     root.attributes("-alpha", WINDOW_ALPHA)
     root.attributes("-topmost", True)
     root.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
+    root.withdraw()
+    root.update()
+    root.deiconify()
 
     frame = tk.Frame(root, bg=BG_HEX)
     frame.place(relx=0.5, rely=0.5, anchor="center")

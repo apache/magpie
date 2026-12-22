@@ -100,6 +100,17 @@ It is **not** a specification of any particular implementation detail (LLM cho
 1. **Public review** — comments solicited from ASF Members, non-ASF maintainers running similar agentic frameworks, and the ASF Responsible AI Initiative working group.
 2. **Pilot validation** — the six principles tested against the Apache Magpie pilot cohort (one ASF PMC running the full security-issue flow, one ASF PMC running just triage + mentoring, at least one non-ASF project).
 
+> **Note (2026-12-22): what the reference implementation does now.**
+> The text below is unchanged; in these two places the framework has moved on, and [`PRINCIPLES.md`](https://github.com/apache/magpie/blob/main/PRINCIPLES.md) is what binds it.
+>
+> - **Batched confirmations.** The *Confirmation* definition ties a confirmation to one state change, and Principle 1 lists *Bundling* as an anti-pattern.
+>   [Principle 1 of `PRINCIPLES.md`](https://github.com/apache/magpie/blob/main/PRINCIPLES.md#1-avoiding-prompt-fatigue) has similar writes gathered and confirmed once,
+>   after the agent has shown every item: each target, each change, and the text of every message.
+>   That is consequence 2's `all` over a fully listed batch. Bundling that hides items from review is still forbidden, and so are standing approvals.
+> - **Opening a pull request.** Principle 5's first `gh` rule ends the flow at the browser's *Create pull request* page.
+>   Where a project configures the framework's vetted git operations, the agent shows the exact title and body first,
+>   and the maintainer's confirmation of that one call opens the pull request; everywhere else the browser flow applies.
+
 ---
 
 ## Motivation

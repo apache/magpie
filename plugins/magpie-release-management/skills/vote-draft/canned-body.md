@@ -8,6 +8,19 @@ The render substitutes the metadata placeholders (`<vote_list>`, `<product-name>
 and appends the `[EXPEDITED]` / `[SKIP-VERIFY]` notices when those overrides are in force.
 `<nexus_staging_url>` is set only when the RC has a Nexus staging repository (JVM artefacts); a canned block that carries it on a project without one is refused as a leftover placeholder.
 
+Under `vote_backend = atr` the same template also receives the ATR links and vote-mode instructions, through either Magpie or ATR spellings:
+
+| Magpie placeholder | ATR template variable | Value |
+|---|---|---|
+| `<atr_vote_url>` | `{{REVIEW_URL}}` | `https://<host>/vote/<atr_project>/<version>` |
+| `<atr_manifest_url>` | `{{MANIFEST_URL}}` | `https://<host>/manifest/<atr_project>/<version>/<revision>` |
+| `<atr_vote_instructions>` | `{{VOTE_INSTRUCTIONS}}` | the instructions for the ATR vote mode (`email` replies or `trusted` / voting in ATR) |
+| `<atr_candidate_url>` | — | the same vote page link (unless `--atr-candidate-url` overrides it) |
+
+`{{PROJECT_KEY}}`, `{{PROJECT_NAME}}`, `{{VERSION}}`, `{{REVISION}}`, `{{KEYS_FILE}}`, `{{TAG}}` and `{{DURATION}}` are filled too.
+The render refuses the body when any `<...>` placeholder or `{{...}}` ATR variable is left after substitution, because `atr vote start --body-file` sends the text verbatim; fill it or remove it before rendering.
+The body written for `--body-file` is `atr_vote_body`: the rendered body without the `To:` / `Subject:` header block.
+
 For a podling the render fills `<vote_list>` with the selected electorate's address.
 Use `To: <vote_list>` or omit the header and let the render add it.
 A conflicting address or a copy to another list stops the render.

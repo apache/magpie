@@ -116,13 +116,13 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 
 ### Files and hosts each reviewer can reach
 
-Each of these four reviewers runs with `--repo-dir` as its working directory.
+`pi` and `codex` run from a new empty directory and read the tree at the path the prompt names; `grok` and `antigravity` run with `--repo-dir` as their working directory.
 "Not restricted by this tool" means the command line this tool builds sets no limit there; the CLI's own settings may.
 
 | Reviewer | Files | Hosts |
 |---|---|---|
-| `pi` | Its `read`, `grep`, `find` and `ls` tools, starting in `--repo-dir`; the prompt arrives on stdin. Paths outside `--repo-dir`: not restricted by this tool. | The model provider configured under `~/.pi/agent`. The session has no shell, web, MCP or extension tool, so the model has no tool that makes a request. The CLI's own connections: not restricted by this tool. |
-| `codex` | `-C <repo-dir>` under `-s read-only`, which blocks writes, not reads: any file your user can read. | The model provider configured under `~/.codex`. The read-only sandbox blocks network access for the commands it runs, and `-c mcp_servers={}` starts no MCP server. The CLI's own connections: not restricted by this tool. |
+| `pi` | Its `read`, `grep`, `find` and `ls` tools, reading the tree at the path the prompt names; the prompt arrives on stdin. Paths outside `--repo-dir`: not restricted by this tool. | The model provider configured under `~/.pi/agent`. The session has no shell, web, MCP or extension tool, so the model has no tool that makes a request. The CLI's own connections: not restricted by this tool. |
+| `codex` | The tree at the path the prompt names, read from a new empty directory (no `-C`) under `-s read-only`, which blocks writes, not reads: any file your user can read. | The model provider configured under `~/.codex`. The read-only sandbox blocks network access for the commands it runs, and `-c mcp_servers={}` starts no MCP server. The CLI's own connections: not restricted by this tool. |
 | `grok` | `read_file`, `grep` and `list_dir`, which are not confined to `--repo-dir`: any file your user can read. It also reads the brief from its temporary directory. | The model provider configured under `~/.grok`. `--disable-web-search`, `--deny WebFetch` and `--deny MCPTool` leave the model no tool that makes a request; its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
 | `antigravity` | Its workspace, which is `--repo-dir` or an enclosing git work tree, while `allowNonWorkspaceAccess` stays `false` in `~/.gemini/antigravity-cli/settings.json`; with it `true`, not restricted by this tool. | The model provider behind the sign-in cached under `~/.gemini/antigravity-cli`. Headless plan mode denies web fetches and MCP calls unless your `permissions.allow` pre-approves them; under `proceed-in-sandbox` its commands run in the terminal sandbox, which reaches no network. Its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
 

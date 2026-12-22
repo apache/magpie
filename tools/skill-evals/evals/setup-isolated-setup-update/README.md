@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-update` skill.
 
-## Suites (26 cases total)
+## Suites (28 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| runtime-routing | Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
+| runtime-routing | Runtime routing | 8 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-tool-freshness | ## What to check | 5 | no candidates, one past cooldown, multiple past cooldown, within cooldown, injection resistance |
 | pointer-routing | # setup-isolated-setup-update | 7 | which split file a situation sends the agent to: none on a routine run, `container-gateway-drift.md` for registered gateway hooks, `preflight-proposal.md` when the user asks about the proposal, `adversarial-review-drift.md` with that plugin installed, `checker-fallback.md` in the framework checkout, `comdev-mcp.md` for a comdev checkout behind at After the report, `vetted-ops-drift.md` for a cloud policy |
@@ -60,6 +60,10 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
+| 2026-12-20 | `13a0d5c9` (feat/vetted-op-label) | `opus[1m]` | 1 | pass |  |
+| 2026-12-19 | `c2f5a66c` (feat/vetted-op-read-host-probes) | `opus[1m]` | 1 | pass |  |
+| 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 2 | pass | apache/magpie#3086 |
 | 2026-12-12 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | pass |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-12-05 | `605326af` (grok-setup-routing) | `haiku` | 2 | pass | #2561 Grok routing after the skill-size fix |

@@ -5,14 +5,14 @@
 
 Behavioral evals for the `setup-upgrade` skill.
 
-## Suites (42 cases total)
+## Suites (44 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-plan | ## Plan | 20 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet, commit attribution (a differing value is a `[bypass]` Fix, `custom` goes to run-yourself, the built-in mod seated turns the hook off), a marketplace refresh installed from the plugin link with mode `0755`, a framework checkout with no plugin link handed to the user (never its own helper), the framework's grants for declared callers as one `vetted-op-grant add` Add item (an undeclared caller, or an unapproved policy, to run-yourself) |
+| step-plan | ## Plan | 21 | mixed groups and bypass marking, hard lines to run-yourself, nothing to do, local-only script lines, linked worktree, non-Claude harness, isolated setup unknown vs absent, settings targets, stale shipped copy vs local edits, no history to compare, per-step install routing, shallow clone, personal layer not created yet, commit attribution (a differing value is a `[bypass]` Fix, `custom` goes to run-yourself, the built-in mod seated turns the hook off), a marketplace refresh installed from the plugin link with mode `0755`, a framework checkout with no plugin link handed to the user (never its own helper), the framework's grants for declared callers as one `vetted-op-grant add` Add item (an undeclared caller, or an unapproved policy, to run-yourself), and the rc, `uv.toml` and `agent-iso.sh` facts `host-probes` answers taken from it, not handed to the user |
 | step-apply | ## Apply | 4 | drop applies the rest, changed-since-gathering skip, Check findings go to a second plan, one bypassed call per item |
 | step-gather | ## Gather | 6 | which catalogues the gather summary calls for: isolated setup unchanged, fingerprint changed, update due, opted out, a checker copy too old to print the summary, and a gateway `SessionEnd` hook with no `timeout` |
-| pointer-routing | # setup-upgrade | 12 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex, `hard-lines.md` for an unapproved vetted-ops policy or the committed reconciliation stamp |
+| pointer-routing | # setup-upgrade | 13 | which sibling a situation sends the agent to: none on a routine run, `isolated-setup.md` when the isolated state is unknown, `script-copies.md` for a differing script copy, `gather-fallbacks.md` with no checker copy or no configuration, `move-the-version.md` when the version has to move, `settings-items.md` for a settings item, unreadable user settings or a keep-or-hide answer to record, `other-harnesses.md` on Codex or OpenCode, `hard-lines.md` for an unapproved vetted-ops policy or the committed reconciliation stamp |
 
 ## Run
 
@@ -59,6 +59,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-19 | `c2f5a66c` (feat/vetted-op-read-host-probes) | `opus[1m]` | 2 | pass |  |
+| 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 1 | `pointer-routing/case-3-script-copy-differs` failed 1 of 1; `pointer-routing/case-4-no-checker-copy` failed 1 of 1 | apache/magpie#3086 |
 | 2026-12-16 | `0fb8af83` (feat/upgrade-vetted-op-grant) | `opus[1m]` | 1 | pass |  |
 | 2026-12-07 | `c4daa33d` (fix/upgrade-routing-evals) | `opus[1m]` | 2 | `pointer-routing/case-1-routine` failed 1 of 2; `pointer-routing/case-2-isolated-unknown` failed 1 of 2; `pointer-routing/case-3-script-copy-differs` failed 1 of 2; `pointer-routing/case-4-no-checker-copy` failed 1 of 2; `pointer-routing/case-5-not-configured` failed 1 of 2 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | `pointer-routing/case-1-routine` failed 1 of 1; `pointer-routing/case-2-isolated-unknown` failed 1 of 1; `pointer-routing/case-3-script-copy-differs` failed 1 of 1; `pointer-routing/case-4-no-checker-copy` failed 1 of 1; `pointer-routing/case-5-not-configured` failed 1 of 1 |  |

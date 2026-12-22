@@ -27,6 +27,7 @@ import pytest
 from repo_hardening import (
     ASF_WORDING,
     CATALOGUE_PATH,
+    CATEGORIES,
     ZIZMOR_AUDITS,
     main,
     measures,
@@ -104,7 +105,11 @@ def test_measure_page(measure: dict[str, Any]) -> None:
     else:
         assert sorted(profiles) == sorted(routes)
     if measure["applies_to"] == "all":
-        for line in page.split("-->", 1)[-1].splitlines():
+        # ASF wording may appear only in the `asf` route and between asf-only markers.
+        body = re.sub(
+            r"<!-- asf-only -->.*?<!-- /asf-only -->", "", page.split("-->", 1)[-1], flags=re.DOTALL
+        )
+        for line in body.splitlines():
             if not line.startswith("- `asf` "):
                 assert not any(pattern.search(line) for _, pattern in ASF_WORDING), line
 
@@ -328,6 +333,140 @@ def test_pages_flag_requires_page_per_measure(tmp_path: Path) -> None:
     assert any("missing page" in m for m in _messages(_doc(_entry()), pages_dir=tmp_path))
     (tmp_path / "H-WF-99.md").write_text("# H-WF-99\n", encoding="utf-8")
     assert _messages(_doc(_entry()), pages_dir=tmp_path) == []
+
+
+# --- the "Why it matters" section of a page -------------------------------------
+
+WHY_PARTS = (
+    "**What it is.** A one-sentence answer.\nMore detail on a second line.\n",
+    "**What it protects.** The default branch.\n",
+    "**If you skip it.** An attacker pushes code nobody reviewed.\n",
+    "**Before you turn it on.** Bots that push directly stop working.\n",
+)
+
+
+def _page(tmp_path: Path, body: str) -> Path:
+    (tmp_path / "H-WF-99.md").write_text(
+        f"# H-WF-99 · Does one thing\n\nSummary.\n\n{body}", encoding="utf-8"
+    )
+    return tmp_path
+
+
+def _why(*parts: str) -> str:
+    return "## Why it matters\n\n" + "\n".join(parts) + "\n## Change routes\n\n- **All profiles** PR.\n"
+
+
+def test_why_section_absent_is_fine(tmp_path: Path) -> None:
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, "## Change routes\n")) == []
+
+
+def test_why_section_with_four_parts_is_valid(tmp_path: Path) -> None:
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*WHY_PARTS))) == []
+
+
+def test_why_section_may_hold_asf_only_markers(tmp_path: Path) -> None:
+    parts = (*WHY_PARTS[:3], "<!-- asf-only -->\n" + WHY_PARTS[3] + "<!-- /asf-only -->\n")
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts))) == []
+
+
+def test_why_section_skips_a_comment_over_several_lines(tmp_path: Path) -> None:
+    # A comment that spans lines, even one holding a '#' or a bold label, is not part of the section.
+    comment = "<!-- a note for editors,\n# not a heading\n**What it is.** not a part either\n-->\n"
+    parts = (WHY_PARTS[0], comment + WHY_PARTS[1], *WHY_PARTS[2:])
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts))) == []
+
+
+def test_why_section_reads_past_a_hash_line_in_a_code_fence(tmp_path: Path) -> None:
+    # A '#' comment inside a fenced block is not a heading; the parts after it still count.
+    fenced = WHY_PARTS[1] + "\n```yaml\n# a comment, not a heading\nkey: value\n```\n"
+    parts = (WHY_PARTS[0], fenced, WHY_PARTS[2])
+    messages = _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts)))
+    assert any("**Before you turn it on.**" in m for m in messages), messages
+    full = (WHY_PARTS[0], fenced, *WHY_PARTS[2:])
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*full))) == []
+
+
+def test_why_section_needs_four_parts_in_order(tmp_path: Path) -> None:
+    pages = _page(tmp_path, _why(*WHY_PARTS[:3]))
+    messages = _messages(_doc(_entry()), pages_dir=pages)
+    assert any("H-WF-99.md" in m and "**Before you turn it on.**" in m for m in messages), messages
+
+
+def test_why_section_refuses_parts_out_of_order(tmp_path: Path) -> None:
+    parts = (WHY_PARTS[1], WHY_PARTS[0], *WHY_PARTS[2:])
+    assert any(
+        "Why it matters" in m for m in _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts)))
+    )
+
+
+def test_why_section_refuses_a_repeated_part(tmp_path: Path) -> None:
+    parts = (*WHY_PARTS, WHY_PARTS[2])
+    assert any(
+        "Why it matters" in m for m in _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts)))
+    )
+
+
+def test_why_section_refuses_text_before_the_first_part(tmp_path: Path) -> None:
+    parts = ("An introduction.\n", *WHY_PARTS)
+    assert any(
+        "Why it matters" in m for m in _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts)))
+    )
+
+
+@pytest.mark.parametrize(
+    "first_line",
+    [
+        "**If you skip it.**\nThe sentence starts on the next line.\n",
+        "**If you skip it.** An attacker pushes code nobody reviewed, and\n",
+    ],
+)
+def test_why_section_part_opens_with_a_whole_sentence(tmp_path: Path, first_line: str) -> None:
+    parts = (*WHY_PARTS[:2], first_line, WHY_PARTS[3])
+    messages = _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts)))
+    assert any("**If you skip it.**" in m and "sentence" in m for m in messages), messages
+
+
+def test_real_pages_validate() -> None:
+    assert validate(pages_dir=PAGES) == []
+
+
+# --- the hardening guide's teaching content -------------------------------------
+
+LEARN = ROOT / "plugins/magpie-repo-health/skills/hardening-guide/learn"
+ASF_BLOCK_RE = re.compile(r"<!-- asf-only -->.*?<!-- /asf-only -->", re.DOTALL)
+
+
+def test_a_concept_page_per_category() -> None:
+    assert {p.stem for p in (LEARN / "categories").glob("*.md")} == set(CATEGORIES)
+
+
+def test_glossary_entries_and_step_one_subset() -> None:
+    text = (LEARN / "glossary.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    slugs = []
+    for index, line in enumerate(lines):
+        if line.startswith("### "):
+            match = re.fullmatch(r"<!-- id: ([a-z0-9-]+) -->", lines[index + 1])
+            assert match, f"{line}: the next line must be <!-- id: <slug> -->"
+            assert lines[index + 2].strip(), f"{line}: a one-sentence definition must follow the id"
+            slugs.append(match.group(1))
+    assert len(slugs) == len(set(slugs))
+    asked = re.findall(
+        r"^- `([a-z0-9-]+)`$", text.split("## Asked in step 1", 1)[1].split("\n## ", 1)[0], re.M
+    )
+    assert asked and len(asked) <= 8
+    assert set(asked) <= set(slugs)
+
+
+@pytest.mark.parametrize("page", sorted(LEARN.rglob("*.md")), ids=lambda p: str(p.relative_to(LEARN)))
+def test_learn_page_keeps_asf_wording_inside_markers(page: Path) -> None:
+    text = page.read_text(encoding="utf-8").split("-->", 1)[-1]
+    assert text.count("<!-- asf-only -->") == text.count("<!-- /asf-only -->")
+    outside = ASF_BLOCK_RE.sub("", text)
+    if page.name == "ASF.md":
+        assert not outside.strip(), "ASF.md must be one asf-only block"
+    for line in outside.splitlines():
+        assert not any(pattern.search(line) for _, pattern in ASF_WORDING), line
 
 
 # --- CLI ------------------------------------------------------------------------

@@ -81,7 +81,7 @@ It records:
 | `title_source` | `key`, or `h1` when the title is the report's first `# ` heading. |
 | `id` | `prefix`, zero-pad `width`, and `slug` when names carry a title slug (`2024-007-xss-in-login`). |
 | `state` | `mode: field` (a metadata value) or `mode: directory` (a sub-folder per state, such as `open/` and `closed/`), and the values or folder names that count as open and closed. |
-| `field_heading_level` | The heading level of body fields (`###` by default). At `###` the [body-field contract](https://github.com/apache/magpie/blob/main/tools/body-field-contract/contract.md) applies: every column-0 `###` line ends a field, code block or not, a heading inside a closed code block is never a field, a duplicate or disputed field is refused (exit `4`), and a field value has every line that would end a field escaped with a leading `\`; a whole report (`create`, `edit`) has every `###` line inside a closed block escaped and a fence it leaves open closed in its own field. Another level keeps the heading-level section split. |
+| `field_heading_level` | The heading level of body fields (`###` by default). At `###` the [body-field contract](../body-field-contract/contract.md) applies: every column-0 `###` line ends a field, code block or not, a heading inside a closed code block is never a field, a duplicate or disputed field is refused (exit `4`), and a field value has every line that would end a field escaped with a leading `\`; a whole report (`create`, `edit`) has every `###` line inside a closed block escaped and a fence it leaves open closed in its own field. Another level keeps the heading-level section split. |
 | `field_layout` | `default` (`###` field sections, or the `field_heading_level` split), or `custom`: the reports keep their fields another way and are read only through `body_parser`. |
 | `body_parser` | `{path, sha256}` of the project's own parser for a `custom` layout, written by `trust-parser`; see [Custom field layouts](#custom-field-layouts). |
 | `comments_mode`, `rollup_mode` | `file` (beside the report) or `section` (a `## ` heading at the end of the report). |
@@ -99,8 +99,8 @@ Anything detection could not place is listed under `notes`; setup shows them bef
 ## Custom field layouts
 
 When the reports keep their fields as something other than heading sections (`Name: value` lines, say), `detect` reports `field_layout: custom`,
-and `/magpie-setup config` offers to generate a parser for the layout from [`tools/body-field-contract/formats/_template.py`](https://github.com/apache/magpie/blob/main/tools/body-field-contract/formats/_template.py),
-the [format adapter interface](https://github.com/apache/magpie/blob/main/tools/body-field-contract/contract.md#format-adapters).
+and `/magpie-setup config` offers to generate a parser for the layout from [`tools/body-field-contract/formats/_template.py`](../body-field-contract/formats/_template.py),
+the [format adapter interface](../body-field-contract/contract.md#format-adapters).
 It lives at `.apache-magpie-overrides/tools/local-tracker/parsers/<name>.py` at the top of the working copy, with synthetic-value fixtures beside it as `<name>.cases.jsonl`,
 and is enabled only after the conformance suite passes on it and the user confirms its SHA-256 by running `trust-parser` in their own terminal.
 `trust-parser` asks on the controlling terminal and refuses without one, so an agent's shell cannot run it;
@@ -155,7 +155,7 @@ _No response_
 Closing sets `state: closed`, or the `not_planned_value` for `close --reason not-planned`.
 Comments carry a `<!-- comment id=N author=@x date=… -->` marker (the author percent-encoded, so `Jane Doe` is `Jane%20Doe`) so they can be counted and addressed;
 hand-written comments without the marker are still read, from their headings.
-The rollup keeps the `<details>` entry shape of [`tools/github/status-rollup.md`](https://github.com/apache/magpie/blob/main/tools/github/status-rollup.md).
+The rollup keeps the `<details>` entry shape of [`tools/github/status-rollup.md`](../github/status-rollup.md).
 
 ## Confidentiality
 

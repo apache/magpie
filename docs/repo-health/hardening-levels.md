@@ -117,6 +117,7 @@ and a project that wants another intake agrees it with security@apache.org first
 
 ## Related
 
+- [Hardening guide](hardening-guide.md): a paced, explained walk through the measures up to your target level.
 - [Repository hardening design](../designs/2026-12-12-repo-hardening.md): the catalogue, the management model and opt-outs.
 - [`tools/repo-hardening`](../../tools/repo-hardening/README.md): the catalogue fields, `repo-hardening-project-type` and `repo-hardening-report`.
 - [`tools/repo-health-config`](../../tools/repo-health-config/README.md): the `repo_health.hardening` block.
