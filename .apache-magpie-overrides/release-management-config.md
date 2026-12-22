@@ -247,6 +247,7 @@ not at an SVN `dist/dev/` staging URL.
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `dev@magpie.apache.org` |
 | `announce_subject_template` | `[ANNOUNCE] Apache Magpie <version> released` |
+| `download_page_url` | `https://magpie.apache.org/downloads/` |
 | `site_repo` | `apache/magpie-site` |
 | `site_pr_files` | `src/data/versions.json` |
 
