@@ -80,7 +80,8 @@ def codex_event(event: object) -> int:
     """Handle one parsed Codex ``PreToolUse`` event (Claude's schema).
 
     Codex does not honour ``ask`` from a hook, so a launch Claude Code would ask
-    about is refused. Its transcript is in its own format and is not read.
+    about is refused. Its transcript is passed on for the vetted-ops-caller
+    rule, which reads Codex's own transcript format.
     Both the ``--codex`` route and the plugin route call this, so it owns the input checks.
     """
     if not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse":
@@ -92,7 +93,14 @@ def codex_event(event: object) -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd, _tool_input = parsed
-    verdict = evaluate(command, cwd, can_ask=False, extra_vetted_read_roots=codex_stable_roots())
+    transcript = event.get("transcript_path")
+    verdict = evaluate(
+        command,
+        cwd,
+        can_ask=False,
+        transcript_path=transcript if isinstance(transcript, str) else None,
+        extra_vetted_read_roots=codex_stable_roots(),
+    )
     if verdict:
         emit_decision("deny", verdict.reason)
     return ALLOW_EXIT
