@@ -142,8 +142,14 @@ See `docs/adapters/harnesses/junie.md`.
   holding the shim re-execs the script indefinitely. Each is a signing
   context that
   owns its own watcher, registered under `owners/` and keyed by the
-  harness session id the hooks carry or by the wrapper's pid, so a
-  context can only ever tear down the watcher it started; a context
+  harness session and tool-call ids the hooks carry or by the
+  wrapper's pid, so a
+  context can only ever tear down the watcher it started, and a
+  command that ends leaves its parallel siblings watched. A command
+  armed while a sibling waits starts from the lowest agent-connection
+  count any live sibling of its session started from, since its own
+  count would include that sibling's connection. A harness that sends
+  no tool-call id gets one context per session. A context
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
@@ -155,8 +161,9 @@ See `docs/adapters/harnesses/junie.md`.
   hook payload and `wrap` from its own `$PWD` and argv, into a per-owner
   file under `context/` keyed like the registration, and the signing
   wrapper adds the object git hands the signer (a commit's subject, a
-  tag's name, a push certificate) beside it, in the session's file when
-  it stands aside. The window never shows the command line:
+  tag's name, a push certificate) beside it. Standing aside, it adds it
+  to the session's one armed command, and to none when several are
+  armed, since it cannot tell which of them signs. The window never shows the command line:
   `gpg-touch-overlay-describe.py` turns those into one sentence (which
   commit on which branch in which repository, what is pushed to which
   remote and where it points, a force-push, a deletion, a vetted push
@@ -165,7 +172,7 @@ See `docs/adapters/harnesses/junie.md`.
   is copied to a private file and fed from there, and a copy that fails
   fails the signature rather than signing something else. The watcher holds the path
   and re-reads it each time it raises the window, which is what lets a
-  second command arming into an already-watched session replace the
+  second command arming into an already-watched context replace the
   text without a second watcher. A password in a URL is masked before
   it is written; nothing else is, and the window is full-screen. That
   registry, the context files, the lease, and the watcher's
