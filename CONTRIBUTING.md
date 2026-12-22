@@ -310,7 +310,7 @@ needs to fill in.
 
 | Family | Tools | What they bridge to |
 |---|---|---|
-| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read + write Python bridge) |
+| Forge / tracker | `github/`, `gitlab/`, `forgejo/`, `bitbucket/`, `sourcehut/`, `fossil/`, `jira/` | GitHub Issues + PRs (full); GitLab (partial, read-only); Forgejo / Gitea (partial); Bitbucket Cloud + Data Center pull requests (partial); SourceHut; Fossil; JIRA (read + write Python bridge) |
 | Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
 | CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
 | Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
