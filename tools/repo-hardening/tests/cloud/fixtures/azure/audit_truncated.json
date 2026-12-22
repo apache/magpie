@@ -1,0 +1,24 @@
+{
+  "description": "A subscription diagnostic-settings list that came back as one page of the ARM list response, with a nextLink for the rest.",
+  "responses": [
+    {
+      "operation": "az-monitor-diagnostic-settings-subscription-list",
+      "params": {},
+      "result": {
+        "value": [
+          {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/microsoft.insights/diagnosticSettings/activity-to-workspace",
+            "name": "activity-to-workspace",
+            "type": "Microsoft.Insights/diagnosticSettings",
+            "storageAccountId": null,
+            "workspaceId": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.OperationalInsights/workspaces/acme-logs",
+            "logs": [
+              {"category": "Administrative", "enabled": true}
+            ]
+          }
+        ],
+        "nextLink": "https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000001/providers/microsoft.insights/diagnosticSettings?api-version=2021-05-01-preview&$skiptoken=YWN0aXZpdHktdG8tYXVkaXQ"
+      }
+    }
+  ]
+}

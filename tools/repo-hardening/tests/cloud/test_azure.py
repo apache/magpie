@@ -40,9 +40,11 @@ from repo_hardening.cloud.azure import (
 from repo_hardening.cloud.contract import (
     GITHUB_ACTIONS_ISSUER,
     NOT_CONFIGURED,
+    AuditLogging,
     CiIdentity,
     Unknown,
     collect_snapshot,
+    evaluate_measure,
 )
 
 from .conformance.harness import assert_adapter_conforms
@@ -101,6 +103,15 @@ class RecordedRunner:
             )
         return copy.deepcopy(response["result"])
 
+    def set(self, operation: str, result: object, **params: str) -> None:
+        self.responses[_key(operation, params)] = {"result": result}
+
+    def fail(self, operation: str, kind: str, **params: str) -> None:
+        self.responses[_key(operation, params)] = {"error": {"kind": kind, "message": f"recorded {kind}"}}
+
+    def result(self, operation: str, **params: str) -> Any:
+        return self.responses[_key(operation, params)]["result"]
+
 
 def _adapter(runner: RecordedRunner, **overrides: Any) -> AzureAdapter:
     inputs = {**copy.deepcopy(runner.inputs), **overrides}
@@ -129,7 +140,9 @@ def _recorded_runner(responses: Mapping[str, Any]) -> Any:
 def test_every_shared_scenario_has_an_azure_fixture() -> None:
     names = set(scenario_names())
     assert names
-    assert {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith("_")} == names
+    # ``audit_*`` fixtures are Azure-only audit-logging scenarios, read by the tests below.
+    shared = {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_"))}
+    assert shared == names
 
 
 def test_azure_adapter_passes_every_shared_scenario() -> None:
@@ -817,3 +830,423 @@ def test_permission_error_returns_unknown() -> None:
     assert isinstance(adapter.get_static_credentials(identity), Unknown)
     assert isinstance(adapter.get_permissions(identity), Unknown)
     assert isinstance(adapter.get_storage_protection("tfstateacct"), Unknown)
+
+
+# ---- audit logging -----------------------------------------------------------
+
+REPO = "acme/widget"
+SUBSCRIPTION_SETTINGS = "az-monitor-diagnostic-settings-subscription-list"
+RESOURCE_SETTINGS = "az-monitor-diagnostic-settings-list"
+ACCOUNT_SHOW = "az-storage-account-show"
+CONTAINER_POLICY = "az-storage-container-immutability-policy-show"
+ROLE_ASSIGNMENTS = "az-role-assignment-list"
+ASSIGNEE = "22222222-2222-2222-2222-222222222222"
+SUB = "/subscriptions/00000000-0000-0000-0000-000000000001"
+VAULT = f"{SUB}/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/acme-widget-kv"
+BLOB_SERVICE = f"{SUB}/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive/blobServices/default"
+AUDIT_ACCOUNT = f"{SUB}/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit"
+AUDIT_MEASURES = ("H-CL-13", "H-CL-14", "H-CL-15")
+PUBLISHING = ("acmewidgetlive",)
+DIAGNOSTIC_ACTIONS = (
+    "Microsoft.Insights/diagnosticSettings/write",
+    "Microsoft.Insights/diagnosticSettings/delete",
+)
+IMMUTABILITY = "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies"
+DESTINATION_ACTIONS = (
+    f"{IMMUTABILITY}/write",
+    f"{IMMUTABILITY}/delete",
+    f"{IMMUTABILITY}/extend/action",
+    f"{IMMUTABILITY}/lock/action",
+    "Microsoft.Storage/storageAccounts/write",
+)
+ROLE_ASSIGNMENT_WRITE = "Microsoft.Authorization/roleAssignments/write"
+
+
+def _audit(runner: RecordedRunner, targets: tuple[str, ...] = PUBLISHING, **overrides: Any) -> AuditLogging:
+    adapter = _adapter(runner, **overrides)
+    adapter.discover_ci_identities(REPO)
+    logging = adapter.get_audit_logging(targets)
+    assert isinstance(logging, AuditLogging), logging
+    return logging
+
+
+def _audit_results(runner: RecordedRunner, **overrides: Any) -> dict[str, dict[str, str]]:
+    snapshot = collect_snapshot(_adapter(runner, **overrides), REPO, PUBLISHING)
+    return {measure: evaluate_measure(measure, snapshot) for measure in AUDIT_MEASURES}
+
+
+def _audit_statuses(runner: RecordedRunner, **overrides: Any) -> dict[str, str]:
+    return {measure: result["status"] for measure, result in _audit_results(runner, **overrides).items()}
+
+
+def _grant(*assignments: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"roleDefinitionName": role, "scope": scope} for role, scope in assignments]
+
+
+def _activity_logs(runner: RecordedRunner) -> list[dict[str, Any]]:
+    return runner.result(SUBSCRIPTION_SETTINGS)["value"][0]["logs"]
+
+
+def test_azure_account_level_immutability_passes() -> None:
+    runner = RecordedRunner()
+    logging = _audit(runner)
+    assert logging == _scenario("pinned_trust").snapshot.audit_logging
+    assert logging.log_validation is None
+    assert logging.retention_days == 365
+    assert logging.owner_outside_scope is None
+    assert _audit_statuses(RecordedRunner()) == dict.fromkeys(AUDIT_MEASURES, "PASS")
+    operations = {operation for operation, _, _ in runner.calls}
+    assert {SUBSCRIPTION_SETTINGS, RESOURCE_SETTINGS, ACCOUNT_SHOW} <= operations
+    # Locked account-level immutability covers every container: none is read.
+    assert CONTAINER_POLICY not in operations
+
+    # An Unlocked account policy is immutable but not locked, and its containers are read.
+    runner = RecordedRunner("audit_container_absent")
+    runner.result(ACCOUNT_SHOW, storage_account="acmewidgetaudit")["immutableStorageWithVersioning"][
+        "immutabilityPolicy"
+    ]["state"] = "Unlocked"
+    logging = _audit(runner)
+    assert logging.destination_immutable is not False
+    assert logging.retention_locked is False
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def test_azure_locked_policy_without_append_writes_gaps() -> None:
+    runner = RecordedRunner("audit_locked_without_append_writes")
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert logging.retention_locked is True
+    assert logging.retention_days == 365
+    results = _audit_results(runner)
+    assert results["H-CL-13"]["status"] == "PASS"
+    assert results["H-CL-14"]["status"] == "PASS"
+    assert results["H-CL-15"]["status"] == "GAP"
+    assert "not immutable" in results["H-CL-15"]["evidence"]
+
+    # Protected append writes on the activity container make the locked policy qualify.
+    runner = RecordedRunner("audit_locked_without_append_writes")
+    runner.result(CONTAINER_POLICY, storage_account="acmewidgetaudit", container="insights-activity-logs")[
+        "allowProtectedAppendWrites"
+    ] = True
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "PASS")
+
+    # An Unlocked policy with append writes is immutable but not locked.
+    runner = RecordedRunner("audit_locked_without_append_writes")
+    policy = runner.result(
+        CONTAINER_POLICY, storage_account="acmewidgetaudit", container="insights-activity-logs"
+    )
+    policy["allowProtectedAppendWrites"] = True
+    policy["state"] = "Unlocked"
+    logging = _audit(runner)
+    assert logging.retention_locked is False
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def test_azure_container_absent_with_account_immutability_ok() -> None:
+    runner = RecordedRunner("audit_container_absent")
+    logging = _audit(runner)
+    assert logging.destination_immutable is True
+    assert logging.retention_locked is True
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "PASS")
+
+    # Without account-level immutability, an absent container has no policy: a GAP.
+    runner = RecordedRunner("audit_container_absent")
+    runner.result(ACCOUNT_SHOW, storage_account="acmewidgetaudit")["immutableStorageWithVersioning"] = {
+        "enabled": False,
+        "immutabilityPolicy": None,
+    }
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert isinstance(logging.retention_days, Unknown)
+    assert "has no immutability policy" in logging.retention_days.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def test_azure_account_level_lock_without_append_writes_gaps() -> None:
+    # Azure Monitor writes append blobs: a Locked account policy without append writes
+    # is locked but stops the logs from landing, even when the container does not exist yet.
+    runner = RecordedRunner("audit_container_absent")
+    policy = runner.result(ACCOUNT_SHOW, storage_account="acmewidgetaudit")["immutableStorageWithVersioning"][
+        "immutabilityPolicy"
+    ]
+    policy["allowProtectedAppendWrites"] = False
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert logging.retention_locked is True
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+    policy["allowProtectedAppendWritesAll"] = True
+    runner.set(
+        ACCOUNT_SHOW,
+        runner.result(ACCOUNT_SHOW, storage_account="acmewidgetaudit"),
+        storage_account="acmewidgetaudit",
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+
+
+def test_azure_activity_category_groups() -> None:
+    # allLogs at subscription scope covers every activity-log category.
+    runner = RecordedRunner()
+    runner.result(SUBSCRIPTION_SETTINGS)["value"][0]["logs"] = [
+        {"category": None, "categoryGroup": "allLogs", "enabled": True}
+    ]
+    logging = _audit(runner)
+    assert logging.management_all_regions is True
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "PASS")
+
+    # A group the adapter does not know may cover the missing categories: UNKNOWN, never GAP.
+    runner = RecordedRunner()
+    logs = _activity_logs(runner)
+    del logs[1:]
+    logs.append({"category": None, "categoryGroup": "someFutureGroup", "enabled": True})
+    logging = _audit(runner)
+    assert isinstance(logging.management_all_regions, Unknown)
+    assert "someFutureGroup" in logging.management_all_regions.reason
+    assert _audit_statuses(runner)["H-CL-13"] == "UNKNOWN"
+
+    # Disabled, the unknown group cannot carry anything: the missing categories are a GAP.
+    logs[-1]["enabled"] = False
+    assert _audit_statuses(runner)["H-CL-13"] == "GAP"
+
+
+def test_azure_contributor_at_subscription_is_wildcard_write_and_disables_logging() -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant(("Contributor", SUB)), assignee=ASSIGNEE)
+    snapshot = collect_snapshot(_adapter(runner), REPO, PUBLISHING)
+    assert not isinstance(snapshot.identities, Unknown)
+    permissions = snapshot.identities[0].permissions
+    assert not isinstance(permissions, Unknown)
+    assert permissions.wildcard_write is True
+    assert evaluate_measure("H-CL-03", snapshot)["status"] == "GAP"
+    assert evaluate_measure("H-CL-15", snapshot)["status"] == "GAP"
+
+
+def test_azure_destination_other_subscription_is_unknown_naming_owner() -> None:
+    # Only the log store is elsewhere: the subscription's own facts stay decidable here,
+    # so owner_outside_scope stays None and only the destination facts name the owner.
+    runner = RecordedRunner("audit_destination_other_subscription")
+    logging = _audit(runner)
+    assert logging.owner_outside_scope is None
+    assert logging.management_all_regions is True
+    for fact in (logging.destination_immutable, logging.retention_locked, logging.retention_days):
+        assert isinstance(fact, Unknown)
+        assert "subscriptions/00000000-0000-0000-0000-000000000099" in fact.reason
+    results = _audit_results(runner)
+    assert results["H-CL-13"]["status"] == "PASS"
+    assert results["H-CL-14"]["status"] == "PASS"
+    assert results["H-CL-15"]["status"] == "UNKNOWN"
+    assert "subscriptions/00000000-0000-0000-0000-000000000099" in results["H-CL-15"]["evidence"]
+    # No read is made of the other subscription's account.
+    assert all(params.get("storage_account") != "acmecentralaudit" for _, params, _ in runner.calls)
+
+    # A readable in-scope gap stays a GAP: a missing category fails H-CL-13.
+    runner = RecordedRunner("audit_destination_other_subscription")
+    _activity_logs(runner).pop()
+    assert _audit_statuses(runner)["H-CL-13"] == "GAP"
+
+    # In-scope CI permissions still fail H-CL-15.
+    runner = RecordedRunner("audit_destination_other_subscription")
+    runner.set(ROLE_ASSIGNMENTS, _grant(("Monitoring Contributor", SUB)), assignee=ASSIGNEE)
+    result = _audit_results(runner)["H-CL-15"]
+    assert result["status"] == "GAP"
+    assert "Microsoft.Insights/diagnosticSettings/write" in result["evidence"]
+
+
+def test_azure_truncated_settings_list_is_unknown() -> None:
+    runner = RecordedRunner("audit_truncated")
+    logging = _adapter(runner).get_audit_logging(PUBLISHING)
+    assert isinstance(logging, Unknown)
+    assert "paginated" in logging.reason
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "UNKNOWN")
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "result"),
+    [
+        (SUBSCRIPTION_SETTINGS, {}, {"value": {"name": "not-a-list"}}),
+        (SUBSCRIPTION_SETTINGS, {}, ["not-a-setting"]),
+        (SUBSCRIPTION_SETTINGS, {}, {"value": [{"name": "x", "logs": {"category": "Administrative"}}]}),
+        (RESOURCE_SETTINGS, {"resource": VAULT}, [{"name": "x", "storageAccountId": 42}]),
+        (RESOURCE_SETTINGS, {"resource": BLOB_SERVICE}, "not json"),
+    ],
+)
+def test_malformed_audit_reads_make_the_record_unknown(
+    operation: str, params: dict[str, str], result: object
+) -> None:
+    runner = RecordedRunner()
+    runner.set(operation, result, **params)
+    logging = _adapter(runner).get_audit_logging(PUBLISHING)
+    assert logging == Unknown(f"{operation} output could not be parsed")
+
+
+def test_denied_audit_reads_are_field_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail(SUBSCRIPTION_SETTINGS, "permission")
+    logging = _audit(runner)
+    assert logging.management_all_regions == Unknown(f"{SUBSCRIPTION_SETTINGS}: recorded permission")
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert logging.secret_and_key_reads_logged is True
+    assert _audit_statuses(runner) == {"H-CL-13": "UNKNOWN", "H-CL-14": "PASS", "H-CL-15": "UNKNOWN"}
+
+    runner = RecordedRunner()
+    runner.fail(ACCOUNT_SHOW, "permission", storage_account="acmewidgetaudit")
+    logging = _audit(runner)
+    assert logging.management_all_regions is True
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert _audit_statuses(runner) == {"H-CL-13": "PASS", "H-CL-14": "PASS", "H-CL-15": "UNKNOWN"}
+
+
+def test_azure_missing_activity_category_or_storage_destination_gaps_hcl13() -> None:
+    runner = RecordedRunner()
+    _activity_logs(runner)[1]["enabled"] = False
+    logging = _audit(runner)
+    assert logging.management_all_regions is False
+    assert _audit_statuses(runner)["H-CL-13"] == "GAP"
+
+    # Sent to a Log Analytics workspace only, the activity log has no storage copy.
+    runner = RecordedRunner()
+    setting = runner.result(SUBSCRIPTION_SETTINGS)["value"][0]
+    setting["storageAccountId"] = None
+    setting["workspaceId"] = (
+        f"{SUB}/resourceGroups/rg-audit/providers/Microsoft.OperationalInsights/workspaces/logs"
+    )
+    logging = _audit(runner)
+    assert logging.management_all_regions is False
+    assert logging.destination_immutable is False
+    assert _audit_statuses(runner) == {"H-CL-13": "GAP", "H-CL-14": "PASS", "H-CL-15": "GAP"}
+
+
+def test_azure_management_group_categories_alone_are_unknown_not_gap() -> None:
+    # Administrative and Policy may have a locked copy from a management-group setting.
+    runner = RecordedRunner("audit_locked_without_append_writes")
+    runner.result(CONTAINER_POLICY, storage_account="acmewidgetaudit", container="insights-activity-logs")[
+        "allowProtectedAppendWrites"
+    ] = True
+    runner.result(SUBSCRIPTION_SETTINGS)["value"].append(
+        {
+            "name": "admin-to-mutable",
+            "storageAccountId": f"{SUB}/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmemutable",
+            "logs": [{"category": "Administrative", "enabled": True}],
+        }
+    )
+    runner.set(ACCOUNT_SHOW, {"name": "acmemutable"}, storage_account="acmemutable")
+    runner.fail(
+        CONTAINER_POLICY, "not_found", storage_account="acmemutable", container="insights-activity-logs"
+    )
+    # One locked copy of a class suffices; the extra mutable copy does not weaken it.
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+
+    runner.result(SUBSCRIPTION_SETTINGS)["value"][0]["logs"][0]["enabled"] = False
+    logging = _audit(runner)
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert "management-group" in logging.destination_immutable.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+def test_azure_key_vault_without_audit_event_gaps_hcl14() -> None:
+    runner = RecordedRunner()
+    runner.result(RESOURCE_SETTINGS, resource=VAULT)[0]["logs"] = [
+        {"category": None, "categoryGroup": "allLogs", "enabled": False}
+    ]
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is False
+    assert logging.secret_and_key_writes_logged is False
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+    # The AuditEvent category, to a workspace only, is logged but has no immutable copy.
+    runner = RecordedRunner()
+    setting = runner.result(RESOURCE_SETTINGS, resource=VAULT)[0]
+    setting["logs"] = [{"category": "AuditEvent", "categoryGroup": None, "enabled": True}]
+    setting["storageAccountId"] = None
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is True
+    assert logging.destination_immutable is False
+
+
+def test_azure_no_key_vault_configured_is_unknown() -> None:
+    runner = RecordedRunner()
+    logging = _audit(runner, key_vaults=[])
+    assert isinstance(logging.secret_and_key_reads_logged, Unknown)
+    assert "key_vaults" in logging.secret_and_key_reads_logged.reason
+    assert _audit_statuses(runner, key_vaults=[])["H-CL-14"] == "UNKNOWN"
+
+    # A vault outside the selected subscription is not read.
+    other = VAULT.replace("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000099")
+    runner = RecordedRunner()
+    logging = _audit(runner, key_vaults=[other])
+    assert isinstance(logging.secret_and_key_reads_logged, Unknown)
+    assert all(params.get("resource") != other for _, params, _ in runner.calls)
+
+
+def test_azure_publishing_blob_writes_off_gaps_hcl14() -> None:
+    runner = RecordedRunner()
+    runner.result(RESOURCE_SETTINGS, resource=BLOB_SERVICE)[0]["logs"][1]["enabled"] = False
+    assert _audit(runner).publishing_writes_logged is False
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+    publishing = _audit(RecordedRunner(), ("unlistedaccount",)).publishing_writes_logged
+    assert isinstance(publishing, Unknown)
+    assert "resource group" in publishing.reason
+
+
+@pytest.mark.parametrize(
+    ("role", "scope", "expected"),
+    [
+        ("Owner", SUB, (*DIAGNOSTIC_ACTIONS, *DESTINATION_ACTIONS, ROLE_ASSIGNMENT_WRITE)),
+        ("Contributor", SUB, (*DIAGNOSTIC_ACTIONS, *DESTINATION_ACTIONS)),
+        ("Monitoring Contributor", SUB, DIAGNOSTIC_ACTIONS),
+        ("Log Analytics Contributor", VAULT, DIAGNOSTIC_ACTIONS),
+        ("Storage Account Contributor", AUDIT_ACCOUNT, DESTINATION_ACTIONS),
+        (
+            "Storage Account Contributor",
+            BLOB_SERVICE.removesuffix("/blobServices/default"),
+            DIAGNOSTIC_ACTIONS,
+        ),
+        (
+            "User Access Administrator",
+            "/providers/Microsoft.Management/managementGroups/mg-1",
+            (ROLE_ASSIGNMENT_WRITE,),
+        ),
+        ("Contributor", f"{SUB}/resourceGroups/rg-apps", ()),
+        ("Storage Blob Data Owner", AUDIT_ACCOUNT, ()),
+        ("Reader", SUB, ()),
+        ("Key Vault Administrator", SUB, ()),
+        ("Key Vault Crypto Officer", VAULT, ()),
+    ],
+)
+def test_azure_roles_expand_to_log_disabling_permissions(
+    role: str, scope: str, expected: tuple[str, ...]
+) -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, scope)), assignee=ASSIGNEE)
+    assert _audit(runner).ci_disabling_permissions == expected
+
+
+def test_azure_custom_role_or_unread_assignments_are_unknown() -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant(("Log Tamer", SUB)), assignee=ASSIGNEE)
+    permissions = _audit(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert "Log Tamer" in permissions.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+    # A custom role on an unrelated resource group does not touch the logging.
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant(("Log Tamer", f"{SUB}/resourceGroups/rg-apps")), assignee=ASSIGNEE)
+    assert _audit(runner).ci_disabling_permissions == ()
+
+    runner = RecordedRunner()
+    runner.fail(ROLE_ASSIGNMENTS, "permission", assignee=ASSIGNEE)
+    assert isinstance(_audit(runner).ci_disabling_permissions, Unknown)
+
+    # Without discovery, the CI identities are not known.
+    logging = _adapter(RecordedRunner()).get_audit_logging(PUBLISHING)
+    assert isinstance(logging, AuditLogging)
+    assert logging.ci_disabling_permissions == Unknown("identity discovery has not run")
+
+
+def test_azure_no_subscription_selected_is_unknown() -> None:
+    logging = _audit(RecordedRunner(), scope=None)
+    assert isinstance(logging.publishing_writes_logged, Unknown)
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert isinstance(logging.ci_disabling_permissions, Unknown)

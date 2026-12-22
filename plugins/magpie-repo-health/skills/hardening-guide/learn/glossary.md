@@ -111,3 +111,23 @@ Users who downloaded version 1.2.0 last month and today get the same bytes.
 <!-- id: actions-cache -->
 The Actions cache stores files between workflow runs to save build time, and any workflow on the default branch can write entries other workflows later restore.
 A release job that restores the cache can therefore build with files an earlier, less trusted job put there.
+
+### Audit log
+<!-- id: audit-log -->
+An audit log is a service's record of who did what, when, from where and with which credential.
+Cloud providers keep one for each account, project or subscription, and GitHub keeps one for each organization.
+After a leak it is how you find out what a stolen credential did, so it is only useful if it records the sensitive operations and the attacker cannot erase it.
+Recording reads of secrets and keys, and not only changes, is what tells you which secrets to rotate.
+
+### Object Lock
+<!-- id: object-lock -->
+S3 Object Lock is an AWS setting that stops objects in a bucket from being changed or deleted until their retention period ends.
+In compliance mode nobody can shorten that retention or delete a locked object, not even the account's root user, so a retention set too long cannot be undone for anything already written; one set too short can still be extended.
+In governance mode an identity with the right permission can bypass the lock, which is why the audit counts only compliance mode.
+The bucket's default retention can still be lowered for new objects by whoever may change the bucket.
+
+### Log retention lock
+<!-- id: log-retention-lock -->
+A log retention lock fixes how long stored logs are kept, so that nobody can delete them or shorten the period before it ends.
+Google Cloud locks the retention of a log bucket, and Azure locks a time-based retention policy on a storage container, or the default policy of version-level immutability on the account; S3 Object Lock in compliance mode is the AWS equivalent.
+Choose the period with care: once locked, it cannot be shortened, and the stored logs are paid for until it ends.
