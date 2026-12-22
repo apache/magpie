@@ -51,7 +51,6 @@ package-lock.json
 .python-version
 
 # Skill / eval data fixtures that carry no licence header
-**/probe.txt
 **/SYNC_CHECK.txt
 
 # Body-field conformance cases: JSON Lines, one case object per line, which
