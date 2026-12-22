@@ -321,9 +321,8 @@ The runtime `pr-management mentor` and `pr-management quick-merge` tool commands
 
 Every agent below adds the **same** Apache Magpie Marketplace — the
 [`apache/magpie`](https://github.com/apache/magpie) repository. What differs
-is only the command each one uses to add it and the manifest it reads. Pin to
-a released tag (e.g. `0.2.0`) for reproducibility, or track `main` for the
-latest.
+is only the command each one uses to add it and the manifest it reads.
+Follow a release ref, or track `main` for the latest development build: see [Stable and development channels](#stable-and-development-channels).
 
 Quick reference:
 
@@ -726,8 +725,9 @@ configured. Without the sandbox every vetted operation keeps its prompt.
 > it. That asymmetry is the argument for defaulting it on rather than
 > documenting it as optional.
 
-Pin the marketplace to a released tag by using `"repo": "apache/magpie@0.2.0"`
-if the project would rather not track `main`.
+Point the marketplace at a release ref, for example `"repo": "apache/magpie@stable"`,
+if the project would rather not track `main`
+([which refs exist](#stable-and-development-channels)).
 
 Contributors keep the last word: a plugin enabled this way still appears in
 `/plugin`, and anyone can disable it locally.
@@ -872,7 +872,7 @@ Mechanics: [`welcome-guide`](../../plugins/magpie-setup/skills/welcome-guide/SKI
 The plugin version tracks the framework version in `pyproject.toml`, which is
 the single authority every manifest mirrors verbatim — **including the `.devN`
 suffix**. Between releases the manifests therefore read
-`0.2.0.dev<YYYYMMDDHHMM>`, not `0.2.0`: a bare `0.2.0` would advertise a
+`1.0.0.dev<YYYYMMDDHHMM>`, not `1.0.0`: a bare `1.0.0` would advertise a
 release that does not exist yet. Only a tagged release carries a bare version.
 
 **The dev suffix is a UTC timestamp, and it has to move for adopters to pick

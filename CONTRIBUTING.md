@@ -942,7 +942,7 @@ agent self-eval mode).
 
 ## Bumping the dev version
 
-Between releases every manifest carries `0.2.0.dev<YYYYMMDDHHMM>`, and
+Between releases every manifest carries `<next version>.dev<YYYYMMDDHHMM>`, and
 that stamp has to **move** for anything to reach adopters: the
 marketplace is served straight from `main`, and `claude plugin update`
 compares version strings rather than commit SHAs. While the suffix sits
