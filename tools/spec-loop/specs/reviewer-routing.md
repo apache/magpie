@@ -190,11 +190,6 @@ uv run --all-packages --group dev pytest tools/pr-management/tests/reviewer_rout
   `review-requested:@<handle>` query in #1583) against a per-reviewer
   `max_reviews` (default 5); assigned-but-unrequested PRs and recency decay
   are not counted. Gap cleared; a richer load model would be a future change.
-- **The checker flag the skill named is now corrected.**
-  `classifications/preflight-blocked.md` used to tell the maintainer to run
-  `privacy-llm-check --list`, a flag `tools/privacy-llm/checker` does not accept.
-  It now tells them to fix `<project-config>/privacy-llm.md` and re-run
-  `privacy-llm-check`. Gap cleared.
 - **Non-ASF roster shape is now exercised.** `projects/non-asf-example/reviewer-roster.md`
   provides a Velox Stream roster with no ASF-specific fields; the
   `non-asf-profile-smoke/step-reviewer-routing/` eval suite asserts that
@@ -206,6 +201,3 @@ uv run --all-packages --group dev pytest tools/pr-management/tests/reviewer_rout
 - **`experimental` — no adopter pilot has run.** The skill ships but no
   end-to-end routing workflow has been exercised in a live maintainer
   session; signal weights and roster-match heuristics may change.
-- **Row present in `docs/modes.md` Triage table.** The row was added in
-  #701; the Privacy-LLM gate preflight (Step 0) landed separately in #731.
-  The skill remains at `mode: Triage` and `experimental`.
