@@ -201,6 +201,8 @@ A guard hit emits `hookSpecificOutput.permissionDecision: "deny"`; ordinary comm
 The marketplace plugin's registration runs the same engine without `--codex`.
 The engine recognises Codex's event by the `turn_id` and `model` fields only Codex sends and answers it like `--codex`: a launch Claude Code would ask about is denied.
 Codex does not support `ask` from a hook; it reports the hook as failed and runs the command (verified).
+The hook's `transcript_path` is passed to the engine, so the `vetted-ops-caller` rule reads the injected `<skill>` instruction message for an explicitly selected skill (`$name` or a structured `skill` item) and refuses a `vetted-op*` launch whose `--caller` that skill's files do not name.
+A later skill prompt replaces the earlier skill, while plain user replies keep it running. A skill the model picks implicitly after an explicit skill is checked against the explicit skill's callers, so start the intended skill explicitly with `$name`.
 
 Hooks require review in `/hooks`, including after a hook definition changes.
 A new or changed hook runs only after you review and trust it: an untrusted hook was skipped and its command ran (verified).
@@ -398,6 +400,10 @@ Linux, the IDE, the desktop app, and live sandbox denials remain unverified.
 - Native hooks must be trusted separately, and hook errors can fail open;
   see [Deterministic guard rules](#deterministic-guard-rules).
   The framework checkout's hook blocks on engine failure; the plugin route does not.
+- `vetted-ops-caller` only sees skills explicitly selected in the transcript.
+  A skill picked implicitly after an explicit one is checked against the
+  explicit skill's callers, so start it explicitly with `$name`; other harnesses
+  do not enforce per-caller scoping.
 - Native project policy requires explicit project trust.
 - The spec-loop runner's `codex` profile runs `codex exec --dangerously-bypass-approvals-and-sandbox`, so Codex's own sandbox and approvals are off for that loop.
   Run it only inside an external sandbox (`tools/spec-loop/lib.sh`, the `codex` branch of the harness dispatch).

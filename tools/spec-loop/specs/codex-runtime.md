@@ -94,7 +94,10 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 
 10. The native Bash PreToolUse adapter uses Codex's canonical event and JSON
     deny schema, including unified exec. Ordinary commands never receive an
-    implicit hook approval. The framework checkout's registration starts
+    implicit hook approval. It passes the event's `transcript_path` to the
+    engine, whose `vetted-ops-caller` rule reads the `<skill>` instruction
+    message Codex injects for an explicitly selected skill; implicit skill
+    selection is not detected. The framework checkout's registration starts
     `tools/agent-guard/src` from the git root as
     `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, and blocks with
     exit 2 (reason on stderr) when it is not inside a git checkout or when the
