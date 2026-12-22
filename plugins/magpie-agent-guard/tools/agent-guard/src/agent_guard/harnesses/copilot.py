@@ -31,16 +31,112 @@ from .. import ALLOW_EXIT, evaluate
 # substitution, chaining or glob character (`*`, `?`, `[`) falls back to
 # Copilot's normal prompt, so every word runs exactly as it was matched.
 _COPILOT_SHELL_META = re.compile(r"[;&|<>`$()\n\r\\{}*?\[]")
-_COPILOT_GH_READ = {
-    ("pr", "view"), ("pr", "list"), ("pr", "diff"), ("pr", "checks"),
-    ("issue", "view"), ("issue", "list"),
-    ("repo", "view"), ("repo", "list"),
-    ("run", "view"), ("run", "list"),
-    ("workflow", "view"), ("workflow", "list"),
-    ("release", "view"), ("release", "list"),
-    ("label", "list"), ("cache", "list"),
+# The gh reads that skip the prompt: each names the options that take a value and
+# the ones that do not. The subcommand comes first on the command line, an option
+# is compared by its exact name, and an option that is not listed gets the prompt.
+_COPILOT_GH_JSON = {"--json", "-q", "--jq"}
+_COPILOT_GH_REPO = {"-R", "--repo"}
+_COPILOT_GH_LIMIT = {"-L", "--limit"}
+_COPILOT_GH_SEARCH = _COPILOT_GH_JSON | _COPILOT_GH_LIMIT | {
+    "--created", "--language", "--match", "--order", "--owner", "--sort", "--updated", "--visibility",
 }  # fmt: skip
-_COPILOT_GH_API_WRITE = re.compile(r"^(-X|--method|-f|-F|--field|--raw-field|--input)(=.*)?$|^-[XfF].+")
+_COPILOT_GH_SEARCH_THREADS = _COPILOT_GH_SEARCH | _COPILOT_GH_REPO | {
+    "--app", "--assignee", "--author", "--closed", "--commenter", "--comments", "--interactions",
+    "--involves", "--label", "--mentions", "--milestone", "--project", "--reactions", "--state",
+    "--team-mentions",
+}  # fmt: skip
+_COPILOT_GH_SEARCH_THREAD_FLAGS = {
+    "--archived", "--locked", "--no-assignee", "--no-label", "--no-milestone", "--no-project",
+}  # fmt: skip
+_COPILOT_GH_READ: dict[tuple[str, str], tuple[set[str], set[str]]] = {
+    ("pr", "view"): (_COPILOT_GH_JSON | _COPILOT_GH_REPO, {"-c", "--comments"}),
+    ("pr", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {
+            "--app", "-a", "--assignee", "-A", "--author", "-B", "--base", "-H", "--head",
+            "-l", "--label", "-S", "--search", "-s", "--state",
+        },
+        {"-d", "--draft"},
+    ),
+    ("pr", "diff"): (_COPILOT_GH_REPO | {"--color", "-e", "--exclude"}, {"--name-only", "--patch"}),
+    ("pr", "checks"): (_COPILOT_GH_JSON | _COPILOT_GH_REPO, {"--required"}),
+    ("issue", "view"): (_COPILOT_GH_JSON | _COPILOT_GH_REPO, {"-c", "--comments"}),
+    ("issue", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {
+            "--app", "-a", "--assignee", "-A", "--author", "-l", "--label", "--mention",
+            "-m", "--milestone", "-S", "--search", "-s", "--state", "--type",
+        },
+        set(),
+    ),
+    ("repo", "view"): (_COPILOT_GH_JSON | {"-b", "--branch"}, set()),
+    ("repo", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_LIMIT | {"-l", "--language", "--topic", "--visibility"},
+        {"--archived", "--no-archived", "--fork", "--source"},
+    ),
+    ("run", "view"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | {"-a", "--attempt", "-j", "--job"},
+        {"--exit-status", "--log", "--log-failed", "-v", "--verbose"},
+    ),
+    ("run", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {
+            "-b", "--branch", "-c", "--commit", "--created", "-e", "--event", "-s", "--status",
+            "-u", "--user", "-w", "--workflow",
+        },
+        {"-a", "--all"},
+    ),
+    ("workflow", "view"): (_COPILOT_GH_REPO | {"-r", "--ref"}, {"-y", "--yaml"}),
+    ("workflow", "list"): (_COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT, {"-a", "--all"}),
+    ("release", "view"): (_COPILOT_GH_JSON | _COPILOT_GH_REPO, set()),
+    ("release", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {"-O", "--order"},
+        {"--exclude-drafts", "--exclude-pre-releases"},
+    ),
+    ("label", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {"--order", "-S", "--search", "--sort"},
+        set(),
+    ),
+    ("cache", "list"): (
+        _COPILOT_GH_JSON | _COPILOT_GH_REPO | _COPILOT_GH_LIMIT | {
+            "-k", "--key", "-O", "--order", "-r", "--ref", "-S", "--sort",
+        },
+        set(),
+    ),
+    ("search", "issues"): (_COPILOT_GH_SEARCH_THREADS, _COPILOT_GH_SEARCH_THREAD_FLAGS | {"--include-prs"}),
+    ("search", "prs"): (
+        _COPILOT_GH_SEARCH_THREADS | {
+            "-B", "--base", "--checks", "-H", "--head", "--merged-at", "--review",
+            "--review-requested", "--reviewed-by",
+        },
+        _COPILOT_GH_SEARCH_THREAD_FLAGS | {"--draft", "--merged"},
+    ),
+    ("search", "repos"): (
+        _COPILOT_GH_SEARCH | {
+            "--followers", "--forks", "--good-first-issues", "--help-wanted-issues", "--include-forks",
+            "--license", "--number-topics", "--size", "--stars", "--topic",
+        },
+        {"--archived"},
+    ),
+    ("search", "code"): (
+        _COPILOT_GH_SEARCH | _COPILOT_GH_REPO | {"--extension", "--filename", "--size"},
+        set(),
+    ),
+    ("search", "commits"): (
+        _COPILOT_GH_SEARCH | _COPILOT_GH_REPO | {
+            "--author", "--author-date", "--author-email", "--author-name", "--committer",
+            "--committer-date", "--committer-email", "--committer-name", "--hash", "--parent", "--tree",
+        },
+        {"--merge"},
+    ),
+    ("auth", "status"): (set(), {"-a", "--active"}),
+}  # fmt: skip
+_COPILOT_GH_API: tuple[set[str], set[str]] = (
+    {"-q", "--jq", "--cache", "--header"},
+    {"-i", "--include", "--paginate", "--slurp", "--silent"},
+)
+# A repository on github.com, with or without the host written out.
+_COPILOT_GH_REPO_NAME = re.compile(r"((https://)?github\.com/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_COPILOT_GH_ACCEPT = re.compile(r"accept:[ A-Za-z0-9/.+;=,-]*", re.IGNORECASE)
+# jq's `env` reads the environment of the gh process.
+_COPILOT_GH_JQ_ENV = re.compile(r"\benv\b", re.IGNORECASE)
 # The git reads that skip the prompt, each with the only options it may carry.
 # An option is compared by its exact name (the part before any `=`), so an
 # abbreviation git would expand (`--ext` for `--ext-diff`) is not on the list and
@@ -171,19 +267,77 @@ def copilot_read_only(command: str, cwd: str | None = None) -> bool:
         return False
     if len(argv) < 2:
         return False
-    head = os.path.basename(argv[0])
-    if head == "gh":
-        rest = [a for a in argv[1:] if not a.startswith("-")]
-        if len(rest) >= 2 and (rest[0], rest[1]) in _COPILOT_GH_READ:
-            return True
-        if rest[:1] == ["search"] or rest[:2] == ["auth", "status"]:
-            return True
-        if rest[:1] == ["api"] and rest[1:2] != ["graphql"]:
-            return not any(_COPILOT_GH_API_WRITE.match(a) for a in argv[2:])
-        return False
-    if head == "git":
+    if argv[0] == "gh":
+        return _copilot_gh_read(argv[1:])
+    if argv[0] == "git":
         return _copilot_git_read(argv[1], argv[2:]) and _copilot_git_config_runs_nothing(cwd)
     return _copilot_vetted_read(command, argv)
+
+
+def _copilot_gh_read(args: list[str]) -> bool:
+    """True when ``gh <args>`` is a listed read with only the options listed for it.
+
+    The subcommand is the leading words, never searched for further on.
+    ``gh api`` takes one REST path on the default host and no request option.
+    """
+    if args[0] == "api":
+        paths = _copilot_gh_arguments(args[1:], *_COPILOT_GH_API)
+        return (
+            paths is not None
+            and len(paths) == 1
+            and not paths[0].startswith("//")
+            and "://" not in paths[0]
+            and paths[0].strip("/") != "graphql"
+        )
+    key = (args[0], args[1]) if len(args) > 1 else ("", "")
+    if key not in _COPILOT_GH_READ:
+        return False
+    names = _copilot_gh_arguments(args[2:], *_COPILOT_GH_READ[key])
+    if names is None:
+        return False
+    if key == ("repo", "view"):
+        return all(re.fullmatch(r"[A-Za-z0-9_.-]+", n) or _COPILOT_GH_REPO_NAME.fullmatch(n) for n in names)
+    return all("://" not in n or n.startswith("https://github.com/") for n in names)
+
+
+def _copilot_gh_arguments(args: list[str], values: set[str], flags: set[str]) -> list[str] | None:
+    """The positional words of *args*, or None when an option or its value is not accepted.
+
+    *values* are the options that take a value (``--opt value`` or ``--opt=value``)
+    and *flags* the ones that do not. A value never starts with ``-``.
+    """
+    names: list[str] = []
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--":
+            return names + rest
+        if not arg.startswith("-"):
+            names.append(arg)
+            continue
+        if arg in flags or ("-L" in values and re.fullmatch(r"-L[0-9]+", arg)):
+            continue
+        option, attached, value = arg.partition("=")
+        if option not in values or (attached and not option.startswith("--")):
+            return None
+        if not attached:
+            if not rest:
+                return None
+            value = rest.pop(0)
+        if value.startswith("-") or not _copilot_gh_value(option, value):
+            return None
+    return names
+
+
+def _copilot_gh_value(option: str, value: str) -> bool:
+    """True when *value* has the shape *option* may carry without a prompt."""
+    if option in _COPILOT_GH_REPO:
+        return bool(_COPILOT_GH_REPO_NAME.fullmatch(value))
+    if option in {"-q", "--jq"}:
+        return not _COPILOT_GH_JQ_ENV.search(value)
+    if option == "--header":
+        return bool(_COPILOT_GH_ACCEPT.fullmatch(value))
+    return True
 
 
 def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
