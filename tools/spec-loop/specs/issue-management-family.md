@@ -177,6 +177,12 @@ unchanged.
   (`issue-backlog-stats`, `issue-reassess-stats`) — is unconditionally
   read-only; they emit a rendered report, never a tracker write.
 
+- **GitHub issue writes.** `issue-triage` and `issue-stale-sweep` post approved comments sequentially through `repo-issue-comment` under their own caller names.
+  The policy's upstream must match the project's upstream and its GitHub issue tracker.
+  Each comment uses a fresh file in the policy workspace.
+  Record the returned URL and stop on refusal, failure or uncertain delivery without retrying or switching to a direct write.
+  Only `issue-stale-sweep` uses `repo-issue-close` with reason `not planned` after the notice and the second confirmation for that issue.
+
 - **Dual-confirm for closures.** `issue-stale-sweep` and
   `issue-deduplicate` require a first confirmation to post a notice or
   cross-link comment, and a second explicit confirmation before any issue
@@ -220,8 +226,13 @@ unchanged.
   It reads only the Bash commands the agent runs, never their output:
   a sweep invocation or `gh issue list` starts it (total from `--limit` / `-L`, default 10),
   `gh issue view` moves the focus,
-  and `gh issue edit --add-label`, `gh issue close` and `gh issue comment` count a labelled, closed or nudged issue once each;
-  a completed sweep is dismissed after one render.
+  and `gh issue edit --add-label`, `gh issue close` and `gh issue comment` count label, close and comment commands.
+  Vetted `repo-issue-comment` and `repo-issue-close` commands count only for the matching sweep.
+  The write lock identifies the active skill after a list or a prior stats run.
+  Without a lock command, a plain list takes its skill from the first vetted write.
+  A notice, pre-close read and close advance the issue count only once.
+  A completed sweep disappears after one render, but a matching close after the final notice can still update it.
+  Releasing the skill's write lock ends its sweep even if the list returned fewer issues than its limit.
   Issue titles shown in the band are stripped of ANSI escapes, bidirectional overrides,
   control and zero-width characters and markup,
   and a progress file it accepts must be named `.magpie-issue-sweep-<id>.json` and stay inside the working directory.
