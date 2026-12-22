@@ -3823,6 +3823,9 @@ _CALLER_IN_DOCS = re.compile(r"--caller[ =]([A-Za-z0-9][A-Za-z0-9._-]*)")
 _SLASH_COMMAND = re.compile(
     r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/?([^<\s]+)</command-name>"
 )
+#: A Codex skill prompt is a user message the harness wraps in ``<skill>`` and ``</skill>``;
+#: the name comes first.
+_CODEX_SKILL_BLOCK = re.compile(r"<skill>\s*<name>([^<]+)</name>")
 
 
 def _caller_values(argv: list[str], index: int) -> list[str]:
@@ -3955,24 +3958,73 @@ def _is_user_turn(entry: dict[str, object]) -> bool:
     )
 
 
+def _codex_skill_invocations(entry: dict[str, object]) -> list[str]:
+    """The skills a Codex transcript entry invokes, or an empty list.
+
+    Codex has no ``Skill`` tool. When a skill is selected explicitly (``$name``
+    or a structured ``skill`` input item), Codex injects its instructions as a
+    user message wrapped in ``<skill>`` and ``</skill>``, with ``<name>`` first;
+    that message is the invocation.
+    """
+    if entry.get("type") != "response_item":
+        return []
+    payload = entry.get("payload")
+    if not isinstance(payload, dict) or payload.get("type") != "message" or payload.get("role") != "user":
+        return []
+    content = payload.get("content")
+    if not isinstance(content, list):
+        return []
+    names: list[str] = []
+    for item in content:
+        if not isinstance(item, dict) or item.get("type") not in ("input_text", "text"):
+            continue
+        text = item.get("text")
+        if not isinstance(text, str):
+            continue
+        stripped = text.strip()
+        if not (stripped.startswith("<skill>") and stripped.endswith("</skill>")):
+            continue
+        match = _CODEX_SKILL_BLOCK.match(stripped)
+        if match:
+            name = match.group(1).strip()
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def _is_codex_user_message(entry: dict[str, object]) -> bool:
+    if entry.get("type") != "response_item":
+        return False
+    payload = entry.get("payload")
+    return isinstance(payload, dict) and payload.get("type") == "message" and payload.get("role") == "user"
+
+
 def running_skills(transcript_path: str | None) -> list[str]:
-    """The skills that may be running, newest first, from a Claude Code
-    transcript: every skill invoked in the session, back to the last prompt
-    that is a slash command starting a skill. Empty when there is none or the
-    transcript cannot be read.
+    """The skills that may be running, newest first, from a Claude Code or
+    Codex transcript. Empty when there is none or the transcript cannot be read.
 
-    One skill can run another and carry on, also after the user answers in
-    between: ``security-issue-fix`` runs ``security-issue-sync``, the user
-    confirms its corrections, and issue-fix goes on writing. So the latest
-    invocation alone is not the running skill, and a run can span any number
-    of the user's prompts. The rule catches accidental caller swaps only, so
-    the wider set is a cheaper error than refusing a skill's own caller. A
-    prompt that is itself a slash command naming a skill starts that skill,
-    and nothing before it counts.
+    In a Claude Code transcript, every skill invoked in the session back to the
+    last prompt that is a slash command starting a skill counts. One skill can
+    run another and carry on, also after the user answers in between:
+    ``security-issue-fix`` runs ``security-issue-sync``, the user confirms its
+    corrections, and issue-fix goes on writing. So the latest invocation alone
+    is not the running skill, and a run can span any number of the user's
+    prompts. The rule catches accidental caller swaps only, so the wider set is
+    a cheaper error than refusing a skill's own caller. A prompt that is itself
+    a slash command naming a skill starts that skill, and nothing before it
+    counts.
 
-    A subagent's own transcript (``<session>/subagents/agent-*.jsonl``) holds no
-    skill invocation of its own when the skill that started it is its parent's,
-    so that parent session's transcript is read next.
+    In a Codex transcript, the newest ``<skill>`` instruction message names the
+    running skill, and an earlier skill prompt before it is replaced; the user's
+    plain replies in between keep it running. Codex injects that message only
+    for an explicit skill selection, so a skill the model reads implicitly is
+    not seen; after an explicit skill, an implicit skill is checked against that
+    explicit skill's callers.
+
+    A Claude Code subagent's own transcript
+    (``<session>/subagents/agent-*.jsonl``) holds no skill invocation of its own
+    when the skill that started it is its parent's, so that parent session's
+    transcript is read next.
     """
     if not transcript_path:
         return []
@@ -3988,13 +4040,28 @@ def running_skills(transcript_path: str | None) -> list[str]:
             continue
         skills: list[str] = []
         for line in lines:
-            if '"Skill"' not in line and "<command-name>" not in line:
+            if (
+                '"Skill"' not in line
+                and "<command-name>" not in line
+                and "<skill>" not in line
+                and not ('"response_item"' in line and '"user"' in line)
+            ):
                 continue
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
             if not isinstance(entry, dict):
+                continue
+            codex_names = _codex_skill_invocations(entry)
+            if codex_names:
+                for name in codex_names:
+                    if name not in skills:
+                        skills.append(name)
+                continue
+            if entry.get("type") == "response_item":
+                if skills and _is_codex_user_message(entry):
+                    break  # the prompt that selected this skill; nothing before it counts
                 continue
             skill = _skill_invocation(entry)
             if skill and skill not in skills:
@@ -4004,6 +4071,32 @@ def running_skills(transcript_path: str | None) -> list[str]:
         if skills:
             return skills
     return []
+
+
+def _is_codex_transcript(transcript_path: str | None) -> bool:
+    """Whether the transcript is a Codex one (entries of type ``response_item``)."""
+    if not transcript_path:
+        return False
+    path = Path(transcript_path)
+    candidates = [path]
+    if path.parent.name == "subagents":
+        session_dir = path.parent.parent
+        candidates.append(session_dir.parent / f"{session_dir.name}.jsonl")
+    for candidate in candidates:
+        try:
+            lines = _transcript_lines(candidate)
+        except OSError:
+            continue
+        for line in lines:
+            if '"response_item"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "response_item":
+                return True
+    return False
 
 
 def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | None:
@@ -4041,12 +4134,17 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
         return None
     running = ", ".join(f"`{skill}`" for skill in skills)
     names = ", ".join(f"`{c}`" for c in sorted(allowed))
+    codex_hint = (
+        " In Codex, start the intended skill explicitly with `$name` so it becomes the running skill."
+        if _is_codex_transcript(transcript_path)
+        else ""
+    )
     return (
         f"agent-guard[vetted-ops-caller]: this turn runs {running}, whose callers are {names}, "
         f"but this launch passes `--caller {wrong[0]}`. A skill uses only its own caller's grants: "
         "if its caller is refused an operation, stop and tell the user, so they can grant it in "
         "the policy's `[callers]` table, rather than borrowing another skill's caller. "
-        f"Override (set by whoever starts the agent, not inline): {CALLER_OVERRIDE_ENV}=1."
+        f"Override (set by whoever starts the agent, not inline): {CALLER_OVERRIDE_ENV}=1.{codex_hint}"
     )
 
 
