@@ -210,7 +210,7 @@ GITIGNORE
 ```bash
 # === Magpie bootstrap — pinned git tag ===
 # Replace <TAG> with the framework tag you want
-# (e.g. `v1.0.0` once tags exist on apache/magpie).
+# (e.g. `0.9.0`; release tags carry no `v` prefix).
 
 cd /path/to/your/repo
 
