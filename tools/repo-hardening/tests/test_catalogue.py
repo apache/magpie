@@ -369,6 +369,13 @@ def test_why_section_may_hold_asf_only_markers(tmp_path: Path) -> None:
     assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts))) == []
 
 
+def test_why_section_skips_a_comment_over_several_lines(tmp_path: Path) -> None:
+    # A comment that spans lines, even one holding a '#' or a bold label, is not part of the section.
+    comment = "<!-- a note for editors,\n# not a heading\n**What it is.** not a part either\n-->\n"
+    parts = (WHY_PARTS[0], comment + WHY_PARTS[1], *WHY_PARTS[2:])
+    assert _messages(_doc(_entry()), pages_dir=_page(tmp_path, _why(*parts))) == []
+
+
 def test_why_section_reads_past_a_hash_line_in_a_code_fence(tmp_path: Path) -> None:
     # A '#' comment inside a fenced block is not a heading; the parts after it still count.
     fenced = WHY_PARTS[1] + "\n```yaml\n# a comment, not a heading\nkey: value\n```\n"

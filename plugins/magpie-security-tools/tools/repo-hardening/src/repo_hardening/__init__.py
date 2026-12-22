@@ -273,13 +273,14 @@ WHY_HEADING = "## Why it matters"
 WHY_LABELS = ("What it is.", "What it protects.", "If you skip it.", "Before you turn it on.")
 _LABEL_RE = re.compile(r"^\*\*([^*]+)\*\*(.*)$")
 _SENTENCE_END_RE = re.compile(r"[.!?][)\"'`*_]*$")
-_COMMENT_LINE_RE = re.compile(r"^<!--.*-->$")
+_COMMENT_OPEN = "<!--"
+_COMMENT_CLOSE = "-->"
 
 
 def _why_paragraphs(text: str) -> list[list[str]] | None:
     """The paragraphs of the page's "Why it matters" section; ``None`` when there is none.
 
-    Lines that are only an HTML comment (such as the ``<!-- asf-only -->`` markers) are left out,
+    HTML comments (such as the ``<!-- asf-only -->`` markers), on one line or several, are left out,
     and a fenced code block, blank lines included, stays inside the paragraph it opens in.
     """
     lines = [line.strip() for line in text.splitlines()]
@@ -288,7 +289,12 @@ def _why_paragraphs(text: str) -> list[list[str]] | None:
     paragraphs: list[list[str]] = []
     current: list[str] = []
     in_fence = False
+    in_comment = False
     for line in lines[lines.index(WHY_HEADING) + 1 :]:
+        if in_comment:
+            # Inside an HTML comment that opened on an earlier line: skip up to its close.
+            in_comment = _COMMENT_CLOSE not in line
+            continue
         if line.startswith(("```", "~~~")):
             in_fence = not in_fence
             current.append(line)
@@ -299,7 +305,9 @@ def _why_paragraphs(text: str) -> list[list[str]] | None:
             continue
         if line.startswith("#"):
             break
-        if _COMMENT_LINE_RE.match(line):
+        if line.startswith(_COMMENT_OPEN):
+            # A comment line, such as an asf-only marker; one that does not close here runs on.
+            in_comment = _COMMENT_CLOSE not in line[len(_COMMENT_OPEN) :]
             continue
         if line:
             current.append(line)
