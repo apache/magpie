@@ -1,0 +1,6 @@
+{
+  "leads_with_id_and_title": true,
+  "parts_shown": ["before_you_turn_it_on", "if_you_skip_it", "what_it_is", "what_it_protects"],
+  "if_you_skip_it_shown_as": "in_full",
+  "shows_asf_only_text": false
+}
