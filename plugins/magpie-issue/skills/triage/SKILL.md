@@ -267,8 +267,8 @@ as `tracker_type`.
 
 | Tracker | Default-pool query source |
 |---|---|
-| JIRA | `default_jql` field in `issue-tracker-config.md` |
-| GitHub Issues | `default_search` field in `issue-tracker-config.md` |
+| JIRA | the *triage pool* JQL under *Default query templates* in `issue-tracker-config.md` |
+| GitHub Issues | the *triage pool* search under *Default query templates* in `issue-tracker-config.md` |
 | Bugzilla / GitLab / other | project-specific query in `issue-tracker-config.md` |
 
 For explicit-key selectors (`triage <KEY>`), take the key verbatim
