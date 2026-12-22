@@ -1615,6 +1615,127 @@ def test_watcher_outlives_the_shell_the_hook_ran_in(tmp_path: Path) -> None:
         _disarm_session(tmp_path, "wrapped")
 
 
+def _arm_with_transcript(
+    runtime_root: Path, transcript: Path, session: str, tool: str, **payload: str
+) -> int:
+    """Arm for a fetch as Claude Code does, naming the transcript; the watcher's pid."""
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "arm"],
+        input=json.dumps(
+            {
+                "session_id": session,
+                "tool_use_id": tool,
+                "transcript_path": str(transcript),
+                "tool_input": {"command": "git fetch origin"},
+                **payload,
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env=_hook_env(runtime_root),
+    )
+    assert result.returncode == 0, result.stderr
+    return _read_registration(runtime_root, f"{session}.{tool}")[1]
+
+
+def _record(transcript: Path, *results: dict[str, object]) -> None:
+    """Append one line of tool results, as Claude Code writes them."""
+    content = [{"type": "tool_result", **result} for result in results]
+    line = {"type": "user", "message": {"role": "user", "content": content}}
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    with transcript.open("a") as f:
+        f.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
+def _refused(tool: str) -> dict[str, object]:
+    return {"tool_use_id": tool, "is_error": True, "content": "blocked by a hook"}
+
+
+def test_a_command_that_never_ran_ends_its_watch(tmp_path: Path) -> None:
+    """Blocked by another hook, or rejected at the prompt: no disarm comes."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    refused = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_1")
+    waiting = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_2")
+    try:
+        _record(transcript, _refused("toolu_1"))
+        assert _wait_gone(refused, timeout=15), "a refused command stayed watched"
+        assert not _registration(tmp_path, "nr.toolu_1").exists()
+        assert not _context_file(tmp_path, "nr.toolu_1").exists()
+        assert _alive(waiting), "its sibling's watcher went with it"
+        assert _registration(tmp_path, "nr.toolu_2").exists()
+    finally:
+        _disarm_session(tmp_path, "nr")
+
+
+def test_only_a_refusal_of_this_very_command_ends_its_watch(tmp_path: Path) -> None:
+    """Not a launch in the background, not another call's error, not a quote of the id."""
+    transcript = tmp_path / "sess.jsonl"
+    # Older than the command, so never looked at.
+    _record(transcript, _refused("toolu_1"))
+    watcher = _arm_with_transcript(tmp_path, transcript, "own", "toolu_1")
+    try:
+        launched: dict[str, object] = {**_refused("toolu_1"), "is_error": False}
+        quoted = json.dumps(_refused("toolu_1"), separators=(",", ":"))
+        _record(transcript, launched, _refused("toolu_2"))
+        _record(transcript, {**_refused("toolu_3"), "content": quoted})
+        with transcript.open("a") as f:
+            f.write('{"half a line": "tool_use_id":"toolu_1"')
+        time.sleep(4)
+        assert _alive(watcher)
+        assert _registration(tmp_path, "own.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "own")
+
+
+def test_a_subagents_refusal_is_read_from_its_own_transcript(tmp_path: Path) -> None:
+    """The payload names the main transcript; the subagent's calls are beside it."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    watcher = _arm_with_transcript(
+        tmp_path, transcript, "sub", "toolu_1", agent_id="a1"
+    )
+    try:
+        _record(tmp_path / "sess" / "subagents" / "agent-a1.jsonl", _refused("toolu_1"))
+        assert _wait_gone(watcher, timeout=15)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "sub")
+
+
+def test_a_watcher_without_a_transcript_waits_for_its_disarm(tmp_path: Path) -> None:
+    watcher = _arm_with_transcript(tmp_path, tmp_path / "missing", "none", "toolu_1")
+    try:
+        time.sleep(3)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "none")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof can",
+)
+def test_the_longest_wait_is_counted_in_time_not_in_polls(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Each poll runs lsof, and a slow one must not stretch the limit."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", "#!/bin/sh\nsleep 1\n")
+    monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/nonexistent/agent.sock")
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_MAX_WAIT", "3")
+    _hook(tmp_path, "arm", "max", "toolu_1", "git fetch origin")
+    try:
+        watcher = _read_registration(tmp_path, "max.toolu_1")[1]
+        assert _wait_gone(watcher, timeout=9), "the limit counted polls, not seconds"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+    finally:
+        _disarm_session(tmp_path, "max")
+
+
 def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
     """A session that died without disarming leaves nothing behind.
 
