@@ -770,15 +770,22 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     staging = out["staging_commands"]
     assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
+    assert staging[1] == "atr release commit airflow 2.12.0"
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging
-    assert any(cmd.startswith("atr check status") for cmd in staging)
+    assert any(cmd.startswith("atr check status") and "check blockers" in cmd for cmd in staging)
+    waits = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check wait")]
+    status = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check status")]
+    assert len(waits) == 1 and waits[0] < status[0]  # wait for the uploaded revision's checks first
     assert out["atr_upload_commands"] == []  # the staging is the ATR upload: no second copy
     assert not any("finish" in cmd.lower() or cmd.startswith("svn ") for cmd in staging)
     assert out["dist_dev_only"] is False and out["backend"] == "atr"
     assert "Compose in ATR" in out["text"]
+    assert "own terminal" in out["text"]
     assert out["text"].index("atr release list airflow") < out["text"].index("atr release start")
+    assert out["text"].index("atr release start") < out["text"].index("atr release commit")
+    assert out["text"].index("atr release commit") < out["text"].index("atr upload airflow 2.12.0")
 
 
 def test_atr_project_unset_falls_back_to_project_slug() -> None:
