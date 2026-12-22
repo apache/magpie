@@ -70,6 +70,9 @@ SAMPLE = {
     "app_id": APP,
     "assignee": APP,
     "storage_account": "exampledocs",
+    "trail": "org-audit-trail",
+    "container": "insights-activity-logs",
+    "resource": f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault",
 }
 
 ALL_OPS = sorted(cloud.OPS)
@@ -932,6 +935,13 @@ def test_service_account_of_the_scope_project_is_accepted() -> None:
         ("aws-s3api-get-bucket-versioning", "bucket", "someone-elses-bucket"),
         ("gcp-storage-bucket-describe", "gcs_bucket", "someone-elses-bucket"),
         ("az-storage-blob-service-properties-show", "storage_account", "otheraccount"),
+        ("az-storage-account-show", "storage_account", "otheraccount"),
+        ("az-storage-container-immutability-policy-show", "storage_account", "otheraccount"),
+        (
+            "az-monitor-diagnostic-settings-list",
+            "resource",
+            f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.Storage/storageAccounts/otheraccount",
+        ),
     ],
 )
 def test_unlisted_storage_target_is_refused(name: str, param: str, value: str) -> None:
@@ -947,6 +957,8 @@ def test_unlisted_storage_target_is_refused(name: str, param: str, value: str) -
         "aws-s3api-get-object-lock-configuration",
         "gcp-storage-bucket-describe",
         "az-storage-blob-service-properties-show",
+        "az-storage-account-show",
+        "az-storage-container-immutability-policy-show",
     ],
 )
 def test_storage_reads_are_refused_without_a_listed_target(name: str) -> None:
@@ -1154,3 +1166,227 @@ def test_policy_cli_runs_by_absolute_path(tmp_path: Path, monkeypatch: pytest.Mo
     assert cloud.main(["--caller", "repo-hardening-audit", "aws-iam-list-roles"]) == 0
     ((argv, _),) = rec.calls
     assert argv[0] == SYSTEM_TRUE
+
+
+# --------------------------------------------------------------------------- #
+# Audit-log reads
+# --------------------------------------------------------------------------- #
+
+_AWS_PREFIX = ["aws", "--profile", "magpie-audit", "--region", "us-east-1"]
+_GCP_SUFFIX = [f"--project={PROJECT}", f"--impersonate-service-account={SA}", "--format=json"]
+_AZ_SUFFIX = ["--subscription", SUB, "--output", "json"]
+_TRAIL_ARN = f"arn:aws:cloudtrail:eu-west-1:{ACCOUNT}:trail/org-audit-trail"
+_VAULT_ID = f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault"
+_BLOB_ID = (
+    f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.Storage/storageAccounts/exampledocs"
+    "/blobServices/default"
+)
+
+AUDIT_LOG_ARGV: list[tuple[str, list[str], list[str]]] = [
+    (
+        "aws-cloudtrail-describe-trails",
+        [],
+        [*_AWS_PREFIX, "cloudtrail", "describe-trails", "--output", "json"],
+    ),
+    (
+        "aws-cloudtrail-get-trail-status",
+        ["trail=org-audit-trail"],
+        [*_AWS_PREFIX, "cloudtrail", "get-trail-status", "--name", "org-audit-trail", "--output", "json"],
+    ),
+    (
+        "aws-cloudtrail-get-trail-status",
+        [f"trail={_TRAIL_ARN}"],
+        [*_AWS_PREFIX, "cloudtrail", "get-trail-status", "--name", _TRAIL_ARN, "--output", "json"],
+    ),
+    (
+        "aws-cloudtrail-get-event-selectors",
+        ["trail=org-audit-trail"],
+        [
+            *_AWS_PREFIX,
+            "cloudtrail",
+            "get-event-selectors",
+            "--trail-name",
+            "org-audit-trail",
+            "--output",
+            "json",
+        ],
+    ),
+    ("gcp-logging-sinks-list", [], ["gcloud", "logging", "sinks", "list", *_GCP_SUFFIX]),
+    ("gcp-logging-buckets-list", [], ["gcloud", "logging", "buckets", "list", *_GCP_SUFFIX]),
+    ("gcp-logging-exclusions-list", [], ["gcloud", "logging", "exclusions", "list", *_GCP_SUFFIX]),
+    (
+        "gcp-projects-get-ancestors-iam-policy",
+        [],
+        [
+            "gcloud",
+            "projects",
+            "get-ancestors-iam-policy",
+            PROJECT,
+            f"--impersonate-service-account={SA}",
+            "--format=json",
+        ],
+    ),
+    (
+        "az-monitor-diagnostic-settings-list",
+        [f"resource={_VAULT_ID}"],
+        ["az", "monitor", "diagnostic-settings", "list", "--resource", _VAULT_ID, *_AZ_SUFFIX],
+    ),
+    (
+        "az-monitor-diagnostic-settings-list",
+        [f"resource={_BLOB_ID}"],
+        ["az", "monitor", "diagnostic-settings", "list", "--resource", _BLOB_ID, *_AZ_SUFFIX],
+    ),
+    (
+        "az-monitor-diagnostic-settings-subscription-list",
+        [],
+        ["az", "monitor", "diagnostic-settings", "subscription", "list", *_AZ_SUFFIX],
+    ),
+    (
+        "az-storage-account-show",
+        ["storage_account=exampledocs"],
+        ["az", "storage", "account", "show", "--name", "exampledocs", *_AZ_SUFFIX],
+    ),
+    (
+        "az-storage-container-immutability-policy-show",
+        ["storage_account=exampledocs", "container=insights-activity-logs"],
+        [
+            "az",
+            "storage",
+            "container",
+            "immutability-policy",
+            "show",
+            "--account-name",
+            "exampledocs",
+            "--container-name",
+            "insights-activity-logs",
+            *_AZ_SUFFIX,
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "params", "expected"), AUDIT_LOG_ARGV)
+def test_audit_log_read_dry_run_argv(
+    name: str,
+    params: list[str],
+    expected: list[str],
+    policy: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert name in cloud.OPS
+    monkeypatch.setattr(cloud.subprocess, "run", lambda *a, **k: pytest.fail("ran"))
+    scope = ["--scope", SUB] if cloud.OPS[name].provider == "azure" else []
+    code = cloud.main(["--caller", "repo-hardening-audit", *scope, "--dry-run", name, *params])
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ab",
+        "-trail",
+        "trail.",
+        "a" * 129,
+        "arn:aws:cloudtrail:eu-west-1:12345:trail/t1",
+        "arn:aws:iam::123456789012:role/ci",
+        "arn:aws:cloudtrail:eu-west-1:123456789012:trail/../x",
+        "arn:aws-cn:cloudtrail:cn-north-1:123456789012:trail/t1",
+    ],
+)
+def test_malformed_trail_is_refused(value: str) -> None:
+    with pytest.raises(cloud.CloudError):
+        cloud.validate_param("trail", value)
+
+
+@pytest.mark.parametrize("name", ["aws-cloudtrail-get-trail-status", "aws-cloudtrail-get-event-selectors"])
+def test_trail_of_another_account_is_refused(name: str) -> None:
+    op = cloud.OPS[name]
+    other = f"arn:aws:cloudtrail:us-east-1:{OTHER_ACCOUNT}:trail/org-audit-trail"
+    with pytest.raises(cloud.CloudError, match="names account"):
+        cloud.build_argv(op, {"trail": other}, _scope(op))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Logs",
+        "ab",
+        "-logs",
+        "logs-",
+        "a--b",
+        "a" * 64,
+        "$logs",
+        "a/b",
+    ],
+)
+def test_malformed_container_is_refused(value: str) -> None:
+    with pytest.raises(cloud.CloudError):
+        cloud.validate_param("container", value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Not a resource ID at all, or a whole subscription or resource group.
+        "ci-vault",
+        f"/subscriptions/{SUB}",
+        f"/subscriptions/{SUB}/resourceGroups/rg-ci",
+        # A resource type other than a Key Vault, a storage account or its blob service.
+        f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.Compute/virtualMachines/vm1",
+        _BLOB_ID.replace("blobServices", "fileServices"),
+        f"/subscriptions/{SUB}/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/ci-vault/secrets/s",
+        # Traversal and option smuggling.
+        f"/subscriptions/{SUB}/resourceGroups/../providers/Microsoft.KeyVault/vaults/ci-vault",
+        f"-{_VAULT_ID}",
+        f"{_VAULT_ID} --subscription {SUB2}",
+    ],
+)
+def test_malformed_resource_is_refused(value: str) -> None:
+    with pytest.raises(cloud.CloudError):
+        cloud.validate_param("resource", value)
+
+
+def test_only_a_trail_may_skip_the_account_check() -> None:
+    """A same_account parameter outside NAME_OR_ARN_PARAMS is checked even when it is not an ARN."""
+    assert frozenset({"trail"}) == cloud.NAME_OR_ARN_PARAMS
+    op = cloud.CloudOp(
+        "x",
+        "aws",
+        "x",
+        ("aws", "iam", "get-policy", "--policy-arn", "{policy_arn}"),
+        ("policy_arn",),
+        same_account=("policy_arn",),
+    )
+    with pytest.raises(cloud.CloudError, match="must be an ARN"):
+        cloud.build_argv(op, {"policy_arn": "not-an-arn"}, _scope(op))
+    with pytest.raises(cloud.CloudError, match="names account"):
+        cloud.build_argv(op, {"policy_arn": f"arn:aws:iam::{OTHER_ACCOUNT}:policy/p"}, _scope(op))
+
+
+def test_resource_in_another_subscription_is_refused() -> None:
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    other = _VAULT_ID.replace(SUB, "55555555-5555-5555-5555-555555555555")
+    with pytest.raises(cloud.CloudError, match="names subscription"):
+        cloud.build_argv(op, {"resource": other}, _scope(op))
+
+
+def test_resource_must_be_in_the_selected_subscription() -> None:
+    """A subscription the policy lists, but not the one selected with --scope, is refused too."""
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    with pytest.raises(cloud.CloudError, match="names subscription"):
+        cloud.build_argv(op, {"resource": _VAULT_ID.replace(SUB, SUB2)}, _scope(op))
+    scope = cloud.select_scope(_policy(), "azure", SUB2)
+    other = _VAULT_ID.replace(SUB, SUB2)
+    assert other in cloud.build_argv(op, {"resource": other}, scope)
+
+
+def test_resource_id_case_follows_azure() -> None:
+    """Azure resource IDs are case-insensitive; the subscription and storage account still have to match."""
+    op = cloud.OPS["az-monitor-diagnostic-settings-list"]
+    lowered = _BLOB_ID.lower().replace("exampledocs", "ExampleDocs")
+    params = {"resource": cloud.validate_param("resource", lowered)}
+    assert lowered in cloud.build_argv(op, params, _scope(op))
+    with pytest.raises(cloud.CloudError, match="is not listed"):
+        cloud.build_argv(op, {"resource": lowered.replace("ExampleDocs", "OtherDocs")}, _scope(op))

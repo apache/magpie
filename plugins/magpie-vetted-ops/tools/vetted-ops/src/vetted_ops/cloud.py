@@ -131,6 +131,17 @@ _FORBIDDEN = re.compile(r"[\s;&|$`<>(){}\[\]*?!~'\"\\#%^]|[\x00-\x1f\x7f]")
 
 _AWS_NAME = r"[A-Za-z0-9+=,.@_-]"
 _GUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+#: A CloudTrail trail name: 3 to 128 characters, starting and ending with a letter or digit.
+_TRAIL_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{1,126}[A-Za-z0-9]"
+_AZ_RESOURCE_GROUP = r"[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]"
+#: The Azure resources whose diagnostic settings may be read: a Key Vault, a storage
+#: account, or a storage account's blob service. Groups: subscription, vault, storage account.
+_AZ_DIAGNOSTIC_RESOURCE = re.compile(
+    rf"/subscriptions/({_GUID})/resourceGroups/{_AZ_RESOURCE_GROUP}/providers/"
+    r"(?:Microsoft\.KeyVault/vaults/([A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9])"
+    r"|Microsoft\.Storage/storageAccounts/([a-z0-9]{3,24})(?:/blobServices/default)?)",
+    re.IGNORECASE,
+)
 
 #: Parameter name -> the pattern its value must match in full.
 PARAMS: dict[str, re.Pattern[str]] = {
@@ -143,6 +154,10 @@ PARAMS: dict[str, re.Pattern[str]] = {
     "version": re.compile(r"v[0-9]{1,5}"),
     "oidc_provider_arn": re.compile(r"arn:aws:iam::\d{12}:oidc-provider/[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*"),
     "bucket": re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"),
+    # A trail name, or the ARN of a trail in the scope's own account (checked in `build_argv`).
+    "trail": re.compile(
+        rf"{_TRAIL_NAME}|arn:aws:cloudtrail:[a-z]{{2}}(?:-[a-z]+)+-\d:\d{{12}}:trail/{_TRAIL_NAME}"
+    ),
     # Google Cloud
     "pool": re.compile(r"[a-z0-9][a-z0-9-]{2,30}[a-z0-9]"),
     "provider": re.compile(r"[a-z0-9][a-z0-9-]{2,30}[a-z0-9]"),
@@ -151,11 +166,15 @@ PARAMS: dict[str, re.Pattern[str]] = {
     ),
     "gcs_bucket": re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]"),
     # Azure
-    "resource_group": re.compile(r"[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]"),
+    "resource_group": re.compile(_AZ_RESOURCE_GROUP),
     "identity": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,127}"),
     "app_id": re.compile(_GUID),
     "assignee": re.compile(_GUID),
     "storage_account": re.compile(r"[a-z0-9]{3,24}"),
+    # A blob container: 3 to 63 lowercase letters, digits and single hyphens.
+    "container": re.compile(r"[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}"),
+    # A resource ID in the scope's subscription (checked in `build_argv`).
+    "resource": _AZ_DIAGNOSTIC_RESOURCE,
 }
 
 
@@ -319,6 +338,28 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         (*_AWS, "s3api", "get-object-lock-configuration", "--bucket", "{bucket}"),
         ("bucket",),
     ),
+    CloudOp(
+        "aws-cloudtrail-describe-trails",
+        "aws",
+        "CloudTrail trails visible in the region, organization and multi-region trails included",
+        (*_AWS, "cloudtrail", "describe-trails"),
+    ),
+    CloudOp(
+        "aws-cloudtrail-get-trail-status",
+        "aws",
+        "whether a trail is logging, and its last delivery and digest times and errors",
+        (*_AWS, "cloudtrail", "get-trail-status", "--name", "{trail}"),
+        ("trail",),
+        same_account=("trail",),
+    ),
+    CloudOp(
+        "aws-cloudtrail-get-event-selectors",
+        "aws",
+        "the event selectors of a trail: which management and data events it records",
+        (*_AWS, "cloudtrail", "get-event-selectors", "--trail-name", "{trail}"),
+        ("trail",),
+        same_account=("trail",),
+    ),
     # ---- Google Cloud ----------------------------------------------------
     CloudOp(
         "gcp-wif-pools-list",
@@ -408,6 +449,36 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ("gcloud", "storage", "buckets", "describe", "gs://{gcs_bucket}", *_GCP_SCOPE),
         ("gcs_bucket",),
     ),
+    CloudOp(
+        "gcp-logging-sinks-list",
+        "gcp",
+        "log sinks of the project: destination, filter, exclusions, writer identity",
+        ("gcloud", "logging", "sinks", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-logging-buckets-list",
+        "gcp",
+        "log buckets of the project in every location: retention and lock state",
+        ("gcloud", "logging", "buckets", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-logging-exclusions-list",
+        "gcp",
+        "the project's log exclusions",
+        ("gcloud", "logging", "exclusions", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-projects-get-ancestors-iam-policy",
+        "gcp",
+        "IAM policies, audit configs included, of the project and its folders and organization",
+        (
+            "gcloud",
+            "projects",
+            "get-ancestors-iam-policy",
+            "{@project}",
+            "--impersonate-service-account={@impersonate}",
+        ),
+    ),
     # ---- Azure -----------------------------------------------------------
     CloudOp(
         "az-identity-federated-credential-list",
@@ -474,6 +545,44 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ),
         ("storage_account", "resource_group"),
     ),
+    CloudOp(
+        "az-monitor-diagnostic-settings-list",
+        "azure",
+        "diagnostic settings of a Key Vault, a storage account or its blob service in the subscription",
+        ("az", "monitor", "diagnostic-settings", "list", "--resource", "{resource}", *_AZ_SUB),
+        ("resource",),
+    ),
+    CloudOp(
+        "az-monitor-diagnostic-settings-subscription-list",
+        "azure",
+        "diagnostic settings of the subscription's activity log",
+        ("az", "monitor", "diagnostic-settings", "subscription", "list", *_AZ_SUB),
+    ),
+    CloudOp(
+        "az-storage-account-show",
+        "azure",
+        "a storage account's properties, account-level immutability (immutableStorageWithVersioning) included",
+        ("az", "storage", "account", "show", "--name", "{storage_account}", *_AZ_SUB),
+        ("storage_account",),
+    ),
+    CloudOp(
+        "az-storage-container-immutability-policy-show",
+        "azure",
+        "the time-based immutability policy of a blob container: state, retention, append writes",
+        (
+            "az",
+            "storage",
+            "container",
+            "immutability-policy",
+            "show",
+            "--account-name",
+            "{storage_account}",
+            "--container-name",
+            "{container}",
+            *_AZ_SUB,
+        ),
+        ("storage_account", "container"),
+    ),
 )
 
 OPS: dict[str, CloudOp] = {op.name: op for op in _CATALOGUE}
@@ -509,6 +618,9 @@ _GUID_RE = re.compile(_GUID)
 DEFAULT_AWS_REGION = "us-east-1"
 
 
+#: ``same_account`` parameters that may also be a plain name, which resolves in the profile's own
+#: account. Every other ``same_account`` parameter must be an ARN, and its account is always checked.
+NAME_OR_ARN_PARAMS = frozenset({"trail"})
 #: Parameters that name a storage target; each must be listed in the policy.
 STORAGE_PARAMS = ("bucket", "gcs_bucket", "storage_account")
 #: Provider -> the policy key that lists its storage targets, and the parameter pattern its entries match.
@@ -743,6 +855,11 @@ def build_argv(op: CloudOp, params: Mapping[str, str], scope: Scope) -> list[str
     if scope.provider != op.provider:
         raise CloudError(f"{op.name!r} is a {op.provider} operation, not {scope.provider}")
     for name in op.same_account:
+        if not params[name].startswith("arn:"):
+            if name in NAME_OR_ARN_PARAMS:
+                # A plain name (a trail) resolves in the profile's own account.
+                continue
+            raise CloudError(f"parameter {name!r} must be an ARN in the policy's account {scope.scope_id}")
         account = params[name].split(":")[4]
         if account not in ("aws", scope.values["account"]):
             raise CloudError(f"parameter {name!r} names account {account}, not the policy's {scope.scope_id}")
@@ -752,17 +869,30 @@ def build_argv(op: CloudOp, params: Mapping[str, str], scope: Scope) -> list[str
             raise CloudError(
                 f"parameter 'service_account' must be an account of project {scope.scope_id} (@{domain})"
             )
+    checked = dict(params)
+    if "resource" in params:
+        match = _AZ_DIAGNOSTIC_RESOURCE.fullmatch(params["resource"])
+        if match is None:
+            raise CloudError("parameter 'resource' is not a Key Vault or storage account resource ID")
+        subscription, _vault, storage_account = match.groups()
+        if subscription.lower() != scope.values["subscription"].lower():
+            raise CloudError(
+                f"parameter 'resource' names subscription {subscription}, not the selected {scope.scope_id}"
+            )
+        if storage_account is not None:
+            # A storage account must be a listed storage target, like the `storage_account` parameter.
+            checked["storage_account"] = storage_account.lower()
     for name in STORAGE_PARAMS:
-        if name not in params:
+        if name not in checked:
             continue
         if not scope.storage:
             raise CloudError(
                 f"the policy lists no {scope.provider} storage targets "
                 f"([cloud.{scope.provider}] {_STORAGE_KEYS[scope.provider][0]}), so storage reads are refused"
             )
-        if params[name] not in scope.storage:
+        if checked[name] not in scope.storage:
             raise CloudError(
-                f"parameter {name!r}: {params[name]!r} is not listed in "
+                f"parameter {name!r}: {checked[name]!r} is not listed in "
                 f"[cloud.{scope.provider}] {_STORAGE_KEYS[scope.provider][0]}"
             )
 

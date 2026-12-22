@@ -133,11 +133,14 @@ def _assert_aws_adapter_conforms(adapter: aws_module.AwsAdapter, scenario: Scena
         )
         for state in scenario.snapshot.storage
     )
-    assert actual == replace(scenario.snapshot, storage=storage)
+    # The AWS adapter does not read audit logging yet.
+    assert actual == replace(scenario.snapshot, storage=storage, audit_logging=Unknown("not implemented"))
     results = evaluate_cloud(actual, scenario.parameters)
     expected_results = dict(scenario.expected_results)
     if expected_results["H-CL-06"] == "PASS":
         expected_results["H-CL-06"] = "UNKNOWN"
+    for measure in ("H-CL-13", "H-CL-14", "H-CL-15"):
+        expected_results[measure] = "UNKNOWN"
     assert {result["id"]: result["status"] for result in results} == expected_results
 
 
@@ -666,6 +669,7 @@ def test_allow_notaction_records_wildcard_grant_for_h_cl_04_overlap() -> None:
         "acme/widget",
         (IdentityRecords(_identity(), UNKNOWN, (), permissions, UNKNOWN, None),),
         (),
+        UNKNOWN,
     )
     result = evaluate_measure(
         "H-CL-04",

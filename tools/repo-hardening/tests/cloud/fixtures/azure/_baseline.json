@@ -149,12 +149,16 @@
         "11111111-1111-1111-1111-111111111111": [
           "repo:acme/widget:environment:release:repository_id:123:repository_owner_id:456"
         ]
-      }
+      },
+      "records.audit_logging": {"unknown": "not implemented"}
     },
     "unknown": {
       "H-CL-04": "no vetted-op-cloud operation reads Azure RBAC deny assignments",
       "H-CL-05": "no vetted-op-cloud operation reads Entra ID token lifetime policies",
-      "H-CL-06": "no vetted-op-cloud operation reads Azure storage lifecycle, immutability, or RBAC protection flags"
+      "H-CL-06": "no vetted-op-cloud operation reads Azure storage lifecycle, immutability, or RBAC protection flags",
+      "H-CL-13": "the adapter does not read audit logging yet",
+      "H-CL-14": "the adapter does not read audit logging yet",
+      "H-CL-15": "the adapter does not read audit logging yet"
     }
   }
 }

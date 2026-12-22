@@ -38,6 +38,7 @@ from typing import Any
 
 from .contract import (
     UNBOUNDED,
+    AuditLogging,
     CiIdentity,
     Grant,
     MaybeUnknown,
@@ -605,6 +606,9 @@ class GcpAdapter:
         if isinstance(account, Unknown):
             return account
         return Unknown(_UNREAD_SA_USE)
+
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        return Unknown("not implemented")
 
     # ---- storage ---------------------------------------------------------
 

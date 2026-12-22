@@ -30,6 +30,7 @@ from typing import Any, Protocol
 from repo_hardening.cloud.contract import (
     NOT_CONFIGURED,
     UNKNOWN,
+    AuditLogging,
     CiIdentity,
     Grant,
     MaybeUnknown,
@@ -451,3 +452,6 @@ class AzureAdapter:
 
     def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]:
         return None
+
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        return Unknown("not implemented")

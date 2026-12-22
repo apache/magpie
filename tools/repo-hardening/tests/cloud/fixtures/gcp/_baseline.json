@@ -187,10 +187,14 @@
       "records.storage.0.protection.lifecycle_owner_hint": null,
       "parameters.supports_denies": {"publish": false},
       "parameters.unneeded_actions": {"publish": ["roles/compute.*"]},
-      "parameters.provider_minimum_session_seconds.gcp": 3600
+      "parameters.provider_minimum_session_seconds.gcp": 3600,
+      "records.audit_logging": {"unknown": "not implemented"}
     },
     "unknown": {
-      "H-CL-06": "Cloud Storage lifecycle rules carry no name or ID, so the adapter cannot name their one owner"
+      "H-CL-06": "Cloud Storage lifecycle rules carry no name or ID, so the adapter cannot name their one owner",
+      "H-CL-13": "the adapter does not read audit logging yet",
+      "H-CL-14": "the adapter does not read audit logging yet",
+      "H-CL-15": "the adapter does not read audit logging yet"
     }
   }
 }

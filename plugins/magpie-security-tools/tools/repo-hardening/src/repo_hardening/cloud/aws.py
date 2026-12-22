@@ -30,6 +30,7 @@ from .contract import (
     NEVER_USED,
     UNBOUNDED,
     UNKNOWN,
+    AuditLogging,
     CiIdentity,
     CredentialLastUsed,
     Grant,
@@ -401,6 +402,9 @@ class AwsAdapter:
         if isinstance(role, Unknown):
             return role
         return _datetime(_mapping(role.get("RoleLastUsed")).get("LastUsedDate"))
+
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        return Unknown("not implemented")
 
     def _provider_is_github(self, arn: str) -> bool:
         response = self._providers.get(arn)

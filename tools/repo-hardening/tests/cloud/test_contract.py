@@ -87,7 +87,7 @@ def test_every_decidable_rule_passes_the_hardened_baseline(contract, baseline) -
     assert baseline.parameters.referenced_by_workflows == {"publish": True}
     assert contract.EvaluationParameters().referenced_by_workflows == {}
     results = contract.evaluate_cloud(baseline.snapshot, baseline.parameters)
-    assert [result["id"] for result in results] == [f"H-CL-{number:02d}" for number in range(1, 9)]
+    assert [result["id"] for result in results] == list(contract.DECIDABLE_MEASURES)
     assert {result["status"] for result in results} == {"PASS"}
 
 
@@ -1076,10 +1076,14 @@ def test_collect_snapshot_preserves_discovery_permission_error(contract) -> None
         def get_storage_protection(self, target):
             return contract.Unknown("storage forbidden")
 
+        def get_audit_logging(self, publishing_targets):
+            return contract.Unknown("trail list forbidden")
+
     snapshot = contract.collect_snapshot(UnreadableAdapter(), "acme/widget", ("s3://target",))
     assert snapshot.repo == "acme/widget"
     assert isinstance(snapshot.identities, contract.Unknown)
     assert isinstance(snapshot.storage[0].protection, contract.Unknown)
+    assert snapshot.audit_logging == contract.Unknown("trail list forbidden")
     assert contract.evaluate_measure("H-CL-01", snapshot)["status"] == "UNKNOWN"
 
 
@@ -1107,6 +1111,9 @@ def test_collect_snapshot_preserves_static_credential_permission_error(contract,
 
         def last_used(self, identity):
             return state.last_used
+
+        def get_audit_logging(self, publishing_targets):
+            return baseline.snapshot.audit_logging
 
     snapshot = contract.collect_snapshot(CredentialUnreadableAdapter(), baseline.repo)
     assert isinstance(snapshot.identities[0].static_credentials, contract.Unknown)
@@ -1144,3 +1151,271 @@ def test_result_record_rejects_a_status_outside_the_shared_model(contract) -> No
 def test_unknown_result_record_supplies_default_confirmation(contract) -> None:
     result = contract._record("H-CL-01", "UNKNOWN", "missing evidence")
     assert result["confirm"] == "check this measure by hand"
+
+
+# ---- audit logging (H-CL-13..15) -------------------------------------------------
+
+AUDIT_MEASURES = ("H-CL-13", "H-CL-14", "H-CL-15")
+
+
+def _audit(contract, **changes):
+    logging = contract.AuditLogging(
+        management_all_regions=True,
+        log_validation=True,
+        secret_and_key_reads_logged=True,
+        secret_and_key_writes_logged=True,
+        publishing_writes_logged=True,
+        destination_immutable=True,
+        retention_days=365,
+        retention_locked=True,
+        ci_disabling_permissions=(),
+        owner_outside_scope=None,
+    )
+    return replace(logging, **changes)
+
+
+def _audit_result(contract, baseline, measure, **changes):
+    snapshot = replace(baseline.snapshot, audit_logging=_audit(contract, **changes))
+    return contract.evaluate_measure(measure, snapshot, baseline.parameters)
+
+
+def test_audit_logging_record_is_frozen(contract) -> None:
+    logging = _audit(contract)
+    with pytest.raises(FrozenInstanceError):
+        logging.retention_locked = False  # type: ignore[misc]
+
+
+def test_hcl13_pass(contract, baseline) -> None:
+    assert _audit_result(contract, baseline, "H-CL-13")["status"] == "PASS"
+    # A provider with no log-validation feature reports None, which does not fail H-CL-13.
+    assert _audit_result(contract, baseline, "H-CL-13", log_validation=None)["status"] == "PASS"
+
+
+def test_hcl13_gap_single_region(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-13", management_all_regions=False)
+    assert result["status"] == "GAP"
+    assert "every region" in result["evidence"]
+
+
+def test_hcl13_gap_log_validation_off(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-13", log_validation=False)
+    assert result["status"] == "GAP"
+    assert "validation" in result["evidence"]
+
+
+def test_hcl14_publishing_reads_not_required(contract, baseline) -> None:
+    field_names = {name for name in contract.AuditLogging.__dataclass_fields__ if "publishing" in name}
+    assert field_names == {"publishing_writes_logged"}
+    assert baseline.snapshot.publishing_targets == ("s3://acme-widget-live",)
+    assert _audit_result(contract, baseline, "H-CL-14")["status"] == "PASS"
+
+
+def test_hcl14_publishing_write_logging_not_recorded_is_unknown(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-14", publishing_writes_logged=None)
+    assert result["status"] == "UNKNOWN"
+    assert result["evidence"] == "the provider does not record publishing write logging"
+
+
+def test_hcl14_no_publishing_target_is_unknown(contract, baseline) -> None:
+    snapshot = replace(baseline.snapshot, audit_logging=_audit(contract), publishing_targets=())
+    result = contract.evaluate_measure("H-CL-14", snapshot, baseline.parameters)
+    assert result["status"] == "UNKNOWN"
+    assert result["evidence"] == "no publishing storage target was supplied"
+    # The missing target list is not hidden by a None publishing field either.
+    snapshot = replace(snapshot, audit_logging=_audit(contract, publishing_writes_logged=None))
+    assert contract.evaluate_measure("H-CL-14", snapshot, baseline.parameters)["status"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    ["secret_and_key_reads_logged", "secret_and_key_writes_logged", "publishing_writes_logged"],
+)
+def test_hcl14_gap_per_required_field(contract, baseline, field_name) -> None:
+    assert _audit_result(contract, baseline, "H-CL-14", **{field_name: False})["status"] == "GAP"
+
+
+def test_hcl15_pass(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-15")
+    assert result["status"] == "PASS"
+    assert "365 days" in result["evidence"]
+    unbounded = _audit_result(contract, baseline, "H-CL-15", retention_days=contract.UNBOUNDED)
+    assert unbounded["status"] == "PASS"
+
+
+def test_hcl15_gap_not_locked(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-15", retention_locked=False)
+    assert result["status"] == "GAP"
+    assert "not locked" in result["evidence"]
+
+
+def test_hcl15_gap_destination_mutable(contract, baseline) -> None:
+    result = _audit_result(contract, baseline, "H-CL-15", destination_immutable=False)
+    assert result["status"] == "GAP"
+
+
+@pytest.mark.parametrize("retention", [0, -30, True])
+def test_hcl15_rejects_non_positive_retention(contract, baseline, retention) -> None:
+    result = _audit_result(contract, baseline, "H-CL-15", retention_days=retention)
+    assert result["status"] == "GAP"
+    assert "retention is not positive" in result["evidence"]
+
+
+def test_hcl15_retention_not_recorded_is_unknown(contract, baseline) -> None:
+    assert _audit_result(contract, baseline, "H-CL-15", retention_days=None)["status"] == "UNKNOWN"
+
+
+def test_put_event_selectors_fails_hcl15(contract, baseline) -> None:
+    result = _audit_result(
+        contract, baseline, "H-CL-15", ci_disabling_permissions=("cloudtrail:PutEventSelectors",)
+    )
+    assert result["status"] == "GAP"
+    assert "cloudtrail:PutEventSelectors" in result["evidence"]
+
+
+def test_hcl15_decides_from_the_permission_list(contract, baseline) -> None:
+    assert "ci_can_disable_or_redirect" not in contract.AuditLogging.__dataclass_fields__
+    result = _audit_result(
+        contract, baseline, "H-CL-15", ci_disabling_permissions=("logging.sinks.update", "s3:PutBucketPolicy")
+    )
+    assert result["status"] == "GAP"
+    assert "logging.sinks.update, s3:PutBucketPolicy" in result["evidence"]
+    assert _audit_result(contract, baseline, "H-CL-15", ci_disabling_permissions=None)["status"] == "UNKNOWN"
+
+
+CENTRAL_OWNER = "the organization trail in account 210987654321"
+
+
+@pytest.mark.parametrize("measure", ["H-CL-13", "H-CL-14"])
+def test_central_trail_is_unknown_with_owner(contract, baseline, measure) -> None:
+    # Even a field that would otherwise be a GAP must not decide a centrally managed log.
+    result = _audit_result(
+        contract,
+        baseline,
+        measure,
+        owner_outside_scope=CENTRAL_OWNER,
+        management_all_regions=False,
+        secret_and_key_reads_logged=False,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["evidence"] == f"managed by {CENTRAL_OWNER}; confirm with them"
+    assert "210987654321" in result["confirm"]
+
+
+def test_central_trail_hcl15_destination_is_unknown_with_owner(contract, baseline) -> None:
+    result = _audit_result(
+        contract,
+        baseline,
+        "H-CL-15",
+        owner_outside_scope=CENTRAL_OWNER,
+        destination_immutable=False,
+        retention_locked=False,
+        retention_days=0,
+    )
+    assert result["status"] == "UNKNOWN"
+    assert result["evidence"] == f"managed by {CENTRAL_OWNER}; confirm with them"
+    assert "210987654321" in result["confirm"]
+
+
+def test_central_trail_hcl15_in_scope_permission_is_gap(contract, baseline) -> None:
+    result = _audit_result(
+        contract,
+        baseline,
+        "H-CL-15",
+        owner_outside_scope=CENTRAL_OWNER,
+        ci_disabling_permissions=("cloudtrail:PutEventSelectors",),
+    )
+    assert result["status"] == "GAP"
+    assert "cloudtrail:PutEventSelectors" in result["evidence"]
+    assert f"managed by {CENTRAL_OWNER}" in result["evidence"]
+
+
+@pytest.mark.parametrize("measure", AUDIT_MEASURES)
+@pytest.mark.parametrize("owner", ["", "   "])
+def test_blank_central_owner_is_unknown(contract, baseline, measure, owner) -> None:
+    result = _audit_result(contract, baseline, measure, owner_outside_scope=owner)
+    assert result["status"] == "UNKNOWN"
+    assert "central owner not identified" in result["evidence"]
+
+
+def test_no_cloud_nothing_to_check(contract, baseline) -> None:
+    from repo_hardening.results import NOTHING_TO_CHECK
+
+    snapshot = replace(baseline.snapshot, audit_logging=contract.NO_CLOUD)
+    for measure in AUDIT_MEASURES:
+        result = contract.evaluate_measure(measure, snapshot, baseline.parameters)
+        assert result["status"] == "PASS"
+        assert result["evidence"].startswith(NOTHING_TO_CHECK)
+        assert len(result["evidence"]) > len(NOTHING_TO_CHECK)
+
+
+def test_audit_logging_has_no_fail_open_default(contract, baseline) -> None:
+    with pytest.raises(TypeError):
+        contract.CloudSnapshot(baseline.repo, baseline.snapshot.identities, baseline.snapshot.storage)  # type: ignore[call-arg]
+    # None no longer means "no cloud": it is not a valid record and cannot pass.
+    snapshot = replace(baseline.snapshot, audit_logging=None)
+    for measure in AUDIT_MEASURES:
+        assert contract.evaluate_measure(measure, snapshot, baseline.parameters)["status"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("measure", "field_name"),
+    [
+        ("H-CL-13", "management_all_regions"),
+        ("H-CL-13", "log_validation"),
+        ("H-CL-14", "secret_and_key_reads_logged"),
+        ("H-CL-14", "secret_and_key_writes_logged"),
+        ("H-CL-14", "publishing_writes_logged"),
+        ("H-CL-15", "destination_immutable"),
+        ("H-CL-15", "retention_days"),
+        ("H-CL-15", "retention_locked"),
+        ("H-CL-15", "ci_disabling_permissions"),
+        ("H-CL-13", "owner_outside_scope"),
+        ("H-CL-14", "owner_outside_scope"),
+        ("H-CL-15", "owner_outside_scope"),
+    ],
+)
+def test_unknown_field_is_unknown(contract, baseline, measure, field_name) -> None:
+    result = _audit_result(contract, baseline, measure, **{field_name: contract.Unknown("read denied")})
+    assert result["status"] == "UNKNOWN"
+    assert "read denied" in result["evidence"]
+
+
+def test_unreadable_audit_logging_is_unknown(contract, baseline) -> None:
+    snapshot = replace(baseline.snapshot, audit_logging=contract.Unknown("trail list forbidden"))
+    for measure in AUDIT_MEASURES:
+        result = contract.evaluate_measure(measure, snapshot, baseline.parameters)
+        assert result["status"] == "UNKNOWN"
+        assert "trail list forbidden" in result["evidence"]
+
+
+def test_evaluate_cloud_includes_new_measures(contract, baseline) -> None:
+    assert set(AUDIT_MEASURES) <= set(contract.DECIDABLE_MEASURES)
+    results = contract.evaluate_cloud(baseline.snapshot, baseline.parameters)
+    by_id = {result["id"]: result["status"] for result in results}
+    assert {measure: by_id[measure] for measure in AUDIT_MEASURES} == dict.fromkeys(AUDIT_MEASURES, "PASS")
+    ids = [result["id"] for result in results]
+    assert ids.index("H-CL-08") < ids.index("H-CL-13") < ids.index("H-CL-15")
+
+
+def test_collect_snapshot_passes_publishing_targets(contract, baseline) -> None:
+    seen: list[tuple[str, ...]] = []
+
+    class RecordingAdapter:
+        def discover_ci_identities(self, repo):
+            return ()
+
+        def get_storage_protection(self, target):
+            return baseline.snapshot.storage[0].protection
+
+        def get_audit_logging(self, publishing_targets):
+            seen.append(tuple(publishing_targets))
+            return _audit(contract)
+
+    adapter = RecordingAdapter()
+    default = contract.collect_snapshot(adapter, baseline.repo, ("s3://live",))
+    explicit = contract.collect_snapshot(
+        adapter, baseline.repo, ("s3://live",), publishing_targets=("s3://dist",)
+    )
+    assert seen == [("s3://live",), ("s3://dist",)]
+    assert default.publishing_targets == ("s3://live",)
+    assert explicit.publishing_targets == ("s3://dist",)
