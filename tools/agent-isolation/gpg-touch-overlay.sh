@@ -60,6 +60,8 @@
 #                         start a watcher that shows the window if and
 #                         when signing actually blocks.
 #   disarm  PostToolUse — the command is done; tear the watcher down.
+#                         A command that went to the background is not
+#                         done: its watcher stays for BACKGROUND_WAIT.
 #   wrap    git config  — not a hook at all: git runs this *as* its
 #                         signing program (`gpg.ssh.program`,
 #                         `gpg.program`) or its ssh command
@@ -152,6 +154,15 @@ readonly OVERLAY_UNANSWERED=3
 readonly DISMISS_TTL_MIN=1  # minutes a dismissal holds at most
 readonly MAX_WAIT=600     # seconds the watcher may live, whatever happens
 readonly POLL=0.2
+# Seconds a command in the background stays watched after its launch. Long
+# enough for a fetch or a push to connect, short because nothing says when
+# the command ends, and until then any signature raises the window.
+# The environment variable is a test seam.
+if [[ ${MAGPIE_GPG_TOUCH_BACKGROUND_WAIT:-} =~ ^[0-9]+$ ]]; then
+    readonly BACKGROUND_WAIT=$MAGPIE_GPG_TOUCH_BACKGROUND_WAIT
+else
+    readonly BACKGROUND_WAIT=120
+fi
 
 # Where the owners registry, the window lease and the watcher's pid and
 # log files live. `XDG_RUNTIME_DIR` is the right home and is what Linux
@@ -745,7 +756,16 @@ _write_context() {
 }
 
 _forget_context() {
-    rm -f "$CONTEXT_DIR/$1" "$CONTEXT_DIR/$1.signer" "$CONTEXT_DIR/$1.object" 2>/dev/null || true
+    rm -f "$CONTEXT_DIR/$1" "$CONTEXT_DIR/$1.signer" "$CONTEXT_DIR/$1.object" \
+        "$CONTEXT_DIR/$1.background" 2>/dev/null || true
+}
+
+# Tell the live watcher of context $1 that its command went to the
+# background. Fails when there is no such watcher, or no way to tell it.
+_mark_background() {
+    _read_registration "$1" && kill -0 "$_watcher_pid" 2>/dev/null || return 1
+    [[ -e $CONTEXT_DIR/$1.background ]] && return 0
+    (set -C; : >"$CONTEXT_DIR/$1.background") 2>/dev/null
 }
 
 # A context whose owner is gone left its watcher behind, and a watcher
@@ -927,11 +947,12 @@ disarm() {
     # when something is actually piped in: run by hand from a terminal
     # there is nobody to send EOF, and a disarm that hangs would hang the
     # tool call it belongs to.
-    local payload="" session="" tool=""
+    local payload="" session="" tool="" background=""
     if [[ ! -t 0 ]]; then
         payload="$(cat)"
         session="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
         tool="$(printf '%s' "$payload" | jq -r '.tool_use_id // empty' 2>/dev/null)"
+        background="$(printf '%s' "$payload" | jq -r '.tool_response.backgroundTaskId? // empty' 2>/dev/null)"
     fi
     _runtime_dirs_usable || return 0
 
@@ -939,6 +960,14 @@ disarm() {
     # that names no command ends everything the session armed.
     local id ids
     id="$(_owner_id "$session" "$tool")"
+    # A command sent to the background "ends" as it launches, before it has
+    # asked for its touch, and no hook fires when it really ends. So its
+    # watcher is told, and ends itself. The task id is what says so: a
+    # command that only asked for the background may have been refused.
+    if [[ -n $background && -n $tool ]] && _mark_background "$id"; then
+        _sweep_owners
+        return 0
+    fi
     ids=$id
     [[ -n $tool ]] || ids+=$'\n'"$(_session_contexts "$id")"
     while IFS= read -r id; do
@@ -1419,6 +1448,7 @@ _watch() {
     _debugging && set -x
 
     local i blocked=0 saw_operation=0 sockets baseline rows dismissed
+    local in_flight=0 background_until="" context=${MAGPIE_GPG_TOUCH_CONTEXT:-}
 
     # Connections to the agent that already exist are somebody else's —
     # a stuck client, a session in another terminal — and are not what
@@ -1448,6 +1478,19 @@ _watch() {
         if [[ -n ${MAGPIE_GPG_TOUCH_PARENT:-} ]] && ! kill -0 "$MAGPIE_GPG_TOUCH_PARENT" 2>/dev/null; then
             break
         fi
+        # The command went to the background: see `disarm`. No hook is
+        # coming, so the watch ends here and takes its own registration
+        # along -- but never under an operation still waiting on the key,
+        # or on its PIN.
+        if [[ -z $background_until && -n $context && -e $context.background ]]; then
+            background_until=$(( SECONDS + BACKGROUND_WAIT ))
+        fi
+        if [[ -n $background_until ]] && (( ! in_flight && SECONDS >= background_until )); then
+            rm -f "$OWNERS_DIR/${context##*/}" 2>/dev/null
+            _forget_context "${context##*/}"
+            _cleanup_if_idle
+            break
+        fi
         # `signing_in_flight` is O(1) under `wrap` -- the watcher's own
         # existence is the answer -- while `agent_socket_rows` shells out to
         # `lsof -U -n`, which enumerates every unix socket on the machine and
@@ -1457,6 +1500,7 @@ _watch() {
         # the overlay the whole window on a busy machine, so it never appeared.
         if signing_in_flight || { rows="$(agent_socket_rows "$sockets")"; (( rows > baseline )); }; then
             saw_operation=1
+            in_flight=1
             if pinentry_up; then
                 # The PIN prompt owns the screen; the signature is still
                 # the same one, so a dismissal of it stands.
@@ -1468,6 +1512,7 @@ _watch() {
             fi
         else
             blocked=0
+            in_flight=0
             hide_overlay
             # An empty dismissal answered the authentication that ended,
             # not another one starting within the TTL. The existing lease

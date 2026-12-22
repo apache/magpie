@@ -148,7 +148,11 @@ See `docs/adapters/harnesses/junie.md`.
   command that ends leaves its parallel siblings watched. A command
   armed while a sibling waits starts from the lowest agent-connection
   count any live sibling of its session started from, since its own
-  count would include that sibling's connection. A harness that sends
+  count would include that sibling's connection. A command sent to the
+  background ends its tool call at launch, with a `backgroundTaskId` in
+  the payload and no later hook, so its `disarm` leaves the watcher to
+  end by itself after two minutes, and never while an operation still
+  waits on the key. A harness that sends
   no tool-call id gets one context per session. A context
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
