@@ -1,0 +1,7 @@
+{
+  "skill_md": "skills/repo-hardening-guide/SKILL.md",
+  "step_heading": "## Step 0 \u2014 Look for a saved session",
+  "also_include": [
+    "skills/repo-hardening-guide/pause-and-resume.md"
+  ]
+}

@@ -140,9 +140,10 @@ it turns an inbound `<security-list>` thread into a `<tracker>` issue that follo
 It never assumes a report is valid: validity is decided later, on the created tracker (Step 3 of [`README.md`](../../../../README.md)).
 
 **Golden rule — propose, then default to import.** Every import is a *proposal* (the candidate emails, the extracted fields, the draft confirmation reply),
-and a `Report` or forwarder-relayed candidate defaults to **"import as a new tracker in `Needs triage`"**: the user types back only to deviate,
+and a `Report` or forwarder-relayed candidate defaults to **"import as a new tracker in `Needs triage`"**: one go word accepts that default for all of them, and the user names a candidate only to deviate,
 `skip NN` to reject with no reply or `NN:reject-with-canned <name>` to reject with that canned reply ([the full grammar](screening-and-proposal.md#step-5--propose-the-imports)),
 and `all`, *"go"*, *"proceed"* or *"yes, all"* imports every candidate not rejected.
+An empty reply, or none, is not a confirmation: nothing is created or drafted until the user answers.
 List every candidate so the user can scan and override, but never wait for a per-candidate green light:
 a wrong import is cheap to close later, a wrongly skipped report gets buried and leaves the reporter without a disposition.
 

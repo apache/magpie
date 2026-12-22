@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
+from release_management.podling import IPMC_LIST
 from release_management.product import PRODUCT_NAME, fill_product
 from release_management.shell import dq, w
 from release_management.verify_rc.common import VerifyError, parse_project_stage
@@ -55,6 +56,10 @@ INCUBATION_DISCLAIMER_TEXT_WARNING = (
     "against this release's DISCLAIMER / DISCLAIMER-WIP file and confirm it appears as visible text in the "
     "published announcement; the tool only matches wording, so a disclaimer from another project or an "
     "older release passes"
+)
+INCUBATOR_CC_WARNING = (
+    f"announce_cc_lists does not include {IPMC_LIST}: a podling release announcement must be copied to the "
+    "Incubator general list; add it to release-management-config.md and rerun"
 )
 BACKENDS = ("announce-list", "github-release-notes", "site-post", "discord-channel")
 SIGNATURE_DELIMITER = re.compile(r"(?m)^-- (?=\r?$)")
@@ -346,6 +351,10 @@ def step2(
     if backend not in BACKENDS:
         raise RenderError(f"unknown release_announce_backend {backend!r}")
     podling = a.is_podling
+    if podling and backend == "announce-list":
+        cc_lists = [str(c).strip().lower() for c in a.meta.get("announce_cc_lists") or []]
+        if IPMC_LIST.lower() not in cc_lists:
+            a.warnings.append(INCUBATOR_CC_WARNING)
     subject = a.sub(str(a.meta.get("subject_template") or DEFAULT_SUBJECT))
     download = a.given(download_page, "<download_page_url>", "the Download Page URL")
     if is_dist_url(download):

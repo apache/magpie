@@ -36,14 +36,17 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
 - Cloud draft recipes: `tools/repo-hardening/src/repo_hardening/apply_cloud.py` (`repo-hardening-apply-cloud`) and `plugins/magpie-repo-health/skills/hardening-apply/recipes/cloud/`, tested against the shared conformance scenarios under `tools/repo-hardening/tests/cloud/`.
+- Publish drafts: `tools/repo-hardening/src/repo_hardening/apply_publish.py` (`repo-hardening-apply-publish`), `plugins/magpie-repo-health/skills/hardening-apply/recipes/publish/` and `templates/publish/`; the skill step is `hardening-apply/publish-drafts.md`.
 - Cloud contract: `tools/repo-hardening/src/repo_hardening/cloud/contract.py`, with the shared recorded conformance scenarios and adapter harness under `tools/repo-hardening/tests/cloud/conformance/`.
 - Cloud adapters: `cloud/aws.py` (#2969), `cloud/gcp.py` and `cloud/azure.py` (#2970) in the same package, each with recorded fixtures under `tools/repo-hardening/tests/cloud/fixtures/<provider>/`.
 - Family documentation: the hardening sections, the `repo_health.hardening` block of the adopter contract and the `.asf.yaml` routes in `docs/repo-health/README.md`, `docs/repo-health/hardening-levels.md`, and the `.asf.yaml` capability table beside the design's catalogue (#3069).
 - Configuration: the `repo_health.hardening` block in `plugins/magpie-setup/templates/repo-health-config.md`, loaded and validated by `tools/repo-health-config/` (`repo-health-config hardening`, exit 1 on errors); a personal-layer copy may only add opt-outs, marked personal (#2917).
-- State: `repo-health-state.json` in the checkout's personal layer, next to `reconciled.json`, written by `repo-hardening-report` through `setup_preflight.repo_health_state` (atomic write, mode `0600`, listed in `BOOKKEEPING` so it never makes a layer look configured; #2919, #2935).
+- State: `repo-health-state.json` in the checkout's personal layer, next to `reconciled.json`, written by `repo-hardening-report` through `setup_preflight.repo_health_state`, loaded from the framework's `plugins/magpie-setup/skills/setup`, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (this project's copy under `projects/<key>/` when its `root-id` matches, then the shared one), or from `--preflight-dir` (atomic write, mode `0600`, listed in `BOOKKEEPING` so it never makes a layer look configured; #2919, #2935).
 - Cloud login guides: `docs/repo-health/cloud-login.md` (per provider, #2928), `docs/setup/aws-identity-center-access.md` (administrator side: Identity Center permission sets, `aws-vault`, the read-only `aws-ro` wrapper, #2960) and `docs/setup/aws-access-guide.md` (maintainer walkthrough, #2961).
 - Preflight suggestion: `plugins/magpie-setup/skills/setup/setup_preflight/repo_hardening.py` (the `repo-hardening-due` item, its `repo-hardening` section and the `record-suggestion` command), following `isolated-setup-update/preflight-proposal.md`.
-- Eval suites: `tools/skill-evals/evals/repo-hardening-audit/` and `tools/skill-evals/evals/repo-hardening-apply/`.
+- Guide: `plugins/magpie-repo-health/skills/hardening-guide/` (`repo-hardening-guide`; `SKILL.md`, `walk.md`, `pause-and-resume.md` and the teaching pages under `learn/`: the glossary, `why-harden.md`, `where-progress-is-saved.md` and one page per category), the `repo-hardening-guide` command in `tools/repo-hardening/` (`guide.py`), and the docs page `docs/repo-health/hardening-guide.md`; design in [`docs/designs/2026-12-21-hardening-guide.md`](../../../docs/designs/2026-12-21-hardening-guide.md).
+- Guide state: the `hardening_guide` top-level block of `repo-health-state.json`, validated by `setup_preflight/repo_health_state.py` and written through the same atomic writer as the audit's block.
+- Eval suites: `tools/skill-evals/evals/repo-hardening-audit/`, `tools/skill-evals/evals/repo-hardening-apply/` and `tools/skill-evals/evals/repo-hardening-guide/`.
 
 ## Behaviour & contract
 
@@ -69,6 +72,9 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   While reads are missing it writes nothing and exits 3 with a `needs` list of `{op, args, save}`.
   A failed read is UNKNOWN; for `branch-protection-get` and `dependabot-alerts-status` it counts as off only when the viewer is known to be an admin.
   Under `asf`, H-ASF-03 lists each difference between the `github` keys `.asf.yaml` declares and the live settings.
+  The registry-upload measures H-RL-08 to H-RL-13 look only at jobs that upload to a package registry (a registry publish action, or `twine upload`, `uv publish`, `npm publish`, `cargo publish` and the like); a repository with none passes them.
+  The file checks look for the tag signature check against imported keys (H-RL-09), a start workflow that dispatches the upload and the upload's read of the starting run (H-RL-10), `id-token: write` only on upload jobs that do not build (H-RL-12), and the signature, checksum and byte-for-byte checks of the voted artefacts (H-RL-13).
+  The API checks read the workflows through `--repo`: the upload environment's tag-only deployments and the tag rulesets that block update and deletion with no bypass and let only a team create the tags (H-RL-08), and the environment's reviewers with prevent self-review plus the job's check of the run's approvals (H-RL-11).
   Every check writes one record per measure in the shared result shape (schema 1, `source` `files` or `api`).
 - **Changes.**
   `repo-hardening-apply` writes local commits until the maintainer confirms push and PR.
@@ -125,7 +131,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   H-CL-05 requires per-identity evidence that the cloud change was applied before the relying workflow: false is a GAP, while missing, unreadable or invalid evidence is UNKNOWN; definite duration gaps still win.
   A maximum passes only when `longest_job_seconds <= max_seconds <= max(longest_job_seconds, provider floor)`; AWS defaults to a 3600-second floor, and a maximum above the longest job is UNKNOWN when the provider has no configured floor, pending confirmation that the provider permits a lower lifetime.
   H-CL-06's lifecycle owner hint names the one configuration place for that storage target, not a global owner shared by all targets.
-  Its retention is how long an earlier version stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no rule expires them, which passes; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, and `None` (not recorded by the provider) is UNKNOWN (#3018).
+  Its retention is how long an earlier version stays recoverable: with versioning on, the age at which noncurrent versions are deleted, or `UNBOUNDED` when no rule expires them, which passes; with versioning off, the soft-delete period; a locked retention policy is a floor in both cases, a lifecycle rule on the current object's age does not shorten it, and `None` (not recorded by the provider) is UNKNOWN (#3018).
   H-CL-07 compares cloud identities with the identities current workflows log in as: false workflow-reference evidence is a GAP, true passes the identity check, and missing or unreadable evidence is UNKNOWN with a request to confirm that a workflow still logs in as the identity; identity last use remains supporting evidence only.
   Static credentials retain the time rule: last use before the cutoff is a GAP, while explicit `NeverUsed` is a GAP when created before the cutoff and passes when created on or after it; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
   H-CL-08 validates every actual and expected subject as a wildcard-free default or customized repository/environment subject before set equality can PASS; equal empty, malformed, wildcarded or wrong-repository sets are GAPs.
@@ -140,6 +146,25 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   The templates' layer directories (`cloud/access`, `cloud/workload`) and environments (`cloud-plan`, `cloud-apply`) are defaults, changed only in the copied workflow's `paths:` filters, `ACCESS_DIR`, `WORKLOAD_DIR` and `environment:` lines and in the access layer's `github_repository`, `plan_environment` and `apply_environment` inputs; no workflow step names a directory (#3079).
   `repo-hardening-apply-cloud plan` drafts the provider's recipes for every H-CL GAP measure of a summary into a drafts directory, each marked as an access or workload layer target with an apply order; every access layer draft precedes the workload layer drafts, and H-CL-06 and H-CL-09 carry drafts for both layers.
   Magpie never runs `plan` or `apply`.
+- **Trusted publishing drafts.**
+  `repo-hardening-apply-publish plan` drafts, for the H-RL-08 to H-RL-13 GAP measures, a start workflow on the default branch that checks a release tag's name, signature against KEYS and ancestry before starting the upload on the tag, and an upload workflow that checks its starter, builds without a registry identity, compares a final release with the voted files, attests provenance and an SBOM, and uploads from the one job with `id-token: write` in an environment whose approval by the starter it refuses; release candidates are uploaded under their candidate version, and `dry_run` is on by default.
+  The templates' `@@…@@` placeholder values are quoted, so every template parses as YAML before it is filled in: the skill symlinks expose the templates under `.github/skills/`, where the ASF allowlist check parses every `.yml` as it is (#3189).
+  Every value put into a workflow is validated first; the reviewers are two to six release-manager logins the user gives (`repo_health.hardening.publish`), with past release managers from the mail archive offered as candidates for an ASF project.
+  Under `asf` the environment and the no-bypass tag-update ruleset go into `.asf.yaml` and the release-managers team and the tag-creation ruleset into an INFRA ticket draft, as `.asf.yaml` names no team (H-ASF-01); under `self-admin` the no-bypass ruleset is H-RL-08's `repo-hardening-apply-settings` recipe (shared with H-BR-07) and the rest is by hand; under `delegated` it is one admin request draft.
+  For every profile it drafts the package owners' steps: the publisher to register per package, the registration script under `hardening-apply/scripts/` that fills in PyPI's form in the owner's own browser session (skipping projects that have it, stopping at PyPI's daily limit with a resume argument), and the retirement of the stored token after the first trusted upload, as an INFRA ticket draft (`asf`), an admin request draft (`delegated`) or by-hand steps (`self-admin`).
+  Magpie registers no trusted publisher, never runs the registration script, creates no environment, and files or sends nothing.
+- **Guided session.**
+  `hardening-guide` asks for a learning depth (`full`, `targeted` with the terms the user knows, or `brief`), infers the project type and target level for the user to confirm, runs the audit, and plans the GAP and UNKNOWN measures within the target by priority level, then category, then ID.
+  It walks the plan one measure at a time; *do it now* runs `hardening-apply` with all of apply's confirmations, and the guide changes no file, setting or configuration itself and never writes `repo-health-config.md`.
+  Every question offers *Pause here*; ASF wording is shown only under the `asf` profile.
+  A measure is `verified` only when a later audit reads it as PASS, and a resumed session is reconciled with a fresh audit before any measure is walked.
+- **Guide state and command.**
+  The `hardening_guide` block holds `status` (`active`, `paused`, `finished`), the learning choice, the `pointer` answer, profile, project type, target level, the plan with per-item status, `later`, `deferred` and the paused `step`; it holds no secret, token or setting value.
+  `repo-hardening-guide` changes it only through `start` (without a summary it saves the learning choice with an empty plan; `--replace` keeps the pointer answer), `mark`, `pause [--step N]`, `resume` (clears `step`), `reconcile`, `defer`, `pull` (the item is `pinned` and stays in the plan whatever the target), `set-learning`, `set-pointer`, `finish` and `discard` (removes only the guide block), and saves only a block that validates.
+  The opt-in memory pointer is written only to a store that follows the user across machines and carries no measure, result or plan.
+- **"Why it matters" sections.**
+  A measure page may carry a `## Why it matters` section with four paragraphs, in this order, each opening with its bold label and a whole sentence on the same line: **What it is.**, **What it protects.**, **If you skip it.**, **Before you turn it on.**
+  The catalogue validator (`--pages-dir`) checks the format of every section that is present; a page without one falls back to its title and the category page, and the guide says the detailed explanation is not written yet.
 - **Secrets.**
   No part of the family reads, prints or sets a secret value.
 - **Wording.**
@@ -163,6 +188,8 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 7. `vetted-op-cloud` refuses unknown operations and key-based credentials, strips credential fields, and the hook refuses direct provider CLI calls; `isolated-setup-verify` checks the deny rules and the `ask` rule.
 8. The preflight suggests the audit when the interval has passed or the fingerprint changed, records `last_suggested_at`, and never runs the audit.
 9. Under `self-admin`, an applied batch is read back and a second audit shows the changed measures as PASS.
+10. `hardening-guide` validates under `skill-and-tool-validate` and ships an eval suite; a paused session survives the end of the agent session and a resume re-reads the audit before continuing.
+11. The catalogue validator refuses a `## Why it matters` section whose four labelled parts are missing, out of order, or do not open with a whole sentence.
 
 ## Validation
 
@@ -191,6 +218,12 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
   <!-- gap-closes-when: none (narrative) -->
 - **No pilot has run.**
   The catalogue, configuration block, state file, audit, apply skill's file, settings and cloud draft steps (#3068), the cloud templates, the adopt flow, the documentation (#3069) and both eval suites have shipped; the pilots on an ASF, a `self-admin` and a `delegated` repository are tracked in [apache/magpie#2914](https://github.com/apache/magpie/issues/2914), and the status stays `proposed` until they run ([apache/magpie#2885](https://github.com/apache/magpie/issues/2885)).
+  <!-- gap-closes-when: none (narrative) -->
+- **The guide's teaching text is partial.**
+  `## Why it matters` is written for the critical and essential measures only; the standard, advanced and exemplary measures fall back to the category page, and the work continues a category at a time.
+  <!-- gap-closes-when: none (narrative) -->
+- **No pre-flight hint for a paused guide.**
+  The shared pre-flight suggests a fresh audit rather than saying a paused hardening guide is waiting.
   <!-- gap-closes-when: none (narrative) -->
 - **Open design questions.**
   One audit skill or one per category; whether a fingerprint change alone triggers a suggestion; the `share_state` default; batching of INFRA requests; whether the CI template ships first.

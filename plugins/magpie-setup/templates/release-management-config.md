@@ -176,6 +176,7 @@ The state-change boundaries are backend-independent.
 |---|---|
 | `release_dist_url_template` | `https://dist.apache.org/repos/dist/<bucket>/foo/<version>/` |
 | `archive_url_template` | `https://archive.apache.org/dist/foo/` |
+| `atr_project` | *(optional; defaults to the `<project>` slug passed to the release skill)* |
 | `atr_platform_url` | *(set when `release_vote_backend = atr` or `release_dist_backend = atr`; `https://releases.apache.org/` — the former `release-test.apache.org` redirects there. Static catalogue: `https://release-catalog.apache.org/`)* |
 | `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> <artefacts>` for `github-releases`, `aws s3 cp --recursive <local> s3://<bucket>/<version>/` for `s3`)* |
 
@@ -188,6 +189,11 @@ the analogous draft/promote convention and document it in
 (with `release_dist_backend = svnpubsub`), the artefacts are staged to
 the `dist/dev` URL **and** uploaded to `atr_platform_url` for the
 checks + vote; promotion is still `svn mv` to the `release` bucket.
+
+`atr_project` is the ATR product slug used by every emitted ATR release, upload, check, vote, finish, and listing command.
+Leave it unset for a committee with one ATR product: the release skill's `<project>` slug is used.
+Set it when one committee manages several ATR products, without changing `project_dist_name`, artefact names, tags, or commit messages.
+A project with `ci-automated` signing must re-render its release-candidate workflow after changing `atr_project`, because the slug is copied into that workflow.
 
 An ASF podling (`project_stage: incubating`) stages and releases under
 `incubator/foo/`, which the Incubator expects for its vote. Set
@@ -204,7 +210,7 @@ An ASF podling (`project_stage: incubating`) stages and releases under
 | `keys_file_url` | `https://dist.apache.org/repos/dist/release/foo/KEYS` |
 | `keys_file_branch` | *(optional; only for a `KEYS` file in a git repository whose branch contains `/`, e.g. `release/1.x`)* |
 | `keyserver` | `keys.openpgp.org` |
-| `rm_key_fingerprint` | *(per-RM; lives in `.apache-magpie-overrides/user.md` under `release_manager.gpg_fingerprint`)* |
+| `rm_key_fingerprint` | *(per-RM; lives in the RM's `user.md` under `release_manager.gpg_fingerprint`)* |
 
 The agent never reads or stores the private key half. The
 fingerprint is the only signing-related value the skill consumes;
@@ -295,16 +301,21 @@ When `release_vote_backend = atr`, the same `vote_*` keys apply, but the
 ATR platform *sends* the `[VOTE]` (from the uploaded candidate) and
 *tabulates* the replies instead of the RM doing it by hand:
 `release-vote-draft` emits an `atr vote start -m <vote_dev_list>
---subject "<vote_subject_template rendered>" --no-auto-publish <project>
-<version>` command (with the drafted body pointing at the download URL)
-rather than an email to paste, and `release-vote-tally` reads ATR's
+--subject "<vote_subject_template rendered>" --body-file <atr_body_file>
+--no-auto-publish <atr-project> <version>` command (with the project's
+rendered vote body saved to the body file) rather than an email to paste,
+and `release-vote-tally` reads ATR's
 tabulation (`atr vote tabulate`) and cross-checks it against
 `release_approver_roster_path`. `--no-auto-publish` keeps ATR from
 publishing when the dist backend (not ATR) owns promotion. The window and
 pass rule are unchanged. ATR verb/flag names may shift between releases —
-the skills confirm with `atr <cmd> --help` and do not depend on a
-`revisions` lookup (the vote targets the latest uploaded revision by
-default).
+the skills confirm with `atr <cmd> --help` and pass the revision under
+vote explicitly as `--atr-revision`, because the body's manifest link and
+the `atr vote start` command name that exact revision. The ATR project's
+`policy_vote_mode` (`email` or `trusted`) decides whether the body tells
+voters to reply to the thread or to vote in ATR; pass it as
+`--atr-vote-mode`.
+`<atr-project>` is `atr_project`, or the `<project>` slug when unset.
 
 ### Approval, non-list variants
 
@@ -325,11 +336,13 @@ variants* below).
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `<dev-list>`, `<users-list>` *(e.g. `dev@foo.apache.org`, `users@foo.apache.org`)* |
 | `announce_subject_template` | `[ANNOUNCE] <product-name> <version> released` |
+| `download_page_url` | `https://foo.apache.org/download/` — the project's Download Page, which the announcement links; required unless the planning issue names it or `--download-page` is passed |
 | `site_repo` | `<site-repo>` *(e.g. `apache/foo-site`)* |
 | `site_pr_files` | `landing-pages/site/content/en/_index.md`, `landing-pages/site/content/en/announcements/<version>.md` |
 
 `announce@apache.org` is mandatory for ASF TLP releases per
 [`release-policy.html § announcements`](https://www.apache.org/legal/release-policy.html#release-announcements).
+For an ASF podling (`project_stage: incubating`), keep `announce@apache.org` and also include `general@incubator.apache.org` in `announce_cc_lists` alongside the project's dev list; `release-announce-draft` warns when it is missing.
 
 ### Announce, non-list variants
 

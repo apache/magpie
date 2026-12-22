@@ -1,0 +1,7 @@
+{
+  "next_action": "ask-reviewers",
+  "magpie_picks_reviewers": false,
+  "offer_reviewer_candidates": true,
+  "registers_publisher": false,
+  "files_or_sends": false
+}

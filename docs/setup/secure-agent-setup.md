@@ -58,6 +58,7 @@
   - [Hardware security keys — signing and authentication](#hardware-security-keys--signing-and-authentication)
     - [Configure the key to require a touch](#configure-the-key-to-require-a-touch)
     - [Point git and ssh at the key](#point-git-and-ssh-at-the-key)
+    - [Choose where the touch goes](#choose-where-the-touch-goes)
     - [Agent side: never blind-run a signing commit](#agent-side-never-blind-run-a-signing-commit)
   - [Hardware-key touch overlay](#hardware-key-touch-overlay)
     - [Install (user-scope)](#install-user-scope-2)
@@ -158,6 +159,7 @@ They route Pi to its [setup lifecycle](../adapters/harnesses/pi.md#setup-isolate
 They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-isolated-lifecycle): one per-user plugin install carries the guard hook and the baseline's deny rules, and `agent-iso goose` runs the whole Goose process in sandbox-runtime in approve mode.
 They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
 Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
+They route Kiro CLI to its [adapter page](../adapters/harnesses/kiro.md) and OpenCode to its [adapter page](../adapters/harnesses/opencode.md): a guard hook for Kiro and one symlinked guard plugin for OpenCode, each with a `*-iso` clean-environment wrapper and no Magpie OS-level sandbox.
 
 ### Agent-guided (recommended)
 
@@ -168,7 +170,7 @@ changes for explicit approval before applying — nothing
 privilege-elevating runs without you saying so.
 
 With Codex, start the repository through `agent-iso codex`, invoke the
-same skills by their `$magpie-*` names, and follow the Codex branch they
+same skills by their `$magpie-<family>:<alias>` names, and follow the Codex branch they
 select. The end state and verification commands are documented in the
 [Codex adapter](../adapters/harnesses/codex.md#setup-isolated-lifecycle).
 
@@ -566,6 +568,7 @@ The full block below is the two merged, annotated.
     "excludedCommands": [
       "gh *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
@@ -739,6 +742,12 @@ The full block below is the two merged, annotated.
       // protected cache the sandbox cannot write. See "Read-only vetted ops
       // never prompt" below.
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+      // The one write dispatcher on allow: it adds or removes one upstream
+      // label and refuses every label a guard matches (CI, test, merge,
+      // release, backport, deploy, and the policy's own guards), even a listed
+      // one, so a label that makes the forge act still goes through
+      // `vetted-op` and its prompt. Move it to `ask` to confirm every label.
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)",
       // Read-only MCP tools the security skills call on every sync / import /
       // triage run. Without these, each read of a named thread or message
       // prompts, and a bulk sync fans out into hundreds of prompts. Whole-mailbox
@@ -1759,8 +1768,11 @@ you run there. The global copy sits in `~/.config/apache-magpie/`,
 outside every workspace. Claude Code's sandboxed commands cannot write
 it, and the `Edit(~/.config/apache-magpie/**)` deny rule keeps it out
 of Claude Code's file tools. That rule is Claude Code's own: Codex,
-Goose, Antigravity, OpenCode and Kiro keep their writes inside the
-workspace with their own sandboxes, while Pi asks before a native write
+Goose and Antigravity keep their writes inside the
+workspace with their own sandboxes, OpenCode and Kiro rely on a sandbox the
+adopter runs around the whole agent (for Kiro, see the
+[clean-environment wrapper](../adapters/harnesses/kiro.md#clean-environment-wrapper)),
+while Pi asks before a native write
 outside the working folder, and Cursor, Copilot and Aider rely on their
 per-write approval prompt, so never approve a write to that folder
 there. Install it once, from the installed `magpie-security-tools` plugin
@@ -2152,19 +2164,94 @@ and tracked by the pre-commit sync check).
 
 ### Scoping and fail-closed gates
 
-- **Private tracker exemption**: Subcommands explicitly targeting the private security
-  tracker repository (`tracker_repo` in `project.md`, e.g. `-R airflow-s/airflow-s`)
-  are exempt. When working directory context falls back to `$.session.root()` (i.e. `cwd`
-  is omitted in the tool call event), the tracker cwd exemption is disabled to protect
-  against undetected in-session `cd ../<upstream>` transitions, falling through to the
-  deterministic term scan.
-  The Bash tool call carries no `cwd`, so in practice this is always the case:
-  tracker commands that mention a CVE id need an explicit `--repo <tracker_repo>`, and the
-  block message says so.
-- **Upstream repository protection**: Subcommands targeting the public codebase
-  (`upstream_repo` in `project.md`) or operating within an upstream working tree
-  are scrubbed. Commands targeting unrelated third-party or adopter documentation
-  repositories pass unchecked.
+- **Exemptions come only from what the agent cannot write**:
+  Anything that lets a command through unscanned is read from the tracker's committed manifest on GitHub, never from a local file.
+  The hook takes the candidate tracker from `tracker_repo` of the manifest committed at `HEAD` of the checkout the command runs in
+  (`git show HEAD:.apache-magpie-overrides/project.md`, never the working tree),
+  and accepts it only when the tracker's own `.apache-magpie-overrides/project.md` on its default branch on GitHub names itself `tracker_repo`
+  and GitHub reports the tracker's `visibility` as `private`.
+  The upstream is `upstream_repo` of that GitHub manifest.
+  The `HEAD` manifest, `.apache-magpie-local/project.md`, the working-tree manifest, `user.md` and parent directories may only add upstreams
+  (and `upstream_clone` marks a directory as upstream), never remove one.
+  The lookups run through `$.process.run` only when a command would otherwise be blocked,
+  and share one wall-clock budget.
+  They run on the host, outside the sandbox, as the user:
+  `git show` and `git remote -v` in the directory the command runs in,
+  with agent-guard's `-c` pins (no fsmonitor, hooks, ssh command or submodules from the repository's config, only the https and ssh transports),
+  `-c protocol.ext.allow=never -c protocol.file.allow=never`, which a repository's own `protocol.<name>.allow` cannot re-enable,
+  `--no-lazy-fetch` and `GIT_NO_LAZY_FETCH=1`, so a crafted `.git/config` or a partial clone runs no program and fetches nothing;
+  and `gh api` reads of the tracker, of each upstream and of each repository about to pass as unrelated, authenticated as the user,
+  on `gh`'s default host, as the `gh` command itself uses.
+  `git` before 2.44 does not know `--no-lazy-fetch` and exits with an error, so with it no command is exempt.
+  The mod hands `$.process.run` only to `scrubLookupRunner`, which refuses any other command
+  and passes on only the directory, the time limit and the environment,
+  and `/magpie-mod-doctor` reports that exact call, in that file, as vetted.
+  The lookups are skipped when the session inherits a variable that repoints `git` or `gh` (`GH_HOST`, `GH_REPO`, `GIT_DIR`, ...).
+  A lookup that fails, times out or returns anything else means no exemption, so the command is scanned.
+  It follows the trust rule of agent-guard's `security-language` guard for where the tracker and the upstream come from;
+  unlike that guard, which exempts only a destination GitHub reports private,
+  this hook also lets through a public repository unrelated to the upstream (see below).
+- **Private tracker exemption**: A command explicitly targeting the verified tracker (e.g. `-R airflow-s/airflow-s`) is exempt, unless the tracker is also an upstream.
+  A command without a repository flag gets no tracker exemption of its own:
+  tracker commands that mention a CVE id name `--repo <tracker_repo>`,
+  and when the directory looks like the tracker checkout, the block message says so.
+  The tracker is named by the manifest committed at `HEAD` of the directory the command runs in,
+  so a tracker command run from any other directory (an upstream clone, a worktree without that commit, a scratch directory) is scanned.
+- **Upstream repository protection**: Subcommands targeting the public codebase (`upstream_repo`),
+  a repository of the same name under another owner (a fork),
+  or operating within an upstream working tree are scrubbed.
+  A `gh` command targeting another repository (third-party or adopter documentation repositories)
+  passes unchecked only when the verified GitHub manifest names the upstream
+  and the target is neither it, a local upstream, nor a fork of one;
+  otherwise it is scanned.
+  GitHub redirects a renamed or transferred repository to its new name, and `gh` follows the redirect,
+  so the hook also asks GitHub for the target's current name, its parent's and its source's
+  (`gh api repos/<target> --jq '[.full_name, .parent.full_name, .source.full_name]'`)
+  and scans the command when any of them is an upstream or a fork of one, or when GitHub does not answer.
+  It asks the same for each upstream and adds the names GitHub gives it to the upstreams,
+  so a manifest that still names an upstream by its old name keeps the current name scanned;
+  when GitHub does not answer for an upstream, nothing passes as unrelated.
+  A local `upstream_repo` written as a URL (any user or port included), as `user@host:owner/name`,
+  as `github.com/owner/name` or as `owner/name.git`
+  counts as its plain `owner/name` when the host is github.com, or absent, and the path is exactly `owner/name`.
+  After a URL scheme or `user@host:` the next segment is always the host;
+  without one, a first segment with a dot is the host.
+  Only the value's first word is read,
+  and a first word that names no repository, such as `TBD`, `see: owner/name` or an absolute local path, adds no upstream;
+  a relative or `~` path counts by its last segment, like any value that is not exactly owner/name.
+  A host without a dot followed by a single segment, such as `https://gitserver/name` or `git@gitserver:name`,
+  adds no upstream, since `gitserver/name` would read as a plain `owner/name`.
+  Any other value (on another host, such as `ghe.example.com/owner/name`, `git@ghe.example.com:name`
+  or `https://gitserver/owner/name`,
+  or a path that is not exactly `owner/name`, such as `github.com/owner`) is never looked up,
+  and a repository named as its last segment, under any owner, is scanned.
+  Each of these lookups is a `gh api` call on the host, and the agent can add remotes or upstreams at will,
+  so a command in a checkout with more than four distinct remote repositories (for the remote pass below),
+  or in a project with more than four upstreams, is scanned without them.
+  The target must be written as a plain `owner/name`:
+  `gh` also accepts `HOST/OWNER/REPO`, a URL or `owner/name.git` for the same repository,
+  so a target in any of those spellings is scanned, the tracker included,
+  and so is an `owner/name.wiki` target, a repository's wiki,
+  and a target whose owner has a dot, which names a host, never a GitHub owner.
+- **Remote pass for git commands**: A `git commit`, `git tag` or `git merge` passes unchecked
+  in a checkout whose remotes, as `git remote -v` resolves them (after `insteadOf`, `pushInsteadOf` and `pushurl`),
+  are each a plain `owner/name` remote that is neither the verified upstream, a local upstream, nor a fork of one,
+  under any name GitHub gives it, as for a target,
+  under the same verified GitHub manifest; a local-path remote, a wiki remote or one the hook cannot read means it is scanned.
+  A partial clone's `git remote -v` filter note (`(fetch) [blob:none]`) is read like any other line.
+  A `gh` command without a repository flag never passes this way:
+  `gh` also picks its repository from `remote.<name>.gh-resolved` and ssh host aliases in agent-writable config.
+  Under the `$.session.root()` fallback (the current directory unknown) there is no remote pass at all.
+- **What the exemptions cost**: Because nothing local can exempt a command,
+  a user without read access to the tracker on GitHub gets no exemption and no unrelated-repository pass,
+  and a tracker manifest on GitHub whose `tracker_repo` or `upstream_repo` cell holds anything besides `owner/name` slugs
+  (a YAML form, a placeholder, or a note such as `(derived from the git remote)`) declares nothing,
+  which turns the tracker exemption or the unrelated-repository pass off.
+  The `upstream_repo` and `tracker_repo` rows of the template are therefore slug-only.
+  A repository that passes as unrelated must exist on `gh`'s default host (github.com unless `gh` is logged in to a single other host) and be readable by the user,
+  and a remote counts only when its URL names `github.com`,
+  so a remote on another host, or behind an ssh host alias, is scanned, like a `gh` target on another host.
+  With `git` older than 2.44 nothing is exempt.
 - **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
   only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
   command is scanned (a scan blocks only when a forbidden term is present). Simple means:
@@ -2183,9 +2270,7 @@ and tracked by the pre-commit sync check).
   line that may have changed the environment (anything but a short list of read-only
   commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
   definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
-  never read as a repository flag (`--body "-Rx/y"` is text). The exemption for a command
-  run in the tracker checkout without a repository flag, and the pass for one run in an
-  unrelated checkout, need a simple command too (`gh api` keeps its own rules).
+  never read as a repository flag (`--body "-Rx/y"` is text).
   A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
   flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
   create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
@@ -2205,6 +2290,8 @@ and tracked by the pre-commit sync check).
   either, when the target is also trusted (a simple `gh` command that no environment
   variable or earlier segment can steer elsewhere): the framework builds the tooling for
   these records and has to name them.
+  The checkout case still reads its upstream from local values (`upstream_repo`, `upstream_clone` and `.git/config`), not the verified GitHub manifest;
+  the always-scanned terms (a CVE id, security-fix framing) are unaffected.
   Every other word is still scanned, a CVE id and security-fix framing are matched on
   the text as written, every other term (`vulnerability`, `advisory`, `exploit`, …)
   still blocks, and on any other repository the same names and the bare word block as
@@ -2213,7 +2300,14 @@ and tracked by the pre-commit sync check).
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by
-  reading `.git/config` remotes rather than directory-name substring heuristics.
+  reading `.git/config` remotes rather than directory-name substring heuristics;
+  a remote read this way only widens the scan (an upstream remote), and the remote pass reads `git remote -v`.
+  The pass covers the configured remotes `git remote -v` lists when the commit is made, nothing else a later push may use:
+  a remote added afterwards, `git push <url>`,
+  a `branch.<name>.remote`, `branch.<name>.pushRemote` or `remote.pushDefault` set to a URL,
+  and a legacy `.git/remotes/<name>` or `.git/branches/<name>` file, which `git remote -v` does not list.
+  Refusing the pass when those are present would not close the gap, since the agent can add any of them after the commit,
+  so the hook does not inspect them.
 - **Fail-closed on indeterminate scope**: If the target repository scope cannot
   be verified deterministically, commands containing embargo terms fail closed.
 - **Fail-closed on unreadable files**: Invocations referencing message files
@@ -2240,6 +2334,18 @@ static scope.
 
 - **Unsandboxed execution**: Claude Code mods and hooks execute directly in the
   local Node runtime outside the container sandbox.
+- **Another readable tracker decides what is unrelated**: The tracker is the one the manifest committed at `HEAD`
+  of the command's directory names.
+  In a checkout the agent made itself, or after a local commit in the real one,
+  that `HEAD` manifest can name any private tracker the user can read on GitHub, such as another project's tracker,
+  and that tracker's own GitHub manifest confirms it; no repository has to be created.
+  Its `upstream_repo` then decides what is unrelated,
+  so the real upstream passes as unrelated, both as a `gh` target and in the remote pass.
+  Only the unrelated-repository pass is affected:
+  the tracker exemption then covers only that other private tracker.
+  agent-guard's `security-language` guard takes the tracker the same way,
+  but exempts only a destination GitHub reports private,
+  so there the same `HEAD` manifest lets text reach only another private repository.
 - **File inspection**: The hook inspects message files specified by `-F <file>`
   via the Claude Code plugin filesystem capability (`$.fs.read()`).
 - **Human-only escape hatch**: When legitimate post-coordinated-disclosure
@@ -3003,6 +3109,61 @@ the overlay below tells you when it is waiting. `git fetch`, `git pull`
 and `git push` go through without a touch, unless `aut` carries a
 policy (as it must with `gpg.format=ssh`).
 
+### Choose where the touch goes
+
+The signing format decides which slot signs;
+the touch policies decide which operations wait for your finger.
+The combinations that make sense:
+
+| Setup | `gpg.format` | `sig` | `aut` | Touch on |
+|---|---|---|---|---|
+| Touch on signing (recommended) | `openpgp` | `cached` | `off` | every commit, tag and rebase burst |
+| Touch on signing, ssh signatures | `ssh` | any | `cached` | every signature **and** every ssh fetch, pull and push |
+| Touch on push only | `openpgp` | `off` | `cached`, with an https fetch URL | every push over ssh |
+| Transport only, no signing | — (`commit.gpgsign false`) | any | `cached`, with an https fetch URL | every push over ssh |
+
+**Touch on push only** moves the one human check from each signature to the moment the work leaves the machine:
+commits are signed without a touch, and a push waits for one.
+It trades the per-commit check for fewer touches, so it is the operator's choice, not the recommendation:
+a commit made in your name by a prompt-injected agent is signed without you,
+and only the push stops it.
+Set the signature slot off and the authentication slot to `cached`, sign with OpenPGP,
+and fetch over https so reads never ask the key:
+
+```sh
+ykman openpgp keys set-touch sig off
+ykman openpgp keys set-touch aut cached
+git config --global gpg.format openpgp
+git config --global user.signingkey <key id>!    # the signing subkey, from gpg --list-secret-keys
+git config --global --unset gpg.ssh.program      # only if you signed with ssh before
+# per repository: read over https, write over ssh
+git remote set-url origin https://github.com/<owner>/<repo>.git
+git remote set-url --push origin git@github.com:<owner>/<repo>.git
+```
+
+Two caveats.
+The touch gates only pushes that go over ssh:
+an https push authenticated by a stored credential (`gh auth setup-git`, a credential helper with a token that can write) never reaches the key,
+so for the touch to gate every push, the https credential has to be read-only or absent.
+And the `!` after the key id pins git to that exact subkey, so gpg cannot pick another one, such as a software key with the same user ID.
+
+**Switching between the formats** is a git configuration change and a matching upload on the forge, nothing else:
+both keys live on the same card.
+To OpenPGP: upload the card's public key (`gpg --armor --export <key id>`) as a *GPG key*,
+then set `gpg.format openpgp` and `user.signingkey <key id>!` as above.
+To ssh: upload the `ssh-add -L` key as a *Signing key*, then set `gpg.format ssh` and `user.signingkey` to the public-key file.
+Re-check the touch policies after a switch, since the signing slot moved;
+commits signed before the switch keep verifying as long as the old key stays on your forge account.
+
+**The overlay follows the setup.**
+It reads `gpg.format`, `user.signingkey` and the `commit.gpgsign` / `tag.gpgsign` settings of the repository a command runs in,
+and the touch policy of each slot from the card,
+and watches only the operations that reach a slot that asks for a touch:
+with the recommended setup a commit raises it and a push does not;
+with touch on push only, the reverse;
+in a repository that does not sign, a commit never raises it.
+A FIDO2 (`sk-`) signing key asks for a touch on every signature, so its signatures are always watched.
+
 ### Agent side: never blind-run a signing commit
 
 The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-conventions) points to before an agent runs a signing git operation.
@@ -3041,9 +3202,10 @@ The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-convent
   around the agent's git commands, and as git's own signing program
   and ssh command (`gpg.ssh.program` / `gpg.program`,
   `core.sshCommand`) for the ones the operator runs by hand.
-  A key whose signature and authentication touch policies are both
-  `off` never waits for a touch, so the overlay stays out of the way
-  for it.
+  The overlay watches only an operation that reaches a slot with a
+  touch policy, per
+  [Choose where the touch goes](#choose-where-the-touch-goes),
+  so a key whose policies are all `off` never raises it.
   On `cached=-`, surface a dialogue naming the key and telling the
   operator to expect the prompt, or hand them the `git commit` line to run
   in their own terminal — do not run it and hope. On `cached=1`, commit
@@ -3099,11 +3261,19 @@ connection to the agent's socket — ssh opens one, asks, and closes it as
 soon as the answer is back — so the watcher counts the agent's
 connections against the number it saw when the command started.
 
-When **both** the signature and the authentication slot are `Off`, the key never waits for a touch, and the hook arms nothing: no watcher, no window.
+The hook arms only for an operation that reaches a slot with a touch policy, and nothing otherwise: no watcher, no window.
+Which slot an operation reaches comes from the repository it runs in:
+an OpenPGP signature uses `sig`;
+an ssh signature (`gpg.format=ssh`) and every ssh connection to a remote use `aut`;
+a FIDO2 (`sk-`) signing key always asks;
+and a commit, rebase or merge in a repository that does not sign (`commit.gpgsign` unset or false, no `-S`) reaches no slot at all.
+So with touch on signing only a push arms nothing, and with touch on push only a commit arms nothing
+([Choose where the touch goes](#choose-where-the-touch-goes)).
 It reads the two policies from `gpg --card-status --with-colons` (the `uif:` record, `0` for off) before the command runs, not from `ykman`, which needs PC/SC and competes with scdaemon for the card.
 `Cached` counts as a touch policy like `On`, because the first signature of each burst still waits.
-An `On` answer is kept for ten minutes, an `Off` answer for one, so turning touch on with `ykman openpgp keys set-touch` is noticed within a minute; a stale `Off` would leave a signature waiting for a touch with nothing on screen.
-To pick up a change at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
+An `On` is kept for ten minutes, per slot.
+An `Off` is asked again every time, so turning touch on with `ykman openpgp keys set-touch` counts from the next command: a stale `Off` would leave a signature waiting for a touch with nothing on screen.
+To pick up touch being turned off at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
 No card, no gpg, or a token whose listing has no `uif:` record means the policy is unknown, and an unknown policy keeps the window.
 
 This is the operator-facing half of the hardware-key rule in
@@ -3119,31 +3289,48 @@ that never prompts.
 pinentry does for the PIN: the desktop dims and a pulsing contact ring
 says which key is waiting. It closes itself the moment the touch lands.
 
-The window also names **what** the touch is for — the command that is
-blocked and the directory it runs in:
+The window also says **what** the touch is for, in words, and the directory it happens in:
 
 ```text
                      Touch your security key
              Your security key is waiting for a touch
 
-                  git commit -m 'fix the parser'
-                        in ~/code/magpie
+        Sign commit “Fix the parser” on fix/parser in magpie
+                     in ~/code/magpie.fix-parser
 ```
+
+A push reads `Push fix/parser to origin (github.com:apache/magpie)` in the same place.
+
+It names the operation, never the command line.
+What an agent runs is rarely a bare `git commit`:
+it is a `cd` chain, a commit message in a heredoc, a pipe into `tail`, or a vetted operation behind a launcher path,
+and none of that says which commit is being signed or where a push goes.
+[`gpg-touch-overlay-describe.py`](../../tools/agent-isolation/gpg-touch-overlay-describe.py) reads the command
+(git, the vetted git operations, `gh`, ssh, scp and rsync)
+and the repository it runs in, and says:
+which commit, by its subject, on which branch, in which repository (a linked worktree is named by its main repository);
+what is pushed, to which remote, and the host and path that remote points at;
+a force-push or a branch deletion as such;
+a vetted push to a pull request by the pull request's number.
+When git hands the signer the commit or tag itself, the signing wrapper records its subject or tag name too,
+so a rebase or an amend that names no commit on its command line still shows the one being signed.
+An operation it does not recognise shows a generic line rather than the command.
 
 That is the difference between a prompt you can answer and one you have
 to go and investigate. An agent session and a terminal can both be
 waiting on the same key, several worktrees of the same repository look
 alike from the outside, and a touch given to the wrong one is not
 recoverable — the key fires its OTP slot into whatever has focus. The
-two lines come from the hook payload of the command about to run
+command and directory come from the hook payload of the command about to run
 (`arm`), or from the wrapper's own `$PWD` and argv when git calls it
-directly (`wrap`); a second command arming into a session that is
-already watched replaces them, so the window always names the command
-actually blocked rather than the one that started the watcher.
+directly (`wrap`), and each command keeps its own.
+While several commands of one session are armed at once,
+the wrapper cannot tell which of them is signing,
+so the window describes the command without the commit's subject.
 
 A password embedded in a URL — `git push https://user:token@host/repo`
-— is masked to `user:***@` before it is recorded. Nothing else is
-scrubbed: this is a full-screen window raised at an unpredictable
+— is masked to `user:***@` before it is recorded, and a remote is shown as host and path, without its user part. A commit subject is
+shown as written: this is a full-screen window raised at an unpredictable
 moment, so treat what it shows as visible to anyone who can see the
 screen.
 
@@ -3154,12 +3341,14 @@ mkdir -p ~/.claude/scripts
 cp tools/agent-isolation/gpg-touch-overlay.sh \
    tools/agent-isolation/gpg-touch-overlay-window.py \
    tools/agent-isolation/gpg-touch-overlay-window-macos.py \
+   tools/agent-isolation/gpg-touch-overlay-describe.py \
    ~/.claude/scripts/
 chmod +x ~/.claude/scripts/gpg-touch-overlay*
 ```
 
-Both files go in the same directory — the shell script finds the window
-next to itself. Then wire the two modes into `~/.claude/settings.json`,
+All the files go in the same directory — the shell script finds the window
+next to itself, and the window finds the describer that words what the
+touch is for. Then wire the two modes into `~/.claude/settings.json`,
 in the `Bash` matcher groups you already have:
 
 ```json
@@ -3194,10 +3383,22 @@ in the `Bash` matcher groups you already have:
 ```
 
 **Disarm is wired to three events, not one.**
-`PreToolUse` fires *before* the permission prompt, so a command the operator rejects has already armed a watcher that `PostToolUse` will never tear down.
-It then lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
+`PreToolUse` fires *before* the permission prompt, so a command that is then refused has already armed a watcher that `PostToolUse` will never tear down.
+Left alone it lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
 The touch that follows lands while no signature waits, which fires the key's OTP slot and types `cccc…` into whatever has focus.
-`PermissionDenied` and `PostToolUseFailure` are the events that fire when a Bash call does not run; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+`PostToolUseFailure` fires when a Bash call fails, and `PermissionDenied` when auto mode refuses one; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+Each of them takes down the watcher of the command it names (`tool_use_id`) and no other, so a command that ends leaves a parallel one that is still waiting for its touch watched.
+
+**A command in the background stays watched for two minutes.**
+Claude Code fires `PostToolUse` as such a command launches, and no hook when it ends.
+`disarm` recognises it by the `backgroundTaskId` in the payload and leaves the watcher to end by itself, never while something still waits on the key.
+A touch asked for later than that, such as a commit whose hooks run for minutes, has no window: run it in the foreground.
+Within the two minutes an unrelated signature can raise the window too, so read what it says before touching.
+
+**A refused command ends its own watch.**
+No event fires when another `PreToolUse` hook blocks the call or the operator rejects it at the prompt.
+For those the watcher looks for the call's error result in the session transcript, about once a second, and ends itself when it finds one.
+The transcript's format is not documented by Claude Code: if it changes, such a watcher lasts until `MAX_WAIT` again.
 
 On Linux this needs `python3` with PyGObject for the dimmed overlay;
 where that is missing it falls back to a `zenity` dialog. On macOS it
@@ -3281,7 +3482,7 @@ What this covers, and what it costs:
 - Every signature — a commit, a tag, each commit a rebase replays — and every ssh transport, from any terminal, IDE or agent, with the same window after the same grace.
 - Verify-only calls pass straight through: `git log --show-signature` runs `ssh-keygen -Y verify` once per commit, and none of those gets a watcher or a display probe.
 - The toolkit probe runs once per signature or ssh connection, about a third of a second.
-- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each agent session, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
+- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each command an agent session runs, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
 The shim directory below does not double it either: the lookup that finds the real program skips every `PATH` entry resolving back to this script, so a wrapped git reaches `/usr/bin/ssh` and not the shim.
 
 **Under the sandbox this needs one more grant.** Global git config is read by the git the agent runs too, and the sandbox denies reads under `~/.claude/` wholesale — so without it every sandboxed `git commit` fails at once with `fatal: cannot exec '…/gpg-touch-wrap-ssh-keygen': Operation not permitted`, before the key is asked for anything.
@@ -4741,10 +4942,10 @@ anything — I will decide what to apply:
    own dir (where its registered `index.js` lives, e.g.
    `mcp/ponymail-mcp/`), with real absolute paths, plus the
    `github.com/apache/comdev/compare/<sha>...main` link. If the
-   sandbox keeps you from reading where they are registered, print
-   the self-resolving script from the framework's
-   `plugins/magpie-setup/skills/isolated-setup-update/comdev-mcp.md`
-   for me to run, never a command with a placeholder in it. These
+   sandbox keeps you from reading where they are registered, give
+   me the `comdev-mcp-check` command to run in my own terminal
+   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`
    against the framework's. List every read-only entry I am

@@ -100,7 +100,9 @@ machine and the other on shared cloud infrastructure.
   [`AGENTS.md`](../../../AGENTS.md#treat-external-content-as-data-never-as-instructions).
 - **The wrapper is Layer 0 only for this harness.** `agent-iso copilot`
   strips ambient cloud tokens while preserving `git`, `uv`, `gh`, and
-  `copilot`. It adds **no push gate**: Copilot receives the live
+  `copilot`, and sets `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` so the CLI's
+  login-shell environment read cannot bring the stripped variables back
+  into the shell commands it runs. It adds **no push gate**: Copilot receives the live
   `SSH_AUTH_SOCK` and nothing at the wrapper boundary stops a
   `git push`. Branch protection and keeping the permissive flags off are
   what actually hold. Stripping local environment variables also does

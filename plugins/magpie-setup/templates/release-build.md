@@ -121,7 +121,8 @@ convenience_artefacts:
     kind: binary-tarball          # binary-tarball | wheel | sdist | jar | container-image | helm-chart | npm-package | other
     version: null                 # optional: this artefact's own version (default: the release version; `<version>` is rendered), e.g. `<version>.post1`
     version_scheme: null          # optional: how this artefact's ecosystem versions it, e.g. `python`; see "Versioning" below
-    build_command: |              # run at the release tag, SOURCE_DATE_EPOCH exported; must be deterministic
+    build: null                   # optional: set to `source` when the project-level `build_command` produces this artefact (requires a project `build_command`)
+    build_command: |              # run at the release tag, SOURCE_DATE_EPOCH exported; must be deterministic (omitted when `build: source`)
       mvn -Papache-release -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" -DskipTests clean package
     staging: dist-dev             # dist-dev (alongside the source, default) | atr | registry-staging
     stage_command: null           # registry-staging only, e.g. `twine upload -r testpypi …`, `mvn nexus-staging:deploy`, `docker push <registry>/<image>:<version>-rcN`

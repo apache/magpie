@@ -1623,6 +1623,161 @@ def check_content_sync(ctx: Context) -> Outcome:
     return outcome
 
 
+# -- registry uploads (H-RL-08 to H-RL-13) ------------------------------------------------------
+
+#: Uploads to a package registry: the subset of publishing that trusted publishing covers.
+REGISTRY_RUN = re.compile(
+    r"\b(twine\s+upload|npm\s+publish|yarn\s+(npm\s+)?publish|pnpm\s+publish|cargo\s+publish|gem\s+push"
+    r"|mvn\b[^\n]*\bdeploy\b|gradlew?\b[^\n]*\bpublish|uv\s+publish|poetry\s+publish|flit\s+publish"
+    r"|hatch\s+publish)\b"
+)
+REGISTRY_ACTIONS = frozenset({"pypa/gh-action-pypi-publish", "js-devtools/npm-publish"})
+#: Triggers that can start a workflow from something other than a release tag.
+NON_TAG_TRIGGERS = ("pull_request", "pull_request_target", "schedule", "workflow_run", "merge_group")
+KEY_IMPORT = re.compile(r"\bgpg\b[^\n]*--import\b")
+TAG_VERIFY = re.compile(r"\bgit\s+(verify-tag|tag\s+(-v|--verify))\b")
+DISPATCH_RUN = re.compile(r"\bgh\s+workflow\s+run\b|createWorkflowDispatch|/dispatches\b")
+RUN_READ = re.compile(r"actions/runs/(?![^\s\"']*approvals)")
+APPROVALS_READ = re.compile(r"actions/runs/[^\s\"']*/approvals")
+SIGNATURE_VERIFY = re.compile(r"\bgpg\b[^\n]*--verify\b")
+CHECKSUM_VERIFY = re.compile(r"\bsha(256|512)sum\b|\bshasum\b|\.sha(256|512)\b")
+BYTE_COMPARE = re.compile(r"\bcmp\b|\bdiffoscope\b")
+
+
+def step_uploads(step: Map) -> bool:
+    """The step uploads to a package registry."""
+    return action_name(uses_of(step)) in REGISTRY_ACTIONS or bool(REGISTRY_RUN.search(run_of(step)))
+
+
+def job_uploads(job: Map) -> bool:
+    return any(step_uploads(step) for step in steps_of(job))
+
+
+def registry_uploads(ctx: Context) -> list[tuple[Workflow, list[tuple[str, Map]]]]:
+    """Each readable workflow with jobs that upload to a package registry, and those jobs."""
+    found = []
+    for workflow in ctx.readable:
+        jobs = [(job_id, job) for job_id, job in workflow.jobs() if job_uploads(job)]
+        if jobs:
+            found.append((workflow, jobs))
+    return found
+
+
+def workflow_runs(workflow: Workflow) -> list[str]:
+    """The ``run`` text of every step of every job of *workflow*."""
+    return [run_of(step) for _, job in workflow.jobs() for step in steps_of(job)]
+
+
+def upload_trigger_gaps(workflow: Workflow) -> list[str]:
+    """Why *workflow* can upload from something other than a release tag."""
+    gaps = [
+        f"{workflow.path}: upload workflow runs on {name}"
+        for name in NON_TAG_TRIGGERS
+        if name in workflow.triggers
+    ]
+    if "push" in workflow.triggers:
+        push = workflow.triggers["push"]
+        if not (isinstance(push, dict) and "tags" in push and "branches" not in push):
+            gaps.append(f"{workflow.path}: upload workflow runs on branch pushes")
+    return gaps
+
+
+def _no_uploads(outcome: Outcome) -> Outcome:
+    outcome.passed = "no workflow uploads to a package registry"
+    return outcome
+
+
+@check("H-RL-09")
+def check_tag_signature(ctx: Context) -> Outcome:
+    outcome = Outcome(unreadable=ctx.unreadable(include_actions=False))
+    uploads = registry_uploads(ctx)
+    if not uploads:
+        return _no_uploads(outcome)
+    for workflow, _jobs in uploads:
+        runs = workflow_runs(workflow)
+        if not any(KEY_IMPORT.search(run) for run in runs):
+            outcome.gaps.append(f"{workflow.path}: imports no signing keys")
+        if not any(TAG_VERIFY.search(run) for run in runs):
+            outcome.gaps.append(f"{workflow.path}: does not verify the release tag's signature")
+    outcome.passed = f"the release tag's signature is verified in {summarize([w.path for w, _ in uploads])}"
+    return outcome
+
+
+@check("H-RL-10")
+def check_upload_start(ctx: Context) -> Outcome:
+    outcome = Outcome(unreadable=ctx.unreadable(include_actions=False))
+    uploads = registry_uploads(ctx)
+    if not uploads:
+        return _no_uploads(outcome)
+    for workflow, _jobs in uploads:
+        filename = PurePosixPath(workflow.path).name
+        starters = [
+            other.path
+            for other in ctx.readable
+            if other is not workflow
+            and filename in other.text
+            and any(DISPATCH_RUN.search(run) for run in workflow_runs(other))
+        ]
+        if not starters:
+            outcome.gaps.append(f"{workflow.path}: no start workflow dispatches it")
+        if not any(RUN_READ.search(run) for run in workflow_runs(workflow)):
+            outcome.gaps.append(f"{workflow.path}: does not check the run that started it")
+    outcome.passed = (
+        f"uploads are started by a start workflow and check it: {summarize([w.path for w, _ in uploads])}"
+    )
+    return outcome
+
+
+@check("H-RL-12")
+def check_upload_identity(ctx: Context) -> Outcome:
+    outcome = Outcome(unreadable=ctx.unreadable(include_actions=False))
+    uploads = registry_uploads(ctx)
+    if not uploads:
+        return _no_uploads(outcome)
+    for workflow, jobs in uploads:
+        if scope_write(workflow.data.get("permissions"), "id-token"):
+            outcome.gaps.append(
+                f"{workflow.where(workflow.data.line_of('permissions'))}: id-token: write at workflow level"
+            )
+        upload_ids = {job_id for job_id, _ in jobs}
+        for job_id, job in workflow.jobs():
+            where = job_where(workflow, job_id)
+            if job_id in upload_ids:
+                if any(step_builds(step) for step in steps_of(job)):
+                    outcome.gaps.append(f"{where}: builds in the upload job")
+            elif scope_write(job.get("permissions"), "id-token"):
+                outcome.gaps.append(f"{where}: id-token: write on a job that does not upload")
+    outcome.passed = (
+        f"only upload jobs can request an identity token in {summarize([w.path for w, _ in uploads])}"
+    )
+    return outcome
+
+
+@check("H-RL-13")
+def check_voted_bytes(ctx: Context) -> Outcome:
+    outcome = Outcome(unreadable=ctx.unreadable(include_actions=False))
+    uploads = registry_uploads(ctx)
+    if not uploads:
+        return _no_uploads(outcome)
+    for workflow, _jobs in uploads:
+        runs = workflow_runs(workflow)
+        missing = [
+            what
+            for what, pattern in (
+                ("signature check", SIGNATURE_VERIFY),
+                ("checksum check", CHECKSUM_VERIFY),
+                ("byte-for-byte comparison", BYTE_COMPARE),
+            )
+            if not any(pattern.search(run) for run in runs)
+        ]
+        if missing:
+            outcome.gaps.append(f"{workflow.path}: no {', '.join(missing)} of the voted artefacts")
+    outcome.passed = (
+        f"final uploads are compared with the voted artefacts in {summarize([w.path for w, _ in uploads])}"
+    )
+    return outcome
+
+
 # -- contact and monitoring --------------------------------------------------------------------
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")

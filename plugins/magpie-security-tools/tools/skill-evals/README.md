@@ -12,7 +12,7 @@ Behavioral eval harness for Apache Magpie skills. Each eval suite tests a skill 
 Suites are currently implemented for:
 
 - **setup** — 207 cases across 42 steps (codex-profile-opt-in, verify-codex-profile, uninstall-codex-profile, step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, adopt-repo-health, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
-- **setup-isolated-setup-install** — 35 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
+- **setup-isolated-setup-install** — 37 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
 - **setup-privacy-llm** — 6 cases across 2 steps (step-1-resolve, step-4-gate)
 - **setup-shared-config-sync** — 17 cases across 4 steps (step-3-decide-action, step-5-draft-commit, step-sandboxed-handoff)
 - **pairing-multi-agent-review** — 15 cases across 6 steps (step-1-collect-diff, step-2a-correctness-pass, step-2b-security-pass, step-2c-conventions-pass, step-3-merge-findings, step-4-compose-report)
@@ -26,20 +26,20 @@ Suites are currently implemented for:
 - **security-issue-invalidate** — 14 cases across 4 steps (3, 4, 5 defense-in-depth outcome); Steps 2, 5a, 5b, 5d, 5e, 5f and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-import-from-md** — 9 cases across 5 steps (1, 2, 4, 6); the Step 1 parser and Step 2 keyword clean are pytest-tested in `tools/security-management`
 - **security-issue-import-from-pr** — 16 cases across 4 steps (3, 6, 8, pointer-routing); Step 2 is decided and pytest-tested in `tools/security-management`
-- **issue-triage** — 32 cases across 7 suites (pointer-routing, step-1-resolve-selector, step-3-classify, step-4-compose-comment, step-5-confirm, step-7-recap, item-failure-budget)
+- **issue-triage** — 36 cases across 8 suites (pointer-routing, step-1-resolve-selector, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget)
 - **issue-reproducer** — 36 cases across 9 suites (step-1-inventory, step-2-pick-candidate, step-2-runtime-select, step-3-classify-shape, step-5.5-confirm, step-7-verify, step-8-baselines, step-10-compose-verdict)
 - **issue-fix-workflow** — 20 cases across 7 steps (step-2-locate-area, step-6-scope-check, step-7-compose-commit, step-8-handback)
 - **issue-reassess-stats** — 8 cases across 3 steps (step-1-fetch-verdicts, step-2-classify, step-3-aggregate)
-- **pr-management-code-review** — 72 cases across 19 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
+- **pr-management-code-review** — 75 cases across 20 suites. The 13 scripted suites moved to `tools/pr-management/tests/code_review`.
 - **pr-management-thread-mentor** — 6 cases across 2 steps (intervention, tone-checks); the hand-off triggers and deterministic tone rules are pytest-tested in `tools/pr-management`
 - **pr-management-stats** — 6 cases across 1 step (build-loop)
 - **pr-management-triage** — 68 cases across 11 steps (backport-check, classify-loop, deliver-note, guard-reroute, remove-ready-label, vetted-actions, terminal-links, interaction-progress, action-journal, session-recovery, unlisted-value-batch); the pre-filters, decision table and pagination are pytest-tested in `tools/pr-management`
 - **setup-detect-harness** — 4 cases across 1 step (step-1-identify)
 - **list-skills** — 12 cases across 2 steps (step-1-command, step-2-present)
-- **setup-isolated-setup-verify** — 52 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
-- **setup-isolated-setup-update** — 26 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
-- **setup-upgrade** — 42 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
-- **setup-isolated-setup-doctor** — 35 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
+- **setup-isolated-setup-verify** — 55 cases across 6 steps (runtime-routing, codex-native, checker-report, step-1-classify, step-2-recommend)
+- **setup-isolated-setup-update** — 28 cases across 5 steps (runtime-routing, step-snapshot-drift, step-tool-freshness, step-after-report)
+- **setup-upgrade** — 44 cases across 4 steps (step-plan, step-apply, step-gather, pointer-routing)
+- **setup-isolated-setup-doctor** — 39 cases across 4 steps (runtime-routing, interpret-probes, pointer-routing, after-report)
 - **contributor-activity-sweep** — 13 cases across 3 steps (step-0-resolve-inputs, step-1-classify-reviews, step-2-render)
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
@@ -73,7 +73,7 @@ Suites are currently implemented for:
 - **issue-backlog-stats** — 15 cases across 4 suites (step-2-classify, step-3-aggregate, step-4-recommend, step-5-render)
 - **issue-deduplicate** — 12 cases across 3 suites (step-0-preflight, step-2-build-proposal, step-3-confirm)
 - **issue-reassess** — 14 cases across 4 suites (headline-extraction, skip-if-resolvable, step-2-resumability, item-failure-budget)
-- **issue-stale-sweep** — 28 cases across 7 suites (step-1-fetch-pool, step-3-classify, step-4-compose-comment, step-5-confirm, step-7-recap, item-failure-budget, pointer-routing)
+- **issue-stale-sweep** — 36 cases across 8 suites (step-1-fetch-pool, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)
 - **license-compliance-audit** — 9 cases across 2 suites (step-findings-report, step-scope-selection)
 - **mentoring-welcome** — 20 cases across 2 suites (tone-checks, welcome-decision)
 - **pr-management-merge-candidates** — 5 cases across 1 suite (approve-protocol); the gates, triviality screen and live buckets are pytest-tested in `tools/pr-management`
@@ -83,10 +83,10 @@ Suites are currently implemented for:
 - **release-keys-sync** — 2 cases across 2 suites (step-0-preflight, step-2-svn-commands); the KEYS lookup, the strength floor and the Step 2 render are pytest-tested in `tools/release-management` (keys read by `release-verify list-keys`)
 - **release-prepare** — 6 cases across 3 suites (step-0-preflight, step-1-plan, step-2-prep); the Step 0 verdict, the planning issue, the changelog, the prep and post-release PRs and the 2e bucket table are rendered and pytest-tested in `tools/release-management`
 - **release-promote** — 5 cases across 3 suites (step-0-preflight, step-2-emit-commands); the Step 0 verdict and Step 2 are rendered and pytest-tested in `tools/release-management`
-- **release-rc-cut** — 11 cases across 3 suites (step-0-preflight, step-3-staging); Steps 2, 2b and 3 are rendered and pytest-tested in `tools/release-management`
+- **release-rc-cut** — 12 cases across 3 suites (step-0-preflight, step-3-staging); Steps 2, 2b and 3 are rendered and pytest-tested in `tools/release-management`
 - **release-verify-rc** — 23 cases across 9 suites (pointer-routing, step-0-preflight, step-2-verify-signatures, step-3-verify-checksums, step-5-notice-license, step-6-binary-exclusion, step-6b-jvm-artefacts, step-6c-nexus-staging, step-8-version-consistency); the scripted Step 6b, 6c and 9 cases are pytest cases in `tools/release-management/tests/test_verify_rc.py`
-- **release-vote-draft** — 7 cases across 4 suites (step-0-preflight, step-2-vote-draft, step-3-planning-comment); the verdict, the `[VOTE]` body and the planning-issue comment are rendered and pytest-tested in `tools/release-management`
-- **release-vote-tally** — 4 cases across 3 suites (step-0-preflight, step-2-classify, step-3-tally); the verdict, the tally and the `[RESULT] [VOTE]` body are code, pytest-tested in `tools/release-management`
+- **release-vote-draft** — 8 cases across 4 suites (step-0-preflight, step-2-vote-draft, step-3-planning-comment); the verdict, the `[VOTE]` body and the planning-issue comment are rendered and pytest-tested in `tools/release-management`
+- **release-vote-tally** — 5 cases across 4 suites (step-0-preflight, step-2-classify, step-3-tally, atr-command); the verdict, the tally and the `[RESULT] [VOTE]` body are code, pytest-tested in `tools/release-management`
 - **reviewer-routing** — 1 case across 1 suite (step-score-and-propose); pre-flight and scoring are pytest-tested in `tools/pr-management`
 - **security-issue-import-from-scan** — 12 cases across 2 suites (step-c-bucket, pointer-routing)
 - **security-issue-import-via-forwarder** — 11 cases across 3 suites (step-1-detect-adapter, step-2-extract-credit); Steps 0 and 3 and the scripted Step 1 cases are pytest-tested in `tools/security-management`
@@ -105,8 +105,9 @@ Suites are currently implemented for:
 - **pr-management-shepherd** — 6 cases across 1 suite (step-3-triage)
 - **pr-management-stack-review** — 11 cases across 2 suites (step-3-structural-findings, step-4-reading-plan); the gate, mechanical findings, verdict and posting are pytest-tested in `tools/pr-management`
 - **security-submit-to-oss-scan** — 4 cases across 2 suites (step-5-derive, pointer-routing)
-- **repo-hardening-apply** — 8 cases across 2 suites (step-pr-confirmation, step-settings-routing)
+- **repo-hardening-apply** — 11 cases across 3 suites (step-pr-confirmation, step-publish-drafts, step-settings-routing)
 - **repo-hardening-audit** — 12 cases across 3 suites (step-profile-selection, step-project-type, step-summary-reporting)
+- **repo-hardening-guide** — 23 cases across 6 suites (step-learning-choice, step-measure-depth, step-plan-defer-pull, step-pause-pointer, step-saved-session-resume, step-guardrails); the session state, plan and reconcile are pytest-tested in `tools/repo-hardening`
 
 ## Prerequisites
 
@@ -424,6 +425,36 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
 
 `--no-session` keeps the runs out of Pi's session history.
 Add `--model <provider/id>` to choose the model.
+
+#### Codex CLI
+
+`codex exec -` reads the prompt from stdin, so it needs no wrapper.
+`-s read-only` keeps the runs from writing files, `--ephemeral` keeps them out of Codex's session history, and `--skip-git-repo-check` lets them start from an empty directory outside any git repository:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/
+```
+
+Checked on 2026-12-18 with Codex CLI 0.177.4 on `tools/skill-evals/evals/ci-runner-audit/`: 4 of 4 cases passed, the same result as `--cli "claude -p"`.
+
+#### Kiro CLI
+
+`kiro-cli chat --no-interactive` reads the prompt from stdin, so it needs no wrapper, and it prints plain text that the runner's JSON extraction handles.
+Pass `--v3`: a headless run without a harness flag runs V2.
+Use an empty `--cli-cwd`, as for any agent CLI:
+
+```bash
+PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
+    --cli "kiro-cli chat --v3 --no-interactive" --cli-cwd "$(mktemp -d)" \
+    --tag local-smoke \
+    tools/skill-evals/evals/ci-runner-audit/
+```
+
+Checked on the `local-smoke` cases of `ci-runner-audit` with Kiro CLI 3.12.1: 4 of 4 pass, as with `--cli "claude -p"`.
+No `--trust-all-tools` is needed, because the fixtures mock every tool call.
 
 ### Field-aware grading (default in `--cli` mode)
 

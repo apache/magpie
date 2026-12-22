@@ -163,6 +163,10 @@ CODEX_FAMILY_HOOKS = {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
+    "magpie-mentoring": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
     "magpie-pairing": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
@@ -172,6 +176,10 @@ CODEX_FAMILY_HOOKS = {
         "hooks": {},
     },
     "magpie-release-management": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
+    "magpie-repo-health": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
@@ -351,9 +359,13 @@ _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
 # install commands itself, since the blocked agent cannot run a skill for them.
 # Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
 _LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
+# Fail closed on an engine failure too: Claude Code and Codex run the command on any
+# exit but 2, so only the engine's own 0 or 2 passes and anything else blocks (#3106).
+_ENGINE_FAILED = "rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s)\\n' \"$rc\" >&2; exit 2"
 AGENT_GUARD_HOOK_COMMAND = (
     _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/launcher/magpie-python")
-    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" exec magpie-python -m agent_guard'
+    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" magpie-python -m agent_guard; '
+    + _ENGINE_FAILED
 )
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
 # from a skill's Bash call — but it is a substrate plugin for the *other* half of
@@ -416,6 +428,9 @@ SECURITY_TOOLS = {
     # under `.apache-magpie-overrides/evals/`. Its stdlib-only package is all
     # an adopter needs; the framework's suites stay out.
     "tools/skill-evals": "skill_evals",
+    # The comdev MCP checkout check `isolated-setup-update` check 5 hands the
+    # operator, run from their own terminal (it reads ~/.claude.json).
+    "tools/comdev-mcp-check": "comdev_mcp_check",
     # The repository-hardening audit: its catalogue and profile selection, and
     # the `repo_health.hardening` config loader it reads first.
     "tools/repo-hardening": "repo_hardening",
@@ -437,6 +452,38 @@ SECURITY_STATS_DASHBOARD_FILES = (
 )
 
 
+# Tool documents a skill reads while it runs, not background reading: comment
+# templates it fills in and posts, credit and allocation rules it applies, and
+# the parser template it copies. A marketplace install has no framework
+# checkout, so without a copy the step that needs one cannot run.
+SKILL_READ_TOOL_DOCS = (
+    "tools/cve-tool-vulnogram/allocation.md",
+    "tools/cve-tool-vulnogram/bot-credits-policy.md",
+    "tools/cve-tool-vulnogram/finder-credit-policy.md",
+    "tools/cve-tool-vulnogram/record.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-wrap-up-comment.md",
+    "tools/cve-tool-vulnogram/remediation-developer-fill-fields-comment.md",
+    "tools/body-field-contract/contract.md",
+    "tools/body-field-contract/formats/README.md",
+    "tools/body-field-contract/formats/_template.py",
+    "tools/body-field-contract/formats/_template.cases.jsonl",
+    "tools/github/issue-template.md",
+    "tools/github/operations.md",
+    "tools/github/project-board.md",
+    "tools/github/status-rollup.md",
+    "tools/gmail/draft-backends.md",
+    "tools/gmail/operations.md",
+    "tools/gmail/search-queries.md",
+    "tools/gmail/threading.md",
+    "tools/ponymail/tool.md",
+    "tools/privacy-llm/wiring.md",
+)
+
+
 # The scripts the secure setup copies into the user scope (~/.claude/scripts/,
 # ~/.claude/bin/, ~/.config/apache-magpie/): every framework source under
 # *Plain content diffs* in isolated-setup-update/script-inventory.md. Shipped
@@ -451,6 +498,7 @@ USER_SCOPE_SCRIPTS = (
     "tools/agent-isolation/gpg-touch-overlay.sh",
     "tools/agent-isolation/gpg-touch-overlay-window.py",
     "tools/agent-isolation/gpg-touch-overlay-window-macos.py",
+    "tools/agent-isolation/gpg-touch-overlay-describe.py",
     "tools/agent-isolation/hook-manager-shim.sh",
     "tools/agent-isolation/sandbox-add-project-root.sh",
     "tools/agent-isolation/sandbox-bypass-warn.sh",
@@ -474,6 +522,7 @@ def _security_tool_copies() -> dict[str, str]:
         "tools/gmail/asf-relay.md",
         "tools/scan-format/README.md",
         "tools/report-store/README.md",
+        *SKILL_READ_TOOL_DOCS,
         # The read-only gatherer agent `setup-isolated-setup-install` Step V.2
         # copies into ~/.claude/agents/. On a marketplace install it is copied
         # from the installed plugin (~/.claude/magpie/security-tools/...), never
@@ -829,6 +878,11 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
     return text.encode()
 
 
+# A link target a comment template leaves for the skill to fill in, such as
+# `RECORD_URL`: not a path, so it ships as it is.
+TEMPLATE_URL_RE = re.compile(r"[A-Z][A-Z_]*_URL")
+
+
 def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
     """Keep shipped links local and point framework links at their public source."""
     if src.name == "pyproject.toml":
@@ -841,6 +895,8 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         if ":" in target or target.startswith(("#", "/", "<")):
             return match.group(0)
         path, sep, fragment = target.partition("#")
+        if TEMPLATE_URL_RE.fullmatch(path):
+            return match.group(0)
         resolved = (src.parent / path).resolve()
         for src_rel in copies.values():
             source = Path(src_rel).resolve()
@@ -1384,6 +1440,14 @@ def check_codex_family_hooks(shared: dict) -> list[str]:
             f"as a Codex plugin; the upgrade check is wired in "
             f"{PLUGINS / 'magpie-setup' / CODEX_HOOKS_FILE} (remove it, or run --fix)"
         )
+    # A manifest outside CODEX_FAMILY_HOOKS is never regenerated, so it keeps the
+    # version it was written with and a release would ship it stale.
+    for path in sorted(PLUGINS.glob("*/.codex-plugin/plugin.json")):
+        if path.parent.parent.name not in CODEX_FAMILY_HOOKS:
+            errors.append(
+                f"{path}: not generated, so a version bump leaves it behind -- "
+                f"add {path.parent.parent.name} to CODEX_FAMILY_HOOKS and run --fix"
+            )
     for name, want_hooks in sorted(CODEX_FAMILY_HOOKS.items()):
         pdir = PLUGINS / name
         claude, claude_err = load_json(pdir / ".claude-plugin" / "plugin.json")
@@ -1579,6 +1643,139 @@ def families_from_frontmatter() -> dict[str, set[str]]:
         if m:
             fam.setdefault(m.group(1), set()).add(path.parent.name)
     return fam
+
+
+#: AP1 manifest fields copied from the root `plugin.json` into each generated
+#: family package; `name` and `description` are replaced per family.
+AP1_FAMILY_COPIED_FIELDS = (
+    "$schema",
+    "version",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "extensions",
+)
+#: Untracked / local-only artefacts never copied into a generated family package.
+_MATERIALIZE_SKIP_NAMES = frozenset({"__pycache__", ".pytest_cache", ".DS_Store"})
+_MATERIALIZE_SKIP_SUFFIXES = (".pyc", ".pyo")
+
+
+def ap1_family_manifest(family: str, root_ap1: dict) -> dict:
+    """The AP1 `plugin.json` for one family, derived from the root manifest."""
+    manifest = {key: root_ap1[key] for key in AP1_FAMILY_COPIED_FIELDS if key in root_ap1}
+    manifest["name"] = f"magpie-{family}"
+    manifest["description"] = f"Apache Magpie — {DESC.get(family, family + ' family skills')}"
+    ordered = {
+        "$schema": manifest.pop("$schema"),
+        "name": manifest.pop("name"),
+        "version": manifest.pop("version"),
+        "description": manifest.pop("description"),
+    }
+    ordered.update(manifest)
+    return ordered
+
+
+def _materialize_source_errors(sources: list[tuple[str, str, Path]]) -> list[str]:
+    errors: list[str] = []
+    for name, alias, src in sources:
+        if not (src / "SKILL.md").is_file():
+            errors.append(f"{name}: no skill directory '{alias}' for '{src}'")
+            continue
+        for path in sorted(src.rglob("*")):
+            rel = path.relative_to(src)
+            if any(part in _MATERIALIZE_SKIP_NAMES for part in rel.parts):
+                continue
+            if path.is_symlink():
+                errors.append(f"{src}: symlink {rel} is not allowed in a materialised family package")
+            elif not path.is_dir() and not path.is_file():
+                errors.append(f"{src}: unsupported file type at {rel}")
+    return errors
+
+
+def _copy_materialized_tree(src: Path, dest: Path) -> None:
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src)
+        if any(part in _MATERIALIZE_SKIP_NAMES for part in rel.parts):
+            continue
+        if path.name.endswith(_MATERIALIZE_SKIP_SUFFIXES):
+            continue
+        target = dest / rel
+        if path.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+            shutil.copymode(path, target)
+
+
+def materialize_family_plugins(dest: Path, fam: dict[str, set[str]] | None = None) -> list[str]:
+    """Write self-contained AP1 family plugin directories under ``dest``.
+
+    Each ``magpie-<family>/`` gets a closed-field AP1 ``plugin.json`` derived
+    from the root manifest and real copies of its skills, with no symlinks.
+    Existing output is replaced only when ``dest`` holds nothing but the
+    family directories this run owns.
+    """
+    fam = fam if fam is not None else families_from_frontmatter()
+    root_ap1, err = load_json(AP1_MANIFEST)
+    if err:
+        return [err]
+    errors: list[str] = []
+    if root_ap1.get("$schema") != AP1_SCHEMA:
+        errors.append(f"{AP1_MANIFEST}: $schema is {root_ap1.get('$schema')!r}, expected {AP1_SCHEMA!r}")
+    extra = sorted(set(root_ap1) - AP1_FIELDS)
+    if extra:
+        errors.append(f"{AP1_MANIFEST}: fields not permitted by AP1: {', '.join(extra)}")
+    missing = [
+        key for key in ("version", "author", "homepage", "repository", "license") if not root_ap1.get(key)
+    ]
+    if missing:
+        errors.append(f"{AP1_MANIFEST}: missing {', '.join(missing)}")
+    if errors:
+        return errors
+
+    expected_names = {f"magpie-{family}" for family in fam}
+    dest_resolved = dest.resolve()
+    plugins_resolved = PLUGINS.resolve()
+    if dest_resolved == plugins_resolved or plugins_resolved in dest_resolved.parents:
+        return [f"{dest}: refusing to write inside {PLUGINS}/"]
+    if dest.exists():
+        if not dest.is_dir():
+            return [f"{dest}: output path exists and is not a directory"]
+        unexpected = sorted(path.name for path in dest.iterdir() if path.name not in expected_names)
+        if unexpected:
+            return [f"{dest}: refusing to replace unexpected entries: {', '.join(unexpected)}"]
+
+    sources: list[tuple[str, str, Path]] = []
+    for family, skills in sorted(fam.items()):
+        name = f"magpie-{family}"
+        for alias, _skill in sorted(aliases_for(family, skills).items()):
+            sources.append((name, alias, PLUGINS / name / "skills" / alias))
+    source_errors = _materialize_source_errors(sources)
+    if source_errors:
+        return source_errors
+
+    if dest.exists():
+        for child in sorted(dest.iterdir()):
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+    dest.mkdir(parents=True, exist_ok=True)
+    for family, skills in sorted(fam.items()):
+        name = f"magpie-{family}"
+        plugin_dir = dest / name
+        skills_dir = plugin_dir / "skills"
+        skills_dir.mkdir(parents=True)
+        (plugin_dir / "plugin.json").write_text(
+            json.dumps(ap1_family_manifest(family, root_ap1), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        for alias, _skill in sorted(aliases_for(family, skills).items()):
+            _copy_materialized_tree(PLUGINS / name / "skills" / alias, skills_dir / alias)
+    return []
 
 
 def check_setup_preflight_package() -> list[str]:
@@ -2032,8 +2229,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --fix, exit 1 when drift was found (catches newly created untracked files under prek)",
     )
+    ap.add_argument(
+        "--materialize-dir",
+        type=Path,
+        metavar="DIR",
+        help="write self-contained AP1 family plugin packages under DIR and exit",
+    )
     ap.add_argument("files", nargs="*", help="(ignored; present for pre-commit)")
     args = ap.parse_args(argv)
+
+    if args.materialize_dir is not None:
+        if args.fix or args.fail_on_change:
+            ap.error("--materialize-dir cannot be combined with --fix or --fail-on-change")
+        errors = materialize_family_plugins(args.materialize_dir)
+        if errors:
+            for e in errors:
+                print(f"  - {e}", file=sys.stderr)
+            return 1
+        print(f"Materialized AP1 family plugins under {args.materialize_dir}")
+        return 0
 
     fam = families_from_frontmatter()
     if args.fix:

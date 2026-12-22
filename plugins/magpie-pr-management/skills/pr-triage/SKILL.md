@@ -364,7 +364,7 @@ and a maintainer can allow one handle for one note with
 
 **Step 0 — pre-flight:** run the checks in [`prerequisites.md`](prerequisites.md); an auth / collaborator-access failure stops the run, the label and session-cache checks degrade gracefully.
 Read the viewer login with `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage [--policy-from <checkout>] viewer`.
-With `repo:<owner>/<name>` set, every `vetted-op-read` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
+With `repo:<owner>/<name>` set, every `vetted-op-read`, `vetted-op-label` and `vetted-op` call of this skill, in this file and the files it links, takes `--policy-from <checkout>` (that repository's checkout) right after `--caller`.
 
 **Step 0.7 — backport check:** only when `backport_branches` is configured — the spec is in [`backport-check.md`](backport-check.md). The classifier sets backport-branch PRs aside for it.
 

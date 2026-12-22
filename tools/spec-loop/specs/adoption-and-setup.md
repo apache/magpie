@@ -679,7 +679,7 @@ committed version with drift detection.
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
   the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488); a pinned snapshot uses
+  with exit 2 when the launcher is missing (#2488) or the engine exits with anything but 0 or 2 (#3106); a pinned snapshot uses
   the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
 - **Staged guard engine on snapshot installs.** Every snapshot-install guard
   registration (the Claude Code `settings.local.json` hook, Codex, Copilot
@@ -719,6 +719,15 @@ committed version with drift detection.
   `verify` 8h.1 checks the wiring with `grok inspect --json`, warns on no
   guard or a duplicate one, and asks the operator for one allowed and one
   denied shell command as the live check.
+- **Kiro guard without a snapshot.** The Kiro hook
+  (`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`, matcher
+  `shell`) has no snapshot version to match, so it loads the copy that
+  `~/.local/share/apache-magpie/kiro/agent-guard/current` names, staged by
+  `tools/agent-guard/stage-engine.sh kiro` from a clone of the release tag or
+  the SHA-512-verified source archive
+  (`docs/setup/staged-guard-engine.md#kiro-without-a-snapshot`);
+  `MAGPIE_AGENT_GUARD_SRC` overrides it; a missing launcher, no engine, or an
+  engine exit other than 0 or 2 blocks with exit 2 (#3087).
 - **Overrides are agent-readable Markdown** under
   `.apache-magpie-overrides/`, consulted at runtime and merged before
   default behaviour ([pairing/correctability is the model]).
@@ -1348,9 +1357,16 @@ committed version with drift detection.
     or `./.mcp.json`), prints only resolved paths, and skips a checkout
     whose origin is not `apache/comdev`, that is off `main`, or whose fetch
     failed; a refresh only fast-forwards to the checked `origin/main`,
-    and the "run this again with refresh=" hint is printed only when at least one checkout is behind
+    and the "run this again with --refresh" hint is printed only when at least one checkout is behind.
+    When the sandbox hides the registration, the skill reads the `comdev_mcp`
+    part of `vetted-op-read host-probes` first, which compares each checkout with
+    `apache/comdev` `main` without a prompt (#3148). The operator runs the
+    `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
+    `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
+    terminal only to refresh a checkout that `differs`, or when an older
+    vetted-ops refuses `host-probes`; it reads only `~/.claude.json`
     (#2199, #2202, #2765;
-    `plugins/magpie-setup/skills/isolated-setup-update/tests/test_comdev_mcp.py`).
+    `tools/comdev-mcp-check/tests/test_comdev_mcp_check.py`).
 45. In Claude Code, a session whose permission mode is `bypassPermissions`
     gets the `!!! PERMISSIONS SKIPPED` system message at session start and
     on every prompt, with or without mods (session start read from the

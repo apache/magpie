@@ -13,9 +13,11 @@
   - [Configuration](#configuration)
   - [CLI](#cli)
     - [A value the policy does not list](#a-value-the-policy-does-not-list)
+    - [The label dispatcher](#the-label-dispatcher)
     - [Where do the dispatchers start from?](#where-do-the-dispatchers-start-from)
     - [The protected uv cache](#the-protected-uv-cache)
     - [Is the policy approved?](#is-the-policy-approved)
+    - [What the sandbox hides: host-probes](#what-the-sandbox-hides-host-probes)
     - [Adding the framework's grants in one step](#adding-the-frameworks-grants-in-one-step)
     - [One resolution, also used by the guard](#one-resolution-also-used-by-the-guard)
     - [Saving a read instead of printing it](#saving-a-read-instead-of-printing-it)
@@ -160,9 +162,10 @@ written as though it does. Concretely: allowlisting `vetted-op *` on the strengt
 of a read-only caller name grants **every** operation in the catalogue, because
 the next invocation can name a different caller.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no skill invoked in the session (back to the last slash command that starts one) names in its own files.
-The agent chooses its own `Skill` calls, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
-It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no running skill names in its own files.
+In Claude Code the running skills are those invoked in the session back to the last slash command that starts one; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
+It allows whenever it cannot tell which skill is running, and other harnesses do not enforce per-caller scoping, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
 command and argv cannot change which binary is running. The entry points have distinct permissions:
@@ -286,6 +289,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step 1b: upstream PRs that mention the tracker, and the
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
+                           # Before `fix released`: whether the fix is on the release branch.
+                           "repo-file",
                            # The release-plan store: the plan's release manager and
                            # cut date, and the tracker added to it (a confirmed write);
                            # with the upstream-issue backend, the public planning
@@ -398,7 +403,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            "repo-file", "repo-file-text",
                            # Rejections ledger: find the ledger issue, and the threads it already records.
-                           "issue-list-label", "issue-comments-contain"]
+                           "issue-list-label", "issue-comments-contain",
+                           # After a stopped batch: whether an unknown rollup entry was posted.
+                           "issue-comments"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
@@ -483,7 +490,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "pr-view-with-body", "pr-triage-recovery-state", "pr-triage-comment-receipt",
                            "pr-add-label", "upstream-label-list", "pr-remove-label", "pr-draft", "pr-ready",
                            "pr-comment", "pr-update-branch", "run-rerun-failed", "run-rerun",
-                           "workflow-approve", "pr-close"]
+                           "workflow-approve", "pr-close", "pr-reopen"]
 "pr-management-code-review" = ["viewer", "upstream-permission", "pr-review-context",
                                "pr-files", "pr-diff", "pr-comments", "pr-reviews",
                                "pr-checks", "pr-list", "pr-list-label",
@@ -638,10 +645,43 @@ plain space as its only whitespace, no `,` `"` or `\`, and no Unicode control,
 format or line-separator character, whatever the pattern allows. The patterns
 are checked when the policy loads: one that does not compile, or that matches
 the empty string (`.*`, `''`), is refused, so a pattern is always a real
-constraint. The milestone list may be replaced entirely by its patterns. No
-other list takes patterns, and the policy refuses one that tries: labels reach
-`gh` list flags and search qualifiers, and logins have their own format check,
-so both stay listed by name.
+constraint. The milestone list may be replaced entirely by its patterns.
+`upstream_labels` takes patterns the same way (below). No other list does, and
+the policy refuses one that tries: the tracker's `labels` drive the security
+lifecycle, and logins have their own format check, so both stay listed by name.
+
+**Upstream labels: families, the repository's own labels, and the guard.** An
+upstream label (the `label` of `pr-add-label`, `pr-remove-label`,
+`repo-issue-add-label`, `repo-issue-remove-label` and the label-filtered reads)
+is admitted when `upstream_labels` names it. Two opt-ins widen that, both for
+plain names only:
+
+- `upstream_labels_patterns`: full-match patterns, as for milestones, so a
+  label family such as `area:[a-z-]+` or `family:[a-z-]+` needs no entry per label.
+- `upstream_labels_from_repo = true`: any label the upstream repository already
+  defines, read with `upstream-label-list` just before the call, and only when
+  neither the list nor a pattern decided. A label the repository lacks is
+  refused, so this never creates one, and only an exact spelling matches:
+  the label that passed the guard is the one `gh` gets. A list that cannot be read admits nothing.
+
+Neither route admits a **guarded** label to a write: one that makes the forge
+act, such as starting CI with the project's secrets, merging, releasing,
+backporting or deploying. `upstream_labels_guarded` lists the guard patterns
+(searched anywhere in the label; add `(?i)` for any case). Without the key the
+defaults apply: `ci` and `test`/`tests`/`testing` as words, and `merg`,
+`release`/`releasing`, `backport` and `deploy` anywhere, so `use project ci`, `safe to test`
+and `automerge` are guarded and `latest` is not. A guarded label still passes
+when `upstream_labels` names it exactly: that entry is the policy author's
+decision that the agent may apply it. `upstream_labels_guarded = []` turns the
+guard off. A read that only filters by a label is not guarded.
+
+```toml
+upstream_labels = ["ready for maintainer review", "use project ci"]
+upstream_labels_patterns = ['area:[a-z-]+', 'kind:[a-z-]+']
+upstream_labels_from_repo = true
+# Replaces the defaults:
+# upstream_labels_guarded = ['(?i)\bci\b', '(?i)ok to run']
+```
 
 A value missing from a list is refused with exit `5` and a JSON line naming the
 key to add it to; see
@@ -785,6 +825,26 @@ The allowlist is unchanged: only the user widens it, by editing the policy and r
 Skills handle exit `5` with the shared
 [`unlisted-value-ask`](https://github.com/apache/magpie/blob/main/tools/dev/blocks/unlisted-value-ask.md) block.
 
+### The label dispatcher
+
+`vetted-op-label` adds or removes one upstream label without a prompt.
+It is `vetted-op` with everything but `pr-add-label`, `pr-remove-label`, `repo-issue-add-label` and `repo-issue-remove-label` made unreachable,
+whatever the policy grants the caller, and with one more refusal:
+a label any guard matches is refused even when `upstream_labels` names it exactly.
+The guards are the framework's defaults (`ci`, `test`, `merg`, `release`, `backport`, `deploy`; see
+[Configuration](#configuration), *Upstream labels*) plus the policy's `upstream_labels_guarded`,
+so a policy that narrows or empties its guards relaxes `vetted-op`, never this entry point.
+Such a label (one that starts CI with the project's secrets, merges, releases or deploys) still runs through `vetted-op`, behind the prompt.
+Everything else is the same as `vetted-op`: the caller's grant, the approved policy only (`--config` refused), the unlisted-value offer (exit `5`),
+and the agent-guard rules a skill contributes for `pr-add-label`, which see a `vetted-op-label` call as they see a `vetted-op` one.
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label 123 "area:scheduler"
+```
+
+It belongs in `sandbox.excludedCommands` and in `permissions.allow`, or in `ask` for an operator who wants every label change confirmed;
+the write dispatchers' `vetted-op *` ask rule does not match it.
+
 ### Where do the dispatchers start from?
 
 ```bash
@@ -847,6 +907,34 @@ It prints one JSON object and nothing else: `policy` (the discovered path, or `n
 - It exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so the check never prompts.
 
 When `approved` is `false`, the user reviews the policy and approves it again in their own terminal, with the command under [Configuration](#configuration).
+
+### What the sandbox hides: host-probes
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read host-probes
+# {"rc": {".bashrc": {"state": "absent"}, ".zshrc": {"state": "read", "sources": ["$HOME/.config/apache-magpie/agent-iso.sh"], "alias_claude_iso": false}},
+#  "uv_config": {"state": "read", "cache_dir": "/Users/me/.local/share/uv-host/cache"},
+#  "agent_iso": {"state": "same", "copy_sha256": "…", "source_sha256": "…"},
+#  "comdev_mcp": {"state": "read", "upstream_main": "e35c…", "servers": [{"server": "ponymail", "server_dir": "/Users/me/code/comdev/mcp/ponymail-mcp", "root": "/Users/me/code/comdev", "head": "e35c…", "upstream": "e35c…", "state": "current"}]}}
+```
+
+`setup-upgrade`, `setup-isolated-setup-update` and `setup-isolated-setup-verify` need a few facts that sit in files the sandbox denies, and used to hand the user a command to paste for each.
+`host-probes` reads them outside the sandbox and prints one JSON object of derived facts, never a file's content:
+
+| Key | Reads | Reports |
+|---|---|---|
+| `rc` | `~/.bashrc`, `~/.zshrc` | per file: `state`; the path each `agent-iso.sh` / `claude-iso.sh` source line names (at a line start or after `&&`, `\|\|`, `;`, `then`); whether `alias claude=claude-iso` is set |
+| `uv_config` | `~/.config/uv/uv.toml` | the `cache-dir` value only (the file can also hold index credentials), or `null` |
+| `agent_iso` | `~/.config/apache-magpie/agent-iso.sh` | `same`, `differs`, `absent`, `no-source` or `unreadable` against the `magpie-security-tools` plugin's copy, with both SHA-256 digests |
+| `comdev_mcp` | `~/.claude.json` | for each `ponymail` / `apache-projects` registration (an absolute `index.js` only, never a `.mcp.json`): whether its checkout is an `apache/comdev` clone on `main` at upstream `main` (`current`, `differs` with a compare link, `not-on-main`, `foreign-origin`, `not-a-checkout`, `unknown`) |
+
+- It is a read and writes nothing: the comdev comparison asks `https://github.com/apache/comdev.git` with `git ls-remote` from no checkout, instead of fetching into the user's.
+  Refreshing a checkout stays with `comdev-mcp-check --refresh`, which the user runs.
+- Every git call in a checkout runs with `core.hooksPath=/dev/null` and an empty `core.fsmonitor`, so nothing the checkout configures runs.
+- A file is opened non-blocking and read only when it is a regular file of at most 4 MiB, so a FIFO or a huge file cannot stall it; a value longer than 1024 characters or holding a control character is reported as `null`, never echoed.
+- It takes no option or parameter (exit `2` otherwise), so it cannot be aimed at another file, and exists on `vetted-op-read` only, which is allowlisted and excluded from the sandbox, so it never prompts.
+
+The skills save the object to their scratch directory with the file-writing tool (the excluded command line cannot carry a redirection) and pass it to the isolated-setup checker as `setup_preflight.isolated_verify check --host-probes <file>`, which decides checks 4 and 19b from it for the files it could not read.
 
 ### Adding the framework's grants in one step
 
@@ -1696,7 +1784,7 @@ On every dispatcher the directory must be a `checkouts` entry of your own
 found there must be an approved copy, and its upstream's table must list that
 checkout: `vetted-op-read` runs without a prompt, so it must not be pointed at
 an arbitrary directory, to probe the host or to read through another project's
-policy. `approval-status` and `source` refuse the option.
+policy. `approval-status`, `source` and `host-probes` refuse the option.
 
 `vetted-op-checks` is the one vetted-ops command that runs *inside* the
 sandbox (no `excludedCommands` entry names it, and a test keeps it that way):
@@ -1991,12 +2079,15 @@ anything still invoked directly:
 
 ```jsonc
 "permissions": {
-  // Only the READ dispatcher is allowlisted. Allowlisting `vetted-op` itself
-  // would grant every write in the catalogue, since --caller is argv.
+  // The READ dispatcher is allowlisted, and the LABEL dispatcher, which runs
+  // only the four label writes and refuses every guarded label (see "The label
+  // dispatcher"). Allowlisting `vetted-op` itself would grant every write in
+  // the catalogue, since --caller is argv.
   // One launcher form for skills and gatherer agents alike: it points uv at
   // the protected cache, so a sandboxed command cannot change what it runs.
   "allow": [
-    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)"
   ],
   "ask": [
     // The write dispatchers. Excluded from the sandbox below, so never `allow`.
@@ -2048,6 +2139,7 @@ fails the same way:
   "excludedCommands": [
     "gh *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
     "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
@@ -2127,10 +2219,10 @@ layer.
 
 Codex loads the plugin’s Claude-compatible `SessionStart` hook after hook trust review.
 The shared stable path remains `~/.claude/magpie/vetted-ops`; no Claude runtime is needed.
-Run `vetted-ops-codex-rules` from the installed tool to print fourteen native prefix rules (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
+Run `vetted-ops-codex-rules` from the installed tool to print the native prefix rules, an `allow` for `vetted-op-read` and a `prompt` for every other dispatcher under each supported launcher (absolute path only, never `~`), then review and install the output under `~/.codex/rules/magpie-vetted-ops.rules`.
 Run `vetted-ops-codex-rules --hook` to print the Codex-only PreToolUse hook that rewrites a lone `vetted-op-read` call in the `~` spelling skills use to that path before the rules see it (cloud reads, writes and compound commands are never rewritten); review it and add it to `~/.codex/config.toml` — never to Claude Code, which reads its `allow` as a permission grant.
 The renderer only prints; it never edits user policy.
-Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` and `vetted-op-cloud`.
+Both supported launchers allow only `vetted-op-read` and prompt `vetted-op`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op-grant`.
 Paths are absolute, with no version glob or general `uv` allow rule.
 
 These native rules provide Codex’s approval path for networked reads; they do not create a sandbox exclusion or a file-write deny.

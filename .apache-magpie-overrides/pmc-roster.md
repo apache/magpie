@@ -13,28 +13,23 @@
 
 # Apache Magpie: PMC roster
 
-**This file is a placeholder ahead of the release-management
-skill family landing.** None of the `release-*` skills exist
-yet, see
-[`docs/release-management/README.md`](../docs/release-management/README.md).
-The roster below is what `release-vote-tally` will read to
-classify each `[VOTE]` reply as binding (PMC member) or
-non-binding (committer / community).
+The PMC roster `release-vote-tally` reads to classify each `[VOTE]` reply
+as binding (PMC member) or non-binding (committer / community).
 
 PMC membership for Apache Magpie. Update every time a new PMC
 member is added per a `[VOTE]` thread on the project's private list
 or per a Board resolution removing a member. Authoritative source
-is the project's record under `<projects.apache.org>`; this file
+is the project's official committee roster
+(`https://whimsy.apache.org/roster/committee/magpie`); this file
 mirrors it so the tally skill can resolve a `From:` address without
-hitting the public LDAP every run.
+hitting LDAP every run.
 
 ## Roster
 
 | Apache ID | Name | Primary email | Binding since |
 |---|---|---|---|
-<!-- Derived 2026-09-27 from projects.apache.org committee `magpie` (chair: potiuk). -->
+<!-- Derived 2026-12-21 from projects.apache.org committee `magpie` (chair: potiuk). -->
 | `amoghdesai` | Amogh Desai | `amoghdesai@apache.org` | `2026-06-17` |
-| `akm` | Andrew Musselman | `akm@apache.org` | `2026-06-17` |
 | `kirs` | Calvin Kirs | `kirs@apache.org` | `2026-06-17` |
 | `csutherl` | Coty Sutherland | `csutherl@apache.org` | `2026-06-17` |
 | `clr` | Craig L Russell | `clr@apache.org` | `2026-06-17` |
@@ -53,6 +48,7 @@ hitting the public LDAP every run.
 | `rbowen` | Rich Bowen | `rbowen@apache.org` | `2026-06-17` |
 | `rzo1` | Richard Zowalla | `rzo1@apache.org` | `2026-06-17` |
 | `russellspitzer` | Russell Spitzer | `russellspitzer@apache.org` | `2026-06-17` |
+| `choo121600` | Yeonguk Choo | `choo121600@apache.org` | `2026-11-09` |
 | `tison` | Zili Chen | `tison@apache.org` | `2026-06-17` |
 
 A `[VOTE]` reply counts as binding when:

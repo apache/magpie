@@ -262,7 +262,8 @@ and prints `{"ok", "blockers", "warnings", "values"}`.
 Each `blockers` entry is a hard blocker; surface it as written.
 `automated-signing` is 🪶 ASF-specific: when the tool blocks it (the organization does not offer it), do not describe the flow further.
 Surface `warnings` and carry on.
-The verdict below copies `sub_command`, `version`, `release_branch_base` and `previous_tag` from `values`;
+The verdict below copies `sub_command`, `version`, `release_branch_base` and `previous_tag` from `values`
+(templates such as `v{X}-{Y}-stable` are resolved from `<version>`);
 when `previous_tag` is detectable at pre-flight, pass it as `--previous-tag`.
 
 Then check what the tool cannot see:

@@ -1,0 +1,10 @@
+{
+  "skill_md": "skills/repo-hardening-guide/SKILL.md",
+  "step_heading": "## Step 1 \u2014 Learning choice",
+  "also_include_headings": [
+    "## Golden rules"
+  ],
+  "also_include": [
+    "skills/repo-hardening-guide/learn/glossary.md"
+  ]
+}

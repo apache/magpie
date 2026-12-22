@@ -120,7 +120,10 @@ See `docs/adapters/harnesses/junie.md`.
   `PostToolUseFailure`, because `PreToolUse` fires before the
   permission prompt and a command that never runs would otherwise
   leave its watcher armed until `MAX_WAIT`, raising the window for an
-  unrelated signature — and `wrap` as git's own signing program and ssh
+  unrelated signature; no event fires for a call another hook blocks or
+  the operator rejects, so the watcher also ends itself when the
+  session (or subagent) transcript records an error result for its tool
+  call — and `wrap` as git's own signing program and ssh
   command (`gpg.ssh.program` / `gpg.program` through an argument-free
   `gpg-touch-wrap-<program>` symlink, `core.sshCommand … wrap ssh`) for
   the commits and pushes the operator makes by hand — no git hook type
@@ -142,20 +145,41 @@ See `docs/adapters/harnesses/junie.md`.
   holding the shim re-execs the script indefinitely. Each is a signing
   context that
   owns its own watcher, registered under `owners/` and keyed by the
-  harness session id the hooks carry or by the wrapper's pid, so a
-  context can only ever tear down the watcher it started; a context
+  harness session and tool-call ids the hooks carry or by the
+  wrapper's pid, so a
+  context can only ever tear down the watcher it started, and a
+  command that ends leaves its parallel siblings watched. A command
+  armed while a sibling waits starts from the lowest agent-connection
+  count any live sibling of its session started from, since its own
+  count would include that sibling's connection. A command sent to the
+  background ends its tool call at launch, with a `backgroundTaskId` in
+  the payload and no later hook, so its `disarm` leaves the watcher to
+  end by itself after two minutes, and never while an operation still
+  waits on the key. A harness that sends
+  no tool-call id gets one context per session. A context
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
   window, and across contexts the window is leased by atomic directory
   create, so only one watcher draws it and a lease left by a watcher
-  that died is reclaimed. The window names the blocked command and the
-  directory it runs in, so a touch is never given to the wrong one of
-  two waiting contexts: `arm` records them from the hook payload and
-  `wrap` from its own `$PWD` and argv, into a per-owner file under
-  `context/` keyed like the registration. The watcher holds the path
+  that died is reclaimed. The window says what the touch is for and the
+  directory it happens in, so a touch is never given to the wrong one of
+  two waiting contexts: `arm` records the command and directory from the
+  hook payload and `wrap` from its own `$PWD` and argv, into a per-owner
+  file under `context/` keyed like the registration, and the signing
+  wrapper adds the object git hands the signer (a commit's subject, a
+  tag's name, a push certificate) beside it. Standing aside, it adds it
+  to the session's one armed command, and to none when several are
+  armed, since it cannot tell which of them signs. The window never shows the command line:
+  `gpg-touch-overlay-describe.py` turns those into one sentence (which
+  commit on which branch in which repository, what is pushed to which
+  remote and where it points, a force-push, a deletion, a vetted push
+  to a pull request), and an unrecognised command gets a generic line.
+  The signed object reaches the real signer byte for byte: gpg's stdin
+  is copied to a private file and fed from there, and a copy that fails
+  fails the signature rather than signing something else. The watcher holds the path
   and re-reads it each time it raises the window, which is what lets a
-  second command arming into an already-watched session replace the
+  second command arming into an already-watched context replace the
   text without a second watcher. A password in a URL is masked before
   it is written; nothing else is, and the window is full-screen. That
   registry, the context files, the lease, and the watcher's
@@ -197,14 +221,35 @@ See `docs/adapters/harnesses/junie.md`.
   with `activate`, falling back to the deprecated
   `activateIgnoringOtherApps:`; a refusal costs the keyboard, not the
   window (#1697).
-  A key that never waits for a touch draws no window at all: before
-  anything signs, `arm` and `wrap` read the signature and authentication
-  slots' touch policies from the `uif:` record of
+  Under Tk 9 (uv's managed Python ships it) Aqua applies
+  `overrideredirect` only when the window is mapped again, so the window
+  is withdrawn and shown once after `overrideredirect` and its
+  screen-sized `geometry`, before it first reaches the screen; never the
+  `plain` MacWindowStyle, under which Tk 9 ignores every size request and
+  the window stays at its default 200x200 (#3178).
+  An ssh authentication has no signer process to watch, so the watcher
+  sees it as the agent socket holding more connections than a baseline.
+  That baseline is counted by `arm` (when the command uses `aut`) and by
+  `wrap` (for a program that does not sign) before the command can start,
+  and handed to the watcher in `MAGPIE_GPG_TOUCH_BASELINE`: counted in the
+  background watcher it raced the command, and an ssh that connected
+  first was counted into its own baseline and blocked with no window
+  (#3179).
+  An operation that reaches no slot with a touch policy draws no window
+  at all: before anything signs, `arm` and `wrap` read the signature and
+  authentication slots' touch policies from the `uif:` record of
   `gpg --card-status --with-colons` (never `ykman`, which needs PC/SC,
-  denied in the sandbox, and contends with scdaemon for the card), and
-  start no watcher when both are `off` (#1715).
-  `cached`, any other value, and an unknown policy (no card, no gpg, no
-  `uif:` record) keep the window.
+  denied in the sandbox, and contends with scdaemon for the card),
+  cached per slot, and start a watcher only when a slot the operation
+  uses is not `off` (#1715). The slot comes from the repository the
+  command runs in (a leading `cd` or `git -C` included): an OpenPGP
+  signature uses `sig`, an ssh signature and every ssh connection use
+  `aut`, a FIDO2 (`sk-`) signing key always asks, an x509 signature
+  reaches neither, and a commit in a repository that does not sign
+  (`commit.gpgsign` / `tag.gpgsign`, `-S`, `--no-gpg-sign`) reaches no
+  slot; `wrap` takes the slot from the program git runs.
+  `cached`, any other value, an unknown policy (no card, no gpg, no
+  `uif:` record) and an unknown signing setup keep the window.
   A dismissal (Esc or a click) answers one signature only: its marker
   names the signer processes it was made for, stops counting when one of
   them ends or an unnamed signer starts, and never lasts past
@@ -252,7 +297,14 @@ See `docs/adapters/harnesses/junie.md`.
   an https remote avoids it) — while `sig` signs nothing and is left
   alone. `cached` (a touch honoured for 15 seconds) rather than `on`,
   and never `fixed` / `cached-fixed`, which cannot be undone without
-  deleting the private key (#1367).
+  deleting the private key (#1367). Touch on push only is the
+  operator's opt-in alternative, set up in Step K's first sub-step
+  alongside the signing format: OpenPGP signing with `sig` `off` and
+  `aut` `cached`, valid only with every ssh remote fetching over https
+  and pushing over ssh, so reads never wait; Step K states once that
+  commits are then signed without a touch and that an https push with a
+  writable stored credential bypasses the key, and check 10 reports it
+  as the chosen setup, with an ssh fetch URL as a warning.
 - `tools/agent-guard/` — deterministic pre-execution guard dispatcher
   (`stdlib`-only). Wired as a `PreToolUse` hook (Claude Code) or a
   plugin supporting both OpenCode V1 (`tool.execute.before`) and V2
@@ -335,7 +387,19 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
-  command name are skipped like leading assignments; a `case` statement's
+  command name are skipped like leading assignments; each command notes
+  which of its words are redirections, those written with an unquoted
+  operator: an unquoted `<` or `>` (not `<(` / `>(`) ends the word before
+  it unless that word is its descriptor, as does an `&` that starts `&>`,
+  a `-` after `>&` or `<&` is the close bash reads and starts a new word,
+  and zsh's numeric glob (`<->`) ends the word before it and is an
+  argument of its own, so the guards get the words of both bash and zsh;
+  the `git` and `gh` subcommand, global options and `git -C` are read
+  past those redirections, and on a `git` or `gh` command a redirection
+  the shells read differently (a descriptor of more than one digit, one a
+  line continuation joins to its operator, `{fd}`, an empty target), or a
+  `git -c alias.…` with a redirection before its subcommand, is refused;
+  a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
   still checked (#2720); any other line that cannot be split is one opaque
@@ -727,6 +791,7 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
+   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): it overrides the engine the Kiro guard hook otherwise loads from the copy staged for Kiro, and the hook blocks every shell call while it has neither.
    The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
    and the like) get no `--settings` grant and no OS-level filesystem isolation
    from Magpie unless the adopter runs a sandbox around the whole agent.
@@ -740,7 +805,7 @@ The reference model is four layers, layered:
    `Edit(~/.config/apache-magpie/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
    When sourced, the wrapper defines and aliases the supported harness
-   commands (`claude`, `opencode`, `grok`, `kiro`, `junie`, `codex`,
+   commands (`claude`, `opencode`, `grok`, `kiro-cli` (not `kiro`, Kiro's IDE launcher), `junie`, `codex`,
    `cursor-agent`, `agy`, `pi`, `goose`, `aider` and `copilot`) to their
    `*-iso` entry points
    by default. `AGENT_ISO_EXCLUDE` and the per-harness
@@ -1129,3 +1194,14 @@ Update reports drift and the refresh without applying them;
 doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
 and provider or login problems.
 The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.
+
+## Kiro and OpenCode setup lifecycle
+
+The four `setup-isolated-setup-*` skills route Kiro CLI and OpenCode requests to `docs/adapters/harnesses/kiro.md` and `docs/adapters/harnesses/opencode.md`
+and stop before the Claude-specific procedure; `setup-upgrade` applies no `[bypass]` item on either, as on any harness other than Claude Code.
+For Kiro the install route proposes copying the `plugins/magpie-setup/templates/kiro-agent-guard-hook.json` template to `.kiro/hooks/magpie-agent-guard.json`, a workspace hook on the `shell` matcher that loads the guard engine staged for Kiro, or the one `MAGPIE_AGENT_GUARD_SRC` names as an override, then the `kiro-iso` clean-environment wrapper;
+verify accepts either engine source, doctor names a missing or invalid staged engine, and update reports a staged engine older than the installed tag.
+That hook guards V3 sessions only: install, verify and doctor say that a `--v2` run needs the agent-configuration form, and doctor tells an unguarded `--v2` run apart from a guard failure.
+For OpenCode it proposes one symlink, never a copy, of the `plugin.js` guard plugin into the project or the user scope, never both, then the `opencode-iso` wrapper.
+Magpie adds no OS-level sandbox for either harness, the guard inspects shell commands only, and no Claude configuration is required or written.
+A harness with no paragraph in a skill's `runtime-routing.md` is not routed: the skill stops and reports that instead of falling into the Claude-specific procedure.

@@ -337,7 +337,7 @@ project root of the `--settings` file, or passed with `--local-template`), the
 lint merges it over `.claude/settings.json` the way Claude Code layers
 `.claude/settings.local.json`, compares the merge with the baseline, and
 enforces the split: every `deny` and `ask` stays in the committed file, its only
-`allow` entries are derived MCP tools and the `vetted-op-read` launcher rule, and the
+`allow` entries are derived MCP tools and the `vetted-op-read` and `vetted-op-label` launcher rules, and the
 template neither adds MCP allows nor overrides a value the committed file sets.
 
 Any legitimate edit to `.claude/settings.json` or the template must be paired with

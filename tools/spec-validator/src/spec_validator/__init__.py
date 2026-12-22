@@ -67,6 +67,7 @@ import ast
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import override
 
@@ -102,6 +103,8 @@ _YAML_BLOCK_SCALAR_HEADERS: frozenset[str] = frozenset({"|", ">", "|-", "|+", ">
 # A YAML comment starts at a `#` that opens the value or follows a space or tab;
 # a `#` inside a word (`C# tooling`) is part of the value.
 _INLINE_COMMENT_RE = re.compile(r"(?:^|[ \t])#.*$")
+# A backtick fence's info string cannot contain a backtick (CommonMark).
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<fence>`{3,}(?=[^`]*$)|~{3,})")
 # A quoted scalar ends at its closing quote: `\"` escapes inside double quotes,
 # `''` inside single quotes. A comment may follow it after a space or tab.
 _QUOTED_RE = re.compile(r"""^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?:[ \t]+#.*)?$""")
@@ -161,25 +164,20 @@ def known_gap_bullets(text: str) -> list[tuple[int, str]]:
     """Every top-level bullet of the ``## Known gaps`` section, with its line.
 
     A bullet runs from its ``- `` line to the next top-level bullet or the end
-    of the section. Fenced code inside the section is skipped, so an example
-    predicate quoted in a code block is never read as a real one.
+    of the section. CommonMark fenced code is skipped, so fenced headings do
+    not delimit the section and fenced predicates are never read as real ones.
     """
-    lines = text.splitlines()
     in_section = False
-    fence = False
     bullets: list[tuple[int, list[str]]] = []
-    for number, line in enumerate(lines, start=1):
+    for number, (line, in_fence) in enumerate(_lines_with_fence_state(text), start=1):
+        if in_fence:
+            continue
         if line.startswith("## "):
             if in_section:
                 break
             in_section = line[3:].strip() == "Known gaps"
             continue
         if not in_section:
-            continue
-        if re.match(r"^ {0,3}(```|~~~)", line):
-            fence = not fence
-            continue
-        if fence:
             continue
         if line.startswith("- "):
             bullets.append((number, [line]))
@@ -619,12 +617,29 @@ def _spec_body(text: str) -> str:
     return text[bounds[1] + 5 :]
 
 
+def _lines_with_fence_state(text: str) -> Iterator[tuple[str, bool]]:
+    """Yield each line and whether it is part of a fenced code block."""
+    fence_char: str | None = None
+    fence_length = 0
+    for line in text.splitlines():
+        if fence_char is not None:
+            yield line, True
+            if re.fullmatch(rf" {{0,3}}{fence_char}{{{fence_length},}}[ \t]*", line):
+                fence_char = None
+            continue
+        opening = _FENCE_OPEN_RE.match(line)
+        if opening:
+            fence = opening.group("fence")
+            fence_char, fence_length = fence[0], len(fence)
+        yield line, opening is not None
+
+
 def extract_section_headings(text: str) -> set[str]:
     """Return the text of every ## heading in the spec body."""
     body = _spec_body(text)
     headings: set[str] = set()
-    for line in body.splitlines():
-        if line.startswith("## "):
+    for line, in_fence in _lines_with_fence_state(body):
+        if not in_fence and line.startswith("## "):
             headings.add(line[3:].strip())
     return headings
 
@@ -632,11 +647,10 @@ def extract_section_headings(text: str) -> set[str]:
 def get_section_body(text: str, section: str) -> str | None:
     """Return the content of a named ## section, or None."""
     body = _spec_body(text)
-    lines = body.splitlines()
     collecting = False
     collected: list[str] = []
-    for line in lines:
-        if line.startswith("## "):
+    for line, in_fence in _lines_with_fence_state(body):
+        if not in_fence and line.startswith("## "):
             heading = line[3:].strip()
             if heading == section:
                 collecting = True

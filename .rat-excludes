@@ -51,13 +51,13 @@ package-lock.json
 .python-version
 
 # Skill / eval data fixtures that carry no licence header
-**/probe.txt
 **/SYNC_CHECK.txt
 
 # Body-field conformance cases: JSON Lines, one case object per line, which
 # has no comment syntax to carry a header. The contract and the runners that
 # read them carry the ASF/SPDX header.
 tools/body-field-contract/**/*.jsonl
+plugins/magpie-security-tools/tools/body-field-contract/**/*.jsonl
 
 # Eval run journals: append-only JSON Lines, one record per live run
 # (tools/skill-evals/README.md § Recording runs). JSON carries no comment
@@ -78,8 +78,9 @@ tools/release-verify/tests/fixtures/gpg/FINGERPRINTS
 tools/release-verify/tests/fixtures/gpg/*.tar.gz
 tools/release-verify/tests/fixtures/gpg/*.tar.gz.asc
 
-# Grok project hook configuration — strict JSON cannot carry a license comment.
+# Grok and Kiro project hook configuration — strict JSON cannot carry a license comment.
 plugins/magpie-setup/templates/grok-agent-guard-hook.json
+plugins/magpie-setup/templates/kiro-agent-guard-hook.json
 plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json
 plugins/magpie-agent-guard/hooks/hooks.json
 

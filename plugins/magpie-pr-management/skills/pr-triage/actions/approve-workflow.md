@@ -54,7 +54,7 @@ If posting is refused, fails or cannot be confirmed, stop for this PR before clo
 
 ```bash
 ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-close <M>
-~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <M> "suspicious changes detected"
 ```
 
 If the close is refused or fails, surface it and stop for this PR before labelling it; never retry it with plain `gh`.

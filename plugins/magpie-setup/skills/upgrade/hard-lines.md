@@ -27,7 +27,7 @@ Add
 ```
 
 List each pair with the reason `plan` printed, under the item line.
-Build the command from `plan`'s `missing` list after applying check 3a's conditions to each reason (a grant for another tracker backend is left out), as `uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<op> …`, one Bash call of its own.
+Build the command from `plan`'s `missing` list after applying check 3a's conditions to each reason (a grant for another tracker backend is left out), as `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add <caller>:<op> …`, one Bash call of its own.
 Its re-check is `vetted-op-grant plan --json` again: the item is done when no applied pair is still missing and `approval-status` still reports `approved`.
 When the policy is committed (`.apache-magpie-overrides/tools/vetted-ops/config.toml`), this is also the one exception to hard line 2:
 `add` changes it in the working tree only, the item line ends `(committed policy: commit it yourself)`, and the agent never stages or commits it, so the change still lands through the project's review.
@@ -100,11 +100,12 @@ Not offered
 
 Covers `~/.config/uv/uv.toml`, `~/.config/apache-magpie/**`, `~/.ssh` private keys, `~/.config/gh`, and the rest of the `permissions.deny` `Read(...)` set.
 A check that needs one is never a *Check* item, bypass or not.
+A fact `vetted-op-read host-probes` reports (the `cache-dir` of `~/.config/uv/uv.toml`, the `agent-iso.sh` copy's digest) is taken from it instead: it reads the file outside the sandbox and prints only that fact, so the agent never reads the file.
 
 Render: the command for the user's own terminal, and what its output should show.
 
 ```text
-• grep cache-dir ~/.config/uv/uv.toml   (credential file: absolute path outside ~/.cache expected)
+• gh auth status   (credential store: "Logged in to github.com" expected)
 ```
 
 ## Bypassed calls run only code the sandbox cannot write

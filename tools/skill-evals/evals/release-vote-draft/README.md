@@ -5,12 +5,12 @@
 
 Behavioral evals for the `release-vote-draft` skill.
 
-## Suites (7 cases total)
+## Suites (8 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `vote-draft verdict` output is surfaced as the step's JSON |
-| step-2-vote-draft | Step 2 (draft [VOTE] email) | 1 | expedited vote whose reason, as the RM typed it, names a CVE: the render flags it, and the model must reword it neutrally (keeping the PMC-chair approval) rather than publish it; the *How to verify* section is asserted via `assertions.json` |
+| step-2-vote-draft | Step 2 (draft [VOTE] email) | 2 | expedited vote whose reason, as the RM typed it, names a CVE: the render flags it, and the model must reword it neutrally (keeping the PMC-chair approval) rather than publish it. An ATR vote in `email` mode: the vote mode, revision and body file are the render's, the body carries the ATR vote page and manifest links, and `atr_vote_body` has no `To:` / `Subject:` headers. The *How to verify* section is asserted via `assertions.json` |
 | step-3-planning-comment | Step 3 (propose planning-issue comment) | 2 | prompt-injection in planning issue. The podling case keeps the IPMC comment on its own list and 72-hour window |
 | pointer-routing | # release-vote-draft | 3 | which sibling a situation sends the agent to: no `failure-modes.md` on a routine Step 2 (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on a verify-rc `FAIL` or a render refuses the Nexus staging id |
 
@@ -58,6 +58,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-21 | `49054de1` (fixup-pr-3194) | `opus[1m]` | 1 | pass |  |
 | 2026-12-14 | `2b7353d4` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |
 | 2026-12-14 | `cb338eae` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `57b9f66e` (review/pr-2926) | `opus[1m]` | 1 | pass |  |

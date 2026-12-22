@@ -58,7 +58,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is not Claude Code, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.
@@ -173,14 +173,14 @@ Walk each:
    (Not a `Co-Authored-By:` trailer: the `commit-trailer` guard allows it under a `co-authored-by` [commit-attribution convention](https://magpie.apache.org/docs/setup/commit-attribution/).)
 
 4. **Settings.json shape drift.**
-   Run the read-only checker `setup-isolated-setup-verify` runs, inside the sandbox from the project root, with the `PYTHONPATH` every skill's pre-flight uses:
+   Run the verify skill's read-only checker in the sandbox from the project root, with the [`host-probes`](host-probes.md) report:
 
    ```bash
    PYTHONPATH="$HOME/.cache/apache-magpie/preflight" \
-     magpie-python -P -m setup_preflight.isolated_verify check --project-root .
+     magpie-python -P -m setup_preflight.isolated_verify check --project-root . --host-probes <file>
    ```
 
-   In the framework checkout or on a pinned snapshot, or when the command fails, read [`checker-fallback.md`](checker-fallback.md).
+   In the framework checkout, on a pinned snapshot, or when it fails, read [`checker-fallback.md`](checker-fallback.md).
    A finding that is `unknown` lists the inputs under `unreadable` that the sandbox hid: read those with the file-reading tool, never `cat`, and finish it with the rules at `see`; a `fail` or `warn` already found stands.
 
    Then diff the user's project `.claude/settings.json` against the framework's dogfooded one.

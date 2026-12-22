@@ -391,7 +391,7 @@ security-control file from reconcile.
 The one exception is missing grants for callers the policy declares, when
 the policy is approved and the installed vetted-ops has `vetted-op-grant`:
 propose the single
-`uvx --from ~/.claude/magpie/vetted-ops vetted-op-grant add <caller>:<op> …`
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add <caller>:<op> …`
 command built from them, with each pair's reason, as its own command.
 Its permission prompt is the user's approval; it adds only those pairs from
 the installed framework example and approves the result, so no `cp` or

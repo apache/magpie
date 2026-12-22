@@ -213,7 +213,7 @@ harness-neutral when it is `agnostic` or supports two or more harnesses.
 | `mode:Mentoring` | Agentic Mentoring — teaching-register issue/PR interventions + good-first-issue authoring |
 | `mode:Drafting` | Agentic Drafting — agent-authored fix, human-reviewed PR |
 | `mode:Pairing` | Agentic Pairing — developer-side dev-cycle skills with mentorship intrinsic |
-| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped auto-merge (off until Triage/Mentoring/Drafting run 2 quarters) |
+| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped fix-and-merge, every merge confirmed by a maintainer (off until Triage/Mentoring/Drafting/Pairing run 2 quarters) |
 | `mode:cross-cutting` | Spans multiple modes |
 | `mode:platform` | Substrate / infra — not a mode (sandbox, CI, validators) |
 
@@ -247,6 +247,7 @@ Capabilities for every skill currently in
 | `license-compliance-audit` | `capability:triage` |
 | `flaky-test-triage` | `capability:triage` |
 | `repo-hardening-audit` | `capability:triage` |
+| `repo-hardening-guide` | `capability:triage` *(walks a maintainer through the audit's findings by priority and proposes a disposition per measure; every change is handed to `repo-hardening-apply`)* |
 | `repo-hardening-apply` | `capability:fix` |
 | `reviewer-routing` | `capability:triage` *(scores the configured reviewer roster on area match, git-history familiarity, and open-review load; proposes a primary reviewer plus optional backup — read-only, propose-then-confirm)* |
 | `pr-management-merge-candidates` | `capability:triage` + `capability:review` *(screens the ready-for-review queue for trivial, all-gates-green PRs — triage; submits the maintainer's approve on per-PR confirmation — review)* |
@@ -375,6 +376,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/ponymail`](../tools/ponymail/) | `contract:mail-archive` + `contract:mail-source` | PonyMail public mail-archive substrate (ASF `lists.apache.org`); implements the `tools/mail-archive/` contract for archive reads and the `tools/mail-source/` contract for inbound list-traffic ingestion |
 | [`tools/scan-format`](../tools/scan-format/) | `contract:scan-format` | Adapter contract for security-scanner report formats (ASVS reference; `anthropic-oss-scanner` for scans delivered as one email); reads a scan's finding index + per-finding evidence for the `security-issue-import-from-scan` pipeline. |
 | [`tools/report-store`](../tools/report-store/) | `contract:report-store` | Contract for publishing summary reports by visibility class (`private`, `shareable-secret`, `local`): `local` (default), `github-wiki` through `tools/vetted-ops`, `gist`; a report built from a private source goes only to a `private` store; release plans are a second page kind, stored only in the private tracker's wiki. |
+| [`tools/comdev-mcp-check`](../tools/comdev-mcp-check/) | `substrate:setup` | Reports how far the comdev MCP checkouts (`ponymail`, `apache-projects`) registered in `~/.claude.json` are behind `apache/comdev` `main`, and with `--refresh <commit>` fast-forwards them to that reviewed commit and runs `npm install`; the operator runs it in their own terminal (`isolated-setup-update` check 5) |
 | [`tools/permission-audit`](../tools/permission-audit/) | `substrate:sandbox` | Audit + atomically edit Claude Code `permissions.allow[]` entries; backs `/magpie-setup:setup verify --apply-permission-audit` (check 8d) |
 | [`tools/adversarial-review`](../tools/adversarial-review/) | `substrate:review` | Runs other models' CLIs (Codex, Copilot, Antigravity, Pi, Grok, Goose, Claude) read-only over a change before its PR is created, and merges their findings into one advisory JSON report |
 | [`tools/vetted-ops`](../tools/vetted-ops/) | `substrate:sandbox` | Fixed, policy-scoped forge operations — a closed catalogue whose parameters can never become commands or flags, so one `allow` entry replaces the wildcard Layer 3 `ask` rules |
