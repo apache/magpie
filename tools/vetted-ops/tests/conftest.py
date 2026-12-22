@@ -25,10 +25,30 @@ from pathlib import Path
 
 import pytest
 
-from vetted_ops import config
+from vetted_ops import config, wiki
 from vetted_ops.config import DEFAULT_RELATIVE_PATH
 
 Discovered = Callable[[Callable[[list[str]], int], list[str], Path], int]
+
+
+@pytest.fixture(autouse=True)
+def clones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A home of the test's own for the wiki clones, never the account's."""
+    home = tmp_path / "clone-home"
+    home.mkdir()
+    monkeypatch.setattr(wiki, "clone_parent", _clone_parent_in(home))
+    return home
+
+
+def _clone_parent_in(home: Path) -> Callable[[], Path]:
+    real = wiki.clone_parent
+
+    def clone_parent() -> Path:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(wiki, "account_home", lambda: home)
+            return real()
+
+    return clone_parent
 
 
 @pytest.fixture()
