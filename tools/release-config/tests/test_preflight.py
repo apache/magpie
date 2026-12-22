@@ -18,7 +18,7 @@
 
 import pytest
 
-from conftest import BUILD_SOURCE_ONLY
+from conftest import BUILD_SOURCE_ONLY, WAVE_BUILD
 
 
 def blocked_on(result, fragment):
@@ -60,6 +60,52 @@ def test_rc_cut_dotted_versions_accepted(project, preflight, version):
 
 def test_rc_cut_calendar_version_accepted(project, preflight):
     assert preflight(project(), "rc-cut", "2026-10-06", "rc1")["ok"]
+
+
+def test_rc_cut_wave_uses_component_rc_numbers_without_a_global_rc(project, preflight):
+    result = preflight(project(build=WAVE_BUILD), "rc-cut", "2026-12-21")
+    assert result["ok"], result
+    assert result["values"]["rc_tag"] == "providers/2026-12-21"
+    assert result["values"]["release_components"][0]["rc_tag"] == "providers-amazon/9.0.0rc2"
+
+
+def test_rc_cut_wave_rejects_duplicate_component_names(project, preflight):
+    build = WAVE_BUILD.replace(
+        "    rc_tag: providers-amazon/<version><rcN>",
+        """    rc_tag: providers-amazon/<version><rcN>
+  - name: amazon
+    version: 10.0.0
+    rc_number: rc1
+    rc_tag: providers-amazon/<version><rcN>-second""",
+    )
+    blocked_on(
+        preflight(project(build=build), "rc-cut", "2026-12-21"),
+        "component names must be unique",
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fragment"),
+    [
+        ("rc_number: rc2", "rc_number: banana", "invalid rc_number 'banana'"),
+        ("version: 9.0.0", "version: 9.0 beta", "invalid version '9.0 beta'"),
+        (
+            "rc_tag: providers-amazon/<version><rcN>",
+            "rc_tag: providers/../amazon",
+            "invalid git tag ref 'providers/../amazon'",
+        ),
+        (
+            "| `wave_tag` | `providers/<version>` | |",
+            "| `wave_tag` | `providers/@{bad` | |",
+            "wave_tag has invalid git tag ref 'providers/@{bad'",
+        ),
+    ],
+)
+def test_rc_cut_wave_rejects_invalid_component_metadata(project, preflight, old, new, fragment):
+    blocked_on(
+        preflight(project(build=WAVE_BUILD.replace(old, new)), "rc-cut", "2026-12-21"),
+        fragment,
+    )
 
 
 def test_rc_cut_impossible_date_blocked(project, preflight):

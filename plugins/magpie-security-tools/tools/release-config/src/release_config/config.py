@@ -59,6 +59,7 @@ class BuildConfig:
     expected_artefacts: list[dict[str, str]] = field(default_factory=list)
     digest_set: list[str] = field(default_factory=list)
     convenience_artefacts: list[dict[str, Any]] = field(default_factory=list)
+    release_components: list[dict[str, Any]] = field(default_factory=list)
     template_example_skipped: bool = False
     # verify-rc: the free-form sections, parsed once here rather than read by the agent.
     optional_artefacts: list[str] = field(default_factory=list)
@@ -99,6 +100,7 @@ class BuildConfig:
             "reproducibility_source": self.reproducibility_source,
             "reproducibility_binaries": self.reproducibility_binaries,
             "convenience_artefacts": self.convenience_artefacts,
+            "release_components": self.release_components,
             "rat_config_path": self.rat_config_path,
             "rat_excludes_path": self.rat_excludes_path,
             "source_tree_validators": self.source_tree_validators,
@@ -243,6 +245,7 @@ def load_build(text: str | None) -> BuildConfig:
         "source_archive": "Source archive",
         "build_invocation": "Build invocation",
         "convenience_artefacts": "Convenience artefacts",
+        "release_components": "Release components",
         "expected_artefacts": "Expected artefact",
         "digest_set": "Digest set",
         "reproducibility_checks": "Reproducibility checks",
@@ -287,6 +290,8 @@ def load_build(text: str | None) -> BuildConfig:
         if "reproducibility" not in entry or entry["reproducibility"] in (None, ""):
             entry["reproducibility"] = build.reproducibility_binaries
         build.convenience_artefacts.append(entry)
+    fence = md.first_fence(sections["release_components"], "yaml")
+    build.release_components = md.parse_yaml_list(fence, "release_components") if fence else []
     return build
 
 

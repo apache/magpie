@@ -30,6 +30,7 @@ values they need are passed in as flags or returned for the skill to use.
 
 import argparse
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -174,9 +175,9 @@ def _dist_name(cfg: Loaded) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
-def _staging_url(cfg: Loaded, version: str | None, rc: str | None) -> str | None:
+def _staging_url(cfg: Loaded, version: str | None, rc: str | None, *, wave: bool = False) -> str | None:
     template = cfg.raw.get("release_dist_url_template")
-    if not isinstance(template, str) or not template or version is None or rc is None:
+    if not isinstance(template, str) or not template or version is None or (rc is None and not wave):
         return None
     return render_dist_url(template, version, rc, "dev", _dist_name(cfg))
 
@@ -225,6 +226,82 @@ def _convenience_versions(result: Result, cfg: Loaded, version: str | None, rc: 
             )
     if checks:
         result.values["convenience_versions"] = [{k: c[k] for k in ("name", "version", "version_scheme", "status")} for c in checks]
+
+
+def _has_control(value: str) -> bool:
+    return any(unicodedata.category(char) == "Cc" for char in value)
+
+
+def _valid_component_version(value: str) -> bool:
+    """Whether a component version is a concrete, single-token value."""
+    return bool(value) and not any(char.isspace() for char in value) and not _has_control(value) and "<" not in value and ">" not in value
+
+
+def _valid_git_tag(tag: str) -> bool:
+    """Apply git-check-ref-format's tag-ref rules without invoking Git."""
+    if (
+        not tag
+        or tag.startswith(("/", "-"))
+        or tag.endswith(("/", "."))
+        or "//" in tag
+        or ".." in tag
+        or "@{" in tag
+        or "\\" in tag
+        or "<" in tag
+        or ">" in tag
+        or any(char.isspace() or char in "~^:?*[" for char in tag)
+        or _has_control(tag)
+    ):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in tag.split("/"))
+
+
+def _release_components(result: Result, cfg: Loaded, wave: str | None) -> list[dict[str, str]]:
+    """Validate and resolve the optional per-component RC tag model."""
+    entries = cfg.build.release_components
+    wave_tag = cfg.build.value("wave_tag")
+    if not entries and not wave_tag:
+        return []
+    if not entries or not wave_tag:
+        result.block("release waves require both wave_tag and release-build.md § Release components")
+        return []
+    resolved: list[dict[str, str]] = []
+    names: list[str] = []
+    for index, entry in enumerate(entries):
+        name = str(entry.get("name") or "").strip()
+        component_version = str(entry.get("version") or "")
+        component_rc = str(entry.get("rc_number") or "")
+        template = str(entry.get("rc_tag") or "")
+        if not all((name, component_version, component_rc, template)):
+            result.block(f"release component {index + 1} requires name, version, rc_number and rc_tag")
+            continue
+        names.append(name)
+        if not _valid_component_version(component_version):
+            result.block(f"release component {name!r} has invalid version {component_version!r}")
+        if not versions.RC.fullmatch(component_rc):
+            result.block(f"release component {name!r} has invalid rc_number {component_rc!r}")
+        tag = _render(template, component_version, component_rc)
+        if not isinstance(tag, str) or not _valid_git_tag(tag):
+            result.block(f"release component {name!r} has invalid git tag ref {tag!r}")
+            tag = str(tag)
+        resolved.append(
+            {
+                "name": name,
+                "version": component_version,
+                "rc_number": component_rc,
+                "rc_tag": tag,
+            }
+        )
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        result.block(f"release component names must be unique; duplicate: {', '.join(map(repr, duplicates))}")
+    tags = [entry["rc_tag"] for entry in resolved]
+    rendered_wave_tag = _render(wave_tag, wave)
+    if not isinstance(rendered_wave_tag, str) or not _valid_git_tag(rendered_wave_tag):
+        result.block(f"wave_tag has invalid git tag ref {rendered_wave_tag!r}")
+    if rendered_wave_tag in tags or len(tags) != len(set(tags)):
+        result.block("wave_tag and component rc_tag values must be unique")
+    return resolved
 
 
 def _well_formed(url: str | None) -> bool:
@@ -286,9 +363,10 @@ def check_rc_cut(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
     version = _source_version(result, args)
     rc_raw = _positional(args, 1)
     rc = rc_raw if rc_raw and versions.RC.match(rc_raw) else None
-    if rc_raw is None:
+    wave_configured = bool(cfg.build.value("wave_tag") or cfg.build.release_components)
+    if rc_raw is None and not wave_configured:
         result.block(f"RC suffix missing; expected {versions.RC_SHAPE}")
-    elif rc is None:
+    elif rc_raw is not None and rc is None:
         result.block(f"RC suffix {rc_raw!r} does not match {versions.RC_SHAPE}")
     build = cfg.build
     if _require_file(result, cfg, BUILD):
@@ -326,6 +404,7 @@ def check_rc_cut(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
                 )
     _signing_consistency(result, cfg)
     _convenience_versions(result, cfg, version, rc)
+    components = _release_components(result, cfg, version)
     if build.template_example_skipped:
         result.warn("release-build.md § Convenience artefacts still holds the template example entry (name contains `<project>`); ignored")
     result.values.update(
@@ -335,8 +414,10 @@ def check_rc_cut(cfg: Loaded, args: argparse.Namespace, result: Result) -> None:
             "archive_reviewed": archive_reviewed,
             "allow_unreviewed_archive": bool(args.allow_unreviewed_archive),
             "signing_mode": cfg.signing_mode,
-            "staging_url": _staging_url(cfg, version, rc),
-            "rc_tag": f"{version}-{rc}" if version and rc else None,
+            "staging_url": _staging_url(cfg, version, None if components else rc, wave=bool(components)),
+            "rc_tag": _render(cfg.build.value("wave_tag"), version) if components else f"{version}-{rc}" if version and rc else None,
+            "wave_tag": _render(cfg.build.value("wave_tag"), version) if components else None,
+            "release_components": components,
         }
     )
 
@@ -750,6 +831,7 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
     if skill == "vote-tally" and cfg.is_asf and str(cfg.raw.get("project_stage")).strip().lower() == "incubating":
         common["vote_rosters"] = _vote_rosters(cfg)
     if skill == "rc-cut":
+        components = _release_components(Result(skill), cfg, version)
         return common | {
             "rc_number": rc,
             "build_command": build.build_command,
@@ -757,7 +839,7 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
             "digest_set": build.digest_set,
             "backend": cfg.raw.get("release_dist_backend"),
             "vote_backend": cfg.get("release_vote_backend"),
-            "staging_url": _staging_url(cfg, version, rc),
+            "staging_url": _staging_url(cfg, version, None if components else rc, wave=bool(components)),
             "signing_key_fingerprint": fingerprint or "",
             "release_branch": _resolve_release_branch(args.release_branch or cfg.raw.get("release_branch_base"), version),
             "git_upstream_remote": args.remote or cfg.get("git_upstream_remote"),
@@ -766,6 +848,8 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
             "source_archive_prefix": _render(build.value("source_archive_prefix"), version),
             "reproducibility_source": build.reproducibility_source,
             "reproducibility_binaries": build.reproducibility_binaries,
+            "wave_tag": _render(build.value("wave_tag"), version) if components else None,
+            "release_components": components,
         }
     if skill == "vote-draft":
         return common | {
