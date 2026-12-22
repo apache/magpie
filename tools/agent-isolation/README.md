@@ -46,8 +46,8 @@ aliases, all sharing the same `env -i` credential-strip core:
   filesystem isolation comes from the adopter's OS-level sandbox.
 - **`kiro-iso`** — launches Kiro CLI (the `kiro` name normalises to its
   `kiro-cli` binary, and sourcing aliases `kiro-cli`, not Kiro's IDE launcher `kiro`)
-  with the same clean env plus `MAGPIE_AGENT_GUARD_SRC` when set, which the Kiro guard
-  hook needs; like OpenCode, it gets no `--settings` grant and no OS-level filesystem
+  with the same clean env plus `MAGPIE_AGENT_GUARD_SRC` when set, which overrides the Kiro guard
+  hook's staged engine; like OpenCode, it gets no `--settings` grant and no OS-level filesystem
   isolation from Magpie.
 - **`junie-iso`** — launches Junie with the same clean env, requiring
   `~/.junie/sandbox.json` to deny credential reads, protect user/project config
