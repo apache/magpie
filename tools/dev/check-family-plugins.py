@@ -163,6 +163,10 @@ CODEX_FAMILY_HOOKS = {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
+    "magpie-mentoring": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
     "magpie-pairing": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
@@ -172,6 +176,10 @@ CODEX_FAMILY_HOOKS = {
         "hooks": {},
     },
     "magpie-release-management": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
+    "magpie-repo-health": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
@@ -1390,6 +1398,14 @@ def check_codex_family_hooks(shared: dict) -> list[str]:
             f"as a Codex plugin; the upgrade check is wired in "
             f"{PLUGINS / 'magpie-setup' / CODEX_HOOKS_FILE} (remove it, or run --fix)"
         )
+    # A manifest outside CODEX_FAMILY_HOOKS is never regenerated, so it keeps the
+    # version it was written with and a release would ship it stale.
+    for path in sorted(PLUGINS.glob("*/.codex-plugin/plugin.json")):
+        if path.parent.parent.name not in CODEX_FAMILY_HOOKS:
+            errors.append(
+                f"{path}: not generated, so a version bump leaves it behind -- "
+                f"add {path.parent.parent.name} to CODEX_FAMILY_HOOKS and run --fix"
+            )
     for name, want_hooks in sorted(CODEX_FAMILY_HOOKS.items()):
         pdir = PLUGINS / name
         claude, claude_err = load_json(pdir / ".claude-plugin" / "plugin.json")
