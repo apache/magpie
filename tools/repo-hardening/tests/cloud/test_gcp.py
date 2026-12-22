@@ -1125,6 +1125,20 @@ def test_gcp_sink_to_other_project_defers_only_the_destination() -> None:
     assert logging.destination_immutable is True
 
 
+def test_gcp_only_a_bigquery_destination_is_known_to_have_no_lock() -> None:
+    runner = RecordedRunner("audit_bucket_not_locked")
+    runner.result(SINKS)[2]["destination"] = "bigquery.googleapis.com/projects/acme-widget/datasets/audit"
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert isinstance(logging.retention_days, Unknown)
+    assert "BigQuery" in logging.retention_days.reason
+
+    # The host has to lead the destination: anywhere else it says nothing about the lock.
+    runner = RecordedRunner("audit_bucket_not_locked")
+    runner.result(SINKS)[2]["destination"] = "storage.googleapis.com/bigquery.googleapis.com/audit"
+    assert isinstance(_audit(runner).destination_immutable, Unknown)
+
+
 def test_destination_naming_this_project_by_number_is_this_project() -> None:
     runner = RecordedRunner()
     runner.result(SINKS)[2]["destination"] = (

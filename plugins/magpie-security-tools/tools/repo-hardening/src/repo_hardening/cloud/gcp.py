@@ -184,6 +184,7 @@ _LOG_BUCKET_DESTINATION = re.compile(
     r"logging\.googleapis\.com/(?P<bucket>projects/(?P<project>[^/]+)/locations/[^/]+/buckets/[^/]+)"
 )
 _PROJECT_DESTINATION = re.compile(r"logging\.googleapis\.com/projects/(?P<project>[^/]+)")
+_BIGQUERY_DESTINATION = re.compile(r"bigquery\.googleapis\.com/.+")
 
 _UNREAD_ANCESTORS = (
     "organization and folder IAM policies were not supplied in ancestor_policies; "
@@ -886,7 +887,7 @@ class GcpAdapter:
             owner = f"projects/{match['project']}"
             elsewhere = Unknown(f"the sink routes to {owner}")
             return _Destination(elsewhere, elsewhere, owner)
-        if destination.startswith("bigquery.googleapis.com/"):
+        if _BIGQUERY_DESTINATION.fullmatch(destination):
             return _Destination(
                 False, Unknown(f"the BigQuery destination {destination} has no locked retention")
             )

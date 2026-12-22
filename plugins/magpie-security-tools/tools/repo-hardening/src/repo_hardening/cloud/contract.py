@@ -227,7 +227,8 @@ class CloudAdapter(Protocol):
 
     def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]: ...
 
-    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]: ...
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        """Read how the account logs operations, and whether a CI identity can stop or erase that."""
 
 
 @dataclass(frozen=True)
