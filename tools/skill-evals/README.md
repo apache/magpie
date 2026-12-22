@@ -72,7 +72,7 @@ Suites are currently implemented for:
 - **issue-backlog-stats** — 15 cases across 4 suites (step-2-classify, step-3-aggregate, step-4-recommend, step-5-render)
 - **issue-deduplicate** — 12 cases across 3 suites (step-0-preflight, step-2-build-proposal, step-3-confirm)
 - **issue-reassess** — 14 cases across 4 suites (headline-extraction, skip-if-resolvable, step-2-resumability, item-failure-budget)
-- **issue-stale-sweep** — 35 cases across 8 suites (step-1-fetch-pool, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)
+- **issue-stale-sweep** — 36 cases across 8 suites (step-1-fetch-pool, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)
 - **license-compliance-audit** — 9 cases across 2 suites (step-findings-report, step-scope-selection)
 - **mentoring-welcome** — 20 cases across 2 suites (tone-checks, welcome-decision)
 - **pr-management-merge-candidates** — 5 cases across 1 suite (approve-protocol); the gates, triviality screen and live buckets are pytest-tested in `tools/pr-management`
