@@ -87,5 +87,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `b335d873` (feat/audit-log-hardening) | `opus[1m]` | 2 | `step-confirmations/case-3-central-trail-owner-named` failed 1 of 2 |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 2 | pass |  |

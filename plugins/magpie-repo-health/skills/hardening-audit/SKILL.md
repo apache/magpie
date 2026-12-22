@@ -301,13 +301,14 @@ When showing the summary:
 - **Confirmed rows.** A row listed as `PASS (confirmed)`, its `confirmation` set, passes on an owner's recorded word, not on a check: name who confirmed it and until when.
 - **Confirmations not applied.** Show each entry of that section with its reason (from the personal layer, expired, naming no one, or a measure that cannot be confirmed); its row keeps the checked status, so a personal confirmation never turns a row into PASS.
 - **Centrally owned rows.** An UNKNOWN row whose evidence reads `managed by <owner>` is run outside the project: name that owner and say the maintainer confirms the measure with them; it is not the maintainer's GAP.
+  Do not show the confirmation lines yet: they come once the owner has answered.
   When the evidence says the owner is not identified, say so and ask the maintainer who runs the logging.
 - **Nothing to check.** A PASS row whose evidence starts `nothing to check:` does not apply here (a user-owned repository, no GitHub Enterprise Cloud, or no cloud account configured, which comes from the cloud evaluator once it is run); show its reason, never as a setting the project has hardened.
 
 Recording a confirmation is the maintainer's change, through a reviewed PR to the committed `.apache-magpie-overrides/repo-health-config.md`; this skill never writes the config.
 A confirmation never stands in for a check the audit can make.
 Offer it only for an UNKNOWN row of a measure the catalogue marks `confirmable` (H-CL-13 to H-CL-15, H-MN-06, H-MN-07), once the maintainer has the owner's answer.
-For H-CL-13 to H-CL-15, offer it only when another team runs the logging: the evidence reads `managed by <owner>` or names a log store in another account, project or subscription, or, while the audit does not yet run the cloud evaluator, the maintainer says another team runs it.
+For H-CL-13 to H-CL-15, both must hold: the maintainer has the owner's answer (evidence naming the owner is not that answer), and another team runs the logging: the evidence reads `managed by <owner>` or names a log store in another account, project or subscription, or, while the audit does not yet run the cloud evaluator, the maintainer says another team runs it.
 When the project runs its own cloud logging, offer no confirmation: point to the measure's page under [checks/](checks/) and its recipe in [the hardening-apply cloud recipes](../hardening-apply/recipes/cloud/) instead.
 The lines to add:
 
