@@ -116,9 +116,10 @@ The fields that turn a container into host access on their own (`rootfs`, `overl
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
 A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) has that body read as JSON whatever its `Content-Type`, since podman decodes it whatever its type and remote `podman` sends its create body with none; the checked body is forwarded as `application/json`, and a non-empty body that is not JSON is refused.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
-The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
+The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig` and its endpoint settings, a network connect's `EndpointConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
 A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs`, `httpproxy` and `nsoptions` must arrive spelled exactly so, once.
 What is forwarded is the parsed request re-serialised, never the client's original bytes.
+A body that streams through chunked is re-framed by the gateway: chunk extensions are dropped, and a control character in a chunk-size or trailer line is refused.
 
 The create-time rules below apply to containers and pods (the same fields under `HostConfig` in compat and at top level in libpod):
 
@@ -128,13 +129,20 @@ The create-time rules below apply to containers and pods (the same fields under 
 | `CapAdd` | deny any; `CapDrop` allowed |
 | `Capabilities` | deny any non-null value |
 | HostConfig members at the top level of a compat body | deny any value but `null`, `false`, `0` or `""`; older dockerd releases read them there |
-| `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
+| `Devices`, `DeviceRequests`, `DeviceCgroupRules`, libpod `resource_limits.devices` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | deny `host` and `container:<id>` unless `<id>` carries the label |
 | `NetworkMode` | deny `host`; `container:<id>` only with the label; named networks must carry the label |
+| `EndpointsConfig` values, a network connect's `EndpointConfig` | only moby's `EndpointSettings` members; `NetworkID` must be empty, since the network is named by the map key or the path |
 | `SecurityOpt` | deny `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, `label=type:spc_t` (and `unconfined_t`), `no-new-privileges=false`, `systempaths=unconfined` |
 | `Sysctls`, `CgroupParent`, `Runtime`, `Isolation` | deny |
+| `Annotations` | deny `io.podman.annotations.*` and `run.oci.*`, which configure podman and the OCI runtime |
+| libpod `base_hosts_file` | only empty, `image` or `none` |
+| libpod `healthLogDestination` | only empty or `local`, podman's default |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
-| `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed. `tmpfs` allowed |
+| `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must be an absolute path without a `..` component, which the daemon resolves differently, and must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed |
+| compat `Mounts` string fields (`Source`, `Target`, `Propagation`, ...) | deny a comma or a control character |
+| `Tmpfs`, `Mounts[type=tmpfs]`, libpod `mounts` of type `tmpfs` | allowed; deny a `bind` or `rbind` option, and a `:` in a `Tmpfs` path |
+| compat `Volumes` | each key must be an absolute container path without `:` |
 | `Mounts[type=volume]`, named volumes in `Binds`, `VolumesFrom` | the volume / container must carry the label; a volume driver configuration (compat `VolumeOptions.DriverConfig`, libpod `volume-opt=`) is refused whatever the driver, since `local` with `type=none,device=/,o=bind` is a host-root bind |
 | `PortBindings` / `publish` | allowed; an empty `HostIp` is rewritten to `127.0.0.1` |
 | `LogConfig` | deny any driver but `json-file`, `local`, `none` or unset; options (`--log-opt`, compose `logging.options`) only on `json-file` / `local`, and only rotation-shaped keys — `path` is refused |
@@ -164,9 +172,10 @@ A libpod mount's options go to the runtime as written, and runc reads `ro=true` 
 So does `U` beside `ro`: podman changes the source's ownership on the host before mounting, read-only or not.
 Overlay mounts (`O`, `upperdir=`, `workdir=`) are refused on every bind and volume: their writes land in a host directory the bind rules never see.
 In practice: `-v "$PWD":/src` is split (the container can write `src/`, `build/` and everything else that exists, but not `/src/.claude/settings.json`, not `/src/.git`, and it cannot create `/src/.mcp.json`), while `-v "$PWD":/src:ro` and `-v "$PWD/build":/out` pass through unchanged and `-v "$PWD/.claude":/c` is refused.
-The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only).
+The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only). A child whose name holds a comma is left read-only wherever it would need a structured compat mount.
 
 `POST /build` gets the same treatment: `volume`, `remote`, `securityopt`, `cgroupparent`, `ulimits`, `devices`, `secrets`, `ssh`, `session`, podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside the keyword set above, an `nsoptions` entry joining a host namespace other than `user`, and an `output` / `outputs` that names a filesystem destination — a path-shaped bare value, a `local` / `tar` / `oci` exporter, any `dest=` attribute, anything but `type=image` / `type=registry` in the JSON or comma form — are all refused, as is any parameter the gateway has not learned.
+A `dockerfile` must name relative paths inside the build context: an absolute path or a `..` component is refused.
 An `isolation` other than the default OCI one is refused, as the create path refuses `Isolation`: buildah's `chroot` isolation runs `RUN` without a network namespace of its own.
 An `additionalbuildcontexts` entry passes only when it names an image: one fetched from a URL is refused like `remote`, since the daemon downloads it outside the egress proxy, and a local one names a path on the daemon's host (remote podman uploads a local context inside the build tarball instead).
 A build that names no network namespace gets a private one added to its `nsoptions` (`{"Name":"network","Host":false}`, what `podman build --network private` sends): podman gives a build without `nsoptions` the host's network, and remote podman's own `nsoptions` names only the user namespace.
