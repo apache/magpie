@@ -250,3 +250,94 @@ def test_reconcile_refreshes_level_and_resorts():
     new, _ = guide.reconcile(block, summary(row("H-BR-01", 1), row("H-WF-01", 2)), LATER)
     assert [(i["id"], i["level"]) for i in new["plan"]] == [("H-BR-01", 1), ("H-WF-01", 2)]
     state_module(preflight_dir())._validate_guide(new)
+
+
+# --- sessions saved before the audit, defer and pull ------------------------------
+
+
+def test_new_session_without_summary_is_valid_and_empty():
+    block = guide.new_session(None, "full", ["branch-ruleset"], NOW)
+    assert block["plan"] == [] and block["later"] == [] and block["deferred"] == []
+    for key in ("profile", "project_type", "target_level", "review_policy", "audit_checked_at"):
+        assert block[key] is None
+    assert block["learning"] == {"depth": "full", "known_terms": ["branch-ruleset"]}
+    state_module(preflight_dir())._validate_guide(block)
+    assert "not built yet" in guide.recap(block)
+
+
+def test_new_session_keeps_the_given_pointer():
+    assert guide.new_session(None, "brief", [], NOW, pointer="memory")["pointer"] == "memory"
+
+
+def test_reconcile_on_an_empty_plan_appends_every_open_measure_within_target():
+    block = guide.new_session(None, "brief", [], NOW)
+    new, changes = guide.reconcile(
+        block,
+        summary(row("H-WF-02", 1), row("H-BR-01", 1), row("H-BR-08", 5), row("H-SC-01", 1, "PASS")),
+        LATER,
+    )
+    assert [i["id"] for i in new["plan"]] == ["H-BR-01", "H-WF-02"]
+    assert all(i["new"] for i in new["plan"])
+    assert new["later"] == ["H-BR-08"]
+    assert new["target_level"] == 3 and new["profile"] == "self-admin"
+    assert len(changes) == 2
+    state_module(preflight_dir())._validate_guide(new)
+
+
+def test_defer_moves_item_to_later_and_records_it():
+    block = guide.defer(session(row("H-BR-01", 1), row("H-WF-02", 1)), "H-BR-01", LATER)
+    assert [i["id"] for i in block["plan"]] == ["H-WF-02"]
+    assert block["later"] == ["H-BR-01"]
+    assert block["deferred"] == ["H-BR-01"]
+    state_module(preflight_dir())._validate_guide(block)
+
+
+def test_defer_unknown_raises():
+    with pytest.raises(KeyError):
+        guide.defer(session(row("H-BR-01", 1)), "H-WF-02", LATER)
+
+
+def test_pull_moves_later_into_plan_pinned_in_order():
+    block = session(row("H-BR-01", 1), row("H-WF-02", 1), row("H-BR-08", 5))
+    block = guide.pull(block, "H-BR-08", 5, LATER)
+    assert [i["id"] for i in block["plan"]] == ["H-BR-01", "H-WF-02", "H-BR-08"]
+    assert block["plan"][2]["pinned"] is True and block["plan"][2]["status"] == "pending"
+    assert block["later"] == []
+    state_module(preflight_dir())._validate_guide(block)
+
+
+def test_pull_of_a_deferred_measure_clears_deferred():
+    block = guide.defer(session(row("H-BR-01", 1)), "H-BR-01", NOW)
+    block = guide.pull(block, "H-BR-01", 1, LATER)
+    assert block["deferred"] == [] and block["later"] == []
+    assert [i["id"] for i in block["plan"]] == ["H-BR-01"]
+
+
+def test_pull_unknown_raises():
+    with pytest.raises(KeyError):
+        guide.pull(session(row("H-BR-01", 1)), "H-BR-08", 5, LATER)
+
+
+def test_reconcile_keeps_pinned_item_beyond_target():
+    rows = (row("H-BR-01", 1), row("H-BR-08", 5))
+    block = guide.pull(session(*rows), "H-BR-08", 5, NOW)
+    new, _ = guide.reconcile(block, summary(*rows), LATER)
+    assert [i["id"] for i in new["plan"]] == ["H-BR-01", "H-BR-08"]
+    assert new["later"] == []
+
+
+def test_reconcile_never_reappends_a_deferred_measure():
+    rows = (row("H-BR-01", 1), row("H-WF-02", 1))
+    block = guide.defer(session(*rows), "H-BR-01", NOW)
+    new, changes = guide.reconcile(block, summary(*rows), LATER)
+    assert [i["id"] for i in new["plan"]] == ["H-WF-02"]
+    assert new["later"] == ["H-BR-01"]
+    assert new["deferred"] == ["H-BR-01"]
+    assert not any("H-BR-01" in line for line in changes)
+
+
+def test_reconcile_drops_a_deferred_measure_that_passes():
+    block = guide.defer(session(row("H-BR-01", 1), row("H-WF-02", 1)), "H-BR-01", NOW)
+    new, changes = guide.reconcile(block, summary(row("H-BR-01", 1, "PASS"), row("H-WF-02", 1)), LATER)
+    assert new["later"] == [] and new["deferred"] == []
+    assert any("H-BR-01" in line for line in changes)

@@ -35,6 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from repo_hardening import measures as catalogue_measures
 from repo_hardening.results import InputError, preflight_dir, state_module
 
 CATEGORY_ORDER = ("BR", "WF", "SC", "CL", "DP", "RL", "CC", "MN", "ASF")
@@ -75,25 +76,84 @@ def build_plan(summary: Mapping[str, Any]) -> tuple[list[dict], list[str]]:
     return plan, later
 
 
-def new_session(summary: Mapping[str, Any], depth: str, known_terms: list[str], now: datetime) -> dict:
-    """A fresh, active session block for *summary*."""
-    plan, later = build_plan(summary)
+def new_session(
+    summary: Mapping[str, Any] | None,
+    depth: str,
+    known_terms: list[str],
+    now: datetime,
+    pointer: str = "unasked",
+) -> dict:
+    """A fresh, active session block for *summary*.
+
+    Without a summary (a session saved before the first audit, so that a pause
+    in the early steps keeps the learning choice) the plan is empty and the
+    audit fields are null; a later ``reconcile`` fills them in.
+    """
     stamp = _stamp(now)
-    target = summary.get("target") or {}
-    return {
+    block: dict[str, Any] = {
         "status": "active",
         "started_at": stamp,
         "updated_at": stamp,
         "learning": {"depth": depth, "known_terms": list(known_terms)},
-        "pointer": "unasked",
-        "profile": summary.get("profile"),
-        "project_type": target.get("project_type"),
-        "target_level": target.get("priority"),
-        "review_policy": summary.get("review_policy"),
-        "audit_checked_at": stamp,
-        "plan": plan,
-        "later": later,
+        "pointer": pointer,
+        "profile": None,
+        "project_type": None,
+        "target_level": None,
+        "review_policy": None,
+        "audit_checked_at": None,
+        "plan": [],
+        "later": [],
+        "deferred": [],
     }
+    if summary is None:
+        return block
+    plan, later = build_plan(summary)
+    target = summary.get("target") or {}
+    block.update(
+        {
+            "profile": summary.get("profile"),
+            "project_type": target.get("project_type"),
+            "target_level": target.get("priority"),
+            "review_policy": summary.get("review_policy"),
+            "audit_checked_at": stamp,
+            "plan": plan,
+            "later": later,
+        }
+    )
+    return block
+
+
+def _plan_key(item: Mapping[str, Any]) -> tuple[int, int, str]:
+    return (item["level"], _category_index(item["id"].split("-")[1]), item["id"])
+
+
+def defer(session: Mapping[str, Any], measure: str, now: datetime) -> dict:
+    """Move *measure* from the plan to ``later`` and remember the choice; ``KeyError`` when not planned."""
+    block = copy.deepcopy(dict(session))
+    plan = block.get("plan", [])
+    if not any(item["id"] == measure for item in plan):
+        raise KeyError(measure)
+    block["plan"] = [item for item in plan if item["id"] != measure]
+    later = [m for m in block.get("later", []) if m != measure]
+    block["later"] = [*later, measure]
+    deferred = [m for m in block.get("deferred", []) if m != measure]
+    block["deferred"] = [*deferred, measure]
+    block["updated_at"] = _stamp(now)
+    return block
+
+
+def pull(session: Mapping[str, Any], measure: str, level: int, now: datetime) -> dict:
+    """Move *measure* from ``later`` into the plan as a pinned pending item; ``KeyError`` when not in later."""
+    block = copy.deepcopy(dict(session))
+    if measure not in block.get("later", []):
+        raise KeyError(measure)
+    stamp = _stamp(now)
+    block["later"] = [m for m in block["later"] if m != measure]
+    block["deferred"] = [m for m in block.get("deferred", []) if m != measure]
+    item = {"id": measure, "level": level, "status": "pending", "pinned": True, "at": stamp}
+    block["plan"] = sorted([*block.get("plan", []), item], key=_plan_key)
+    block["updated_at"] = stamp
+    return block
 
 
 def reconcile(
@@ -126,7 +186,11 @@ def reconcile(
             item["status"] = "pending"
             item["note"] = f"Was verified, {result} again on the audit of {stamp}."
             item["at"] = stamp
-        elif not _within(current, target) and item["status"] in ("pending", "in_progress", "skipped"):
+        elif (
+            not item.get("pinned")
+            and not _within(current, target)
+            and item["status"] in ("pending", "in_progress", "skipped")
+        ):
             changes.append(f"{measure} is beyond the new target; moved to later.")
             continue
         elif item["status"] == "applied":
@@ -136,9 +200,17 @@ def reconcile(
         item["level"] = current["priority"]
         plan.append(item)
     planned = {item["id"] for item in session.get("plan", [])}
+    open_ids = {r["id"] for r in _open_rows(summary)}
+    was_deferred = list(block.get("deferred", []))
+    for measure in was_deferred:
+        if measure not in open_ids:
+            changes.append(f"{measure} was moved to later and is no longer open; dropped from later.")
+    deferred = [m for m in was_deferred if m in open_ids]
     later: list[str] = []
     for row in _open_rows(summary):
-        if _within(row, target):
+        if row["id"] in deferred:
+            later.append(row["id"])
+        elif _within(row, target):
             if row["id"] not in planned:
                 plan.append({"id": row["id"], "level": row["priority"], "status": "pending", "new": True})
                 changes.append(
@@ -146,9 +218,10 @@ def reconcile(
                 )
         elif row["id"] not in {i["id"] for i in plan}:
             later.append(row["id"])
-    plan.sort(key=lambda i: (i["level"], _category_index(i["id"].split("-")[1]), i["id"]))
+    plan.sort(key=_plan_key)
     block["plan"] = plan
     block["later"] = later
+    block["deferred"] = deferred
     target_info = summary.get("target") or {}
     block["profile"] = summary.get("profile")
     block["target_level"] = target_info.get("priority")
@@ -201,12 +274,19 @@ def recap(session: Mapping[str, Any]) -> str:
         f"Plan: {counts or 'empty'}",
         f"Next measure: {nxt['id'] if nxt else 'nothing left in the plan'}",
     ]
+    if session.get("audit_checked_at") is None:
+        lines[-2:] = ["Plan: not built yet (no audit run in this session)"]
+    if session.get("step") is not None:
+        lines.append(f"Paused at step: {session['step']}")
+    if session.get("later"):
+        lines.append(f"Later: {len(session['later'])} measure(s)")
     return "\n".join(lines)
 
 
 # --- command --------------------------------------------------------------------
 
 MAX_NOTE = 120
+MAX_STEP = 7
 
 
 class GuideError(Exception):
@@ -228,8 +308,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     common = _common()
-    start = sub.add_parser("start", parents=[common], help="begin a session from a report summary")
-    start.add_argument("--summary", type=Path, required=True, help="the repo-hardening-report --out file")
+    start = sub.add_parser(
+        "start", parents=[common], help="begin a session, from a report summary or before one"
+    )
+    start.add_argument(
+        "--summary", type=Path, help="the repo-hardening-report --out file; without it the plan starts empty"
+    )
     start.add_argument("--depth", required=True, help="full, targeted or brief")
     start.add_argument("--known-term", action="append", default=[], help="a term the user knows (repeatable)")
     start.add_argument("--replace", action="store_true", help="replace an active or paused session")
@@ -247,8 +331,18 @@ def _parser() -> argparse.ArgumentParser:
     learning.add_argument("--known-term", action="append", default=[])
     pointer = sub.add_parser("set-pointer", parents=[common], help="record whether a memory reminder is kept")
     pointer.add_argument("value", choices=("memory", "none"))
+    deferrer = sub.add_parser("defer", parents=[common], help="move a planned measure to later")
+    deferrer.add_argument("--measure", required=True)
+    puller = sub.add_parser("pull", parents=[common], help="move a later measure into the plan")
+    puller.add_argument("--measure", required=True)
+    puller.add_argument(
+        "--summary",
+        type=Path,
+        help="the latest report summary, for the measure's level (default: the catalogue's)",
+    )
+    pauser = sub.add_parser("pause", parents=[common], help="pause the session")
+    pauser.add_argument("--step", type=int, help="the guide step (1 to 7) to pick up from on resume")
     for name, text in (
-        ("pause", "pause the session"),
         ("resume", "resume a paused session"),
         ("finish", "mark the session finished"),
         ("discard", "remove the session; the hardening results stay"),
@@ -265,6 +359,19 @@ def _read_summary(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(data.get("results"), list):
         raise GuideError(f"{path}: not a repo-hardening-report --out summary (no `results` list)")
     return data
+
+
+def _level_of(measure: str, summary_path: Path | None) -> int:
+    """The measure's level: from the summary when given, else the catalogue's base priority."""
+    if summary_path is not None:
+        for row in _read_summary(summary_path)["results"]:
+            if row.get("id") == measure and isinstance(row.get("priority"), int):
+                return row["priority"]
+        raise GuideError(f"{measure} is not in the summary {summary_path}")
+    for entry in catalogue_measures():
+        if entry.get("id") == measure:
+            return int(entry["priority"])
+    raise GuideError(f"{measure} is not a catalogue measure")
 
 
 def _need_session(rhs: Any, state: Mapping[str, Any]) -> dict[str, Any]:
@@ -291,7 +398,9 @@ def _apply(
             raise GuideError(
                 f"a {existing.get('status')} session exists; resume it, or pass --replace to start over"
             )
-        block = new_session(_read_summary(args.summary), args.depth, args.known_term, now)
+        summary = _read_summary(args.summary) if args.summary is not None else None
+        pointer = existing.get("pointer", "unasked") if existing is not None else "unasked"
+        block = new_session(summary, args.depth, args.known_term, now, pointer=pointer)
         return rhs.record_guide(state, block, now), None
     if command == "discard":
         _need_session(rhs, state)
@@ -315,8 +424,29 @@ def _apply(
         block = {**session, "learning": {"depth": args.depth, "known_terms": list(args.known_term)}}
     elif command == "set-pointer":
         block = {**session, "pointer": args.value}
+    elif command == "defer":
+        try:
+            block = defer(session, args.measure, now)
+        except KeyError:
+            raise GuideError(f"{args.measure} is not in the plan") from None
+    elif command == "pull":
+        level = _level_of(args.measure, args.summary)
+        try:
+            block = pull(session, args.measure, level, now)
+        except KeyError:
+            raise GuideError(f"{args.measure} is not in later") from None
+    elif command == "pause":
+        if args.step is not None and not 1 <= args.step <= MAX_STEP:
+            raise GuideError(f"step {args.step}; expected 1 to {MAX_STEP}")
+        block = {key: value for key, value in session.items() if key != "step"}
+        block["status"] = "paused"
+        if args.step is not None:
+            block["step"] = args.step
+    elif command == "resume":
+        block = {key: value for key, value in session.items() if key != "step"}
+        block["status"] = "active"
     else:
-        block = {**session, "status": {"pause": "paused", "resume": "active", "finish": "finished"}[command]}
+        block = {**session, "status": "finished"}
     return rhs.record_guide(state, block, now), changes
 
 

@@ -52,6 +52,10 @@ configured.  The layout, with one block per family:
 The `hardening_guide` block is a paused or running hardening-guide session:
 what the user chose to learn, the plan and how far it got.
 Only `status`, `updated_at` and `plan` are required.
+A session saved before its first audit has an empty `plan` and null audit fields.
+Optional: `deferred` (IDs the user moved to `later`, kept there whatever the target),
+`step` (1 to 7, where a paused session picks up) and the item flag `pinned`
+(pulled in from `later`, kept in the plan whatever the target).
 `record_check` never touches it.
 `note` and `known_terms` must never hold a secret, a token or a setting value.
 
@@ -140,10 +144,14 @@ _GUIDE_KEYS = frozenset(
         "audit_checked_at",
         "plan",
         "later",
+        "deferred",
+        "step",
     }
 )
 _GUIDE_REQUIRED = ("status", "updated_at", "plan")
-_ITEM_KEYS = frozenset({"id", "level", "status", "note", "at", "new"})
+_ITEM_KEYS = frozenset({"id", "level", "status", "note", "at", "new", "pinned"})
+#: The guide steps a paused session can pick up from.
+GUIDE_STEPS = range(1, 8)
 
 
 class StateError(Exception):
@@ -279,9 +287,13 @@ def _validate_guide(block: object) -> None:
     if "learning" in block:
         _validate_learning(block["learning"])
     _validate_plan(block["plan"])
-    later = block.get("later", [])
-    if not isinstance(later, list) or not all(isinstance(item, str) for item in later):
-        raise StateError(f"`{GUIDE_KEY}.later` is not a list of strings")
+    for key in ("later", "deferred"):
+        ids = block.get(key, [])
+        if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+            raise StateError(f"`{GUIDE_KEY}.{key}` is not a list of strings")
+    step = block.get("step")
+    if step is not None and (isinstance(step, bool) or not isinstance(step, int) or step not in GUIDE_STEPS):
+        raise StateError(f"`{GUIDE_KEY}.step` is not an integer from 1 to 7 or null")
 
 
 def _validate_learning(learning: object) -> None:
@@ -312,8 +324,9 @@ def _validate_plan(plan: object) -> None:
             raise StateError(f"`{where}.status` is {status!r}, not one of {', '.join(sorted(ITEM_STATUSES))}")
         if "note" in item and not isinstance(item["note"], str):
             raise StateError(f"`{where}.note` is not a string")
-        if "new" in item and not isinstance(item["new"], bool):
-            raise StateError(f"`{where}.new` is not a boolean")
+        for flag in ("new", "pinned"):
+            if flag in item and not isinstance(item[flag], bool):
+                raise StateError(f"`{where}.{flag}` is not a boolean")
         if "at" in item:
             _check_timestamp(f"plan[{position}].at", item["at"])
 

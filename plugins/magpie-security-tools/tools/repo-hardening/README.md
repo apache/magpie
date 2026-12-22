@@ -360,9 +360,13 @@ uv run --project tools/repo-hardening repo-hardening-guide mark --measure H-BR-0
 uv run --project tools/repo-hardening repo-hardening-guide pause
 ```
 
-- `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given.
+- `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given; `--replace` keeps the session's `pointer` answer.
+  Without `--summary` it saves the learning choice with an empty plan, so a pause before the first audit keeps it; the first `reconcile` then builds the plan.
 - `show`, `resume`, `finish` and `discard` read or change the session; `discard` removes only the guide block and keeps the audit results.
+- `pause [--step N]` pauses the session and records the guide step (1 to 7) to pick up from; without `--step` no step is kept, and `resume` clears it.
 - `reconcile --summary FILE` brings the plan in line with a fresh audit and lists what changed.
+  Pulled-in measures stay in the plan whatever the target, and deferred ones stay in `later` until they pass.
+- `defer --measure ID` moves a planned measure to `later` and records it in `deferred`; `pull --measure ID [--summary FILE]` moves a measure from `later` into the plan as a pinned `pending` item, at its level from the summary, else from the catalogue.
 - `mark` takes a status from the state module's item statuses and a note of at most 120 characters.
 - `set-learning` changes the depth and known terms, and `set-pointer memory|none` records whether a reminder is kept in a memory store.
 - A change is saved only after the new block validates; a refusal, or a state file that does not load, leaves the file as it is.

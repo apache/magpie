@@ -213,6 +213,76 @@ def test_discard_removes_block_keeps_hardening(project, capsys, summary_file):
     assert (code, out["ok"]) == (1, False)
 
 
+def test_start_without_summary_then_pause_with_step(project, capsys):
+    code, out = _run(project, capsys, "start", "--depth", "targeted", "--known-term", "oidc")
+    assert code == 0, out
+    assert out["session"]["plan"] == [] and out["session"]["audit_checked_at"] is None
+    code, out = _run(project, capsys, "pause", "--step", "3", now=LATER)
+    assert (code, out["session"]["status"], out["session"]["step"]) == (0, "paused", 3)
+    assert "Paused at step: 3" in out["recap"]
+    code, out = _run(project, capsys, "pause")
+    assert code == 0 and "step" not in out["session"]
+
+
+def test_resume_clears_the_step(project, capsys, summary_file):
+    _start(project, capsys, summary_file)
+    code, out = _run(project, capsys, "pause", "--step", "5")
+    assert (code, out["session"]["step"]) == (0, 5)
+    code, out = _run(project, capsys, "resume")
+    assert (code, out["session"]["status"]) == (0, "active")
+    assert "step" not in out["session"]
+    assert "Paused at step" not in out["recap"]
+
+
+def test_pause_rejects_a_bad_step(project, capsys, summary_file):
+    _start(project, capsys, summary_file)
+    code, out = _run(project, capsys, "pause", "--step", "9")
+    assert (code, out["ok"]) == (1, False)
+    assert "step" in out["error"]
+
+
+def test_start_replace_keeps_the_pointer(project, capsys, summary_file):
+    _start(project, capsys, summary_file)
+    _run(project, capsys, "set-pointer", "memory")
+    out = _start(project, capsys, summary_file, "--replace")
+    assert out["session"]["pointer"] == "memory"
+
+
+def test_defer_and_pull(project, capsys, summary_file, tmp_path):
+    _start(project, capsys, summary_file)
+    code, out = _run(project, capsys, "defer", "--measure", "H-BR-01")
+    assert code == 0, out
+    assert out["session"]["later"] == ["H-BR-01"] and out["session"]["deferred"] == ["H-BR-01"]
+    code, out = _run(project, capsys, "pull", "--measure", "H-BR-01", "--summary", str(summary_file))
+    assert code == 0, out
+    pulled = next(i for i in out["session"]["plan"] if i["id"] == "H-BR-01")
+    assert (pulled["level"], pulled["pinned"]) == (1, True)
+    assert out["session"]["later"] == [] and out["session"]["deferred"] == []
+
+
+def test_pull_without_summary_uses_catalogue_level(project, capsys, tmp_path):
+    path = tmp_path / "beyond.json"
+    path.write_text(json.dumps(_summary(_row("H-BR-01", 1), _row("H-BR-08", 5))), encoding="utf-8")
+    _start(project, capsys, path)
+    code, out = _run(project, capsys, "pull", "--measure", "H-BR-08")
+    assert code == 0, out
+    assert out["session"]["plan"][-1] == {
+        "id": "H-BR-08",
+        "level": 5,
+        "status": "pending",
+        "pinned": True,
+        "at": "2026-12-21T10:00:00Z",
+    }
+
+
+def test_defer_and_pull_refuse_unknown(project, capsys, summary_file):
+    _start(project, capsys, summary_file)
+    code, out = _run(project, capsys, "defer", "--measure", "H-BR-08")
+    assert (code, out["ok"]) == (1, False)
+    code, out = _run(project, capsys, "pull", "--measure", "H-BR-01")
+    assert (code, out["ok"]) == (1, False)
+
+
 def test_report_after_guide_keeps_guide(project, capsys, summary_file):
     out = _start(project, capsys, summary_file)
     rhs = state_module(preflight_dir(None, project))

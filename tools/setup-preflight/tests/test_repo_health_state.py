@@ -585,11 +585,44 @@ def test_guide_rejects_unknown_key() -> None:
         {"plan": [{"id": "H-X", "level": 9, "status": "pending"}]},
         {"plan": [{"id": "H-X", "level": 1, "status": "pending", "new": "yes"}]},
         {"plan": [{"id": "H-X", "level": 1, "status": "pending", "extra": 1}]},
+        {"plan": [{"id": "H-X", "level": 1, "status": "pending", "pinned": "yes"}]},
+        {"deferred": "H-RL-01"},
+        {"deferred": [1]},
+        {"step": 0},
+        {"step": 8},
+        {"step": True},
+        {"step": "3"},
     ],
 )
 def test_guide_rejects_bad_values(overrides: dict) -> None:
     with pytest.raises(rhs.StateError, match="hardening_guide"):
         rhs.record_guide(rhs.empty_state(), _guide_block(**overrides), NOW)
+
+
+def test_guide_accepts_deferred_step_and_pinned() -> None:
+    plan = [{"id": "H-BR-08", "level": 5, "status": "pending", "pinned": True}]
+    block = _guide_block(plan=plan, deferred=["H-RL-01"], step=6)
+    state = rhs.record_guide(rhs.empty_state(), block, NOW)
+    assert rhs.guide(state) == {**block, "updated_at": "2026-12-12T15:40:00Z"}
+
+
+def test_guide_accepts_a_session_saved_before_the_audit() -> None:
+    block = _guide_block(
+        profile=None,
+        project_type=None,
+        target_level=None,
+        review_policy=None,
+        audit_checked_at=None,
+        plan=[],
+        later=[],
+        deferred=[],
+        pointer="unasked",
+        step=3,
+    )
+    state = rhs.record_guide(rhs.empty_state(), block, NOW)
+    saved = rhs.guide(state)
+    assert saved is not None
+    assert saved["plan"] == []
 
 
 def test_record_check_keeps_guide() -> None:
