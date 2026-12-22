@@ -65,13 +65,12 @@ newest_version() {
 
 # A complete cache can outlive an uninstall. Only allow a downgrade when
 # Claude lists this session's install and no scope still has the old version.
-# Other hosts and unreadable registries retain the on-disk comparison.
+# Without the launcher or a readable registry, we retain the on-disk comparison.
 version_was_removed() {
   local registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-  local root="${CLAUDE_PLUGIN_ROOT:-}" python=magpie-python result
+  local root="${CLAUDE_PLUGIN_ROOT:-}" result
   [ -n "$root" ] && [ -f "$registry" ] || return 1
-  command -v magpie-python >/dev/null 2>&1 || python=python3
-  result=$("$python" -I -S -c '
+  result=$(magpie-python -I -S -c '
 import json, sys
 registry, root, previous = sys.argv[1:]
 with open(registry, encoding="utf-8") as stream:
