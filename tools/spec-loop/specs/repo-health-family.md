@@ -110,9 +110,16 @@ grouped, prioritised report → wait for confirmation before any write.
   `mode: Drafting`, `experimental`, invoked as `hardening-apply`. It commits locally through
   `vetted-op-git` after the user approves the diff and drafts the PR for the
   user to confirm; its settings step (under `self-admin`) and cloud drafts have shipped.
+- Skill `repo-hardening-guide` (a paced, resumable walk through hardening;
+  see [repo-hardening.md](repo-hardening.md)).
+  `mode: Triage`, `experimental`, invoked as `hardening-guide`.
+  It asks how much explanation the maintainer wants, runs the audit's configuration, profile and project-type steps, plans the open measures within the target level by priority,
+  and walks them one at a time, handing each chosen measure to `hardening-apply`.
+  It changes nothing itself and can be paused at any question; the session is kept in the repo-health state file by `repo-hardening-guide`.
+  Docs: `docs/repo-health/hardening-guide.md`.
 - Design docs: `docs/repo-health/README.md` — family overview and the
   adopter contract, including the hardening skills, the `repo_health.hardening` block and the `.asf.yaml` routes (#3069);
-  `docs/repo-health/hardening-levels.md` and `docs/repo-health/cloud-login.md` for hardening;
+  `docs/repo-health/hardening-levels.md`, `docs/repo-health/hardening-guide.md` and `docs/repo-health/cloud-login.md` for hardening;
   `docs/repo-health/install.md` (*Install & first runs*)
   — the `/plugin install` line, the generated *Before the first run* config
   table, *Works well with* and *Try these first*.
@@ -217,8 +224,8 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   `workflow-optimization`); adopters copy it into their `<project-config>/`
   and fill in the relevant keys, and `setup adopt` walks the `hardening` block when it adds the family
   ([adoption-and-setup.md](adoption-and-setup.md)).
-- **No adopter pilot has run any family skill end-to-end.** All ten
+- **No adopter pilot has run any family skill end-to-end.** All
   shipped skills (the six audits, `audit-finding-fix`,
-  `workflow-optimization`, `repo-hardening-audit` and `repo-hardening-apply`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run
+  `workflow-optimization`, `repo-hardening-audit`, `repo-hardening-apply` and `repo-hardening-guide`) are `experimental` in `docs/modes.md`; behaviour may change as cross-org run
   volumes expose edge cases in classification, runner-label handling, and
   dependency-manager detection.

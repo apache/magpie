@@ -14,7 +14,7 @@
 
 # Install & first runs
 
-Install just this family — one plugin, 10 skills. Audits and fixes for repository health findings.
+Install just this family — one plugin, 11 skills. Audits and fixes for repository health findings.
 
 Once you have [added the marketplace](../setup/marketplace-install.md):
 
@@ -64,7 +64,7 @@ says which file is missing.
 |---|---|---|
 | [`fix-workflow.md`](../../plugins/magpie-setup/templates/fix-workflow.md) | Fork / clone / toolchain specifics, backport-label policy, commit-trailer wording, PR scrubbing, private-PR fallback. | `audit-finding-fix` |
 | [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `hardening-apply` |
-| [`repo-health-config.md`](../../plugins/magpie-setup/templates/repo-health-config.md) | Per-skill switches: deprecated runner labels, zizmor rule classes, dependency managers, SPDX expression, flaky-test thresholds. | `ci-runner-audit`, `dependency-license-audit`, `dependency-vulnerability-audit`, `flaky-test-triage`, `hardening-audit`, `license-compliance-audit`, `workflow-security-audit` |
+| [`repo-health-config.md`](../../plugins/magpie-setup/templates/repo-health-config.md) | Per-skill switches: deprecated runner labels, zizmor rule classes, dependency managers, SPDX expression, flaky-test thresholds. | `ci-runner-audit`, `dependency-license-audit`, `dependency-vulnerability-audit`, `flaky-test-triage`, `hardening-audit`, `hardening-guide`, `license-compliance-audit`, `workflow-security-audit` |
 | [`runtime-invocation.md`](../../plugins/magpie-setup/templates/runtime-invocation.md) | Build prerequisite, run-a-single-file recipe, stream-capture conventions, network/dependency handling. | `audit-finding-fix` |
 
 <!-- END generated: skill-config -->
@@ -113,6 +113,14 @@ below sends, merges, or posts anything without you confirming it.*
 ```
 
 ![A hardening-audit run that picked the self-admin profile, listed four measures with gaps, one it could not confirm and one opted out, and changed no setting or file](../../assets/quickstart/families/repo-health/hardening-audit.svg)
+
+**Be walked through hardening at your own pace.**
+
+```text
+/magpie-repo-health:hardening-guide
+```
+
+It asks how much you want explained, plans the measures by priority, and can be paused and resumed later; [Hardening guide](hardening-guide.md) has the details.
 
 **Close the hardening gaps you picked.**
 
