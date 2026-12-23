@@ -1005,6 +1005,20 @@ def test_convenience_unresolved_placeholder_is_refused() -> None:
         render.step2(cut(convenience=[entry]))
 
 
+def test_convenience_name_unresolved_placeholder_is_refused() -> None:
+    entry = {"name": "foo-<release-date>.whl", "build_command": "make wheel"}
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*convenience artefact name",
+    ):
+        render.step2(cut(convenience=[entry]))
+
+
+def test_convenience_name_placeholders_are_rendered() -> None:
+    entry = {"name": "foo-<version>.whl", "build_command": "make wheel"}
+    assert [e["name"] for e in cut(convenience=[entry]).convenience()] == ["foo-2.12.0.whl"]
+
+
 def test_convenience_missing_build_command_without_build_source_is_refused() -> None:
     entry = {"name": "foo.whl", "kind": "wheel", "reproducibility": "byte-identical"}
     c = cut(convenience=[entry])
@@ -1018,6 +1032,86 @@ def test_step2_source_build_unresolved_placeholder_is_refused() -> None:
     for method in ("custom", "git-archive"):
         with pytest.raises(render.RenderError, match=r"unresolved placeholder <YYYY-MM-DD>"):
             render.step2(cut(method=method, build_command="build --date <YYYY-MM-DD>"))
+
+
+def test_shell_redirects_are_not_mistaken_for_placeholders() -> None:
+    out = render.step2(cut(build_command="generate < input.txt > output.txt"))
+    assert "generate < input.txt > output.txt" in out["section_2_build_command"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("expected_artefacts", ["apache-foo-<release-date>.tar.gz"]),
+        ("source_archive_prefix", "apache-foo-<release-date>"),
+    ],
+)
+def test_step2_other_command_inputs_refuse_unresolved_placeholders(field: str, value: Any) -> None:
+    data = loaded(method="git-archive", build_command=None)
+    data["metadata"][field] = value
+    with pytest.raises(render.RenderError, match=r"unresolved placeholder <release-date>"):
+        render.step2(render.RcCut.from_load(data, upstream="apache/foo", project="foo"))
+
+
+def test_repro_verification_command_refuses_unresolved_placeholder() -> None:
+    entry = {
+        "name": "foo.whl",
+        "build_command": "make wheel",
+        "reproducibility": "documented-divergence",
+        "verification_command": "compare --date <release-date>",
+    }
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*verification_command",
+    ):
+        render.step2b(cut(convenience=[entry]), epoch="9")
+
+
+def test_step3_configured_commands_refuse_unresolved_placeholders() -> None:
+    entry = {
+        "name": "foo.whl",
+        "build_command": "make wheel",
+        "staging": "registry-staging",
+        "stage_command": "upload --date <release-date>",
+    }
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*stage_command",
+    ):
+        render.step3(cut(convenience=[entry]), asf_id="rm")
+
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*release_publish_command_template",
+    ):
+        render.step3(
+            cut(
+                backend="self-hosted",
+                config={"release_publish_command_template": "publish --date <release-date>"},
+            )
+        )
+
+    with pytest.raises(
+        render.RenderError,
+        match=r"unresolved placeholder <release-date>.*staging_url",
+    ):
+        render.step3(cut(staging_url="https://example.invalid/<release-date>/"), asf_id="rm")
+
+
+def test_staging_url_placeholders_are_rendered() -> None:
+    url = "https://dist.apache.org/repos/dist/dev/airflow/<version>-<rcN>/"
+    out = render.step3(cut(staging_url=url), asf_id="rm")
+    assert out["staging_url"] == "https://dist.apache.org/repos/dist/dev/airflow/2.12.0-rc1/"
+
+
+def test_registry_staging_requires_stage_command() -> None:
+    entry = {
+        "name": "foo.whl",
+        "build_command": "make wheel",
+        "staging": "registry-staging",
+    }
+    with pytest.raises(render.RenderError, match="registry-staging but has no stage_command"):
+        render.step3(cut(convenience=[entry]), asf_id="rm")
 
 
 def test_convenience_build_source_skips_build_and_rebuild_blocks() -> None:
