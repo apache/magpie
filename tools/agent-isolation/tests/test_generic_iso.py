@@ -567,6 +567,11 @@ class TestGenericIsoDirectExec:
 class TestGenericIsoSourced:
     """Test the ``agent-iso()`` shell function exposed when the script is sourced."""
 
+    @pytest.fixture(autouse=True)
+    def _fake_codex(self, tmp_path: Path) -> None:
+        """Keep sourced Codex tests independent of the host installation."""
+        _make_fake_cli(tmp_path, "codex")
+
     def _run_sourced(
         self,
         tmp_path: Path,
@@ -619,7 +624,6 @@ class TestGenericIsoSourced:
         assert argv == ["run", "hello"]
 
     def test_codex_iso_disables_login_shells(self, tmp_path: Path) -> None:
-        _make_fake_cli(tmp_path, "codex")
         env = {
             "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": "/tmp/testhome",
@@ -662,7 +666,6 @@ class TestGenericIsoSourced:
         override: list[str],
         position: str,
     ) -> None:
-        _make_fake_cli(tmp_path, "codex")
         env = {
             "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": "/tmp/testhome",
@@ -693,7 +696,6 @@ class TestGenericIsoSourced:
         assert not res.stdout
 
     def test_codex_iso_stops_config_scan_at_separator(self, tmp_path: Path) -> None:
-        _make_fake_cli(tmp_path, "codex")
         env = {
             "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": "/tmp/testhome",
