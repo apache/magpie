@@ -886,6 +886,27 @@ def test_jj_push_after_commit_uses_raw_bookmark_names(tmp_path: Path, jj_config:
 
 
 @jj_required
+def test_jj_changed_paths_reports_unstaged_new_file(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "new.txt").write_text("new\n")
+    (jj_repo / "file.txt").write_text("changed\n")
+    assert sorted(backend.changed_paths()) == [("added", "new.txt"), ("modified", "file.txt")]
+
+
+@jj_required
+def test_jj_current_branch_reports_ambiguous_bookmarks(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    _jj(jj_repo, "bookmark", "create", "fix", "-r", "@-")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.current_branch()
+    _jj(jj_repo, "bookmark", "create", "other", "-r", "@")
+    _jj(jj_repo, "bookmark", "create", "another", "-r", "@")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.current_branch()
+
+
+@jj_required
 def test_jj_commit_reports_ambiguous_parent_bookmarks(jj_repo: Path) -> None:
     backend = JujutsuBackend(jj_repo)
     _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")

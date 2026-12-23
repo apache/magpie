@@ -194,10 +194,10 @@ class VCSBackend(ABC):
     def changed_paths(self) -> list[tuple[str, str]]:
         """``(item, path)`` per changed path, ``item`` in svn's ``wc-status`` vocabulary.
 
-        Only the centralized backend needs it (its commit takes every change,
-        so a proposal must list them); the others raise.
+        Backends whose commit records every working-copy change implement it
+        so a proposal can list them; the others raise.
         """
-        raise VCSError(f"{self.name}: changed-paths listing is only implemented for svn")
+        raise VCSError(f"{self.name}: changed-paths listing is not implemented")
 
 
 def _run(
@@ -702,8 +702,13 @@ class JujutsuBackend(VCSBackend):
     def current_branch(self) -> str:
         for rev in ("@", "@-"):
             names = self._local_bookmarks(rev)
+            if len(names) > 1:
+                raise VCSError(
+                    f"current_branch: cannot tell which bookmark was selected because {rev} has "
+                    f"multiple bookmarks: {', '.join(sorted(names))}"
+                )
             if names:
-                return " ".join(names)
+                return names[0]
         return ""
 
     @override
@@ -775,6 +780,22 @@ class JujutsuBackend(VCSBackend):
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing")
+
+    @override
+    def changed_paths(self) -> list[tuple[str, str]]:
+        kinds = {"A": "added", "M": "modified", "D": "deleted", "R": "replaced", "C": "added"}
+        changes: list[tuple[str, str]] = []
+        for line in self.status().splitlines():
+            code, sep, path = line.partition(" ")
+            if not sep or not path:
+                continue
+            kind = kinds.get(code)
+            if kind is None:
+                raise VCSError(f"jj diff --summary: unexpected status line {line!r}")
+            if " => " in path:
+                path = path.rsplit(" => ", 1)[1].rstrip("}")
+            changes.append((kind, path))
+        return changes
 
     @override
     def commit(self, message: str) -> None:
