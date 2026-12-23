@@ -1359,6 +1359,8 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.
+  It also refuses a comment with an unpaired `<details>` tag or a `date · @user` summary line,
+  which would not stay one entry.
 - `body-field-set` refuses when the field is absent or appears more than once, and
   writes nothing when the value is unchanged.
 - Only a one-line summary reaches stderr. On stdout, `body-field-get` prints the one value, and `rollup-append` / `rollup-amend-latest` print the rollup comment's URL (`…#issuecomment-<id>`) so a caller can link to it without reading the rollup.
