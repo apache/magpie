@@ -927,9 +927,9 @@ class Verifier:
 
     def tracked(self, names: Iterable[str]) -> bool | None:
         """Whether git tracks a file of one of these names anywhere; `None` when git cannot say."""
-        out = self.ctx.run(
-            ["git", "-C", str(self.ctx.root), "ls-files", "--", *(f":(glob)**/{name}" for name in names)]
-        )
+        # `ls-files` reads the index, which would start an fsmonitor the project's own config names.
+        git = ["git", "-C", str(self.ctx.root), "-c", "core.fsmonitor=false"]
+        out = self.ctx.run([*git, "ls-files", "--", *(f":(glob)**/{name}" for name in names)])
         return None if out is None else bool(out.strip())
 
     def uses_prek(self) -> bool:
