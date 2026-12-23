@@ -112,6 +112,19 @@ upstream_labels = [
 close_reasons = ["completed", "not planned"]
 labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
+# The security board (`tracker_project_board_url` in project.md); the ids are the
+# ones in project.md, "GitHub project board".
+board_project_id = "PVT_kwDNuP_OAakC_A"
+board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
+
+[values.board_columns]
+"Needs triage" = "1adabf67"
+"Assessed" = "cc8881d8"
+"CVE allocated" = "3eec77cb"
+"PR created" = "6c408cbe"
+"PR merged" = "84b14673"
+"Fix released" = "b9c1b297"
+"Announced" = "1cef86c9"
 
 [callers]
 # The reads run through `vetted-op-read`, which refuses writes before it
@@ -714,3 +727,6 @@ harness_paths = [
     "tools/agent-isolation/claude-settings.local.template.json",
     "plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json",
 ]
+
+[approval]
+private_tracker_writes = "batch"
