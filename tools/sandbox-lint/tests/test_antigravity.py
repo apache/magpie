@@ -167,6 +167,10 @@ def test_missing_gh_auth_status_ask_is_reported() -> None:
     assert "settings.json: permissions.ask is missing command(gh auth status)" in errors
 
 
+def test_shipped_profile_does_not_allow_gh_browse() -> None:
+    assert "command(gh browse)" not in SETTINGS["permissions"]["allow"]
+
+
 def test_shipped_profile_asks_for_gh_auth_status() -> None:
     permissions = SETTINGS["permissions"]
     assert not [rule for rule in permissions["allow"] if rule.startswith("command(gh auth")]

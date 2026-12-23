@@ -53,7 +53,6 @@
       "Bash(gh label list *)",
       "Bash(gh cache list *)",
       "Bash(gh search *)",
-      "Bash(gh browse *)",
       "Bash(gh auth status)",
       "Bash(zizmor *)",
       "WebFetch(domain:cveawg.mitre.org)",

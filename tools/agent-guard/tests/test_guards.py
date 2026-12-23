@@ -266,6 +266,104 @@ def test_commit_attribution_follows_git_dash_c(tmp_path):
     assert dispatch(COAUTHOR_COMMIT, cwd=str(elsewhere)) is not None
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --json title --jq env.HOME",
+        "gh pr view 1 --json title --jq=env.HOME",
+        "gh pr view 1 --json title -q '.title + env.HOME'",
+        "gh pr view 1 --json title -q=env.HOME",
+        "gh pr view 1 --json title -qenv.HOME",
+        "gh pr view 1 --json title -cq env.HOME",
+        "gh issue list --json title --jq '[.[] | $ENV.HOME]'",
+        "gh --repo a/b pr view 1 --json title --jq env",
+        "gh api repos/a/b --jq .name --jq env",
+        "/usr/bin/gh run list --json name --jq env",
+        "bash -c 'gh label list --json name --jq env'",
+        "MAGPIE_ALLOW_GH_JQ_ENV=1 gh api repos/a/b --jq env",
+        "gh api repos/a/b --jq 2>/dev/null env",
+        "gh api repos/a/b -q >out env",
+        "gh api repos/a/b --jq < in env",
+    ],
+)
+def test_gh_jq_env_denied(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[gh-jq-env]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --json title --jq .title",
+        "gh pr view 1 --json title --jq 2>/dev/null .title >env",
+        "gh api repos/a/b/environments --jq '.environments[].name'",
+        "gh pr list --search env --json number -q '.[].number'",
+        "gh search issues env --json url",
+        "gh pr view 1 -R a/env --json title",
+        "jq -n env.HOME",
+    ],
+)
+def test_gh_jq_without_env_allowed(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr view 1 --json title --jq "$F"',
+        'gh pr view 1 --json title --jq="$F"',
+        "gh pr view 1 --json title -q e${Z}nv",
+        'gh pr view 1 --json title --jq "$(echo e)nv"',
+        "gh pr view 1 --json title --jq `echo e`nv",
+        "gh pr view 1 --json title --jq {en,x}v",
+        "gh pr view 1 --json title --jq en?",
+        "gh pr view 1 --json title {--jq,env}",
+        "gh pr view 1 --json title ${X:---jq} env",
+        "gh pr view 1 --json title {-q,env}",
+        "gh pr view 1 --json title ''{-q,env}",
+        "gh pr view 1 --json title -{q,q} env",
+        "gh pr view 1 --json title --j{q,q} env",
+        "gh pr view 1 --json title --j${X}q env",
+        "gh pr view 1 --json title -c${X:-q} env",
+        "gh pr view 1 --json title ${X:--q} env",
+        'gh pr view 1 --json title "${X:--qenv}"',
+        "gh pr view 1 --json title $(echo -q env)",
+        "bash -c 'gh pr view 1 --json title --jq \"$F\"'",
+    ],
+)
+def test_gh_jq_filter_the_shell_builds_denied(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[gh-jq-env]" in reason and "single quotes" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr list --json number --jq '.[] as $x | $x.number'",
+        "gh pr list --json number --jq '.[]?.number | {a: .}'",
+        'gh pr list --json number --jq ".[].number"',
+        'gh pr list --json number --jq ".[] as \\$x | \\$x.number"',
+        "gh pr list --json title --jq '.[] | select(.title | test(\"a$\"))'",
+        'gh pr view "$N" --repo "$REPO" --json title --jq .title',
+        "gh pr view $N --json title",
+        "gh pr view ${N} --json title",
+        "gh api repos/{owner}/{repo} --jq .name",
+        'gh issue comment 1 --body "{$A, $B}"',
+        'gh issue comment 1 --body "$(cat jq-notes.md)"',
+        'gh issue create --title "$T" --body="$B"',
+        'gh issue comment 1 --body "use jq on $FILE"',
+        'gh issue comment 1 --body="use jq on $FILE"',
+    ],
+)
+def test_gh_jq_literal_filter_allowed(command):
+    assert dispatch(command) is None
+
+
+def test_gh_jq_env_global_switch(monkeypatch):
+    monkeypatch.setenv("MAGPIE_GUARD_OFF", "1")
+    assert dispatch("gh api repos/a/b --jq env") is None
+
+
 def test_commit_attribution_trailer_flag_is_seen(tmp_path):
     # The trailer added the way the convention docs prescribe is still caught.
     repo = _attribution_repo(tmp_path, 'convention = "generated-by"\n')
