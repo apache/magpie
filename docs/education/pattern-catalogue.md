@@ -249,8 +249,8 @@ model:
 
 1. Pipe content through the redactor:
    ```bash
-   echo "<content>" | uv run --project <framework>/tools/privacy-llm/redactor \
-     pii-redact --field name:"Third Party" --field email:"third@example.com"
+   uv run --project <framework>/tools/privacy-llm/redactor \
+     pii-redact --fields-file <fields-file> < <content-file>
    ```
 2. Pass the redacted output to the model.
 3. After the model step, restore identifiers for any user-facing

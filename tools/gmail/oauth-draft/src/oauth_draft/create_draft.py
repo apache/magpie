@@ -228,6 +228,14 @@ def read_body(path: str | None) -> str:
     return pathlib.Path(path).expanduser().read_text()
 
 
+def read_subject(path: str) -> str:
+    """The one-line subject in `path`; a second line would add a header."""
+    subject = pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
+    if not subject or len(subject.splitlines()) != 1:
+        raise ValueError(f"--subject-file {path}: expected exactly one line")
+    return subject
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         description=(__doc__ or "").split("\n\n", 1)[0],
@@ -257,10 +265,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=[],
         help="Bcc recipient (may be repeated)",
     )
-    p.add_argument(
+    subject = p.add_mutually_exclusive_group(required=True)
+    subject.add_argument(
         "--subject",
-        required=True,
-        help="Subject line — typically 'Re: <root subject>' when attaching to a thread",
+        help="Subject line you wrote yourself; use --subject-file for one taken from a message",
+    )
+    subject.add_argument(
+        "--subject-file",
+        help="Path to a one-line file with the subject — typically 'Re: <root subject>'",
     )
     p.add_argument(
         "--body-file",
@@ -302,7 +314,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--no-reply-headers and --in-reply-to are mutually exclusive")
     try:
         args.in_reply_to, args.references = explicit_reply_headers(args.in_reply_to, args.references)
-    except ValueError as e:
+        if args.subject_file is not None:
+            args.subject = read_subject(args.subject_file)
+    except (OSError, ValueError) as e:
         p.error(str(e))
     return args
 

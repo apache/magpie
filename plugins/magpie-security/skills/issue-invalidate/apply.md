@@ -102,7 +102,7 @@ Use the backend chosen in Step 5d:
   `maildir-draft-create` per [*The Maildir backend*](../../../../tools/gmail/draft-backends.md#the-maildir-backend)
   with `--in-reply-to` the inbound report's `Message-ID`,
   `--to <reporterEmail>`, `--cc security_cc`,
-  `--subject 'Re: <root subject>'` and `--body-file <file>`
+  `--subject-file <file>` (holding `Re: <root subject>`, written with the Write tool) and `--body-file <file>`
   (it takes no Bcc: a non-empty plan `bcc` is named in the proposal for the human to add). The printed
   draft path stands in for the `draftId`.
 

@@ -241,11 +241,12 @@ svn add path/to/new-file path/to/new-dir/
 # Schedule a deletion
 svn delete path/to/old-file
 
-# Commit (goes directly to the server — no local-only commit)
-svn commit <wc> -m "<commit message>"
+# Commit (goes directly to the server — no local-only commit).
+# Write the message to <message-file> with the Write tool.
+svn commit <wc> -F <message-file>
 
 # Commit only specific paths
-svn commit path/to/file1 path/to/file2 -m "<commit message>"
+svn commit path/to/file1 path/to/file2 -F <message-file>
 ```
 
 ### Branch (server-side copy)

@@ -97,7 +97,9 @@ Posts from a different address with the same display name are
 A Mastodon handle from the GitHub profile is `self-declared`.
 It becomes `verified` when the Mastodon profile carries a verified
 link back to a site the GitHub profile lists — the instance marks
-such fields with `verified_at`:
+such fields with `verified_at`.
+Look it up only when the instance is a plain host name (`^([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$`, so never an IP address)
+and the user a plain handle (`^[A-Za-z0-9_]+$`); otherwise leave it `self-declared`:
 
 ```bash
 curl -s "https://<instance>/api/v1/accounts/lookup?acct=<user>" \
