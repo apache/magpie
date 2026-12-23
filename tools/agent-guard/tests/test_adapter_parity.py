@@ -21,6 +21,7 @@ import io
 import json
 import os
 import shlex
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -533,8 +534,7 @@ def test_adapter_verdict(
     codex_home = tmp_path / "codex-home"
     codex_home.mkdir()
     worktree = tmp_path / "worktree"
-    worktree.mkdir()
-    (worktree / ".git").mkdir()
+    subprocess.run(["git", "init", "-q", str(worktree)], check=True)
 
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
