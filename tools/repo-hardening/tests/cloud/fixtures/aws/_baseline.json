@@ -178,6 +178,72 @@
           "Rule": {"DefaultRetention": {"Mode": "GOVERNANCE", "Days": 30}}
         }
       }
+    },
+    {
+      "operation": "aws-cloudtrail-describe-trails",
+      "params": {},
+      "result": {
+        "trailList": [
+          {
+            "Name": "acme-audit",
+            "S3BucketName": "acme-audit-logs",
+            "IncludeGlobalServiceEvents": true,
+            "IsMultiRegionTrail": true,
+            "HomeRegion": "us-west-2",
+            "TrailARN": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit",
+            "LogFileValidationEnabled": true,
+            "HasCustomEventSelectors": true,
+            "HasInsightSelectors": false,
+            "IsOrganizationTrail": false
+          }
+        ]
+      }
+    },
+    {
+      "operation": "aws-cloudtrail-get-trail-status",
+      "params": {"trail": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"},
+      "result": {
+        "IsLogging": true,
+        "LatestDeliveryTime": "2026-12-21T23:55:12.448000+00:00",
+        "StartLoggingTime": "2025-01-01T00:00:00+00:00",
+        "LatestDigestDeliveryTime": "2026-12-21T23:12:40.118000+00:00",
+        "LatestDeliveryAttemptTime": "2026-12-21T23:55:12Z",
+        "LatestNotificationAttemptTime": "",
+        "LatestNotificationAttemptSucceeded": "",
+        "LatestDeliveryAttemptSucceeded": "2026-12-21T23:55:12Z",
+        "TimeLoggingStarted": "2025-01-01T00:00:00Z",
+        "TimeLoggingStopped": ""
+      }
+    },
+    {
+      "operation": "aws-cloudtrail-get-event-selectors",
+      "params": {"trail": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"},
+      "result": {
+        "TrailARN": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit",
+        "EventSelectors": [
+          {
+            "ReadWriteType": "All",
+            "IncludeManagementEvents": true,
+            "DataResources": [{"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::acme-widget-live/"]}],
+            "ExcludeManagementEventSources": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "aws-s3api-get-object-lock-configuration",
+      "params": {"bucket": "acme-audit-logs"},
+      "result": {
+        "ObjectLockConfiguration": {
+          "ObjectLockEnabled": "Enabled",
+          "Rule": {"DefaultRetention": {"Mode": "COMPLIANCE", "Days": 365}}
+        }
+      }
+    },
+    {
+      "operation": "aws-s3api-get-bucket-versioning",
+      "params": {"bucket": "acme-audit-logs"},
+      "result": {"Status": "Enabled", "MFADelete": "Disabled"}
     }
   ]
 }

@@ -429,10 +429,6 @@ def test_archive_review_protects_the_voter_inputs_of_a_real_load(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`prepare archive-review --load` reads the RAT paths and validators `release-config load` prints."""
-    import json
-
-    from release_management.cli import main
-
     config = tmp_path / ".apache-magpie-overrides"
     config.mkdir()
     (config / "release-management-config.md").write_text(_rmc(RMC), encoding="utf-8")

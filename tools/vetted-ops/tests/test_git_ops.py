@@ -2145,6 +2145,8 @@ def test_alternates_in_a_linked_worktrees_own_git_directory_are_ignored_by_git(
         "refs/heads/topic",
         "objects/pack",
         "logs/refs/heads/topic",
+        "logs",
+        "index",
     ],
 )
 def test_a_symbolic_link_in_the_git_directory_is_refused(
@@ -2158,6 +2160,76 @@ def test_a_symbolic_link_in_the_git_directory_is_refused(
     path.symlink_to(target)
     with pytest.raises(GitRefused, match="symbolic link"):
         _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+@pytest.mark.parametrize("name", ["COMMIT_EDITMSG", "MERGE_MSG", "ORIG_HEAD", "a-file-of-a-newer-git"])
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("kind", ["symbolic", "dangling", "hard"])
+def test_commit_refuses_a_linked_file_at_the_top_of_the_git_directory(
+    git: Git,
+    policy: LocalPolicy,
+    repo: Path,
+    workspace: Path,
+    tmp_path: Path,
+    name: str,
+    linked: bool,
+    kind: str,
+) -> None:
+    """The commit message is written to such a file: it must stay in the repository."""
+    tree, git_dir = repo, repo / ".git"
+    if linked:
+        tree, git_dir = policy.worktree_roots[0] / "wt", repo / ".git" / "worktrees" / "wt"
+        _git(repo, "worktree", "add", "-q", "-b", "topic", str(tree))
+    else:
+        _git(repo, "switch", "-q", "-c", "topic")
+    wpolicy = dataclasses.replace(policy, workspace=workspace)
+    (tree / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(tree, paths)
+    _stage(git, wpolicy, tree, paths)
+    target = tmp_path / "elsewhere"
+    if kind != "dangling":
+        target.write_text("kept")
+    path = git_dir / name
+    path.unlink(missing_ok=True)
+    if kind == "hard":
+        os.link(target, path)
+    else:
+        path.symlink_to(target)
+    with pytest.raises(GitRefused, match="hard link" if kind == "hard" else "symbolic link"):
+        _commit_op(git, wpolicy, tree, workspace)
+    assert target.read_text() == "kept" if kind != "dangling" else not target.exists()
+
+
+@pytest.mark.parametrize("name", ["rr-cache", "rebase-merge", "rebase-apply", "sequencer"])
+def test_a_linked_state_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (repo / ".git" / name).symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_a_hard_linked_reflog_is_refused(git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
+    """Git appends to a reflog in place, so it would append to the other name too."""
+    os.link(repo / ".git" / "logs" / "HEAD", tmp_path / "elsewhere")
+    with pytest.raises(GitRefused, match="hard link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_links_git_never_writes_through_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A shared hooks directory, a linked personal layer and hard-linked objects (a local clone's) are fine."""
+    for name in ("hooks", "apache-magpie"):
+        shutil.rmtree(repo / ".git" / name, ignore_errors=True)
+        (tmp_path / f"shared-{name}").mkdir()
+        (repo / ".git" / name).symlink_to(tmp_path / f"shared-{name}")
+    loose = next(p for p in (repo / ".git" / "objects").glob("??/*") if p.is_file())
+    os.link(loose, tmp_path / "object")
+    git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
 
 
 def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(

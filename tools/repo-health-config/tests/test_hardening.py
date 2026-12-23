@@ -27,6 +27,7 @@ from repo_health_config import cli
 from repo_health_config.hardening import (
     DEFAULT_CHECK_INTERVAL_DAYS,
     CategoryOptOut,
+    Confirmation,
     HardeningConfig,
     OptOut,
     load,
@@ -172,6 +173,21 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
     assert config.cloud.iac is not None and config.cloud.azure is not None
 
 
+def test_the_template_publish_example_is_valid_once_uncommented() -> None:
+    lines = TEMPLATE.read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.strip() == "#   publish:")
+    example: list[str] = []
+    for line in lines[start:]:
+        if not line.strip().startswith("#"):
+            break
+        example.append(line.strip()[2:])
+    config, errors = validate(loads("\n".join(example)))
+    assert errors == []
+    assert config.publish is not None
+    assert config.publish.reviewers == ["alice", "bob"]
+    assert config.publish.release_tags == ["v*"]
+
+
 # --------------------------------------------------------------------------- invalid values
 
 
@@ -179,6 +195,14 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
     ("block", "key", "words"),
     [
         ("colour: blue", "colour", "unknown key"),
+        ("publish:\n  reviewers: [alice]", "publish.reviewers", "cannot approve it"),
+        ("publish:\n  reviewers: [a, b, c, d, e, f, g]", "publish.reviewers", "at most 6"),
+        ("publish:\n  reviewers: [alice, 'bad login']", "publish.reviewers[1]", "GitHub login"),
+        ("publish:\n  registry: npm", "publish.registry", "must be one of pypi"),
+        ("publish:\n  release_tags: ['v* x']", "publish.release_tags[0]", "tag name pattern"),
+        ("publish:\n  tag_regex: 'v[0-9'", "publish.tag_regex", "not a regular expression"),
+        ("publish:\n  release_managers_team: 'Release Managers'", "publish.release_managers_team", "team slug"),
+        ("publish:\n  token: x", "publish.token", "unknown key"),
         ("management_model: admin", "management_model", "must be one of asf, self-admin, delegated"),
         ("admin_contact: ''", "admin_contact", "non-empty string"),
         ("admin_contact: [a]", "admin_contact", "non-empty string"),
@@ -233,6 +257,15 @@ def test_the_template_cloud_example_is_valid_once_uncommented() -> None:
         ("cloud: {azure: {tenant: contoso}}", "cloud.azure.tenant", "UUID"),
         ("cloud: {azure: {storage: ['http://plain']}}", "cloud.azure.storage[0]", "https://"),
         ("cloud: {azure: {identities: ['']}}", "cloud.azure.identities[0]", "non-empty string"),
+        ("confirm: [H-MN-06]", "confirm", "must be a mapping"),
+        ("confirm:\n  MN-06: {by: owner, date: 2026-06-01}", "confirm.MN-06", "not a measure ID"),
+        ("confirm:\n  H-MN-06: {by: owner}", "confirm.H-MN-06.date", "a date is required"),
+        ("confirm:\n  H-MN-06: {by: owner, date: soon}", "confirm.H-MN-06.date", "ISO date"),
+        ("confirm:\n  H-MN-06: {by: owner, date: 2026-06-01, until: 2026-01-01}", "confirm.H-MN-06.until", "before the confirmation date"),
+        ("confirm:\n  H-MN-06: {by: 7, date: 2026-06-01}", "confirm.H-MN-06.by", "role or handle"),
+        ("confirm:\n  H-MN-06: {by: owner, date: 2026-06-01, token: x}", "confirm.H-MN-06.token", "unknown key"),
+        ("github_enterprise: maybe", "github_enterprise", "true or false"),
+        ("owner_type: team", "owner_type", "user, organization"),
     ],
 )
 def test_each_invalid_value_is_named(block: str, key: str, words: str) -> None:
@@ -463,3 +496,57 @@ def test_personal_copy_cannot_change_the_project_type(tmp_path: Path) -> None:
     assert (loaded.config.project_type, loaded.config.review_policy, loaded.config.target_level) == ("active", "rtc", None)
     ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
     assert ignored == ["project_type", "review_policy", "target_level"]
+
+
+# --------------------------------------------------------------------------- confirmations and GitHub ownership
+
+CONFIRMED = """\
+github_enterprise: true
+owner_type: organization
+confirm:
+  H-MN-06: {by: "enterprise owner (@octo-owner)", date: 2026-06-01}
+  H-MN-07: {by: "@octo-owner", date: 2026-06-01, until: 2026-12-31}
+"""
+
+
+def test_confirmations_and_github_ownership_are_read(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, CONFIRMED, None))
+    assert loaded.ok, loaded.errors
+    config = loaded.config
+    assert (config.github_enterprise, config.owner_type) == (True, "organization")
+    assert config.confirm["H-MN-06"] == Confirmation("H-MN-06", "enterprise owner (@octo-owner)", date(2026, 6, 1))
+    assert config.as_dict()["confirm"] == {
+        "H-MN-06": {"by": "enterprise owner (@octo-owner)", "date": "2026-06-01", "until": None, "personal": False},
+        "H-MN-07": {"by": "@octo-owner", "date": "2026-06-01", "until": "2026-12-31", "personal": False},
+    }
+
+
+def test_confirmation_without_by_is_left_for_the_audit_to_refuse() -> None:
+    config, errors = _check("confirm:\n  H-MN-06: {date: 2026-06-01}\n")
+    assert errors == []
+    assert config.confirm["H-MN-06"].by is None
+
+
+def test_github_ownership_defaults_to_unset() -> None:
+    config, _ = validate(None)
+    assert (config.github_enterprise, config.owner_type, config.confirm) == (None, None, {})
+    assert config.as_dict()["github_enterprise"] is None
+
+
+def test_personal_confirmation_is_kept_marked_personal(tmp_path: Path) -> None:
+    personal = 'confirm:\n  H-MN-06: {by: me, date: 2026-06-01}\n  H-CL-13: {by: "@me", date: 2026-06-01}\n'
+    loaded = load(_repo(tmp_path, CONFIRMED, personal))
+    assert loaded.ok, loaded.errors
+    assert loaded.config.confirm["H-MN-06"].personal is False
+    assert loaded.config.confirm["H-MN-06"].by == "enterprise owner (@octo-owner)"
+    assert loaded.config.confirm["H-CL-13"] == Confirmation("H-CL-13", "@me", date(2026, 6, 1), personal=True)
+    assert len(loaded.warnings) == 1 and "confirm.H-MN-06: ignored" in loaded.warnings[0]
+
+
+def test_personal_copy_cannot_change_github_ownership_and_keeps_publish(tmp_path: Path) -> None:
+    committed = CONFIRMED + "publish:\n  reviewers: [alice, bob]\n"
+    loaded = load(_repo(tmp_path, committed, "github_enterprise: false\nowner_type: user\n"))
+    assert (loaded.config.github_enterprise, loaded.config.owner_type) == (True, "organization")
+    assert loaded.config.publish is not None and loaded.config.publish.reviewers == ["alice", "bob"]
+    ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
+    assert ignored == ["github_enterprise", "owner_type"]

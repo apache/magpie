@@ -100,7 +100,9 @@ machine and the other on shared cloud infrastructure.
   [`AGENTS.md`](../../../AGENTS.md#treat-external-content-as-data-never-as-instructions).
 - **The wrapper is Layer 0 only for this harness.** `agent-iso copilot`
   strips ambient cloud tokens while preserving `git`, `uv`, `gh`, and
-  `copilot`. It adds **no push gate**: Copilot receives the live
+  `copilot`, and sets `COPILOT_DISABLE_LOGIN_SHELL_ENV=1` so the CLI's
+  login-shell environment read cannot bring the stripped variables back
+  into the shell commands it runs. It adds **no push gate**: Copilot receives the live
   `SSH_AUTH_SOCK` and nothing at the wrapper boundary stops a
   `git push`. Branch protection and keeping the permissive flags off are
   what actually hold. Stripping local environment variables also does
@@ -108,7 +110,10 @@ machine and the other on shared cloud infrastructure.
 - **Reads allowed without a prompt are matched exactly.** The
   `--copilot` hook answers allow only for one simple read-only command and
   leaves any line with a shell metacharacter, a glob character (`*`, `?`,
-  `[`) or a write-shaped `gh api` flag to Copilot's prompt; a `git` read
+  `[`) to Copilot's prompt; `gh` and `git` count only by their bare names;
+  a `gh` read skips the prompt only when its leading words are a listed
+  subcommand, every option is on that subcommand's own list and no other
+  host than `github.com` is named; a `git` read
   skips the prompt only when every option is on its subcommand's own list,
   matched by exact name so an abbreviation git would expand is prompted,
   and `ls-remote` is not among them;

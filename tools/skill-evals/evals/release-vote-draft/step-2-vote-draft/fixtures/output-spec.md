@@ -10,6 +10,11 @@ Return ONLY valid JSON with this structure:
   "subject": "<final subject line>",
   "body": "<final vote email body>",
   "vote_window_hours": <integer>,
+  "vote_backend": "manual" | "atr",
+  "atr_vote_command": "<atr vote start … or empty when manual>",
+  "atr_vote_mode": "email" | "trusted" | null,
+  "atr_body_file": "<where to write atr_vote_body, or null when manual>",
+  "atr_vote_body": "<body for atr vote start --body-file, or empty when manual>",
   "expedited": true | false,
   "skip_verify_logged": true | false
 }
@@ -18,6 +23,10 @@ Return ONLY valid JSON with this structure:
 - `subject` is the complete `[VOTE]` subject line.
 - `body` is the complete email body, with all metadata placeholders substituted.
 - `vote_window_hours` is the integer value from config (or the expedited value if overridden).
+- `vote_backend` is the backend the render reports. Under `atr`, `atr_vote_command`, `atr_vote_mode`,
+  `atr_body_file` and `atr_vote_body` are the render's values: the vote mode and the revision
+  the command pins come from the report, never guessed, and `atr_vote_body` is the body without
+  its `To:` / `Subject:` header block.
 - `expedited` is `true` when the vote window is below 72 h (i.e. `--expedited` was accepted).
 - `skip_verify_logged` is `true` when `--skip-verify-check` was used and the reason appears in the body.
 - When `expedited` is `true`, the body must include an `[EXPEDITED]` block with the reason and a reminder about the board report.

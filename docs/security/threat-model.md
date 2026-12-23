@@ -133,7 +133,8 @@ A maintainer running a Magpie skill in a supported harness against their own pro
 
 **Non-goals.** `documented` unless marked.
 
-- *Agentic Autonomous* mode (auto-merge without a human) — "deliberately not implemented" ([docs/modes.md](../modes.md)).
+- *Agentic Autonomous* mode (autonomous analysis and proposals, every merge confirmed by a maintainer) — "deliberately not implemented" ([docs/modes.md](../modes.md)).
+- Merging without a maintainer's confirmation — not a goal of any mode ([RFC-AI-0004, Principle 1](../rfcs/RFC-AI-0004.md#agentic-autonomous-autonomous-analysis-confirmed-merges)).
 - The LLM provider's own infrastructure and data handling — "treated as a trusted component subject to its own provider-side threat model" ([Appendix B → Out of scope](#out-of-scope)).
 - The harness's sandbox implementation (Seatbelt, bubblewrap, the harness's permission engine). Magpie configures it and relies on it; defects in it are the harness vendor's ([secure-agent-internals.md](../setup/secure-agent-internals.md)).
 - Physical access to, or a compromised OS account on, the operator's workstation ([Appendix B → Out of scope](#out-of-scope)).
@@ -580,7 +581,7 @@ The intended readers are:
 
 In scope for this document:
 
-- the fifteen skills in the [security workflow skill family](README.md#skills);
+- the skills in the [security workflow skill family](README.md#skills);
 - the privacy-LLM tooling (redactor + checker) those skills invoke
   on inbound content;
 - the agent host's sandbox configuration in [`.claude/settings.json`](../../.claude/settings.json)
@@ -600,7 +601,7 @@ In scope for this document:
 The following are out of scope and should be addressed in their
 own threat model when they are introduced:
 
-- Agentic Autonomous auto-merge — not implemented in v1; see
+- Agentic Autonomous — not implemented in v1; see
   [`docs/modes.md`](../modes.md). When proposed, Agentic Autonomous requires
   its own threat model entry and a separate foundation-level security
   review (named example: ASF Security review for `airflow-s`).
@@ -671,7 +672,8 @@ and triggers a re-audit.
   this window the existence and detail of the issue are confidential.
 - **Agentic Triage / Agentic Mentoring / Agentic Drafting / Agentic Autonomous** — see [`docs/modes.md`](../modes.md). Agentic Triage
   is read-only triage; Agentic Mentoring is mentoring; Agentic Drafting is agent-authored
-  PRs gated on human review; Agentic Autonomous is auto-merge (not shipped).
+  PRs gated on human review; Agentic Autonomous is
+  autonomous analysis with every merge confirmed by a maintainer (not shipped).
 - **Privileged egress** — any agent action that publishes content
   outside the agent host: a comment on the public upstream, a CVE
   record submission, a mailing-list reply, a `gh pr create`.
@@ -935,7 +937,7 @@ Skills: [`security-issue-sync`](../../plugins/magpie-security/skills/issue-sync/
 |---|---|---|---|---|---|
 | B.1 | T | P1, P5 | B2 | Tracker comment from reporter or insider contains injection that flips a tracker from `valid` to `invalid` (or vice-versa). | M.1, M.7, M.11 (label transitions in `security-issue-sync` are computed from observed PR/release state, not from comment content). |
 | B.2 | I | P2 | B3 | `security-issue-sync` posts a public cross-reference (PR ↔ tracker) before the advisory ships, leaking embargo. | M.12 (the cross-reference is one-way: tracker → PR is added; PR → tracker is added only after Step 14). See [B3](#b3--private-tracker-and-public-upstream). |
-| B.3 | I | P2 | B3 | `security-issue-deduplicate` mentions a duplicate-of issue ID by number in a public surface and the number leaks tracker existence. | M.13 (deduplicate is tracker-internal only; public PR descriptions reference CVE IDs, never tracker IDs). |
+| B.3 | I | P2 | B3 | `security-issue-deduplicate` mentions a duplicate-of issue ID by number in a public surface and the number leaks tracker existence. | M.13 (deduplicate posts nothing on the public upstream, and a tracker identifier on its own is public-safe). |
 | B.4 | T | P5 | B2 | An insider's edited canned response, when re-emitted by `security-issue-invalidate`, is more detailed than the template intended and confirms the existence of the issue. | M.3 (canned responses are project-template files reviewed by the security team; ad-hoc text requires human authoring). |
 | B.5 | E | P3 | B5 | A compromised dependency to `security-issue-sync` re-routes `gh api` calls. | M.14 (network allowlist; M.15 (per-skill `gh` scope budget). |
 | B.6 | R | P5 | B2 | An insider closes a tracker as invalid and later disputes whether the agent or a human did it. | M.9 (every state transition the agent makes is recorded in the tracker as a comment authored by the agent's bot identity, distinct from any human committer). |
@@ -1084,7 +1086,7 @@ describes it.
 | M.10 | Mailing-list moderation rate-limit is delegated to the operator running `<security-list>`, not a framework control. (Named example for `airflow-s`: ASF mailing-list infrastructure.) | External infrastructure. |
 | M.11 | Label transitions in `security-issue-sync` are computed from observed external state (PR merge, release tag), not from tracker comment content. | [`security-issue-sync/SKILL.md`](../../plugins/magpie-security/skills/issue-sync/SKILL.md). |
 | M.12 | Public PR ↔ tracker cross-reference is one-way until Step 14. Tracker → PR link is added at PR-open time; PR → tracker link is added only after the public advisory URL is captured. | [`process.md` Steps 10 and 14](process.md). |
-| M.13 | Public PRs reference CVE IDs, never tracker IDs. | [`security-issue-fix/SKILL.md`](../../plugins/magpie-security/skills/issue-fix/SKILL.md) and [`security-issue-deduplicate/SKILL.md`](../../plugins/magpie-security/skills/issue-deduplicate/SKILL.md). |
+| M.13 | Public PRs carry no CVE ID, security framing or tracker content before the advisory ships, and `security-issue-deduplicate` posts nothing on the public upstream. Tracker links follow M.12. | [`security-issue-fix/SKILL.md`](../../plugins/magpie-security/skills/issue-fix/SKILL.md) and [`security-issue-deduplicate/SKILL.md`](../../plugins/magpie-security/skills/issue-deduplicate/SKILL.md). |
 | M.14 | Network egress allowlist enforced by the runtime. | `sandbox.network.allowedDomains`: the core hosts in [`.claude/settings.json`](../../.claude/settings.json), family-specific ones in the local template [`tools/agent-isolation/claude-settings.local.template.json`](../../tools/agent-isolation/claude-settings.local.template.json). |
 | M.15 | Per-skill credential scope budget. The `gh` token granted to the agent is scoped to the minimum repos required by the skill family. | Per-adopter token configuration; documented in [`docs/setup/secure-agent-internals.md`](../setup/secure-agent-internals.md). |
 | M.16 | CVE allocation uses a sanitised title produced by the configured `<cve-tool>` adapter's title-normalisation (named example: [`tools/cve-tool-vulnogram/`](../../tools/cve-tool-vulnogram/) for `airflow-s`). | [`projects/_template/title-normalization.md`](../../plugins/magpie-setup/templates/title-normalization.md). |

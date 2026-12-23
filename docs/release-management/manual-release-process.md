@@ -65,32 +65,24 @@ Where [`svn-release-runbook.md`](svn-release-runbook.md) and
 
 ## Which backend this is
 
-Magpie's [`release-management-config.md`](../../projects/magpie/release-management-config.md)
-currently pins a **hybrid**:
+Magpie's [`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
+pins **full ATR**:
 
-- `release_dist_backend = svnpubsub` — the signed source artefact is the
-  canonical download, hosted on `dist.apache.org` over SVN.
-- `release_vote_backend = atr` — the mandatory `dev@` `[VOTE]` is composed
-  and tabulated by the [Apache Trusted Releases](atr-release-runbook.md)
-  platform (beta, at `https://releases.apache.org/`).
+- `release_dist_backend = atr`: the signed artefacts are staged in the
+  [Apache Trusted Releases](atr-release-runbook.md) platform
+  (beta, at `https://releases.apache.org/`), and only there; nothing is written to SVN `dist/dev`.
+- `release_vote_backend = atr`: ATR sends the mandatory `dev@` `[VOTE]` and tabulates it.
 
-So the artefacts live in **two** places during a vote: the SVN `dist/dev`
-staging dir (the canonical download the `[VOTE]` points at) **and** the ATR
-candidate, which runs the policy checks and drives the vote. Promotion
-(**Finish**) is done over SVN by the RM, *not* through ATR.
+ATR's Finish then commits the approved artefacts to `dist/release`,
+so the published download still lives on `dist.apache.org`.
+ATR's documentation states that `dist/dev` is unnecessary when using ATR,
+and discourages pointing a `[VOTE]` at a second copy of the artefacts;
+see the warning in the [ATR runbook](atr-release-runbook.md#status-beta) and
+[#1182](https://github.com/apache/magpie/issues/1182).
 
-Note that ATR's Finish would also publish to SVN — it commits the
-approved artefacts to `dist/release` in the same distribution
-repository, rather than hosting them itself. The hybrid's difference is
-therefore who performs the commit, not where the artefacts end up. ATR's
-documentation also now states that `dist/dev` is unnecessary when using
-ATR, and discourages pointing a `[VOTE]` at a second copy of the
-artefacts; see the warning in the
-[ATR runbook](atr-release-runbook.md#status-beta) and
-[#1182](https://github.com/apache/magpie/issues/1182). This flips to full ATR
-(`release_dist_backend = atr`) only after the PMC ratifies ATR. ATR has
-since reached beta, so that maturity precondition is met and the
-ratification vote is what remains.
+The 0.1.0 release below ran as a **hybrid** (SVN `dist/dev` staging and an SVN promotion, with ATR running only the vote),
+before Magpie switched to full ATR.
+Its sequence is kept as a record and as the longhand fallback.
 
 The two non-negotiable boundaries still hold: **the RM signs every
 artefact on their own machine**, and **the RM/PMC — never the agent —
@@ -108,6 +100,7 @@ The version-bump + `CHANGELOG` + `NOTICE`/`LICENSE` prep PR was merged so
 
 ```bash
 export VERSION=0.1.0
+export ATR_PROJECT=magpie                  # atr_project, or the <project> slug when unset
 export RC=rc2                              # rc1 was superseded — see Caveats
 export ASF_ID=potiuk
 export RC_TAG="${VERSION}-${RC}"           # 0.1.0-rc2
@@ -174,11 +167,12 @@ Upload the **same** signed artefacts to ATR so it runs the checks
 (signature / checksum / license / notice / source-headers), then poll:
 
 ```bash
-atr release start magpie "${VERSION}"
-atr upload magpie "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
-atr upload magpie "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
-atr upload magpie "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
-atr check status magpie "${VERSION}" --verbose
+atr release list "${ATR_PROJECT}"   # stop here if this fails: the ATR project does not exist
+atr release start "${ATR_PROJECT}" "${VERSION}"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
+atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
+atr check status "${ATR_PROJECT}" "${VERSION}" --verbose
 ```
 
 ATR is beta and its client is not yet stable — treat client verbs as
@@ -204,7 +198,7 @@ downloads (the canonical location in hybrid mode). For `0.1.0-rc2` the
 
 Cross-check the tally with
 [`release-vote-tally`](../../plugins/magpie-release-management/skills/vote-tally/SKILL.md) against
-[`pmc-roster.md`](../../projects/magpie/pmc-roster.md) — the binding tally
+[`pmc-roster.md`](../../.apache-magpie-overrides/pmc-roster.md) — the binding tally
 is the PMC's, not the platform's. Needs ≥3 binding `+1` and more `+1` than
 `-1`. If the vote fails, bump `RC` and return to Step 2.
 
@@ -353,6 +347,27 @@ uv run --project tools/reproducible-archive repro-archive build \
 uv run --project tools/reproducible-archive repro-archive compare "../${ARTIFACT}" /tmp/rebuilt.zip
 ```
 
+From `0.9.0` on, `compare` has to report `identical`.
+
+#### GitHub's own build of the archive
+
+From `0.9.0` on, pushing the RC tag also starts the
+[`release-candidate`](../../.github/workflows/release-candidate.yml) workflow.
+It verifies the tag's signature against `KEYS`, builds the source archive from the tag on Linux and on macOS,
+and attests the build's provenance when both give the same bytes.
+Check that the staged archive is that build:
+
+```bash
+gh attestation verify "../${ARTIFACT}" -R apache/magpie \
+  --signer-workflow apache/magpie/.github/workflows/release-candidate.yml \
+  --source-ref "refs/tags/${VERSION}-${RC}" \
+  --source-digest "$(git rev-parse "${VERSION}-${RC}^{commit}")"
+```
+
+Expect `Verification succeeded!`.
+A failure means that GitHub did not get these bytes from this tag, or that the workflow did not finish: look at its run before you vote.
+The attestation does not replace your own rebuild, which runs on hardware GitHub does not control.
+
 ### 6. License headers (Apache RAT)
 
 Run [Apache RAT](https://creadur.apache.org/rat/) over the unpacked tree
@@ -468,7 +483,7 @@ it. Most trace to ATR being **alpha at the time**; none blocked the release.
   hybrid-mode note; the forward-looking full-ATR target.
 - [`source-release-contents.md`](../source-release-contents.md) — what the
   source `.zip` contains and why.
-- [`release-management-config.md`](../../projects/magpie/release-management-config.md)
+- [`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
   — where the hybrid backend keys are pinned.
 - [ASF release policy](https://www.apache.org/legal/release-policy.html),
   [release distribution](https://infra.apache.org/release-distribution.html),

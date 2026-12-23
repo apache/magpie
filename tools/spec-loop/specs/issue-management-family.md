@@ -177,6 +177,12 @@ unchanged.
   (`issue-backlog-stats`, `issue-reassess-stats`) — is unconditionally
   read-only; they emit a rendered report, never a tracker write.
 
+- **GitHub issue writes.** `issue-triage` and `issue-stale-sweep` post approved comments sequentially through `repo-issue-comment` under their own caller names.
+  The policy's upstream must match the project's upstream and its GitHub issue tracker.
+  Each comment uses a fresh file in the policy workspace.
+  Record the returned URL and stop on refusal, failure or uncertain delivery without retrying or switching to a direct write.
+  Only `issue-stale-sweep` uses `repo-issue-close` with reason `not planned` after the notice and the second confirmation for that issue.
+
 - **Dual-confirm for closures.** `issue-stale-sweep` and
   `issue-deduplicate` require a first confirmation to post a notice or
   cross-link comment, and a second explicit confirmation before any issue
@@ -203,6 +209,9 @@ unchanged.
   `issue-reassess`, `issue-stale-sweep`) process a bounded candidate pool
   per run. They do not persist incremental sweep state between runs; each
   run is a fresh snapshot of the configured pool.
+  Without a selector, `issue-triage` takes its pool from the *triage pool* query under *Default query templates* in `issue-tracker-config.md`.
+  Unless given issue numbers, `issue-stale-sweep` drops issues carrying an `exclude_labels` label,
+  then applies the selector's filter, else `default_component_filter`, both from `stale-sweep-config.md` (#3255).
 
 - **Within-tracker deduplication only.** `issue-deduplicate` resolves
   duplicate pairs within the same tracker. Cross-tracker duplicates (e.g.,
@@ -220,8 +229,13 @@ unchanged.
   It reads only the Bash commands the agent runs, never their output:
   a sweep invocation or `gh issue list` starts it (total from `--limit` / `-L`, default 10),
   `gh issue view` moves the focus,
-  and `gh issue edit --add-label`, `gh issue close` and `gh issue comment` count a labelled, closed or nudged issue once each;
-  a completed sweep is dismissed after one render.
+  and `gh issue edit --add-label`, `gh issue close` and `gh issue comment` count label, close and comment commands.
+  Vetted `repo-issue-comment` and `repo-issue-close` commands count only for the matching sweep.
+  The write lock identifies the active skill after a list or a prior stats run.
+  Without a lock command, a plain list takes its skill from the first vetted write.
+  A notice, pre-close read and close advance the issue count only once.
+  A completed sweep disappears after one render, but a matching close after the final notice can still update it.
+  Releasing the skill's write lock ends its sweep even if the list returned fewer issues than its limit.
   Issue titles shown in the band are stripped of ANSI escapes, bidirectional overrides,
   control and zero-width characters and markup,
   and a progress file it accepts must be named `.magpie-issue-sweep-<id>.json` and stay inside the working directory.
@@ -306,10 +320,6 @@ weakened.
   fixes exceed the skill's scope and must be handed back to a human-led
   workflow. This boundary is intentional, not a tooling gap, but adopters
   should be aware of it.
-- **`reviewer-routing` row is present in `docs/modes.md` Triage table.**
-  The row was added in #701. The Privacy-LLM gate preflight that
-  `reviewer-routing.md` was waiting on landed separately in #731. The
-  `modes-doc-reviewer-routing-row` work item is resolved.
 - **`/magpie-backlog-stats` is not registered.**
   It has only a `command.run` handler: `duplicate-picker.ts` never passes it to `$.command.register` at session start, and it calls `$.proc.run` where the other mods use `$.process.run` (#2815).
   <!-- gap-closes-when: none (narrative) -->

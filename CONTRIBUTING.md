@@ -28,6 +28,7 @@
   - [Bumping the dev version](#bumping-the-dev-version)
     - [How the PR gets its checks](#how-the-pr-gets-its-checks)
   - [Opening a pull request](#opening-a-pull-request)
+    - [Release branches and backports](#release-branches-and-backports)
     - [Stacking dependent pull requests](#stacking-dependent-pull-requests)
   - [Your first contribution](#your-first-contribution)
   - [Confidentiality](#confidentiality)
@@ -179,7 +180,8 @@ every piece of context it needs from some combination of the four
   `<upstream>`, `<security-list>`). [`MISSION.md`](MISSION.md) is
   the establishment proposal that explains why the project exists.
   [`docs/rfcs/`](docs/rfcs/) holds the normative RFCs.
-- **Skills** live under [`skills/`](skills/).
+- **Skills** live in their family plugin, [`plugins/magpie-<family>/skills/<alias>/`](plugins/);
+  the flat [`skills/`](skills/) tree links to each by its full name.
   Each is a `SKILL.md` that encodes one workflow. Skills use the
   `<PROJECT>` / `<tracker>` / `<upstream>` placeholders everywhere
   and resolve them at runtime; they must not contain project-
@@ -211,18 +213,14 @@ every piece of context it needs from some combination of the four
 │   ├── modes.md          # The A/B/C/D mode model
 │   └── mode-economics.md # Token-cost calibration for each mode
 │
-├── .claude/
-│   └── skills/           # Agent workflows (invoked via the Skill tool)
-│       ├── security-*/   # Security-issue lifecycle + security model (15 skills)
-│       ├── pr-management-*/  # PR triage, review, mentor, stats (5 skills)
-│       ├── issue-*/      # Issue triage, fix, reassess, reproducer, stats (8 skills)
-│       ├── setup-*/      # Adoption, sandbox install/verify/update (8 skills)
-│       ├── contributor-nomination/
-│       ├── write-skill/
-│       └── list-skills/
+├── plugins/
+│   ├── magpie-<family>/skills/<alias>/  # The skills, one plugin per family
+│   └── magpie-setup/templates/          # Scaffold for an adopter's <project-config>/
+├── skills/               # Flat tree of symlinks: skills/<name> → its family plugin
+├── .claude/, .agents/, .github/, …      # Self-adoption links, so the skills run in this repo
 │
 ├── projects/
-│   └── _template/        # Scaffold for an adopter's <project-config>/
+│   └── _template         # Link to plugins/magpie-setup/templates/
 │
 ├── tools/                # Project-agnostic adapters per external system
 │   ├── github/           # Forge + tracker bridge (read + write)
@@ -230,7 +228,7 @@ every piece of context it needs from some combination of the four
 │   ├── gmail/            # Mail backend (read + write + drafts)
 │   ├── ponymail/         # Archive viewer (read-only)
 │   ├── mail-source/      # Abstract mail-backend contract; imap/ + mbox/ stubs
-│   ├── vulnogram/        # ASF CVE allocation (Python)
+│   ├── cve-tool-vulnogram/  # ASF CVE allocation and records (Python)
 │   ├── cve-org/          # MITRE CVE Services v2 (publication check)
 │   ├── privacy-llm/      # Redactor + checker (per RFC-AI-0004 §6)
 │   ├── agent-isolation/  # Bubblewrap sandbox + network allowlist
@@ -266,14 +264,14 @@ is loaded only after the decision.
 | Family | Skills (flat names) | Purpose |
 |---|---|---|
 | Security reports (`security-*`) | `security-issue-*`, `security-cve-*`, `security-model-*` | Confidential report handling, CVE publication, and security-model maintenance. See [`docs/security/`](docs/security/README.md). |
-| Pull requests (`pr-management-*`) | `pr-management-triage`, `pr-management-code-review`, `pr-management-thread-mentor`, `pr-management-merge-candidates`, `pr-management-stats` | Maintainer-side PR queue management, review, and contributor mentoring. See [`docs/pr-management/`](docs/pr-management/README.md). |
+| Pull requests (`pr-management-*`) | `pr-management-triage`, `pr-management-code-review`, `pr-management-thread-mentor`, `pr-management-merge-candidates`, `pr-management-shepherd`, `pr-management-stack-review`, `pr-management-stats`, `pr-stale-sweep`, `pre-first-pr-check`, `reviewer-routing` | Maintainer-side PR queue management, review, and contributor mentoring. See [`docs/pr-management/`](docs/pr-management/README.md). |
 | Mentoring (`magpie-mentoring`) | `mentoring-welcome`, `newcomer-issue-explainer`, `good-first-issue-author`, `good-first-issue-sweep`, `newcomer-pr-discovery` | Welcome contributors, explain issues, prepare newcomer tasks, and discover study-worthy PRs. See [`docs/mentoring/`](docs/mentoring/README.md). |
 | Issues (`issue-*`) | `issue-*` | Issue triage, reproduction, fix drafting, reassessment, and backlog reporting. See [`docs/issue-management/`](docs/issue-management/README.md). |
-| Project rules and setup (`setup-*`) | `setup`, `setup-isolated-setup-install`, `setup-isolated-setup-verify`, `setup-isolated-setup-update`, `setup-isolated-setup-doctor`, `setup-override-upstream`, `setup-shared-config-sync` | Framework adoption, agent isolation, project rules, and shared-config sync. See [`docs/setup/`](docs/setup/README.md). |
+| Project rules and setup (`setup-*`) | `setup`, `setup-isolated-setup-install`, `setup-isolated-setup-verify`, `setup-isolated-setup-update`, `setup-isolated-setup-doctor`, `setup-override-upstream`, `setup-privacy-llm`, `setup-shared-config-sync`, `setup-status`, `setup-upgrade`, `setup-upstream-fix`, `setup-welcome-guide` | Framework adoption, agent isolation, project rules, and shared-config sync. See [`docs/setup/`](docs/setup/README.md). |
 | Repository health (`repo-health-*`) | Audits and `audit-finding-fix` | Audits and fixes for dependency, workflow, license, runner, and test-maintenance findings. See [`docs/repo-health/`](docs/repo-health/README.md). |
 | Local code review (`pairing-*`) | `pairing-self-review`, `pairing-multi-agent-review` | Developer-side self-review and multi-agent review before opening a pull request. See [`docs/pairing/`](docs/pairing/README.md). |
 | Committer readiness and onboarding (`contributor-growth-*`) | `contributor-*`, `committer-onboarding`, `onboarding-concierge` | Readiness signals, nomination support, and onboarding. ASF-specific. See [`docs/contributor-growth/`](docs/contributor-growth/README.md). |
-| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, prepare a repository for agentic contributions, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
+| Skill tools (`utilities-*`) | `write-skill`, `optimize-skill`, `optimize-agents-md`, `pre-release-sweep`, `prepare-for-agents`, `skill-reconciler`, `report-framework-issue`, `list-skills` | Discover, author, and maintain skills, prepare a repository for agentic contributions, and report framework bugs. See [`docs/utilities/`](docs/utilities/README.md). |
 | Releases (`release-*`) | `release-*` | ASF release lifecycle and records. ASF-specific. See [`docs/release-management/`](docs/release-management/README.md). |
 
 Each skill's frontmatter `description` is the agent-router contract.
@@ -312,7 +310,7 @@ needs to fill in.
 
 | Family | Tools | What they bridge to |
 |---|---|---|
-| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read + write Python bridge) |
+| Forge / tracker | `github/`, `gitlab/`, `forgejo/`, `bitbucket/`, `sourcehut/`, `fossil/`, `jira/` | GitHub Issues + PRs (full); GitLab (partial, read-only); Forgejo / Gitea (partial); Bitbucket Cloud + Data Center pull requests (partial); SourceHut; Fossil; JIRA (read + write Python bridge) |
 | Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
 | CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
 | Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
@@ -897,16 +895,19 @@ Separate GitHub workflows:
   patterns; runs on every PR. zizmor is declared in the root
   `pyproject.toml` dev group, so `uv run zizmor --config .zizmor.yml .`
   reproduces the CI run locally.
-- **`bump-dev-version.yml`** — the one workflow a human starts by
-  hand, and the only one that writes to the repository. See
+- **`bump-dev-version.yml`** — started by hand to move the dev stamp in a pull request. See
   [Bumping the dev version](#bumping-the-dev-version) below.
+- **`automatic-backport.yml`** and **`backport-commit.yml`** — open the backport pull requests of a merged PR.
+  See [Release branches and backports](#release-branches-and-backports) below.
+- **`dispatch-pr-ci.yml`** — called by the workflows above to start the required checks of the PRs they open
+  ([How the PR gets its checks](#how-the-pr-gets-its-checks)).
 The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
 `pre-commit.yml` workflow above (over the whole tree on every event,
 pull request and `main` alike), and so is part of the required
 `prek / prek-ok` status check. It is a **hard gate**: a
-single broken internal link, dead `#anchor` fragment, or unreachable
-external URL fails `prek` and blocks merge. The hook is
+single broken internal link or dead `#anchor` fragment fails `prek`
+and blocks merge. It runs offline, so external URLs are not checked. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
 locally (no separate lychee install needed) catches the same errors
 before you push.
@@ -938,7 +939,7 @@ agent self-eval mode).
 
 ## Bumping the dev version
 
-Between releases every manifest carries `0.2.0.dev<YYYYMMDDHHMM>`, and
+Between releases every manifest carries `<next version>.dev<YYYYMMDDHHMM>`, and
 that stamp has to **move** for anything to reach adopters: the
 marketplace is served straight from `main`, and `claude plugin update`
 compares version strings rather than commit SHAs. While the suffix sits
@@ -973,16 +974,16 @@ completed run — "bump dev version #4: Manually run by potiuk" on `main`
 — carries a green tick and a duration of 5m
 37s.](assets/bump-dev-version-run.png)
 
-Leave *Use workflow from* on `main`. The candidate branch is cut from
-whatever ref you dispatch, and the pull request is always opened against
-`main` — so dispatching from a feature branch produces a PR carrying
-that whole branch, not just the bump.
+Set *Use workflow from* to `main` (or the target `vX-Y-test` release
+integration branch). The workflow refuses any other branch or tag, cuts
+the candidate branch from the dispatched ref, and opens the pull request
+against that same branch.
 
-One run is three jobs:
+One run is four jobs:
 
 ```text
-prepare ──> open-pr   PR, with its checks started
-        └─> cleanup   (on failure only)
+prepare ──> open-pr ──> dispatch-checks   PR, with its checks started
+        └─> cleanup   (only when no PR was opened)
 ```
 
 - **`prepare`** runs the three documented steps —
@@ -999,8 +1000,9 @@ prepare ──> open-pr   PR, with its checks started
   `git commit`, so it comes back signed by GitHub and shows as
   **Verified** with no key material anywhere in CI. Whoever pressed the
   button is credited as `Co-Authored-By`.
-- **`open-pr`** starts the required checks on that branch, then opens it as a pull request.
-- **`cleanup`** deletes the branch if either failed, so a bad run leaves
+- **`open-pr`** opens that branch as a pull request, ready for review.
+- **`dispatch-checks`** starts the PR's required checks (see below).
+- **`cleanup`** deletes the branch if `prepare` or `open-pr` failed, so a bad run leaves
   nothing behind.
 
 **The workflow runs no checks of its own.** It briefly called
@@ -1018,18 +1020,24 @@ A pull request opened by a workflow therefore starts no checks of its own;
 left alone it would sit forever on *"N of N required status checks are expected"*.
 
 That token may start a `workflow_dispatch` run.
-So `open-pr` dispatches every workflow behind a required check on the PR branch:
+So [`dispatch-pr-ci.yml`](.github/workflows/dispatch-pr-ci.yml), which `dispatch-checks` calls, dispatches every workflow behind a required check on the PR branch:
 `ci.yml` (which calls the prek, tests and CodeQL workflows), `rat.yml`, `zizmor.yml` and `skill-size.yml`.
 GitHub attaches a dispatched run's checks to no pull request,
 so each of those workflows ends with a `report` job that posts its result as commit statuses under the required checks' names,
 through [`dispatch-statuses.yml`](.github/workflows/dispatch-statuses.yml).
 A status belongs to the commit, so the PR sees it,
 and the required checks are not pinned to the GitHub Actions app, so the status satisfies them.
-`open-pr` then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
+Until a run reports, its checks show on the PR as `pending`:
+`dispatch-pr-ci.yml` posts them as soon as it dispatches the run, so the PR never looks green while checks are still running.
+Each first links to the run, then to its job once the run has planned it
+(for a gate check such as `prek / prek-ok`, the first job of its group, where the work runs).
+It then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
 It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
-`skill-size` is dispatched only when the bump changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
-otherwise, the usual case, `open-pr` posts its status itself, since there is nothing to measure.
-[`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) does the same for its PR, on every update.
+`skill-size` is dispatched only when the PR changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
+otherwise, the usual case for a bump, it posts that status itself, since there is nothing to measure.
+When a dispatch fails, the held runs are kept, for a maintainer to approve instead.
+[`bump-hook-npm-pins.yml`](.github/workflows/bump-hook-npm-pins.yml) calls it for its PR on every update,
+and [`backport-commit.yml`](.github/workflows/backport-commit.yml) for each backport PR.
 
 The PR used to open as a draft, so that pressing *Ready for review* raised the real event that started the checks.
 On GitHub's redesigned pull request page that button sits next to *Approve workflows*:
@@ -1063,8 +1071,10 @@ change.
 
 ## Opening a pull request
 
-- **Base branch:** `main`. Do not open PRs against any other branch
-  unless explicitly coordinated.
+- **Base branch:** `main` by default. New features, refactors,
+  documentation, and bug fixes all land on `main` first (see
+  [Release branches and backports](#release-branches-and-backports) for
+  when a PR targets `vX-Y-test` or promotes to `vX-Y-stable`).
 - **Scope:** one concern per PR. A skill change, a tool-adapter
   addition, and a doc update land as separate PRs.
 - **Commit message:** Conventional Commits style — `feat(skills): …`,
@@ -1104,6 +1114,39 @@ change.
   prek run workspace-pytest --from-ref origin/main --to-ref HEAD
   git push
   ```
+
+### Release branches and backports
+
+Each supported release line (`0.9`, `1.0`, …) has a `vX-Y-test`
+integration branch and a `vX-Y-stable` release branch (see
+[`release-trains.md`](.apache-magpie-overrides/release-trains.md#release-branches-currently-in-flight)):
+
+| Target branch | What goes here | Who opens / how it merges |
+|---|---|---|
+| `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
+
+**Backporting a fix from `main`:**
+
+1. Land and review the fix on `main` first.
+2. When a fix should also ship in the next release of a supported
+   line, apply the `backport-to-vX-Y-test` label (for example
+   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
+   reason on the PR.
+3. When the PR merges to `main`,
+   [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
+   commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
+   against `vX-Y-test` that links the original, with its required checks started.
+   The backport PR gets the milestone of the version `vX-Y-test` releases next:
+   its `project.version` without the `.dev` suffix (`0.9.1.dev…` → `0.9.1`).
+   After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
+   ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
+   so later backports land in the next milestone.
+   Review and merge it like any other PR.
+   A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
+   with the commit SHA and the target branch.
+   When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.
 
 ### Stacking dependent pull requests
 

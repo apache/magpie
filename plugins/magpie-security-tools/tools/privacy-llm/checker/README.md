@@ -43,7 +43,7 @@ for the Magpie privacy-llm tool. One console script:
 The behavioural contract — which entries are default-approved, which
 require an opt-in declaration with a data-residency contract + PMC
 sign-off — lives in [`../models.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/models.md). The skill-side
-wiring contract is in [`../wiring.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/wiring.md). This README
+wiring contract is in [`../wiring.md`](../wiring.md). This README
 covers local invocation.
 
 ## Run
@@ -120,5 +120,5 @@ uv run --project tools/privacy-llm/checker --group dev mypy
 
 - [`tools/privacy-llm/tool.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/tool.md) — tool overview.
 - [`tools/privacy-llm/models.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/models.md) — approved-model registry contract that the checker implements.
-- [`tools/privacy-llm/wiring.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/wiring.md) — skill-side wiring contract; the checker is called from Step 0 pre-flight.
+- [`tools/privacy-llm/wiring.md`](../wiring.md) — skill-side wiring contract; the checker is called from Step 0 pre-flight.
 - [`projects/_template/privacy-llm.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/templates/privacy-llm.md) — adopter template; this is the file the checker parses.

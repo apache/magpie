@@ -549,6 +549,8 @@ committed version with drift detection.
   them silently.
 - **One committed skill, no submodules, no vendored framework copies.**
   The snapshot lives in a gitignored `.apache-magpie/`.
+  The one committed skill, `magpie-setup`, is copied out of it as real files (`cp -RL`):
+  `skills/setup` is a symlink there, and a copied link would point at nothing (#3239).
 - **`.agents/skills/` is the canonical home** for framework-skill
   symlinks (the path shared by Codex, Cursor, Antigravity, Copilot, Pi, Goose, …);
   every other agent dir (`.claude/skills/`, `.github/skills/`, holdouts)
@@ -708,6 +710,15 @@ committed version with drift detection.
   `verify` 8h.1 checks the wiring with `grok inspect --json`, warns on no
   guard or a duplicate one, and asks the operator for one allowed and one
   denied shell command as the live check.
+- **Kiro guard without a snapshot.** The Kiro hook
+  (`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`, matcher
+  `shell`) has no snapshot version to match, so it loads the copy that
+  `~/.local/share/apache-magpie/kiro/agent-guard/current` names, staged by
+  `tools/agent-guard/stage-engine.sh kiro` from a clone of the release tag or
+  the SHA-512-verified source archive
+  (`docs/setup/staged-guard-engine.md#kiro-without-a-snapshot`);
+  `MAGPIE_AGENT_GUARD_SRC` overrides it; a missing launcher, no engine, or an
+  engine exit other than 0 or 2 blocks with exit 2 (#3087).
 - **Overrides are agent-readable Markdown** under
   `.apache-magpie-overrides/`, consulted at runtime and merged before
   default behaviour ([pairing/correctability is the model]).

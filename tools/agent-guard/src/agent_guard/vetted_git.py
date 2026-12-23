@@ -31,12 +31,13 @@ that sandbox keeps read-only, so its adapter passes both to `evaluate` as a
 """
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import NamedTuple
 
 from . import (
     Segment,
+    _argument_indices,
     _git_start_dir,
     _run,
     find_repo_root,
@@ -110,9 +111,11 @@ def _approved_git_policy(root: Path, home: Path) -> bool:
         return False
 
 
-def _checkout_target(argv: list[str], idx: int, cwd: str | None) -> str | None:
+def _checkout_target(
+    argv: list[str], idx: int, cwd: str | None, redirections: Collection[int] | None = None
+) -> str | None:
     """`create` or `switch` for a `git checkout` that moves HEAD, None for a file restore."""
-    rest = argv[idx + 1 :]
+    rest = [argv[k] for k in _argument_indices(argv, redirections) if k > idx]
     if "--" in rest or any(t in _CHECKOUT_RESTORE or t.startswith("--pathspec-from-file") for t in rest):
         return None
     if any(t in _CHECKOUT_CREATE for t in rest):
@@ -135,7 +138,7 @@ def _checkout_target(argv: list[str], idx: int, cwd: str | None) -> str | None:
     if target == "-":
         return "switch"
     # One word is a branch or commit when git resolves it as one, else a path.
-    start = str(_git_start_dir(argv, idx, cwd))
+    start = str(_git_start_dir(argv, idx, cwd, redirections))
     if _run(["git", "rev-parse", "--verify", "--quiet", f"{target}^{{commit}}"], cwd=start):
         return "switch"
     return None
@@ -143,7 +146,7 @@ def _checkout_target(argv: list[str], idx: int, cwd: str | None) -> str | None:
 
 def _vetted_git_op(seg: Segment, cwd: str | None) -> tuple[str, str] | None:
     """The plain command ``seg`` runs and the vetted operation to use instead, or None."""
-    idx = git_subcommand_index(seg.argv)
+    idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None:
         return None
     sub = seg.argv[idx]
@@ -186,7 +189,7 @@ def _vetted_git_op(seg: Segment, cwd: str | None) -> tuple[str, str] | None:
             return None  # `git switch` alone switches nothing
         return "git switch", "`git-switch <worktree> <branch>`"
     if sub == "checkout":
-        kind = _checkout_target(seg.argv, idx, cwd)
+        kind = _checkout_target(seg.argv, idx, cwd, seg.redirections)
         if kind == "create":
             return (
                 "git checkout -b",
@@ -224,8 +227,8 @@ def vetted_git_ask(
     root_home = Path(home or os.path.expanduser("~"))
     base = Path(cwd) if cwd else Path.cwd()
     for seg, plain, vetted in found:
-        idx = git_subcommand_index(seg.argv)
-        start = _git_start_dir(seg.argv, idx, cwd) if idx is not None else base
+        idx = git_subcommand_index(seg.argv, seg.redirections)
+        start = _git_start_dir(seg.argv, idx, cwd, seg.redirections) if idx is not None else base
         root = find_repo_root(start)
         if root is None or not _approved_git_policy(root, root_home):
             continue

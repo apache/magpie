@@ -115,11 +115,11 @@ pmcs = ["magpie"]
 
 [callers]
 # The reads run through `vetted-op-read`, which refuses writes before it
-# consults this file at all. The three review *submissions*
-# (pr-review-approve / -request-changes / -comment), `run-rerun` and
-# `workflow-approve` are writes, so they run through `vetted-op` and ask every
-# time. The git operations at the end are the FIXUP disposition's, run through
-# `vetted-op-git` and confirmed one by one.
+# consults this file at all. `run-rerun` and `workflow-approve` are writes, so
+# they run through `vetted-op` and ask every time. The review itself is posted
+# with the `gh api` command `code-review render` prints. The git operations at
+# the end are the FIXUP disposition's, run through `vetted-op-git` and confirmed
+# one by one.
 "pr-management-code-review" = [
     "viewer",
     "upstream-permission",
@@ -158,10 +158,7 @@ pmcs = ["magpie"]
     # The workflow runs held at the head commit, which `code-review runs` reads
     # before it proposes releasing them.
     "runs-at-head",
-    # Review submissions and run releases, each confirmed through `vetted-op`.
-    "pr-review-approve",
-    "pr-review-request-changes",
-    "pr-review-comment",
+    # Run releases, each confirmed through `vetted-op`.
     "run-rerun",
     "workflow-approve",
     # FIXUP disposition (classifications/disposition-fixup.md): a worktree at
@@ -214,6 +211,7 @@ pmcs = ["magpie"]
     "pr-list",
     "pr-view",
     "pr-checks",
+    "pr-reopen",
 ]
 
 # pr-management-stats is a read-only dashboard: its reads are saved with
@@ -366,6 +364,7 @@ pmcs = ["magpie"]
 "flaky-test-triage" = ["run-list", "run-view", "pr-view"]
 "issue-backlog-stats" = ["repo-issue-list"]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
+"mentoring-welcome" = ["repo-issue-view", "pr-view"]
 "release-verify-rc" = ["release-list", "release-view", "tags", "repo-file"]
 
 # Callers that write to upstream issues. Each write runs through `vetted-op`
@@ -374,8 +373,6 @@ pmcs = ["magpie"]
     "repo-issue-view",
     "repo-issue-comments",
     "repo-issue-list",
-    "repo-issue-add-label",
-    "repo-issue-remove-label",
     "repo-issue-comment",
 ]
 "issue-stale-sweep" = [
@@ -383,9 +380,7 @@ pmcs = ["magpie"]
     "repo-issue-view",
     "repo-issue-comment",
     "repo-issue-close",
-    "repo-issue-reopen",
 ]
-"mentoring-welcome" = ["repo-issue-view", "repo-issue-comment", "pr-view"]
 
 # The other skills that publish a change through vetted-op-git (each skill's
 # vetted-git-publish.md names its caller and every step granted here). The
@@ -615,6 +610,9 @@ pmcs = ["magpie"]
     "release-list",
     "repo-pr-search",
     "tags",
+    "wiki-page-put",
+    "wiki-page-get",
+    "wiki-page-list",
 ]
 "security-issue-invalidate" = [
     "advisory-comment",

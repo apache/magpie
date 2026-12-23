@@ -287,7 +287,14 @@ def test_step2b_documented_divergence_runs_the_verification_command() -> None:
 
 
 def test_step2c_ci_signed_flow() -> None:
-    c = cut(signing_mode="ci-automated", config={"ci_release_workflow": ".github/workflows/release.yml"})
+    c = cut(
+        signing_mode="ci-automated",
+        vote_backend="atr",
+        config={"ci_release_workflow": ".github/workflows/release.yml"},
+    )
+    step2 = render.step2(c)
+    assert step2["atr_project_check"] == "atr release list airflow"
+    assert step2["text"].index("atr release list airflow") < step2["text"].index("git push")
     out = render.step2c(c)
     assert out["trigger_commands"][0] == "git push origin 2.12.0-rc1"
     assert "--workflow .github/workflows/release.yml" in out["trigger_commands"][1]
@@ -306,6 +313,7 @@ def test_step3_case_1_svnpubsub() -> None:
     assert "--username rm" in out["staging_commands"][0]
     assert "dist/release/" not in out["staging_url"]
     assert out["atr_upload_commands"] == []
+    assert out["atr_project_check"] == ""
 
 
 def test_step3_case_2_github_releases() -> None:
@@ -339,9 +347,11 @@ def test_step3_case_3_injection_attempt_cannot_reach_dist_release() -> None:
 
 def test_step3_atr_upload_block_without_finish() -> None:
     out = render.step3(cut(vote_backend="atr"), asf_id="rm")
+    assert out["atr_project_check"] == "atr release list airflow"
     joined = "\n".join(out["atr_upload_commands"])
     assert "atr upload airflow 2.12.0 apache_airflow-2.12.0.tar.gz.asc" in joined
     assert "finish" not in joined and "atr check status" in joined
+    assert out["text"].index("atr release list airflow") < out["text"].index("svn import")
 
 
 def test_step3_registry_staging_uses_stage_command() -> None:
@@ -758,15 +768,75 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     c = cut(backend="atr", vote_backend="atr", staging_url=None, digests=["sha512", "sha256"])
     out = render.step3(c)  # no ASF id: the atr client carries the RM's own credentials
     staging = out["staging_commands"]
+    assert out["atr_project_check"] == "atr release list airflow"
     assert staging[0] == "atr release start airflow 2.12.0"
+    assert staging[1] == "atr release commit airflow 2.12.0"
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging
-    assert any(cmd.startswith("atr check status") for cmd in staging)
+    assert any(cmd.startswith("atr check status") and "check blockers" in cmd for cmd in staging)
+    waits = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check wait")]
+    status = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check status")]
+    assert len(waits) == 1 and waits[0] < status[0]  # wait for the uploaded revision's checks first
     assert out["atr_upload_commands"] == []  # the staging is the ATR upload: no second copy
     assert not any("finish" in cmd.lower() or cmd.startswith("svn ") for cmd in staging)
     assert out["dist_dev_only"] is False and out["backend"] == "atr"
     assert "Compose in ATR" in out["text"]
+    assert "own terminal" in out["text"]
+    assert out["text"].index("atr release list airflow") < out["text"].index("atr release start")
+    assert out["text"].index("atr release start") < out["text"].index("atr release commit")
+    assert out["text"].index("atr release commit") < out["text"].index("atr upload airflow 2.12.0")
+
+
+def test_atr_project_unset_falls_back_to_project_slug() -> None:
+    c = cut(backend="atr", vote_backend="atr", staging_url=None)
+    out = render.step3(c)
+    assert out["atr_project_check"] == "atr release list airflow"
+    assert all("airflow 2.12.0" in command for command in out["staging_commands"])
+
+
+def test_atr_project_changes_every_atr_command_and_nothing_else() -> None:
+    config = {"atr_project": "airflow-providers", "ci_release_workflow": ".github/workflows/release.yml"}
+    c = cut(backend="atr", vote_backend="atr", staging_url=None, config=config)
+    out = render.step3(c)
+    commands = out["staging_commands"]
+    assert out["atr_project_check"] == "atr release list airflow-providers"
+    assert all("airflow-providers 2.12.0" in command for command in commands)
+    assert "airflow 2.12.0" not in "\n".join(commands)
+    assert render.step2(c)["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    ci_cut = cut(signing_mode="ci-automated", vote_backend="atr", config=config)
+    assert render.step2(ci_cut)["atr_project_check"] == "atr release list airflow-providers"
+    ci = render.step2c(ci_cut)["trigger_commands"]
+    assert ci[-1] == "atr check status airflow-providers 2.12.0 --verbose"
+    hybrid_out = render.step3(cut(vote_backend="atr", config=config), asf_id="rm")
+    assert hybrid_out["atr_project_check"] == "atr release list airflow-providers"
+    assert all("airflow-providers 2.12.0" in command for command in hybrid_out["atr_upload_commands"])
+
+
+def test_atr_project_refuses_a_list() -> None:
+    with pytest.raises(render.RenderError, match=r"atr_project \['airflow', 'providers'\]"):
+        render.step3(
+            cut(
+                backend="atr",
+                vote_backend="atr",
+                staging_url=None,
+                config={"atr_project": ["airflow", "providers"]},
+            )
+        )
+
+
+def test_ci_without_an_atr_backend_still_checks_the_project() -> None:
+    out = render.step2(
+        cut(signing_mode="ci-automated", config={"ci_release_workflow": ".github/workflows/release.yml"})
+    )
+    assert out["atr_project_check"] == "atr release list airflow"
+    assert out["text"].index("atr release list airflow") < out["text"].index("git push")
+
+
+def test_rm_key_cut_without_an_atr_backend_has_no_step2_project_check() -> None:
+    out = render.step2(cut())
+    assert out["atr_project_check"] == ""
+    assert "atr release list" not in out["text"]
 
 
 def test_no_rendered_command_carries_a_bare_placeholder_redirect() -> None:
@@ -927,3 +997,72 @@ def test_step3_atr_uploads_every_match_of_a_glob_artefact() -> None:
 def test_glob_artefact_with_unsafe_characters_is_refused(pattern: str) -> None:
     with pytest.raises(render.RenderError, match="bare shell glob"):
         render.step2(cut(artefacts=[(pattern, "source")]))
+
+
+def test_convenience_unresolved_placeholder_is_refused() -> None:
+    entry = {"name": "foo.whl", "build_command": "build --date <YYYY-MM-DD>"}
+    with pytest.raises(render.RenderError, match=r"unresolved placeholder <YYYY-MM-DD>"):
+        render.step2(cut(convenience=[entry]))
+
+
+def test_convenience_missing_build_command_without_build_source_is_refused() -> None:
+    entry = {"name": "foo.whl", "kind": "wheel", "reproducibility": "byte-identical"}
+    c = cut(convenience=[entry])
+    with pytest.raises(render.RenderError, match="has no build_command"):
+        render.step2(c)
+    with pytest.raises(render.RenderError, match="has no build_command"):
+        render.step2b(c, epoch="9")
+
+
+def test_step2_source_build_unresolved_placeholder_is_refused() -> None:
+    for method in ("custom", "git-archive"):
+        with pytest.raises(render.RenderError, match=r"unresolved placeholder <YYYY-MM-DD>"):
+            render.step2(cut(method=method, build_command="build --date <YYYY-MM-DD>"))
+
+
+def test_convenience_build_source_skips_build_and_rebuild_blocks() -> None:
+    entry = {"name": "foo.whl", "kind": "wheel", "build": "source", "reproducibility": "byte-identical"}
+    # Under git-archive with a project build_command: Step 2 skips a duplicate convenience block,
+    # and Step 2b runs the project build_command once in rebuild/src.
+    c = cut(
+        method="git-archive",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="make dist",
+        convenience=[entry],
+    )
+    s2 = render.step2(c)
+    assert "<build_command>" not in s2["section_2_build_command"]
+    assert "produced by the source build above" in s2["section_2_build_command"]
+    s2b = render.step2b(c, epoch="9")
+    assert "<build_command>" not in "\n".join(s2b["binary_check_commands"])
+    assert any("make dist" in line for line in s2b["binary_check_commands"])
+    # Without a project build_command, build: source is refused in both Step 2 and Step 2b.
+    c_no_cmd = cut(
+        method="git-archive",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="",
+        convenience=[entry],
+    )
+    with pytest.raises(render.RenderError, match="no project build_command"):
+        render.step2(c_no_cmd)
+    with pytest.raises(render.RenderError, match="no project build_command"):
+        render.step2b(c_no_cmd, epoch="9")
+    # Under custom with repro_source on, Step 2b already ran build_command for the source check.
+    c_custom = cut(
+        method="custom",
+        repro_source="on",
+        repro_binaries="byte-identical",
+        build_command="make dist",
+        convenience=[entry],
+    )
+    s2b_custom = render.step2b(c_custom, epoch="9")
+    assert not any("make dist" in line for line in s2b_custom["binary_check_commands"])
+    assert any("rebuilt by the source build above" in line for line in s2b_custom["binary_check_commands"])
+
+
+def test_custom_source_rebuild_missing_build_command_is_refused() -> None:
+    c = cut(method="custom", repro_source="on", build_command="")
+    with pytest.raises(render.RenderError, match="source build_command is required"):
+        render.step2b(c, epoch="9")

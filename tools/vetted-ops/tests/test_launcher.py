@@ -70,8 +70,10 @@ def _run(
 ) -> subprocess.CompletedProcess[str]:
     home = home or _home(tmp_path)
     bin_dir = _uv(tmp_path, home=home)
+    # Drop the agent sandbox's marker, so the outcome does not depend on whether
+    # the tests themselves run inside it; a test that wants it passes it in.
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != "SANDBOX_RUNTIME"},
         "HOME": str(home),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         **(extra_env or {}),
@@ -118,6 +120,16 @@ def test_a_missing_cache_fails_closed_and_names_the_create_command(tmp_path: Pat
     assert done.returncode == 2
     assert "protected uv cache is missing or not writable" in done.stderr
     assert f'mkdir -p "{home / CACHE_REL / "current"}"' in done.stderr
+    assert "CACHE=" not in done.stdout
+
+
+def test_inside_the_sandbox_it_says_so_instead_of_asking_for_a_mkdir(tmp_path: Path) -> None:
+    home = _home(tmp_path, cache=False)
+    done = _run(tmp_path, ["vetted-op-read", "list-ops"], home=home, extra_env={"SANDBOX_RUNTIME": "1"})
+    assert done.returncode == 2
+    assert "ran inside the sandbox" in done.stderr
+    assert "Creating the directory does not help" in done.stderr
+    assert "mkdir -p" not in done.stderr
     assert "CACHE=" not in done.stdout
 
 

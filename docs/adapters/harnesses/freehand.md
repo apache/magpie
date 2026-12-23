@@ -27,7 +27,7 @@ Microsoft Research's [Freehand](https://github.com/microsoft/FreeHand) (`freehan
 |---|---|---|
 | Instruction file | `AGENTS.md` (repo root down to cwd, trusted folders) | repo root `AGENTS.md` |
 | Project skills | `.agents/skills/` and `.freehand/skills/` (trusted folders) | `universal` target in `agents.md` |
-| Pre-tool hook | `pre_bash` in `~/.freehand/config.json` | `agent-guard --freehand` ([wiring](../../../tools/agent-guard/README.md#freehand)) |
+| Pre-tool hook | `pre_bash` in `~/.freehand/config.json` | `agent-guard --freehand`; [stage the engine](../../setup/staged-guard-engine.md#freehand-without-a-snapshot) |
 | Sandbox / approval | None (commands run with caller permissions) | Must run inside container or VM (`tools/agent-isolation`) |
 | Config & credentials | `~/.freehand/config.json`, `~/.freehand/auth.json` (0600), `~/.freehand/sessions/` | Sandbox deny list covers `~/.freehand/` |
 | MCP config | `mcp_servers` in `~/.freehand/config.json` (`freehand mcp add`) | Never auto-loaded from repository |
@@ -39,11 +39,11 @@ Freehand reads `AGENTS.md` (from repo root down to `cwd`) and `SKILL.md` directo
 
 ## Trust and security boundary
 
-Freehand has **no built-in sandbox and no approval prompt**: commands run directly with the caller's permissions. It supports a `pre_bash` hook in `~/.freehand/config.json` that sees each command first and can refuse it, and stores credentials in `~/.freehand/auth.json` (mode `0600`). Run Freehand inside a container or VM using [`tools/agent-isolation`](../../../tools/agent-isolation/) and the [vetted-operations contract](vetted-operations.md).
+Freehand has **no built-in sandbox and no approval prompt**: commands run directly with the caller's permissions. It supports a `pre_bash` hook in `~/.freehand/config.json` that sees each command first and can refuse it, and stores credentials in `~/.freehand/auth.json` (mode `0600`). Register the [fail-closed hook recipe](../../../tools/agent-guard/README.md#freehand) and [stage its engine](../../setup/staged-guard-engine.md#freehand-without-a-snapshot) under `~/.local/share/apache-magpie/freehand/agent-guard/`; `MAGPIE_AGENT_GUARD_SRC` is an override for framework development. Run Freehand inside a container or VM using [`tools/agent-isolation`](../../../tools/agent-isolation/) and the [vetted-operations contract](vetted-operations.md).
 
 ## Spec-loop runner
 
-Freehand can be invoked headlessly via `freehand -p "<prompt>" --json` (one JSON event per line on stdout) in `tools/spec-loop/`.
+Freehand can be invoked headlessly via `freehand -p "<prompt>" --json` (one JSON event per line on stdout) in `tools/spec-loop/`; see [`tools/spec-loop/README.md`](../../../tools/spec-loop/README.md) and [`spec-loop-runner.md`](../../../tools/spec-loop/specs/spec-loop-runner.md) for the runner contract, effort mapping, and safety boundary.
 
 ## Known limitations
 

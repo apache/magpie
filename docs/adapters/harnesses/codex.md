@@ -19,6 +19,8 @@
   - [Verify](#verify)
   - [setup-isolated lifecycle](#setup-isolated-lifecycle)
   - [Validation](#validation)
+    - [Codex CLI 0.177.4 (2026-12-18)](#codex-cli-01774-2026-12-18)
+    - [Codex CLI 0.147.0 (2026-12-11)](#codex-cli-01470-2026-12-11)
   - [Known limitations](#known-limitations)
   - [Comparison with the Claude setup](#comparison-with-the-claude-setup)
   - [Upstream references](#upstream-references)
@@ -76,8 +78,9 @@ chosen. After `magpie-setup` has adopted the repository:
 1. Start Codex at the adopter repository root, preferably with
    `agent-iso codex`.
 2. Use `/skills` to confirm that `magpie-*` skills are visible.
+   Codex lists them as `magpie-<family>:<alias>`, for example `magpie-contributor-growth:activity-sweep`.
 3. Invoke a skill explicitly by mentioning it with `$`, for example
-   `$magpie-security-issue-triage`, or describe a task that matches its
+   `$magpie-security:issue-triage`, or describe a task that matches its
    frontmatter description.
 4. The selected skill resolves `tools/*` commands and project placeholders in
    exactly the same way as every other runtime.
@@ -85,7 +88,7 @@ chosen. After `magpie-setup` has adopted the repository:
 An end-to-end triage therefore starts with:
 
 ~~~text
-$magpie-security-issue-triage
+$magpie-security:issue-triage
 ~~~
 
 There is no generated AGENTS.md per skill. `AGENTS.md` carries persistent
@@ -118,9 +121,10 @@ Step 1 of the setup lifecycle runs for every project; the remaining steps run on
    It finds the project root by walking up from the working directory to `.apache-magpie/` (no git needed), reads the snapshot's version from `.apache-magpie/pyproject.toml`, and starts the staged copy for that version as `PYTHONPATH=<staged>/tools/agent-guard/src magpie-python -m agent_guard --codex`.
    With no staged copy of that version, it answers every command with a JSON `deny` decision naming the version and path (also when the snapshot, the launcher or the engine fails), never a bare non-zero exit, which Codex does not treat as blocking; stage it as [the staged guard engine](../../setup/staged-guard-engine.md) describes.
    The framework checkout's own `.codex/config.toml` starts the checkout's `tools/agent-guard/src` instead.
+   That checkout hook blocks the command (exit 2, with the reason on stderr) when it is not inside a git checkout or when the engine fails to run, because Codex treats a hook exit of 1 as a hook error and runs the command anyway.
    When `magpie-python` is not installed, the hook blocks the command (exit 2) and prints the two install commands.
    Resolve the git root at invocation time so launching from a subdirectory works.
-   For marketplace installs, enable `magpie-agent-guard` instead: its existing Claude-compatible plugin hook uses the same native event and denial schema in Codex.
+   For marketplace installs, enable `magpie-agent-guard` instead: its Claude-compatible plugin hook runs without `--codex`, and the engine recognises Codex's event by its `turn_id` and `model` fields and answers it like `--codex`, so it never answers `ask`, which Codex does not support.
    Keep one guard registration; do not add a repository hook alongside the plugin hook.
 4. Runs `sandbox-lint --codex .codex` on the project profile.
    Static lint checks that the registered engine exists in the framework checkout; on a snapshot install it checks that the hook loads the staged copy and that the copy for the snapshot's version is staged on this machine.
@@ -144,6 +148,12 @@ agent-iso codex
 
 `<framework>` is a directory holding the framework's `tools/agent-isolation/`: a framework checkout or a pinned snapshot.
 The Claude Code and Codex marketplace plugins do not ship it; see [where the wrapper comes from](../../setup/secure-agent-setup.md#the-clean-env-wrapper).
+
+A ChatGPT login stored under `~/.codex` works through the wrapper: `codex-iso login status` reports `Logged in using ChatGPT` (verified), and sourcing the wrapper aliases `codex` to `codex-iso`.
+The wrapper starts Codex with `env -i` and a fixed variable list, so an API-key login or a custom `CODEX_HOME` needs `AGENT_ISO_ALLOW="OPENAI_API_KEY CODEX_HOME"` (or `CODEX_API_KEY`) to pass those variables through; [Pi](pi.md) words the equivalent for its own credentials.
+Codex's shell tool runs login shells by default (`allow_login_shell` defaults to `true`), so variables exported in the user's shell startup files come back inside the session.
+In the probe, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the wrapper strips.
+The Codex configuration reference documents `allow_login_shell = false` and `shell_environment_policy`; neither was tried here.
 
 On Windows, run the POSIX isolation layer through WSL when that layer is
 required. Codex's native Windows sandbox and the project policy still apply to
@@ -188,12 +198,18 @@ Codex supports a synchronous native `PreToolUse` hook for shell commands, includ
 The canonical hook event names these calls `Bash` and supplies `tool_input.command` and `cwd`.
 The `--codex` adapter in [`tools/agent-guard`](../../../tools/agent-guard/README.md#codex) passes them to the same `evaluate()` core as Claude Code.
 A guard hit emits `hookSpecificOutput.permissionDecision: "deny"`; ordinary commands emit no approval and remain subject to sandbox and native approval policy.
-The marketplace plugin’s existing Claude-compatible registration also accepts Codex’s canonical event.
+The marketplace plugin's registration runs the same engine without `--codex`.
+The engine recognises Codex's event by the `turn_id` and `model` fields only Codex sends and answers it like `--codex`: a launch Claude Code would ask about is denied.
+Codex does not support `ask` from a hook; it reports the hook as failed and runs the command (verified).
+The hook's `transcript_path` is passed to the engine, so the `vetted-ops-caller` rule reads the injected `<skill>` instruction message for an explicitly selected skill (`$name` or a structured `skill` item) and refuses a `vetted-op*` launch whose `--caller` that skill's files do not name.
+A later skill prompt replaces the earlier skill, while plain user replies keep it running. A skill the model picks implicitly after an explicit skill is checked against the explicit skill's callers, so start the intended skill explicitly with `$name`.
 
 Hooks require review in `/hooks`, including after a hook definition changes.
+A new or changed hook runs only after you review and trust it: an untrusted hook was skipped and its command ran (verified).
 A configured but untrusted hook is skipped; static lint cannot certify that a running session has trusted it.
 Malformed events follow the shared guard’s fail-open behavior.
-Codex also treats hook execution errors and timeouts as non-blocking, so these hooks complement the sandbox rather than replacing it.
+Codex also treats hook execution errors and timeouts as non-blocking: a hook that exits 1 lets the command run (verified), and only exit 2 with a reason on stderr, or a JSON `deny`, blocks.
+The framework checkout's registration therefore turns any engine failure into exit 2, but the plugin route still fails open on a crash, so these hooks complement the sandbox rather than replacing it.
 Interactive shell input through `write_stdin` does not trigger another `PreToolUse` check.
 These are native hook limits, documented in [OpenAI’s hooks reference](https://learn.chatgpt.com/docs/hooks).
 
@@ -309,7 +325,7 @@ Also verify:
   Report a framework-checkout engine under the writable workspace as a known limitation; static lint and hook trust do not change it.
 - Feed synthetic native `PreToolUse` events for `git status` (silent success) and `git commit --no-verify -m test` (JSON deny) to the registered command.
   These are input to the hook, never commands to execute.
-- For vetted operations, verify stable-path provenance, all six generated native decisions, an authenticated permitted read, and the read dispatcher’s write refusal.
+- For vetted operations, verify stable-path provenance, every generated native rule (an `allow` for `vetted-op-read` and a `prompt` for every other dispatcher, under each supported launcher), an authenticated permitted read, and the read dispatcher’s write refusal.
 - Each `tools/*` bridge used by the selected skill is present and
   authenticated; tool-specific preflight remains owned by that skill.
 
@@ -333,6 +349,38 @@ must happen before a setup-isolated skill follows Claude-only settings paths.
 
 ## Validation
 
+### Codex CLI 0.177.4 (2026-12-18)
+
+A live probe on macOS 26.6.2 with Codex CLI 0.177.4, logged in with ChatGPT, in a throwaway repository.
+The repository had a project `[[hooks.PreToolUse]]` hook (`matcher = "^Bash$"`) that ran a script.
+Each case asked `codex exec --trust -s workspace-write` to run a command that creates a marker file only if it runs.
+
+| Case | Result |
+|---|---|
+| Hook not yet reviewed and trusted in `/hooks` | The hook did not run and the command ran. After one trust in an interactive session, `codex exec` runs it. |
+| Hook exits 1 | The command ran: Codex treats it as a hook error and continues. |
+| Hook exits 2 with a reason on stderr | The command did not run. |
+| Hook prints `permissionDecision: "ask"` | The command ran: Codex does not support `ask` from a hook. |
+| Hook prints `permissionDecision: "deny"` | The command did not run. |
+| A network fetch of `https://example.com` in `workspace-write` | `Could not resolve host`: the network is off. |
+
+The event on stdin has the keys `cwd`, `hook_event_name`, `model`, `permission_mode`, `session_id`, `tool_input` (`{"command": ...}`), `tool_name` (`"Bash"`), `tool_use_id`, `transcript_path` and `turn_id`.
+[OpenAI's hooks reference](https://developers.openai.com/codex/hooks) agrees: a `PreToolUse` error, timeout or malformed response lets the tool run, and `permissionDecision: "ask"` is parsed but not yet supported.
+It also says plugin hooks receive `PLUGIN_ROOT` and `CLAUDE_PLUGIN_ROOT`, and that non-managed hooks need review and trust in `/hooks`.
+
+The same session also checked:
+
+- `codex-iso login status`, after sourcing `tools/agent-isolation/agent-iso.sh`, reported `Logged in using ChatGPT`; sourcing aliases `codex` to `codex-iso`.
+- Inside `codex-iso`, `env` in Codex's shell still listed `ANTHROPIC_BASE_URL`, `NVM_DIR` and `HOMEBREW_PREFIX`, which the wrapper strips; Codex's shell tool uses login-shell semantics by default.
+- Codex listed the Magpie skills as `magpie-<family>:<alias>`, for example `magpie-contributor-growth:activity-sweep`.
+- The skill-evals runner with `--cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd <empty directory> --tag local-smoke` on `tools/skill-evals/evals/ci-runner-audit/` passed 4 of 4 cases; the same suite with `--cli "claude -p"` also passed 4 of 4.
+- The framework checkout's own `.codex/config.toml` hook, in a linked worktree after trusting it once in `/hooks`: `codex exec -s workspace-write` ran `git status --short`, and did not run `git commit --dry-run --no-verify -m probe` (Codex logged `Command blocked by PreToolUse hook: agent-guard[no-verify]`).
+
+Not exercised in a live Codex session, and covered by offline tests only: the `magpie-agent-guard` marketplace plugin's hook (the no-flag route, `tests/test_adapter_parity.py` and `tests/test_codex.py`), and the checkout hook's engine-failure path (`tests/test_codex.py`), since a changed hook needs a new trust in `/hooks`.
+Not exercised at all: `allow_login_shell = false`, `shell_environment_policy`, Linux, the IDE and the desktop app.
+
+### Codex CLI 0.147.0 (2026-12-11)
+
 A macOS 27.2.1 probe on 2026-12-11 with Codex CLI 0.147.0, the default model, and an empty working directory ran two suites through the skill-evals runner:
 
 | Suite | Codex | Claude Code |
@@ -351,7 +399,14 @@ Linux, the IDE, the desktop app, and live sandbox denials remain unverified.
   classification probes on upgrades.
 - Native hooks must be trusted separately, and hook errors can fail open;
   see [Deterministic guard rules](#deterministic-guard-rules).
+  The framework checkout's hook blocks on engine failure; the plugin route does not.
+- `vetted-ops-caller` only sees skills explicitly selected in the transcript.
+  A skill picked implicitly after an explicit one is checked against the
+  explicit skill's callers, so start it explicitly with `$name`; other harnesses
+  do not enforce per-caller scoping.
 - Native project policy requires explicit project trust.
+- The spec-loop runner's `codex` profile runs `codex exec --dangerously-bypass-approvals-and-sandbox`, so Codex's own sandbox and approvals are off for that loop.
+  Run it only inside an external sandbox (`tools/spec-loop/lib.sh`, the `codex` branch of the harness dispatch).
 - The clean-environment wrapper is POSIX shell. Native Windows sessions rely
   on the Codex Windows sandbox unless launched through WSL.
 - MCP and account-backed integrations still require user-scoped registration

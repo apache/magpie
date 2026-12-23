@@ -215,6 +215,7 @@ agent-iso copilot
 ```
 
 The `agent-iso` launcher scrubs ambient cloud tokens while preserving local developer tooling (`git`, `uv`, `gh`, `copilot`).
+It also sets `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`, so the CLI's login-shell environment read cannot bring the stripped variables back into the shell commands it runs.
 
 > [!WARNING]
 > **Layer 0 Isolation Caveat:** As documented in [`tools/agent-isolation/README.md`](../../../tools/agent-isolation/README.md), generic harness invocations (`agent-iso <cli>`) provide **Layer 0 environment stripping only — no push gate**. Copilot receives the live `SSH_AUTH_SOCK` with nothing gating a `git push` at the wrapper boundary. Gating remote pushes relies on operator diligence, keeping `--allow-all` / `--yolo` off, and branch protection rules.
@@ -256,7 +257,7 @@ What the hook decides, per shell call:
 | Command | Decision |
 |---|---|
 | Matches an agent-guard rule (push gates, trailers, ...) | `deny` with the reason |
-| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log` with only the options listed for that subcommand, in a repository whose own config names no program git would run, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
+| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `gh auth status`, `gh api <path>`, `git status/diff/log`, each with only the options listed for that subcommand, `gh` on github.com only, `git` in a repository whose own config names no program git would run; `vetted-op-read`) | `allow` — no prompt |
 | Anything else, including every write and any compound command | no opinion — Copilot's normal prompt |
 
 Writes keep exactly one confirmation: the sync **apply gate**. Never pass

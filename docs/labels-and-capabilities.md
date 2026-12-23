@@ -213,7 +213,7 @@ harness-neutral when it is `agnostic` or supports two or more harnesses.
 | `mode:Mentoring` | Agentic Mentoring — teaching-register issue/PR interventions + good-first-issue authoring |
 | `mode:Drafting` | Agentic Drafting — agent-authored fix, human-reviewed PR |
 | `mode:Pairing` | Agentic Pairing — developer-side dev-cycle skills with mentorship intrinsic |
-| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped auto-merge (off until Triage/Mentoring/Drafting run 2 quarters) |
+| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped fix-and-merge, every merge confirmed by a maintainer (off until Triage/Mentoring/Drafting/Pairing run 2 quarters) |
 | `mode:cross-cutting` | Spans multiple modes |
 | `mode:platform` | Substrate / infra — not a mode (sandbox, CI, validators) |
 
@@ -247,6 +247,7 @@ Capabilities for every skill currently in
 | `license-compliance-audit` | `capability:triage` |
 | `flaky-test-triage` | `capability:triage` |
 | `repo-hardening-audit` | `capability:triage` |
+| `repo-hardening-guide` | `capability:triage` *(walks a maintainer through the audit's findings by priority and proposes a disposition per measure; every change is handed to `repo-hardening-apply`)* |
 | `repo-hardening-apply` | `capability:fix` |
 | `reviewer-routing` | `capability:triage` *(scores the configured reviewer roster on area match, git-history familiarity, and open-review load; proposes a primary reviewer plus optional backup — read-only, propose-then-confirm)* |
 | `pr-management-merge-candidates` | `capability:triage` + `capability:review` *(screens the ready-for-review queue for trivial, all-gates-green PRs — triage; submits the maintainer's approve on per-PR confirmation — review)* |

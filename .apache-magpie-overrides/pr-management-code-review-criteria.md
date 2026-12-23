@@ -87,7 +87,7 @@ focused on diff parity and cherry-pick conflicts.
 
 | Concept | Pattern | Notes |
 |---|---|---|
-| Backport branch pattern | none — Apache Magpie releases only from `main`; no backport branches | Regex matched against the PR's base branch name. |
+| Backport branch pattern | `v\d+-\d+-test` | Regex matched against the PR's base branch name (`re.fullmatch`). Matches the `v*-test` release integration branches (`v0-9-test`, `v1-0-test`, …) that carry cherry-pick backports from `main`. Promotion PRs target `v*-stable` and do not use the backport calibration. |
 
 ## Section anchors
 

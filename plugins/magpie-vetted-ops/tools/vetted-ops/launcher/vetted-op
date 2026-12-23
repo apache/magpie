@@ -126,6 +126,14 @@ if [ -n "${MAGPIE_VETTED_OPS_UV_CACHE:-}" ]; then
 fi
 
 if [ -z "$cache_real" ] || [ ! -d "$cache_real" ] || [ ! -w "$cache_real" ]; then
+  # Inside the agent's sandbox the protected cache is out of reach by design,
+  # whether or not it exists, so a mkdir would change nothing: say where the
+  # command ran instead.
+  if [ -n "${SANDBOX_RUNTIME:-}" ]; then
+    echo "vetted-op: this command ran inside the sandbox, which cannot reach the protected uv cache: $cache" >&2
+    echo "Creating the directory does not help. Run the command on a line of its own, spelled as the skill gives it, so its sandbox exclusion applies." >&2
+    exit 2
+  fi
   echo "vetted-op: the protected uv cache is missing or not writable: $cache" >&2
   echo "Create it in your own terminal, then retry:" >&2
   echo "    mkdir -p \"$protected\"" >&2

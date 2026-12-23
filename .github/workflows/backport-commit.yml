@@ -1,0 +1,353 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Backports one commit of `main` to a `vX-Y-test` branch as a pull request.
+#
+# `automatic-backport.yml` calls it for each `backport-to-vX-Y-test` label of a
+# pull request when it merges. Run it from the Actions tab (**backport commit**
+# -> *Run workflow*, from `main`) for a label added after the merge, or to retry.
+# `workflow_dispatch` is limited by GitHub to accounts with write access, so
+# only committers can.
+#
+#   backport         ->  `git cherry-pick -x` onto a branch from the target's
+#                        tip, committed signed through GitHub's API, and the
+#                        pull request opened ready against the target, in the
+#                        milestone of the version the target releases next
+#   dispatch-checks  ->  start its required checks (`dispatch-pr-ci.yml`)
+#
+# That version is the target's own `project.version` in `pyproject.toml`
+# without its dev suffix (`0.9.1.dev…` -> milestone `0.9.1`): nothing else to
+# keep in step. After each release of a line, its `vX-Y-test` moves to the
+# next patch's dev version (`.apache-magpie-overrides/release-announce-draft.md`).
+# With no open milestone of that title the PR opens without one, and the run
+# says so.
+#
+# The commit goes through `tools/dev/gh-signed-commit.py`, as the dev-version
+# bump's does: GitHub signs it, and no credential is left on disk. The helper
+# is copied out of the target's checkout before the cherry-pick, so the code
+# that commits is the target branch's, not what the pick brings in.
+#
+# A pick that does not apply cleanly opens nothing: the merged pull request
+# gets a comment with the commands to backport it by hand, and the run fails.
+# A pick that changes nothing (the change is already there) says so and stops.
+---
+name: backport commit
+
+on:  # yamllint disable-line rule:truthy
+  workflow_dispatch:
+    inputs:
+      commit-sha:
+        description: Full SHA of the `main` commit to backport.
+        required: true
+        type: string
+      target-branch:
+        description: The `vX-Y-test` branch to backport it to.
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      commit-sha:
+        description: Full SHA of the `main` commit to backport.
+        required: true
+        type: string
+      target-branch:
+        description: The `vX-Y-test` branch to backport it to.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  backport:
+    name: Cherry-pick onto ${{ inputs.target-branch }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      # The backport branch and its commit.
+      contents: write
+      # Opening the backport PR, and commenting on the merged one.
+      pull-requests: write
+      # Setting the backport PR's milestone, which goes through the Issues API.
+      issues: write
+    outputs:
+      url: ${{ steps.open.outputs.url }}
+    steps:
+      - name: Validate the commit and the target
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+          TARGET: ${{ inputs.target-branch }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Not a full commit SHA: $COMMIT_SHA"; exit 1; }
+          [[ "$TARGET" =~ ^v[0-9]+-[0-9]+-test$ ]] \
+            || { echo "::error::Backports go to a vX-Y-test branch, not $TARGET"; exit 1; }
+          # Only what `main` already has is backported.
+          status=$(gh api "repos/$REPO/compare/main...$COMMIT_SHA" --jq .status)
+          [[ "$status" == "behind" || "$status" == "identical" ]] \
+            || { echo "::error::$COMMIT_SHA is not on main"; exit 1; }
+          base_sha=$(gh api "repos/$REPO/git/ref/heads/$TARGET" --jq .object.sha) \
+            || { echo "::error::No branch $TARGET"; exit 1; }
+          # The merged pull request, when there is one, is linked from the
+          # backport and told how it went.
+          pr=$(gh api "repos/$REPO/commits/$COMMIT_SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first | .number // empty')
+          {
+            echo "base_sha=$base_sha"
+            echo "pr=$pr"
+            echo "branch=backport-${COMMIT_SHA:0:10}-$TARGET"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ steps.validate.outputs.base_sha }}
+          # The commit is created through GitHub's API rather than `git push`,
+          # so the job never needs the checkout's credentials on disk.
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Read the version the target releases next
+        id: upcoming
+        run: |
+          set -euo pipefail
+          # Read before the pick, so it is the target's version, not the pick's.
+          version=$(sed -n -E 's/^version = "([^"]+)"$/\1/p' pyproject.toml | head -n 1)
+          milestone=$(grep -o -E '^[0-9]+\.[0-9]+\.[0-9]+' <<< "$version" || true)
+          [[ -n "$milestone" ]] \
+            || echo "::warning::No X.Y.Z version in the target's pyproject.toml ($version): no milestone"
+          echo "milestone=$milestone" >> "$GITHUB_OUTPUT"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          # A distinct cache slot per job; see `bump-dev-version.yml`.
+          cache-suffix: "backport-commit"
+
+      - name: Cherry-pick the commit
+        id: pick
+        env:
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+        run: |
+          set -euo pipefail
+          cp tools/dev/gh-signed-commit.py "$RUNNER_TEMP/gh-signed-commit.py"
+          # The commit and its parent are all a cherry-pick needs; the
+          # repository is public, so the fetch needs no credentials.
+          git fetch --no-tags --depth=2 origin "$COMMIT_SHA"
+          parents=$(git rev-list --parents -n 1 "$COMMIT_SHA" | wc -w)
+          [[ "$parents" -eq 2 ]] \
+            || { echo "::error::$COMMIT_SHA is not a single-parent commit"; exit 1; }
+          if ! git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              cherry-pick -x --no-commit "$COMMIT_SHA"; then
+            git cherry-pick --abort || git reset --hard
+            echo "outcome=conflict" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$(git status --porcelain)" ]]; then
+            echo "outcome=empty" >> "$GITHUB_OUTPUT"
+          else
+            echo "outcome=picked" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Report a pick that does not apply
+        if: steps.pick.outputs.outcome == 'conflict'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+          TARGET: ${{ inputs.target-branch }}
+          PR: ${{ steps.validate.outputs.pr }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          echo "::error::$COMMIT_SHA does not cherry-pick cleanly onto $TARGET"
+          echo "$COMMIT_SHA does not cherry-pick cleanly onto \`$TARGET\`." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PR" ]]; then
+            {
+              echo "The automatic backport to \`$TARGET\` failed: $COMMIT_SHA does not cherry-pick cleanly"
+              echo "([run]($RUN_URL)). Backport it by hand:"
+              echo
+              echo '```bash'
+              echo "git fetch <apache-remote> $TARGET main"
+              echo "git switch -c $BRANCH <apache-remote>/$TARGET"
+              echo "git cherry-pick -x $COMMIT_SHA"
+              echo '```'
+              echo
+              echo "Resolve the conflicts, then open a pull request against \`$TARGET\` that links this one."
+            } > "$RUNNER_TEMP/conflict.md"
+            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/conflict.md"
+          fi
+          exit 1
+
+      - name: Report a pick with nothing to change
+        if: steps.pick.outputs.outcome == 'empty'
+        env:
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+          TARGET: ${{ inputs.target-branch }}
+        run: |
+          echo "\`$TARGET\` already has the change of $COMMIT_SHA: nothing to backport." \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the pick onto the backport branch
+        id: commit
+        if: steps.pick.outputs.outcome == 'picked'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+          TARGET: ${{ inputs.target-branch }}
+          BASE_SHA: ${{ steps.validate.outputs.base_sha }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+        run: |
+          set -euo pipefail
+          # The original message, with the target in front of its subject and
+          # the line `git cherry-pick -x` adds.
+          {
+            echo "[$TARGET] $(git log -1 --format=%s "$COMMIT_SHA")"
+            echo
+            body=$(git log -1 --format=%b "$COMMIT_SHA")
+            if [[ -n "$body" ]]; then
+              printf '%s\n\n' "$body"
+            fi
+            echo "(cherry picked from commit $COMMIT_SHA)"
+          } > "$RUNNER_TEMP/message.txt"
+          gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$BASE_SHA" >/dev/null
+          # From here on the branch exists: the last step deletes it if no
+          # pull request comes of it.
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          uv run --no-project python "$RUNNER_TEMP/gh-signed-commit.py" \
+            --branch "$BRANCH" \
+            --expected-head-oid "$BASE_SHA" \
+            --message-file "$RUNNER_TEMP/message.txt" \
+            --repo "$REPO"
+
+      - name: Open the backport pull request
+        id: open
+        if: steps.pick.outputs.outcome == 'picked'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ inputs.commit-sha }}
+          TARGET: ${{ inputs.target-branch }}
+          PR: ${{ steps.validate.outputs.pr }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+          ACTOR: ${{ github.actor }}
+          EVENT: ${{ github.event_name }}
+          MILESTONE: ${{ steps.upcoming.outputs.milestone }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="[$TARGET] $(git log -1 --format=%s "$COMMIT_SHA")"
+          {
+            if [[ -n "$PR" ]]; then
+              echo "Backport of #$PR ($COMMIT_SHA) to \`$TARGET\`, by \`git cherry-pick -x\`."
+            else
+              echo "Backport of $COMMIT_SHA to \`$TARGET\`, by \`git cherry-pick -x\`."
+            fi
+            echo
+            if [[ "$EVENT" == "workflow_dispatch" ]]; then
+              echo "Requested from the Actions tab by @$ACTOR."
+            else
+              echo "Opened for the \`backport-to-$TARGET\` label of the merged pull request."
+            fi
+            echo "The commit is signed by GitHub. [The run that produced it]($RUN_URL) also"
+            echo "starts the required checks here, which report back as commit statuses; there"
+            echo "is nothing to approve. Review the diff, wait for the checks, merge."
+            echo
+            echo "Opened by [\`backport-commit.yml\`](.github/workflows/backport-commit.yml)."
+          } > "$RUNNER_TEMP/body.md"
+          url=$(gh pr create --repo "$REPO" --base "$TARGET" --head "$BRANCH" \
+            --title "$title" --body-file "$RUNNER_TEMP/body.md")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+
+          # The milestone of the version the target releases next, on the
+          # backport and on the merged pull request: both ship in it. The PR is
+          # open already, so a milestone that cannot be set only warns.
+          set_milestone() {
+            local issue=$1 set_to
+            # GitHub drops a milestone it may not set without an error, so
+            # check the one the response carries.
+            set_to=$(gh api -X PATCH "repos/$REPO/issues/$issue" -F "milestone=$number" \
+              --jq '.milestone.title // ""' || true)
+            if [[ "$set_to" == "$MILESTONE" ]]; then
+              echo "Milestone of #$issue: \`$MILESTONE\`." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Could not set milestone $MILESTONE on #$issue"
+              echo "Could not set milestone \`$MILESTONE\` on #$issue: set it by hand." \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          if [[ -n "$MILESTONE" ]]; then
+            open=$(gh api "repos/$REPO/milestones?state=open&per_page=100" \
+              --jq '.[] | [.title, .number] | @tsv' || true)
+            number=$(awk -F '\t' -v m="$MILESTONE" '$1 == m { print $2; exit }' <<< "$open")
+            if [[ -z "$number" ]]; then
+              echo "::warning::No open milestone $MILESTONE: set the milestones of $url and #$PR by hand"
+              echo "No open milestone \`$MILESTONE\`: set the milestones of $url and #$PR by hand." \
+                >> "$GITHUB_STEP_SUMMARY"
+            else
+              set_milestone "${url##*/}"
+              if [[ -n "$PR" ]]; then
+                # A fix backported to several lines keeps the earliest release
+                # that ships it, whatever order the runs finish in: the merged
+                # pull request keeps an open milestone of an earlier version.
+                # A closed one is released already, and a later one (`main`'s)
+                # gives way to the earlier release.
+                current=$(gh api "repos/$REPO/issues/$PR" --jq '.milestone.title // ""' || true)
+                if [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$current" != "$MILESTONE" ]] \
+                    && awk -F '\t' -v m="$current" '$1 == m { found = 1 } END { exit !found }' <<< "$open" \
+                    && [[ "$(printf '%s\n%s\n' "$current" "$MILESTONE" | sort -V | head -n 1)" == "$current" ]]; then
+                  echo "#$PR keeps its milestone \`$current\`, an earlier release that ships it." \
+                    >> "$GITHUB_STEP_SUMMARY"
+                else
+                  set_milestone "$PR"
+                fi
+              fi
+            fi
+          fi
+
+          if [[ -n "$PR" ]]; then
+            echo "Backported to \`$TARGET\` in $url." > "$RUNNER_TEMP/done.md"
+            gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/done.md"
+          fi
+
+      - name: Delete the backport branch
+        if: failure() && steps.commit.outputs.created == 'true' && steps.open.outputs.url == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+        run: |
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" || true
+          echo "No pull request opened; branch $BRANCH deleted." >> "$GITHUB_STEP_SUMMARY"
+
+  # The backport PR's own `pull_request` runs are held for approval, so this
+  # starts its required checks by dispatch (see `dispatch-pr-ci.yml`).
+  dispatch-checks:
+    name: Start the backport pull request's checks
+    needs: backport
+    if: needs.backport.outputs.url != ''
+    uses: ./.github/workflows/dispatch-pr-ci.yml  # zizmor: ignore[self-repository]
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
+    with:
+      pr-url: ${{ needs.backport.outputs.url }}

@@ -42,7 +42,8 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parent.parent / "agent-iso.sh"
+from .iso_testbed import SCRIPT, fake_bin, fake_home
+
 BASH = shutil.which("bash") or "/bin/bash"
 
 _FAKE_CLI = "my-harness"
@@ -50,10 +51,10 @@ _FAKE_CLI = "my-harness"
 
 def _make_fake_cli(tmp_path: Path, name: str = _FAKE_CLI) -> Path:
     """A fake CLI that prints ARG: lines for its argv, then its env."""
-    fake = tmp_path / name
+    fake = fake_bin(tmp_path) / name
     fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\nprintenv\n')
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    return tmp_path
+    return fake_bin(tmp_path)
 
 
 def _run_direct(
@@ -66,8 +67,8 @@ def _run_direct(
     """Invoke via direct exec: bash agent-iso.sh agent-iso <cli> [args]."""
     _make_fake_cli(tmp_path, cli_name)
     env: dict[str, str] = {
-        "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "HOME": "/tmp/testhome",
+        "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "HOME": str(fake_home(tmp_path)),
         "USER": "testuser",
         "SHELL": "/bin/sh",
         "TERM": "xterm",
@@ -205,9 +206,9 @@ class TestGenericIsoDirectExec:
         assert "ANTHROPIC_API_KEY" not in env
 
     def test_passthrough_preserved(self, tmp_path: Path) -> None:
-        res = _run_direct(tmp_path, extra_env={"HOME": "/home/testuser"})
+        res = _run_direct(tmp_path)
         assert res.returncode == 0, res.stderr
-        assert _parse_env(res.stdout).get("HOME") == "/home/testuser"
+        assert _parse_env(res.stdout).get("HOME") == str(fake_home(tmp_path))
 
     def test_no_settings_injection(self, tmp_path: Path) -> None:
         # The Claude-only --settings sandbox grant must NOT appear for generic CLIs.
@@ -223,7 +224,7 @@ class TestGenericIsoDirectExec:
         assert _argv(res.stdout) == ["--flag", "value", "positional"]
 
     def test_junie_requires_restricted_policy_and_enables_sandbox(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         sandbox.write_text(
@@ -252,7 +253,7 @@ class TestGenericIsoDirectExec:
     def test_junie_refuses_read_exceptions_overlapping_credentials(
         self, tmp_path: Path, exception: str
     ) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
@@ -270,7 +271,7 @@ class TestGenericIsoDirectExec:
         assert not res.stdout
 
     def test_junie_allows_unrelated_read_exception(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
@@ -289,7 +290,7 @@ class TestGenericIsoDirectExec:
 
     @pytest.mark.parametrize("exceptions", [None, "~/.aws", ["~/.aws/*"]])
     def test_junie_refuses_invalid_read_exceptions(self, tmp_path: Path, exceptions: object) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         policy = _junie_policy(tmp_path, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
@@ -307,7 +308,7 @@ class TestGenericIsoDirectExec:
         assert not res.stdout
 
     def test_junie_prepends_sandbox_before_user_arguments(self, tmp_path: Path) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         sandbox.write_text(
@@ -340,7 +341,7 @@ class TestGenericIsoDirectExec:
             text=True,
         )
         assert initialized.returncode == 0, initialized.stderr
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         sandbox.write_text(
@@ -365,7 +366,7 @@ class TestGenericIsoDirectExec:
 
     @pytest.mark.parametrize("override", ["--no-sandbox", "--sandbox=false"])
     def test_junie_refuses_sandbox_overrides(self, tmp_path: Path, override: str) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         sandbox.write_text(
@@ -398,7 +399,7 @@ class TestGenericIsoDirectExec:
         ],
     )
     def test_junie_refuses_missing_or_unrestricted_policy(self, tmp_path: Path, policy: dict | None) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         if policy is not None:
             sandbox = home / ".junie" / "sandbox.json"
             sandbox.parent.mkdir(parents=True)
@@ -431,7 +432,7 @@ class TestGenericIsoDirectExec:
     def test_junie_refuses_policy_missing_required_path_denial(
         self, tmp_path: Path, entry: tuple[str, str]
     ) -> None:
-        home = tmp_path / "home"
+        home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"
         sandbox.parent.mkdir(parents=True)
         policy = _junie_policy(
@@ -522,8 +523,8 @@ class TestGenericIsoSourced:
     ) -> subprocess.CompletedProcess:
         _make_fake_cli(tmp_path, cli_name)
         env: dict[str, str] = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
@@ -568,8 +569,8 @@ class TestGenericIsoSourced:
         for cli in ("codex", "cursor", "agy"):
             _make_fake_cli(tmp_path, cli)
             env: dict[str, str] = {
-                "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-                "HOME": "/tmp/testhome",
+                "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "HOME": str(fake_home(tmp_path)),
                 "USER": "testuser",
                 "SHELL": "/bin/sh",
                 "TERM": "xterm",
@@ -590,8 +591,8 @@ class TestGenericIsoSourced:
     def test_sourced_copilot_alias_launches_isolated_cli(self, tmp_path: Path) -> None:
         _make_fake_cli(tmp_path, "copilot")
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/bash",
             "TERM": "xterm",
@@ -608,7 +609,24 @@ class TestGenericIsoSourced:
         )
         assert res.returncode == 0, res.stderr
         assert "[copilot-iso] running in isolated env" in res.stderr
-        assert "GH_TOKEN" not in _parse_env(res.stdout)
+        env = _parse_env(res.stdout)
+        assert "GH_TOKEN" not in env
+        assert env["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+
+    def test_copilot_disables_login_shell_environment_read(self, tmp_path: Path) -> None:
+        res = _run_direct(
+            tmp_path,
+            "copilot",
+            extra_env={
+                "COPILOT_DISABLE_LOGIN_SHELL_ENV": "0",
+                "AGENT_ISO_ALLOW": "COPILOT_DISABLE_LOGIN_SHELL_ENV",
+                "MAGPIE_LOGIN_PROBE": "leaked",
+            },
+        )
+        assert res.returncode == 0, res.stderr
+        env = _parse_env(res.stdout)
+        assert env["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+        assert "MAGPIE_LOGIN_PROBE" not in env
 
     def test_sourced_supported_aliases_are_all_defined(self, tmp_path: Path) -> None:
         aliases = {
@@ -627,8 +645,8 @@ class TestGenericIsoSourced:
         }
         alias_checks = "; ".join(f"alias {name}" for name in aliases)
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/bash",
         }
@@ -646,8 +664,8 @@ class TestGenericIsoSourced:
 
     def test_sourced_aliases_can_be_excluded(self, tmp_path: Path) -> None:
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/bash",
             "AGENT_ISO_EXCLUDE": "claude,codex",
@@ -694,8 +712,8 @@ class TestGenericIsoSourced:
         if shell_bin is None:
             pytest.skip(f"{shell} not installed")
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": shell_bin,
             "AGENT_ISO_EXCLUDE": exclude,
@@ -728,8 +746,8 @@ class TestGenericIsoSourced:
     ) -> None:
         _make_fake_cli(tmp_path, cli_name)
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/bash",
             "TERM": "xterm",
@@ -750,8 +768,8 @@ class TestGenericIsoSourced:
         # Sourced `agent-iso` with no CLI must match the direct-exec path: a
         # usage hint and a non-zero exit, not a confusing "'' not found".
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
         }
@@ -774,8 +792,8 @@ class TestGenericIsoSymlink:
     @staticmethod
     def _env(tmp_path: Path) -> dict:
         return {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
@@ -827,8 +845,8 @@ class TestSourcedDoesNotReplaceTheShell:
     @staticmethod
     def _env(tmp_path: Path) -> dict:
         return {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
@@ -837,7 +855,7 @@ class TestSourcedDoesNotReplaceTheShell:
 
     @staticmethod
     def _fake_cli_exiting(tmp_path: Path, name: str, code: int) -> None:
-        fake = tmp_path / name
+        fake = fake_bin(tmp_path) / name
         fake.write_text(f'#!/bin/sh\necho "AGENT RAN"\nexit {code}\n')
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -876,7 +894,7 @@ class TestSourcedDoesNotReplaceTheShell:
         # On PATH, exec-bit set, but the shebang names an interpreter that does
         # not exist — the "binary swapped mid-upgrade" case. `exec` would abort
         # the shell here; a child process just reports the failure.
-        broken = tmp_path / "broken-cli"
+        broken = fake_bin(tmp_path) / "broken-cli"
         broken.write_text("#!/nonexistent/interpreter\n")
         broken.chmod(broken.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
         res = subprocess.run(

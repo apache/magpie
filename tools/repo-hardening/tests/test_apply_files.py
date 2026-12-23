@@ -349,7 +349,7 @@ def make(tmp_path: Path, files: dict[str, str]) -> Path:
     for rel, text in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        path.write_text(text, encoding="utf-8", newline="\n")
     root.mkdir(exist_ok=True)
     return root
 
@@ -361,6 +361,57 @@ def one(tmp_path: Path, files: dict[str, str], measure: str, **extra) -> tuple[d
 
 
 WF = ".github/workflows/w.yml"
+
+
+def test_crlf_files_get_the_same_edits_and_stay_crlf(fixture_repo, tmp_path):
+    repo = fixture_repo("weak")
+    refs = write_refs(tmp_path / "refs")
+    lf = {p: p.read_bytes().replace(b"\r\n", b"\n") for p in repo.rglob("*") if p.is_file()}
+    after = []
+    for ending in (b"\n", b"\r\n"):
+        for path, data in lf.items():
+            path.write_bytes(data.replace(b"\n", ending))
+        changed = apply(repo, ORDER, params("asf", refs))
+        after.append({rel: (repo / rel).read_bytes() for rel in changed})
+        for rel, (before, _new) in changed.items():
+            if before is None:
+                (repo / rel).unlink()
+    expected = {
+        rel: data.replace(b"\n", b"\r\n") if repo / rel in lf else data for rel, data in after[0].items()
+    }
+    assert after[1] == expected
+
+
+def test_mixed_line_endings_are_kept(tmp_path):
+    root = make(tmp_path, {WF: ""})
+    (root / WF).write_bytes(b"on: push\r\njobs:\n  a:\r\n    runs-on: x\n")
+    apply(root, ["H-WF-01"], params("self-admin"))
+    assert (root / WF).read_bytes() == (
+        b"on: push\r\npermissions:\n  contents: read\njobs:\n  a:\r\n    runs-on: x\n"
+    )
+
+
+def test_diff_file_has_the_line_endings_of_the_files(tmp_path):
+    root = make(tmp_path, {WF: ""})
+    (root / WF).write_bytes(b"on: push\r\njobs:\r\n  a:\r\n    runs-on: x\r\n")
+    summary = write_summary(tmp_path / "s.json", root, "self-admin")
+    _result, code = run(
+        [
+            "--summary",
+            str(summary),
+            "--repo",
+            str(root),
+            "--measure",
+            "H-WF-01",
+            "--diff",
+            str(tmp_path / "d"),
+        ]
+    )
+    assert code == 0
+    assert (tmp_path / "d").read_bytes() == (
+        f"--- a/{WF}\n+++ b/{WF}\n@@ -1,4 +1,6 @@\n on: push\r\n+permissions:\r\n+  contents: read\r\n"
+        " jobs:\r\n   a:\r\n     runs-on: x\r\n"
+    ).encode()
 
 
 def test_permissions_keep_an_inline_value_per_job(tmp_path):

@@ -213,6 +213,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
   for the auth model.
 - **Tracker comment-write access** for the apply phase — the skill
   stops before any apply if write credentials are missing.
+  GitHub writes need an approved vetted-ops policy.
 - **`<project-config>/project.md`** and
   **`<project-config>/scope-labels.md`** populated — identifiers,
   `upstream_repo` / `upstream_default_branch`, mailing lists,
@@ -266,8 +267,8 @@ as `tracker_type`.
 
 | Tracker | Default-pool query source |
 |---|---|
-| JIRA | `default_jql` field in `issue-tracker-config.md` |
-| GitHub Issues | `default_search` field in `issue-tracker-config.md` |
+| JIRA | the *triage pool* JQL under *Default query templates* in `issue-tracker-config.md` |
+| GitHub Issues | the *triage pool* search under *Default query templates* in `issue-tracker-config.md` |
 | Bugzilla / GitLab / other | project-specific query in `issue-tracker-config.md` |
 
 For explicit-key selectors (`triage <KEY>`), take the key verbatim

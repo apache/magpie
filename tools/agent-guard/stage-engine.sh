@@ -22,7 +22,7 @@
 #
 # Run it from a fresh copy of the framework (see
 # docs/setup/staged-guard-engine.md), in your own terminal. For each harness
-# (claude, codex, copilot, grok) it copies the engine and every plugin's
+# (claude, codex, copilot, freehand, grok, kiro) it copies the engine and every plugin's
 # skills (their guards, SKILL.md and other files) into
 #
 #   ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
@@ -35,13 +35,15 @@
 #
 # at that version, only once every named harness's copy is in place. A
 # snapshot install's hook loads only the version named there, and only while
-# the project's snapshot is that same version. The agent-guard directory, its
-# version directories and `current` are left read-only.
+# the project's snapshot is that same version.
+# The Freehand and Kiro hooks, which have no snapshot to match, load the version named there.
+# The agent-guard directory, its version directories and `current` are left
+# read-only.
 # With --version, the copy must be exactly that version.
 set -eu
 
 usage() {
-  printf 'usage: stage-engine.sh [--version <version>] <claude|codex|copilot|grok>...\n' >&2
+  printf 'usage: stage-engine.sh [--version <version>] <claude|codex|copilot|freehand|grok|kiro>...\n' >&2
   exit 2
 }
 
@@ -54,7 +56,7 @@ fi
 [ $# -ge 1 ] || usage
 for harness in "$@"; do
   case "$harness" in
-    claude | codex | copilot | grok) ;;
+    claude | codex | copilot | freehand | grok | kiro) ;;
     *) usage ;;
   esac
 done
