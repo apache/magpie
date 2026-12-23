@@ -63,14 +63,16 @@ class LLMEntry:
     """One row from the *Currently configured LLM stack* section.
 
     ``raw`` is the verbatim bullet text (post-`- ` strip) for use in
-    error messages. ``url`` is the parsed URL when present (matched
-    against the *first* http(s) URL in the bullet); for entries that
+    error messages. ``url`` is one http(s) URL of the bullet (a bullet
+    with several gives one entry for each); for entries that
     only name a provider without a URL (e.g. ``Claude Code``) it is
-    ``None``.
+    ``None``. ``readable`` is ``False`` for a line of the section that is
+    no list entry; the check approves none of those.
     """
 
     raw: str
     url: str | None
+    readable: bool = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -149,22 +151,43 @@ def _section(lines: list[str], heading_lc: str) -> list[str]:
 
 
 def _parse_llm_stack(section_lines: list[str]) -> list[LLMEntry]:
-    """Each bullet in the section becomes one ``LLMEntry``."""
+    """Each list entry in the section becomes one ``LLMEntry``.
+
+    Every Markdown list marker counts (``-``, ``*``, ``+``, ``1.``). An
+    indented line below an entry continues it. Each further URL of an entry
+    becomes one more ``LLMEntry``, so every host is checked. Any other text
+    is kept as an unreadable entry: skipping it would approve a stack with
+    an LLM nobody looked at.
+    """
     entries: list[LLMEntry] = []
+    current: str | None = None
     for raw_line in section_lines:
         line = raw_line.rstrip()
-        m = re.match(r"\s*-\s+(.+)$", line)
-        if not m:
+        if not line.strip():
             continue
-        text = m.group(1).strip()
-        if not text or text.startswith("#"):
+        m = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.+)$", line)
+        text = m.group(1).strip() if m else line.strip()
+        if text.startswith("#"):
+            current = None
             continue
-        # Skip the literal placeholder/example bullet from the template.
-        if text.startswith("(none") or text.startswith("(default"):
+        # Skip the literal placeholder/example entry from the template.
+        if _is_none_note(text):
             continue
-        url = _first_url(text)
-        entries.append(LLMEntry(raw=text, url=url))
+        urls = _urls(text)
+        if m:
+            current = text
+            entries.extend(LLMEntry(raw=text, url=url) for url in urls or [None])
+        elif current is not None and line[0].isspace():
+            entries.extend(LLMEntry(raw=f"{current} {text}", url=url) for url in urls)
+        else:
+            current = None
+            entries.append(LLMEntry(raw=text, url=urls[0] if urls else None, readable=False))
     return entries
+
+
+def _is_none_note(text: str) -> bool:
+    """The template's ``(none …)`` / ``(default …)`` note, and nothing beside it."""
+    return text.startswith(("(none", "(default")) and text.endswith(")") and _first_url(text) is None
 
 
 def _parse_opt_in(section_lines: list[str]) -> list[OptInEntry]:
@@ -221,10 +244,13 @@ def _first_url(text: str) -> str | None:
     inside markdown link syntax; if the adopter writes
     ``[label](URL)`` we still match the bare URL.
     """
-    m = re.search(r"https?://[^\s)>]+", text)
-    if m is None:
-        return None
-    return m.group(0).rstrip(".,;:")
+    urls = _urls(text)
+    return urls[0] if urls else None
+
+
+def _urls(text: str) -> list[str]:
+    """Every http(s) URL in ``text``, in order."""
+    return [url.rstrip(".,;:") for url in re.findall(r"https?://[^\s)>]+", text, re.IGNORECASE)]
 
 
 def parse_config(path: pathlib.Path) -> ParsedConfig:
