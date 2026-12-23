@@ -19,7 +19,7 @@
 # Apache Magpie — pr-management-triage comment templates
 
 This file is the **per-project comment-body library** for the
-[`pr-management-triage`](../skills/pr-management-triage/SKILL.md) skill.
+[`pr-management-triage`](../plugins/magpie-pr-management/skills/pr-triage/SKILL.md) skill.
 It supplies the project-specific values the framework needs to
 render its default template bodies — project URLs, the
 AI-attribution footer wording, and the project display name —
