@@ -19,7 +19,7 @@ Run the `tracker-doctor` vetted operation instead and stop on any failing check;
 
 **CVE JSON on another backend.** The GitHub sequence (`issue-view` and `collaborators` saves, `generate-cve-json --issue-json … --attach --output-body …`, `issue-edit-body`) writes a GitHub issue body, so do not run it.
 Instead: save the body with the `issue-body` vetted operation (`vetted-op-read … --save cve-body issue-body <id>`),
-run `generate-cve-json --stdin --title "<issue title>" --output <workspace>/<CVE-ID>.json` on that saved file —
+write the issue title to `<title-file>` with the Write tool, run `generate-cve-json --stdin --title-file <title-file> --output <workspace>/<CVE-ID>.json` on that saved file —
 adding `--review` when the issue's labels (from `issue-view`) include the release-vote label or a forward-state label the generator's config names, since `--stdin` cannot see labels and would otherwise produce DRAFT —
 and attach the result with the `issue-attach` vetted operation (`<id> <workspace>/<CVE-ID>.json <CVE-ID>.json`).
 

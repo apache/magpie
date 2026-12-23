@@ -66,9 +66,12 @@ uv run --project tools/gmail/oauth-draft oauth-draft-create \
   --thread-id <gmail-threadId> \
   --to reporter@example.com \
   --cc security@<project>.apache.org \
-  --subject "Re: <root subject>" \
+  --subject-file /path/to/subject.txt \
   --body-file /path/to/body.txt
 ```
+
+The subject and the body are read from files, so text from a message never goes through the shell.
+`--subject` takes a subject you wrote yourself.
 
 Skill files and framework docs reference the same invocation via the
 `<framework>` placeholder so the path resolves in either context:
@@ -197,7 +200,7 @@ uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-create \
   --in-reply-to '<report-message-id@example.org>' \
   --references '<root@example.org> <report-message-id@example.org>' \
   --to reporter@example.com \
-  --subject "Re: <root subject>" \
+  --subject-file /path/to/subject.txt \
   --body-file /path/to/body.txt
 ```
 

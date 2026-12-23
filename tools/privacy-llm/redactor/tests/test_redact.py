@@ -236,3 +236,27 @@ def test_redact_does_not_match_across_newlines(mapping_path, monkeypatch):
     # in the literal in-line sense, so identifier should not appear.
     assert entry.identifier not in out
     assert out == body
+
+
+def test_fields_file_matches_field_arguments(monkeypatch, mapping_path, tmp_path):
+    fields = tmp_path / "fields.txt"
+    fields.write_text('name:Jane "JS" $(x) Smith\n\nemail:jane@example.com\n', encoding="utf-8")
+    text = 'Jane "JS" $(x) Smith <jane@example.com>'
+    from_file = _run(monkeypatch, text, ["--fields-file", str(fields)])
+    from_args = _run(
+        monkeypatch, text, ["--field", 'name:Jane "JS" $(x) Smith', "--field", "email:jane@example.com"]
+    )
+    assert from_file == from_args
+    assert "Smith" not in from_file[0] and "jane@" not in from_file[0]
+
+
+def test_fields_file_that_cannot_be_read_stops(monkeypatch, mapping_path, tmp_path):
+    with pytest.raises(SystemExit, match="--fields-file"):
+        _run(monkeypatch, "text", ["--fields-file", str(tmp_path / "missing.txt")])
+
+
+def test_fields_file_with_a_bad_line_stops(monkeypatch, mapping_path, tmp_path):
+    fields = tmp_path / "fields.txt"
+    fields.write_text("name:Jane Smith\njust text\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="<type>:<value>"):
+        _run(monkeypatch, "Jane Smith", ["--fields-file", str(fields)])

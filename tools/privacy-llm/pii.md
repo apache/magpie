@@ -228,16 +228,19 @@ Two console scripts, both reading stdin and writing stdout:
 
 ```bash
 # Redact: replace real PII with identifiers; map updated in place.
-echo "$BODY" | uv run --project <framework>/tools/privacy-llm/redactor pii-redact \
-  --field name:"Jane Smith" \
-  --field email:"jane.smith@example.com" \
-  --field phone:"+1-555-0100"
+# <fields-file> holds one <type>:<value> per line, written with the Write tool:
+#   name:Jane Smith
+#   email:jane.smith@example.com
+#   phone:+1-555-0100
+uv run --project <framework>/tools/privacy-llm/redactor pii-redact \
+  --fields-file <fields-file> < <body-file>
 
 # Reveal: replace identifiers with real values from the local map.
-echo "$DRAFT" | uv run --project <framework>/tools/privacy-llm/redactor pii-reveal
+uv run --project <framework>/tools/privacy-llm/redactor pii-reveal < <draft-file>
 ```
 
-`pii-redact` takes one or more `--field <type>:<value>` arguments
+`pii-redact` takes a `--fields-file` with one `<type>:<value>` per line
+(or `--field <type>:<value>` arguments for values you typed yourself)
 declaring what to redact (the skill knows which header / signature
 field carried which value). The redactor finds those exact
 substrings in the input and swaps them.
