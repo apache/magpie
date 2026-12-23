@@ -725,7 +725,7 @@ The full block below is the two merged, annotated.
       "Bash(gh workflow view *)", "Bash(gh workflow list *)",
       "Bash(gh release view *)", "Bash(gh release list *)",
       "Bash(gh label list *)", "Bash(gh cache list *)",
-      "Bash(gh search *)", "Bash(gh browse *)", "Bash(gh auth status)",
+      "Bash(gh search *)", "Bash(gh auth status)",
       // The vetted-ops READ dispatcher. Safe to `allow` rather than `ask`
       // because it refuses every write operation before it consults policy or
       // --caller, so no argv can talk it into a mutation. The write dispatcher
@@ -2059,7 +2059,7 @@ A `PreToolUse` hook that, unlike the bypass-visibility hook above,
 that would violate a hard framework rule — protections that must not
 depend on the model remembering a `SKILL.md` instruction. The engine
 lives in [`tools/agent-guard`](../../tools/agent-guard/README.md) and
-ships two **bundled** (universal `git` hygiene) guards:
+ships three **bundled** (universal `git` and `gh`) guards:
 
 - **commit-trailer** — never let a `git commit` carry a
   `Co-Authored-By:` trailer, unless the repository's
@@ -2068,6 +2068,8 @@ ships two **bundled** (universal `git` hygiene) guards:
 - **empty-rebase** — never force-push a branch with no commits over
   its base (an empty push to a PR head auto-closes it and revokes
   write).
+- **gh-jq-env** — a `gh --jq` filter works on the JSON GitHub
+  returned, never on the environment (`env`, `$ENV`).
 
 The domain-specific guards are **owned by the skills that need them**
 and discovered the same way (below) — `skills/pr-management-triage/guards/`

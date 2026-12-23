@@ -458,6 +458,9 @@ See `docs/adapters/harnesses/junie.md`.
   that does not exist when the command starts are skipped, so a file
   written earlier in the same command line is a known limit.
   Resolution rules: `docs/setup/commit-attribution.md`.
+  The `gh-jq-env` guard denies a `gh` call whose `--jq` / `-q` filter uses
+  `env` or `$ENV`, or is built by the shell; only `MAGPIE_GUARD_OFF` turns
+  it off.
   Capability: `substrate:action-guard`.
 - `tools/permission-audit/` — audits and atomically edits Claude Code's
   `permissions.allow[]` entries in `.claude/settings.json` and
