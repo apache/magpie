@@ -763,6 +763,36 @@ PY
     env_args+=("COPILOT_DISABLE_LOGIN_SHELL_ENV=1")
   fi
 
+  # Codex otherwise runs shell tools as login shells by default. A login shell
+  # reads the user's startup files after this wrapper has stripped the parent
+  # environment, bringing exported credentials and other variables back into
+  # the session. The per-launch override has higher precedence than user and
+  # project config and leaves every other Codex argument unchanged.
+  if [[ "$agent" == "codex" ]]; then
+    local codex_arg codex_config="" codex_config_next=0
+    for codex_arg in "$@"; do
+      [[ "$codex_arg" == "--" ]] && break
+      if [[ "$codex_config_next" -eq 1 ]]; then
+        codex_config="$codex_arg"
+        codex_config_next=0
+      else
+        case "$codex_arg" in
+          -c|--config) codex_config_next=1 ;;
+          --config=*) codex_config="${codex_arg#--config=}" ;;
+          -c=*) codex_config="${codex_arg#-c=}" ;;
+          -c?*) codex_config="${codex_arg#-c}" ;;
+          *) codex_config="" ;;
+        esac
+      fi
+      if [[ -n "$codex_config" && "$codex_config" =~ ^[[:space:]]*allow_login_shell[[:space:]]*= ]]; then
+        echo "codex-iso: do not override the required allow_login_shell=false setting." >&2
+        return 2
+      fi
+      codex_config=""
+    done
+    set -- -c allow_login_shell=false "$@"
+  fi
+
   # Sandbox auto-allow injection. See the "Current-repo auto-allow"
   # and "Worktree mode" sections in the file header for the full
   # rationale. The injection uses `claude --settings <json>`, which

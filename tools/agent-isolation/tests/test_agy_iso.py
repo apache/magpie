@@ -1060,4 +1060,8 @@ def test_other_harnesses_get_no_antigravity_settings(tmp_path: Path) -> None:
     result = subprocess.run(
         [BASH, str(SCRIPT), "agent-iso", "codex", "x"], cwd=repo, env=env, capture_output=True, text=True, timeout=30
     )
-    assert [line for line in result.stdout.splitlines() if line.startswith("ARG:")] == ["ARG:x"]
+    assert [line for line in result.stdout.splitlines() if line.startswith("ARG:")] == [
+        "ARG:-c",
+        "ARG:allow_login_shell=false",
+        "ARG:x",
+    ]
