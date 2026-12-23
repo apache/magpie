@@ -142,6 +142,10 @@ _PR_FLAGS = {
         ("--remove-milestone", None): False,
     },
 }
+# Names `gh` reads the body from standard input under.
+_STDIN_PATHS = ("-", "/dev/stdin", "/dev/fd/0")
+# `--fill` and its variants, or `-f` alone or grouped with other switches.
+_FILL_RE = re.compile(r"--fill(-first|-verbose)?(=true)?|-[dew]*f[dew]*")
 _MANIFESTS = {}
 # Seconds all GitHub lookups of one command may take together.
 LOOKUP_BUDGET = 4.0
@@ -334,13 +338,35 @@ def _exempt(ctx):
         return False
 
 
+def _unseen_text(ctx):
+    """Where ``gh`` takes a title or body from that this check cannot read, or None:
+    standard input, or the commit messages of ``--fill``."""
+    if ctx.opt("-F", "--body-file") in _STDIN_PATHS:
+        return "a body read from standard input"
+    if ctx.gh_subcommand() != ("pr", "create"):
+        return None
+    if ctx.opt("-t", "--title") and (ctx.opt("-b", "--body") or ctx.opt("-F", "--body-file")):
+        return None  # gh prefers both over the commit messages
+    words = ctx.argv[: ctx.argv.index("--")] if "--" in ctx.argv else ctx.argv
+    if any(_FILL_RE.fullmatch(word) for word in words):
+        return "a title or body `--fill` takes from the commit messages"
+    return None
+
+
 def guard(ctx):
     if ctx.gh_subcommand() not in (("pr", "create"), ("pr", "edit")):
         return None
+    if ctx.override("MAGPIE_ALLOW_SECURITY_LANG"):
+        return None
+    unseen = _unseen_text(ctx)
+    if unseen and not _exempt(ctx):
+        return (
+            f"agent-guard[security-language]: this pull request has {unseen}, so it cannot be "
+            "checked for a CVE id or security-fix language. Write the text to a file and pass "
+            "`--title` and `--body-file <path>`. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
+        )
     text = ctx.gh_body(include_title=True, read_files=True)
     if not text:
-        return None
-    if ctx.override("MAGPIE_ALLOW_SECURITY_LANG"):
         return None
     lowered = text.lower()
     hits = []

@@ -2165,6 +2165,26 @@ GH_COMMAND_GROUPS = frozenset(
 # so ``hi`` must be consumed or it is mistaken for the subcommand.
 GH_BOOL_FLAGS = frozenset({"-h", "--help", "--version"})
 
+# ``gh``'s own second names for a subcommand a guard keys on.
+GH_SUBCOMMAND_ALIASES = {
+    ("issue", "new"): "create",
+    ("pr", "new"): "create",
+    ("release", "new"): "create",
+}
+
+# The one-letter flags without a value, per subcommand that takes a title or a
+# body. ``gh`` reads them grouped with a flag that has one (``-dt TITLE``). The
+# same letter can take a value elsewhere: ``-r`` is ``--request-changes`` for
+# ``pr review`` and ``--reviewer`` for ``pr create``.
+_GH_BOOL_SHORTS = {
+    ("issue", "comment"): "ew",
+    ("issue", "create"): "ew",
+    ("pr", "comment"): "ew",
+    ("pr", "create"): "defw",
+    ("pr", "merge"): "dmrs",
+    ("pr", "review"): "acr",
+}
+
 # Global `git` options that take a separate value and may appear before the
 # subcommand, e.g. `git -C /path commit ...`. Their value must be consumed for
 # the same reason a `gh` flag's is: leaving it behind shifts the subcommand one
@@ -2347,7 +2367,10 @@ def gh_subcommand(argv: list[str], redirections: Collection[int] | None = None) 
     # flag before the group cannot shift the result.
     for n, tok in enumerate(positional):
         if tok in GH_COMMAND_GROUPS:
-            return (tok, positional[n + 1]) if n + 1 < len(positional) else None
+            if n + 1 >= len(positional):
+                return None
+            sub = positional[n + 1]
+            return tok, GH_SUBCOMMAND_ALIASES.get((tok, sub), sub)
 
     if len(positional) >= 2:
         return positional[0], positional[1]
@@ -2365,9 +2388,34 @@ def _json_strings(value: object) -> list[str]:
     return []
 
 
+def _ungroup_gh_shorts(argv: list[str]) -> list[str]:
+    """``argv`` with grouped one-letter flags written apart (``-dt X`` as
+    ``-d -t X``), so :func:`_opt_value` finds the one that takes a value. A word
+    that is itself an option's value stays as it is."""
+    bools = _GH_BOOL_SHORTS.get(gh_subcommand(argv) or ("", ""), "")
+    if not bools:
+        return argv
+    out: list[str] = []
+    is_value = False
+    for n, tok in enumerate(argv):
+        if is_value:
+            out.append(tok)
+            is_value = False
+            continue
+        if tok == "--":
+            return out + argv[n:]
+        while len(tok) > 2 and tok[0] == "-" and tok[1] in bools and tok[2] != "=":
+            out.append(tok[:2])
+            tok = f"-{tok[2:]}"
+        out.append(tok)
+        is_value = tok in _LONG_VALUE_OPTIONS or (len(tok) == 2 and tok[0] == "-" and tok[1] in "btFR")
+    return out
+
+
 def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool) -> str:
     """Concatenate the inline ``--body`` (and optionally ``--title``) plus, when
     ``read_files`` is set, the contents of any ``--body-file``."""
+    argv = _ungroup_gh_shorts(argv)
     parts: list[str] = []
     body = _opt_value(argv, "-b", "--body")
     if body:
@@ -4439,7 +4487,7 @@ class GuardContext:
         return self.argv[idx] if idx is not None else None
 
     def opt(self, short: str, long: str) -> str | None:
-        return _opt_value(self.argv, short, long)
+        return _opt_value(_ungroup_gh_shorts(self.argv), short, long)
 
     def opts(self, short: str, long: str) -> list[str]:
         """Every value of a repeatable flag; :meth:`opt` returns only the first."""
