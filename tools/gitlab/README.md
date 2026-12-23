@@ -44,7 +44,7 @@ Write operations and issue/MR mutations remain out of scope for this foundation.
 - **Auth scheme override:** `GITLAB_AUTH_SCHEME` (`PrivateToken`, `Bearer`, `JobToken`)
   can be set to override header selection explicitly.
 - **Network:** Access to the configured GitLab instance; `GITLAB_INSTANCE_URL`
-  defaults to `https://gitlab.com`.
+  defaults to `https://gitlab.com`, or to `CI_SERVER_URL` when the token is `CI_JOB_TOKEN`.
 
 ## Configuration
 
@@ -68,6 +68,9 @@ export GITLAB_AUTH_SCHEME="Bearer"
 
 ### Self-managed instances
 
+- **CI jobs:** with `CI_JOB_TOKEN`, the bridge uses `CI_SERVER_URL`, which GitLab sets in every job, so `GITLAB_INSTANCE_URL` is not needed.
+  When neither is set, the command stops with an error.
+  With `GITLAB_TOKEN`, set `GITLAB_INSTANCE_URL` in CI jobs too.
 - **Version:** `mr diff` needs GitLab 15.7 or later, because it uses the [merge request `/diffs` endpoint](https://docs.gitlab.com/api/merge_requests/#list-merge-request-diffs).
   Older versions do not have the endpoint, and the command fails with `HTTP 404: Not Found`.
 - **Private CA:** if an internal CA signed the instance certificate, requests fail with `CERTIFICATE_VERIFY_FAILED`.
