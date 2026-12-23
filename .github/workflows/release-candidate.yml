@@ -1,0 +1,196 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+---
+# Builds the source archive of a release candidate from its signed tag and
+# attests the build's provenance, so voters can check that GitHub got the same
+# bytes from the tag as the Release Manager staged. It signs nothing with a
+# project key, uploads nothing to ATR and publishes nothing.
+#
+# Design: docs/designs/2026-12-14-release-branches-and-versioned-site.md,
+# "Signing tags and branches". Voters check the result as described in
+# docs/release-management/manual-release-process.md.
+#
+# A tag push runs this file as it is at the tagged commit, so a change here
+# reaches a release only once it is on the line's `vX-Y-stable` branch.
+name: release-candidate
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+-rc[0-9]+"]
+  # A pull request that changes this workflow or the archive builder runs the
+  # build and the comparison only: no tag to verify, nothing attested.
+  pull_request:
+    paths:
+      - ".github/workflows/release-candidate.yml"
+      - "tools/reproducible-archive/src/**"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel the run of a release candidate.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-tag:
+    name: Verify the RC tag
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag's signature against KEYS and its place on the stable branch
+        env:
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          KEYS_URL: https://dist.apache.org/repos/dist/release/magpie/KEYS
+        run: |
+          set -euo pipefail
+          version="${TAG%-rc*}"
+          major="${version%%.*}"
+          rest="${version#*.}"
+          stable="v${major}-${rest%%.*}-stable"
+
+          # The checkout may hold the tag as a plain ref to the commit. Fetch
+          # the tag object itself: the signature is on that object.
+          git fetch --force --no-tags "$REPOSITORY_URL" \
+            "refs/tags/${TAG}:refs/tags/${TAG}" \
+            "refs/heads/${stable}:refs/remotes/origin/${stable}"
+
+          if [ "$(git cat-file -t "refs/tags/${TAG}")" != "tag" ]; then
+            echo "::error::${TAG} is not an annotated tag, so it carries no signature"
+            exit 1
+          fi
+          # A signed tag object names the tag it was made for. Without this
+          # check, an older signed tag pushed under a new name would pass.
+          named="$(git for-each-ref --format='%(tag)' "refs/tags/${TAG}")"
+          if [ "$named" != "$TAG" ]; then
+            echo "::error::the signed tag object is for '${named}', not '${TAG}'"
+            exit 1
+          fi
+          if [ "$(git rev-parse "refs/tags/${TAG}^{commit}")" != "$COMMIT" ]; then
+            echo "::error::${TAG} no longer points at ${COMMIT}, the commit this run started for"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$COMMIT" "refs/remotes/origin/${stable}"; then
+            echo "::error::${COMMIT} is not on ${stable}; release candidates are tagged there"
+            exit 1
+          fi
+
+          # A keyring of its own that holds KEYS and nothing else: a good
+          # signature is then a signature by a key in KEYS. git refuses
+          # signatures by expired and revoked keys.
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 --retry-all-errors \
+            --output "${RUNNER_TEMP}/KEYS" "$KEYS_URL"
+          gpg --batch --quiet --import "${RUNNER_TEMP}/KEYS"
+          git verify-tag -v "refs/tags/${TAG}"
+
+  build:
+    name: Build the source archive (${{ matrix.os }})
+    needs: verify-tag
+    # On a pull request `verify-tag` is skipped; on a tag it has to pass.
+    if: ${{ !cancelled() && (needs.verify-tag.result == 'success' || github.event_name == 'pull_request') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Release Managers and voters build on both. Their Python links a
+        # different zlib on each, so identical bytes have to be shown.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install the Python the launcher runs
+        run: uv python install 3.14
+      - name: Build and check the archive
+        env:
+          # The candidate's tag, or a stand-in on a pull request.
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '0.0.0-rc0' }}
+          COMMIT: ${{ github.sha }}
+          ORIGIN: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${TAG%-rc*}"
+          archive="dist/apache-magpie-${version}-source.zip"
+          mkdir -p dist
+          # The builder needs only the standard library: running the module
+          # from its source installs no package into the build.
+          repro() {
+            PYTHONPATH=tools/reproducible-archive/src \
+              sh plugins/magpie-setup/launcher/magpie-python -m reproducible_archive "$@"
+          }
+          {
+            echo '```text'
+            repro build --ref "$COMMIT" --format zip --prefix "apache-magpie-${version}" \
+              --origin "$ORIGIN" -o "$archive"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          repro check "$archive" --epoch "$(repro epoch --ref "$COMMIT")"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: source-archive-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  compare:
+    name: Compare the builds
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: source-archive-*
+          path: builds
+      - name: Require identical bytes from both builds
+        run: |
+          set -euo pipefail
+          (cd builds/source-archive-ubuntu-latest && sha512sum ./*.zip) | tee "${RUNNER_TEMP}/expected.sha512"
+          cd builds/source-archive-macos-latest
+          sha512sum --check --strict "${RUNNER_TEMP}/expected.sha512"
+
+  # The only job that can attest. It runs no code from the repository.
+  attest:
+    name: Attest the build's provenance
+    needs: compare
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.compare.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write      # the signing certificate names this workflow and tag
+      attestations: write  # stores the attestation in this repository
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: source-archive-ubuntu-latest
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: dist/*.zip

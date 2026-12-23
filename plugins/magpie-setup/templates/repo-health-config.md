@@ -217,6 +217,29 @@ repo_health:
     #       until: 2027-06-30
     opt_out: {}
 
+    # Owners' confirmations of measures the audit cannot read, keyed by
+    # measure ID: only those the catalogue marks confirmable (H-CL-13 to
+    # H-CL-15 when another team runs the logging, H-MN-06, H-MN-07).
+    # `by` is the role or handle that confirmed it, never a credential;
+    # `date` (YYYY-MM-DD) is required; `until` is optional, one year after
+    # `date` by default. A confirmed UNKNOWN row shows as PASS (confirmed).
+    # Counted only from this committed file: one in a personal-layer copy
+    # is reported as not applied.
+    # Example:
+    #   confirm:
+    #     H-MN-06:
+    #       by: "enterprise-owners"
+    #       date: 2026-12-22
+    #       until: 2027-12-22
+    confirm: {}
+
+    # Whether the owning organization is on GitHub Enterprise Cloud, which
+    # audit log streaming (H-MN-06, H-MN-07) needs. false: nothing to check.
+    github_enterprise: null
+    # user | organization: who owns the repository. user: H-MN-06 and
+    # H-MN-07 have nothing to check, as a user account has no audit log to stream.
+    owner_type: null
+
     # Whole categories the project does not apply, by prefix:
     # H-BR, H-WF, H-SC, H-CL, H-DP, H-RL, H-CC, H-MN, H-ASF.
     opt_out_categories: []

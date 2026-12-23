@@ -1744,9 +1744,16 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
     """
     dead = subprocess.Popen(["true"])
     dead.wait()
-    orphan = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
+    # A real watcher: nothing else is ever signalled. Where `ps` is denied it
+    # is not signalled either, and leaves once its registration is gone.
+    context = tmp_path / "magpie-gpg-touch" / "context" / "s-ghost"
+    orphan = subprocess.Popen(
+        ["bash", str(SCRIPT.resolve()), "_watch"],
+        env={**_hook_env(tmp_path), "MAGPIE_GPG_TOUCH_CONTEXT": str(context)},
+        start_new_session=True,
+    )
     (owners / "s-ghost").write_text(f"{dead.pid} {orphan.pid}\n")
     try:
         _arm_session(tmp_path, "live")
@@ -1754,7 +1761,7 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
         # Reaped rather than signalled: a zombie child still answers
         # kill(pid, 0), so only wait() tells us it is really gone.
         try:
-            orphan.wait(timeout=5)
+            orphan.wait(timeout=20)
         except subprocess.TimeoutExpired:  # pragma: no cover - failure path
             pytest.fail("the orphaned watcher was left running")
     finally:

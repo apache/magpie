@@ -387,6 +387,167 @@ def test_template_passes_the_plan_apply_measure(provider, tmp_path):
     assert outcome.passed.startswith("apply runs from a saved plan")
 
 
+AUDIT_LOG_MEASURES = ("H-CL-13", "H-CL-14", "H-CL-15")
+# What each provider's audit-log recipes must declare for the audit's checks to pass on them.
+AUDIT_LOG_REQUIRED = {
+    "aws": (
+        r'resource\s+"aws_cloudtrail"',
+        r"is_multi_region_trail\s*=\s*true",
+        r"include_global_service_events\s*=\s*true",
+        r"enable_log_file_validation\s*=\s*true",
+        r"enable_logging\s*=\s*true",
+        r'read_write_type\s*=\s*"All"',
+        r"include_management_events\s*=\s*true",
+        r'type\s*=\s*"AWS::S3::Object"',
+        r'read_write_type\s*=\s*"WriteOnly"',
+        r'resource\s+"aws_s3_bucket"',
+        r"object_lock_enabled\s*=\s*true",
+        r'resource\s+"aws_s3_bucket_object_lock_configuration"',
+        r'mode\s*=\s*"COMPLIANCE"',
+        r"days\s*=\s*var\.audit_log_retention_days",
+        r'resource\s+"aws_s3_bucket_versioning"',
+        r'status\s*=\s*"Enabled"',
+    ),
+    "gcp": (
+        r'resource\s+"google_project_iam_audit_config"',
+        r'"secretmanager\.googleapis\.com"',
+        r'"cloudkms\.googleapis\.com"',
+        r'"storage\.googleapis\.com"',
+        r'"DATA_READ"',
+        r'"DATA_WRITE"',
+        r'resource\s+"google_logging_project_bucket_config"',
+        # Locked in a second change, once the bucket is checked: a variable with no default.
+        r"locked\s*=\s*var\.audit_log_bucket_locked",
+        r'variable\s+"audit_log_bucket_locked"\s*{\s*description\s*=\s*"[^"]*"\s*type\s*=\s*bool\s*}',
+        r"retention_days\s*=\s*var\.audit_log_retention_days",
+        r'resource\s+"google_logging_project_sink"',
+        r"cloudaudit\.googleapis\.com%2Fdata_access",
+    ),
+    "azure": (
+        r'resource\s+"azurerm_monitor_diagnostic_setting"',
+        r'category\s*=\s*"AuditEvent"',
+        r'category\s*=\s*"StorageWrite"',
+        r"/blobServices/default",
+        r'resource\s+"azurerm_storage_account"',
+        r"immutability_policy\s*{",
+        r"allow_protected_append_writes\s*=\s*true",
+        r"period_since_creation_in_days\s*=\s*var\.audit_log_retention_days",
+        r'"Locked"',
+        r"versioning_enabled\s*=\s*true",
+        # A change to immutability_policy replaces the account, so the lock is set with the az CLI.
+        r"prevent_destroy\s*=\s*true",
+    ),
+}
+
+
+def _audit_recipes(provider):
+    from repo_hardening.apply_cloud import load_recipes
+
+    recipes = load_recipes(provider)
+    return {measure: recipes[measure] for measure in AUDIT_LOG_MEASURES}
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_audit_log_recipes_declare_what_the_checks_read(provider):
+    recipes = _audit_recipes(provider)
+    for measure, entries in recipes.items():
+        # The trail, sink or diagnostic setting and its locked store are applied by an administrator.
+        assert [recipe.layer for recipe in entries] == ["access"], measure
+    code = "\n".join(recipe.code for entries in recipes.values() for recipe in entries)
+    missing = [pattern for pattern in AUDIT_LOG_REQUIRED[provider] if not re.search(pattern, code)]
+    assert not missing, f"{provider} audit-log recipes lack {missing}"
+    assert not STATIC_CREDENTIALS.search(code)
+    assert "exempted_members" not in code
+    assert "GOVERNANCE" not in code
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_audit_log_recipe_code_brackets_are_balanced(provider):
+    for entries in _audit_recipes(provider).values():
+        for recipe in entries:
+            stack = []
+            for line in recipe.code.splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for char in line:
+                    if char in "{[(":
+                        stack.append(char)
+                    elif char in BRACKETS:
+                        assert stack and stack[-1] == BRACKETS[char], f"{recipe.measure}: unmatched {char!r}"
+                        stack.pop()
+            assert not stack, f"{recipe.measure}: unclosed {stack[-1]!r}"
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_audit_log_retention_is_a_variable_without_a_default(provider):
+    (recipe,) = _audit_recipes(provider)["H-CL-15"]
+    block = recipe.code[recipe.code.index('variable "audit_log_retention_days"') :].split("\n}\n", 1)[0]
+    assert "type" in block and "default" not in block
+    notes = " ".join(recipe.notes.split()).lower()
+    assert "irreversible" in notes and "cannot be undone" in notes
+    # A locked Google Cloud log bucket's retention cannot be changed at all, not even extended.
+    assert ("cannot be extended" if provider == "gcp" else "can be extended") in notes
+    assert "at least a year" in notes
+    assert "administrator session" in notes and "log-archive" in notes
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_audit_log_recipes_point_to_central_logging_and_its_confirmation(provider):
+    recipes = _audit_recipes(provider)
+    for measure in ("H-CL-13", "H-CL-15"):
+        notes = " ".join(" ".join(recipe.notes for recipe in recipes[measure]).split())
+        assert "repo_health.hardening" in notes and "`confirm`" in notes, measure
+
+
+@pytest.mark.parametrize("provider", ("aws", "gcp"))
+def test_audit_log_recipes_say_the_events_are_billed(provider):
+    (recipe,) = _audit_recipes(provider)["H-CL-14"]
+    assert "billed" in recipe.notes
+
+
+def test_aws_audit_log_recipe_denies_every_log_disabling_action_to_ci():
+    from repo_hardening.cloud.aws import _LOG_DISABLING_ACTIONS
+
+    (recipe,) = _audit_recipes("aws")["H-CL-15"]
+    for action in _LOG_DISABLING_ACTIONS:
+        assert f'"{action}"' in recipe.code, action
+    assert 'effect = "Deny"' in recipe.code
+    assert "[cloud.aws]" in recipe.notes and "buckets" in recipe.notes
+
+
+def test_azure_activity_log_recipe_sends_every_category_the_check_reads():
+    from repo_hardening.cloud.azure import _ACTIVITY_LOG_CATEGORIES
+
+    (recipe,) = _audit_recipes("azure")["H-CL-13"]
+    for category in _ACTIVITY_LOG_CATEGORIES:
+        assert f'"{category}"' in recipe.code, category
+    (store,) = _audit_recipes("azure")["H-CL-15"]
+    assert "[cloud.azure]" in store.notes and "storage_accounts" in store.notes
+    notes = " ".join(store.notes.split())
+    assert "--immutability-state Locked" in notes
+    assert "must be replaced, stop" in notes
+
+
+def test_gcp_data_access_logs_are_not_paid_for_twice():
+    (recipe,) = _audit_recipes("gcp")["H-CL-14"]
+    notes = " ".join(recipe.notes.split())
+    assert "`_Default`" in notes and "google_logging_project_exclusion" in notes
+
+
+@pytest.mark.parametrize(
+    ("provider", "names"),
+    [
+        ("gcp", ("roles/owner", "roles/editor", "roles/logging.admin", "roles/logging.configWriter")),
+        ("azure", ("Owner", "Contributor", "Monitoring Contributor", "Storage Account Contributor")),
+    ],
+)
+def test_audit_log_recipes_name_the_roles_ci_must_not_hold(provider, names):
+    (recipe,) = _audit_recipes(provider)["H-CL-15"]
+    text = recipe.notes + recipe.code
+    for name in names:
+        assert name in text, name
+
+
 def test_plan_apply_measure_sees_through_a_tool_variable(tmp_path):
     """An apply spelled through an env variable without a saved plan is still a gap."""
     from repo_hardening.checks_files import Context, check_plan_apply

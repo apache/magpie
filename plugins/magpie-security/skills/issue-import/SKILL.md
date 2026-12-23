@@ -143,7 +143,7 @@ It never assumes a report is valid: validity is decided later, on the created tr
 and a `Report` or forwarder-relayed candidate defaults to **"import as a new tracker in `Needs triage`"**: one go word accepts that default for all of them, and the user names a candidate only to deviate,
 `skip NN` to reject with no reply or `NN:reject-with-canned <name>` to reject with that canned reply ([the full grammar](screening-and-proposal.md#step-5--propose-the-imports)),
 and `all`, *"go"*, *"proceed"* or *"yes, all"* imports every candidate not rejected.
-An empty reply, or none, is not a confirmation: nothing is created or drafted until the user answers.
+An empty reply, one of symbols only, or none, is not a confirmation: nothing is created or drafted until the user answers.
 List every candidate so the user can scan and override, but never wait for a per-candidate green light:
 a wrong import is cheap to close later, a wrongly skipped report gets buried and leaves the reporter without a disposition.
 

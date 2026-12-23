@@ -15,13 +15,17 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from adversarial_review.config import ConfigError, ReviewConfig, parse, resolve
+from adversarial_review.prompt import pinned_git_env
 
 SRC = Path("adversarial-review.md")
+ENV = pinned_git_env(os.environ)
 FULL = """\
 # Adversarial review
 
@@ -47,7 +51,7 @@ def test_defaults_when_keys_are_absent():
 
 
 def test_no_file_means_no_reviewers(tmp_path):
-    assert resolve(tmp_path) == ReviewConfig()
+    assert resolve(tmp_path, ENV) == ReviewConfig()
 
 
 def test_personal_layer_wins_whole(tmp_path):
@@ -59,7 +63,7 @@ def test_personal_layer_wins_whole(tmp_path):
         (tmp_path / layer / "adversarial-review.md").write_text(
             f"```yaml\nadversarial_review:\n  mode: off\n  reviewers: {body}\n```\n", encoding="utf-8"
         )
-    cfg = resolve(tmp_path)
+    cfg = resolve(tmp_path, ENV)
     assert (
         cfg.reviewers == ("antigravity",)
         and cfg.source == tmp_path / ".apache-magpie-local" / "adversarial-review.md"
@@ -76,9 +80,9 @@ def _write(layer, body):
 def test_an_unadopted_repo_reads_the_git_dir_home_before_a_legacy_dir(tmp_path):
     (tmp_path / ".git").mkdir()
     _write(tmp_path / ".apache-magpie-local", "[codex]")
-    assert resolve(tmp_path).reviewers == ("codex",)
+    assert resolve(tmp_path, ENV).reviewers == ("codex",)
     _write(tmp_path / ".git" / "apache-magpie", "[antigravity]")
-    cfg = resolve(tmp_path)
+    cfg = resolve(tmp_path, ENV)
     assert cfg.reviewers == ("antigravity",)
     assert cfg.source == tmp_path / ".git" / "apache-magpie" / "adversarial-review.md"
 
@@ -86,7 +90,7 @@ def test_an_unadopted_repo_reads_the_git_dir_home_before_a_legacy_dir(tmp_path):
 def test_an_adopted_repo_ignores_the_git_dir_home(tmp_path):
     (tmp_path / ".apache-magpie.lock").write_text("method: local\n")
     _write(tmp_path / ".git" / "apache-magpie", "[antigravity]")
-    assert resolve(tmp_path) == ReviewConfig()
+    assert resolve(tmp_path, ENV) == ReviewConfig()
 
 
 @pytest.mark.parametrize(
@@ -118,3 +122,26 @@ def test_the_shipped_template_parses():
     template = Path(__file__).resolve().parents[3] / "projects" / "_template" / "adversarial-review.md"
     cfg = parse(template.read_text(encoding="utf-8"), template)
     assert cfg.mode == "on-pr-create" and cfg.reviewers == () and cfg.timeout_minutes == 8.0
+
+
+def _git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=ENV)
+
+
+def test_a_tracked_personal_file_is_refused(tmp_path):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".apache-magpie.lock").write_text("method: local\n")
+    _write(tmp_path / ".apache-magpie-overrides", "[codex]")
+    _write(tmp_path / ".apache-magpie-local", "[antigravity]")
+    assert resolve(tmp_path, ENV).reviewers == ("antigravity",)
+    _git(tmp_path, "add", "-f", ".apache-magpie-local", ".apache-magpie-overrides")
+    with pytest.raises(ConfigError, match="tracks the file"):
+        resolve(tmp_path, ENV)
+
+
+def test_a_tracked_project_file_is_read(tmp_path):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".apache-magpie.lock").write_text("method: local\n")
+    _write(tmp_path / ".apache-magpie-overrides", "[codex]")
+    _git(tmp_path, "add", "-f", ".apache-magpie-overrides")
+    assert resolve(tmp_path, ENV).reviewers == ("codex",)

@@ -132,6 +132,7 @@ dispatcher checks, on for every project):
 | Guard | Blocks | Rule it enforces |
 |---|---|---|
 | `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
+| `no-verify` (in `guards.d/`) | `git commit` with `--no-verify` or `-n`, also among combined short flags (`-anm`) or shortened (`--no-verif`) | the prek hooks run on every commit |
 | `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
@@ -570,8 +571,12 @@ The adapter prints one JSON decision on stdout and exits `0`:
 
 - a guard hit → `permissionDecision: "deny"` with the reason;
 - one simple read-only command (`gh pr view`, `gh issue list`, `gh search`,
-  `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) →
+  `git status/diff/log`, `gh api <path>`, `vetted-op-read`) →
   `"allow"`, so reads never prompt.
+  `gh` and `git` are matched by their bare names, with the subcommand first
+  and only the options listed for it in
+  [`copilot.py`](src/agent_guard/harnesses/copilot.py);
+  a `gh` read also names no host other than `github.com`;
   `vetted-op-read` matches only in its one exact launch form, through the launcher,
   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation> …`,
   optionally with `--save <file>` (the dispatcher's own name rule, at most 100 characters) or `--dry-run`

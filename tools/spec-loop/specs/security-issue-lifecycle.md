@@ -275,6 +275,9 @@ publication, with a human gate and an audit-log entry at every step.
   recap. The root-cause judgement, the headline and analysis, and any
   merged summary or widened versions stay with the model.
   `shared.numbered` is the numbered-proposal reply grammar both skills use.
+  For `security-issue-import`, `shared.grammar` reads the Step 6 reply:
+  one go word accepts the default (import) for every importable candidate,
+  and an empty reply, or one of symbols only (`?`, an emoji), is `ambiguous`, so nothing is created or drafted until the user answers (#3283).
   For `security-issue-fix` it maps `magpie-vcs fix-flow` onto the flow,
   checks every public surface (branch, title, body, commit message,
   newsfragment, comments) against the 5c forbidden terms through
@@ -441,7 +444,7 @@ publication, with a human gate and an audit-log entry at every step.
   kept identical to `tools/` by `tools/dev/check-family-plugins.py`.
   Its SessionStart hook (`security-management/hooks/link-framework-path.sh`)
   copies them once per plugin version to
-  `~/.cache/apache-magpie/framework/<version>` and points `current` at it,
+  `~/.cache/apache-magpie/framework/<version>` and advances `current` on upgrade,
   so `<framework>` on a marketplace install is
   `~/.cache/apache-magpie/framework/current` and every
   `uv run --project <framework>/tools/<tool>` works unchanged.

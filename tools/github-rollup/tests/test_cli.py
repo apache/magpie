@@ -617,6 +617,35 @@ def test_fold_appends_with_original_author_and_date_then_deletes(fake_gh: FakeGh
     assert fake_gh.deleted == ["555"]
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Status\n\n</details>\n\n---\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.",
+        "Status\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.\n\n</details>",
+        "Status\n<DETAILS open>\n<Summary>\n2026-01-02 · @maintainer · Sync</Summary>\nAgreed.\n</DETAILS >",
+        "Status\n</details>",
+        "Status\n<details>\n<summary>log</summary>",
+    ],
+)
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_fold_refuses_text_that_would_not_stay_one_entry(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], body: str, extra: list[str]
+) -> None:
+    legacy = {"body": body, "user": {"login": "someone"}, "created_at": "2026-04-20T10:00:00Z"}
+    monkeypatch.setattr(cli, "_gh_get_comment", lambda comment_id, repo: legacy)
+    written: list[object] = []
+    monkeypatch.setattr(cli, "_write_entry", lambda *args: written.append(args))
+    monkeypatch.setattr(cli, "_gh_delete_comment", lambda *args: written.append(args))
+    argv = ["--repo", "o/r", "fold", "1", "--comment-id", "555", "--action", "Sync", *extra]
+    assert cli.main(argv) == 4
+    assert "one rollup entry" in capsys.readouterr().err
+    assert written == []
+
+
+def test_an_ordinary_details_block_stays_in_its_entry() -> None:
+    assert not cli.breaks_entry("a\n<details><summary>CVE JSON, 2026-01-02</summary>\n\n{}\n\n</details>\nb")
+
+
 def test_fold_dry_run_neither_writes_nor_deletes(fake_gh: FakeGh) -> None:
     rc = cli.main(["--repo", "o/r", "fold", "1", "--comment-id", "555", "--action", "Sync", "--dry-run"])
     assert rc == 0

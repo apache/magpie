@@ -91,6 +91,7 @@ before the PR is created, through one shared block.
   `--project-root`: `mode` (`on-pr-create`, `on-demand`, `off`), `reviewers`,
   `timeout_minutes`, per-backend `models`.
   `--reviewers` on the command line overrides the list.
+  A personal-layer file the repository tracks is a configuration error, not a personal choice.
   Template: `plugins/magpie-setup/templates/adversarial-review.md`
   (`projects/_template/` is a link to that directory), pinned parseable by a
   test.
@@ -222,9 +223,8 @@ before the PR is created, through one shared block.
   unquoted with a literal `~`, the only form the sandbox exclusion matches
   (#1578).
   That path is a fixed link the plugin's `SessionStart` hook
-  (`tools/adversarial-review/hooks/link-stable-path.sh`) points at the
-  installed version each session; it only ever replaces a symlink, never a
-  real file or directory.
+  (`tools/adversarial-review/hooks/link-stable-path.sh`) advances on upgrade.
+  It preserves a newer working link and leaves real files and directories alone.
   The exclusion therefore needs no `*` where the version sits, which would
   also match `uv` options spliced in at that position.
   Tests pin each copy to the exclusion pattern.

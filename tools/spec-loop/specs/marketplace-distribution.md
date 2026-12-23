@@ -181,9 +181,10 @@ adopter-facing page.
   tracked in #1087.
 
 - **Between releases the version carries a moving dev suffix, and it is
-  load-bearing.** The manifests read `0.9.0.dev<YYYYMMDDHHMM>` (the base moved
-  from `0.2.0` to `0.9.0` in #1389), never a bare `0.9.0` — a bare version
-  would advertise a release that does not exist. The
+  load-bearing.** The manifests read `<next version>.dev<YYYYMMDDHHMM>`, never the
+  bare version, which would advertise a release that does not exist.
+  The base differs per branch: `main` carries the next line's, and a release
+  branch `vX-Y-test` its own line's. The
   marketplace is served straight from the `main` branch, so adopters *do*
   install dev versions; that is the normal case. `claude plugin update`
   compares **version strings, not commit SHAs**, so while the suffix stays
@@ -212,6 +213,13 @@ adopter-facing page.
   line. Before pointing anyone at `claude plugin update`, before announcing a
   change adopters should take, or when merged work has piled up behind a stale
   stamp.
+
+- **A bump reaches every Codex manifest.** `check-family-plugins.py --fix` regenerates the Codex manifest of each plugin in `CODEX_FAMILY_HOOKS`,
+  and the check fails on a `.codex-plugin/plugin.json` outside that list, which a bump would leave at its old version (#3240).
+
+- **Installs can follow releases or development.** `docs/setup/marketplace.md` § *Stable and development channels* lists the refs:
+  the `stable`, `vX` and `vX-Y` branches, exact release tags without a `v` prefix, and `main`.
+  The release refs move forward only, after a release vote passes (#3209, #3243).
 
 - **Family membership comes from `family:` frontmatter, never from a skill's
   name prefix.** A family plugin's `skills/` directory must contain exactly the
@@ -254,6 +262,8 @@ adopter-facing page.
   `plugins/magpie-<family>/skills/<alias>/scripts/` paths, because a skill
   runs its scripts as `<framework>/plugins/…/scripts/<file>` rather than from
   the plugin cache, which the sandbox cannot read (#2522).
+  The tool documents a skill reads while it runs (comment templates it posts, credit and allocation rules, the report-parser template)
+  ship the same way: `SKILL_READ_TOOL_DOCS` in `check-family-plugins.py` lists them (#3250).
   Setup's companion rule (`COMPANIONS` in `setup_preflight/core.py`) pairs it
   with every family that runs one of these tools or scripts:
   `magpie-security`, `magpie-setup`, `magpie-pr-management`,
@@ -263,7 +273,7 @@ adopter-facing page.
   the skills.
   Its `SessionStart` hook (`tools/security-management/hooks/link-framework-path.sh`)
   copies the plugin's `tools/` and `plugins/` under `~/.cache/apache-magpie/framework/`
-  once per plugin version and points the `current` symlink at it; that is
+  once per plugin version and advances the `current` symlink on upgrade. That is
   `<framework>` on a marketplace install, writable so `uv run --project`
   works, and the hook only ever replaces a symlink at `current`.
   Sessions that start together may race on those links: its `point` helper
@@ -308,9 +318,21 @@ adopter-facing page.
   The others are the `SessionStart` hooks of vetted-ops (`tools/vetted-ops/hooks/link-stable-path.sh`,
   #1406) and adversarial-review (`tools/adversarial-review/hooks/link-stable-path.sh`),
   which point the fixed paths `~/.claude/magpie/vetted-ops` and
-  `~/.claude/magpie/adversarial-review` at the installed version each session
-  so permission rules and sandbox exclusions never name a versioned
-  plugin-cache glob. `magpie-adversarial-review` additionally publishes a
+  `~/.claude/magpie/adversarial-review` into the plugin cache
+  so permission rules and sandbox exclusions never name a versioned plugin-cache glob.
+  The hooks share `tools/plugin-links.sh` with security-tools (#3144).
+  Each link advances under a per-link lock, including `skill-lock`, `security-tools`
+  and the sandbox copies at `vetted-ops/current` and `framework/current`.
+  An older session keeps a newer working target, comparing numeric release components
+  and ordering `.devN` builds before their release.
+  When Claude Code lists this installation in `installed_plugins.json` and
+  no scope still has the newer version of that plugin, both links follow
+  the installed version even if the newer cache is complete. Without usable
+  installation records the hooks keep comparing versions on disk,
+  and print one line to stderr for each link they keep on a newer version.
+  A missing target or incomplete copy can be repaired by the next session.
+  External links are preserved while their targets exist.
+  `magpie-adversarial-review` additionally publishes a
   `commands/adversarial-review.md` link to the command file generated into
   `tools/adversarial-review/commands/`, which Claude Code exposes as
   `/magpie-adversarial-review:adversarial-review` (#1371); that file too must
