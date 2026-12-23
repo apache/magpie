@@ -721,8 +721,8 @@ How it differs from a remote adoption:
    `.apache-magpie.lock`, and `.gitignore`.
 
 8. **Vetted operations from the checkout.** The skills start every vetted
-   operation from `~/.claude/magpie/vetted-ops` (and the batch-write lock from
-   `~/.claude/magpie/skill-lock`); on a marketplace install the
+   operation from `~/.claude/magpie/vetted-ops` (and older skills the batch-write
+   lock from `~/.claude/magpie/skill-lock`); on a marketplace install the
    `magpie-vetted-ops` plugin's session hook links them into the plugin
    cache. In the framework checkout they run from the checkout's own
    `tools/` instead, so a change to vetted-ops is what the next call runs.
@@ -740,9 +740,10 @@ How it differs from a remote adoption:
    and this code is the agent's to edit. So agent-guard asks before every
    launch through such a link, `vetted-op-read` included
    ([`agent-guard` → vetted-ops-source](../../../../tools/agent-guard/README.md#guards)),
-   and the plugin's hook leaves the link alone. `vetted-op-checks` runs
-   inside the sandbox and starts in-tree:
-   `uv run --project tools/vetted-ops vetted-op-checks …`.
+   and the plugin's hook leaves the link alone. `vetted-op-checks` and the
+   batch-write lock run inside the sandbox and start in-tree:
+   `uv run --project tools/vetted-ops vetted-op-checks …` and
+   `uvx --isolated --from tools/skill-lock skill-lock …`.
    [`setup verify` → 11b](verify.md#11b-vetted-ops-source) reports which
    source is in use.
 
@@ -1263,7 +1264,7 @@ fetched_at:       <ISO-8601 timestamp>
 ## Step 6b — Copy the vetted operations out of the snapshot
 
 The skills start every vetted operation from `~/.claude/magpie/vetted-ops`
-(and the batch-write lock from `~/.claude/magpie/skill-lock`). A marketplace
+(and older skills the batch-write lock from `~/.claude/magpie/skill-lock`). A marketplace
 install gets them from the `magpie-vetted-ops` plugin; a pinned snapshot
 carries them in `<snapshot-dir>/tools/`, which the agent can edit, and the
 dispatchers run outside the sandbox. So they run from a copy under
@@ -1281,9 +1282,10 @@ cp -R <snapshot-dir>/tools/skill-lock ~/.claude/magpie/skill-lock
 The copy is as trustworthy as the snapshot at the moment it is made: run it
 right after the fetch, before anything else has worked in the tree. The
 `magpie-vetted-ops` plugin's hook, if that plugin is also installed, leaves
-a real directory there alone. `vetted-op-checks` runs inside the sandbox and
-starts from the snapshot itself:
-`uv run --project <snapshot-dir>/tools/vetted-ops vetted-op-checks …`.
+a real directory there alone. `vetted-op-checks` and the batch-write lock run
+inside the sandbox and start from the snapshot itself:
+`uv run --project <snapshot-dir>/tools/vetted-ops vetted-op-checks …` and
+`uvx --isolated --from <snapshot-dir>/tools/skill-lock skill-lock …`.
 
 ## Step 7 — `.gitignore` entries (FRESH only)
 

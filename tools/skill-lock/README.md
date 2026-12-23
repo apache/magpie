@@ -77,11 +77,11 @@ as stale.
 Every command prints one JSON object.
 
 ```bash
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock acquire <skill> --repo <owner/repo> [--ttl 7200] [--note "..."]
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock renew   <skill> --repo <owner/repo> [--ttl 7200] [--token <t>]
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock release <skill> --repo <owner/repo> [--token <t>] [--force]
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock status  <skill> --repo <owner/repo>
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock list
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock acquire <skill> --repo <owner/repo> [--ttl 7200] [--note "..."]
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock renew   <skill> --repo <owner/repo> [--ttl 7200] [--token <t>]
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock release <skill> --repo <owner/repo> [--token <t>] [--force]
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock status  <skill> --repo <owner/repo>
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock list
 ```
 
 Exit codes for `acquire`:
@@ -104,12 +104,15 @@ the current directory (the nearest ancestor holding `.git`, `.svn` or
 
 ## Where it is installed
 
-Skills run it as `uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock …` on every
-install. It ships inside the always-installed `magpie-vetted-ops` plugin, whose
-session hook points `~/.claude/magpie/skill-lock` at the installed version, the
-same way it links `~/.claude/magpie/vetted-ops`. The plugin cache is read-only,
-which is why the launcher is `uvx --from` (it builds into uv's cache) rather than
-`uv run --project` (which would need to write a venv into the plugin).
+Skills run it as `uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock …` on every
+marketplace install. It ships inside the always-installed `magpie-vetted-ops` plugin,
+whose session hook copies it into the sandbox-readable copy of vetted-ops it keeps for
+each installed version ([`vetted-op-checks`](../vetted-ops/README.md) starts from the same copy).
+The sandbox cannot read `~/.claude/magpie/` or the plugin cache behind it, so the lock
+cannot start from there; the hook still links `~/.claude/magpie/skill-lock` for skills of
+an older version. The copy is sandbox-writable, which grants nothing to a command that
+runs sandboxed. In a framework checkout or a pinned snapshot, skills use
+`--from <framework>/tools/skill-lock`.
 `--isolated` keeps uv out of its tool directory (`~/.local/share/uv/tools`),
 which the sandbox may read but not write
 ([Host-only uv state](../../docs/setup/secure-agent-setup.md#host-only-uv-state));

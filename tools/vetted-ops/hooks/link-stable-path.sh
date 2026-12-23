@@ -7,7 +7,8 @@
 # Points the fixed path ~/.claude/magpie/vetted-ops at the dispatcher inside the
 # installed plugin version, and ~/.claude/magpie/skill-lock at the write lock the
 # batch skills take before posting (it ships here because this plugin is on every
-# install, and the plugin cache is read-only, so skills run it with `uvx --from`). The permission `allow` rule and the sandbox exclusion
+# install; skills run the sandbox-readable copy made below, and the link stays for
+# skills of an older version). The permission `allow` rule and the sandbox exclusion
 # for `vetted-op-read` name that fixed path, so neither needs a wildcard where the
 # plugin version sits. A `*` there also matches spaces: a command with extra `uv`
 # options spliced in at that position would be approved without a prompt, and
@@ -46,12 +47,12 @@ link_one() {
 link_one vetted-ops
 link_one skill-lock
 
-# A copy for `vetted-op-checks`, the one vetted-ops command that runs *inside*
-# the sandbox. The plugin cache behind ~/.claude/magpie is read-denied there, so
-# that command cannot start from it; ~/.cache is readable. The copy is
-# sandbox-writable, which grants nothing: the command it serves runs sandboxed,
-# and its record is already documented as keeping an agent honest, not as
-# proof. Every command that runs *outside* the sandbox keeps using
+# A copy for the commands that run *inside* the sandbox: `vetted-op-checks`, and
+# the write lock, which sits in the copy as skill-lock/. The plugin cache behind
+# ~/.claude/magpie is read-denied there, so they cannot start from it; ~/.cache is
+# readable. The copy is sandbox-writable, which grants nothing: the commands it
+# serves run sandboxed, and the checks' record is already documented as keeping an
+# agent honest, not as proof. Every command that runs *outside* the sandbox keeps using
 # ~/.claude/magpie, which the agent cannot edit. One copy per plugin version.
 #
 # This hook itself runs outside the sandbox, in a tree the sandbox can write,
@@ -177,6 +178,7 @@ if [ ! -e "$target" ]; then
     # Staged where the sandbox cannot write, so nothing can be planted in it mid-copy.
     staging="$(mktemp -d "$stage_root/vetted-ops.XXXXXX")"
     cp -R "$root/tools/vetted-ops/." "$staging/"
+    [ ! -d "$root/tools/skill-lock" ] || cp -R "$root/tools/skill-lock" "$staging/skill-lock"
     # The plugin cache may be read-only; uvx builds from the copy.
     chmod -R u+w "$staging"
     touch "$staging/.complete"

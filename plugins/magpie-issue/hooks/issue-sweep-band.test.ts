@@ -55,7 +55,7 @@ assert.strictEqual = assertStrictEqual;
 const launcher = '~/.claude/magpie/vetted-ops/launcher/vetted-op';
 const triage = launcher + ' vetted-op --caller issue-triage';
 const stale = launcher + ' vetted-op --caller issue-stale-sweep';
-const lock = 'uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock ';
+const lock = 'uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock ';
 const notice = stale + ' repo-issue-comment 57 /workspace/notice.md';
 const comment = triage + ' repo-issue-comment 42 "/workspace/gh issue close 99.md"';
 
