@@ -71,8 +71,7 @@ def _ready_add(ctx):
         labels = [label.strip().lower() for value in values for label in value.split(",")]
         if ctx.ready_label.strip().lower() not in labels:
             return None
-        target = ctx.positional_after("edit")
-        return (target, ctx.opt("-R", "--repo"), "gh", None) if target else None
+        return ctx.positional_after("edit"), ctx.opt("-R", "--repo"), "gh", None
     call = ctx.vetted_op()
     if call is None or call[0] != "pr-add-label":
         return None
@@ -122,6 +121,17 @@ def guard(ctx):
         repo = ctx.run(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"])
     if not repo:
         return _target_unknown(spelling, policy)
+
+    if not target and not ctx.opt("-R", "--repo"):
+        # `gh pr edit` without a number edits the current branch's pull request;
+        # `gh pr view` picks the same one.
+        target = ctx.run(["gh", "pr", "view", "--json", "number", "--jq", ".number"])
+    if not target:
+        return (
+            "agent-guard[mark-ready]: cannot tell which pull request this command labels, so its "
+            "workflow-approval state cannot be checked. Nothing was labelled: name the pull request "
+            "number and retry. Override: MAGPIE_ALLOW_MARK_READY=1."
+        )
 
     head = ctx.run(
         ["gh", "pr", "view", target, "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid"]
