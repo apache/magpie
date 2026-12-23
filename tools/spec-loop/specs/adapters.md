@@ -355,7 +355,8 @@ by swapping the adapter, not the skill.
   printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
-  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`.
+  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`, or to
+  `CI_SERVER_URL` when the token is `CI_JOB_TOKEN`.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
