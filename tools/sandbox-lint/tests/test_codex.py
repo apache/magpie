@@ -51,7 +51,6 @@ prefix_rule(pattern = ["gh", "pr", "create"], decision = "prompt")
 prefix_rule(pattern = ["gh", "issue", "create"], decision = "prompt")
 prefix_rule(pattern = [["aws", "gcloud", "az", "gsutil", "bq", "aws-vault"]], decision = "forbidden")
 prefix_rule(pattern = ["gh", "auth", ["token", "refresh"]], decision = "forbidden")
-prefix_rule(pattern = ["gh", "pr", "view"], decision = "allow")
 prefix_rule(pattern = ["gh", "api"], decision = "prompt")
 """
 
@@ -143,6 +142,7 @@ def test_allow_rule_with_inner_run_noun_is_clean() -> None:
     # the final element is checked against the mutation-verb set.
     rules = SAFE_RULES + (
         '\nprefix_rule(pattern = ["gh", "run", ["view", "list", "watch"]], decision = "allow")\n'
+        'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
     )
     assert check_codex_invariants(SAFE_CONFIG, rules) == []
 
@@ -181,6 +181,7 @@ def test_justification_wording_cannot_trip_a_check() -> None:
     rules = SAFE_RULES + (
         '\nprefix_rule(pattern = ["gh", "release", "list"], decision = "allow",'
         " justification = 'listing releases, excludes \"download\" artifacts')\n"
+        'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
     )
     assert check_codex_invariants(SAFE_CONFIG, rules) == []
 
@@ -516,6 +517,41 @@ def test_repository_rules_prompt_for_gh_auth_status() -> None:
     rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
     decisions = {rule.decision for rule in rules if rule.has("gh", "auth", "status")}
     assert decisions == {"prompt"}
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ['["gh", "pr", "view"]', '["gh", ["pr", "issue"], "list"]', '["gh", "search"]', '["gh"]'],
+)
+def test_a_gh_read_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches any further arguments, so an allow for gh pr view
+    # also runs gh pr view 1 -R <host>/<owner>/<repo>.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("direct gh commands must not be allowed" in error for error in errors)
+
+
+def test_a_gh_allow_under_a_prompt_for_every_gh_command_is_not_flagged() -> None:
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "pr", "view"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
+    )
+    assert check_codex_invariants(SAFE_CONFIG, rules) == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ("gh", "pr", "view", "1"),
+        ("gh", "search", "issues", "x"),
+        ("gh", "-R", "example.com/a/b", "pr", "view"),
+    ],
+)
+def test_repository_rules_prompt_for_gh_reads(words: tuple[str, ...]) -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    assert {rule.decision for rule in rules if rule.matches(*words)} == {"prompt"}
 
 
 def test_gh_auth_status_allow_under_a_stricter_rule_is_not_flagged() -> None:
