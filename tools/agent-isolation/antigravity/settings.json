@@ -23,7 +23,6 @@
       "command(gh label list)",
       "command(gh cache list)",
       "command(gh search)",
-      "command(gh browse)",
       "command(zizmor)",
       "read_url(github.com)",
       "read_url(api.github.com)",

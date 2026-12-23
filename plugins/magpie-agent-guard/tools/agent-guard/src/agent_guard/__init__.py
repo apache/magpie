@@ -563,6 +563,9 @@ class Segment:
         #: written are not known (see :func:`split_segments`). A quoted word that
         #: only looks like one (``"<!-- x -->"``) is an argument.
         self.redirections: frozenset[int] | None = None
+        #: The words of ``argv`` as written, quotes included; None when they are
+        #: not known (see :func:`split_segments`).
+        self.sources: list[str] | None = None
 
     def _take_assignments(self, tokens: list[str]) -> list[str]:
         """Strip leading ``NAME=value`` assignments into ``env``, and leading
@@ -1820,6 +1823,8 @@ def split_segments(
             raw += "\n" + "\n".join(cmd.bodies)
         seg = Segment(tokens, raw, command)
         seg.redirections = _redirection_indices(seg.argv, tokens, cmd.sources[start:])
+        if seg.argv and seg.argv[1:] == tokens[len(tokens) - len(seg.argv) + 1 :]:
+            seg.sources = cmd.sources[len(cmd.sources) - len(seg.argv) :]
         if seg.argv[:1] in (["git"], ["gh"]) and _ambiguous_redirection(seg, tokens, cmd.sources[start:]):
             # a word the shell passes on that the guards would not see
             seg.untokenised = True
@@ -2827,6 +2832,87 @@ def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
         "trailer the convention names with `git commit --trailer` (see "
         "docs/setup/commit-attribution.md). Override (not for AI co-authorship): "
         "MAGPIE_ALLOW_COAUTHOR=1."
+    )
+
+
+# jq's `env` and `$ENV` read the environment of the gh process.
+_GH_JQ_ENV_RE = re.compile(r"\benv\b", re.IGNORECASE)
+# `--jq` / `-q`, also last among combined short flags (`-cq`), with the filter
+# in the next word or in the same one.
+_GH_JQ_OPTION_RE = re.compile(r"--jq|-[A-Za-z]*?q")
+_GH_JQ_ATTACHED_RE = re.compile(r"(?:--jq=|-[A-Za-z]*?q=?)(.+)", re.DOTALL)
+# An option whose name the shell still builds (`-{q,q}`, `--j${X}q`), and an
+# expansion that spells the option out (`${X:--q}`, `$(echo --jq)`).
+_GH_BUILT_OPTION_RE = re.compile(r"-[^=\s]*[$`*?\[{]")
+_GH_JQ_IN_EXPANSION_RE = re.compile(r"[$`].*(?<!\w)-+[A-Za-z]*q", re.DOTALL)
+
+
+def _shell_expands(source: str) -> bool:
+    """Whether the shell may still change the word written as ``source``."""
+    i = 0
+    in_double = False
+    while i < len(source):
+        c = source[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            in_double = not in_double
+        elif c == "'" and not in_double:
+            ansi = source[i - 1 : i] == "$"
+            i += 1
+            while i < len(source) and source[i] != "'":
+                i += 2 if ansi and source[i] == "\\" else 1
+        elif c == "$" and source[i + 1 : i + 2] in ("", "'", '"', " "):
+            pass  # a plain `$`, or the start of `$'…'`
+        elif c in "$`" or (c in "*?[{" and not in_double):
+            return True
+        i += 1
+    return False
+
+
+def _gh_jq_filters(argv: list[str], redirections: Collection[int] | None = None) -> dict[int, str]:
+    """Every ``--jq`` / ``-q`` value of a ``gh`` call, in any spelling gh accepts,
+    by the index of the word that holds it. The redirections at ``redirections``
+    are not words gh sees (``--jq 2>/dev/null .x``)."""
+    filters: dict[int, str] = {}
+    words = _argument_indices(argv, redirections)
+    for i, following in zip(words, [*words[1:], None], strict=True):
+        tok = argv[i]
+        attached = _GH_JQ_ATTACHED_RE.fullmatch(tok)
+        if attached:
+            filters[i] = attached[1]
+        elif _GH_JQ_OPTION_RE.fullmatch(tok) and following is not None:
+            filters[following] = argv[following]
+    return filters
+
+
+def _gh_option_built(word: str, source: str) -> bool:
+    """Whether the shell may turn ``word``, written as ``source``, into the
+    ``--jq`` / ``-q`` option of a ``gh`` call."""
+    if _GH_BUILT_OPTION_RE.match(word) or _GH_JQ_IN_EXPANSION_RE.match(word):
+        return True
+    # a brace list that starts the word is several words: `{-q,.x}`
+    return word.startswith("{") and "," in word and _shell_expands(source.partition("$")[0])
+
+
+def guard_gh_jq_env(seg: Segment, cwd: str | None) -> str | None:
+    if not seg.argv or seg.argv[0] != "gh" or seg.override():
+        return None
+    filters = _gh_jq_filters(seg.argv, seg.redirections)
+    built = {i: source for i, source in enumerate(seg.sources or ()) if _shell_expands(source)}
+    if any(i in filters or _gh_option_built(seg.argv[i], source) for i, source in built.items()):
+        return (
+            "agent-guard[gh-jq-env]: the shell would still change this `gh` call's `--jq` filter or an "
+            "option name (a variable, a substitution, a brace or a glob), so the guard cannot read it. "
+            "Write options out, put a space before their value, and put the filter in single quotes."
+        )
+    if not any(_GH_JQ_ENV_RE.search(value) for value in filters.values()):
+        return None
+    return (
+        "agent-guard[gh-jq-env]: this `gh` call's `--jq` filter uses `env` or `$ENV`, which reads the "
+        "environment instead of GitHub's answer. Filter on the returned fields only; when a field or a "
+        "value is itself named `env`, print the JSON without `--jq` and pick it out there."
     )
 
 
@@ -4360,7 +4446,7 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     )
 
 
-# The framework's bundled guards — the universal `git` hygiene rules that apply
+# The framework's bundled guards — the universal `git` and `gh` rules that apply
 # to every project regardless of which skills are installed. Domain-specific
 # guards are owned and contributed by the skills that need them (e.g. the
 # mention + mark-ready guards live in `skills/pr-management-triage/guards/`, the
@@ -4370,6 +4456,7 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
 BUILTIN_GUARDS: tuple[Callable[[Segment, str | None], str | None], ...] = (
     guard_commit_trailer,
     guard_empty_rebase,
+    guard_gh_jq_env,
 )
 
 # Only commands in these families are inspected; everything else takes the
