@@ -21,7 +21,8 @@ a candidate only to deviate:
 
 - `all` / `go` / `proceed` / `yes` / `ok` — import every importable candidate
   and confirm the proposed non-import actions (`non_import_confirmed`).
-- an empty reply — `ambiguous`: it confirms nothing, so nothing runs.
+- an empty reply, or one with a symbol that is not punctuation around the
+  forms below (`?`, an emoji) — `ambiguous`: it confirms nothing, so nothing runs.
 - `skip N[, M …]` — reject upfront, no tracker, no draft.
 - `N:reject-with-canned <name>` — reject upfront and draft the named canned reply.
 - `N:reject-with-public-fix <PR-URL>[, <PR-URL> …]` — reject with the
@@ -76,6 +77,8 @@ _DIRECTIVE = re.compile(
     r"|(?P<word>\bskip(?=\s+#?\d)|\bkeep(?=\s+[A-Za-z0-9_-]{6,}))",
     re.IGNORECASE,
 )
+# What may stand around the words and directives of a reply without meaning anything.
+_PLAIN_PUNCTUATION = re.compile(r"[\s.,:!*_`'\"()\[\]>&+/-]*")
 _NUMBER = re.compile(r"#?(\d+)")
 _URL = re.compile(r"https?://\S+")
 _THREAD_ID = re.compile(r"[A-Za-z0-9_-]+")
@@ -143,7 +146,12 @@ def parse_reply(
         starts = list(_DIRECTIVE.finditer(clause))
         preamble = clause[: starts[0].start()] if starts else clause
         words = re.sub(r"[^\w\s']", " ", preamble.lower()).split()
-        if words:
+        symbols = re.sub(r"[\w\s']", "", preamble)
+        if not words and (not starts or not _PLAIN_PUNCTUATION.fullmatch(symbols)):
+            # `?` or an emoji: no word to read, so nothing it could confirm.
+            ambiguous.append(preamble.strip())
+            unscoped = True
+        elif words:
             if _CANCEL.match(" ".join(words)):
                 if "cancel" in allowed:
                     cancel = True
