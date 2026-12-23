@@ -100,7 +100,6 @@
       "Bash(gh label list *)",
       "Bash(gh cache list *)",
       "Bash(gh search *)",
-      "Bash(gh browse *)",
       "Bash(gh auth status)",
       "mcp__claude_ai_Gmail__get_thread",
       "mcp__ponymail__auth_status",
