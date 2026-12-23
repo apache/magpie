@@ -59,7 +59,7 @@ def test_list_gets_label_filter(ctx: PolicyContext) -> None:
 
 
 def test_events_and_prune_get_label_filter(ctx: PolicyContext) -> None:
-    for path in ("/v1.45/events", "/v1.45/volumes/prune", "/v5.0.0/libpod/pods/prune"):
+    for path in ("/v1.45/events", "/v1.45/volumes/prune", "/v5.0.0/libpod/containers/prune"):
         a = decide(req("GET" if "events" in path else "POST", path), ctx)
         assert isinstance(a, Allow), path
         assert f"{LABEL_KEY}=-p" in json.loads(a.request.query["filters"][0])["label"]

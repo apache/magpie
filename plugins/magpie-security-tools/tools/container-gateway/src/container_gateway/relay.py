@@ -62,7 +62,15 @@ from .ledger import (
     LoadResponseParser,
     is_immutable_image_id,
 )
-from .policy import Deny, PolicyContext, named_containers, named_networks, named_pods, named_volumes
+from .policy import (
+    Deny,
+    PolicyContext,
+    check_container_binds,
+    named_containers,
+    named_networks,
+    named_pods,
+    named_volumes,
+)
 from .routes import Family, Route, name_span
 from .routes import route as route_of
 
@@ -72,8 +80,7 @@ log = logging.getLogger("container-gateway")
 #: which every Podman since 4.0 serves.
 LIBPOD_API_VERSION = "v4.0.0"
 
-# Actions whose request body is JSON the policy must see. Everything else
-# (build contexts, archives, image loads) streams through after URL checks.
+# Actions whose request body is JSON the policy must see.
 _BUFFERED_ACTIONS = frozenset(
     {
         "create",
@@ -90,7 +97,24 @@ _BUFFERED_ACTIONS = frozenset(
     }
 )
 
+# The routes whose body is a tar stream, passed through after the URL checks
+# and always declared as one. A body on any other route outside
+# `_BUFFERED_ACTIONS` is read and dropped: no such call needs one, and the
+# policy has not looked at it.
+_STREAMED_ROUTES = frozenset(
+    {(Family.BUILD, "build"), (Family.IMAGES, "load"), (Family.CONTAINERS, "archive")}
+)
+_STREAMED_CONTENT_TYPE = "application/x-tar"
+
+# Content types under which a daemon reads request parameters from the body.
+_FORM_CONTENT_TYPES = ("application/x-www-form-urlencoded", "multipart/")
+
+# Actions that make the daemon mount a container's binds, or reach into their
+# sources. podman's attach prepares a container that is not running.
+_MOUNTING_ACTIONS = frozenset({"start", "restart", "init", "attach", "archive"})
+
 _NOT_JSON_BODY = "malformed: a request body here must be JSON"
+_FORM_BODY = "malformed: a request body here must be a tar archive, not form data"
 
 # List responses the relay filters to the project label itself, on top of
 # the label filter `decide()` puts in the query: a daemon that ignores a
@@ -432,6 +456,49 @@ class Relay:
             )
         return None
 
+    async def _mount_denial(self, allow: Allow, info: Any) -> bytes | None:
+        """Check the binds of every container the call mounts, as their sources resolve now.
+
+        The create call checked them too, but the daemon mounts them on this
+        one, and a source can change in between. Starting a pod starts its
+        containers, and podman starts a container's dependencies with it (its
+        pod's infra container among them), so those are checked as well. Only
+        the libpod API names them, so it is asked whichever API the client uses.
+        """
+        route = allow.route
+        if route.action not in _MOUNTING_ACTIONS or route.family not in (Family.CONTAINERS, Family.PODS):
+            return None
+        info = info if isinstance(info, dict) else {}
+        pending: list[Any] = []
+        if route.family is Family.PODS:
+            pending += [c.get("Id") if isinstance(c, dict) else None for c in info.get("Containers") or []]
+        else:
+            upload = (route.action, allow.request.method) == ("archive", "PUT")
+            denied = check_container_binds(info, self.ctx, upload=upload)
+            if denied is not None:
+                return _denial(denied.reason)
+            if route.action == "archive":
+                return None
+            pending += (info.get("Dependencies") or []) if route.libpod else [_ident_of(info)]
+        seen: set[str] = set()
+        while pending:
+            ident = pending.pop()
+            if not isinstance(ident, str) or not _IDENT_RE.fullmatch(ident):
+                return _denial("bind-mount: a container this call starts could not be checked")
+            if ident in seen:
+                continue
+            seen.add(ident)
+            status, other = await self._request_json("GET", _inspect_target(Family.CONTAINERS, ident, True))
+            if status == 404 and not route.libpod and len(seen) == 1:
+                return None  # Docker: no libpod API, and no dependencies
+            if not _ok(status) or not isinstance(other, dict):
+                return _denial(f"bind-mount: container {ident}, which this call starts, could not be checked")
+            denied = check_container_binds(other, self.ctx)
+            if denied is not None:
+                return _denial(denied.reason)
+            pending += other.get("Dependencies") or []
+        return None
+
     async def _network_attach_denial(self, allow: Allow) -> bytes | None:
         """Label-check the container a network connect / disconnect names in its body.
 
@@ -680,6 +747,18 @@ class Relay:
         if isinstance(verdict, Deny):
             log.info("deny %s %s: %s", method, path, verdict.reason)
             return await _refuse(writer, error_response(verdict.status, verdict.message))
+        if not buffered and (head.chunked or head.content_length):
+            if (verdict.route.family, verdict.route.action) in _STREAMED_ROUTES:
+                if _content_type(head).startswith(_FORM_CONTENT_TYPES):
+                    log.info("deny %s %s: form-encoded body", method, path)
+                    return await _refuse(writer, _denial(_FORM_BODY))
+                head.set("Content-Type", _STREAMED_CONTENT_TYPE)
+            else:
+                await _continue_if_expected(head, writer)
+                await read_body(reader, head, self.json_limit)
+                head.remove("Transfer-Encoding")
+                head.remove("Content-Type")
+                head.set("Content-Length", "0")
         return await self._forward(verdict, head, raw_body, buffered, reader, writer)
 
     def _should_buffer(self, req: Request) -> bool:
@@ -739,6 +818,12 @@ class Relay:
                 # front of it. Nothing to inspect, so nothing to authorise.
                 log.info("deny %s %s: empty resource name", req.method, req.path)
                 return await _refuse(writer, _denial("label-check: empty resource name"))
+            if allow.name_in_query is not None and not _IDENT_RE.fullmatch(name):
+                # A path segment cannot hold a `/`, `?` or `%`; a query value can.
+                log.info("deny %s %s: malformed container name", req.method, req.path)
+                return await _refuse(
+                    writer, _denial(f"malformed: {allow.name_in_query} must be a container name or ID")
+                )
             started = await self._start_builder_for(allow)
             if started is not None:
                 log.info("deny %s %s: managed builder unavailable", req.method, req.path)
@@ -754,6 +839,10 @@ class Relay:
             if builder_denied is not None:
                 log.info("deny %s %s: managed builder", req.method, req.path)
                 return await _refuse(writer, builder_denied)
+            mounts_denied = await self._mount_denial(allow, info)
+            if mounts_denied is not None:
+                log.info("deny %s %s: the container's mounts", req.method, req.path)
+                return await _refuse(writer, mounts_denied)
             resolved_ident = ident
             if allow.name_in_query is not None:
                 # The name came out of the query (compat
