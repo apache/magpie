@@ -148,7 +148,13 @@ See `docs/adapters/harnesses/junie.md`.
   harness session and tool-call ids the hooks carry or by the
   wrapper's pid, so a
   context can only ever tear down the watcher it started, and a
-  command that ends leaves its parallel siblings watched. A command
+  command that ends leaves its parallel siblings watched. A registration
+  counts only when both its pids are plain decimal numbers above 1, and a
+  pid is signalled only when `ps` shows it to be this script's watcher under
+  this user; otherwise the registration is just removed. A hook's watcher
+  leaves when its registration no longer names it, so a disarm works where
+  `ps` may not run. The window's `python3` comes from `PATH` by the
+  launcher's lookup rule. A command
   armed while a sibling waits starts from the lowest agent-connection
   count any live sibling of its session started from, since its own
   count would include that sibling's connection. A command sent to the
@@ -1029,6 +1035,13 @@ The reference model is four layers, layered:
    directory, temporary directories, `~/.cache`, relative entries) after the
    others, so the agent's hooks and excluded commands find the system `git`
    or `python3` first (#2757).
+   The commands the launcher itself runs (the agent, `git` for the
+   current-repo grant, Goose's `node`, `python3`, `magpie-python`) come from
+   the first `PATH` match whose directory and resolved file both lie outside
+   those places; with only refused matches the launch stops with status 126
+   and names the path. A launch from the home directory still runs the agent,
+   `git` or `node` installed under home, with a warning.
+   `env` is run as `/usr/bin/env`.
 4. **Forced confirmation** — `permissions.ask` on `git push` and,
    on every `gh` **write** subcommand, listed one by one (`gh pr merge`,
    `gh issue close`, `gh release delete`, `gh api`, …). Not on a
