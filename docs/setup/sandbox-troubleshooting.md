@@ -788,7 +788,7 @@ Some workflows cannot pass the gateway, however the request is adjusted:
 - **BuildKit, unless the gateway runs the builder.** `docker buildx build`, and `docker build` wherever buildx is its default, talk to the builder over `POST /grpc` and `/session`, a gRPC stream the gateway cannot inspect, so it refuses both (`deny POST /grpc: unknown-endpoint`).
   A buildx `docker-container` builder the client starts itself is refused as well, whether its container exists without the project label (`label-check on buildx_buildkit_default`) or buildx asks to create it `--privileged`.
   A gateway started with `--buildkit` runs a builder of its own that buildx's `docker-container` driver can use; [`tools/container-gateway/README.md` → BuildKit builder](../../tools/container-gateway/README.md#buildkit-builder) shows how to point buildx at it.
-  Without it, `DOCKER_BUILDKIT=0` selects the classic builder, which the gateway does serve, for Dockerfiles that need no BuildKit feature.
+  Without it, `DOCKER_BUILDKIT=0` selects the classic builder, which the gateway does serve (except with `--egress require`), for Dockerfiles that need no BuildKit feature.
 - **The daemon socket inside a container.** A tool that bind-mounts `DOCKER_HOST`'s socket into its own container is refused, since the run directory is never a bind source.
 
 Apache Airflow's `breeze`, for example, runs into both.
