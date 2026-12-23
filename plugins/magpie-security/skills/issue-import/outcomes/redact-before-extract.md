@@ -66,8 +66,9 @@ before its content is used for field extraction. Concretely:
    *Collaborator exemption* knob from `<project-config>/privacy-llm.md`
    — default `enabled`, so collaborators flow through; set
    `disabled` redacts them too).
-4. Pass the remaining set as `--field <type>:<value>` arguments
-   to `pii-redact`, capture the redacted body for use in this
+4. Write the remaining set to a file with the Write tool, one
+   `<type>:<value>` per line, pass it to `pii-redact` with
+   `--fields-file`, capture the redacted body for use in this
    step's field extraction below. The reporter's own values
    (name, email, etc.) are NEVER redacted — they flow through
    in the clear.

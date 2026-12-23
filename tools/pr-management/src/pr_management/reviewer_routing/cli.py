@@ -123,6 +123,10 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+#: The repository paths vetted-ops' `commits-by-path` accepts.
+_READABLE_PATH = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}")
+
+
 def _path_name(index: int) -> str:
     return f"routing-commits-{index}.txt"
 
@@ -153,7 +157,11 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
     default_branch = core_config.load(args.project_root, args.config_dir).default_branch
     needs: list[dict[str, Any]] = []
     familiarity: dict[str, set[str]] = {}
+    skipped = 0
     for index, path in enumerate(paths):
+        if not _READABLE_PATH.fullmatch(path):
+            skipped += 1
+            continue
         commits = saved / _path_name(index)
         if not commits.is_file():
             needs.append({"op": "commits-by-path", "params": [path], "save": commits.name})
@@ -200,6 +208,8 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
     )
     result["roster_source"] = members.source
     result["injection_flagged"] = bool(args.injection)
+    if skipped:
+        result["paths_without_history"] = skipped
     result["proposal"] = score.render(result, item, upstream, args.injection)
     if not result.get("no_eligible_reviewer"):
         result["next_step"] = score.next_step(item, upstream, result["primary"]["handle"])

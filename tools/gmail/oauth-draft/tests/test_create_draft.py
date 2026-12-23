@@ -664,3 +664,23 @@ def test_main_explicit_headers_win_over_thread_id(tmp_path):
     msg = _posted_message(post)
     assert msg["In-Reply-To"] == "<report@example.org>"
     assert msg["References"] == "<report@example.org>"
+
+
+def test_subject_file_is_read_as_is(tmp_path):
+    subject = tmp_path / "subject.txt"
+    subject.write_text('Re: a "quoted" $(name) `x`\n', encoding="utf-8")
+    args = parse_args(["--to", "x@example.com", "--subject-file", str(subject)])
+    assert args.subject == 'Re: a "quoted" $(name) `x`'
+
+
+@pytest.mark.parametrize("content", ["", "one\ntwo\n"])
+def test_subject_file_needs_exactly_one_line(tmp_path, content):
+    subject = tmp_path / "subject.txt"
+    subject.write_text(content, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        parse_args(["--to", "x@example.com", "--subject-file", str(subject)])
+
+
+def test_subject_and_subject_file_exclude_each_other():
+    with pytest.raises(SystemExit):
+        parse_args(["--to", "x@example.com", "--subject", "S", "--subject-file", "f"])

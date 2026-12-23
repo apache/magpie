@@ -236,7 +236,7 @@ fallback ([`threading.md`](threading.md)).
 uv run --project <framework>/tools/maildir maildir-draft-find \
   --maildir <drafts_path> \
   --message-id <each Message-ID of the thread> \
-  --subject "<root subject>" --to <recipient>
+  --subject-file <subject-file> --to <recipient>
 ```
 
 Any result is surfaced to the user before drafting a new one, the same rule as
@@ -250,7 +250,7 @@ Messages carrying the Maildir `T` (trashed) flag are not returned.
 ```bash
 uv run --project <framework>/tools/maildir maildir-draft-create \
   --from <from_address> --to <recipient> --cc <cc> \
-  --subject "Re: <root subject>" --body-file <file> \
+  --subject-file <subject-file> --body-file <file> \
   --maildir <drafts_path> \
   --in-reply-to <Message-ID> --references "<chain>"
 ```
