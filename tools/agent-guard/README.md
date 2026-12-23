@@ -578,6 +578,7 @@ The adapter prints one JSON decision on stdout and exits `0`:
   and only the options listed for it in
   [`copilot.py`](src/agent_guard/harnesses/copilot.py);
   a `gh` read also names no host other than `github.com`;
+  a `git` read runs inside a repository, and `git diff` names no path outside the working directory;
   `vetted-op-read` matches only in its one exact launch form, through the launcher,
   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation> …`,
   optionally with `--save <file>` (the dispatcher's own name rule, at most 100 characters) or `--dry-run`
