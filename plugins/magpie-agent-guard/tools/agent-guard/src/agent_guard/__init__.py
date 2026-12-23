@@ -104,6 +104,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -2462,8 +2463,59 @@ _GIT_SAFE_CONFIG = (
 _GIT_SAFE_ENV = {"GIT_NO_LAZY_FETCH": "1"}
 
 
+# Directories that hold installed programs, not a checkout, when the session
+# starts below them.
+_INSTALL_DIRS = frozenset({
+    "/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local", "/nix", "/nix/store",
+    "/bin", "/sbin", "/Library", "/System", "/Applications",
+})  # fmt: skip
+
+
+def _project_dirs() -> list[str]:
+    """The launch directory and those above it that may be a checkout, resolved.
+
+    Home, its parents and the install locations are left out, as in the launcher."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    here = Path(os.path.realpath(os.getcwd()))
+    return [
+        str(up)
+        for up in (here, *here.parents)
+        if up != up.parent and str(up) not in _INSTALL_DIRS and not Path(home).is_relative_to(up)
+    ]
+
+
+def _checkout_dirs(cwd: str) -> list[str]:
+    """The checkout that holds ``cwd``, resolved, or ``cwd`` itself outside one."""
+    start = Path(os.path.realpath(cwd))
+    top = next((up for up in (start, *start.parents) if (up / ".git").exists()), start)
+    home = os.path.realpath(os.path.expanduser("~"))
+    if top == top.parent or str(top) in _INSTALL_DIRS or Path(home).is_relative_to(top):
+        return []
+    return [str(top)]
+
+
+def find_program(name: str, cwd: str | None = None) -> str | None:
+    """The first ``name`` on ``PATH`` that is not a file of the project or a cache, or None.
+
+    ``PATH`` can hold directories of the project (a virtualenv, ``node_modules/.bin``)
+    and the guard runs outside the sandbox. ``cwd`` names another checkout it is run for."""
+    caches = [os.path.expanduser("~/.cache"), os.environ.get("XDG_CACHE_HOME")]
+    checkouts = [*_project_dirs(), *(_checkout_dirs(cwd) if cwd else [])]
+    skipped = [*map(Path, checkouts), *(Path(os.path.realpath(cache)) for cache in caches if cache)]
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        found = shutil.which(name, path=entry) if os.path.isabs(entry) else None
+        if found is None:
+            continue
+        places = (Path(os.path.realpath(entry)), Path(os.path.realpath(found)))
+        if not any(place.is_relative_to(directory) for place in places for directory in skipped):
+            return found
+    return None
+
+
 def _run(args: list[str], cwd: str | None = None) -> str | None:
     """Run a subprocess, returning stripped stdout, or None on any failure.
+
+    The program is found with :func:`find_program`.
 
     A `git` command runs with `_GIT_SAFE_CONFIG` and `_GIT_SAFE_ENV`, so no
     program named in the repository's own config runs."""
@@ -2471,9 +2523,12 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
     if args[:1] == ["git"]:
         args = ["git", *_GIT_SAFE_CONFIG, *args[1:]]
         env = {**os.environ, **_GIT_SAFE_ENV}
+    program = find_program(args[0], cwd)
+    if program is None:
+        return None
     try:
         result = subprocess.run(
-            args,
+            [program, *args[1:]],
             cwd=cwd,
             env=env,
             capture_output=True,

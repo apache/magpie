@@ -287,22 +287,20 @@ def _project(tmp_path: Path, version: str | None, *, git: bool = True, snapshot:
     return project
 
 
-def _stub_launcher(tmp_path: Path, exit_code: int = 0) -> Path:
-    """A ``magpie-python`` that reports the engine path it was started with."""
-    bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir(exist_ok=True)
+def _stub_launcher(home: Path, exit_code: int = 0) -> None:
+    """Install a ``magpie-python`` that reports the engine path it was started with."""
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
     stub = bin_dir / "magpie-python"
     stub.write_text(f'#!/bin/sh\nprintf "PYTHONPATH=%s\\n" "$PYTHONPATH"\nexit {exit_code}\n')
     stub.chmod(0o755)
-    return bin_dir
 
 
 def _run(
-    harness: str, project: Path, home: Path, bin_dir: Path | None, cwd: Path | None = None
+    harness: str, project: Path, home: Path, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
-    path = "/usr/bin:/bin" if bin_dir is None else f"{bin_dir}:/usr/bin:/bin"
     env = {
-        "PATH": path,
+        "PATH": "/usr/bin:/bin",
         "HOME": str(home),
         "CLAUDE_PROJECT_DIR": str(project),
         "GROK_WORKSPACE_ROOT": str(project),
@@ -346,7 +344,8 @@ def test_snapshot_hook_loads_the_staged_copy_of_the_snapshot_version(harness: st
     project = _project(tmp_path, "1.2.3")
     home = tmp_path / "home"
     assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
-    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _stub_launcher(home)
+    result = _run(harness, project, home)
     assert result.returncode == 0, result.stderr
     staged = home / ".local/share/apache-magpie" / harness / "agent-guard/1.2.3/tools/agent-guard/src"
     assert result.stdout == f"PYTHONPATH={staged}\n"
@@ -360,7 +359,8 @@ def test_snapshot_hook_works_without_git_from_a_subdirectory(harness: str, tmp_p
     subdir.mkdir(parents=True)
     home = tmp_path / "home"
     assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
-    result = _run(harness, project, home, _stub_launcher(tmp_path), cwd=subdir)
+    _stub_launcher(home)
+    result = _run(harness, project, home, cwd=subdir)
     assert result.returncode == 0, result.stderr
     assert "agent-guard/1.2.3/tools/agent-guard/src" in result.stdout
 
@@ -381,7 +381,8 @@ def test_snapshot_hook_blocks_without_a_matching_staged_copy(
     home = tmp_path / "home"
     if staged is not None:
         assert _stage(_framework(tmp_path, staged), home, *HARNESSES).returncode == 0
-    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _stub_launcher(home)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, words)
     assert "staged-guard-engine.md" in result.stderr
 
@@ -395,7 +396,8 @@ def test_snapshot_hook_never_loads_an_older_staged_copy_the_snapshot_names(
     assert _stage(_framework(tmp_path / "old", "1.2.2"), home, harness).returncode == 0
     assert _stage(_framework(tmp_path / "new", "1.2.3"), home, harness).returncode == 0
     project = _project(tmp_path, "1.2.2")
-    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _stub_launcher(home)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, "no staged guard engine for Magpie 1.2.2 is current (current: 1.2.3)")
     assert "PYTHONPATH=" not in result.stdout
 
@@ -403,7 +405,9 @@ def test_snapshot_hook_never_loads_an_older_staged_copy_the_snapshot_names(
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_snapshot_hook_blocks_without_a_snapshot(harness: str, tmp_path: Path) -> None:
     project = _project(tmp_path, None, snapshot=False)
-    result = _run(harness, project, tmp_path / "home", _stub_launcher(tmp_path))
+    home = tmp_path / "home"
+    _stub_launcher(home)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, "no Magpie snapshot")
 
 
@@ -419,7 +423,8 @@ def test_snapshot_hook_blocks_on_an_unreadable_engine(harness: str, tmp_path: Pa
     )
     engine.chmod(0o755)
     (engine / "__init__.py").chmod(0o000)
-    result = _run(harness, project, home, _stub_launcher(tmp_path))
+    _stub_launcher(home)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, "no staged guard engine for Magpie 1.2.3")
 
 
@@ -428,7 +433,8 @@ def test_snapshot_hook_blocks_when_the_engine_fails(harness: str, tmp_path: Path
     project = _project(tmp_path, "1.2.3")
     home = tmp_path / "home"
     assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
-    result = _run(harness, project, home, _stub_launcher(tmp_path, exit_code=1))
+    _stub_launcher(home, exit_code=1)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, "failed to run (exit 1)")
 
 
@@ -440,7 +446,7 @@ def test_snapshot_hook_blocks_without_the_launcher(harness: str, tmp_path: Path)
     project = _project(tmp, "1.2.3")
     home = tmp_path / "home"
     assert _stage(_framework(tmp, "1.2.3"), home, harness).returncode == 0
-    result = _run(harness, project, home, None)
+    result = _run(harness, project, home)
     _assert_blocked(harness, result, "magpie-python) is not installed")
     # The install fix itself, where the harness shows it: stderr, and the deny reason.
     for shown in (result.stderr, result.stdout if harness != "claude" else result.stderr):
@@ -457,7 +463,10 @@ def test_snapshot_hook_never_names_an_engine_under_the_project(harness: str) -> 
         f'src="$HOME/.local/share/apache-magpie/{harness}/agent-guard/$version/tools/agent-guard/src"'
         in command
     )
-    assert "magpie-python -m agent_guard" + ("" if harness == "claude" else f" --{harness}") in command
+    assert (
+        '"$HOME/.local/bin/magpie-python" -m agent_guard' + ("" if harness == "claude" else f" --{harness}")
+        in command
+    )
 
 
 def _real_framework(tmp_path: Path, version: str) -> Path:

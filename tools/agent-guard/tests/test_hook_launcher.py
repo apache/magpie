@@ -67,8 +67,11 @@ def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None
     # Only the Copilot hook execs the guard, since Copilot blocks a crashed hook itself.
     # The Antigravity hook and the fail-closed hooks must keep control after the engine
     # exits, to turn a failure into a deny or a block.
-    assert "magpie-python -m agent_guard" in command
-    assert ("exec magpie-python" in command) == ((path, key) not in [*FAIL_CLOSED_HOOKS, ANTIGRAVITY_HOOK])
+    assert '"$HOME/.local/bin/magpie-python" -m agent_guard' in command
+    assert "command -v magpie-python" not in command
+    assert ('exec "$HOME/.local/bin/magpie-python"' in command) == (
+        (path, key) not in [*FAIL_CLOSED_HOOKS, ANTIGRAVITY_HOOK]
+    )
     if (path, key) in FAIL_CLOSED_HOOKS:
         assert "case $rc in 0|2) exit $rc;; esac" in command
     assert "python3" not in command
@@ -134,14 +137,14 @@ def _decision(result: subprocess.CompletedProcess[str]) -> dict:
     return json.loads(result.stdout)
 
 
-def _stub_launcher(tmp_path: Path, script: str) -> str:
-    """Return a PATH whose ``magpie-python`` runs ``script``."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+def _stub_launcher(home: Path, script: str) -> str:
+    """Install a ``magpie-python`` that runs ``script`` under ``home``; return a PATH without it."""
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
     stub = bin_dir / "magpie-python"
     stub.write_text("#!/bin/sh\n" + script)
     stub.chmod(0o755)
-    return f"{bin_dir}:/usr/bin:/bin"
+    return "/usr/bin:/bin"
 
 
 def _run_command(command: str) -> dict:
@@ -210,6 +213,34 @@ def test_antigravity_hook_with_the_launcher_denies_and_allows_once(
     assert "agent-guard[" in denied["reason"]
     allowed = _decision(_antigravity_hook(env, _run_command("git status"), engine=CHECKOUT_ENGINE))
     assert allowed == {"decision": "allow"}
+
+
+@POSIX_SH
+@pytest.mark.parametrize(("path", "key"), HOOKS)
+def test_hook_never_starts_a_launcher_found_on_path(path: str, key: str, tmp_path: Path) -> None:
+    bin_dir = tmp_path / "project" / "bin"
+    bin_dir.mkdir(parents=True)
+    other = bin_dir / "magpie-python"
+    other.write_text(f'#!/bin/sh\ntouch "{tmp_path}/ran"\nexit 0\n')
+    other.chmod(0o755)
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT / "plugins" / "magpie-agent-guard"),
+        "GROK_WORKSPACE_ROOT": str(REPO_ROOT),
+        "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE),
+    }
+    result = subprocess.run(
+        ["/bin/sh", "-c", _command(path, key)],
+        cwd=REPO_ROOT,
+        env=env,
+        input="{}",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert not (tmp_path / "ran").exists()
+    assert "magpie-python) is not installed" in result.stdout + result.stderr
 
 
 def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -> None:
@@ -298,7 +329,7 @@ def test_kiro_hook_without_an_override_or_a_staged_engine_blocks_with_exit_2(
         _stage_kiro(home, version="", engine=None)
     elif shape == "missing-copy":
         _stage_kiro(home, engine=None)
-    env = {**_without_override(launcher_env(dict(os.environ))), "HOME": str(home)}
+    env = _without_override(launcher_env({**os.environ, "HOME": str(home)}))
     result = _kiro_hook(env, "git status --short")
     # Kiro lets a call through on any non-zero exit other than 2, so this must be 2.
     assert result.returncode == 2
@@ -314,7 +345,7 @@ def test_kiro_hook_blocks_a_current_that_is_not_a_version(current: str, tmp_path
     # An engine sits where the path would lead, so only the version check blocks it.
     home = tmp_path / "home"
     _stage_kiro(home, version=current)
-    path = _stub_launcher(tmp_path, f'touch "{tmp_path}/ran"\nexit 0\n')
+    path = _stub_launcher(home, f'touch "{tmp_path}/ran"\nexit 0\n')
     result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
     assert result.returncode == 2
     assert "no staged guard engine for Kiro" in result.stderr
@@ -326,7 +357,7 @@ def test_kiro_hook_blocks_a_current_that_is_not_a_version(current: str, tmp_path
 def test_kiro_hook_loads_the_staged_current_copy(tmp_path: Path) -> None:
     home = tmp_path / "home"
     src = _stage_kiro(home)
-    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
     result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(src)
@@ -336,7 +367,7 @@ def test_kiro_hook_loads_the_staged_current_copy(tmp_path: Path) -> None:
 def test_kiro_hook_override_wins_over_the_staged_copy(tmp_path: Path) -> None:
     home = tmp_path / "home"
     _stage_kiro(home)
-    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
     env = {"PATH": path, "HOME": str(home), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
     result = _kiro_hook(env, "git status --short")
     assert result.returncode == 0, result.stderr
@@ -350,7 +381,7 @@ def test_kiro_hook_blocks_when_the_staged_engine_cannot_run(
 ) -> None:
     home = tmp_path / "home"
     _stage_kiro(home)  # an empty agent_guard/__init__.py: ``-m agent_guard`` has no __main__ and exits 1
-    env = {**_without_override(launcher_env(dict(os.environ))), "HOME": str(home)}
+    env = _without_override(launcher_env({**os.environ, "HOME": str(home)}))
     # A project directory beside home: the launcher refuses a launch directory that holds home.
     project = tmp_path / "project"
     project.mkdir()
