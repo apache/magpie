@@ -33,6 +33,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from github_rollup.rollup import (
+    breaks_entry,
     build_entry,
     build_new_rollup_body,
     find_rollup_index,
@@ -322,6 +323,12 @@ def _cmd_fold(args: argparse.Namespace) -> int:
     legacy_body = legacy.get("body") or ""
     if is_rollup_body(legacy_body):
         sys.stderr.write(f"comment {args.comment_id} is the rollup itself; refusing to fold\n")
+        return 4
+    if breaks_entry(legacy_body):
+        sys.stderr.write(
+            f"comment {args.comment_id} holds an unpaired <details> tag or another entry's summary line, "
+            "so it would not stay one rollup entry; fold it by hand\n"
+        )
         return 4
     login = (legacy.get("user") or {}).get("login") or ""
     date = (legacy.get("created_at") or "")[:10]

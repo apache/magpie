@@ -310,7 +310,7 @@ needs to fill in.
 
 | Family | Tools | What they bridge to |
 |---|---|---|
-| Forge / tracker | `github/`, `jira/` | GitHub Issues + PRs (full); JIRA (read + write Python bridge) |
+| Forge / tracker | `github/`, `gitlab/`, `forgejo/`, `bitbucket/`, `sourcehut/`, `fossil/`, `jira/` | GitHub Issues + PRs (full); GitLab (partial, read-only); Forgejo / Gitea (partial); Bitbucket Cloud + Data Center pull requests (partial); SourceHut; Fossil; JIRA (read + write Python bridge) |
 | Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
 | CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
 | Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
@@ -1124,7 +1124,7 @@ integration branch and a `vX-Y-stable` release branch (see
 | Target branch | What goes here | Who opens / how it merges |
 |---|---|---|
 | `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
-| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | Release Manager / committer via PR; requires PR and green CI. |
 | `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
 
 **Backporting a fix from `main`:**

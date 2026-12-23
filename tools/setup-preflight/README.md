@@ -486,7 +486,11 @@ A branch that shrinks a big file, symlinks, and the `.apache-magpie/` snapshot a
 The agent proposes `optimize-skill` or `optimize-agents-md` once, after the requested work, and can hand the diagnosis
 to the read-only `optimizer` agent the `magpie-utilities` plugin ships;
 it records `acknowledged.oversize.<path>` as the file's digest, which suppresses that file until its content changes.
-Git runs with fsmonitor and external diff drivers off; a tree that is not a git checkout, or has no base branch, reports nothing,
+The tree's own git configuration names no program this check runs:
+git runs with fsmonitor, hooks, filter drivers, external diff drivers and every transport off,
+and a repository whose own configuration (included files and `config.worktree` too) defines a filter driver or a partial clone reports nothing.
+A filter driver in the user's own configuration, such as Git LFS, leaves the check on, except for the files stored through it.
+A tree that is not a git checkout, or has no base branch, reports nothing,
 and `--no-oversize` leaves the check out.
 The same measurement runs as a required pull-request check, [`skill-size`](../../.github/workflows/skill-size.yml):
 `magpie-python -m setup_preflight.oversize --base <ref> [--format markdown]` exits 1 when a changed file grew past a budget,

@@ -132,6 +132,7 @@ dispatcher checks, on for every project):
 | Guard | Blocks | Rule it enforces |
 |---|---|---|
 | `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
+| `no-verify` (in `guards.d/`) | `git commit` with `--no-verify` or `-n`, also among combined short flags (`-anm`) or shortened (`--no-verif`) | the prek hooks run on every commit |
 | `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
@@ -154,8 +155,8 @@ way — see [Contributing guards](#contributing-guards)):
 | Guard | Owner skill | Blocks | Rule it enforces |
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
-| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. Fails closed when the target repository or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments). A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. A `gh pr edit` without a number is checked on the current branch's pull request, the one `gh` edits. Fails closed when the target repository, the pull request or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). Text the guard cannot read is refused: a body from standard input (`--body-file -`), or a title or body `--fill` takes from the commit messages. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -570,8 +571,12 @@ The adapter prints one JSON decision on stdout and exits `0`:
 
 - a guard hit → `permissionDecision: "deny"` with the reason;
 - one simple read-only command (`gh pr view`, `gh issue list`, `gh search`,
-  `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) →
+  `git status/diff/log`, `gh api <path>`, `vetted-op-read`) →
   `"allow"`, so reads never prompt.
+  `gh` and `git` are matched by their bare names, with the subcommand first
+  and only the options listed for it in
+  [`copilot.py`](src/agent_guard/harnesses/copilot.py);
+  a `gh` read also names no host other than `github.com`;
   `vetted-op-read` matches only in its one exact launch form, through the launcher,
   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation> …`,
   optionally with `--save <file>` (the dispatcher's own name rule, at most 100 characters) or `--dry-run`
@@ -678,7 +683,7 @@ Register it in `~/.freehand/config.json`; Freehand never reads hooks from a repo
   "hooks": {
     "pre_bash": [
       {
-        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; [ -n \"$MAGPIE_AGENT_GUARD_SRC\" ] || { printf 'agent-guard: blocked, MAGPIE_AGENT_GUARD_SRC is not set to the engine src directory\\n' >&2; exit 2; }; PYTHONPATH=\"$MAGPIE_AGENT_GUARD_SRC\" magpie-python -m agent_guard --freehand",
+        "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<your Magpie release clone>/plugins/magpie-setup/launcher/magpie-python}\" >&2; exit 2; }; src=$MAGPIE_AGENT_GUARD_SRC; if [ -z \"$src\" ]; then b=\"$HOME/.local/share/apache-magpie/freehand/agent-guard\"; v=$(head -n 1 \"$b/current\" 2>/dev/null); case $v in [0-9]*) case $v in *[!0-9A-Za-z.+-]*) ok=;; *) ok=1;; esac;; *) ok=;; esac; src=\"$b/$v/tools/agent-guard/src\"; [ -n \"$ok\" ] && [ -r \"$src/agent_guard/__init__.py\" ] || { printf 'agent-guard: blocked, no staged guard engine for Freehand (current: %s) and MAGPIE_AGENT_GUARD_SRC is not set. Stage it in your own terminal with sh <your Magpie release clone>/tools/agent-guard/stage-engine.sh freehand, see https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot\\n' \"${v:-none}\" >&2; exit 2; }; fi; PYTHONPATH=\"$src\" magpie-python -m agent_guard --freehand",
         "timeout_s": 10
       }
     ]
@@ -686,8 +691,13 @@ Register it in `~/.freehand/config.json`; Freehand never reads hooks from a repo
 }
 ```
 
-Set `MAGPIE_AGENT_GUARD_SRC` as for [Kiro CLI](#kiro-cli); while it is unset, or `magpie-python` is missing,
-the hook exits `2` and Freehand refuses every command, rather than run it unguarded.
+The hook loads the read-only copy staged under `~/.local/share/apache-magpie/freehand/agent-guard/`,
+at the version its `current` file names. Stage it in your own terminal with
+`tools/agent-guard/stage-engine.sh freehand` from a clone of the release tag you installed
+([Freehand without a snapshot](../../docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)).
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides that staged copy.
+If the launcher or staged engine is missing, `current` is invalid, or the engine fails or times out,
+the hook returns non-zero and Freehand refuses the command rather than run it unguarded.
 The hook covers only the bash tool, which is the only tool Freehand has; MCP servers are not covered.
 Run Freehand inside the isolation described in [the Freehand adapter](../../docs/adapters/harnesses/freehand.md).
 

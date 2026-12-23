@@ -300,7 +300,7 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     # and with the GIT_PINS no program --repo-dir's git config names runs.
     env = pinned_git_env(env)
     try:
-        cfg = config.resolve(Path(args.project_root))
+        cfg = config.resolve(Path(args.project_root), env)
         me = resolve_self(args.self_name, env)
         requested = _parse_reviewers(args.reviewers) if args.reviewers else list(cfg.reviewers)
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:

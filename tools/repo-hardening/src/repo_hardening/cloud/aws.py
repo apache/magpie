@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from fnmatch import fnmatchcase
 from typing import Any
@@ -30,6 +31,7 @@ from .contract import (
     NEVER_USED,
     UNBOUNDED,
     UNKNOWN,
+    AuditLogging,
     CiIdentity,
     CredentialLastUsed,
     Grant,
@@ -42,6 +44,9 @@ from .contract import (
     Trust,
     Unbounded,
     Unknown,
+    _actions_overlap,
+    _deny_covers,
+    _deny_is_unscoped,
     _is_github_actions_issuer,
 )
 
@@ -69,6 +74,16 @@ _CHANGE_PROTECTION_ACTIONS = (
     "s3:BypassGovernanceRetention",
     "s3:PutObjectRetention",
 )
+# Permissions that disable, narrow or redirect CloudTrail logging or change its
+# bucket (H-CL-15), matched against the trails and buckets in use.
+_LOG_DISABLING_ACTIONS = (
+    "s3:Delete*",
+    "s3:PutBucket*",
+    "cloudtrail:StopLogging",
+    "cloudtrail:DeleteTrail",
+    "cloudtrail:UpdateTrail",
+    "cloudtrail:PutEventSelectors",
+)
 
 
 class AwsAdapter:
@@ -85,8 +100,10 @@ class AwsAdapter:
         iam_users_by_identity: Mapping[str, Sequence[str]] | None = None,
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
+        account_id: str | None = None,
     ) -> None:
         self._runner = runner
+        self._account_id = account_id
         self._iam_users_by_identity = iam_users_by_identity or {}
         self._repository_id = repository_id
         self._repository_owner_id = repository_owner_id
@@ -402,6 +419,268 @@ class AwsAdapter:
             return role
         return _datetime(_mapping(role.get("RoleLastUsed")).get("LastUsedDate"))
 
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        """Normalize the CloudTrail trails visible in the selected account.
+
+        H-CL-13 needs one logging, multi-region trail with global service events
+        that records every management event (reads and writes, KMS not
+        excluded); its log file validation is taken from such a trail.
+        Secret and key reads and writes are management events, so H-CL-14's
+        secret and key fields follow that coverage. Writes to each publishing
+        bucket must be recorded by a logging, multi-region trail's data-event
+        selectors.
+        The destination facts combine every trail that supplies that coverage
+        (all in-scope trails when none does), so each holds for all of them.
+        A trail owned by another account (an organization trail seen from a
+        member account) is never read further: when the in-scope trails do not
+        cover management events themselves, ``owner_outside_scope`` names the
+        owning account.
+        """
+        account = self._selected_account()
+        if isinstance(account, Unknown):
+            return account
+        listed = self._read("aws-cloudtrail-describe-trails")
+        if isinstance(listed, Unknown):
+            return _field_unknown("cloudtrail.trails", listed)
+        if _truncated(listed) or listed.get("NextToken"):
+            # DescribeTrails returns the whole list today; a paginated answer must not
+            # be read as complete.
+            return Unknown("paginated AWS response was incomplete")
+
+        if not isinstance(listed.get("trailList"), list):
+            return Unknown("cloudtrail.trails: response has no trailList")
+
+        trails: dict[str, Mapping[str, Any]] = {}
+        external: list[str] = []
+        incomplete: Unknown | None = None
+        for trail in _items(listed, "trailList"):
+            arn = _text(trail.get("TrailARN"))
+            if not arn or not _text(trail.get("S3BucketName")):
+                incomplete = Unknown("a CloudTrail trail record has no ARN or S3 bucket")
+                continue
+            owner = _account_id(arn)
+            if owner != account:
+                # A blank owner reaches the evaluator as "central owner not identified".
+                external.append(owner)
+                continue
+            trails.setdefault(arn, trail)
+
+        facts = [self._trail_facts(arn, trail) for arn, trail in trails.items()]
+        if incomplete is not None:
+            facts.append(_TrailFacts.unreadable(incomplete))
+
+        management = _any_of(fact.management for fact in facts)
+        validation = _any_of(_all_of((fact.management, fact.validation)) for fact in facts)
+        buckets = _unique(
+            target.removeprefix("s3://").split("/", 1)[0].strip() for target in publishing_targets
+        )
+        publishing = _all_of(
+            _any_of(_all_of((fact.data_trail, fact.data_writes(bucket))) for fact in facts)
+            for bucket in buckets
+        )
+
+        contributing = [
+            fact
+            for fact in facts
+            if fact.arn
+            and (
+                fact.management is True
+                or any(_all_of((fact.data_trail, fact.data_writes(bucket))) is True for bucket in buckets)
+            )
+        ]
+        # With central logging and no local trail contributing, no local trail or
+        # bucket is a destination: CI permissions on them change nothing that is used.
+        destinations = contributing or ([] if external else [fact for fact in facts if fact.arn])
+        immutable, retention, locked = self._destination(destinations, facts)
+        permissions = self._ci_disabling_permissions(destinations)
+
+        owner_outside: str | None = None
+        if external:
+            owners = ", ".join(_unique(external))
+            if management is not True:
+                owner_outside = owners
+            else:
+                # The local trails record management events, but what they do not show
+                # may still be recorded by the other account's trail: never a GAP.
+                central = Unknown(
+                    f"may be recorded by the organization trail of {owners}"
+                    if owners
+                    else "may be recorded by a trail owned outside the selected account"
+                )
+                # Publishing writes the local trails miss may land in the other account's
+                # bucket, so the destination facts cannot hold for every destination either.
+                # Even a readable False (an unlocked or mutable local bucket) becomes this
+                # Unknown: the other account's trail may keep an immutable copy of the same
+                # events, which these reads cannot see. UNKNOWN naming the owner can be
+                # confirmed with them; in-scope CI permissions still give a GAP.
+                local_publishing = publishing is True
+                if not local_publishing:
+                    publishing = central
+                if not local_publishing or immutable is not True:
+                    immutable = central
+                if not local_publishing or locked is not True:
+                    locked = central
+                if not local_publishing or isinstance(retention, Unknown):
+                    retention = central
+        return AuditLogging(
+            management_all_regions=management,
+            log_validation=validation,
+            secret_and_key_reads_logged=management,
+            secret_and_key_writes_logged=management,
+            publishing_writes_logged=publishing,
+            destination_immutable=immutable,
+            retention_days=retention,
+            retention_locked=locked,
+            ci_disabling_permissions=permissions,
+            owner_outside_scope=owner_outside,
+        )
+
+    def _selected_account(self) -> str | Unknown:
+        if self._account_id:
+            return self._account_id
+        if isinstance(self._discovery, tuple):
+            accounts = {identity.scope for identity in self._discovery}
+            if len(accounts) == 1:
+                (scope,) = accounts
+                if isinstance(scope, str) and scope:
+                    return scope
+        return Unknown("the selected AWS account is not known")
+
+    def _trail_facts(self, arn: str, trail: Mapping[str, Any]) -> _TrailFacts:
+        # The ARN, not the name, names a multi-region trail from any region; the
+        # vetted operation accepts it only in the selected account.
+        status = self._read("aws-cloudtrail-get-trail-status", trail=arn)
+        selectors = self._read("aws-cloudtrail-get-event-selectors", trail=arn)
+        logging: bool | Unknown = (
+            _field_unknown("cloudtrail.status", status)
+            if isinstance(status, Unknown)
+            else status.get("IsLogging") is True
+        )
+        all_regions = (
+            trail.get("IsMultiRegionTrail") is True and trail.get("IncludeGlobalServiceEvents") is True
+        )
+        base = _all_of((logging, all_regions))
+        selectors_unknown: Unknown | None = None
+        basic: tuple[Mapping[str, Any], ...] = ()
+        advanced: tuple[Mapping[str, Any], ...] = ()
+        management: bool | Unknown
+        if isinstance(selectors, Unknown):
+            selectors_unknown = _field_unknown("cloudtrail.event_selectors", selectors)
+            management = selectors_unknown
+        else:
+            basic = _items(selectors, "EventSelectors")
+            advanced = _items(selectors, "AdvancedEventSelectors")
+            management = any(_basic_records_all_management(selector) for selector in basic) or any(
+                _advanced_records_all_management(selector) for selector in advanced
+            )
+        return _TrailFacts(
+            arn=arn,
+            bucket=_text(trail.get("S3BucketName")),
+            management=_all_of((base, management)),
+            data_trail=base,
+            validation=trail.get("LogFileValidationEnabled") is True,
+            basic=basic,
+            advanced=advanced,
+            selectors_unknown=selectors_unknown,
+        )
+
+    def _destination(
+        self, destinations: Sequence[_TrailFacts], facts: Sequence[_TrailFacts]
+    ) -> tuple[bool | Unknown, int | Unknown, bool | Unknown]:
+        if not destinations:
+            unreadable = next(
+                (fact.management for fact in facts if isinstance(fact.management, Unknown)), None
+            )
+            if unreadable is not None:
+                return unreadable, unreadable, unreadable
+            none = Unknown("no CloudTrail trail delivers the audit log")
+            return False, none, False
+        immutable: list[bool | Unknown] = []
+        locked: list[bool | Unknown] = []
+        retention: list[int | Unknown] = []
+        for bucket in _unique(fact.bucket for fact in destinations):
+            bucket_immutable, bucket_retention, bucket_locked = self._log_bucket(bucket)
+            immutable.append(bucket_immutable)
+            locked.append(bucket_locked)
+            retention.append(bucket_retention)
+        unknown_retention = next((value for value in retention if isinstance(value, Unknown)), None)
+        days: int | Unknown = (
+            unknown_retention
+            if unknown_retention is not None
+            else min(value for value in retention if isinstance(value, int))
+        )
+        return _all_of(immutable), days, _all_of(locked)
+
+    def _log_bucket(self, bucket: str) -> tuple[bool | Unknown, int | Unknown, bool | Unknown]:
+        """Object Lock COMPLIANCE with a default retention, on a versioned bucket, is immutable."""
+        lock_response = self._read("aws-s3api-get-object-lock-configuration", bucket=bucket)
+        versioning_response = self._read("aws-s3api-get-bucket-versioning", bucket=bucket)
+        versioning: bool | Unknown = (
+            _field_unknown("audit_log.versioning", versioning_response)
+            if isinstance(versioning_response, Unknown)
+            else versioning_response.get("Status") == "Enabled"
+        )
+        if isinstance(lock_response, Unknown):
+            if lock_response.reason != "not configured":
+                unknown = _field_unknown("audit_log.object_lock", lock_response)
+                return _all_of((unknown, versioning)), unknown, unknown
+            return False, Unknown(f"the audit log bucket {bucket} has no Object Lock retention"), False
+        configuration = _mapping(lock_response.get("ObjectLockConfiguration"))
+        default = _mapping(_mapping(configuration.get("Rule")).get("DefaultRetention"))
+        days = default.get("Days")
+        years = default.get("Years")
+        retention: int | Unknown
+        if type(days) is int:
+            retention = days
+        elif type(years) is int:
+            retention = years * 365
+        else:
+            retention = Unknown(f"the audit log bucket {bucket} has no Object Lock default retention")
+        locked = (
+            configuration.get("ObjectLockEnabled") == "Enabled"
+            and default.get("Mode") == "COMPLIANCE"
+            and not isinstance(retention, Unknown)
+        )
+        return _all_of((locked, versioning)), retention, locked
+
+    def _ci_disabling_permissions(self, destinations: Sequence[_TrailFacts]) -> tuple[str, ...] | Unknown:
+        """Listed actions a CI identity may perform on an in-scope trail or its bucket."""
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        if self._discovery is None:
+            return Unknown("CI identity discovery has not been read")
+        if not destinations:
+            return ()
+        targets = {
+            "s3": tuple(
+                arn
+                for bucket in _unique(fact.bucket for fact in destinations)
+                for arn in (f"arn:aws:s3:::{bucket}", f"arn:aws:s3:::{bucket}/*")
+            ),
+            "cloudtrail": tuple(fact.arn for fact in destinations),
+        }
+        found: list[str] = []
+        unreadable: Unknown | None = None
+        for identity in self._discovery:
+            name = _identity_id(identity)
+            if name not in self._permissions:
+                self.get_permissions(identity)
+            permissions = self._permissions[name]
+            grants, denies = permissions.grants, permissions.denies
+            if isinstance(grants, Unknown):
+                unreadable = unreadable or grants
+                continue
+            if isinstance(denies, Unknown):
+                unreadable = unreadable or denies
+                continue
+            for action in _LOG_DISABLING_ACTIONS:
+                resources = targets[action.split(":", 1)[0]]
+                if _granted(action, resources, grants) and not _denied(action, resources, denies):
+                    found.append(action)
+        if found:
+            return _unique(found)
+        return unreadable or ()
+
     def _provider_is_github(self, arn: str) -> bool:
         response = self._providers.get(arn)
         if not isinstance(response, Mapping):
@@ -461,6 +740,155 @@ class AwsAdapter:
         if not isinstance(response, Mapping):
             raise TypeError(f"{operation} must return a JSON object")
         return response
+
+
+@dataclass(frozen=True)
+class _TrailFacts:
+    """What one in-scope trail records; ``arn`` is empty for an unreadable trail record."""
+
+    arn: str
+    bucket: str
+    management: bool | Unknown
+    data_trail: bool | Unknown
+    validation: bool
+    basic: tuple[Mapping[str, Any], ...] = ()
+    advanced: tuple[Mapping[str, Any], ...] = ()
+    selectors_unknown: Unknown | None = None
+
+    @classmethod
+    def unreadable(cls, reason: Unknown) -> _TrailFacts:
+        return cls("", "", reason, reason, False, selectors_unknown=reason)
+
+    def data_writes(self, bucket: str) -> bool | Unknown:
+        """Whether the data-event selectors record every write to ``bucket``'s objects."""
+        if self.selectors_unknown is not None:
+            return self.selectors_unknown
+        return any(_basic_records_writes(selector, bucket) for selector in self.basic) or any(
+            _advanced_records_writes(selector, bucket) for selector in self.advanced
+        )
+
+
+def _all_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """False if any value is False, else the first Unknown, else True."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is False:
+            return False
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or True
+
+
+def _any_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """True if any value is True, else the first Unknown, else False."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is True:
+            return True
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or False
+
+
+def _basic_records_all_management(selector: Mapping[str, Any]) -> bool:
+    return (
+        selector.get("IncludeManagementEvents") is True
+        and selector.get("ReadWriteType") == "All"
+        and "kms.amazonaws.com" not in _strings(selector.get("ExcludeManagementEventSources"))
+    )
+
+
+def _field_selectors(selector: Mapping[str, Any]) -> dict[str, Mapping[str, Any]] | None:
+    """Field selectors by field name, or None when a field repeats."""
+    fields: dict[str, Mapping[str, Any]] = {}
+    for item in _items(selector, "FieldSelectors"):
+        name = _text(item.get("Field"))
+        if not name or name in fields:
+            return None
+        fields[name] = item
+    return fields
+
+
+def _only_equals(item: Mapping[str, Any], values: Sequence[str]) -> bool:
+    operators = set(item) - {"Field"}
+    return operators == {"Equals"} and list(_strings(item.get("Equals"))) == list(values)
+
+
+def _advanced_records_all_management(selector: Mapping[str, Any]) -> bool:
+    """Only an unfiltered management selector records every management event, KMS included."""
+    fields = _field_selectors(selector)
+    return (
+        fields is not None
+        and set(fields) == {"eventCategory"}
+        and _only_equals(fields["eventCategory"], ("Management",))
+    )
+
+
+def _covers_bucket(prefix: str, bucket: str) -> bool:
+    """An S3 object ARN prefix that every object of ``bucket`` starts with."""
+    return prefix.startswith("arn:aws:s3") and f"arn:aws:s3:::{bucket}/".startswith(prefix)
+
+
+def _basic_records_writes(selector: Mapping[str, Any], bucket: str) -> bool:
+    if selector.get("ReadWriteType") not in {"All", "WriteOnly"}:
+        return False
+    return any(
+        resource.get("Type") == "AWS::S3::Object"
+        and any(_covers_bucket(value, bucket) for value in _strings(resource.get("Values")))
+        for resource in _items(selector, "DataResources")
+    )
+
+
+def _advanced_records_writes(selector: Mapping[str, Any], bucket: str) -> bool:
+    """An S3 object data selector with no filter that could drop a write to ``bucket``."""
+    fields = _field_selectors(selector)
+    if fields is None or not set(fields) <= {"eventCategory", "resources.type", "readOnly", "resources.ARN"}:
+        return False
+    if "eventCategory" not in fields or not _only_equals(fields["eventCategory"], ("Data",)):
+        return False
+    if "resources.type" not in fields or not _only_equals(fields["resources.type"], ("AWS::S3::Object",)):
+        return False
+    if "readOnly" in fields and not _only_equals(fields["readOnly"], ("false",)):
+        return False
+    arn = fields.get("resources.ARN")
+    if arn is None:
+        return True
+    return set(arn) - {"Field"} == {"StartsWith"} and any(
+        _covers_bucket(value, bucket) for value in _strings(arn.get("StartsWith"))
+    )
+
+
+def _granted(action: str, targets: Sequence[str], grants: Sequence[Grant]) -> bool:
+    """An Allow whose action and resource globs reach ``action`` on any target; unreadable parts count."""
+    for grant in grants:
+        pattern = grant.action_or_role
+        if grant.effect != "Allow" or not isinstance(pattern, str) or not _actions_overlap(pattern, action):
+            continue
+        resources = grant.resources
+        if isinstance(resources, Unknown) or not resources:
+            return True
+        if any(_actions_overlap(resource, target) for resource in resources for target in targets):
+            return True
+    return False
+
+
+def _denied(action: str, targets: Sequence[str], denies: Sequence[Grant]) -> bool:
+    """An unconditional Deny that covers the whole action pattern on every target."""
+    for deny in denies:
+        pattern = deny.action_or_role
+        resources = deny.resources
+        if (
+            deny.effect != "Deny"
+            or not isinstance(pattern, str)
+            or isinstance(resources, Unknown)
+            or not _deny_covers(action, pattern)
+        ):
+            continue
+        if _deny_is_unscoped(resources) or all(
+            any(_deny_covers(target, resource) for resource in resources) for target in targets
+        ):
+            return True
+    return False
 
 
 def _identity_id(identity: CiIdentity) -> str:

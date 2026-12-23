@@ -540,6 +540,9 @@ trustworthy as it grows.
   once per file content (`acknowledged.oversize`). The diagnosis can go to the
   `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
   `Grep` and `Glob`: it proposes and never applies.
+  The tree's own git configuration names no program the check runs: a
+  repository that configures a filter driver or a partial clone itself
+  reports nothing.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
@@ -613,8 +616,8 @@ trustworthy as it grows.
   checked after setting since GitHub drops a milestone it may not set; a missing one only warns),
   or comments the manual commands on the merged PR when the pick conflicts.
   After a line's release is announced, the `release-announce-draft` override moves its `vX-Y-test`
-  to the next patch's dev version and has the next milestone created. On an ordinary PR the required `skill-size` job still
-  runs, but skips its setup and measurement when none of those files, the
+  to the next patch's dev version and has the next milestone created.
+  On an ordinary PR the required `skill-size` job still runs, but skips its setup and measurement when none of those files, the
   checker or the workflow changed.
   A green PR check is therefore not a
   whole-repo result, which is why a whole-tree prek run before pushing
@@ -704,6 +707,8 @@ trustworthy as it grows.
   `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
   Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
   `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
+  both keep a linear history, and `v*-test` takes changes only through a pull request (#3220).
   `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
   only when every selected analysis succeeded or the language selection was
   confirmed empty.
@@ -893,7 +898,7 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
 - **The 500-line cap is advisory.** `skill-line-limit` is a SOFT check, so
   nothing blocks a `SKILL.md` growing past it. These are over it,
   per `skill-and-tool-validate`'s `skill-line-limit` warnings:
-  `issue-triage` (539), `issue-stale-sweep` (536),
+  `issue-triage` (540), `issue-stale-sweep` (537),
   `issue-reassess` (528), `issue-reproducer` (520) and
   `audit-finding-fix` (512); `release-verify-rc` dropped under it when it was
   split (#2441), and `issue-deduplicate` when it was split for the

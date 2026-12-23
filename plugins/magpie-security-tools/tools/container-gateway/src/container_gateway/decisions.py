@@ -52,6 +52,7 @@ from .policy import (
     PolicyContext,
     apply_create_rewrites,
     check_create,
+    check_endpoint_settings,
     check_exec_create,
     check_network_create,
     check_update,
@@ -473,6 +474,29 @@ def _build_contexts_deny(raw: str) -> Deny | None:
     return None
 
 
+def _dockerfile_deny(raw: str) -> Deny | None:
+    """Refuse a ``dockerfile`` that is not a path inside the build context.
+
+    Docker takes one plain path; podman takes a JSON array of them, or the
+    value as it is when it is not one. Both readings are checked.
+    """
+    paths = [raw]
+    if raw.strip().startswith("["):
+        parsed, malformed = _json_param("dockerfile", raw)
+        if malformed is not None:
+            return malformed
+        if not all(isinstance(item, str) for item in parsed):
+            return Deny("malformed: build dockerfile entries must be strings")
+        paths.extend(parsed)
+    for path in paths:
+        parts = path.replace("\\", "/").split("/")
+        if ".." in parts or (len(parts) > 1 and not parts[0]):
+            return Deny(
+                f"denied-build-parameter: the dockerfile {path} must be a relative path inside the build context"
+            )
+    return None
+
+
 def _ensure_build_network(query: dict[str, list[str]]) -> None:
     """Make every build name its network namespace (see ``_NSOPTION_PRIVATE_NETWORK``).
 
@@ -617,6 +641,12 @@ def _build_query_deny(query: dict[str, list[str]]) -> Deny | None:
         if casefolded == "idmappingoptions":
             for value in values:
                 denial = _idmapping_deny(value)
+                if denial is not None:
+                    return denial
+            continue
+        if casefolded == "dockerfile":
+            for value in values:
+                denial = _dockerfile_deny(value)
                 if denial is not None:
                     return denial
             continue
@@ -822,6 +852,12 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         update_denied = check_update(req.body)
         if update_denied is not None:
             return update_denied
+    if key == (Family.NETWORKS, "connect") and isinstance(req.body, dict):
+        for field, settings in req.body.items():
+            if str(field).casefold() == "endpointconfig":
+                endpoint_denied = check_endpoint_settings(settings, "EndpointConfig")
+                if endpoint_denied is not None:
+                    return endpoint_denied
     if r.family is Family.BUILD:
         build_denied = _build_query_deny(req.query)
         if build_denied is not None:

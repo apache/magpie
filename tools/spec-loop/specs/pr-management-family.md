@@ -352,6 +352,8 @@ same directory; the behaviour is unchanged.
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+  A `gh pr edit` without a number is checked on the current branch's pull request,
+  and refused when that cannot be found.
 - **Triage writes its labels through `vetted-op-label`.**
   The ready, suspicious-changes and quality-violations labels are added and removed with the unprompted label dispatcher,
   which refuses guarded labels; when it is not installed or wired, or refuses a label as guarded,
@@ -671,6 +673,10 @@ same directory; the behaviour is unchanged.
   with inline threads, pinned to the head it was drafted against
   (`commit_id`), and prints
   `gh api repos/<repo>/pulls/<N>/reviews -X POST --input <payload>` (#2355).
+- **A disclosure warning never reaches the pull request.**
+  When `pr-management-code-review` finds language that may disclose a vulnerability, the warning is for the maintainer only:
+  neither it nor the matched text goes into the review body or an inline comment, and `code-review render` has no option that would add it.
+  A pull request that looks like a fix for a vulnerability not announced yet stops the review with nothing posted, and goes to the project's security process (#3260).
 - **Adversarial second read in code review.** `pr-management-code-review`
   offers two paths at Step 5 of `review-flow.md`.
   The tool path — `with-reviewers:codex,copilot`, or a resolved

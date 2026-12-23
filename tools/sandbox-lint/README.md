@@ -150,6 +150,9 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
      segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
      path, so the segment is refused rather than resolved.
+   - An absolute path under the home directory counts as its `~/` form,
+     and no `allowRead` or `allowWrite` pattern matches a credential path
+     (`~/*`, `~/.s?h`).
    - `permissions.deny` contains the verbatim entries listed in
      [`src/sandbox_lint/__init__.py`](src/sandbox_lint/__init__.py)
      (`REQUIRED_PERMISSIONS_DENY`).
@@ -223,7 +226,9 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      fail; every other `uv` subcommand (`sync`, `lock`, `pip`, `build`) counts
      too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`;
      `permissions.disableBypassPermissionsMode` set to `"disable"`, so `--dangerously-skip-permissions` cannot switch every prompt off;
-     and no `*` in `sandbox.network.allowedDomains`.
+     no `*` in `sandbox.network.allowedDomains`;
+     no allow rule for every `gh` command (`Bash(gh *)`);
+     and neither `disableAllHooks` nor `sandbox.enableWeakerNestedSandbox` set.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,
      one launcher entry per vetted-ops dispatcher, the adversarial-review runner, `cve-tool` and

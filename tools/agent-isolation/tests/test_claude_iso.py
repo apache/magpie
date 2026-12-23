@@ -28,7 +28,8 @@ import stat
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parent.parent / "agent-iso.sh"
+from .iso_testbed import SCRIPT, fake_bin, fake_home
+
 
 # Use the absolute path so tests that restrict PATH still launch bash correctly.
 BASH = shutil.which("bash") or "/bin/bash"
@@ -41,10 +42,10 @@ BASH = shutil.which("bash") or "/bin/bash"
 
 def _make_fake_claude(tmp_path: Path) -> Path:
     """Return a directory containing a 'claude' binary that prints its env."""
-    fake = tmp_path / "claude"
+    fake = fake_bin(tmp_path) / "claude"
     fake.write_text("#!/bin/sh\nprintenv\n")
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    return tmp_path  # the directory to prepend to PATH
+    return fake_bin(tmp_path)  # the directory to prepend to PATH
 
 
 def _run(tmp_path: Path, extra_env: dict | None = None, extra_args: list | None = None) -> subprocess.CompletedProcess:
@@ -52,7 +53,7 @@ def _run(tmp_path: Path, extra_env: dict | None = None, extra_args: list | None 
     bin_dir = _make_fake_claude(tmp_path)
     env: dict[str, str] = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "HOME": "/tmp/testhome",
+        "HOME": str(fake_home(tmp_path)),
         "USER": "testuser",
         "SHELL": "/bin/sh",
         "TERM": "xterm",
@@ -150,9 +151,9 @@ class TestCredentialStripping:
 
 class TestPassthrough:
     def test_home_passes_through(self, tmp_path: Path) -> None:
-        res = _run(tmp_path, extra_env={"HOME": "/home/testuser"})
+        res = _run(tmp_path)
         assert res.returncode == 0
-        assert _parse_env(res.stdout).get("HOME") == "/home/testuser"
+        assert _parse_env(res.stdout).get("HOME") == str(fake_home(tmp_path))
 
     def test_path_passes_through(self, tmp_path: Path) -> None:
         res = _run(tmp_path)
@@ -164,9 +165,10 @@ class TestPassthrough:
         # there, so its bin must not shadow /usr/bin for the agent's hooks.
         venv_bin = tmp_path / ".venv" / "bin"
         venv_bin.mkdir(parents=True)
-        res = _run(tmp_path, extra_env={"PATH": f"{venv_bin}:relative/bin:{tmp_path}:/usr/bin:/bin"})
+        bin_dir = fake_bin(tmp_path)
+        res = _run(tmp_path, extra_env={"PATH": f"{venv_bin}:relative/bin:{bin_dir}:/usr/bin:/bin"})
         assert res.returncode == 0, res.stderr
-        assert _parse_env(res.stdout)["PATH"] == f"/usr/bin:/bin:{venv_bin}:relative/bin:{tmp_path}"
+        assert _parse_env(res.stdout)["PATH"] == f"{bin_dir}:/usr/bin:/bin:{venv_bin}:relative/bin"
 
     def test_user_passes_through(self, tmp_path: Path) -> None:
         res = _run(tmp_path, extra_env={"USER": "myuser"})

@@ -498,8 +498,6 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "pr-search-reviewed-by", "pr-search-team-review-requested",
                                "commits-by-path", "repo-file", "label-list",
                                "gql-pr-review-threads", "team-members", "gql-pr-liveness", "gql-cr-open", "gql-cr-pr", "gql-cr-pr-stack", "cr-codeowners-github", "cr-codeowners-root", "cr-codeowners-docs", "cr-pr-template", "cr-viewer-commits", "cr-commit-files", "cr-path-commits", "cr-commit-pulls",
-                               "pr-review-approve",
-                               "pr-review-request-changes", "pr-review-comment",
                                "runs-at-head", "workflow-approve", "run-rerun",
                                # The head commit's check runs, read before an APPROVE to confirm real CI
                                # ran there (code-review disposition's secondary check, #2072).
@@ -543,10 +541,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                       "pr-search-review-requested",
                       "repo-file"]
 "issue-triage"          = ["repo-issue-view", "repo-issue-comments", "repo-issue-list",
-                           "repo-issue-add-label", "repo-issue-remove-label",
                            "repo-issue-comment"]
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
-                           "repo-issue-close", "repo-issue-reopen"]
+                           "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
 # Public Discussions archive reads.
 "mail-archive" = [
@@ -561,7 +558,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+"mentoring-welcome"     = ["repo-issue-view", "pr-view"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",
@@ -1362,6 +1359,8 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.
+  It also refuses a comment with an unpaired `<details>` tag or a `date · @user` summary line,
+  which would not stay one entry.
 - `body-field-set` refuses when the field is absent or appears more than once, and
   writes nothing when the value is unchanged.
 - Only a one-line summary reaches stderr. On stdout, `body-field-get` prints the one value, and `rollup-append` / `rollup-amend-latest` print the rollup comment's URL (`…#issuecomment-<id>`) so a caller can link to it without reading the rollup.
@@ -1412,7 +1411,7 @@ so these operations clone it, and the write commits and pushes.
   (read as [`vetted-op-git`](#git-operations-the-sandbox-blocks) reads it), built from the policy's tracker;
   no parameter reaches a URL, and the runner refuses a clone or push naming any other remote, the other transport's included.
 - **A closed set of git commands.** Every command goes through `WikiRunner` ([`wiki.py`](src/vetted_ops/wiki.py)),
-  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only temporary directory,
+  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only directory under `~/.local/share/apache-magpie/vetted-ops/clones/`, which sandboxed commands cannot write,
   `rev-parse` there, `add -- reports/report-<name>.md`, `commit --no-verify -m "Update report <name>"`,
   `push --no-verify -- <wiki> HEAD:refs/heads/<default branch>`, and `git -C / config --get` for the few
   user settings below. Anything else is refused, and so are add, commit and push from a read operation.
@@ -1913,9 +1912,12 @@ What makes running git unsandboxed acceptable here:
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
   store, and a push could send them) is refused, and so is one with a
-  symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
-  directory of its git directory: git follows such a link when it writes
-  objects, refs or reflogs. The check runs with the configuration check, so a link
+  link git could write through: a symbolic or hard link at the top of its git
+  directory (`COMMIT_EDITMSG`, `index`, `HEAD`, …), a symbolic link anywhere
+  under `objects`, `refs`, `logs`, `reftable`, `rr-cache` or the state
+  directories of a rebase or cherry-pick, or a hard-linked reflog. A linked
+  `hooks` directory is fine, since no repository hook runs.
+  The check runs with the configuration check, so a link
   created between that check and the git command is not caught, as for
   grafts.
 - **Pinned on every call**, so a key added between that check and the command
@@ -2062,9 +2064,9 @@ A provider the table leaves out cannot be called, a storage target it does not l
 
 | Provider | Operations |
 |---|---|
-| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration` |
-| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe` |
-| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show` |
+| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration`, `aws-cloudtrail-describe-trails`, `aws-cloudtrail-get-trail-status`, `aws-cloudtrail-get-event-selectors` (a trail name, or the ARN of a trail in the scope's own account) |
+| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe`, `gcp-logging-sinks-list`, `gcp-logging-buckets-list`, `gcp-logging-exclusions-list`, `gcp-projects-get-ancestors-iam-policy` (the IAM bindings and audit configs of the project and of its folders and organization) |
+| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show`, `az-monitor-diagnostic-settings-list` (a Key Vault, limited to the selected subscription since the policy has no vault list, or a listed storage account or its blob service in that subscription), `az-monitor-diagnostic-settings-subscription-list`, `az-storage-account-show` (a listed storage account; returns the whole account object, network rules included, but no access keys), `az-storage-container-immutability-policy-show` |
 
 `vetted-op-cloud list-ops` prints each operation with its parameters.
 The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
@@ -2174,8 +2176,10 @@ What `none` gives up is in [the batch design note](../../docs/designs/2026-11-26
 
 Every rule names the fixed path `~/.claude/magpie/vetted-ops`, not the
 versioned plugin-cache directory. The plugin's `SessionStart` hook
-([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at
-the installed version each session, so an upgrade changes no rule. Do not glob
+([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances that path on upgrade.
+A session pinned to an older version leaves the newer link and the sandbox copy at
+`~/.cache/apache-magpie/vetted-ops/current` in place.
+Do not glob
 the version instead (`…/magpie-vetted-ops/*/tools/vetted-ops …`): a `*` also
 matches spaces, so it approves a command with extra `uv` options spliced in at
 that position (`--with <any package>`, a second `--from`), and the exclusion

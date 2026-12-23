@@ -56,6 +56,7 @@ from typing import TextIO
 from .body_field_format import FieldNotFoundError, extract_field, replace_field
 from .rollup_format import (
     RollupEntry,
+    breaks_entry,
     build_entry,
     build_new_rollup_body,
     find_rollup_index,
@@ -440,6 +441,13 @@ def rollup_fold(r: Runner, *, number: str, comment_id: str, action: str) -> int:
     date = str(legacy.get("created_at") or "")[:10]
     if not login or not date:
         raise ProcedureRefused(f"comment {comment_id} has no author or creation date")
+    # The comment's text goes in under its own author and date, and the comment is
+    # deleted, so text that would read as an entry by someone else is refused.
+    if breaks_entry(legacy_body):
+        raise ProcedureRefused(
+            f"comment {comment_id} holds an unpaired <details> tag or another entry's summary line, "
+            "so it would not stay one rollup entry; fold it by hand"
+        )
     entry = build_entry(date=date, user=login, action=action, body=left_trim_lines(legacy_body))
     summary, _ = _write_entry(r, number, entry)
     # Only reached when the append succeeded: a failed write raises first.
