@@ -1785,27 +1785,15 @@ which the sandbox cannot write; the checkout's own
 `tools/agent-isolation/verified-copy.sh` is for you to run in your own terminal
 ([where a copy is installed from](../../plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
 
-The per-repo install takes the script from a directory that holds the framework's `tools/agent-isolation/`:
+The copy is taken from a directory that holds the framework's `tools/agent-isolation/`:
 a framework checkout, a pinned snapshot (`<your-tracker>/.apache-magpie/`),
 or a harness plugin that stages the whole repository (Antigravity, Goose, Pi).
 Never take it from `~/.cache/apache-magpie/framework/current`, which the sandbox can write.
 The [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) skill asks for that checkout too.
 
-**Per-repo install** — source the script directly from the
-framework checkout. Simplest, always tracks the wrapper version in
-the repo (so a `git pull` of the framework updates the wrapper),
-but only works on hosts where the framework path resolves, and only
-for a checkout no agent works in: whatever an agent writes to that
-file runs in your next login shell, outside the sandbox. Not for the
-secure setup.
-
-```bash
-# ~/.bashrc or ~/.zshrc
-source /path/to/magpie/tools/agent-isolation/agent-iso.sh
-```
-
-**Global (user-scope) install** — copy the script into
-`~/.config/apache-magpie/` and source from there. Survives
+Copy the script into `~/.config/apache-magpie/` and source it from
+there, never from a checkout, a snapshot or a cache, so that only you
+change the file your login shell reads. The copy survives
 branch / worktree / repo-path changes, travels with the rest of
 `~/.claude/` when you sync dotfiles between machines, and works
 regardless of whether the framework repo happens to be checked
@@ -1825,9 +1813,8 @@ install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh \
     && . "$HOME/.config/apache-magpie/agent-iso.sh"
 ```
 
-Trade-off: the global install decouples the wrapper from the
-repo's pinned copy. If a future framework release changes the
-wrapper (new passthrough vars, security fix), you need to
+Trade-off: the copy is decoupled from the framework's own.
+If a future framework release changes the wrapper (new passthrough vars, security fix), you need to
 re-`cp` it into `~/.config/apache-magpie/` by hand. Diff the
 two paths periodically — or schedule it via `/schedule` — to
 surface drift.
@@ -4239,14 +4226,10 @@ sub-section that follows.
    installing it. Preserve existing local settings. Do not copy the
    fragment into user-scope settings or widen the shared egress gateway.
 
-3. Make `claude-iso` available on your shell — either per-repo
-   (sourcing the script from the framework snapshot) or globally
-   (copying the script to `~/.config/apache-magpie/` and
-   sourcing from there). Both options are documented in
-   [The clean-env wrapper](#the-clean-env-wrapper). When the
-   framework is consumed via the standard snapshot path, the
-   per-repo source path is
-   `<your-tracker>/.apache-magpie/tools/agent-isolation/agent-iso.sh`.
+3. Make `claude-iso` available on your shell: copy the script to
+   `~/.config/apache-magpie/` and source it from there, as described in
+   [The clean-env wrapper](#the-clean-env-wrapper). Never source it from
+   the snapshot or a checkout.
 4. Decide whether to gitignore `.claude/settings.local.json` in your
    tracker repo — Claude Code does this by default; verify with
    `git check-ignore .claude/settings.local.json`.
@@ -4328,12 +4311,13 @@ Then walk through:
    settings.json already exists, surface a diff of the merged
    result first and ask me to approve before writing.
 
-3. **Clean-env wrapper.** Surface the line to add to my
-   `~/.bashrc` or `~/.zshrc` to source
-   `<magpie>/tools/agent-isolation/agent-iso.sh`. Ask
-   whether I want it as the default `claude` (alias) or
-   on-demand only. Print the line; do not edit my shell rc
-   yourself.
+3. **Clean-env wrapper.** Print the commands of
+   [The clean-env wrapper](#the-clean-env-wrapper) that copy
+   `agent-iso.sh` to `~/.config/apache-magpie/agent-iso.sh`,
+   for me to run in my own terminal, and the line to add to my
+   `~/.bashrc` or `~/.zshrc` to source that copy, never the one
+   in `<magpie>`. Ask whether I want it as the default `claude`
+   (alias) or on-demand only. Do not edit my shell rc yourself.
 
 4. **User-scope hook scripts.** `mkdir -p ~/.claude/scripts`,
    then copy
