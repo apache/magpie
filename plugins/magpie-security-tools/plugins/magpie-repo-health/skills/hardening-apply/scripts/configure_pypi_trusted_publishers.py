@@ -26,8 +26,9 @@ Add one GitHub trusted publisher to many PyPI projects, by filling in each proje
 
 PyPI has no API to manage the trusted publishers of an existing project, so this script opens each
 project's publishing settings in a browser window, logged in as you, and fills in the GitHub form.
-You log in yourself, with your second factor; the script never sees your password and stores no
-credential beyond the browser profile you choose. You must be an owner of each project.
+You log in yourself, with your second factor; the script never sees your password. The browser
+profile that holds the login is temporary and removed at the end, so each run asks you to log in,
+unless you name a directory to keep it in with ``--profile-dir``. You must be an owner of each project.
 A package owner runs it on their own machine; an agent never runs it.
 
 The publisher is the upload workflow the hardening-apply skill drafted: the repository, the workflow
@@ -55,11 +56,17 @@ Adapted from the script Apache Airflow used for its provider packages.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
+import shlex
+import shutil
+import signal
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -280,6 +287,54 @@ def process(
     return None
 
 
+def _exit_on_signal(number: int, frame: object) -> None:
+    raise SystemExit(128 + number)
+
+
+@contextlib.contextmanager
+def browser_profile(chosen: Path | None) -> Generator[Path]:
+    """The browser profile: the directory the user chose, which is kept, or a new private one.
+
+    The new one lies under ``~/.config/apache-magpie``, where Magpie keeps credentials and which the
+    agent sandbox does not let commands read. It is removed however the run ends, Ctrl-C, a closed
+    terminal and ``kill`` included.
+    """
+    if chosen is not None:
+        print(f"Your PyPI login stays in {chosen} after this run. Delete the directory when you are done.")
+        yield chosen
+        return
+    parent = Path.home() / ".config" / "apache-magpie"
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    signals = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+    previous = {number: signal.signal(number, _exit_on_signal) for number in signals}
+    profile = Path(tempfile.mkdtemp(prefix="pypi-browser-", dir=parent))
+    try:
+        yield profile
+    finally:
+        # The browser may still be writing for a moment after it was told to close.
+        for _ in range(10):
+            shutil.rmtree(profile, ignore_errors=True)
+            if not profile.exists():
+                break
+            time.sleep(0.5)
+        else:
+            print(
+                f"Could not remove the browser profile with your PyPI login. Run: rm -rf {shlex.quote(str(profile))}"
+            )
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+def report_earlier_profile() -> None:
+    """Name the profile directory that earlier versions kept the login in, if it is still there."""
+    earlier = Path.home() / ".cache" / "pypi-trusted-publishers"
+    if earlier.exists():
+        print(
+            f"An earlier version of this script kept your PyPI login in {earlier}. It is no longer used. "
+            f"Close its browser window, then run: rm -rf {shlex.quote(str(earlier))}"
+        )
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--owner", required=True, help="GitHub owner of the repository that uploads")
@@ -295,8 +350,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--profile-dir",
         type=Path,
-        default=Path.home() / ".cache" / "pypi-trusted-publishers",
-        help="browser profile, which keeps your PyPI login between runs",
+        help="keep the browser profile, with your PyPI login, in this directory "
+        "(default: a temporary profile, removed at the end)",
     )
     p.add_argument("--delay", type=float, default=1.0, help="seconds to wait between projects")
     p.add_argument(
@@ -321,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.packages_file:
         names += read_packages_file(args.packages_file)
     names = select_distributions(names, args.only, args.start_from)
+    report_earlier_profile()
     report = Report()
     on_pypi = []
     for name in names:
@@ -338,9 +394,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from playwright.sync_api import sync_playwright
 
-    with sync_playwright() as playwright:
+    with browser_profile(args.profile_dir) as profile, sync_playwright() as playwright:
         context = playwright.chromium.launch_persistent_context(
-            str(args.profile_dir), channel=args.channel, headless=False
+            str(profile), channel=args.channel, headless=False
         )
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(f"{PYPI}/manage/projects/")

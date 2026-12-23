@@ -76,6 +76,7 @@ The INFRA tickets, the by-hand steps, the admin requests and the owner steps are
 
 PyPI has no API for adding a trusted publisher, so `owner-steps.md` points a package owner at [`scripts/configure_pypi_trusted_publishers.py`](scripts/configure_pypi_trusted_publishers.py).
 The owner runs it on their own machine with `uv run`: it opens each project's Publishing settings in a browser where they log in themselves, fills in the form, skips projects that already have the publisher, and stops at PyPI's daily limit with the `--start-from` argument that resumes.
+The browser profile that holds the login is removed at the end of each run, unless the owner names a directory to keep it in with `--profile-dir`.
 Never run it, and never offer to: it acts on the owner's PyPI account.
 
 ## After the merge
