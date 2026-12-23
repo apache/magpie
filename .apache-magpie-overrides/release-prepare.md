@@ -17,7 +17,7 @@ Contract: [`docs/setup/agentic-overrides.md`](../docs/setup/agentic-overrides.md
 
 ## Override 1 — Run the pre-release sweep before the planning issue
 
-Before Step 1 (`plan`) drafts the planning issue, run [`pre-release-sweep`](../skills/pre-release-sweep/SKILL.md) over the range from the previous release tag to `main`, unless the release manager has already run it for this release and `main` has not moved since.
+Before Step 1 (`plan`) drafts the planning issue, run [`pre-release-sweep`](../plugins/magpie-utilities/skills/pre-release-sweep/SKILL.md) over the range from the previous release tag to `main`, unless the release manager has already run it for this release and `main` has not moved since.
 Do not draft the planning issue until the sweep's PR plan has been through its approval step.
 
 Record in the planning issue, under a *Pre-release sweep* heading:

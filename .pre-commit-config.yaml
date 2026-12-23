@@ -261,7 +261,7 @@ repos:
         name: check-symlink-links (no links through a symlinked directory)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-symlink-links.py
-        files: ^(docs|tools)/.*\.md$
+        files: ^(docs/.*|tools/.*|projects/.*|\.apache-magpie-overrides/.*|CONTRIBUTING)\.md$
   # Local placeholder linter — catches hardcoded references like
   # `apache/airflow` or `Apache Airflow` that should be the
   # placeholder tokens `<upstream>` / `<PROJECT>` per
