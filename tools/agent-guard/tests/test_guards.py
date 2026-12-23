@@ -274,7 +274,7 @@ def test_commit_attribution_trailer_flag_is_seen(tmp_path):
 
 @pytest.mark.parametrize(
     "flag",
-    ["-F {path}", "--file {path}", "--file={path}"],
+    ["-F {path}", "--file {path}", "--file={path}", "-sF {path}", "-asF{path}"],
 )
 def test_commit_coauthor_in_message_file_denied(tmp_path, flag):
     # AGENTS.md sends commit bodies through a file; the trailer inside it is
@@ -485,6 +485,32 @@ def test_no_verify_override():
 
 def test_plain_commit_not_blocked_by_no_verify_guard():
     assert dispatch('git commit -m "ordinary commit"') is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    ["-nm x", "-anm x", "-an -m x", "-sn -m x", "-vnF msg", "-m x --no-verif", "-m x --no-veri"],
+)
+def test_no_verify_guard_reads_combined_and_shortened_options(options):
+    reason = dispatch(f"git commit {options}")
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "-mn",  # the message is `n`
+        "-am 'no news'",
+        "-amnew",
+        "-m x -uno",
+        "-m x --no-verbose",
+        "-m '- new entry'",
+        "-m x --no-edit",
+        "-Sname -m x",
+    ],
+)
+def test_no_verify_guard_leaves_other_options_alone(options):
+    assert dispatch(f"git commit {options}") is None
 
 
 def test_no_verify_guard_denied_past_a_global_flag():

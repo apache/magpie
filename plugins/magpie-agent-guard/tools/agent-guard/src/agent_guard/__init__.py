@@ -2745,7 +2745,9 @@ def _commit_message_file_text(
     it, and one written earlier in the same command line does not exist yet
     when the hook runs — a known limit of any pre-execution check.
     """
-    path = _opt_value(argv[sub_index + 1 :], "-F", "--file")
+    # `-sF msg`: git reads the value-less flags before the `F` one by one.
+    words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in argv[sub_index + 1 :]]
+    path = _opt_value(words, "-F", "--file")
     if not path or path == "-":
         return ""
     target = Path(path)
