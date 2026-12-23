@@ -144,8 +144,10 @@ sudo apt-get install --no-install-recommends bubblewrap=0.11.1-* socat=1.8.1.1-*
 # claude-code is unpinned — always install the latest for the newest security fixes:
 npm install -g --no-save @anthropic-ai/claude-code@latest
 
-# Source the wrapper into your shell:
-source /path/to/magpie/tools/agent-isolation/agent-iso.sh
+# Copy the wrapper to your own config directory, from the root of a framework checkout, and source that copy:
+mkdir -p ~/.config/apache-magpie
+tools/agent-isolation/verified-copy.sh . tools/agent-isolation/agent-iso.sh ~/.config/apache-magpie/agent-iso.sh
+source ~/.config/apache-magpie/agent-iso.sh
 
 # Optional: make claude-iso the default `claude` (see docs/setup/secure-agent-setup.md
 # for the trade-off — the alias also strips env in non-tracker sessions):
