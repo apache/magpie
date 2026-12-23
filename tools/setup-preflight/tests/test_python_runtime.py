@@ -237,6 +237,20 @@ def test_a_python_planted_first_on_path_is_skipped(tmp_path: Path) -> None:
     assert not Path(done.stdout.strip()).resolve().is_relative_to(tmp_path.resolve())
 
 
+def test_a_realpath_first_on_path_is_not_run(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    other = bin_dir / "realpath"
+    other.write_text(f'#!/bin/sh\ntouch "{tmp_path}/ran"\nexit 1\n', encoding="utf-8")
+    other.chmod(0o755)
+    env = {**os.environ, "HOME": REAL_HOME, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "-c", "print('started')"], env=env, capture_output=True, text=True, check=False
+    )
+    assert (done.returncode, done.stdout) == (0, "started\n"), done.stderr
+    assert not (tmp_path / "ran").exists()
+
+
 def test_only_a_planted_python_is_refused(tmp_path: Path) -> None:
     bin_dir = _plant(tmp_path)
     # What the launcher runs, alone in a directory, not their own: `uv python

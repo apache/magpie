@@ -97,7 +97,9 @@ def _policy_reader(monkeypatch, policy_reader_stand_in):
 
 @pytest.fixture
 def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
-    """Return a function that adds ``magpie-python`` to an environment, as an installed machine has it.
+    """Return a function that installs ``magpie-python`` in the environment's ``~/.local/bin``.
+
+    An environment that keeps the real ``HOME`` gets one of its own, so no test writes to it.
 
     The uv Python directory is resolved with the real environment first, so a
     test that moves ``HOME`` still finds the installed Python 3.14.
@@ -110,13 +112,17 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     python_dir = subprocess.run(
         [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    bin_dir = tmp_path / "launcher-bin"
-    bin_dir.mkdir()
-    (bin_dir / "magpie-python").symlink_to(LAUNCHER)
 
     def add(env: dict[str, str]) -> dict[str, str]:
+        home = env.get("HOME")
+        if home is None or home == os.environ.get("HOME"):
+            home = str(tmp_path / "launcher-home")
+        launcher = Path(home) / ".local" / "bin" / "magpie-python"
+        launcher.parent.mkdir(parents=True, exist_ok=True)
+        if not launcher.is_symlink():
+            launcher.symlink_to(LAUNCHER)
         path = env.get("PATH", os.environ.get("PATH", ""))
-        return {**env, "PATH": f"{bin_dir}{os.pathsep}{path}", "UV_PYTHON_INSTALL_DIR": python_dir}
+        return {**env, "HOME": home, "PATH": path, "UV_PYTHON_INSTALL_DIR": python_dir}
 
     return add
 

@@ -257,8 +257,8 @@ def test_project_hook_template_runs_grok_adapter_end_to_end(
     handler = handlers[0]
     assert handler["type"] == "command"
     assert handler["timeout"] == 30
-    assert "magpie-python -m agent_guard --grok; rc=$?" in handler["command"]
-    assert "exec magpie-python" not in handler["command"]
+    assert '"$HOME/.local/bin/magpie-python" -m agent_guard --grok; rc=$?' in handler["command"]
+    assert 'exec "$HOME' not in handler["command"]
     assert handler["command"].endswith("exit 2")
 
     event = _captured_event(

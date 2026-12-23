@@ -23,7 +23,7 @@ import shlex
 import subprocess
 import sys
 
-from .. import ALLOW_EXIT, evaluate
+from .. import ALLOW_EXIT, evaluate, find_program
 
 # Read-only commands the Copilot adapter answers ``allow`` for, so they never
 # prompt (PRINCIPLES.md §1, "Avoiding prompt fatigue"). Matching is on parsed
@@ -348,9 +348,12 @@ def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
     """
     if cwd is None or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return False
+    git = find_program("git", cwd)
+    if git is None:
+        return False
     try:
         done = subprocess.run(
-            ["git", "-C", cwd, "config", "-z", "--show-scope", "--get-regexp", "."],
+            [git, "-C", cwd, "config", "-z", "--show-scope", "--get-regexp", "."],
             capture_output=True,
             timeout=_COPILOT_GIT_CONFIG_TIMEOUT,
             check=False,

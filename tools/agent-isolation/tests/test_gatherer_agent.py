@@ -23,6 +23,7 @@ These tests run that hook exactly as the agent file carries it.
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -33,11 +34,25 @@ AGENT = Path(__file__).resolve().parents[1] / "agents" / "magpie-gatherer.md"
 LAUNCHER_DIR = (
     Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
 )
-WITH_LAUNCHER = {
-    **os.environ,
-    "PATH": f"{LAUNCHER_DIR}{os.pathsep}{os.environ.get('PATH', '')}",
-}
+WITH_LAUNCHER = dict(os.environ)
 READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _installed_launcher(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Give ``WITH_LAUNCHER`` a home with the launcher installed, and the real Pythons."""
+    uv = shutil.which("uv")
+    if uv is not None:
+        found = subprocess.run(
+            [uv, "python", "dir", "--no-config"], capture_output=True, text=True
+        )
+        WITH_LAUNCHER["UV_PYTHON_INSTALL_DIR"] = found.stdout.strip()
+    home = tmp_path_factory.mktemp("home")
+    (home / ".local" / "bin").mkdir(parents=True)
+    (home / ".local" / "bin" / "magpie-python").symlink_to(
+        LAUNCHER_DIR / "magpie-python"
+    )
+    WITH_LAUNCHER["HOME"] = str(home)
 
 
 def _frontmatter(agent: Path = AGENT) -> list[str]:
@@ -204,7 +219,7 @@ def test_anything_else_is_denied(command: str) -> None:
         pytest.param("not json", WITH_LAUNCHER, id="malformed-input"),
         pytest.param(
             json.dumps({"tool_input": {"command": "rm -rf ~"}}),
-            {"PATH": "/nonexistent"},
+            {"PATH": "/nonexistent", "HOME": "/nonexistent"},
             id="no-launcher",
         ),
     ],

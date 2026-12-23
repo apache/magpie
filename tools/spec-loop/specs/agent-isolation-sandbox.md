@@ -432,8 +432,9 @@ See `docs/adapters/harnesses/junie.md`.
   version, else its most recently installed one (#1762).
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
   template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
-  `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
-  `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
+  `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488), always the one
+  installed at `~/.local/bin/magpie-python` and never one looked up on `PATH`; with no
+  launcher there the hook blocks with exit 2 and prints the two
   commands that install it, and the agent-guard and vetted-ops plugins
   ship a launcher copy for that message to name.
   `sandbox-lint` accepts that launcher form for Antigravity and Codex
