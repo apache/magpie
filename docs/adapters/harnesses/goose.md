@@ -96,6 +96,7 @@ reviewed catalogue or caller-policy entry; do not fall back to raw `gh`,
 | A command agent-guard denies (a `Co-Authored-By` trailer, `--no-verify`, …) | Blocked, with the guard's reason. |
 | `tree`, `analyze`, `load`, `read_image` of credential paths or `.env` files, or rooted above them | Blocked; symlinks resolved, on-disk letter case used. |
 | `write` / `edit` of agent settings, Goose's configuration, `~/.agents/plugins/` or a project's `.agents/plugins/` | Blocked. |
+| `write` / `edit` of a `.git` file or inside a git directory, other than Magpie's personal layer (`apache-magpie/`) and `info/exclude` | Blocked in every mode. |
 | `load` of an `http`/`https` URL | Left to the sandbox's domain allowlist; any other scheme is blocked. |
 | Outside approve mode: `git push`, mutating `gh`, writes outside the working folder | Blocked, since there is no prompt to confirm them. |
 
