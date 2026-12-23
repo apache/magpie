@@ -570,8 +570,12 @@ The adapter prints one JSON decision on stdout and exits `0`:
 
 - a guard hit → `permissionDecision: "deny"` with the reason;
 - one simple read-only command (`gh pr view`, `gh issue list`, `gh search`,
-  `git status/diff/log`, GET-only `gh api`, `vetted-op-read`) →
+  `git status/diff/log`, `gh api <path>`, `vetted-op-read`) →
   `"allow"`, so reads never prompt.
+  `gh` and `git` are matched by their bare names, with the subcommand first
+  and only the options listed for it in
+  [`copilot.py`](src/agent_guard/harnesses/copilot.py);
+  a `gh` read also names no host other than `github.com`;
   `vetted-op-read` matches only in its one exact launch form, through the launcher,
   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation> …`,
   optionally with `--save <file>` (the dispatcher's own name rule, at most 100 characters) or `--dry-run`
