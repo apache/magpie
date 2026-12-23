@@ -291,7 +291,7 @@ def load_build(text: str | None) -> BuildConfig:
             entry["reproducibility"] = build.reproducibility_binaries
         build.convenience_artefacts.append(entry)
     fence = md.first_fence(sections["release_components"], "yaml")
-    build.release_components = md.parse_yaml_list(fence, "release_components") if fence else []
+    build.release_components = (md.parse_yaml_list(fence, "release_components") if fence else None) or []
     return build
 
 
