@@ -189,6 +189,17 @@ _COPILOT_GIT_READ: dict[str, frozenset[str]] = {
 # accepted that way only where the subcommand allows the option itself, and only
 # with the value's own shape: a count, or a line range.
 _COPILOT_GIT_SHORT_VALUE = {"-n": r"[0-9]+", "-U": r"[0-9]+", "-L": r"[0-9]+(,[+-]?[0-9]+)?"}
+# The listed options that take the next word as their value, whatever it is, when
+# none is attached. `git shortlog` has two of the names as flags.
+_COPILOT_GIT_NEXT_VALUE = {
+    "-n", "--max-count", "--skip", "--since", "--until", "--after", "--before", "--author",
+    "--committer", "--grep", "--date", "--diff-filter", "-L", "--match", "--exclude", "--group",
+}  # fmt: skip
+_COPILOT_GIT_SHORTLOG_FLAGS = {"-n", "--committer"}
+# A `git diff` word that may name a path outside the working directory: absolute,
+# expanded by the shell (`~`, zsh's `=name`), or with a `..` component. `git diff`
+# prints such files; the other listed reads refuse them.
+_COPILOT_GIT_OUTSIDE_PATH = re.compile(r"[/~=]|[A-Za-z]:/|(.*/)?\.\.(/|$)")
 # Configuration keys that make a git read run a program: the fsmonitor hook, a
 # pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
 # the signature check `log.showSignature` turns on with its gpg program.
@@ -344,7 +355,8 @@ def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
     """True when the repository config git reads in *cwd* sets no key that runs a program.
 
     ``git config`` follows ``include.path`` and ``includeIf`` and runs nothing
-    itself. A missing or relative *cwd*, a failure or a timeout returns False.
+    itself. A missing or relative *cwd*, one outside a repository, a failure or a
+    timeout returns False.
     """
     if cwd is None or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return False
@@ -363,6 +375,8 @@ def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
     if done.returncode not in (0, 1):  # 1: no key matched at all
         return False
     fields = done.stdout.split(b"\0")
+    if b"local" not in fields[0::2]:  # not in a repository
+        return False
     for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
         key = entry.split(b"\n", 1)[0].decode("utf-8", "replace")
         if scope.decode(
@@ -373,14 +387,30 @@ def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
 
 
 def _copilot_git_read(subcommand: str, args: list[str]) -> bool:
-    """True when every option of ``git <subcommand>`` is on that subcommand's list."""
+    """True when every option of ``git <subcommand>`` is on that subcommand's list.
+
+    A value in the word after its option never starts with ``-``, so a ``--``
+    that ends the check also ends the options for git. ``git diff`` names no path
+    outside the working directory, before or after the ``--``.
+    """
     allowed = _COPILOT_GIT_READ.get(subcommand)
     if allowed is None:
         return False
-    for arg in args:
+    if subcommand == "diff" and any(_COPILOT_GIT_OUTSIDE_PATH.match(arg) for arg in args):
+        return False
+    next_value = _COPILOT_GIT_NEXT_VALUE - (
+        _COPILOT_GIT_SHORTLOG_FLAGS if subcommand == "shortlog" else set()
+    )
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
         if arg == "--":
             return True
         if not arg.startswith("-"):
+            continue
+        if arg in allowed and arg in next_value:
+            if not rest or rest.pop(0).startswith("-"):
+                return False
             continue
         if re.fullmatch(r"-[0-9]+", arg):
             if "-n" not in allowed:
