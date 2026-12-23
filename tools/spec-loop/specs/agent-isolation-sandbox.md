@@ -445,6 +445,8 @@ See `docs/adapters/harnesses/junie.md`.
   is refused when an argument holds a character `cmd.exe` acts on (#2659).
   The engine needs Python 3.14 (`magpie-python`) and no longer re-runs
   itself under another interpreter (#2639); an older `python3` cannot parse it.
+  The `no-verify` guard reads the option in every spelling git accepts,
+  among combined short flags (`-anm`) or shortened (`--no-verif`).
   The `commit-trailer` guard follows the project's commit-attribution
   convention (#1385): it denies a `Co-Authored-By:` trailer unless the
   convention resolved for the repository being committed to (following
