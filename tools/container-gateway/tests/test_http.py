@@ -554,3 +554,58 @@ def test_t3_chunk_trailer_wraps_limit_overrun() -> None:
             await read_body(r, head, 1000)
 
     run(scenario())
+
+
+async def _pump_chunked(raw: bytes) -> bytes:
+    head = await read_head(reader_of(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))
+    assert head is not None
+    writer = _FakeWriter()
+    await pump(reader_of(raw), writer, head)
+    return bytes(writer.written)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"3;a\nb\r\nabc\r\n0\r\n\r\n",
+        b"3;a\rb\r\nabc\r\n0\r\n\r\n",
+        b"3\rx\r\nabc\r\n0\r\n\r\n",
+        b"3\n\r\nabc\r\n0\r\n\r\n",
+        b"3;a\x00\r\nabc\r\n0\r\n\r\n",
+        b"3;a\tb\r\nabc\r\n0\r\n\r\n",
+        b"3;a\x7f\r\nabc\r\n0\r\n\r\n",
+        b"0;a\nb\r\n\r\n",
+        b"0\r\nX-A: 1\nX-B: 2\r\n\r\n",
+        b"0\r\nX-A: 1\rX-B: 2\r\n\r\n",
+        b"0\r\nX-A: \x00\r\n\r\n",
+        b"0\r\n\n\r\n\r\n",
+        b"0\r\nno colon\r\n\r\n",
+        b"0\r\n folded: 1\r\n\r\n",
+    ],
+)
+def test_malformed_chunk_framing_is_refused(raw: bytes) -> None:
+    async def scenario() -> None:
+        head = await read_head(reader_of(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"))
+        assert head is not None
+        with pytest.raises(HttpError):
+            await _pump_chunked(raw)
+        with pytest.raises(HttpError):
+            await read_body(reader_of(raw), head, 1000)
+
+    run(scenario())
+
+
+def test_chunks_are_forwarded_with_the_gateways_own_framing() -> None:
+    async def scenario() -> None:
+        sent = await _pump_chunked(b"00A;name=v;x\r\n0123456789\r\n003\r\na\nb\r\n000;last\r\n\r\n")
+        assert sent == b"a\r\n0123456789\r\n3\r\na\nb\r\n0\r\n\r\n"
+
+    run(scenario())
+
+
+def test_well_formed_chunk_trailers_are_forwarded() -> None:
+    async def scenario() -> None:
+        sent = await _pump_chunked(b"3\r\nabc\r\n0;x\r\nX-Sum: 1\r\nX-Other:2\r\n\r\n")
+        assert sent == b"3\r\nabc\r\n0\r\nX-Sum: 1\r\nX-Other: 2\r\n\r\n"
+
+    run(scenario())
