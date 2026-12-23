@@ -12,6 +12,7 @@
   - [Template scaffold](#template-scaffold)
   - [Derived wiring merge](#derived-wiring-merge)
   - [Per-user template](#per-user-template)
+  - [Snapshot source check](#snapshot-source-check)
   - [Floor lock write](#floor-lock-write)
   - [Output](#output)
     - [The scopes](#the-scopes)
@@ -247,6 +248,22 @@ It never overwrites an existing `user.md`, refuses a symlink on either side,
 creates the parent directory at `0700`, and writes the file at `0600`.
 Without `--write` it reports and leaves the destination alone. The skill fills
 the `TODO` fields after the copy; the command only places the template.
+
+## Snapshot source check
+
+`setup install` and `setup update` run this before they fetch what a committed
+lock names, or reuse a snapshot that is already there:
+
+```bash
+uv run --project tools/setup-preflight setup-snapshot-source --project-root <repo-root>
+```
+
+It exits `0` for the `apache/magpie` repository or its release area on
+`apache.org`, and `3` with one finding per thing to settle: another source, a
+`ref` that is no branch, tag or version, a snapshot the repository itself
+carries, or an existing one that cannot be checked (an unpacked zip, or any snapshot outside a git repository).
+A lock that is missing or unreadable exits `2`. It fetches and writes nothing.
+The copied checker runs it as `-m setup_preflight.snapshot_source`.
 
 ## Floor lock write
 

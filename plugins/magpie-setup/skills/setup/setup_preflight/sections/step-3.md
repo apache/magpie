@@ -5,7 +5,9 @@
 
 **`url` names something other than `apache/magpie`.** Run **nothing**. Name
 the marketplace the lock points at, show the commands it would take, and
-let the user decide: the skill stops until they have. A lock is a committed file in whatever repository
+let the user decide: the skill stops until they have. With `defined_in`, the
+lock is fine but that file defines the name `apache-magpie` as `url`, so every
+`<plugin>@apache-magpie` command would install from there: name the file too. A lock is a committed file in whatever repository
 happened to be opened, and acting on it automatically would make opening a
 repository enough to install someone else's code.
 
@@ -25,6 +27,15 @@ For Codex, read only the `installed` list in its JSON envelope; available
 catalogue entries are not installed versions. An unfamiliar name form or
 schema stays unknown. Require an exact floor plugin name before trusting
 a Codex listing, and the exact `magpie` plugin name on Antigravity.
+
+**Check the marketplace name first.** The commands below find the plugins
+through the name `apache-magpie`. When `facts.marketplace` is `null`, nothing
+the checker could read says which repository that name is on this machine: look
+it up in the harness's own list (`claude plugin marketplace list --json`,
+`codex plugin marketplace list`) before running a command. Not `apache/magpie`,
+or no answer → run nothing, say what you found, and let the user decide.
+Not listed at all → the user adds `apache/magpie` first. Antigravity's command
+names the repository itself and needs no lookup.
 
 **The actions.**  The `below-floor` finding names the harness its listing
 came from (`facts.harness`); the commands differ per client, and naming one
