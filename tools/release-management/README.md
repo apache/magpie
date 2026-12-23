@@ -97,7 +97,7 @@ Refusals, in code rather than prose:
 
 - **`dist/release/`** — a `svnpubsub` staging URL is normalised (`//`, `.`, `..`) and refused unless it sits under `/repos/dist/dev/` (the promotion-path denylist).
 - **MD5 / SHA-1** — a `digest_set` naming either is refused, as is any digest other than `sha512` / `sha256`.
-- **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; shell redirection tokens are not placeholders.
+- **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
 - **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).

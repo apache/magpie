@@ -1014,6 +1014,11 @@ def test_convenience_name_unresolved_placeholder_is_refused() -> None:
         render.step2(cut(convenience=[entry]))
 
 
+def test_convenience_name_placeholders_are_rendered() -> None:
+    entry = {"name": "foo-<version>.whl", "build_command": "make wheel"}
+    assert [e["name"] for e in cut(convenience=[entry]).convenience()] == ["foo-2.12.0.whl"]
+
+
 def test_convenience_missing_build_command_without_build_source_is_refused() -> None:
     entry = {"name": "foo.whl", "kind": "wheel", "reproducibility": "byte-identical"}
     c = cut(convenience=[entry])
@@ -1091,6 +1096,12 @@ def test_step3_configured_commands_refuse_unresolved_placeholders() -> None:
         match=r"unresolved placeholder <release-date>.*staging_url",
     ):
         render.step3(cut(staging_url="https://example.invalid/<release-date>/"), asf_id="rm")
+
+
+def test_staging_url_placeholders_are_rendered() -> None:
+    url = "https://dist.apache.org/repos/dist/dev/airflow/<version>-<rcN>/"
+    out = render.step3(cut(staging_url=url), asf_id="rm")
+    assert out["staging_url"] == "https://dist.apache.org/repos/dist/dev/airflow/2.12.0-rc1/"
 
 
 def test_registry_staging_requires_stage_command() -> None:

@@ -21,7 +21,7 @@ it is empty for a source-only project.
 An entry whose project-level build produces it declares `build: source` and omits its own `build_command`; Step 2 then signs, checksums and stages it without emitting a duplicate build block.
 
 The renderer substitutes only `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>` in config-derived commands.
-Any other release-specific value must be concrete in this saved load; a remaining token shaped like `<name>` is refused, while shell redirects such as `< input` are left alone.
+Any other release-specific value must be concrete in this saved load; a remaining token shaped like `<name>` is refused, while shell redirects written with a space after `<`, such as `command < input > output`, are left alone.
 
 Show the loaded configuration to the RM and get confirmation before Step 2.
 
