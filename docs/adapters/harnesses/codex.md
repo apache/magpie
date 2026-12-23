@@ -53,7 +53,7 @@ layers.
 | Repository instructions | Codex reads the repository `AGENTS.md` hierarchy natively. |
 | Tool bridges | Skills invoke the same language-neutral `tools/` CLI adapters. Authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md); network is disabled inside `workspace-write`. |
 | Filesystem sandbox | Project `.codex/config.toml` selects `workspace-write`. |
-| Human in the loop | `approval_policy = "on-request"` and `.codex/rules/magpie.rules` allow scoped reads, prompt mutations, and forbid credential disclosure. |
+| Human in the loop | `approval_policy = "on-request"` and `.codex/rules/magpie.rules` prompt for direct `gh` commands and remote mutations, and forbid credential disclosure; `vetted-op-read` runs without a prompt under the generated per-machine rules. |
 | Deterministic guard | Native `PreToolUse` invokes the shared `tools/agent-guard` dispatcher; guard denials use Codex’s hook-specific JSON response. |
 | Vetted operations | Fixed installed dispatcher prefixes allow reads and prompt both write entry points through native exec-policy. |
 | Credential isolation | `tools/agent-isolation/agent-iso.sh` launches `agent-iso codex` through the shared clean-environment wrapper. |
@@ -175,8 +175,11 @@ network_access = false
 
 Networked bridges such as `gh`, `jira`, Gmail, PonyMail, and CVE tooling
 therefore cannot silently use network access from the workspace sandbox. The
-exec-policy file allows narrowly scoped read-only commands, prompts known
+exec-policy file prompts for direct `gh` commands and known
 mutations, and forbids `gh auth token` and credential refresh operations.
+Every direct `gh` command prompts, a read included:
+a prefix rule matches any further arguments, so an allow for `gh pr view` could not limit it to `github.com`.
+For GitHub reads without a prompt, use [`vetted-op-read`](#vetted-operations).
 `gh auth status` prompts with any arguments: a prefix rule also matches `gh auth status --show-token`, which prints the credential.
 `git fetch` prompts too: a prefix rule cannot limit it to `git fetch <remote>`,
 so an allow would also run `git fetch --upload-pack=<command>`, which runs that command outside the sandbox,
@@ -314,7 +317,7 @@ codex execpolicy check --pretty \
   -- git fetch origin --upload-pack=true
 ~~~
 
-The expected strictest decisions are `allow`, `prompt`, `forbidden`, `prompt`, and `prompt`,
+The expected strictest decisions are `prompt`, `prompt`, `forbidden`, `prompt`, and `prompt`,
 respectively.
 
 Also verify:
@@ -433,7 +436,7 @@ The Claude checklist is [the verification skill](../../../plugins/magpie-setup/s
 | Guard engine tamper protection | Plugin installs load the plugin's engine and snapshot installs the staged read-only copy, both outside writable roots. **Gap for the framework checkout:** its own engine is workspace-writable; changing it does not renew hook trust. |
 | Vetted tamper protection | Installed plugin code is outside writable roots. **Gap:** no equivalent to Claude’s tool-level `Edit` denies for the repository policy. Both profiles leave shell writes to in-repo policy possible. |
 | Hardware signing and touch overlay | Shared git/gpg configuration may work, but the Codex branch does not verify the signing key, socket or overlay. |
-| GitHub outside sandbox | Native read-prefix approval plus escalation; verified with a read request such as `gh pr view`; `gh auth status` prompts. Claude’s exclusion syntax does not apply. |
+| GitHub outside sandbox | Every direct `gh` command prompts, then runs outside the sandbox; the generated rules allow `vetted-op-read` without a prompt. Claude’s exclusion syntax does not apply. |
 | Container gateway | **Gap:** the Codex profile does not register Claude’s container-gateway pre-tool hook. |
 | Eval and adversarial-review exclusions | **Gap:** no fixed installed-prefix Codex rules supplied for these optional tools. Do not allowlist general `uv` to compensate. |
 | Read-only operations never prompt | Generated `vetted-op-read` rules provide the native allow decision. Verify active user rules and that no stricter native rule still prompts or forbids the command. |
