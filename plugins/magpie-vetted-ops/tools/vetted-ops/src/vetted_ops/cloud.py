@@ -345,6 +345,13 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ("bucket",),
     ),
     CloudOp(
+        "aws-s3api-get-bucket-policy",
+        "aws",
+        "resource policy of a bucket",
+        (*_AWS, "s3api", "get-bucket-policy", "--bucket", "{bucket}"),
+        ("bucket",),
+    ),
+    CloudOp(
         "aws-cloudtrail-describe-trails",
         "aws",
         "CloudTrail trails visible in the region, organization and multi-region trails included",
