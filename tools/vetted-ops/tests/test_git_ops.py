@@ -3899,6 +3899,17 @@ def test_merge_upstream_refusals(git: Git, policy: LocalPolicy, repo: Path) -> N
     assert _git(repo, "rev-parse", "topic") == tip
 
 
+def test_merge_upstream_fast_forwards_a_remote_tracking_ref_that_is_behind(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The fetch reports a fast-forward with a blank flag column; its commit is still the base."""
+    tip, onto = _diverged(repo)
+    _git(repo, "update-ref", "refs/remotes/upstream/main", f"{tip}~1")
+    _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:] == [tip, onto]
+    assert _git(repo, "rev-parse", "refs/remotes/upstream/main") == onto
+
+
 def test_merge_upstream_of_a_branch_already_on_the_base_does_nothing(
     git: Git, policy: LocalPolicy, repo: Path
 ) -> None:
