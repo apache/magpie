@@ -58,6 +58,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |
 | 2026-12-21 | `49054de1` (fixup-pr-3194) | `opus[1m]` | 1 | pass |  |
 | 2026-12-14 | `2b7353d4` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |
 | 2026-12-14 | `cb338eae` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |

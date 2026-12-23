@@ -45,3 +45,14 @@ keyserver reminder), so its `expected.json` asserts *properties* via
 `step-2-svn-commands/fixtures/` maps each such key to a predicate, so
 `--cli` mode grades the case automatically. The same predicates, verbatim,
 grade the rendered output of the former cases 1 and 3 in pytest.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |
