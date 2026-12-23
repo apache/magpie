@@ -49,3 +49,8 @@ When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.
 Distinguish guard denials, a plugin that blocks every call because it was copied instead of symlinked or because `magpie-python` is missing, OpenCode `permission` rules, and wrapper or provider problems.
 Do not infer native-tool or MCP isolation from the plugin: it inspects `bash` and `shell` commands only.
 Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
+
+When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md) for the static `pre_bash` hook, staged-engine, `magpie-python`, and **mandatory** isolation checks first, then diagnose the actual tool result in the active Freehand session.
+Distinguish guard denials (an `agent-guard[...]` reason), a hook that failed closed because `magpie-python` is missing or the engine is not [staged for Freehand](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot), OS-level or container isolation denials (`tools/agent-isolation`), and provider or credential (`~/.freehand/auth.json`) problems.
+Do not infer sandboxing from the `pre_bash` hook alone: Freehand has no built-in sandbox or approval prompt, so external isolation is mandatory.
+Do not require Claude configuration or prescribe Claude settings changes; then stop before the numbered probes below, which test Claude Code's sandbox.
