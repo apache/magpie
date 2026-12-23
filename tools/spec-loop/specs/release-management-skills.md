@@ -228,7 +228,7 @@ ticket and never sends mail.
 | Key | Purpose |
 |---|---|
 | `release_planning_issue_template` | Markdown template path under `<project-config>/`. |
-| `release_branch_base` | Default base branch for the prep PR (`main`, `master`, `<release-train>-stable`). |
+| `release_branch_base` | Default base branch for the prep PR (`main`, `master`, or a template such as `v{X}-{Y}-stable`, whose `{X}`, `{Y}` and `{Z}` are filled from the release version). |
 | `category_x_dependencies` | Pinned list of Category-X identifiers; skill refuses if any appear. |
 | `version_manifest_files` | Files the version bump touches (e.g. `pom.xml`, `pyproject.toml`). |
 
@@ -250,8 +250,8 @@ keyserver, and validate that the key meets the ASF strength floor
 
 **Inputs.**
 
-- `<project-config>/release-management-config.md`,
-  `rm_key_fingerprint`.
+- The RM's key fingerprint: `release_manager.gpg_fingerprint` in their `user.md`,
+  or `rm_key_fingerprint` in `<project-config>/release-management-config.md`.
 - Current `KEYS` file from `dist/release/<project>/KEYS`.
 - RM's public key block (fetched from a keyserver
   `keys.openpgp.org` / `keyserver.ubuntu.com` by fingerprint;
@@ -287,7 +287,7 @@ The skill never operates on the private key half.
 | `keys_file_url` | `https://dist.apache.org/repos/dist/release/<project>/KEYS` (overridable for non-ASF adopters). |
 | `keyserver` | Default `keys.openpgp.org`; overridable per project. |
 | `keys_file_branch` | Optional. The branch of a GitHub-hosted `keys_file_url`, for branch names containing `/`; unset means the first path segment after `blob/` is the branch and the rest (which may include subdirectories) is the KEYS path. |
-| `rm_key_fingerprint` | Set per-RM (often in `.apache-magpie-overrides/user.md`, not project config). |
+| `rm_key_fingerprint` | Set per RM: normally `release_manager.gpg_fingerprint` in the RM's `user.md`, not project config. |
 
 #### `release-rc-cut`
 
@@ -382,9 +382,12 @@ verbatim, see the
 [`projects/_template/release-build.md`](../../../plugins/magpie-setup/templates/release-build.md)
 scaffold. Convenience artefacts — anything the project ships besides
 the source — are project-specific by nature and are declared one by
-one under `§ Convenience artefacts` (`build_command`, `staging` /
+one under `§ Convenience artefacts` (`build`, `build_command`, `staging` /
 `stage_command`, `reproducibility`, `vote_included`,
-`publish_channel` / `publish_command`); the skill emits each entry's
+`publish_channel` / `publish_command`); entries with `build: source`
+reuse the project-level `build_command` (refused when none is set),
+and any unresolved `<...>` placeholder in a rendered `build_command`
+is refused; otherwise the skill emits each entry's
 own build and staging commands under the tag's `SOURCE_DATE_EPOCH`
 and never assumes an artefact the config does not declare.
 
@@ -857,7 +860,7 @@ Required keys (cross-skill):
 | `vote_pass_rule_overrides` | Optional stricter rule (ASF baseline cannot be weakened; non-ASF backends define their own rule keys). | `release-vote-tally` |
 | `archive_retention_rule` | Retention rule for the archive sweep. | `release-archive-sweep` |
 | `audit_log_path` | Path under the adopter repo for audit records. | `release-audit-report` |
-| `rm_key_fingerprint` | RM's key fingerprint (often per-user, in `.apache-magpie-overrides/user.md`). | `release-keys-sync` |
+| `rm_key_fingerprint` | RM's key fingerprint (normally per user, as `release_manager.gpg_fingerprint` in `user.md`). | `release-keys-sync` |
 | `category_x_dependencies` | Pinned Category-X identifiers; refuses prep PR if any appear. | `release-prepare` |
 
 The contract is the single per-adopter knob set. Skills consult

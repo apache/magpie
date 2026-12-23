@@ -173,6 +173,20 @@ def _protection(data: Any, contract: Any) -> Any:
     return contract.StorageProtection(**{key: _unknown(value, contract) for key, value in data.items()})
 
 
+def _audit_logging(data: Any, contract: Any) -> Any:
+    data = _unknown(data, contract)
+    if data == "no cloud":
+        return contract.NO_CLOUD
+    if isinstance(data, contract.Unknown):
+        return data
+    values = {key: _unknown(value, contract) for key, value in data.items()}
+    if isinstance(values.get("ci_disabling_permissions"), list):
+        values["ci_disabling_permissions"] = tuple(values["ci_disabling_permissions"])
+    if values.get("retention_days") == "unbounded":
+        values["retention_days"] = contract.UNBOUNDED
+    return contract.AuditLogging(**values)
+
+
 def _apply_provider_overlay(document: dict[str, Any], overlay: Mapping[str, Any] | None) -> None:
     """Restate records and parameters for one provider; an expected result may only become UNKNOWN.
 
@@ -269,7 +283,13 @@ def load_scenario(
         name=document["name"],
         repo=document["repo"],
         storage_targets=tuple(document["storage_targets"]),
-        snapshot=contract.CloudSnapshot(document["repo"], identities, storage),
+        snapshot=contract.CloudSnapshot(
+            document["repo"],
+            identities,
+            storage,
+            _audit_logging(document["records"]["audit_logging"], contract),
+            tuple(document["storage_targets"]),
+        ),
         parameters=parameters,
         expected_results=dict(document["expected_results"]),
     )

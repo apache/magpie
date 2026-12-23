@@ -26,6 +26,7 @@ import type {
   IssueSweepProgressState,
 } from './types.js';
 import {
+  isIssueSweepFollowup,
   processIssueCommand,
   renderIssueSweepProgressBandComponent,
 } from './issue-sweep-band.js';
@@ -102,7 +103,7 @@ export async function handleRenderAbovePrompt($: any, e: any, next: any): Promis
     if (state.status === 'completed') {
       const renderCount = (state.renderCount || 0) + 1;
       if (renderCount > 1) {
-        await setIssueSweepProgressState($, null);
+        if (!state.finalNoticeIssueNumber) await setIssueSweepProgressState($, null);
         if (typeof next === 'function') return next(e);
         return;
       }
@@ -135,8 +136,7 @@ async function updateIssueSweepOnBash($: any, command: string): Promise<void> {
     const currentSweep = await getIssueSweepProgressState($);
     let sweepToProcess = currentSweep;
     if (currentSweep && (currentSweep.status === 'completed' || currentSweep.remaining === 0)) {
-      const isSweepFollowup = /\bgh\s+issue\s+(?:view|edit|close|comment|reopen)\b/i.test(command);
-      if (!isSweepFollowup) {
+      if (!isIssueSweepFollowup(command, currentSweep)) {
         await setIssueSweepProgressState($, null);
         sweepToProcess = null;
       }

@@ -351,7 +351,7 @@ Write the one-sentence summary line (never boilerplate) and run:
 ```bash
 uv run --project <framework>/tools/pr-management pr-management code-review render --saved-dir <workspace>/saved --pr <N> --findings <file> --summary <file> \
   --repo <repo> --disposition <DISP> --keep <answer> --reviewers <reviewers-output> --out-dir <scratch> \
-  [--security-note <file>] [--inline off]
+  [--inline off]
 ```
 
 When `<file>.curated.json` is present beside `<file>`, `render` validates its PR and source hash directly, using the curated findings when valid and falling back to `<file>` otherwise.

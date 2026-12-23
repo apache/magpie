@@ -393,7 +393,7 @@ The AI-driven part ends with a hand-back artefact containing:
 
 | Symptom | Likely cause | Remediation |
 |---|---|---|
-| Pre-flight blocked — fingerprint not configured | `rm_key_fingerprint` absent from config and overrides | Add it to `<project-config>/release-management-config.md` Signing section or `.apache-magpie-overrides/user.md` |
+| Pre-flight blocked — fingerprint not configured | No fingerprint in `user.md` or the config | Set `release_manager.gpg_fingerprint` in `user.md`, or `rm_key_fingerprint` in the Signing section of `<project-config>/release-management-config.md` |
 | Pre-flight noop — key already in KEYS | Fingerprint present for same UID | No action needed; proceed to `release-rc-cut` |
 | Pre-flight blocked — key rolled | Fingerprint in KEYS but UID changed on keyserver | RM decides: append the new key block or replace; update `rm_key_fingerprint` in config |
 | Pre-flight blocked — KEYS file unreachable | Network issue or incorrect `keys_file_url` | Correct `keys_file_url`; check network/VPN if accessing `dist.apache.org` |

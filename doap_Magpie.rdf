@@ -31,7 +31,7 @@
     <shortdesc xml:lang="en">Agent-assisted maintainership and development framework for Apache projects.</shortdesc>
     <description xml:lang="en">Apache Magpie is a project-agnostic, agent-assisted maintainership and
       development framework that any open-source project — ASF or not — can adopt. It ships
-      independently-toggleable modes (Triage, Mentoring, Drafting, Pairing, and Auto-merge) as
+      independently-toggleable modes (Triage, Mentoring, Drafting, and Pairing) as
       reusable agent skills, so each project picks the automation level that fits its culture and
       risk tolerance. Magpie covers security-issue handling, contributor mentoring, agent-drafted
       remediation under human review, and developer-side development-cycle workflows, with a

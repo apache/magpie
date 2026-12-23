@@ -876,7 +876,7 @@ logic for a *new* framework version.
 
    ```bash
    rm -rf .agents/skills/magpie-setup
-   cp -r .apache-magpie/skills/setup \
+   cp -RL .apache-magpie/skills/setup \
          .agents/skills/magpie-setup
    ```
 

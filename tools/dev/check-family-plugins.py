@@ -163,6 +163,10 @@ CODEX_FAMILY_HOOKS = {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
+    "magpie-mentoring": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
     "magpie-pairing": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
@@ -172,6 +176,10 @@ CODEX_FAMILY_HOOKS = {
         "hooks": {},
     },
     "magpie-release-management": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
+    "magpie-repo-health": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
@@ -365,6 +373,7 @@ AGENT_GUARD_HOOK_COMMAND = (
 # can edit `ops.py` has defeated the whole design, so the catalogue has to sit in
 # the installed plugin tree rather than in a consumer repository.
 VETTED_OPS_ENTRY = "tools/vetted-ops/src/vetted_ops/cli.py"
+PLUGIN_LINKS = "tools/plugin-links.sh"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
@@ -444,6 +453,38 @@ SECURITY_STATS_DASHBOARD_FILES = (
 )
 
 
+# Tool documents a skill reads while it runs, not background reading: comment
+# templates it fills in and posts, credit and allocation rules it applies, and
+# the parser template it copies. A marketplace install has no framework
+# checkout, so without a copy the step that needs one cannot run.
+SKILL_READ_TOOL_DOCS = (
+    "tools/cve-tool-vulnogram/allocation.md",
+    "tools/cve-tool-vulnogram/bot-credits-policy.md",
+    "tools/cve-tool-vulnogram/finder-credit-policy.md",
+    "tools/cve-tool-vulnogram/record.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-wrap-up-comment.md",
+    "tools/cve-tool-vulnogram/remediation-developer-fill-fields-comment.md",
+    "tools/body-field-contract/contract.md",
+    "tools/body-field-contract/formats/README.md",
+    "tools/body-field-contract/formats/_template.py",
+    "tools/body-field-contract/formats/_template.cases.jsonl",
+    "tools/github/issue-template.md",
+    "tools/github/operations.md",
+    "tools/github/project-board.md",
+    "tools/github/status-rollup.md",
+    "tools/gmail/draft-backends.md",
+    "tools/gmail/operations.md",
+    "tools/gmail/search-queries.md",
+    "tools/gmail/threading.md",
+    "tools/ponymail/tool.md",
+    "tools/privacy-llm/wiring.md",
+)
+
+
 # The scripts the secure setup copies into the user scope (~/.claude/scripts/,
 # ~/.claude/bin/, ~/.config/apache-magpie/): every framework source under
 # *Plain content diffs* in isolated-setup-update/script-inventory.md. Shipped
@@ -469,7 +510,7 @@ CONTAINER_GATEWAY_PACKAGE = "tools/container-gateway/src/container_gateway"
 
 
 def _security_tool_copies() -> dict[str, str]:
-    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK}
+    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK, PLUGIN_LINKS: PLUGIN_LINKS}
     for tool, package in SECURITY_TOOLS.items():
         for part in (f"src/{package}", "pyproject.toml", "README.md"):
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
@@ -482,6 +523,7 @@ def _security_tool_copies() -> dict[str, str]:
         "tools/gmail/asf-relay.md",
         "tools/scan-format/README.md",
         "tools/report-store/README.md",
+        *SKILL_READ_TOOL_DOCS,
         # The read-only gatherer agent `setup-isolated-setup-install` Step V.2
         # copies into ~/.claude/agents/. On a marketplace install it is copied
         # from the installed plugin (~/.claude/magpie/security-tools/...), never
@@ -580,6 +622,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         "links": {},
         "copies": {
             "tools/vetted-ops/src/vetted_ops": "tools/vetted-ops/src/vetted_ops",
+            PLUGIN_LINKS: PLUGIN_LINKS,
             "tools/vetted-ops/hooks": "tools/vetted-ops/hooks",
             "tools/vetted-ops/pyproject.toml": "tools/vetted-ops/pyproject.toml",
             "tools/vetted-ops/README.md": "tools/vetted-ops/README.md",
@@ -676,6 +719,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "Antigravity, Pi, Grok, Goose, Claude) read-only over a change before its PR is created, and "
             "merges their findings. Runs from the installed plugin, so no repository needs a copy."
         ),
+        "copies": {PLUGIN_LINKS: PLUGIN_LINKS},
         # The Claude Code command is a generated file in the tool (pinned there by a
         # test against the generator), published at the plugin's `commands/`.
         "links": {
@@ -835,6 +879,11 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
     return text.encode()
 
 
+# A link target a comment template leaves for the skill to fill in, such as
+# `RECORD_URL`: not a path, so it ships as it is.
+TEMPLATE_URL_RE = re.compile(r"[A-Z][A-Z_]*_URL")
+
+
 def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
     """Keep shipped links local and point framework links at their public source."""
     if src.name == "pyproject.toml":
@@ -847,6 +896,8 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         if ":" in target or target.startswith(("#", "/", "<")):
             return match.group(0)
         path, sep, fragment = target.partition("#")
+        if TEMPLATE_URL_RE.fullmatch(path):
+            return match.group(0)
         resolved = (src.parent / path).resolve()
         for src_rel in copies.values():
             source = Path(src_rel).resolve()
@@ -1390,6 +1441,14 @@ def check_codex_family_hooks(shared: dict) -> list[str]:
             f"as a Codex plugin; the upgrade check is wired in "
             f"{PLUGINS / 'magpie-setup' / CODEX_HOOKS_FILE} (remove it, or run --fix)"
         )
+    # A manifest outside CODEX_FAMILY_HOOKS is never regenerated, so it keeps the
+    # version it was written with and a release would ship it stale.
+    for path in sorted(PLUGINS.glob("*/.codex-plugin/plugin.json")):
+        if path.parent.parent.name not in CODEX_FAMILY_HOOKS:
+            errors.append(
+                f"{path}: not generated, so a version bump leaves it behind -- "
+                f"add {path.parent.parent.name} to CODEX_FAMILY_HOOKS and run --fix"
+            )
     for name, want_hooks in sorted(CODEX_FAMILY_HOOKS.items()):
         pdir = PLUGINS / name
         claude, claude_err = load_json(pdir / ".claude-plugin" / "plugin.json")

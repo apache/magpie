@@ -242,8 +242,8 @@ vetted operation keeps its prompt, and verify treats such rules as a failure.
 
 Permission rules and sandbox exclusions name the fixed path
 `~/.claude/magpie/vetted-ops`, never the versioned plugin-cache directory. The
-plugin's `SessionStart` hook points that path at the installed version each
-session, and it is `Edit`-denied alongside the catalogue. A `*` in place of the
+plugin's `SessionStart` hook advances that path on upgrade and keeps it in place
+when a project loads an older version. It is `Edit`-denied alongside the catalogue. A `*` in place of the
 version would also match spaces, approving a command with extra `uv` options
 spliced in at that position; sandbox-lint rejects any Bash `allow` rule with a
 `*` before its end.
@@ -324,12 +324,13 @@ registered `--stable-path`, else the account's home from the password
 database), since Codex execpolicy cannot match `~`; any other root is one the
 agent could have built and stays refused.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
-It reads the hook's `transcript_path`, takes the skills invoked in the session, back to the last slash command that starts a skill, and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of their files name.
-It allows when there is no transcript, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
+It reads the hook's `transcript_path` and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of the running skills' files name.
+In Claude Code the running skills are those invoked in the session, back to the last slash command that starts a skill; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+It allows when there is no transcript, when the transcript is in neither format, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
 Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.
-The agent chooses its own Skill calls, so the rule catches an accidental caller swap, not a deliberate one (see Scoping below).
-So a skill that hands off to another invokes it through the `Skill` tool rather than running its steps inline.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one (see Scoping below).
+So a Claude Code skill that hands off to another invokes it through the `Skill` tool rather than running its steps inline.
 
 **Project-board operations** (#2179, #2181).
 A GitHub-backed tracker's Projects V2 board is kept through five operations
@@ -465,7 +466,9 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    (`issue-search`, `issue-view`) and its Step 2c upstream search
    (`repo-pr-search`, which `security-issue-sync` also runs in Step 1b);
    `security-issue-invalidate` posts the closing GHSA comment
-   (`advisory-comment`).
+   (`advisory-comment`);
+   `security-issue-sync` checks that a fix is on the release branch before it proposes `fix released` (`repo-file`);
+   `security-issue-import` checks after a stopped batch whether a rollup entry of unknown outcome was posted (`issue-comments`, #3258).
    `security-issue-import-from-scan` has its own caller for the import and
    triage steps it reuses: the open-tracker list (`issue-list-with-bodies`),
    the duplicate and precedent searches (`issue-search`, `issue-view`), the
@@ -714,8 +717,9 @@ trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
 so a signer set in a matching `includeIf` section is kept (#2716);
 refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
-or a symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
-directory of its git directory, the main one and a linked worktree's own,
+or a link git could write through in its git directory, the main one and a
+linked worktree's own (a symbolic or hard link at its top, a symbolic link
+under the directories git writes into, or a hard-linked reflog),
 checked with the configuration check (#2687);
 refusal of a repository with `.git/info/attributes`, which git reads even with
 the working tree's attributes off, and, when the user's configuration defines
@@ -890,6 +894,13 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
 
 A failed operation also prints the login command.
+
+The catalogue's audit-logging reads serve the cloud audit-log measures, each scoped to the policy's account, project or subscription:
+CloudTrail trails, trail status and event selectors on AWS, where only a trail may be named by name instead of ARN, so no other parameter can skip the account check;
+log sinks, log buckets, exclusions and the IAM bindings and audit configs of the project and its folders and organization on Google Cloud;
+subscription and resource diagnostic settings, storage account properties and container immutability policies on Azure.
+Storage reads accept only the buckets and storage accounts the policy lists; `az-storage-account-show` returns the whole account object, network rules included, but no access keys.
+`vetted-op-cloud list-ops` and the [vetted-ops README](../../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) list the operations.
 
 ## Codex native integration
 

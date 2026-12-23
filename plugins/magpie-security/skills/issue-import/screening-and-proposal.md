@@ -246,9 +246,10 @@ Never extend it to trackers from another thread, even one from the same reporter
 ### Confirmation forms
 
 Confirmation forms (`Report` and forwarder-relayed candidates default
-to import; the user only types back to *deviate* from that default):
+to import; one go word accepts that default, and the user names a candidate
+only to *deviate* from it):
 
-- `all` / `go` / `proceed` / `yes, all` / no reply at all — import
+- `all` / `go` / `proceed` / `yes, all` — import
   every Report and forwarder-relayed candidate as proposed (each
   lands in `Needs triage` with its receipt-of-confirmation reply
   drafted), and apply every confirmed non-import action.
@@ -276,6 +277,7 @@ to import; the user only types back to *deviate* from that default):
   `NN:reporter <text>` is also the only way a forwarder-relayed candidate's credit is recorded.
 - `keep <threadId>` — send a thread the Step 1 pre-filter dropped back through Steps 2 to 5.
 - `none` / `cancel` — bail entirely; no trackers, no drafts.
+- an empty reply, one of symbols only (`?`, an emoji), or no reply — not a confirmation: nothing runs, ask again.
 
 **There is deliberately no "create the tracker so the team can close
 it as invalid later" path.** If the team has decided pre-triage that the report is invalid,
@@ -290,6 +292,7 @@ Write the reply and the numbered candidates (`{"n", "importable"}`) to `<scratch
 The default is **import every Report and forwarder-relayed candidate** (`import_items`) plus **apply every confirmed non-import action** (`non_import_confirmed`);
 `skip_items`, `reject_with_canned`, `reject_with_public_fix`, `edits` and `overrides` are the user's deviations ([Step 5 grammar](screening-and-proposal.md#step-5--propose-the-imports)).
 `action: cancel` (`cancel` / `none` / *"hold off"*) halts everything: no trackers, no drafts.
-On `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`, and **never** stall the rest of the import:
+An empty reply, or one of symbols only, is `action: ambiguous` with every list empty: create and draft nothing, and ask again.
+On any other `action: ambiguous`, ask back only about `ambiguous_tokens` and `ambiguous_items`, and **never** stall the rest of the import:
 the lists already leave out every candidate in doubt, and are all empty when the doubt names none (*"do not proceed"*), so nothing runs until the user clarifies.
 Re-present each `keep` thread the Step 1 pre-filter dropped, after Steps 2 to 5, before applying anything for it.

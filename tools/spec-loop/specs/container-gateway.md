@@ -46,13 +46,16 @@ acceptance:
     run directory and the personal layer. Missing paths count, symlinks
     are resolved, spellings are compared case-folded and by file
     identity, and the set is taken at start and recomputed per request.
+    A bind source is an absolute path without a `..` component.
     Only an exact `ro` makes a bind read-only, and `U` beside it counts
     as writable. Overlay mount options (`O`, `upperdir=`, `workdir=`)
     are refused outright.
   - A create, exec, update or build request carrying a field or query
     parameter the gateway has not learned is refused with HTTP 403;
     the create body, the exec body, the update body and the build
-    query are all allow-lists.
+    query are all allow-lists. Fields whose value could name a host path,
+    another network or a runtime setting have value rules of their own
+    (the README's rule table lists them).
   - >-
     Every rule reads request keys through one canonicalisation step
     (`canonical.py`): a JSON object repeating a key, or spelling one
@@ -63,7 +66,8 @@ acceptance:
     in another spelling, is refused (one shared value reads alike on both
     daemons, and remote podman's attach sends `detachKeys` and
     `detachkeys` so); and the relay
-    forwards the parsed body re-serialised, never the client's bytes.
+    forwards the parsed body re-serialised, never the client's bytes;
+    a chunked body that streams through is re-framed the same way.
   - Containers created through the gateway receive `HTTP_PROXY` /
     `HTTPS_PROXY` / `NO_PROXY` pointing at the egress gateway when it
     is reachable; the `require` mode refuses creation when it is not.

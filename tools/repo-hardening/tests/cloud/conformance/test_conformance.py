@@ -58,6 +58,10 @@ class FakeAdapter:
     def last_used(self, identity: Any) -> Any:
         return self.identities[identity.id].last_used
 
+    def get_audit_logging(self, publishing_targets: Any) -> Any:
+        assert tuple(publishing_targets) == tuple(self.storage)
+        return self.snapshot.audit_logging
+
 
 def test_cloud_contract_module_imports() -> None:
     """On the base revision this is a clean failure: repo_hardening.cloud does not exist."""

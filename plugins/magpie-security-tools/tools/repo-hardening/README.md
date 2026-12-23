@@ -17,6 +17,7 @@
     - [AWS adapter](#aws-adapter)
     - [Azure adapter](#azure-adapter)
   - [Results, summary and state](#results-summary-and-state)
+  - [Guided sessions](#guided-sessions)
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
@@ -228,7 +229,7 @@ Secret checks see names only: the reads never return a value, and the variable r
 Adapters represent a field hidden by a permission error with `Unknown`, while `None` means that the provider does not record or support that field.
 For `StaticCredential.last_used`, adapters use `NeverUsed` only when the provider explicitly reports that the credential has never been used, such as the N/A result from AWS `get-access-key-last-used`.
 `collect_snapshot` calls the operation interface and keeps only normalized records, including the `owner/name` repository passed to identity discovery.
-`evaluate_cloud` applies one set of pass rules to H-CL-01 through H-CL-08 and emits the same `PASS`, `GAP` and `UNKNOWN` result records as the other checks.
+`evaluate_cloud` applies one set of pass rules to H-CL-01 through H-CL-08 and H-CL-13 through H-CL-15 and emits the same `PASS`, `GAP` and `UNKNOWN` result records as the other checks.
 An unreadable field remains in the evidence, but does not hide a definite GAP found in other readable data; UNKNOWN is used only when no gap is established.
 Workflow facts that the cloud contract cannot discover, including purpose, longest job duration, whether the cloud change was applied before the relying workflow, whether a current workflow logs in as each identity, the unused-credential cutoff and expected OIDC subjects, are explicit `EvaluationParameters`; a missing required mapping key makes its dependent measure UNKNOWN with a `not configured` reason.
 H-CL-02 accepts the GitHub Actions issuer with an optional trailing slash or one enterprise-slug path, and accepts either the default repository/environment subject or a wildcard-free customized key:value subject that names an environment and the repository.
@@ -286,7 +287,9 @@ Wiring this input from adopter configuration is a later task.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
 Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
 Only enabled lifecycle rules contribute retention and owner hints.
-Object Lock retention years are normalized as 365 days per year.
+With versioning on, the shortest `NoncurrentVersionExpiration.NoncurrentDays` sets retention, no noncurrent expiry rule reports `UNBOUNDED`, and a rule using `NewerNoncurrentVersions` or an unreadable age reports `Unknown`; `Expiration` rules for current objects do not shorten retention.
+With versioning off, retention is `0` because S3 has no soft delete.
+An Object Lock default retention is a floor for finite retention and leaves `UNBOUNDED` unchanged; retention years are normalized as 365 days per year.
 The adapter refuses to treat an AWS response marked `IsTruncated` as complete because the closed catalogue exposes no pagination token parameters (the AWS CLI normally auto-paginates these operations).
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
@@ -301,7 +304,7 @@ It normalizes federated credentials on Entra app registrations and user-assigned
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
-With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count.
+With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count; with versioning on, lifecycle and immutability rules are not read so retention stays `Unknown`, and a response without a versioning state reports `Unknown("storage versioning is not reported")`.
 
 ## Results, summary and state
 
@@ -346,6 +349,33 @@ Every check command writes the same result file, and `--results` takes one or mo
   A state file that does not load is left as it is, and the summary says so.
 
 `--out FILE` writes the same summary as JSON: `target`, `review_policy`, `by_priority`, `counts`, `by_category`, `results` in listing order (each with `priority`, `level` and `priority_source`), `expired_opt_outs`, `requests`, `warnings` and `state`.
+
+## Guided sessions
+
+`repo-hardening-guide` keeps a guided hardening session in the `hardening_guide` block of `repo-health-state.json`, next to the audit results, so a session can be paused and resumed by any agent on the checkout.
+Every subcommand takes `--project-root` and `--preflight-dir`, prints JSON (`ok`, `session`, `recap`, and `changes` for `reconcile`) and exits `1` with `{"ok": false, "error": ...}` on a refusal.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-guide start \
+  --summary <scratch>/hardening-summary.json --depth targeted --known-term code-owners
+uv run --project tools/repo-hardening repo-hardening-guide mark --measure H-BR-01 --status applied --note "PR 12"
+uv run --project tools/repo-hardening repo-hardening-guide pause
+```
+
+- `start` plans the open measures within the target level from the `repo-hardening-report --out` file, and refuses while an active or paused session exists unless `--replace` is given; `--replace` keeps the session's `pointer` answer.
+  Without `--summary` it saves the learning choice with an empty plan, so a pause before the first audit keeps it; the first `reconcile` then builds the plan.
+- `show`, `resume`, `finish` and `discard` read or change the session; `discard` removes only the guide block and keeps the audit results.
+  `discard` also removes a block this version cannot read (a key a newer guide added, a damaged value), which the other subcommands refuse with `{"ok": false}`; `start --replace` replaces such a block.
+  The audit only needs the block to be an object, so a block the guide cannot read never stops the audit from recording its results.
+- `pause [--step N]` pauses the session and records the guide step (1 to 7) to pick up from; without `--step` no step is kept, and `resume` clears it.
+- `reconcile --summary FILE` brings the plan in line with a fresh audit and lists what changed.
+  Pulled-in measures stay in the plan whatever the target, and deferred ones stay in `later` until they pass.
+  When the target is lowered, `pending` and `skipped` measures beyond it move to `later`; `in_progress`, `applied` and `opt-out-proposed` ones stay in the plan with their notes.
+- `defer --measure ID` moves a planned `pending` or `skipped` measure to `later` (any other status is refused) and records it in `deferred`; `pull --measure ID [--summary FILE]` moves a measure from `later` into the plan as a pinned `pending` item, at its level from the summary, else from the catalogue.
+- `mark` takes a status from the state module's item statuses other than `verified`, which only `reconcile` sets from a PASS, and a note of at most 120 characters.
+- `set-learning` changes the depth and known terms, and `start` and `set-learning` take each `--known-term` as a glossary slug (lowercase words joined by hyphens, at most 40 characters).
+- `set-pointer memory|none` records whether a reminder is kept in a memory store.
+- A change is saved only after the new block validates; a refusal, or a state file that does not load, leaves the file as it is.
 
 ## Project type
 
@@ -463,7 +493,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-cloud plan \
 - **Recipe files.** A recipe section names its `Layer`, `Target` and `Format` (`hcl` or `yaml`), carries notes and one fenced code block. The parser refuses an unknown measure or layer, an unsafe target path, mismatched fence language, duplicate targets and an empty code block or notes.
 - **No execution.** The tool contains no process launch, runs neither `terraform` nor `tofu`, and applies neither layer. After a review, the maintainer or workflow applies the access layer first and the workload layer through the reviewed workflow.
 
-The tests check every provider covers H-CL-01 to H-CL-12 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
+The tests check every provider covers H-CL-01 to H-CL-15 and that every GAP in the shared cloud conformance scenarios produces its draft in access-before-workload order, while the all-PASS and permission-error scenarios produce none.
 
 ## Publish drafts
 

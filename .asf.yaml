@@ -18,7 +18,7 @@
 # https://cwiki.apache.org/confluence/display/INFRA/git+-+.asf.yaml+features
 ---
 github:
-  description: "Agent-assisted maintainership and development framework for Apache projects — Triage, Mentoring, Drafting (agent-authored fixes with human review), and Pairing (developer-side dev-cycle) skills shipping; Agentic Autonomous (auto-merge) on the roadmap."
+  description: "Agent-assisted maintainership and development framework for Apache projects — Triage, Mentoring, Drafting (agent-authored fixes with human review), and Pairing (developer-side dev-cycle) skills shipping; Agentic Autonomous (every merge confirmed by a maintainer) on the roadmap."
   homepage: "https://magpie.apache.org/"
   labels:
     # Note that GitHub only supports <=20 labels/topics per repo! Pipeline
@@ -88,7 +88,8 @@ github:
   # asfyaml / PyGithub interaction is fixed upstream and a release
   # workflow exists that needs the environment.
 
-  # Merge rules for `main` live in the two rulesets below, not in classic
+  # Merge rules for `main` live in the two rulesets below, and those of the
+  # release branches in the ones after them, not in classic
   # `protected_branches`. ASF Infra reconciles them within a few minutes of
   # a merge to main (asfyaml features `rulesets` and `protected_branches`).
   # The layout follows apache/airflow's `.asf.yaml`.
@@ -188,13 +189,15 @@ github:
       # pull-request rule from both, and GitHub refuses that rule (and so
       # the whole ruleset) without the review fields.
       #
-      # APPROVAL REQUIREMENT TEMPORARILY LIFTED. After becoming a
-      # Top-Level Project every PR into `main` needed one committer
-      # approval (#818). It is lifted while the marketplace installation
-      # and the reworked permission handling land as many small, fast
-      # iterations; this is a time-boxed exception, not a governance
-      # change. Restore by setting `required_approving_review_count` to
-      # 1. `dismiss_stale_reviews: false` keeps an approval across a
+      # REQUIRED APPROVAL TEMPORARILY DISABLED. The project agreed to return
+      # to Review-Then-Commit on `main`: one committer approval besides the
+      # author's, as before (#818). See
+      # docs/designs/2026-12-14-release-branches-and-versioned-site.md.
+      # GitHub does not enforce that approval yet, so that the last fixes for
+      # 0.9.0 can land. TODO, tracked in #3006: set
+      # `required_approving_review_count` to 1 here and in the release
+      # branches' rulesets below.
+      # `dismiss_stale_reviews: false` keeps an approval across a
       # rebase or a fixup push; `require_code_owner_reviews` stays off
       # because there is no CODEOWNERS file.
       required_pull_request_reviews:
@@ -205,6 +208,138 @@ github:
       #
       # Branch deletion and force pushes stay blocked, with no bypass:
       # `restrict_deletion` and `restrict_force_push` default to on.
+
+    # The release branches (`vX-Y-test`, `vX-Y-stable`; see
+    # `.apache-magpie-overrides/release-trains.md`) get the same rules as
+    # `main`, in rulesets of their own so `main`'s are left as they are
+    # (asfyaml reconciles rulesets by name: a rename would delete one and
+    # create another). The patterns match every release line, current and
+    # future. Keep the check list in step with "Require CI on main".
+    #
+    # Every PR against a release branch runs the same workflows as one
+    # against `main` (none filters on the base branch), and the backport PRs
+    # a workflow opens get them dispatched (`dispatch-pr-ci.yml`), so every
+    # listed check reports. `vX-Y-stable` moves by fast-forwarding to the
+    # head of a promotion PR, which already carries those checks' results.
+    - name: "Require CI on release branches"
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "refs/heads/v*-test"
+            - "refs/heads/v*-stable"
+          exclude: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
+      rules:
+        - type: required_status_checks
+          parameters:
+            strict_required_status_checks_policy: false
+            required_status_checks:
+              - context: "zizmor"
+              - context: "prek / prek-ok"
+              - context: "tests / tests-ok"
+              - context: "codeql / codeql-ok"
+              - context: "skill-size"
+              - context: "rat"
+    # `main`'s "Branch protection", for both kinds of release branch, minus
+    # the pull-request requirements (the next two rulesets): linear history,
+    # no deletion and no force push, with no bypass.
+    - name: "Release branch protection"
+      type: branch
+      branches:
+        includes:
+          - "v*-test"
+          - "v*-stable"
+      required_linear_history: true
+    # `vX-Y-test` takes changes through a PR only, as `main` does: backports
+    # and line-only release preparation. Same review settings as `main`,
+    # including the temporarily disabled approval. Squash is the only
+    # merge method, as `enabled_merge_buttons` above already makes it for
+    # every branch; pinning it here keeps the release lines squash-only
+    # whatever happens to that setting. Raw payload, because the convenience
+    # syntax has no `allowed_merge_methods`.
+    - name: "Release test branches take pull requests"
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "refs/heads/v*-test"
+          exclude: []
+      bypass_actors: []
+      rules:
+        - type: pull_request
+          parameters:
+            required_approving_review_count: 0
+            dismiss_stale_reviews_on_push: false
+            require_code_owner_review: false
+            require_last_push_approval: false
+            required_review_thread_resolution: true
+            allowed_merge_methods:
+              - squash
+    # `vX-Y-stable` also takes changes through a PR (the promotion PR from
+    # `vX-Y-test`), but is completed by the Release Manager fast-forwarding
+    # it to that PR's head (`git push upstream vX-Y-test:vX-Y-stable`),
+    # which GitHub records as merging the PR. A pull-request rule rejects
+    # every direct push, so committers (the Write role, as above) may
+    # bypass this rule, and only this one: it sits alone in its ruleset
+    # because a bypass covers every rule of a ruleset, and force pushes and
+    # deletion stay blocked by "Release branch protection". Every bypass is
+    # recorded in the repository's rule insights. Squash is not allowed: it
+    # would fold the line's commits into one, so `vX-Y-stable` takes its
+    # commits individually (`rebase`, the only method that keeps them and
+    # linear history). `enabled_merge_buttons` keeps rebase off repository-wide,
+    # so no button merge is offered and the fast-forward push is the one way
+    # in; that is intended, since a button merge always writes new commits and
+    # `vX-Y-stable` would no longer be an ancestor of `vX-Y-test`. Raw payload,
+    # because the convenience syntax names only teams as bypass actors.
+    - name: "Release stable branches take promotion pull requests"
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "refs/heads/v*-stable"
+          exclude: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
+      rules:
+        - type: pull_request
+          parameters:
+            required_approving_review_count: 0
+            dismiss_stale_reviews_on_push: false
+            require_code_owner_review: false
+            require_last_push_approval: false
+            required_review_thread_resolution: true
+            allowed_merge_methods:
+              - rebase
+    # Release tags (`0.9.0`) and release-candidate tags (`0.9.0-rc1`) stay
+    # where they were created: nobody moves or deletes one, admins included,
+    # so there is no bypass. A broken candidate is replaced by the next `-rcN`
+    # and a broken release by a new version. Both restrictions are needed: a
+    # tag that can be deleted can be created again on another commit.
+    # Creating a tag stays open to committers, because the Release Manager
+    # pushes the RC tag. Raw payload, because the convenience syntax has no
+    # `update` rule. Last in the list, so that a refusal by GitHub cannot
+    # keep the rulesets above from being applied.
+    - name: "Release tags are immutable"
+      target: tag
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "refs/tags/[0-9]*"
+          exclude: []
+      bypass_actors: []
+      rules:
+        - type: update
+        - type: deletion
 
 notifications:
   # Magpie is a Top-Level Project with its own mailing lists. All

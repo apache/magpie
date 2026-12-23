@@ -318,7 +318,7 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 Substitute every `<…>` with its real value before running it.
 `--framework` is the framework root, quoted into every `repro-archive` command the render emits (default: the checkout the tool runs from; the render refuses when neither is known).
 
-A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend —
+A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend, or an unresolved config placeholder shaped like `<name>` —
 exits `2` with `{"ok": false, "refused": "<why>"}`. Surface `refused` as written and stop; see [`classifications/refused.md`](classifications/refused.md).
 
 ## Step 2 — Emit RC tag, build, sign, and checksum commands

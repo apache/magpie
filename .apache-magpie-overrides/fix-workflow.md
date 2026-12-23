@@ -26,7 +26,7 @@ opens a public fix PR on the project's `<upstream>` repository. Only
 the bits that are **specific to this project** live here; the
 generic flow (clone → branch → commit → push → `gh pr create --web`)
 is described in the
-[`security-issue-fix`](../skills/security-issue-fix/SKILL.md)
+[`security-issue-fix`](../plugins/magpie-security/skills/issue-fix/SKILL.md)
 skill itself.
 
 ## Upstream repository
@@ -59,8 +59,11 @@ for the user's GitHub fork that `gh pr create` can push to.
 
 ## Backport labels
 
-None. Apache Magpie releases only from `main`; there are no maintenance
-branches and no `backport-to-*` labels. Fix PRs target `main` only.
+`backport-to-vX-Y-test`, one per release line in flight (`backport-to-v0-9-test` for `0.9.x`).
+Fix PRs always target `main`; a fix the line needs carries the label,
+and when the PR merges a workflow opens the cherry-pick PR against that `vX-Y-test` branch.
+The lines in flight are in [`release-trains.md`](release-trains.md#release-branches-currently-in-flight),
+the rules in [`CONTRIBUTING.md`](../CONTRIBUTING.md#release-branches-and-backports).
 
 ## Commit trailer
 

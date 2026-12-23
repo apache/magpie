@@ -8,6 +8,7 @@
 - [GitLab bridge](#gitlab-bridge)
   - [Prerequisites](#prerequisites)
   - [Configuration](#configuration)
+    - [Self-managed instances](#self-managed-instances)
   - [Operations](#operations)
   - [Usage](#usage)
 
@@ -64,6 +65,21 @@ To explicitly force an authentication scheme (e.g. OAuth Bearer token vs Private
 ```bash
 export GITLAB_AUTH_SCHEME="Bearer"
 ```
+
+### Self-managed instances
+
+- **Version:** `mr diff` needs GitLab 15.7 or later, because it uses the [merge request `/diffs` endpoint](https://docs.gitlab.com/api/merge_requests/#list-merge-request-diffs).
+  Older versions do not have the endpoint, and the command fails with `HTTP 404: Not Found`.
+- **Private CA:** if an internal CA signed the instance certificate, requests fail with `CERTIFICATE_VERIFY_FAILED`.
+  Set `SSL_CERT_FILE` to a PEM bundle that contains the public root certificates and the internal CA certificate.
+  The bundle replaces the default certificates, and `uv` also uses it when it downloads packages:
+
+  ```bash
+  export SSL_CERT_FILE="/path/to/ca-bundle.pem"
+  ```
+
+- **Sandbox:** under the [secure agent setup](../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson), add the instance host to `sandbox.network.allowedDomains` in `.claude/settings.local.json`.
+  Neither `gitlab.com` nor your own host is on the default list.
 
 ## Operations
 

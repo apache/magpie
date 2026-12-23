@@ -730,6 +730,20 @@ def _packaging_hook_files_pattern() -> str:
     return match.group(1)
 
 
+def test_shipped_comment_templates_keep_their_url_placeholders():
+    # The skill replaces `RECORD_URL` and friends in the posted comment; a shipped
+    # template that had them rewritten to framework URLs would post wrong links.
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    placeholder = re.compile(r"\]\([A-Z][A-Z_]*_URL[#)]")
+    templates = [p for p in mod.SKILL_READ_TOOL_DOCS if p.endswith(("-comment.md", "-oauth-pushed.md"))]
+    assert templates
+    for path in templates:
+        source = REPO_ROOT / path
+        want = placeholder.findall(source.read_text(encoding="utf-8"))
+        shipped = mod.packaged_file_bytes(source, copies).decode()
+        assert placeholder.findall(shipped) == want, path
+
+
 def test_every_copied_file_triggers_packaging_hook():
     # A source the plugins copy, but the hook pattern misses, goes stale in its
     # plugin copy whenever a commit touches only that file (#2166). Walk every
@@ -986,6 +1000,110 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
         assert (link / "pyproject.toml").is_file(), f"{name}: the plugin does not carry the tool"
 
 
+@pytest.mark.parametrize(
+    ("plugin", "hook", "links", "cache"),
+    [
+        ("magpie-vetted-ops", mod.VETTED_OPS_LINK_HOOK, ("vetted-ops", "skill-lock"), "vetted-ops"),
+        ("magpie-security-tools", mod.SECURITY_TOOLS_LINK_HOOK, ("security-tools",), "framework"),
+        ("magpie-adversarial-review", mod.ADVERSARIAL_REVIEW_LINK_HOOK, ("adversarial-review",), None),
+    ],
+)
+def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plugin, hook, links, cache):
+    home = tmp_path / "home"
+    home.mkdir()
+    stable = home / ".claude" / "magpie"
+    # Use the shipped hook and a cache whose directory names do not sort like its manifests.
+    shipped = REPO_ROOT / "plugins" / plugin
+    versions = ["0.9.0.dev202612141412", "0.9.0.dev202612191418", "0.9.0", "0.10.0"]
+    roots = []
+    for index, version in enumerate(versions):
+        root = tmp_path / "plugin cache" / f"install-{len(versions) - index}"
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}, indent=2))
+        for name in links:
+            (root / "tools" / name).mkdir(parents=True)
+        for path in (hook, mod.PLUGIN_LINKS):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shipped / path, root / path)
+        roots.append(root)
+
+    # The launcher refuses to run in an ancestor of HOME.
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def run(index):
+        return subprocess.run(
+            ["bash", str(roots[index] / hook)],
+            cwd=project,
+            env=_hook_env(tmp_path, home, roots[index]),
+            input="",
+            text=True,
+            check=True,
+            stderr=subprocess.PIPE,
+        ).stderr
+
+    def check_kept(stderr, expected, session):
+        # One line for each link that stays on a version nothing can vouch for.
+        kept = [stable / name for name in links]
+        if cache:
+            kept.append(home / ".cache" / "apache-magpie" / cache / "current")
+        lines = [line for line in stderr.splitlines() if "cannot check whether" in line]
+        assert len(lines) == len(kept), stderr
+        for link in kept:
+            name = link if link.parent == stable else f"/{cache}/current"
+            assert any(
+                f"{versions[expected]} is still installed; " in line
+                and f"{name} stays on it, not {versions[session]}" in line
+                for line in lines
+            ), stderr
+
+    def check(expected):
+        for name in links:
+            target = roots[expected] / "tools"
+            if name != "security-tools":
+                target /= name
+            assert (stable / name).readlink() == target
+        if cache:
+            base = home / ".cache" / "apache-magpie" / cache
+            assert (base / "current").readlink() == base / versions[expected]
+
+    for index in range(1, len(versions)):
+        run(index)
+        check(index)
+        check_kept(run(index - 1), index, index - 1)
+        check(index)
+
+    # Uninstall the newer version without deleting either cache. Another
+    # plugin at the same version must not keep this plugin pinned.
+    registry = home / ".claude" / "plugins" / "installed_plugins.json"
+    registry.parent.mkdir(parents=True)
+    installs = [
+        {"installPath": str(roots[i]), "version": versions[i], "scope": scope}
+        for i, scope in [(0, "project"), (-1, "user")]
+    ]
+    plugins = {f"{plugin}@magpie": installs, "other@magpie": [dict(installs[-1], installPath="/other")]}
+    registry.write_text("{invalid")
+    check_kept(run(0), -1, 0)
+    check(-1)
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    assert "cannot check whether" not in run(0)
+    check(-1)
+    installs.pop()
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    assert "cannot check whether" not in run(0)
+    check(0)
+
+    registry.unlink()
+    run(-1)
+    check(-1)
+    # A removed plugin or an incomplete copy must not pin a broken target.
+    shutil.rmtree(roots[-1])
+    if cache:
+        (home / ".cache" / "apache-magpie" / cache / versions[-1] / ".complete").unlink()
+    run(0)
+    check(0)
+
+
 def test_the_security_tools_plugin_ships_the_forwarder_registry():
     copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
     assert "tools/forwarder-relay/README.md" in copies
@@ -1132,6 +1250,15 @@ def test_a_missing_codex_manifest_is_reported(codex_tree):
 def test_a_codex_manifest_left_at_an_old_version_is_reported(codex_tree):
     _rewrite(_codex_manifest(codex_tree), version="0.0.1")
     assert any("does not match the Codex manifest" in e for e in mod.check_codex_family_hooks(SHARED))
+
+
+def test_a_codex_manifest_nothing_generates_is_reported(codex_tree):
+    extra = codex_tree / "plugins" / "magpie-extra" / ".codex-plugin"
+    extra.mkdir(parents=True)
+    (extra / "plugin.json").write_text(json.dumps({"name": "magpie-extra"}), encoding="utf-8")
+    errors = mod.check_codex_family_hooks(SHARED)
+    assert len(errors) == 1
+    assert "add magpie-extra to CODEX_FAMILY_HOOKS" in errors[0]
 
 
 def test_an_altered_codex_hook_file_is_reported(codex_tree):

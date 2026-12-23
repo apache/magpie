@@ -1345,6 +1345,21 @@ def test_commit_accepts_a_checked_deletion(
     assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
 
 
+def test_commit_accepts_checked_symlinks(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    """Git stages a symlink as the text it points at; the record holds that blob, for a file or a directory."""
+    wt = _linked(git, wpolicy, repo)
+    (wt / "target.txt").write_text("target")
+    (wt / "dir").mkdir()
+    (wt / "dir" / "inside.txt").write_text("inside")
+    (wt / "to-file").symlink_to("target.txt")
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    paths = _file(workspace, "p", "target.txt\ndir/inside.txt\nto-file\nto-dir")
+    _checked(wt, paths)
+    _stage(git, wpolicy, wt, paths)
+    assert _git(wt, "ls-files", "-s", "to-dir").startswith("120000 ")
+    assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
+
+
 def test_a_record_outside_the_policy_workspace_does_not_count(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
 ) -> None:
@@ -1442,6 +1457,22 @@ def test_checks_without_a_readable_git_dir_record_git_s_own_blob_ids(
     (repo / "probe.json").write_text('{"a": 1}\n')
     assert record["files"]["content/a.json"] == _git(repo, "hash-object", "--no-filters", "probe.json")
     assert record["files"]["gone.txt"] == checks.DELETED
+
+
+def test_checks_without_a_readable_git_dir_record_a_symlink_s_own_blob(
+    tmp_path: Path, workspace: Path, repo: Path
+) -> None:
+    """In-process, a symlink is hashed as the text it points at, as git stages it, never what it reaches."""
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / "dir").mkdir()
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    (wt / "to-file").symlink_to("dir/missing.txt")
+    record = json.loads(checks.record(wt, Path(_file(workspace, "p", "to-dir\nto-file"))).read_text())
+    (repo / "probe-dir").symlink_to("dir")
+    (repo / "probe-file").symlink_to("dir/missing.txt")
+    _git(repo, "add", "probe-dir", "probe-file")
+    assert record["files"]["to-dir"] == _git(repo, "ls-files", "-s", "probe-dir").split()[1]
+    assert record["files"]["to-file"] == _git(repo, "ls-files", "-s", "probe-file").split()[1]
 
 
 def test_configured_checks_refuse_without_a_readable_git_dir(
@@ -2145,6 +2176,8 @@ def test_alternates_in_a_linked_worktrees_own_git_directory_are_ignored_by_git(
         "refs/heads/topic",
         "objects/pack",
         "logs/refs/heads/topic",
+        "logs",
+        "index",
     ],
 )
 def test_a_symbolic_link_in_the_git_directory_is_refused(
@@ -2158,6 +2191,76 @@ def test_a_symbolic_link_in_the_git_directory_is_refused(
     path.symlink_to(target)
     with pytest.raises(GitRefused, match="symbolic link"):
         _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+@pytest.mark.parametrize("name", ["COMMIT_EDITMSG", "MERGE_MSG", "ORIG_HEAD", "a-file-of-a-newer-git"])
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("kind", ["symbolic", "dangling", "hard"])
+def test_commit_refuses_a_linked_file_at_the_top_of_the_git_directory(
+    git: Git,
+    policy: LocalPolicy,
+    repo: Path,
+    workspace: Path,
+    tmp_path: Path,
+    name: str,
+    linked: bool,
+    kind: str,
+) -> None:
+    """The commit message is written to such a file: it must stay in the repository."""
+    tree, git_dir = repo, repo / ".git"
+    if linked:
+        tree, git_dir = policy.worktree_roots[0] / "wt", repo / ".git" / "worktrees" / "wt"
+        _git(repo, "worktree", "add", "-q", "-b", "topic", str(tree))
+    else:
+        _git(repo, "switch", "-q", "-c", "topic")
+    wpolicy = dataclasses.replace(policy, workspace=workspace)
+    (tree / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(tree, paths)
+    _stage(git, wpolicy, tree, paths)
+    target = tmp_path / "elsewhere"
+    if kind != "dangling":
+        target.write_text("kept")
+    path = git_dir / name
+    path.unlink(missing_ok=True)
+    if kind == "hard":
+        os.link(target, path)
+    else:
+        path.symlink_to(target)
+    with pytest.raises(GitRefused, match="hard link" if kind == "hard" else "symbolic link"):
+        _commit_op(git, wpolicy, tree, workspace)
+    assert target.read_text() == "kept" if kind != "dangling" else not target.exists()
+
+
+@pytest.mark.parametrize("name", ["rr-cache", "rebase-merge", "rebase-apply", "sequencer"])
+def test_a_linked_state_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (repo / ".git" / name).symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_a_hard_linked_reflog_is_refused(git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
+    """Git appends to a reflog in place, so it would append to the other name too."""
+    os.link(repo / ".git" / "logs" / "HEAD", tmp_path / "elsewhere")
+    with pytest.raises(GitRefused, match="hard link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_links_git_never_writes_through_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A shared hooks directory, a linked personal layer and hard-linked objects (a local clone's) are fine."""
+    for name in ("hooks", "apache-magpie"):
+        shutil.rmtree(repo / ".git" / name, ignore_errors=True)
+        (tmp_path / f"shared-{name}").mkdir()
+        (repo / ".git" / name).symlink_to(tmp_path / f"shared-{name}")
+    loose = next(p for p in (repo / ".git" / "objects").glob("??/*") if p.is_file())
+    os.link(loose, tmp_path / "object")
+    git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
 
 
 def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(
@@ -3794,6 +3897,17 @@ def test_merge_upstream_refusals(git: Git, policy: LocalPolicy, repo: Path) -> N
     with pytest.raises(GitRefused, match="protected"):
         _merge(git, policy, repo, onto, _git(repo, "rev-parse", "HEAD"))
     assert _git(repo, "rev-parse", "topic") == tip
+
+
+def test_merge_upstream_fast_forwards_a_remote_tracking_ref_that_is_behind(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The fetch reports a fast-forward with a blank flag column; its commit is still the base."""
+    tip, onto = _diverged(repo)
+    _git(repo, "update-ref", "refs/remotes/upstream/main", f"{tip}~1")
+    _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:] == [tip, onto]
+    assert _git(repo, "rev-parse", "refs/remotes/upstream/main") == onto
 
 
 def test_merge_upstream_of_a_branch_already_on_the_base_does_nothing(

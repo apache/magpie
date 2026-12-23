@@ -113,3 +113,100 @@ updates:
           - "*"
         exclude-patterns:
           - "tiktoken"
+
+  # Release line 0.9: the same ecosystems, against `v0-9-test`, patch
+  # versions only, so a release line does not pick up new behaviour.
+  # Dependabot reads this file from the default branch only, and
+  # `target-branch` takes one branch name, so each `vX-Y-test` branch needs
+  # its own entries here: add them when the line is cut, remove them when it
+  # reaches end-of-life.
+  # These are version updates. Dependabot alerts and security updates cover
+  # `main` only: backport a security bump with the `backport-to-vX-Y-test`
+  # label.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "v0-9-test"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    target-branch: "v0-9-test"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      pre-commit-hooks:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    target-branch: "v0-9-test"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      semver-major-days: 7
+      semver-minor-days: 7
+      semver-patch-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      pi-package:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "uv"
+    directories:
+      - "/"
+      - "/tools/privacy-llm/checker"
+      - "/tools/privacy-llm/redactor"
+      - "/tools/sandbox-lint"
+      - "/tools/skill-evals"
+      - "/tools/skill-and-tool-validator"
+      - "/tools/gmail/oauth-draft"
+      - "/tools/cve-tool-vulnogram/generate-cve-json"
+      - "/tools/cve-tool-vulnogram/oauth-api"
+    target-branch: "v0-9-test"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+      semver-major-days: 7
+      semver-minor-days: 7
+      semver-patch-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      tiktoken:
+        patterns:
+          - "tiktoken"
+      python-deps:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "tiktoken"

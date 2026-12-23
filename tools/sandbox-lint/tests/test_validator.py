@@ -1893,3 +1893,59 @@ def test_the_host_pnpm_cache_is_denied_even_without_pnpm(baseline: dict[str, Any
     settings["permissions"]["deny"].remove("Edit(~/.cache/pnpm/**)")
     errors = check_invariants(settings, project_root=_git_repo(tmp_path / "r"))
     assert "permissions.deny: must contain 'Edit(~/.cache/pnpm/**)'" in errors, errors
+
+
+@pytest.mark.parametrize("entry", [".ssh", ".ssh/id_ed25519", ".config/gh"])
+def test_allow_read_reads_an_absolute_home_path_as_its_tilde_form(
+    baseline: dict[str, Any], entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(str(Path.home() / entry))
+    assert any("allowRead" in e and f"~/{entry}" in e for e in check_invariants(settings))
+
+
+def test_allow_read_keeps_the_docker_cli_exception_for_absolute_paths(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(str(Path.home() / ".docker/bin"))
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize(
+    "entry", ["~/*", "~/.*", "~/.s?h", "~/.[s]sh/id_ed25519", "~/**/hosts.yml", "/**", "/*/*/.ssh"]
+)
+@pytest.mark.parametrize("key", ["allowRead", "allowWrite"])
+def test_a_pattern_that_matches_a_credential_path_is_an_error(
+    baseline: dict[str, Any], key: str, entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"][key].append(entry)
+    assert any(f"{key}: {entry!r} is a pattern" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("entry", ["~/code/*", "~/.cache/*/x", "/run/user/*/gnupg/", "~/.docker/bin/*"])
+def test_a_pattern_elsewhere_is_accepted(baseline: dict[str, Any], entry: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert check_invariants(settings) == []
+
+
+def test_a_read_pattern_over_the_gpg_secret_keys_is_an_error(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.gnupg/*")
+    assert any("~/.gnupg/*" in e and "private-keys-v1.d" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("rule", ["Bash(gh *)", "Bash(gh:*)", "Bash(gh)", "Bash(gh api:*)"])
+def test_allowing_every_gh_command_is_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert any("permissions.allow" in e and rule in e for e in check_invariants(settings))
+
+
+def test_switches_that_drop_a_whole_control_are_errors(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["disableAllHooks"] = True
+    settings["sandbox"]["enableWeakerNestedSandbox"] = True
+    errors = check_invariants(settings)
+    assert any(e.startswith("disableAllHooks") for e in errors)
+    assert any(e.startswith("sandbox.enableWeakerNestedSandbox") for e in errors)

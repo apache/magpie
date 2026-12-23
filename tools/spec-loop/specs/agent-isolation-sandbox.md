@@ -120,7 +120,10 @@ See `docs/adapters/harnesses/junie.md`.
   `PostToolUseFailure`, because `PreToolUse` fires before the
   permission prompt and a command that never runs would otherwise
   leave its watcher armed until `MAX_WAIT`, raising the window for an
-  unrelated signature — and `wrap` as git's own signing program and ssh
+  unrelated signature; no event fires for a call another hook blocks or
+  the operator rejects, so the watcher also ends itself when the
+  session (or subagent) transcript records an error result for its tool
+  call — and `wrap` as git's own signing program and ssh
   command (`gpg.ssh.program` / `gpg.program` through an argument-free
   `gpg-touch-wrap-<program>` symlink, `core.sshCommand … wrap ssh`) for
   the commits and pushes the operator makes by hand — no git hook type
@@ -142,8 +145,24 @@ See `docs/adapters/harnesses/junie.md`.
   holding the shim re-execs the script indefinitely. Each is a signing
   context that
   owns its own watcher, registered under `owners/` and keyed by the
-  harness session id the hooks carry or by the wrapper's pid, so a
-  context can only ever tear down the watcher it started; a context
+  harness session and tool-call ids the hooks carry or by the
+  wrapper's pid, so a
+  context can only ever tear down the watcher it started, and a
+  command that ends leaves its parallel siblings watched. A registration
+  counts only when both its pids are plain decimal numbers above 1, and a
+  pid is signalled only when `ps` shows it to be this script's watcher under
+  this user; otherwise the registration is just removed. A hook's watcher
+  leaves when its registration no longer names it, so a disarm works where
+  `ps` may not run. The window's `python3` comes from `PATH` by the
+  launcher's lookup rule. A command
+  armed while a sibling waits starts from the lowest agent-connection
+  count any live sibling of its session started from, since its own
+  count would include that sibling's connection. A command sent to the
+  background ends its tool call at launch, with a `backgroundTaskId` in
+  the payload and no later hook, so its `disarm` leaves the watcher to
+  end by itself after two minutes, and never while an operation still
+  waits on the key. A harness that sends
+  no tool-call id gets one context per session. A context
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
@@ -155,8 +174,9 @@ See `docs/adapters/harnesses/junie.md`.
   hook payload and `wrap` from its own `$PWD` and argv, into a per-owner
   file under `context/` keyed like the registration, and the signing
   wrapper adds the object git hands the signer (a commit's subject, a
-  tag's name, a push certificate) beside it, in the session's file when
-  it stands aside. The window never shows the command line:
+  tag's name, a push certificate) beside it. Standing aside, it adds it
+  to the session's one armed command, and to none when several are
+  armed, since it cannot tell which of them signs. The window never shows the command line:
   `gpg-touch-overlay-describe.py` turns those into one sentence (which
   commit on which branch in which repository, what is pushed to which
   remote and where it points, a force-push, a deletion, a vetted push
@@ -165,7 +185,7 @@ See `docs/adapters/harnesses/junie.md`.
   is copied to a private file and fed from there, and a copy that fails
   fails the signature rather than signing something else. The watcher holds the path
   and re-reads it each time it raises the window, which is what lets a
-  second command arming into an already-watched session replace the
+  second command arming into an already-watched context replace the
   text without a second watcher. A password in a URL is masked before
   it is written; nothing else is, and the window is full-screen. That
   registry, the context files, the lease, and the watcher's
@@ -373,7 +393,19 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
-  command name are skipped like leading assignments; a `case` statement's
+  command name are skipped like leading assignments; each command notes
+  which of its words are redirections, those written with an unquoted
+  operator: an unquoted `<` or `>` (not `<(` / `>(`) ends the word before
+  it unless that word is its descriptor, as does an `&` that starts `&>`,
+  a `-` after `>&` or `<&` is the close bash reads and starts a new word,
+  and zsh's numeric glob (`<->`) ends the word before it and is an
+  argument of its own, so the guards get the words of both bash and zsh;
+  the `git` and `gh` subcommand, global options and `git -C` are read
+  past those redirections, and on a `git` or `gh` command a redirection
+  the shells read differently (a descriptor of more than one digit, one a
+  line continuation joins to its operator, `{fd}`, an empty target), or a
+  `git -c alias.…` with a redirection before its subcommand, is refused;
+  a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
   still checked (#2720); any other line that cannot be split is one opaque
@@ -413,6 +445,8 @@ See `docs/adapters/harnesses/junie.md`.
   is refused when an argument holds a character `cmd.exe` acts on (#2659).
   The engine needs Python 3.14 (`magpie-python`) and no longer re-runs
   itself under another interpreter (#2639); an older `python3` cannot parse it.
+  The `no-verify` guard reads the option in every spelling git accepts,
+  among combined short flags (`-anm`) or shortened (`--no-verif`).
   The `commit-trailer` guard follows the project's commit-attribution
   convention (#1385): it denies a `Co-Authored-By:` trailer unless the
   convention resolved for the repository being committed to (following
@@ -765,7 +799,7 @@ The reference model is four layers, layered:
    `AGENT_ISO_ALLOW` explicitly names additional variables required by runtime authentication or tooling.
    It replaces `CLAUDE_ISO_ALLOW` when set, including an empty value; the legacy name remains supported otherwise.
    Unlisted variables stay stripped and values are never printed by the wrapper.
-   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): the Kiro guard hook reads it and blocks every shell call without it.
+   For Kiro alone, `kiro-iso` also keeps `MAGPIE_AGENT_GUARD_SRC` (a path, not a credential): it overrides the engine the Kiro guard hook otherwise loads from the copy staged for Kiro, and the hook blocks every shell call while it has neither.
    The wrapper only rebuilds the environment: non-Claude CLIs (OpenCode, Kiro
    and the like) get no `--settings` grant and no OS-level filesystem isolation
    from Magpie unless the adopter runs a sandbox around the whole agent.
@@ -1003,6 +1037,13 @@ The reference model is four layers, layered:
    directory, temporary directories, `~/.cache`, relative entries) after the
    others, so the agent's hooks and excluded commands find the system `git`
    or `python3` first (#2757).
+   The commands the launcher itself runs (the agent, `git` for the
+   current-repo grant, Goose's `node`, `python3`, `magpie-python`) come from
+   the first `PATH` match whose directory and resolved file both lie outside
+   those places; with only refused matches the launch stops with status 126
+   and names the path. A launch from the home directory still runs the agent,
+   `git` or `node` installed under home, with a warning.
+   `env` is run as `/usr/bin/env`.
 4. **Forced confirmation** — `permissions.ask` on `git push` and,
    on every `gh` **write** subcommand, listed one by one (`gh pr merge`,
    `gh issue close`, `gh release delete`, `gh api`, …). Not on a
@@ -1168,3 +1209,14 @@ Update reports drift and the refresh without applying them;
 doctor tells guard denials apart from a hook that failed closed, Grok permission rules, an untrusted project hook,
 and provider or login problems.
 The hook itself is specified under **Grok action guard** in `adoption-and-setup.md`.
+
+## Kiro and OpenCode setup lifecycle
+
+The four `setup-isolated-setup-*` skills route Kiro CLI and OpenCode requests to `docs/adapters/harnesses/kiro.md` and `docs/adapters/harnesses/opencode.md`
+and stop before the Claude-specific procedure; `setup-upgrade` applies no `[bypass]` item on either, as on any harness other than Claude Code.
+For Kiro the install route proposes copying the `plugins/magpie-setup/templates/kiro-agent-guard-hook.json` template to `.kiro/hooks/magpie-agent-guard.json`, a workspace hook on the `shell` matcher that loads the guard engine staged for Kiro, or the one `MAGPIE_AGENT_GUARD_SRC` names as an override, then the `kiro-iso` clean-environment wrapper;
+verify accepts either engine source, doctor names a missing or invalid staged engine, and update reports a staged engine older than the installed tag.
+That hook guards V3 sessions only: install, verify and doctor say that a `--v2` run needs the agent-configuration form, and doctor tells an unguarded `--v2` run apart from a guard failure.
+For OpenCode it proposes one symlink, never a copy, of the `plugin.js` guard plugin into the project or the user scope, never both, then the `opencode-iso` wrapper.
+Magpie adds no OS-level sandbox for either harness, the guard inspects shell commands only, and no Claude configuration is required or written.
+A harness with no paragraph in a skill's `runtime-routing.md` is not routed: the skill stops and reports that instead of falling into the Claude-specific procedure.

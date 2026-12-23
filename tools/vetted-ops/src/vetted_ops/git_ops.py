@@ -1362,35 +1362,64 @@ def _check_not_lfs(git: Git, worktree: Worktree, targets: Sequence[str] = ()) ->
         )
 
 
+#: Entries at the top of a git directory that may be symbolic links, because git
+#: writes to neither here: hooks are switched off, and `apache-magpie` is
+#: Magpie's own personal layer.
+LINKABLE_ENTRIES = frozenset({"hooks", "apache-magpie"})
+
 #: Directories of a git directory that git writes into by name, following a
 #: symbolic link it finds there: loose objects and packs, loose refs, the
-#: reflogs it appends to, and the reftable files of a repository whose
-#: `extensions.refStorage` is `reftable`. A link in them would make git,
+#: reflogs it appends to, the reftable files of a repository whose
+#: `extensions.refStorage` is `reftable`, recorded conflict resolutions, and
+#: the state of a rebase, cherry-pick or revert. A link in them would make git,
 #: running here outside the sandbox, write files wherever the link points.
-LINK_FREE_DIRS = ("objects", "refs", "logs", "reftable")
+LINK_FREE_DIRS = (
+    "objects",
+    "refs",
+    "logs",
+    "reftable",
+    "rr-cache",
+    "rebase-apply",
+    "rebase-merge",
+    "sequencer",
+)
 
 
 def _refuse_links_in_git_dir(git_dir: Path) -> None:
-    """Refuse a symbolic link anywhere under `LINK_FREE_DIRS` of ``git_dir``, those directories included."""
-    pending = [git_dir / name for name in LINK_FREE_DIRS]
+    """Refuse a link git could write through: at the top of ``git_dir``, or anywhere under `LINK_FREE_DIRS`.
+
+    The files at the top are checked by what they are, not from a list of
+    names: git writes many of them (`COMMIT_EDITMSG`, `index`, `HEAD`, …), and
+    a newer git may write others. A hard link counts where git rewrites or
+    appends to the file in place: at the top, and in the reflogs.
+    """
+
+    def refuse(path: str, what: str) -> None:
+        raise GitRefused(
+            f"{path!r} is a {what} link; git follows it when it writes to its git directory, "
+            "which would put the data outside the repository. Replace it with a copy of what it points at "
+            "and retry"
+        )
+
+    with os.scandir(git_dir) as entries:
+        for entry in entries:
+            if entry.name in LINKABLE_ENTRIES:
+                continue
+            if entry.is_symlink():
+                refuse(entry.path, "symbolic")
+            if entry.is_file(follow_symlinks=False) and os.lstat(entry.path).st_nlink > 1:
+                refuse(entry.path, "hard")
+    logs = str(git_dir / "logs") + os.sep
+    pending = [str(git_dir / name) for name in LINK_FREE_DIRS if (git_dir / name).is_dir()]
     while pending:
-        here = pending.pop()
-        try:
-            st = os.lstat(here)
-        except FileNotFoundError:
-            continue
-        if stat.S_ISLNK(st.st_mode):
-            raise GitRefused(
-                f"{str(here)!r} is a symbolic link; git follows it when it writes objects, refs or reflogs, "
-                "which would put files outside the repository. Replace it with what it points at and retry"
-            )
-        if stat.S_ISDIR(st.st_mode):
-            with os.scandir(here) as entries:
-                pending.extend(
-                    Path(entry.path)
-                    for entry in entries
-                    if entry.is_symlink() or entry.is_dir(follow_symlinks=False)
-                )
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                if entry.is_symlink():
+                    refuse(entry.path, "symbolic")
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
+                elif entry.path.startswith(logs) and os.lstat(entry.path).st_nlink > 1:
+                    refuse(entry.path, "hard")
 
 
 def _check_config_in(git: Git, directory: Path) -> None:
@@ -1919,10 +1948,15 @@ def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
         policy.push_url(policy.upstream_repo),
         f"+refs/heads/{policy.pr_base}:{ref}",
     )
+    # `<flag> <old> <new> <ref>`, where the flag is one character and a
+    # fast-forward's is a space, so the columns are found by position;
+    # `!` is a rejected update, which fetched nothing into the ref.
     for line in output.splitlines():
-        fields = line.split()
-        if len(fields) == 4 and fields[3] == ref and _SHA.fullmatch(fields[2]):
-            return fields[2]
+        flag, gap, fields = line[:1], line[1:2], line[2:].split()
+        if flag in ("", "!") or gap != " " or len(fields) != 3:
+            continue
+        if fields[2] == ref and _SHA.fullmatch(fields[1]):
+            return fields[1]
     raise GitRefused(f"fetching {policy.upstream_repo} {policy.pr_base} reported no commit for {ref}")
 
 

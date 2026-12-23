@@ -167,6 +167,9 @@ code lands.
   `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
   Before any of `rc-cut`, `vote-draft`, `vote-tally`, `promote`, `archive-sweep` or `keys-sync` emits an ATR command, the skill gives the RM `release-management atr-client check` to run in their own terminal on the machine where `atr` will run. The command reads `atr_client_min_commit` from pre-flight output, locates uv's `direct_url.json` receipt, requires the canonical `github.com/apache/tooling-releases-client` origin and compares its `vcs_info.commit_id` through GitHub's public compare API without ATR credentials. An `ahead` or `identical` client passes; `behind`, `diverged`, a missing client or receipt, a non-canonical receipt, an invalid baseline, a receipt without a commit, or compare HTTP 404/422 blocks. Network errors, timeouts, rate limits, server errors and other unavailable or inconclusive compares warn with a manual-check URL, while an unset, empty or placeholder baseline skips explicitly.
   When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
+  The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
+  a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
+  The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and

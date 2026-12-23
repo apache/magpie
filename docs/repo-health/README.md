@@ -18,6 +18,7 @@
     - [`dependency-license-audit` (experimental)](#dependency-license-audit-experimental)
     - [`hardening-audit` (experimental)](#hardening-audit-experimental)
     - [`hardening-apply` (experimental)](#hardening-apply-experimental)
+    - [`hardening-guide` (experimental)](#hardening-guide-experimental)
   - [Status](#status)
   - [Adopter contract](#adopter-contract)
   - [Cross-references](#cross-references)
@@ -267,17 +268,36 @@ It then filters the catalogue by `applies_to`, so a repository that is not ASF n
 Every measure has a priority level from `critical` to `exemplary`, and the project type (`quiet`, `active`, `publishing`, `infrastructure`) suggests how far to go:
 [Hardening levels](hardening-levels.md) explains both and how to choose.
 
-The file checks read the local checkout through `repo-hardening-check-files` ([tool](../../tools/repo-hardening/README.md#file-checks)), the GitHub settings checks read saved vetted-ops reads through `repo-hardening-check-api` ([tool](../../tools/repo-hardening/README.md#api-checks)), and the cloud checks use the provider-neutral contract and adapters through `vetted-op-cloud` ([tool](../../tools/repo-hardening/README.md#cloud-contract)).
+The file checks read the local checkout through `repo-hardening-check-files` ([tool](../../tools/repo-hardening/README.md#file-checks)), the GitHub settings checks read saved vetted-ops reads through `repo-hardening-check-api` ([tool](../../tools/repo-hardening/README.md#api-checks)), and the cloud evaluator decides the cloud measures from the provider-neutral contract and adapters, which read through `vetted-op-cloud` ([tool](../../tools/repo-hardening/README.md#cloud-contract)); the audit does not run it yet (see the known limits below).
 `workflow-security-audit --hardening-json` supplies the zizmor workflow evidence.
 `repo-hardening-report` combines the results with opt-outs and priorities, prints the summary and the requests grouped by recipient, and records the run in `repo-health-state.json` ([tool](../../tools/repo-hardening/README.md#results-summary-and-state)).
 The shared pre-flight suggests the next audit when the interval or the hardening fingerprint calls for one, and the optional CI template runs the file checks and zizmor weekly without opening anything.
 Read-only: it changes no file, setting or configuration, and reads, prints and sets no secret value.
 
+The audit-logging measures check that cloud administrative, secret and key operations are recorded into storage CI cannot change (H-CL-13 to H-CL-15),
+and that the GitHub organization audit log is streamed out of GitHub (H-MN-06, H-MN-07).
+Where another team runs the cloud logging, the cloud evaluator decides UNKNOWN with that owner named; a CI permission inside the project that can stop, narrow or redirect the logging is still a GAP.
+The GitHub streaming settings cannot be read, so their owner confirms them.
+A maintainer records an owner's confirmation in the `confirm` map of the committed configuration, and the audit then shows the row as PASS (confirmed) until the confirmation lapses;
+a confirmation in the personal layer is listed as not applied.
+`github_enterprise: false` or `owner_type: user` makes the streaming measures report nothing to check.
+
+Known limits of the cloud audit-logging reads:
+
+- The audit does not run the cloud adapters yet: no command passes their results to `repo-hardening-report`, so H-CL-01 to H-CL-08 and H-CL-13 to H-CL-15 show as UNKNOWN, checked outside the repository, wherever no file or API check covers them, and the UNKNOWN naming a central owner appears only once that path exists.
+- Azure Key Vaults cannot be named in the configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
+- An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
+- The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
+- Bucket policies on the log bucket are not read, so a policy that lets an identity delete or overwrite logs is not found.
+- On Google Cloud the CI-permission checks map a fixed list of predefined roles to the permissions that can disable the logging.
+  A custom role is UNKNOWN, and other predefined roles that hold those permissions, such as folder-level IAM roles, are not recognised yet.
+- On Azure the role-assignment read includes assignments inherited from management groups, so a CI role assigned above the subscription counts; the CI-permission checks still map only a fixed list of built-in roles, and a custom role is UNKNOWN.
+
 Under `asf`, `.asf.yaml` is read as the declared state beside the GitHub API and differences are listed on H-ASF-03.
 The [`.asf.yaml` capability table](../designs/2026-12-12-repo-hardening.md#what-asfyaml-manages) lists what `.asf.yaml` can express and what goes through an INFRA ticket instead; the design's [catalogue](../designs/2026-12-12-repo-hardening.md#catalogue) links the per-measure check pages.
 
 **Adopter contract**: reads `<project-config>/repo-health-config.md`
-(`repo_health.hardening`) for the recorded management model, opt-outs, priorities and configured cloud providers,
+(`repo_health.hardening`) for the recorded management model, opt-outs, owners' confirmations, priorities, `github_enterprise`, `owner_type` and configured cloud providers,
 and `<project-config>/project.md` for `organization` and `<upstream>`.
 The admin check runs through the `repo-viewer-permissions` vetted-ops read under the `repo-hardening-audit` caller, and cloud reads use the `repo-hardening-audit` caller's cloud grant.
 
@@ -301,9 +321,22 @@ Turns the GAP measures of a `repo-hardening-audit` summary into changes, followi
 
 ---
 
+<a id="repo-hardening-guide-experimental"></a>
+### `hardening-guide` (experimental)
+
+Walks a maintainer through hardening one measure at a time, at the depth of explanation they choose, and hands the chosen measures to `hardening-apply`.
+It asks how much the maintainer wants explained, works out the project type and target level, runs the audit, plans the open measures by priority, and for each one explains what it protects, what skipping it risks and what can break when it is turned on.
+It can be paused at any question and resumed in a later session, in any agent: the session is the `hardening_guide` block of `repo-health-state.json`, kept through `repo-hardening-guide` ([tool](../../tools/repo-hardening/README.md#guided-sessions)), and a resumed plan is reconciled with a fresh audit first.
+Use it when `hardening-audit`'s table is too much at once; [Hardening guide](hardening-guide.md) says when to use which and how pausing works.
+It changes nothing itself: every change goes through `hardening-apply` with that skill's confirmations.
+
+**Adopter contract**: the same as `hardening-audit` and `hardening-apply`, through the skills it runs; it adds no configuration of its own.
+
+---
+
 ## Status
 
-**Experimental.** All ten skills shipped. No adopter-pilot evaluation
+**Experimental.** All skills shipped. No adopter-pilot evaluation
 has run end-to-end yet; shape may change between framework versions.
 
 To provide pilot feedback, copy
@@ -378,6 +411,13 @@ repo_health:
     share_state: false
     # Opt-outs require a reason and may carry an until date (YYYY-MM-DD).
     opt_out: {}
+    # Owners' confirmations of confirmable measures: {by, date, until}; committed copy only.
+    # Example: {H-MN-06: {by: "enterprise-owners", date: 2026-12-22}}
+    confirm: {}
+    # false: no GitHub Enterprise Cloud, so H-MN-06 and H-MN-07 have nothing to check.
+    github_enterprise: null
+    # user | organization; user: H-MN-06 and H-MN-07 have nothing to check.
+    owner_type: null
     opt_out_categories: []
     priority_overrides: {}
     # quiet | active | publishing | infrastructure: suggests the target level.

@@ -1,4 +1,5 @@
 {
+  "description": "Blob write across the whole subscription. A data-plane role, so the audit-logging measures stay as in the baseline; Contributor would also grant diagnostic-settings writes and fail H-CL-15.",
   "responses": [
     {
       "operation": "az-role-assignment-list",
@@ -11,7 +12,7 @@
           "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
         },
         {
-          "roleDefinitionName": "Contributor",
+          "roleDefinitionName": "Storage Blob Data Contributor",
           "scope": "/subscriptions/00000000-0000-0000-0000-000000000001"
         }
       ]
@@ -28,7 +29,7 @@
           "effect": "allow"
         },
         {
-          "action_or_role": "Contributor",
+          "action_or_role": "Storage Blob Data Contributor",
           "resources": [
             "/subscriptions/00000000-0000-0000-0000-000000000001"
           ],

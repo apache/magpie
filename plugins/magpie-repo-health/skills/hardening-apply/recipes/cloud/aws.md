@@ -488,7 +488,217 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Plan for drift
         run: terraform -chdir=cloud/workload plan -lock=false -detailed-exitcode
+```
+
+## H-CL-13: Record administrative and identity operations in all regions
+
+Layer: access
+Target: cloud/access/h-cl-13-audit-trail.tf
+Format: hcl
+
+Declare one multi-region CloudTrail trail with global service events and log file validation that records every management event, reads and writes.
+Exclude no event source: KMS calls and Secrets Manager reads are management events, and H-CL-14 relies on them.
+The trail delivers to the locked bucket of the H-CL-15 recipe; where that measure already passes, point `s3_bucket_name` at the existing log bucket instead and drop the `depends_on` line, which names the H-CL-15 bucket policy.
+The first copy of management events in an account is not billed.
+An administrator applies this file through single sign-on; it belongs to the access layer, never to the workload layer that CI applies.
+Where the organization already runs an AWS Organizations trail that records these events, skip this file: ask the trail's owner to confirm it, then record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+resource "aws_cloudtrail" "audit" {
+  name                          = "${var.name_prefix}-audit"
+  s3_bucket_name                = aws_s3_bucket.audit_log.id
+  is_multi_region_trail         = true
+  include_global_service_events = true
+  enable_log_file_validation    = true
+  enable_logging                = true
+
+  # Every management event, reads and writes; no exclude_management_event_sources,
+  # so KMS events stay recorded.
+  event_selector {
+    read_write_type           = "All"
+    include_management_events = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.audit_log]
+}
+```
+
+## H-CL-14: Record secret, key and publishing writes
+
+Layer: access
+Target: cloud/access/h-cl-14-data-events.tf
+Format: hcl
+
+Secret and key reads and writes are management events, so the H-CL-13 trail already records them.
+Add CloudTrail data events, write-only, for each bucket that receives published content, the buckets H-CL-06 protects.
+A second trail carries only these data events, so the management events of the first are not recorded and billed twice.
+CloudTrail data events are billed per event; writes to publishing storage are usually rare, which keeps the cost low, while logging reads of a public download bucket would cost much and show little.
+Both trails deliver to the locked bucket of the H-CL-15 recipe; where that measure already passes, point `s3_bucket_name` at the existing log bucket and drop the `depends_on` line.
+An administrator applies this file through single sign-on.
+Where an organization trail already records these writes, confirm it with its owner as the H-CL-13 recipe describes instead.
+
+```hcl
+variable "publishing_buckets" {
+  description = "Names of the S3 buckets that receive published content."
+  type        = list(string)
+}
+
+resource "aws_cloudtrail" "publishing_writes" {
+  name                          = "${var.name_prefix}-publishing-writes"
+  s3_bucket_name                = aws_s3_bucket.audit_log.id
+  is_multi_region_trail         = true
+  include_global_service_events = true
+  enable_log_file_validation    = true
+  enable_logging                = true
+
+  event_selector {
+    read_write_type           = "WriteOnly"
+    include_management_events = false
+
+    data_resource {
+      type   = "AWS::S3::Object"
+      values = [for bucket in var.publishing_buckets : "arn:aws:s3:::${bucket}/"]
+    }
+  }
+
+  depends_on = [aws_s3_bucket_policy.audit_log]
+}
+```
+
+## H-CL-15: Keep audit logs where CI cannot change them
+
+Layer: access
+Target: cloud/access/h-cl-15-log-bucket.tf
+Format: hcl
+
+Declare the trails' bucket with versioning and S3 Object Lock in compliance mode under a default retention, and deny every CI role the actions that delete the logs, change the bucket, or stop, narrow or redirect the trails.
+The audit checks for `s3:Delete*` and `s3:PutBucket*` on the bucket, and `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` and `cloudtrail:PutEventSelectors` on the trails; the access layer keeps them out of the CI roles, and the explicit deny below is the guardrail.
+The lock is irreversible for what is already written: nobody, not even the account's root user, can shorten the retention or delete a log file before it ends.
+A retention set too long cannot be undone for anything already logged, and is paid for in storage; one set too short can be extended.
+The retention is the project's choice and has no default; keep the logs at least a year, because attacks are often found months after they began.
+These measures stop CI identities, not an administrator session, which can still stop or redirect the logging; a separate log-archive account that the project's own administrators cannot change is the next step.
+List the bucket under `buckets` in the `[cloud.aws]` section of the vetted-ops cloud policy, or the audit cannot read its lock and reports UNKNOWN.
+An administrator applies this file through single sign-on, before the trails that deliver to it.
+Where the logs land in a bucket of another account, such as an organization's log-archive account, confirm its protection with that account's owner and record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+variable "audit_log_bucket_name" {
+  description = "Name of the S3 bucket that receives the CloudTrail logs."
+  type        = string
+}
+
+variable "audit_log_retention_days" {
+  description = "Days each log file stays locked; files already written can never be unlocked sooner."
+  type        = number
+  validation {
+    condition     = var.audit_log_retention_days >= 1
+    error_message = "Object Lock needs a retention of at least one day."
+  }
+}
+
+data "aws_caller_identity" "current" {}
+
+resource "aws_s3_bucket" "audit_log" {
+  bucket              = var.audit_log_bucket_name
+  object_lock_enabled = true
+}
+
+resource "aws_s3_bucket_versioning" "audit_log" {
+  bucket = aws_s3_bucket.audit_log.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "audit_log" {
+  bucket = aws_s3_bucket.audit_log.id
+  rule {
+    default_retention {
+      mode = "COMPLIANCE"
+      days = var.audit_log_retention_days
+    }
+  }
+  depends_on = [aws_s3_bucket_versioning.audit_log]
+}
+
+resource "aws_s3_bucket_public_access_block" "audit_log" {
+  bucket                  = aws_s3_bucket.audit_log.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+data "aws_iam_policy_document" "audit_log_delivery" {
+  statement {
+    sid       = "CloudTrailAclCheck"
+    effect    = "Allow"
+    actions   = ["s3:GetBucketAcl"]
+    resources = [aws_s3_bucket.audit_log.arn]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+  statement {
+    sid       = "CloudTrailWrite"
+    effect    = "Allow"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.audit_log.arn}/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3:x-amz-acl"
+      values   = ["bucket-owner-full-control"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "audit_log" {
+  bucket = aws_s3_bucket.audit_log.id
+  policy = data.aws_iam_policy_document.audit_log_delivery.json
+}
+
+data "aws_iam_policy_document" "no_log_changes" {
+  statement {
+    sid       = "NoAuditLogBucketChanges"
+    effect    = "Deny"
+    actions   = ["s3:Delete*", "s3:PutBucket*"]
+    resources = [aws_s3_bucket.audit_log.arn, "${aws_s3_bucket.audit_log.arn}/*"]
+  }
+  statement {
+    sid    = "NoTrailChanges"
+    effect = "Deny"
+    actions = [
+      "cloudtrail:StopLogging",
+      "cloudtrail:DeleteTrail",
+      "cloudtrail:UpdateTrail",
+      "cloudtrail:PutEventSelectors",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "no_log_changes" {
+  for_each = local.github_environments
+  name     = "no-audit-log-changes"
+  role     = aws_iam_role.ci[each.key].id
+  policy   = data.aws_iam_policy_document.no_log_changes.json
+}
 ```
