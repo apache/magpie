@@ -58,6 +58,7 @@ Other harnesses use the installed plugin directory, for example `~/.claude/plugi
 With `--target pr:<N>`, pass `--repo` whenever `--repo-dir` is not a checkout of the PR's repository, such as an exported PR head: without it, `gh` infers the repository from the git remotes of `--repo-dir`, and an export has none.
 
 `run` reads the reviewer list from `adversarial-review.md` (`.apache-magpie-local/` first, then `.apache-magpie-overrides/`, under `--project-root`), or from `--reviewers codex,copilot`.
+A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error: it is not your personal choice, and a project's reviewers belong in `.apache-magpie-overrides/`.
 The model running the harness is skipped; `--self none` turns that off.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.

@@ -20,6 +20,8 @@
 (`.apache-magpie-overrides/`), whole file, not key by key. The personal layer
 is `.apache-magpie-local/` in a repository that adopted Magpie and
 `<git-common-dir>/apache-magpie/` in one that did not (see `layers.py`).
+A personal file the repository itself tracks is refused: it is the project's
+choice of reviewers, and would silently stand in for the user's own.
 
 The file is Markdown carrying one fenced ```yaml block. The runtime is
 stdlib-only, so this parses exactly the subset the documented shape uses — a
@@ -28,12 +30,13 @@ message naming the line, rather than guessing.
 """
 
 import re
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .backends import BACKENDS
-from .layers import config_layers
+from .layers import OVERRIDES_DIR, config_layers
 
 MODES = ("on-pr-create", "on-demand", "off")
 FILE_NAME = "adversarial-review.md"
@@ -130,9 +133,30 @@ def parse(text: str, source: Path) -> ReviewConfig:
     return ReviewConfig(mode, reviewers, timeout, models, source)
 
 
-def resolve(project_root: Path) -> ReviewConfig:
+def _tracked(path: Path, env: Mapping[str, str]) -> bool:
+    """Whether git tracks `path`; False where no repository's work tree holds it."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(path.parent), "ls-files", "--error-unmatch", "--", path.name],
+            capture_output=True,
+            env=dict(env),
+            check=False,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0
+
+
+def resolve(project_root: Path, env: Mapping[str, str]) -> ReviewConfig:
+    """The configuration for `project_root`; `env` is the tool's pinned git environment."""
     for layer in config_layers(project_root):
         path = layer / FILE_NAME
         if path.is_file():
+            if layer.name != OVERRIDES_DIR and _tracked(path, env):
+                raise ConfigError(
+                    f"{path}: this repository tracks the file, so it is not your personal configuration; "
+                    f"a project's reviewers belong in {OVERRIDES_DIR}/{FILE_NAME}. "
+                    "Remove it, or name the reviewers yourself with --reviewers and another --project-root"
+                )
             return parse(path.read_text(encoding="utf-8"), path)
     return ReviewConfig()
