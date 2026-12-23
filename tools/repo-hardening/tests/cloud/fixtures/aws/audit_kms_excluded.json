@@ -1,0 +1,19 @@
+{
+  "responses": [
+    {
+      "operation": "aws-cloudtrail-get-event-selectors",
+      "params": {"trail": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit"},
+      "result": {
+        "TrailARN": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit",
+        "EventSelectors": [
+          {
+            "ReadWriteType": "All",
+            "IncludeManagementEvents": true,
+            "DataResources": [{"Type": "AWS::S3::Object", "Values": ["arn:aws:s3:::acme-widget-live/"]}],
+            "ExcludeManagementEventSources": ["kms.amazonaws.com"]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -549,6 +549,8 @@ committed version with drift detection.
   them silently.
 - **One committed skill, no submodules, no vendored framework copies.**
   The snapshot lives in a gitignored `.apache-magpie/`.
+  The one committed skill, `magpie-setup`, is copied out of it as real files (`cp -RL`):
+  `skills/setup` is a symlink there, and a copied link would point at nothing (#3239).
 - **`.agents/skills/` is the canonical home** for framework-skill
   symlinks (the path shared by Codex, Cursor, Antigravity, Copilot, Pi, Goose, …);
   every other agent dir (`.claude/skills/`, `.github/skills/`, holdouts)

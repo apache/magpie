@@ -10,6 +10,7 @@
   - [After an update](#after-an-update)
   - [Linked worktrees](#linked-worktrees)
   - [Kiro without a snapshot](#kiro-without-a-snapshot)
+  - [Freehand without a snapshot](#freehand-without-a-snapshot)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -23,7 +24,7 @@ never from the project's `.apache-magpie/` snapshot:
 ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
 ```
 
-`<harness>` is `claude`, `codex`, `copilot`, `grok` or `kiro`.
+`<harness>` is `claude`, `codex`, `copilot`, `freehand`, `grok` or `kiro`.
 The copy holds the engine and every plugin's skills (their guards, `SKILL.md` and other files) of `<version>`,
 and a `STAGED` file recording the version, the source directory, its git commit and the time.
 
@@ -142,7 +143,21 @@ t="$(mktemp -d)" && git clone --quiet --depth 1 --branch <tag> https://github.co
 Or use the SHA-512-verified release source archive, with the `svn-zip` command in [Stage a version](#stage-a-version) and `kiro` as the harness.
 After an upgrade, stage the new tag the same way: `current` moves to it only once the new copy is in place.
 
+## Freehand without a snapshot
+
+Freehand reads its user-only `pre_bash` hook from `~/.freehand/config.json`, so it has no project snapshot from which to load the guard engine.
+The [hook recipe](../../tools/agent-guard/README.md#freehand) loads the copy that `~/.local/share/apache-magpie/freehand/agent-guard/current` names and refuses every command when `current` is missing or invalid, its copy is not staged, `magpie-python` is unavailable, or the engine fails to run.
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides the staged copy.
+
+Stage the copy in your own terminal from a clone of the release tag you installed (`<version>` is the version in that tag's `pyproject.toml`):
+
+```bash
+t="$(mktemp -d)" && git clone --quiet --depth 1 --branch <tag> https://github.com/apache/magpie "$t/magpie" \
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" --version <version> freehand; rm -rf "$t"
+```
+
+Or use the SHA-512-verified release source archive, with the `svn-zip` command in [Stage a version](#stage-a-version) and `freehand` as the harness.
+After an upgrade, stage the new tag the same way: `current` changes only after the new copy is in place.
+
 The staged copy is protected only by being read-only.
-An agent that can write to your home directory could still change it,
-so full protection against tampering needs the whole agent inside a sandbox
-([`tools/agent-isolation`](../../tools/agent-isolation/), a container or a VM).
+An agent that can write to your home directory could still change it, so full protection against tampering needs the whole agent inside a sandbox ([`tools/agent-isolation`](../../tools/agent-isolation/), a container or a VM).

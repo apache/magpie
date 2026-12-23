@@ -1506,3 +1506,81 @@ def test_lefthook_framework_path_comparison_ignores_case(monkeypatch):
     monkeypatch.setattr(agent_guard, "_run", fake_run(hooks_path_stub(FRAMEWORK_HOOKS.upper())))
     reason = dispatch("lefthook install --force")
     assert reason and "lefthook-hooks-path" in reason
+
+
+# --- the spellings gh accepts for the same call ---------------------------- #
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr new --title "Fix path traversal" --body x',
+        'gh pr create -dt "Fix path traversal" -b x',
+        'gh pr create -t x -db "Fix path traversal"',
+        'gh pr create -t x -dwb"Fix path traversal"',
+        "gh pr create -t x -dF {body}",
+        "gh pr create -t x -dF{body}",
+    ],
+)
+def test_security_language_is_read_in_every_spelling(tmp_path, command):
+    body = tmp_path / "body.md"
+    body.write_text("Fixes a path traversal.\n")
+    reason = dispatch(command.format(body=body))
+    assert reason and "security-language" in reason and "path traversal" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create -t x --body-file -",
+        "gh pr create -t x -dF -",
+        "gh pr create -t x -F /dev/stdin",
+        "MAGPIE_ALLOW_MENTIONS=1 gh pr edit 5 --body-file -",
+        "gh pr create --fill",
+        "gh pr create -f",
+        "gh pr create -df",
+        "gh pr create --fill-first --title x",
+        "gh pr create --fill-verbose --body x",
+    ],
+)
+def test_security_language_refuses_text_it_cannot_read(command):
+    reason = dispatch(command)
+    assert reason and "security-language" in reason and "cannot be checked" in reason
+    assert dispatch(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}") is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create --fill --title x --body y",
+        "gh pr create -t x -b y --draft",
+        "gh pr create -t -df -b y",  # `-df` is the title
+        "gh pr edit 5 --add-label area:docs",
+        "gh pr create --web",
+    ],
+)
+def test_security_language_lets_readable_text_through(command):
+    assert dispatch(command) is None
+
+
+def test_mark_ready_without_a_number_checks_the_current_pull_request(monkeypatch):
+    def handler(args):
+        if args[:3] == ["gh", "repo", "view"]:
+            return "o/r"
+        if args[:3] == ["gh", "pr", "view"] and "number" in args:
+            return "5"
+        return _mark_ready_handler("2")(args)
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch('gh pr edit --add-label "ready for maintainer review"')
+    assert reason and "awaiting approval" in reason
+
+
+@pytest.mark.parametrize("repo", ["", " --repo o/r"])
+def test_mark_ready_refuses_a_pull_request_it_cannot_name(monkeypatch, repo):
+    def handler(args):
+        return "o/r" if args[:3] == ["gh", "repo", "view"] else None
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch(f'gh pr edit{repo} --add-label "ready for maintainer review"')
+    assert reason and "which pull request" in reason

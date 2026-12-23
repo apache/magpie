@@ -767,6 +767,23 @@ def _allowed_read_subpath(path: str) -> bool:
     return any(_under(path, _normalise(allowed)) for allowed in ALLOWED_READ_SUBPATHS)
 
 
+def _glob_reaches(entry: str, target: str) -> bool:
+    """Whether a glob ``entry`` can match ``target``, a directory above it or a
+    path inside it, compared segment by segment (``~/*`` matches ``~/.ssh``).
+    An absolute pattern (``/Users/*/.ssh``) is compared with the real home path.
+    Entries without a glob are compared as paths instead."""
+    if not _has_glob(entry):
+        return False
+    if entry.startswith("/") and target.startswith("~/"):
+        target = _normalise(os.path.expanduser("~")) + target[1:]
+    for given, wanted in zip(entry.split("/"), target.split("/"), strict=False):
+        if given == "**":
+            return True
+        if not fnmatch.fnmatchcase(wanted, given):
+            return False
+    return True
+
+
 def _deny_covers(entry: str, target: str) -> bool:
     """Whether a denyRead ``entry`` hides ``target``: the entry is the target
     or an ancestor of it, segment by segment (globs allowed; a ``<uid>``
@@ -975,6 +992,12 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
 
     if sandbox.get("enabled") is not True:
         errors.append("sandbox.enabled: must be true")
+    if sandbox.get("enableWeakerNestedSandbox"):
+        errors.append(
+            "sandbox.enableWeakerNestedSandbox: must not be set (it drops most of the sandbox's isolation)"
+        )
+    if settings.get("disableAllHooks"):
+        errors.append("disableAllHooks: must not be set (it switches off agent-guard and every other hook)")
 
     fs_settings = sandbox.get("filesystem")
     perms_settings = settings.get("permissions")
@@ -1143,8 +1166,10 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 )
 
         allow_read = _normalised_set(fs.get("allowRead", []) or [])
+        # Absolute spellings of home paths count as their `~` form.
+        read_home = {_tilde_form(e) for e in allow_read}
         for forbidden in FORBIDDEN_ALLOW_READ:
-            if _normalise(forbidden) in allow_read:
+            if _normalise(forbidden) in read_home:
                 errors.append(
                     f"sandbox.filesystem.allowRead: must not contain {forbidden!r} (credential/root path)"
                 )
@@ -1152,7 +1177,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         # `~/.ssh/id_ed25519` hands over the key although it is not `~/.ssh`.
         # `~/` and `/` stay exact-match only, since every path is under them,
         # and the Docker CLI sub-trees are the one intended exception.
-        for entry in allow_read:
+        for entry in read_home:
             for forbidden in FORBIDDEN_ALLOW_READ:
                 root = _normalise(forbidden)
                 if root in ("~", "/") or entry == root:
@@ -1182,6 +1207,26 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     errors.append(
                         f"sandbox.filesystem.denyRead: must contain {nested!r}, since allowRead "
                         f"{entry!r} would otherwise open it (credential path)"
+                    )
+
+        # The sandbox also takes globs, which name a credential path without
+        # spelling it.
+        for key, credential_roots in (
+            ("allowRead", (*FORBIDDEN_ALLOW_READ, *NESTED_CREDENTIAL_DENY_READ)),
+            ("allowWrite", FORBIDDEN_ALLOW_WRITE),
+        ):
+            for entry in sorted({_tilde_form(e) for e in _normalised_set(fs.get(key, []) or [])}):
+                if key == "allowRead" and _allowed_read_subpath(entry):
+                    continue
+                reached = sorted(
+                    root
+                    for root in map(_normalise, credential_roots)
+                    if root not in ("~", "/") and _glob_reaches(entry, root)
+                )
+                if reached:
+                    errors.append(
+                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {reached[0]!r} "
+                        "(credential path); name the directories you need"
                     )
 
         allow_write = _normalised_set(fs.get("allowWrite", []) or [])
@@ -1275,12 +1320,14 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
             )
             if bare or (inner is not None and _runs_anything(inner, writable)):
                 errors.append(f"permissions.allow: {rule!r} approves every shell command without a prompt")
-            if (
-                inner is not None
-                and inner.split()
-                and inner.split()[:2] == ["gh", "api"]
-                and (len(inner.split()) == 2 or inner.split()[2] in ("*", "graphql"))
-            ):
+            # Claude Code's legacy prefix form `cmd:*` means the same as `cmd *`.
+            words = (inner[:-2] + " *" if inner.endswith(":*") else inner).split() if inner else []
+            if words in (["gh"], ["gh", "*"]):
+                errors.append(
+                    f"permissions.allow: {rule!r} approves every gh command without a prompt, writes "
+                    "included; allow the read subcommands one by one"
+                )
+            if words[:2] == ["gh", "api"] and (len(words) == 2 or words[2] in ("*", "graphql")):
                 errors.append(
                     f"permissions.allow: {rule!r} approves `gh api` calls that can write "
                     "(a GraphQL mutation, or any REST method) without a prompt; "

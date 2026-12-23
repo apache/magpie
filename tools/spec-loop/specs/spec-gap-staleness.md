@@ -223,8 +223,8 @@ test -f tools/spec-loop/PROMPT_update.md
 - **The existing bullets still need a backfill.** Annotating is manual and
   independent of the checks, and it is under way: `spec-validate` reports
   each Known-gap bullet with no close condition as a SOFT advisory.
-  Its last run in this sync counted 33 across 11 specs, none of them this one;
-  it was 74 across 23 specs at the start of the same sync.
+  The latest sync counted 31 across 11 specs, none of them this one,
+  down from 74 across 23 specs when the backfill started.
   <!-- gap-closes-when: none (narrative) -->
 - **The HARD count check landed with its reconciliation.** On the day it
   shipped it fired, as acceptance criterion 7 requires, on the repo-health

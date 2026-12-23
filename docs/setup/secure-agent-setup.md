@@ -1868,12 +1868,21 @@ the wrapper is sourced, you can alias `claude` to it so every plain
 alias claude='claude-iso'
 ```
 
-The wrapper resolves the underlying binary via shell-aware path lookup
-(`type -P` in bash, `whence -p` in zsh) rather than `command -v`, so
-the alias does not loop back into itself. Each launch prints a dim
+The wrapper looks for the underlying binary among the files on `PATH`
+rather than with `command -v`, so the alias does not loop back into
+itself. Each launch prints a dim
 one-line banner on stderr (`[claude-iso] running in isolated env (…)`)
 so it is obvious which mode the agent is starting in. To bypass the
 alias for a single invocation, use `command claude …` or `\claude …`.
+
+The binary is resolved like the wrapper's other commands (`git`, Goose's `node`), never from a directory the session can write:
+the launch directory and the directories above it (home, its parents and system install locations such as `/usr` and `/opt/homebrew` aside), temporary directories and `~/.cache`.
+Both the `PATH` directory and the file it leads to count.
+A match in one of those, such as a project's `node_modules/.bin/claude`, is passed over for the next one on `PATH`;
+when there is no other, the launch stops with status 126 and names the path it refused.
+Install the command outside those directories, for example in `~/.local/bin`.
+A session started in the home directory can write all of it, `~/.local/bin` included.
+The launch then still takes a command from there when `PATH` has no other, with a warning; start in a project directory instead.
 
 The trade-off is the same one as any "shadow the binary with a safer
 wrapper" pattern: a session you forgot to start in a tracker checkout

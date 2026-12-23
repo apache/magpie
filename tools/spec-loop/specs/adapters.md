@@ -16,7 +16,7 @@ source: >
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
-  tools/asf-security-dash/.
+  tools/asf-security-dash/, tools/report-store/.
 acceptance:
   - Project-specific integrations live behind adapter modules, not
     hardcoded into skills.
@@ -278,7 +278,8 @@ by swapping the adapter, not the skill.
   user, and refuses with exit 4 when that entry's action differs, so another
   writer's entry is never overwritten), `fold` (moves one legacy bot comment
   into the rollup with its own date and author, then deletes it; refuses to
-  fold the rollup itself), `list`, and `latest`.
+  fold the rollup itself, or text that would not stay one entry: an unpaired
+  `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a
@@ -340,6 +341,12 @@ by swapping the adapter, not the skill.
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
+- `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
+  `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
+  Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:
+  a report built from a private source goes only to a `private` store, and otherwise stays a local file.
+  The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
+  the operations are in [vetted-command-surface.md](vetted-command-surface.md).
 - `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.

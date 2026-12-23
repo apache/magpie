@@ -166,6 +166,9 @@ code lands.
   run, and a failed outcome cannot propose a staging label.
   `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
   When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
+  The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
+  a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
+  The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and

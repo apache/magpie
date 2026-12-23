@@ -393,10 +393,10 @@ def _deny_opening_directory(monkeypatch: pytest.MonkeyPatch, denied: str) -> Non
     macOS sandbox refuses the account home while allowing a checkout under it by full path."""
     real_open = os.open
 
-    def fake_open(path: Any, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
-        if dir_fd is not None and path == denied and flags & os.O_DIRECTORY:
+    def fake_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        if kwargs.get("dir_fd") is not None and path == denied and flags & os.O_DIRECTORY:
             raise PermissionError(errno.EPERM, "Operation not permitted", path)
-        return real_open(path, flags, mode, dir_fd=dir_fd)
+        return real_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", fake_open)
 
