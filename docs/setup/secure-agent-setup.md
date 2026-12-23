@@ -2630,9 +2630,9 @@ another when several are open across worktrees and repos:
   `<repo>/<worktree>` for another repository);
 - **the git branch**, with a dirty marker and ahead/behind against the
   upstream — read from local refs only, no network (changes inside
-  submodules are not counted); `?` in place of the
-  dirty marker means the check was skipped because the repository's
-  config sets a command;
+  submodules are not counted, and a partial clone fetches nothing);
+  `?` in place of the dirty marker means the check was skipped
+  because the repository's config sets a command, or that it failed;
 - **the PR**, number and title, from one cached `gh pr view` per
   branch;
 - **the model**.
