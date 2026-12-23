@@ -417,19 +417,24 @@ def test_cli_utf16le_preflight_returns_blocker_result(
 
 def test_all_six_atr_skill_preflights_keep_the_blocking_guard() -> None:
     root = Path(__file__).resolve().parents[3]
-    shared = root / "docs/release-management/atr-client-preflight.md"
+    shared = root / "plugins/magpie-release-management/atr-client-preflight.md"
     assert shared.is_file(), f"missing shared ATR client pre-flight: {shared}"
     for skill in ("rc-cut", "vote-draft", "vote-tally", "promote", "archive-sweep", "keys-sync"):
         path = root / "plugins/magpie-release-management/skills" / skill / "SKILL.md"
         assert path.is_file(), f"missing ATR-backed skill: {path}"
         text = path.read_text(encoding="utf-8")
-        assert "atr-client-preflight.md" in text, f"{path} lost the link to the ATR client check"
+        assert "(../../atr-client-preflight.md)" in text, f"{path} lost the shipped ATR client check"
         assert re.search(r"Before (emitting )?any `atr` command", text), f"{path} lost the ATR client guard"
         assert re.search(r"stop on (any blocker|its blockers)", text), (
             f"{path} no longer stops on an ATR client blocker"
         )
     shared_text = shared.read_text(encoding="utf-8")
+    assert "release-management atr-client check" in shared_text, "the shipped reference lost the command"
     assert "in their own terminal" in shared_text, "the shared check no longer hands the check to the RM"
     assert "same machine and in the same environment where they will run `atr`" in shared_text, (
         "the shared check no longer names the RM's `atr` environment"
+    )
+    rc_cut = (root / "plugins/magpie-release-management/skills/rc-cut/SKILL.md").read_text(encoding="utf-8")
+    assert "do not emit the first `atr` command until the checker result comes back" in rc_cut, (
+        "rc-cut no longer waits for the ATR client checker before its first ATR command"
     )
