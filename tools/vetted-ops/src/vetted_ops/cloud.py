@@ -21,6 +21,7 @@
 ``vetted-op-cloud list-ops``
 ``vetted-op-cloud policy``
 ``vetted-op-cloud --caller <name> [--scope <id>] [--dry-run] <operation> [name=value …]``
+``vetted-op-cloud --caller <name> [--scope <id>] batch <plan.json> --save <name>``
 
 The catalogue is closed: every operation is a fixed argv template for `aws`,
 `gcloud` or `az`, executed without a shell. It holds read calls only, so there
@@ -44,6 +45,8 @@ is no write to refuse; an operation the catalogue does not name is refused.
   single sign-on (IAM Identity Center, a person's gcloud login used through
   service-account impersonation, an Entra ID login) and refuses stored keys,
   key files and client secrets, naming the login command instead.
+- ``batch`` runs a plan of such calls, each checked as a single call would be,
+  and saves their filtered outputs to one file (`cloud_batch`).
 """
 
 import argparse
@@ -70,6 +73,9 @@ EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_POLICY = 3
 EXIT_COMMAND = 4
+
+#: The operation name that runs a plan of reads (`cloud_batch`) instead of one read.
+BATCH = "batch"
 
 PROVIDERS = ("aws", "gcp", "azure")
 #: The CLI each provider's operations run.
@@ -1570,37 +1576,71 @@ def redact_stderr(raw: bytes) -> str:
     return out + "\n" if out else ""
 
 
-def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = ()) -> int:
-    """Run ``argv`` without a shell in the provider's environment and print the filtered output.
+#: One read's result: its exit status, its filtered output (empty on failure), and its raw error output.
+ReadOutcome = tuple[int, str, bytes]
 
-    The CLI runs by the absolute path `resolve_cli` found, never by its bare name.
+
+def open_session(scope: Scope, forbidden: Iterable[Path] = ()) -> tuple[dict[str, str], str]:
+    """The environment and the CLI's absolute path for ``scope``, after its session and scope checks.
+
+    Builds the minimal environment (`cloud_env`), finds a safe CLI (`resolve_cli`),
+    confirms the login (`confirm_session`) and, for Azure, the tenant and
+    subscription (`confirm_azure_scope`). Raises `CloudError` to refuse.
     """
     forbidden = list(forbidden)
-    env = cloud_env(op.provider, network=scope.network, forbidden=forbidden)
-    binary = resolve_cli(argv[0], env["PATH"], scope.cli, forbidden)
+    env = cloud_env(scope.provider, network=scope.network, forbidden=forbidden)
+    binary = resolve_cli(BINARIES[scope.provider], env["PATH"], scope.cli, forbidden)
     confirm_session(scope, env, binary)
-    if op.provider == "azure":
+    if scope.provider == "azure":
         confirm_azure_scope(scope, env, binary)
+    return env, binary
+
+
+def execute(op: CloudOp, argv: list[str], scope: Scope, binary: str, env: Mapping[str, str]) -> ReadOutcome:
+    """Run the built ``argv`` with the CLI at ``binary``, without a shell, in ``env``.
+
+    The session must already be confirmed (`open_session`). A zero exit returns
+    the filtered output (`filter_output`), and output that is not JSON raises
+    `CloudError` without quoting it; a failure returns its status and raw stderr,
+    which only `redact_stderr` may turn into text for the caller.
+    """
+    if op.provider != scope.provider:
+        raise CloudError(f"{op.name!r} is a {op.provider} operation, not {scope.provider}")
     done = subprocess.run(
         [binary, *argv[1:]],
         shell=False,
-        env=env,
+        env=dict(env),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         check=False,
     )
     if done.returncode != 0:
-        sys.stderr.write(redact_stderr(done.stderr))
-        print(f"{PROG}: {argv[0]} exited {done.returncode}", file=sys.stderr)
+        return done.returncode, "", done.stderr
+    try:
+        out = filter_output(op, done.stdout)
+    except UnicodeDecodeError:
+        raise CloudError(f"{op.name!r} did not print UTF-8; its output is not shown") from None
+    return EXIT_OK, out, done.stderr
+
+
+def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = ()) -> int:
+    """Run ``argv`` without a shell in the provider's environment and print the filtered output.
+
+    The CLI runs by the absolute path `resolve_cli` found, never by its bare name.
+    """
+    env, binary = open_session(scope, forbidden)
+    try:
+        status, out, stderr = execute(op, argv, scope, binary, env)
+    except CloudError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_COMMAND
+    if status != 0:
+        sys.stderr.write(redact_stderr(stderr))
+        print(f"{PROG}: {argv[0]} exited {status}", file=sys.stderr)
         print(
             f"{PROG}: if the session has expired, log in again in your own terminal: {login_command(scope, env)}",
             file=sys.stderr,
         )
-        return EXIT_COMMAND
-    try:
-        out = filter_output(op, done.stdout)
-    except (CloudError, UnicodeDecodeError) as exc:
-        print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_COMMAND
     if out:
         print(out)
@@ -1627,15 +1667,29 @@ def main(argv: list[str] | None = None) -> int:
         "--scope", help="the account, project or subscription to use, when the policy lists several"
     )
     parser.add_argument("--dry-run", action="store_true", help="print the argv that would run, then exit")
-    parser.add_argument("operation", nargs="?", help="operation name, or 'list-ops' / 'policy'")
-    parser.add_argument("params", nargs="*", help="operation parameters, as name=value")
+    parser.add_argument(
+        "--save", metavar="NAME", help="with batch only: the file under <workspace>/saved/ the reads go to"
+    )
+    parser.add_argument("operation", nargs="?", help="operation name, or 'list-ops' / 'policy' / 'batch'")
+    parser.add_argument("params", nargs="*", help="operation parameters, as name=value; for batch, the plan")
     args = parser.parse_args(raw)
+    batch = args.operation == BATCH
 
     if args.operation in (None, "list-ops"):
         _list_ops()
         return EXIT_OK
 
-    for option in ("--caller", "--scope"):
+    if batch and (args.dry_run or args.save is None or len(args.params) != 1):
+        print(
+            f"{PROG}: usage: {PROG} --caller <name> [--scope <id>] {BATCH} <plan.json> --save <name>",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not batch and args.save is not None:
+        print(f"{PROG}: --save is accepted only with {BATCH}", file=sys.stderr)
+        return EXIT_USAGE
+
+    for option in ("--caller", "--scope", "--save"):
         if sum(1 for a in raw if a == option or a.startswith(f"{option}=")) > 1:
             print(f"{PROG}: refused: {option} given more than once", file=sys.stderr)
             return EXIT_POLICY
@@ -1656,6 +1710,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.caller:
         print(f"{PROG}: --caller is required for any operation", file=sys.stderr)
         return EXIT_USAGE
+
+    if batch:
+        # Imported here: cloud_batch imports this module.
+        from . import cloud_batch, ops
+
+        try:
+            return cloud_batch.run_batch(args.params[0], args.save, config, args.caller, args.scope)
+        except (CloudError, ConfigError, ops.ParamError) as exc:
+            print(f"{PROG}: refused: {exc}", file=sys.stderr)
+            return EXIT_POLICY
 
     try:
         op = resolve(args.operation)
