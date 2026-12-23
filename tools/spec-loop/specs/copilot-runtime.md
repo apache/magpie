@@ -120,8 +120,11 @@ machine and the other on shared cloud infrastructure.
   a short option with its value attached (`-n5`, `-U3`, `-L10,20`) counts
   only where the subcommand lists the option and only when the value is a
   count or a line range, so `-nfoo` or `-L:main` is prompted (#3053);
+  an option whose value is the next word is prompted when that word is missing or starts with `-`;
+  `git diff` is prompted when a word may name a path outside the working directory
+  (absolute, `~`, `=name`, or a `..` component);
   it also needs the event's absolute
-  `cwd`, where `git config` (includes followed) shows no repository,
+  `cwd`, inside a repository, where `git config` (includes followed) shows no repository,
   worktree or command-line key that runs a program (`core.fsmonitor`, a
   pager, an external diff, textconv or filter driver, `gpg.program`,
   `log.showSignature`), the user's own global and system config aside;
