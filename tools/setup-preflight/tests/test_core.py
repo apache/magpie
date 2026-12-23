@@ -155,6 +155,96 @@ def test_an_untrusted_marketplace_url_runs_nothing(project: Path) -> None:
     assert codes(found) == ["untrusted-marketplace"]
 
 
+def _define_marketplace(path: Path, entry: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    known = {"apache-magpie": entry}
+    data = known if path.name == "known_marketplaces.json" else {"extraKnownMarketplaces": known}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+OFFICIAL = {"source": {"source": "github", "repo": "apache/magpie"}}
+
+
+@pytest.fixture
+def claude_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "claude-home"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    return home
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json", "known_marketplaces.json"])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"source": {"source": "github", "repo": "someone/magpie"}},
+        {"source": {"source": "git", "url": "https://github.com/apache/magpie.git"}},
+        {"source": {"source": "directory", "path": "/x"}},
+        None,
+    ],
+)
+def test_another_definition_of_the_marketplace_name_runs_nothing(
+    project: Path, claude_home: Path, name: str, entry: object
+) -> None:
+    write_lock(project, MARKETPLACE)
+    base = claude_home / "plugins" if name.startswith("known") else project / ".claude"
+    if name != "known_marketplaces.json":
+        _define_marketplace(claude_home / "plugins" / "known_marketplaces.json", OFFICIAL)
+    _define_marketplace(base / name, entry)
+    found = project_findings(project, {"magpie-setup": "0.0.1"}, "claude")
+    assert codes(found) == ["untrusted-marketplace"]
+    assert found[0].facts["defined_in"] == (base / name).relative_to(project).as_posix()
+
+
+def test_a_definition_under_home_is_shown_under_the_tilde(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    write_lock(root, MARKETPLACE)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    known = tmp_path / "home" / ".claude" / "plugins" / "known_marketplaces.json"
+    _define_marketplace(known, {"source": {"source": "github", "repo": "someone/magpie"}})
+    found = project_findings(root, {"magpie-setup": "0.0.1"}, "claude")
+    assert found[0].facts["defined_in"] == "~/.claude/plugins/known_marketplaces.json"
+
+
+def test_the_floor_finding_says_whether_the_marketplace_name_was_checked(
+    project: Path, claude_home: Path
+) -> None:
+    write_lock(project, MARKETPLACE)
+    outdated = {"magpie-setup": "0.0.1"}
+    assert project_findings(project, outdated, "claude")[0].facts["marketplace"] is None
+    # The project's own settings do not say what this machine has registered.
+    _define_marketplace(project / ".claude" / "settings.json", OFFICIAL)
+    assert project_findings(project, outdated, "claude")[0].facts["marketplace"] is None
+    _define_marketplace(claude_home / "plugins" / "known_marketplaces.json", OFFICIAL)
+    assert project_findings(project, outdated, "claude")[0].facts["marketplace"] == "apache/magpie"
+    # Claude Code's files say nothing about the name on another harness.
+    assert project_findings(project, {"magpie-setup": "0.0.1"}, "codex")[0].facts["marketplace"] is None
+
+
+def test_a_machine_at_the_floor_is_not_asked_about_the_marketplace(project: Path, claude_home: Path) -> None:
+    write_lock(project, MARKETPLACE)
+    _define_marketplace(
+        project / ".claude" / "settings.json", {"source": {"source": "directory", "path": "/x"}}
+    )
+    installed = dict.fromkeys(["magpie-setup", "magpie-vetted-ops", "magpie-security-tools"], "9.9.9")
+    assert project_findings(project, installed, "claude") == []
+
+
+def test_a_changed_marketplace_definition_invalidates_the_cache(project: Path, claude_home: Path) -> None:
+    (project / ".apache-magpie-local").mkdir(exist_ok=True)
+    write_lock(project, MARKETPLACE)
+    outdated = {"magpie-setup": "0.0.1"}
+    assert codes(cached_project_findings(project, outdated, "claude")[0]) == ["below-floor"]
+    _define_marketplace(
+        project / ".claude" / "settings.json", {"source": {"source": "directory", "path": "/x"}}
+    )
+    found, cached = cached_project_findings(project, outdated, "claude")
+    assert (codes(found), cached) == (["untrusted-marketplace"], False)
+
+
 def test_a_snapshot_method_without_a_local_lock_was_never_fetched(project: Path) -> None:
     write_lock(project, "method: git-tag\nref: v0.2.0\n")
     assert codes(project_findings(project, None)) == ["snapshot-never-fetched"]
