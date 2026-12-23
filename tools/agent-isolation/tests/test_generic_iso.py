@@ -626,8 +626,8 @@ class TestGenericIsoSourced:
 
     def test_codex_iso_disables_login_shells(self, tmp_path: Path) -> None:
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
@@ -668,8 +668,8 @@ class TestGenericIsoSourced:
         position: str,
     ) -> None:
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
@@ -698,8 +698,8 @@ class TestGenericIsoSourced:
 
     def test_codex_iso_stops_config_scan_at_separator(self, tmp_path: Path) -> None:
         env = {
-            "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-            "HOME": "/tmp/testhome",
+            "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(fake_home(tmp_path)),
             "USER": "testuser",
             "SHELL": "/bin/sh",
             "TERM": "xterm",
