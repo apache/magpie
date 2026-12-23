@@ -53,8 +53,10 @@ Pi ships no approval prompts and no sandbox, so Magpie supplies both in a user-s
 (`tools/agent-isolation/pi/magpie.ts`), installed with the skills by one `pi install git:github.com/apache/magpie`
 through the root `package.json` (`pi` key); it reads no project configuration, so a repository cannot weaken it.
 Its rules are derived at load time from the Claude Code baseline (`tools/sandbox-lint/expected.json`, by `policy.ts`):
-deny > ask > allow for bash, asked commands refused without a UI, and native reads and writes of credential paths,
-`.env` files, agent settings and Pi's own configuration refused, with symlinks resolved.
+deny > ask > allow for bash, asked commands refused without a UI, native reads of credential paths (Pi's own `auth.json` included) and `.env` files refused,
+and native writes of those, agent settings, Pi's own configuration and git directories refused too,
+except the personal layer and `info/exclude` in a git directory.
+Paths are compared with symlinks and macOS's alternate spellings resolved; a path that exists but cannot be resolved is refused.
 Bash runs in `@anthropic-ai/sandbox-runtime` (pinned) with the baseline's `denyRead` / `allowRead` / `allowWrite`,
 domain allowlist and credential-variable denies, plus the baseline's `Read()` denies as Claude Code applies them,
 so `cat .env` fails there as the native read does (Goose too, #2757); only a plain-words command the baseline allows and excludes from the
