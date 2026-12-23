@@ -277,7 +277,7 @@ publication, with a human gate and an audit-log entry at every step.
   `shared.numbered` is the numbered-proposal reply grammar both skills use.
   For `security-issue-import`, `shared.grammar` reads the Step 6 reply:
   one go word accepts the default (import) for every importable candidate,
-  and an empty reply is `ambiguous`, so nothing is created or drafted until the user answers (#3283).
+  and an empty reply, or one of symbols only (`?`, an emoji), is `ambiguous`, so nothing is created or drafted until the user answers (#3283).
   For `security-issue-fix` it maps `magpie-vcs fix-flow` onto the flow,
   checks every public surface (branch, title, body, commit message,
   newsfragment, comments) against the 5c forbidden terms through
