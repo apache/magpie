@@ -160,6 +160,8 @@ else
     readonly MAX_WAIT=600
 fi
 readonly POLL=0.2
+# Seconds a hook's watcher waits for its registration to appear.
+readonly REGISTER_WAIT=10
 # Seconds a command in the background stays watched after its launch. Long
 # enough for a fetch or a push to connect, short because nothing says when
 # the command ends, and until then any signature raises the window.
@@ -250,6 +252,69 @@ readonly DISMISSED_MARKER="$RUNTIME_DIR/dismissed"
 # time.
 readonly TOUCH_POLICY_CACHE="$RUNTIME_DIR/touch-policy"
 readonly TOUCH_POLICY_TTL_MIN=10
+
+# ---------------------------------------------------- command lookup ---
+
+# The resolved path of directory $1, or $1 itself when it cannot be read.
+_real_dir() {
+    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s\n' "$1"
+}
+
+# The resolved directories a sandboxed session may write, one per line: where
+# this script runs, the session's project and the watched command's directory,
+# each with the directories above it, which may be a checkout, apart from home
+# and its parents and the system's install locations; temporary directories;
+# the cache. The rule is _agent_iso_writable_dirs' in agent-iso.sh; this
+# script is installed on its own, so it holds its own copy.
+_session_dirs() {
+    local dir up home
+    home="$(_real_dir "${HOME%/}/")"
+    for dir in "$PWD" "${CLAUDE_PROJECT_DIR:-}" "${MAGPIE_GPG_TOUCH_CWD:-}"; do
+        [[ $dir == /?* ]] || continue
+        up="$(_real_dir "$dir")"
+        [[ $up == / ]] || printf '%s\n' "$up"
+        while up=${up%/*}; [[ -n $up ]]; do
+            case $up in
+                "$home"|/usr|/usr/local|/opt|/opt/homebrew|/opt/local|/nix|/nix/store|/bin|/sbin|/Library|/System|/Applications) ;;
+                *) [[ $home == "$up"/* ]] || printf '%s\n' "$up" ;;
+            esac
+        done
+    done
+    for dir in "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME:-}"; do
+        dir=${dir%/}
+        [[ -n $dir ]] && _real_dir "$dir"
+    done
+}
+
+# Whether path $1 is one of the directories in $2, one per line, or under one.
+_under_any() {
+    local dir
+    while IFS= read -r dir; do
+        [[ -n $dir && ( $1 == "$dir" || $1 == "$dir"/* ) ]] && return 0
+    done <<<"$2"
+    return 1
+}
+
+# The first $1 on PATH that lies, and leads, outside every directory the
+# session can write; nothing when there is none.
+_find_command() {
+    local rest="$PATH:" entry real dirs
+    dirs="$(_session_dirs)"
+    while [[ -n $rest ]]; do
+        entry=${rest%%:*}
+        rest=${rest#*:}
+        [[ $entry == /* ]] || continue
+        entry=${entry%/}
+        [[ -f $entry/$1 && -x $entry/$1 ]] || continue
+        real="$(readlink -f "$entry/$1" 2>/dev/null)"
+        [[ -n $real ]] || continue
+        _under_any "$(_real_dir "$entry/")" "$dirs" && continue
+        _under_any "$real" "$dirs" && continue
+        printf '%s\n' "$entry/$1"
+        return 0
+    done
+    return 1
+}
 
 # Logging is switched on by MAGPIE_GPG_TOUCH_DEBUG and nothing else. A
 # hook runs with the harness's environment, so for the watcher a hook
@@ -681,7 +746,9 @@ _register() {
 }
 
 # Sets _owner_pid / _watcher_pid / _baseline from a registration, or fails.
-# _baseline is empty for a watcher that was given none.
+# _baseline is empty for a watcher that was given none. Both pids are plain
+# decimal numbers above 1, short enough for any pid; a file with anything
+# else is no registration.
 _owner_pid=""
 _watcher_pid=""
 _baseline=""
@@ -700,13 +767,40 @@ _read_registration() {
     # the shell's complaint would land on the hook's stderr.
     [[ -r $reg ]] || return 1
     read -r _owner_pid _watcher_pid _baseline <"$reg" || return 1
-    [[ -n $_owner_pid && -n $_watcher_pid ]]
+    [[ $_owner_pid =~ ^[1-9][0-9]{0,8}$ && $_watcher_pid =~ ^[1-9][0-9]{0,8}$ ]] &&
+        (( _owner_pid > 1 && _watcher_pid > 1 ))
+}
+
+# The system's own ps, whatever PATH holds.
+_ps() { command -p ps "$@"; }
+
+# Whether pid $1 is a watcher this script started for this user: 0 when it
+# is, 1 when it is another process, 2 when there is no telling, because it is
+# gone or `ps` may not run (a macOS sandbox denies it). The command line ends
+# the same whatever still stands before it: setsid, perl, env or bash.
+_is_watcher() {
+    local uid="" command=""
+    read -r uid command <<<"$(_ps -ww -o uid= -o command= -p "$1" 2>/dev/null)"
+    [[ -n $uid ]] || return 2
+    [[ $uid == "$EUID" && $command == *" $SELF _watch" ]]
+}
+
+# Whether pid $1 is gone. One this process may not signal, as in a sandbox, is
+# not gone.
+_gone() {
+    local err
+    err="$(LC_ALL=C; kill -0 "$1" 2>&1)" && return 1
+    [[ $err != *"not permitted"* ]]
 }
 
 # Take down one owner's watcher: the group, for the window it may have
 # spawned, and the pid itself for a watcher too young to have called
-# setsid and leading no group of its own.
+# setsid and leading no group of its own. Only a process that is that watcher
+# is signalled. The caller removes the registration either way, and a watcher
+# whose registration is gone leaves by itself (see _still_registered), so one
+# that `ps` cannot confirm ends a poll later.
 _kill_watcher() {
+    _is_watcher "$1" || return 0
     kill -- -"$1" "$1" 2>/dev/null || true
 }
 
@@ -788,7 +882,7 @@ _sweep_owners() {
             _forget_context "$id"
             continue
         fi
-        if ! kill -0 "$_owner_pid" 2>/dev/null; then
+        if _gone "$_owner_pid"; then
             _kill_watcher "$_watcher_pid"
             rm -f "$reg" 2>/dev/null
             _forget_context "$id"
@@ -826,6 +920,23 @@ _refused() {
             any(inputs | fromjson? | .message.content? | arrays | .[] | objects;
                 .tool_use_id == $id and .is_error == true)' 2>/dev/null |
         grep -qx true
+}
+
+# Whether this watcher's context still names it. Removing the registration is
+# how a disarm ends a watch it cannot signal, and a later arm of the same
+# context replaces it. The hook registers just after it starts the watcher, so
+# one not named yet waits REGISTER_WAIT for it. Always so for a wrapper's
+# watcher (`p-`), which ends with the wrapper.
+_registered=0
+_still_registered() {
+    local id=${MAGPIE_GPG_TOUCH_CONTEXT:-}
+    id=${id##*/}
+    case $id in s-*|h-*) ;; *) return 0 ;; esac
+    if _read_registration "$id" && [[ $_watcher_pid == "$$" ]]; then
+        _registered=1
+        return 0
+    fi
+    (( ! _registered && SECONDS < REGISTER_WAIT ))
 }
 
 # The watch ended with no disarm to clean up after it: take its own
@@ -940,7 +1051,11 @@ arm() {
     # afresh each time it raises the window.
     _write_context "$id" "$cwd" "$command_text"
     if _read_registration "$id" && kill -0 "$_watcher_pid" 2>/dev/null; then
-        return 0
+        # Without an answer from `ps` a live pid is taken for the watcher.
+        local watcher=0
+        _is_watcher "$_watcher_pid" || watcher=$?
+        (( watcher == 1 )) || return 0
+        rm -f "$OWNERS_DIR/$id" 2>/dev/null
     fi
 
     # The watcher leads its own process group, so disarm can take down the
@@ -1030,10 +1145,8 @@ disarm() {
     [[ -n $tool ]] || ids+=$'\n'"$(_session_contexts "$id")"
     while IFS= read -r id; do
         [[ -n $id ]] || continue
-        if _read_registration "$id"; then
-            _kill_watcher "$_watcher_pid"
-            rm -f "$OWNERS_DIR/$id" 2>/dev/null
-        fi
+        _read_registration "$id" && _kill_watcher "$_watcher_pid"
+        rm -f "$OWNERS_DIR/$id" 2>/dev/null
         # Unconditionally: an arm that wrote the context and then found the
         # session already watched left a file behind with no registration of
         # its own to hang it off.
@@ -1541,6 +1654,8 @@ _watch() {
         if (( i % 5 == 0 )) && _refused "$transcript" "$from" "$tool"; then
             break
         fi
+        # Disarmed: see _still_registered.
+        _still_registered || break
         # Spawned by `wrap`: the wrapper's exit is the end of the watch,
         # whether or not its trap got to send a signal.
         if [[ -n ${MAGPIE_GPG_TOUCH_PARENT:-} ]] && ! kill -0 "$MAGPIE_GPG_TOUCH_PARENT" 2>/dev/null; then
@@ -1616,10 +1731,13 @@ _watch() {
 # PATH python on such a machine reports "no PyGObject" while a perfectly
 # good gi sits one path away, and the full-screen overlay silently
 # degrades to the zenity box.
+#
+# The PATH one is never taken from a directory the session can write, such as
+# a project's virtualenv: see _find_command.
 _gi_python() {
     local py
-    for py in python3 /usr/bin/python3; do
-        command -v "$py" >/dev/null 2>&1 || continue
+    for py in "$(_find_command python3)" /usr/bin/python3; do
+        [[ -x $py ]] || continue
         # Isolated (-I) from /, so the probe's result does not depend on
         # the working directory.
         if (cd / && "$py" -I -c 'import gi') >/dev/null 2>&1; then
@@ -1646,16 +1764,17 @@ _gi_python() {
 # follow symlinks, so the `python3` symlink uv or pyenv puts on PATH fails
 # the probe while the interpreter it points at passes it.
 #
-# The usual homes are listed by absolute path as well as `python3` on
-# PATH: this runs from a Claude Code hook, whose environment is the
+# The usual homes are listed by absolute path as well as the `python3`
+# _find_command takes from PATH: this runs from a Claude Code hook, whose environment is the
 # harness's own and need not carry the shell's PATH — a uv python only
 # reachable through `~/.local/bin` on PATH would otherwise be invisible
 # here, and the probe would settle on the system python that cannot draw.
 _tk_python() {
     local py real
-    for py in python3 "$HOME/.local/bin/python3" "$HOME/.pyenv/shims/python3" \
+    for py in "$(_find_command python3)" "$HOME/.local/bin/python3" "$HOME/.pyenv/shims/python3" \
               /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
-        real="$(readlink -f "$(command -v "$py" 2>/dev/null)" 2>/dev/null)" || continue
+        [[ -x $py ]] || continue
+        real="$(readlink -f "$py" 2>/dev/null)" || continue
         [[ -n $real ]] || continue
         # Isolated (-I) from /, so the probe's result does not depend on
         # the working directory.

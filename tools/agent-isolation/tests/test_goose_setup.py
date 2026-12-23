@@ -34,8 +34,9 @@ from pathlib import Path
 
 import pytest
 
+from .iso_testbed import SCRIPT, fake_bin, fake_home
+
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "tools" / "agent-isolation" / "agent-iso.sh"
 BASH = shutil.which("bash") or "/bin/bash"
 
 
@@ -77,8 +78,7 @@ def test_goose_hook_command_points_at_an_existing_file() -> None:
 
 
 def _fake_goose(tmp_path: Path) -> Path:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir = fake_bin(tmp_path)
     fake = bin_dir / "goose"
     fake.write_text('#!/bin/sh\necho "RAN-UNSANDBOXED"\n')
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -88,7 +88,7 @@ def _fake_goose(tmp_path: Path) -> Path:
 def _env(tmp_path: Path, bin_dir: Path, plugin: Path) -> dict[str, str]:
     return {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "HOME": str(tmp_path / "home"),
+        "HOME": str(fake_home(tmp_path)),
         "USER": "testuser",
         "SHELL": "/bin/sh",
         "MAGPIE_GOOSE_PLUGIN": str(plugin),

@@ -33,16 +33,17 @@ import stat
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parent.parent / "agent-iso.sh"
+from .iso_testbed import SCRIPT, fake_bin, fake_home
+
 BASH = shutil.which("bash") or "/bin/bash"
 
 
 def _make_fake_kiro(tmp_path: Path) -> Path:
     """A fake 'kiro-cli' that prints ARG: lines for its argv, then its env."""
-    fake = tmp_path / "kiro-cli"
+    fake = fake_bin(tmp_path) / "kiro-cli"
     fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\nprintenv\n')
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    return tmp_path
+    return fake_bin(tmp_path)
 
 
 def _run_kiro(
@@ -54,7 +55,7 @@ def _run_kiro(
     bin_dir = _make_fake_kiro(tmp_path)
     env: dict[str, str] = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "HOME": "/tmp/testhome",
+        "HOME": str(fake_home(tmp_path)),
         "USER": "testuser",
         "SHELL": "/bin/sh",
         "TERM": "xterm",
@@ -116,9 +117,9 @@ class TestKiroAgent:
         assert "ANTHROPIC_API_KEY" not in env
 
     def test_passthrough_preserved(self, tmp_path: Path) -> None:
-        res = _run_kiro(tmp_path, extra_env={"HOME": "/home/testuser"})
+        res = _run_kiro(tmp_path)
         assert res.returncode == 0
-        assert _parse_env(res.stdout).get("HOME") == "/home/testuser"
+        assert _parse_env(res.stdout).get("HOME") == str(fake_home(tmp_path))
 
     def test_no_claude_settings_injection(self, tmp_path: Path) -> None:
         res = _run_kiro(tmp_path, extra_args=["chat", "--no-interactive", "hello"])
@@ -157,14 +158,14 @@ class TestKiroAgent:
         assert _parse_env(res.stdout).get("MAGPIE_AGENT_GUARD_SRC") == guard_src
 
         # Another agent under the same wrapper stays on the generic passthrough list.
-        fake = tmp_path / "opencode"
+        fake = fake_bin(tmp_path) / "opencode"
         fake.write_text("#!/bin/sh\nprintenv\n")
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
         other = subprocess.run(
             [BASH, str(SCRIPT)],
             env={
-                "PATH": f"{tmp_path}:/usr/bin:/bin",
-                "HOME": "/tmp/testhome",
+                "PATH": f"{fake_bin(tmp_path)}:/usr/bin:/bin",
+                "HOME": str(fake_home(tmp_path)),
                 "AGENT_ISO_AGENT": "opencode",
                 "MAGPIE_AGENT_GUARD_SRC": guard_src,
             },
@@ -175,11 +176,11 @@ class TestKiroAgent:
         assert other.returncode == 0
         assert "MAGPIE_AGENT_GUARD_SRC" not in _parse_env(other.stdout)
 
-    def test_sourcing_aliases_kiro_cli_not_the_ide_launcher(self) -> None:
+    def test_sourcing_aliases_kiro_cli_not_the_ide_launcher(self, tmp_path: Path) -> None:
         # `kiro` is Kiro's IDE launcher; the binary users type is `kiro-cli`.
         res = subprocess.run(
             [BASH, "-c", f"source {str(SCRIPT)!r}; alias kiro-cli; alias kiro"],
-            env={"PATH": "/usr/bin:/bin", "HOME": "/tmp/testhome"},
+            env={"PATH": "/usr/bin:/bin", "HOME": str(fake_home(tmp_path))},
             capture_output=True,
             text=True,
         )
