@@ -59,9 +59,60 @@ def test_load_config_ci_job_token(monkeypatch):
     monkeypatch.delenv("GITLAB_TOKEN", raising=False)
     monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
     monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+    monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.com")
     cfg = load_config()
     assert cfg.token == "ci-job-tok-456"
     assert cfg.token_type == "job_token"
+
+
+def test_load_config_ci_job_token_uses_the_ci_server(monkeypatch, mock_urlopen):
+    """Without GITLAB_INSTANCE_URL, a job token goes with CI_SERVER_URL."""
+    monkeypatch.delenv("GITLAB_INSTANCE_URL", raising=False)
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
+    monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+    monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.example.com/")
+    cfg = load_config()
+    assert cfg.instance_url == "https://gitlab.example.com"
+
+    mock_urlopen.return_value = build_mock_response({"id": 1})
+    get_project("group/app", cfg)
+    request = mock_urlopen.call_args.args[0]
+    assert request.full_url == "https://gitlab.example.com/api/v4/projects/group%2Fapp"
+
+
+def test_load_config_ci_job_token_instance_url_takes_precedence(monkeypatch):
+    """GITLAB_INSTANCE_URL wins over CI_SERVER_URL."""
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
+    monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+    monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.internal.example.com")
+    monkeypatch.setenv("GITLAB_INSTANCE_URL", "https://gitlab.example.com")
+    assert load_config().instance_url == "https://gitlab.example.com"
+
+
+@pytest.mark.parametrize("server_url", [None, ""])
+def test_load_config_ci_job_token_without_an_instance(monkeypatch, server_url):
+    """A job token with no instance named has no default host."""
+    monkeypatch.delenv("GITLAB_INSTANCE_URL", raising=False)
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
+    monkeypatch.delenv("CI_SERVER_URL", raising=False)
+    monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+    if server_url is not None:
+        monkeypatch.setenv("CI_SERVER_URL", server_url)
+    with pytest.raises(GitLabError, match="set GITLAB_INSTANCE_URL"):
+        load_config()
+
+
+def test_load_config_ci_server_url_needs_https(monkeypatch):
+    monkeypatch.delenv("GITLAB_INSTANCE_URL", raising=False)
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
+    monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+    monkeypatch.setenv("CI_SERVER_URL", "http://gitlab.example.com")
+    with pytest.raises(GitLabError, match="HTTPS is required"):
+        load_config()
 
 
 def test_load_config_gitlab_token_takes_precedence(monkeypatch):
@@ -70,9 +121,11 @@ def test_load_config_gitlab_token_takes_precedence(monkeypatch):
     monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
     monkeypatch.setenv("GITLAB_TOKEN", "pat-wins")
     monkeypatch.setenv("CI_JOB_TOKEN", "ci-loses")
+    monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.example.com")
     cfg = load_config()
     assert cfg.token == "pat-wins"
     assert cfg.token_type == "bearer"
+    assert cfg.instance_url == "https://gitlab.com"
 
 
 def test_load_config_insecure_url(monkeypatch):
