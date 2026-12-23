@@ -1948,10 +1948,15 @@ def _fetch_base(git: Git, worktree: Worktree, policy: GitPolicy) -> str:
         policy.push_url(policy.upstream_repo),
         f"+refs/heads/{policy.pr_base}:{ref}",
     )
+    # `<flag> <old> <new> <ref>`, where the flag is one character and a
+    # fast-forward's is a space, so the columns are found by position;
+    # `!` is a rejected update, which fetched nothing into the ref.
     for line in output.splitlines():
-        fields = line.split()
-        if len(fields) == 4 and fields[3] == ref and _SHA.fullmatch(fields[2]):
-            return fields[2]
+        flag, gap, fields = line[:1], line[1:2], line[2:].split()
+        if flag in ("", "!") or gap != " " or len(fields) != 3:
+            continue
+        if fields[2] == ref and _SHA.fullmatch(fields[1]):
+            return fields[1]
     raise GitRefused(f"fetching {policy.upstream_repo} {policy.pr_base} reported no commit for {ref}")
 
 
