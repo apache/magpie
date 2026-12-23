@@ -205,6 +205,7 @@ def _run(
     *,
     capture: bool = True,
     check: bool = True,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """Run a subprocess, returning stdout. Raise :class:`VCSError` on failure."""
     try:
@@ -214,7 +215,7 @@ def _run(
             text=True,
             capture_output=capture,
             check=False,
-            env=_clean_env(),
+            env=_clean_env() | (extra_env or {}),
         )
     except FileNotFoundError as exc:  # binary not installed
         raise VCSError(f"{args[0]}: command not found") from exc
@@ -1088,11 +1089,19 @@ def _probe_svn_wc(root: Path, notes: list[str]) -> dict[str, str | None] | None:
     return {**_svn_location(url, repository_root or None), "uuid": uuid or None, "source": ".svn/wc.db"}
 
 
+# `probe` is offline: git fetches no missing object, and has no transport to do it with.
+_OFFLINE_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+
+
 def _git_read(root: Path, *args: str) -> str | None:
     try:
-        return _run(["git", *args], root)
+        return _run(["git", *args], root, extra_env=_OFFLINE_ENV)
     except VCSError:
         return None
+
+
+# Without its signature: `log.showSignature` would start the program `gpg.program` names.
+_GIT_LAST_MESSAGE = ("log", "-n", "1", "--no-show-signature", "--format=%B", "HEAD")
 
 
 def _probe_git(root: Path, notes: list[str]) -> tuple[str, dict[str, str | None] | None]:
@@ -1122,7 +1131,7 @@ def _probe_git(root: Path, notes: list[str]) -> tuple[str, dict[str, str | None]
             "uuid": uuid.strip() if uuid else None,
             "source": "git-svn config",
         }
-    match = _GIT_SVN_ID.search(_git_read(root, "log", "-n", "1", "--format=%B", "HEAD") or "")
+    match = _GIT_SVN_ID.search(_git_read(root, *_GIT_LAST_MESSAGE) or "")
     if match:
         notes.append(
             "HEAD carries a git-svn-id trailer but there is no svn-remote: a read-only mirror of "

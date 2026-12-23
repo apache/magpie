@@ -540,6 +540,9 @@ trustworthy as it grows.
   once per file content (`acknowledged.oversize`). The diagnosis can go to the
   `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
   `Grep` and `Glob`: it proposes and never applies.
+  The tree's own git configuration names no program the check runs: a
+  repository that configures a filter driver or a partial clone itself
+  reports nothing.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.

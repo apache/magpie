@@ -19,6 +19,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -808,6 +809,20 @@ def test_check_19d_detects_prek_through_an_installed_git_hook(setup) -> None:
     root, _, _ = setup
     write(root / ".git" / "hooks" / "pre-commit", "#!/bin/sh\nexec prek hook-impl\n")
     assert "env.PREK_HOME missing" in part(finding(verifier(setup), "19"), "19d")[1]
+
+
+def test_listing_tracked_files_starts_no_fsmonitor(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    marker = tmp_path / "ran"
+    monitor = write(tmp_path / "monitor", f"#!/bin/sh\ntouch '{marker}'\n")
+    monitor.chmod(0o755)
+    write(root / "prek.toml", "")
+    for args in (["init", "-q"], ["add", "prek.toml"], ["config", "core.fsmonitor", str(monitor)]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    ctx = Context(root=root, home=tmp_path, env={}, system="Darwin", managed_dirs=())
+    assert Verifier(ctx).tracked(["prek.toml"]) is True
+    assert not marker.exists()
 
 
 def test_check_19d_the_local_file_overrides_the_project_home(setup) -> None:
