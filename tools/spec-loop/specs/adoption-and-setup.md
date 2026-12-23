@@ -658,6 +658,13 @@ committed version with drift detection.
   sits elsewhere (#1788), and drops a repository-level `core.hooksPath`
   pointing at the repo's own `.git/hooks` when the whole-user git-hook
   dispatcher is installed, only reporting any other value (#1792).
+- **A snapshot's source is checked before it is fetched or reused**
+  (`setup_preflight.snapshot_source`): `install` and `update` stop for a
+  confirmation when the committed lock's `url` is not the `apache/magpie`
+  repository or its release area, and never use a snapshot the repository
+  itself carries, or an existing one that is an `svn-zip` or lies outside a git repository. Before a floor command is
+  proposed, the pre-flight likewise checks which repository the name
+  `apache-magpie` is defined as.
 - **An `svn-zip` lock may carry `sha512:`** (#1596), the released zip's
   digest `locks.md` documents; `setup_preflight` accepts it only on
   `method: svn-zip`, rejects it on any other method and reports an empty
