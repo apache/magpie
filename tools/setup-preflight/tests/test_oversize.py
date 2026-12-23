@@ -495,7 +495,8 @@ def test_a_file_stored_through_a_filter_is_not_measured(repo: Path, home: Path, 
 
 
 def test_an_attribute_naming_an_unconfigured_filter_keeps_the_finding(repo: Path, home: Path) -> None:
-    attribute(repo, "*.md filter=lfs")
+    # Not `lfs`: a machine-wide Git LFS install (CI runners have one) defines that one.
+    attribute(repo, "*.md filter=magpie-test-undefined")
     grow(repo)
     assert [f["path"] for f in codes(repo)] == ["AGENTS.md"]
 
