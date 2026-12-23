@@ -75,7 +75,8 @@ sandbox with workspace network access disabled, `on-request` approvals
 exec-policy coverage — known remote mutations (`git push`, `gh pr`/`gh
 issue` mutations) must `prompt`, the `gh api` passthrough must `prompt`
 or be `forbidden`, `gh auth token` and `gh auth refresh` must be
-`forbidden`, at least one scoped read-only `allow` rule must exist, no
+`forbidden`, no rule may let a direct `gh` command run without a prompt
+(a prefix rule cannot limit the host a read names), no
 `allow` rule may end in a mutation verb (`merge`, `delete`, `push`, …),
 and `gh release download` must not be unconditionally allowed. Invariants only — adopters may keep unrelated Codex
 configuration in the same files.

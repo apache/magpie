@@ -346,8 +346,11 @@ def check_codex_invariants(
         )
     if not any(rule.has("gh", "api") for rule in prompt_rules + forbidden_rules):
         errors.append("rules/magpie.rules: the gh api passthrough must prompt or be forbidden")
-    if not any(rule.has("gh", "pr") for rule in allow_rules):
-        errors.append("rules/magpie.rules: declare a scoped read-only GitHub allow rule")
+    if _runs_unprompted(rules, "gh"):
+        errors.append(
+            "rules/magpie.rules: direct gh commands must not be allowed; "
+            "a prefix rule also matches a repository on another host"
+        )
     if any(rule.has("gh", "release", "download") for rule in allow_rules):
         errors.append(
             "rules/magpie.rules: gh release download must not be allowed without "
