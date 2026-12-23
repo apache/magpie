@@ -256,6 +256,50 @@ def test_local_backend_without_svn_repos_root_passes_none(local_policy: Path) ->
     assert not any(a.startswith("--svn-repos-root") for a in backend.prefix())
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://git.example.org/acme/tracker.git",
+        "file:///srv/tracker.git",
+        "/srv/tracker.git",
+        "https:///acme/tracker.git",
+        "https://git.example.org",
+        "https://user:pw@git.example.org/acme/tracker.git",
+        "https://git.example.org/acme/tracker.git?x=1",
+        "https://git.example.org/acme/tracker.git#x",
+        "https://git.example.org/acme/tra cker.git",
+        "ext::sh -c x",
+        "c:/tracker.git",
+    ],
+)
+def test_git_push_url_must_be_a_plain_push_url(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'git_push_url = "{value}"\n', root="/r")
+    with pytest.raises(config.ConfigError, match="git_push_url must be"):
+        config.load(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://git.example.org/acme/tracker.git",
+        "https://user@git.example.org:8443/acme/tracker",
+        "ssh://git@git.example.org/acme/tracker.git",
+        "git@git.example.org:acme/tracker.git",
+    ],
+)
+def test_git_push_url_is_passed_to_the_local_backend(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'git_push_url = "{value}/"\n', root="/r")
+    backend = config.load(path).tracker_backend
+    assert backend is not None and backend.git_push_url == value
+    assert backend.prefix()[-3:] == ["--root", "/r", f"--git-push-url={value}"]
+
+
+def test_local_backend_without_git_push_url_passes_none(local_policy: Path) -> None:
+    backend = config.load(local_policy).tracker_backend
+    assert backend is not None and backend.git_push_url == ""
+    assert not any(a.startswith("--git-push-url") for a in backend.prefix())
+
+
 def test_github_platform_keeps_the_gh_builders(tmp_path: Path) -> None:
     path = _write_policy(tmp_path, '[tracker]\nplatform = "github"\n')
     assert config.load(path).tracker_backend is None

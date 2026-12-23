@@ -193,6 +193,14 @@ by swapping the adapter, not the skill.
   value, or a switched or externals item under the tracker; `publish`
   commits only the changed paths under the tracker folder, named in
   `--targets`, and nothing when there are none (#2697).
+  On Git, `publish --push` compares every push URL of the branch's remote
+  with `--git-push-url` (from vetted-ops' policy key `[tracker]
+  git_push_url`) before it stages anything, and refuses (exit `4`; `3`
+  through vetted-ops) on a mismatch or a missing value.
+  A git step is refused when a `gitdir:` file names a git directory that does
+  not list the folder as its linked worktree, or a `.git` directory uses
+  another common directory; `publish` and `move` refuse a repository nested in
+  the folder they add or move.
   Git runs with none of the caller's `GIT_*` variables, `HOME` set to the
   account's home, and replace refs and grafts off; a git step is refused
   when the common or a linked worktree's git directory has

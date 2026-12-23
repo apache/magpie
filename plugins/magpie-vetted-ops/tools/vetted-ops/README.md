@@ -1622,6 +1622,7 @@ of its `gh` builder, and the skills keep calling the same operations:
 [tracker]
 platform = "local-files"                                  # github (default) | local-files | jira
 root     = "/abs/path/to/the/repo/security/reports"       # the tracker folder
+git_push_url = "https://git.example.org/acme/tracker.git" # required for `tracker-publish` in a Git working copy
 # svn_repos_root = "https://svn.example.org/repos/private" # required for an SVN working copy
 
 # platform = "jira"
@@ -1654,6 +1655,14 @@ The guarantees above carry over, because the translation lives in reviewed code
   passed to the backend as `--svn-repos-root`, and `tracker-publish` and
   `issue-close` on a folder-per-state tracker refuse (exit `3`) when the working
   copy's root differs or the key is not set. Git trackers ignore it.
+- **A Git tracker names the URL it is pushed to.** When the tracker folder is in
+  a Git working copy, `git_push_url` is the URL its branch must push to (what
+  `git remote get-url --push <remote>` prints; `https://`, `ssh://` or
+  `user@host:path`, with no password). It is passed to the backend as
+  `--git-push-url`, and `tracker-publish` refuses (exit `3`), before it commits
+  anything, when a push URL of the remote differs or the key is not set. The
+  refusal shows the remote's current URL: check that it is the tracker's
+  repository before you copy it into the policy. SVN trackers ignore it.
 - **The target is not addressable.** The tracker folder, or the Jira URL,
   project and security level, come from the policy, exactly as `[repos] tracker`
   does for `gh`.
