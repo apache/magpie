@@ -894,6 +894,13 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 
 A failed operation also prints the login command.
 
+The catalogue's audit-logging reads serve the cloud audit-log measures, each scoped to the policy's account, project or subscription:
+CloudTrail trails, trail status and event selectors on AWS, where only a trail may be named by name instead of ARN, so no other parameter can skip the account check;
+log sinks, log buckets, exclusions and the IAM bindings and audit configs of the project and its folders and organization on Google Cloud;
+subscription and resource diagnostic settings, storage account properties and container immutability policies on Azure.
+Storage reads accept only the buckets and storage accounts the policy lists; `az-storage-account-show` returns the whole account object, network rules included, but no access keys.
+`vetted-op-cloud list-ops` and the [vetted-ops README](../../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) list the operations.
+
 ## Codex native integration
 
 The Codex marketplace advertises the self-contained vetted-ops substrate plugin.

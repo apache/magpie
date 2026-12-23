@@ -1,0 +1,47 @@
+{
+  "description": "Secret Manager DATA_READ audit logging is not enabled on the project or any ancestor.",
+  "responses": [
+    {
+      "operation": "gcp-projects-get-ancestors-iam-policy",
+      "params": {},
+      "result": [
+        {
+          "id": "acme-widget",
+          "type": "project",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "secretmanager.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_WRITE"}]
+              },
+              {
+                "service": "storage.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [{"role": "roles/owner", "members": ["user:owner@example.org"]}],
+            "etag": "BwYproject=",
+            "version": 1
+          }
+        },
+        {
+          "id": "111111111111",
+          "type": "organization",
+          "policy": {
+            "auditConfigs": [
+              {
+                "service": "cloudkms.googleapis.com",
+                "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]
+              }
+            ],
+            "bindings": [
+              {"role": "roles/resourcemanager.organizationAdmin", "members": ["user:admin@example.org"]}
+            ],
+            "etag": "BwYorg=",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ]
+}

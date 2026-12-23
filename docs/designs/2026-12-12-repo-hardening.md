@@ -534,6 +534,9 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-CL-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-10.md) Reviewed plan and apply environments
 - [H-CL-11](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-11.md) Secure remote state backend
 - [H-CL-12](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-12.md) Scheduled drift detection
+- [H-CL-13](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-13.md) Administrative operations logged in every region
+- [H-CL-14](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-14.md) Sensitive reads and writes logged
+- [H-CL-15](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-15.md) Audit logs in immutable storage
 
 ### Supply chain
 
@@ -574,6 +577,8 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-MN-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-03.md) Publish and sync failure notifications
 - [H-MN-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-04.md) Settings changes verified live
 - [H-MN-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-05.md) Periodic OpenSSF Scorecard
+- [H-MN-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-06.md) Organization audit log kept in immutable storage
+- [H-MN-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-07.md) Audit log stream covers Git and token events
 
 ### ASF repositories only
 

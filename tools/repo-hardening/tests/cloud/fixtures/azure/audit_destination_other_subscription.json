@@ -1,0 +1,33 @@
+{
+  "description": "The subscription's activity log goes to a storage account in a central security subscription; the vault and blob logs stay in this subscription.",
+  "responses": [
+    {
+      "operation": "az-monitor-diagnostic-settings-subscription-list",
+      "params": {},
+      "result": {
+        "value": [
+          {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/microsoft.insights/diagnosticSettings/activity-to-central",
+            "name": "activity-to-central",
+            "type": "Microsoft.Insights/diagnosticSettings",
+            "storageAccountId": "/subscriptions/00000000-0000-0000-0000-000000000099/resourceGroups/rg-central-audit/providers/Microsoft.Storage/storageAccounts/acmecentralaudit",
+            "workspaceId": null,
+            "eventHubAuthorizationRuleId": null,
+            "eventHubName": null,
+            "serviceBusRuleId": null,
+            "logs": [
+              {"category": "Administrative", "enabled": true},
+              {"category": "Security", "enabled": true},
+              {"category": "ServiceHealth", "enabled": true},
+              {"category": "Alert", "enabled": true},
+              {"category": "Recommendation", "enabled": true},
+              {"category": "Policy", "enabled": true},
+              {"category": "Autoscale", "enabled": true},
+              {"category": "ResourceHealth", "enabled": true}
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
