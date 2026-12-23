@@ -63,16 +63,18 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 2. Repository AGENTS.md files remain the instruction hierarchy.
 3. workspace-write is mandatory and workspace network access is disabled.
 4. Approvals are on-request and reviewed by the user, never automatically.
-5. Exec-policy rules allow only scoped read operations, prompt known remote
+5. Exec-policy rules prompt for every direct `gh` command and for known remote
    mutations, and forbid credential disclosure commands.
    A prefix rule matches any further arguments, so a read that turns unsafe
    with extra arguments prompts instead: `gh auth status` (which would also
    run `gh auth status --show-token`, #2755) and `git fetch` (which would also
    run `git fetch <remote> --upload-pack=<command>` and fetch from local-path
    remotes, #2756).
-   sandbox-lint reports any allow rule that runs either unprompted, taking
+   A `gh` read prompts for the same reason: a prefix rule cannot limit the host it names.
+   `vetted-op-read`, allowed by the generated per-machine rules, is the read without a prompt.
+   sandbox-lint reports any allow rule that runs one of these unprompted, taking
    Codex's strictest-matching-decision-wins evaluation into account, and the
-   rule-classification probe checks both.
+   rule-classification probe checks them.
    Direct `aws`, `gcloud`, `az`, `gsutil`, `bq` and `aws-vault` commands are forbidden, and sandbox-lint requires a forbidden rule covering all six (#2947).
 6. Project trust is a human decision. Setup never edits Codex trust state.
 7. The project profile is opt-in: setup offers it only when Codex is a selected
