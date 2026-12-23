@@ -71,7 +71,10 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
 `--framework` is the framework root, quoted into every `repro-archive` command a block carries;
 it defaults to the checkout the tool runs from, and a render that needs it refuses when neither is known.
-No rendered command carries a bare `<placeholder>` where the shell would read a redirect.
+Config-derived commands may use only the placeholders the renderer knows:
+`<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
+Release-specific values outside that set must already be concrete in the output of `release-config load`.
+The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
 
 ## Commands
 
@@ -80,7 +83,7 @@ No rendered command carries a bare `<placeholder>` where the shell would read a 
 | Command | Prints |
 |---|---|
 | `tag-exists --refs <file> <version>-<rcN>` | `rc_tag_exists`: whether `refs/tags/<version>-<rcN>` is among the refs the `tags` read printed. Exact match only, so `rc1` is not found among `rc10`. An empty read is `false`; a read holding any line that is not a `refs/tags/` ref is `null`, with a `blocker`. |
-| `render --step 2` | Sections 1–4: signed tag and push, the source build (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one block per convenience artefact, one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
+| `render --step 2` | Sections 1–4: signed tag and push, the source build (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one build block per independently built convenience artefact (`build: source` entries are already produced by the project build and get no second build), one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
 | `render --step 2b [--skip-repro-check] [--epoch N]` | The reproducibility self-check: a detached worktree of the RC tag at `rebuild/src` where every build command runs, source lint, rebuild and `compare --require-identical`; one rebuild-and-compare block per convenience artefact by its own `reproducibility` mode, rendered with its own `version`; then the worktree's removal. Skipped when the source check is off and no artefact resolves to a mode other than `off`, or on `--skip-repro-check` unless `ci-automated` makes it mandatory. |
 | `render --step 2c` | The CI-signed trigger sequence and the trusted-hardware hand-off (`ci-automated` only). |
 | `render --step 3 [--asf-id ID]` | A leading `atr_project_check` when either backend is ATR, then backend-shaped `staging_commands` (`svnpubsub`, which requires `--asf-id`; `atr`, the Compose upload; `github-releases`, `s3`, `self-hosted`), the `atr_upload_commands` block when `vote_backend` is `atr` under another dist backend (never a Finish/publish), and each `registry-staging` artefact's `stage_command`, rendered with its own `version`. The text says to stop before all staging if the check fails; every project-bearing ATR command uses `atr_project`, or the `--project` slug when it is unset. |
@@ -94,6 +97,7 @@ Refusals, in code rather than prose:
 
 - **`dist/release/`** — a `svnpubsub` staging URL is normalised (`//`, `.`, `..`) and refused unless it sits under `/repos/dist/dev/` (the promotion-path denylist).
 - **MD5 / SHA-1** — a `digest_set` naming either is refused, as is any digest other than `sha512` / `sha256`.
+- **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
 - **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).
