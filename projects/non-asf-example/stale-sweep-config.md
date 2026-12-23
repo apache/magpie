@@ -19,7 +19,7 @@
 # Velox Stream — stale-sweep configuration (non-ASF fixture)
 
 Per-project thresholds for the
-[`issue-stale-sweep`](../../skills/issue-stale-sweep/SKILL.md) skill,
+[`issue-stale-sweep`](../../plugins/magpie-issue/skills/stale-sweep/SKILL.md) skill,
 used as a non-ASF adopter fixture. See [`README.md`](README.md) for
 context.
 
@@ -60,5 +60,5 @@ default_component_filter: []
 
 - [`issue-tracker-config.md`](issue-tracker-config.md) — tracker URL
   and auth.
-- [`issue-stale-sweep`](../../skills/issue-stale-sweep/SKILL.md) — the
+- [`issue-stale-sweep`](../../plugins/magpie-issue/skills/stale-sweep/SKILL.md) — the
   skill that reads this configuration.

@@ -19,7 +19,7 @@
 # Apache Magpie — pr-management-triage configuration
 
 This file is the **per-project configuration** for the
-[`pr-management-triage`](../skills/pr-management-triage/SKILL.md) skill.
+[`pr-management-triage`](../plugins/magpie-pr-management/skills/pr-triage/SKILL.md) skill.
 It holds the concrete values for your adopter project.
 
 Copy this file into your own
@@ -83,4 +83,4 @@ default to use the standard variant.
 |---|---|---|
 | `triage_feedback_channel` | `pr-body` | Where every contributor-facing triage note is delivered. `pr-body` (default): one maintainer-triage note is **folded into the PR description** and replaced in place on every refresh — editing a PR body notifies nobody but the `@`-mentioned author, so the maintainer mailbox stays quiet (the [denoise rationale](../plugins/magpie-pr-management/skills/pr-triage/design-notes.md#why-fold-feedback-into-the-pr-body-denoise)). `comment`: the legacy behaviour — each note is posted as a PR comment, which notifies every subscriber. The suspicious-changes receipt always posts as a comment. `pr-management triage render` and `triage fold` implement both channels. |
 | `confirmation_handback_mode` | `reviewer-ping` | `request-author-confirmation` action's "If yes" branch. `reviewer-ping`: the author marks threads resolved and `@`-pings the reviewer for a final look + label. `maintainer-sweep`: the author replies with a short `yes / ready` and the next triage sweep promotes the PR to the maintainer review queue. Pick `maintainer-sweep` if your project runs a regular maintainer triage cadence and prefers a lightweight contributor confirmation over a reviewer-driven hand-back. See [`triage render#request-author-confirmation`](../tools/pr-management/README.md#triage-render--the-contributor-facing-bodies) for both bodies. |
-| `session_history_gist` | `enabled` | [Step 6b](../skills/pr-management-triage/session-history.md#step-6b--propose-session-history-gist-update) — propose appending each session to a private GitHub gist on the maintainer's account. Set to `disabled` to skip Step 6b unconditionally for this project (overrides the per-invocation `no-history` flag). The local state file at `.apache-magpie.session-state.json` is read regardless so an existing gist remains discoverable. See [`session-history.md`](../skills/pr-management-triage/session-history.md). |
+| `session_history_gist` | `enabled` | [Step 6b](../plugins/magpie-pr-management/skills/pr-triage/session-history.md#step-6b--propose-session-history-gist-update) — propose appending each session to a private GitHub gist on the maintainer's account. Set to `disabled` to skip Step 6b unconditionally for this project (overrides the per-invocation `no-history` flag). The local state file at `.apache-magpie.session-state.json` is read regardless so an existing gist remains discoverable. See [`session-history.md`](../plugins/magpie-pr-management/skills/pr-triage/session-history.md). |
