@@ -1345,6 +1345,21 @@ def test_commit_accepts_a_checked_deletion(
     assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
 
 
+def test_commit_accepts_checked_symlinks(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    """Git stages a symlink as the text it points at; the record holds that blob, for a file or a directory."""
+    wt = _linked(git, wpolicy, repo)
+    (wt / "target.txt").write_text("target")
+    (wt / "dir").mkdir()
+    (wt / "dir" / "inside.txt").write_text("inside")
+    (wt / "to-file").symlink_to("target.txt")
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    paths = _file(workspace, "p", "target.txt\ndir/inside.txt\nto-file\nto-dir")
+    _checked(wt, paths)
+    _stage(git, wpolicy, wt, paths)
+    assert _git(wt, "ls-files", "-s", "to-dir").startswith("120000 ")
+    assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
+
+
 def test_a_record_outside_the_policy_workspace_does_not_count(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
 ) -> None:
@@ -1442,6 +1457,22 @@ def test_checks_without_a_readable_git_dir_record_git_s_own_blob_ids(
     (repo / "probe.json").write_text('{"a": 1}\n')
     assert record["files"]["content/a.json"] == _git(repo, "hash-object", "--no-filters", "probe.json")
     assert record["files"]["gone.txt"] == checks.DELETED
+
+
+def test_checks_without_a_readable_git_dir_record_a_symlink_s_own_blob(
+    tmp_path: Path, workspace: Path, repo: Path
+) -> None:
+    """In-process, a symlink is hashed as the text it points at, as git stages it, never what it reaches."""
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / "dir").mkdir()
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    (wt / "to-file").symlink_to("dir/missing.txt")
+    record = json.loads(checks.record(wt, Path(_file(workspace, "p", "to-dir\nto-file"))).read_text())
+    (repo / "probe-dir").symlink_to("dir")
+    (repo / "probe-file").symlink_to("dir/missing.txt")
+    _git(repo, "add", "probe-dir", "probe-file")
+    assert record["files"]["to-dir"] == _git(repo, "ls-files", "-s", "probe-dir").split()[1]
+    assert record["files"]["to-file"] == _git(repo, "ls-files", "-s", "probe-file").split()[1]
 
 
 def test_configured_checks_refuse_without_a_readable_git_dir(
