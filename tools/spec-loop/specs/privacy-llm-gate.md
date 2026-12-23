@@ -58,6 +58,8 @@ artefact for leakage before emission.
   bullet's text.
   The default "Claude Code" rule approves only a bullet without a URL, so a
   Claude Code bullet that names a third-party gateway URL needs its own opt-in.
+  Every line of the configured-stack section counts: any Markdown list marker makes an entry,
+  each URL of an entry is checked, and a line that is no list entry is not approved.
 - `tools/privacy-llm/models.md` — the approved-model registry and its
   carve-outs.
 - `tools/privacy-llm/redactor/` — the PII redactor (name→`N-<hash>`,

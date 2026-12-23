@@ -87,6 +87,10 @@ Picking a variant below configures the **gate** (the LLM stack).
 The redactor (mechanism 1) runs regardless and needs no
 per-variant config beyond the home-dir storage path.
 
+Every line of the *Currently configured LLM stack* section counts.
+Write each LLM as its own list entry; the gate checks the host of every URL in it.
+A line that is no list entry stops the gate, so put notes in an HTML comment.
+
 ## Claude Code trust boundary
 
 The framework treats the Claude Code instance running the skills
