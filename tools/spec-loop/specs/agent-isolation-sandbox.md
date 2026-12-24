@@ -475,6 +475,8 @@ See `docs/adapters/harnesses/junie.md`.
   again on the file now there if another writer replaced it, so two
   concurrent edits never drop each other's entry; a missing file is
   created with an exclusive open (#2360).
+  The edit goes to a new, randomly named file with the target's mode and
+  is renamed into place; a settings file that is a symbolic link is refused.
   The audit flags `Bash(gh api graphql *)`, which the settings template
   shipped until #2375. Capability: `substrate:sandbox`.
 - `tools/agent-isolation/sandbox-add-project-root.sh` — writes the
@@ -491,7 +493,8 @@ See `docs/adapters/harnesses/junie.md`.
   rename. A rename the sandbox denies — the dispatcher runs the helper
   sandboxed on every post-checkout — removes the copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
-  (#1812). The harness drops the committed
+  (#1812). A settings file or `.claude` directory that is a symbolic
+  link is skipped with a warning. The harness drops the committed
   project-scope `sandbox.filesystem` allow entries (issue #197), so the
   local file is where they take effect. It never adds the credential
   paths the committed list also names; `--no-tool-paths` limits it to
@@ -811,6 +814,11 @@ The reference model is four layers, layered:
    from Magpie unless the adopter runs a sandbox around the whole agent.
    Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
    exceptions (#2616).
+   For Claude Code the grant is the checkout's root, only when that is the
+   nearest directory with a `.git` above the launch directory and does not
+   hold the home directory, and with `-w` the main repo, only when its git
+   directory lists the launch worktree. In a submodule `-w` adds only the
+   submodule's own git directory, when it names the checkout.
    Every harness page has the operator source the user-scope copy,
    `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
