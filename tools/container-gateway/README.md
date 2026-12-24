@@ -198,7 +198,7 @@ A network create is refused unless it makes a plain bridge: any driver but `brid
 An image pull, import or load query is allow-listed to the parameters the CLIs send; a compat import from a URL (`fromSrc=<url>`), which the daemon fetches outside the egress proxy, is refused.
 
 **Every gateway tracks image loads**, including `docker load`, `podman load` and BuildKit `--load`, even when the gateway starts without `--buildkit`.
-The gateway snapshots existing image IDs before forwarding the load and verifies both tags and IDs against image config digests in the uploaded archive.
+The gateway snapshots existing image IDs before forwarding the load and verifies both tags and IDs against digests computed from the uploaded archive: an image's config digest, or, for Docker's containerd image store, the digest of the manifest or index that leads to it.
 Before completing a successful response, it records new IDs without a foreign project label in a per-project ledger under the operator's `~/.claude/magpie-gateway/loaded-images/`.
 If verification fails, the project gains no permission. If a ledger write fails, the gateway logs a warning and returns the backend response intact.
 

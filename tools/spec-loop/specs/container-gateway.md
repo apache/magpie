@@ -440,8 +440,10 @@ tree) and:
   Every gateway tracks Docker and Podman loads, including BuildKit
   `--load`, with or without `--buildkit`. Before forwarding a load it
   snapshots backend image IDs. On success it checks both tags and
-  immutable IDs against config digests verified from the uploaded
-  archive. Only new IDs without a foreign project label qualify.
+  immutable IDs against digests computed from the uploaded archive:
+  a config digest, or, for Docker's containerd image store, the digest
+  of the manifest or index that leads to a config in the archive.
+  Only new IDs without a foreign project label qualify.
   The gateway records them under the operator's
   `~/.claude/magpie-gateway/loaded-images/` before completing the
   response. Failed verification grants no access. A ledger write
