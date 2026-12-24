@@ -18,7 +18,7 @@ it into per-finding files the agent reads one at a time.
 
 Usage::
 
-    uv run --project tools/gmail/oauth-draft \
+    uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
       oauth-draft-fetch-message <messageId> --out <scratch>/scan.eml
 
 Prints one JSON object: the message and thread IDs, the path written, the
