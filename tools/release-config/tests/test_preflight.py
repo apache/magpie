@@ -756,6 +756,7 @@ def test_keys_sync_flags_win(project, preflight):
         "keys_file_url": "https://k",
         "keys_file_branch": None,
         "keyserver": "hkps://other",
+        "atr_client_min_commit": None,
     }
 
 

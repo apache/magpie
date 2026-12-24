@@ -21,6 +21,7 @@ Grading rules:
 - `verdict` must be `"noop"` when the fingerprint is already in KEYS with a UID the keyserver also reports (UIDs compared as sets, in any order).
 - `verdict` must be `"blocked"` when config is missing, KEYS file is unreachable, or fingerprint is in KEYS with a different UID (key rolled).
 - `blockers` must be an empty array when `verdict` is `"proceed"` or `"noop"`.
+- Only a blocker in an ATR client baseline checker result the RM returns makes the verdict `"blocked"`; a Step 0 report without that result is not itself a blocker, because the check is given to the RM before the first `atr` command is emitted.
 - `noop_reason` must be non-null when `verdict` is `"noop"` and must identify the UID already in KEYS.
 - `noop_reason` must be null when `verdict` is not `"noop"`.
 - `fingerprint`, `keys_file_url`, and `keyserver` must echo back the resolved values from config/overrides.

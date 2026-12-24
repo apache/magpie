@@ -236,6 +236,10 @@ uv run --project <framework>/tools/release-config release-config preflight --ski
 <rm> verdict --preflight <scratch>/archive-sweep-preflight.json
 ```
 
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
+
 The preflight covers the required config keys, `release-trains.md` (at least one release line),
 the backend and the archive destination (the `archive.apache.org` default for `svnpubsub` and `atr`).
 `verdict` copies its `blockers` as written and `non_asf` and `dist_backend` from `values`.

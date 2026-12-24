@@ -9,6 +9,7 @@
   - [Prerequisites](#prerequisites)
   - [How to use](#how-to-use)
   - [Commands](#commands)
+    - [`atr-client`](#atr-client)
     - [`rc-cut`](#rc-cut)
     - [`verify-rc`](#verify-rc)
     - [`vote-draft`](#vote-draft)
@@ -39,10 +40,11 @@ paste-ready command blocks, mail drafts, planning-issue comments;
 for `release-verify-rc` it also classifies the output of each check the voter ran,
 for `release-archive-sweep` it applies the retention rule, for `release-audit-report` it renders and validates the audit record,
 and for `release-keys-sync` it decides from [`release-verify list-keys`](../release-verify/README.md) output whether the RM's key is already in `KEYS`.
-The agent presents the output and keeps only the judgement; the release manager runs every command on their own machine.
+The agent presents the output and keeps only the judgement; the release manager runs every rendered release command on their own machine.
 
-**It runs nothing.**
-No command here invokes `git`, `gpg`, `svn`, `gh`, `aws` or `atr`, reads a key, sends mail, posts a comment, opens a PR, applies a label, casts a vote or touches the network.
+**It runs no release command.**
+No command here invokes `git`, `gpg`, `svn`, `gh`, `aws` or `atr`, reads a key, sends mail, posts a comment, opens a PR, applies a label or casts a vote.
+The one network read is `atr-client check`'s public GitHub compare request; it uses no ATR credential.
 A render that would emit something a skill must refuse (a `dist/release/` staging target, an MD5 or SHA-1 digest, an unconfigured backend)
 exits `2` with `{"ok": false, "refused": "<why>"}` instead of printing a block.
 
@@ -52,9 +54,9 @@ For an ASF project that records `project_stage: incubating` in `release-manageme
 ## Prerequisites
 
 - **Runtime:** Python 3.14+, stdlib only; run with `uv run --project <framework>/tools/release-management`.
-- **CLIs:** None. It reads files the agent saved: `release-config load` output, and text the release manager pasted back.
+- **CLIs:** `uv` for `atr-client check`'s tool-directory lookup; renders need none and read only files the agent saved.
 - **Credentials / auth:** None.
-- **Network:** None; it never opens a connection.
+- **Network:** only `atr-client check` reaches `api.github.com`; every render remains offline.
 
 ## How to use
 
@@ -77,6 +79,12 @@ Release-specific values outside that set must already be concrete in the output 
 The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
 
 ## Commands
+
+### `atr-client`
+
+| Command | Prints |
+|---|---|
+| `check --preflight F [--tools-dir D] [--receipt F]` | The installed uv tool receipt, canonical origin, commit and relationship to `values.atr_client_min_commit`: `ahead` / `identical` pass; `behind` / `diverged`, a missing client or receipt, a non-canonical or unverifiable receipt, an invalid baseline and compare HTTP 404/422 block. Network errors, timeouts, rate limits, server errors and other unavailable or inconclusive compares warn with a manual-check URL; an unset, empty or placeholder baseline skips explicitly. Receipt blockers include the force-upgrade command. The path overrides make receipt discovery injectable for deterministic tests. |
 
 ### `rc-cut`
 
