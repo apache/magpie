@@ -975,11 +975,11 @@ through the `oauth-draft` MCP server instead (see
 which Claude Code starts outside the sandbox. That is why neither
 `oauth2.googleapis.com` nor `gmail.googleapis.com` is in
 `allowedDomains`. The `oauth-draft-*` CLIs still work, but only
-outside the sandbox: approve each run, or add a per-machine
-`sandbox.excludedCommands` entry naming your framework checkout's
-absolute path in user-scope or `settings.local.json` settings. Never use
-a wildcard path there. `sandbox-lint` refuses the token path in
-`allowRead`.
+outside the sandbox: run them from the installed plugin
+(`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
+sandboxed commands cannot write, and approve each run. Do not add a
+`sandbox.excludedCommands` entry for them. `sandbox-lint` refuses the
+token path in `allowRead`.
 
 **What the vetted-ops exclusion does and does not cover.** The `deny`
 rules block the agent's own `Edit`/`Write` tools. The catalogue gets
