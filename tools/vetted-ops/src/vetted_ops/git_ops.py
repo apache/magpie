@@ -98,6 +98,7 @@ What makes running git outside the sandbox safe here, beyond the closed shapes:
 
 import argparse
 import dataclasses
+import errno
 import fnmatch
 import hashlib
 import json
@@ -108,7 +109,7 @@ import subprocess
 import sys
 import tomllib
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -724,6 +725,14 @@ PINNED_CONFIG = (
     "core.commitGraph=false",
     # A submodule is never entered: its own configuration is not checked here.
     "submodule.recurse=false",
+    # The state git keeps in its directory between commands is not acted on. A
+    # recorded conflict resolution (`MERGE_RR`, `rr-cache`) is neither stored nor
+    # replayed, and changes set aside by an autostash are never applied: git does
+    # that by running `git stash`, which stops at a value that is not a boolean,
+    # and which no operation here runs itself.
+    "rerere.enabled=false",
+    "rerere.autoUpdate=false",
+    "stash.showPatch=never",
 )
 
 #: The settings that pick the program that signs or verifies a commit, the key
@@ -984,7 +993,7 @@ class Git:
             raise GitFailed(argv, completed.returncode, completed.stderr or "", completed.stdout or "")
         return completed.stdout
 
-    def run_bytes(self, directory: Path, *args: str, stdin: str = "") -> bytes:
+    def run_bytes(self, directory: Path, *args: str, stdin: str | bytes = "") -> bytes:
         """Like `run`, for output that is not text (object contents), with ``stdin`` fed to git."""
         argv = self.argv(directory, *args)
         cwd_fd = self.anchors.get(directory)
@@ -992,7 +1001,7 @@ class Git:
             argv,
             check=False,
             capture_output=True,
-            input=stdin.encode(),
+            input=stdin if isinstance(stdin, bytes) else stdin.encode(),
             env=self._env(),
             pass_fds=(cwd_fd,) if cwd_fd is not None else (),
             preexec_fn=(lambda: os.fchdir(cwd_fd)) if cwd_fd is not None else None,
@@ -1216,8 +1225,6 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
             "checkout, and a push could send them. Copy them in with `git repack -a -d`, remove the file, "
             "and retry"
         )
-    for directory in dict.fromkeys((worktree.checkout / ".git", worktree.git_dir)):
-        _refuse_links_in_git_dir(directory)
     for directory in dict.fromkeys((worktree.path, worktree.checkout)):
         _check_config_in(git, directory)
     _check_lfs_config(git, worktree, targets)
@@ -1228,6 +1235,9 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
     git.attr_source = EMPTY_TREE[object_format]
     git.object_format = object_format
     git.read_user_config_for(worktree.path)
+    # Last: the checks above take longer the more the repository holds, and the
+    # caller's command comes next.
+    _refuse_links(worktree)
 
 
 #: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named.
@@ -1422,6 +1432,12 @@ def _refuse_links_in_git_dir(git_dir: Path) -> None:
                     refuse(entry.path, "hard")
 
 
+def _refuse_links(worktree: Worktree) -> None:
+    """`_refuse_links_in_git_dir` for the main git directory and a linked worktree's own."""
+    for directory in dict.fromkeys((worktree.checkout / ".git", worktree.git_dir)):
+        _refuse_links_in_git_dir(directory)
+
+
 def _check_config_in(git: Git, directory: Path) -> None:
     output = git.run(directory, "config", "--list", "--show-scope", "--name-only", "--includes", "-z")
     unsafe = sorted(
@@ -1452,6 +1468,45 @@ def _has_local_changes(git: Git, worktree: Worktree) -> bool:
             worktree.path, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty"
         ).strip()
     )
+
+
+def _refuse_pending_stash(git: Git, worktree: Worktree) -> None:
+    """Refuse while an unfinished merge holds changes git set aside for it (``MERGE_AUTOSTASH``).
+
+    They are uncommitted changes that `git status` does not show. Finishing the
+    merge would write them into the working tree, and other commands drop them.
+    """
+    # `rev-parse` as well: a reftable repository has no file for the ref.
+    if os.path.lexists(worktree.git_dir / "MERGE_AUTOSTASH") or git.ok(
+        worktree.path, "rev-parse", "--verify", "--quiet", "MERGE_AUTOSTASH"
+    ):
+        raise GitRefused(
+            f"{str(worktree.path)!r} has uncommitted changes that git set aside for an unfinished merge "
+            "(MERGE_AUTOSTASH); finish or abort that merge yourself, which puts them back, and retry"
+        )
+
+
+def _refuse_local_changes(git: Git, policy: GitPolicy, worktree: Worktree) -> None:
+    """Refuse a working tree with uncommitted changes to tracked files.
+
+    `git status` skips a file whose index entry is marked assume-unchanged or
+    skip-worktree, so a harness file with such a mark is compared here: one
+    that differs from the index is a local change too. A marked file that is
+    not on disk is a sparse checkout.
+    """
+    if _has_local_changes(git, worktree):
+        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_pending_stash(git, worktree)
+    objects = _VerifiedObjects(git, worktree.path)
+    for tag, mode, oid, _stage, path in _index_entries(git, worktree):
+        if not (tag.islower() or tag == "S") or not is_harness_path(path, policy.harness_paths):
+            continue
+        if mode in _FILE_MODES and _holds(worktree, path, mode, objects.get(oid, "blob")) is False:
+            raise GitRefused(
+                f"{path!r} in {str(worktree.path)!r} has uncommitted changes that git status does not show: "
+                "it is marked assume-unchanged or skip-worktree in the index. Clear the mark (git "
+                "update-index --no-assume-unchanged --no-skip-worktree) and commit or set the change aside first"
+            )
 
 
 def resolve_commit(git: Git, directory: Path, commit: str, name: str) -> str:
@@ -1796,8 +1851,7 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
             f"the main checkout is on {branch!r}; worktree-sync moves it only on {policy.pr_base!r}, "
             "to bring it up to date with upstream"
         )
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_local_changes(git, policy, worktree)
     previous = git.run(worktree.path, "rev-parse", "HEAD").strip()
     if not worktree.linked and not git.ok(worktree.path, "merge-base", "--is-ancestor", previous, commit):
         raise GitRefused(
@@ -1806,7 +1860,7 @@ def worktree_sync(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
         )
     args = ["reset", "--keep", commit]
     # The reset writes the commit's harness files outside the sandbox: they must
-    # be the ones checked out now, or upstream's where the commit left it.
+    # be the ones on disk now, or upstream's where the commit left it.
     objects = _VerifiedObjects(git, worktree.path)
     if not worktree.linked:
         fork_point = _fork_point(git, policy, worktree, objects, commit, commit, fetch=not dry_run)
@@ -1869,17 +1923,6 @@ REBASE_CONFIG = (
     "rebase.updateRefs=false",
     "core.editor=false",
     "sequence.editor=false",
-)
-
-
-#: Pinned on a merge, for the same reasons as `REBASE_CONFIG`: no recorded
-#: resolution, no stash, no editor, and no merge log built from commit text.
-MERGE_CONFIG = (
-    "rerere.enabled=false",
-    "rerere.autoUpdate=false",
-    "merge.autoStash=false",
-    "merge.log=false",
-    "core.editor=false",
 )
 
 
@@ -1982,6 +2025,12 @@ def _require_on_base(
         raise GitRefused(f"{refusal}; the repository's history has been tampered with")
 
 
+def _conflicting_paths(git: Git, worktree: Worktree) -> list[str]:
+    """The unmerged paths, from the index alone: comparing the working tree would enter a submodule."""
+    records = (git._call(worktree.path, "ls-files", "--unmerged", "-z")[1].stdout or "").split("\0")
+    return list(dict.fromkeys(record.partition("\t")[2] for record in records if record))
+
+
 def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
     """Rebase a clean topic branch onto an upstream commit; on a conflict, abort and report it.
 
@@ -2007,8 +2056,7 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the rebase was "
             "approved, so look at it again"
         )
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_local_changes(git, policy, worktree)
     pins = [arg for pin in REBASE_CONFIG for arg in ("-c", pin)]
     args = [
         *pins,
@@ -2060,11 +2108,11 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     # After the last configuration check; verifying runs with the user's own
     # signing settings pinned (`Git.signing_pins`).
     signing = require_signed(git, worktree, f"{onto}..{previous}", "rebase")
+    _refuse_links(worktree)
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
-        conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
+        paths = _conflicting_paths(git, worktree)
         aborted = git._call(worktree.path, "rebase", "--abort")[1].returncode == 0
-        paths = [path for path in conflicts.split("\0") if path]
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
         state = (
             f"the rebase was aborted and {branch} is still at {previous}"
@@ -2120,8 +2168,7 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the cherry-pick was "
             "approved, so look at it again"
         )
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_local_changes(git, policy, worktree)
     resolve_commit(git, worktree.path, commit, "commit")
     parents = git.run(worktree.path, "rev-list", "--parents", "-n", "1", commit).split()[1:]
     if len(parents) != 1:
@@ -2131,7 +2178,8 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     if git.ok(worktree.path, "merge-base", "--is-ancestor", commit, previous):
         return f"{branch} in {worktree.path} already contains {commit}; nothing to replay"
     # The pick writes the commit's changes outside the sandbox: it may not change
-    # a harness file, so the branch keeps the ones it has.
+    # a harness file, so the branch keeps the ones it has. Those must be the ones
+    # on disk already, or upstream's where the branch left it.
     objects = _VerifiedObjects(git, worktree.path)
     if objects.parents(commit) != parents:
         raise GitRefused(
@@ -2145,27 +2193,40 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         commit,
         "replay it",
     )
-    harness = objects.harness_entries(previous, policy.harness_paths)
-    objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
+    harness = _harness_from_upstream(
+        git,
+        policy,
+        worktree,
+        objects,
+        previous,
+        repr(branch),
+        "replay a commit onto it",
+        fetch=not dry_run,
+        known=objects.harness_entries(previous, policy.harness_paths),
+    )
     pins = [arg for pin in CHERRY_PICK_CONFIG for arg in ("-c", pin)]
     args = [
         *pins,
         "cherry-pick",
         "--no-edit",
         "--no-rerere-autoupdate",
-        "--allow-empty",
+        # Implies --allow-empty. Without it, a commit whose change is already there
+        # makes git report the working tree's state, which enters a submodule.
+        "--keep-redundant-commits",
         "--end-of-options",
         commit,
     ]
+    if harness is None:
+        return " ".join(git.argv(worktree.path, *args)) + f"  # after fetching {policy.pr_base}"
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     check_repository_config(git, worktree, [commit])
     signing = require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    _refuse_links(worktree)
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
-        conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
+        paths = _conflicting_paths(git, worktree)
         aborted = git._call(worktree.path, "cherry-pick", "--abort")[1].returncode == 0
-        paths = [path for path in conflicts.split("\0") if path]
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
         state = (
             f"the cherry-pick was aborted and {branch} is still at {previous}"
@@ -2188,6 +2249,12 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
             f"the cherry-pick landed on {now or 'a detached HEAD'} at {landed[0]}, not on {branch!r} at the "
             f"approved {expected}; it was taken back off. Look at the branch again"
         )
+    tree, before, own, parent = git.run(
+        worktree.path, "rev-parse", *(f"{c}^{{tree}}" for c in (picked, expected, commit, parents[0]))
+    ).split()
+    if tree == before and own != parent:
+        git.run(worktree.path, "reset", "--keep", expected)
+        return f"{branch} in {worktree.path} already has the change of {commit}; nothing to replay"
     note = _verify_harness_written(
         git, policy, worktree, harness, objects, f"replayed {commit} onto {branch} in {worktree.path}"
     )
@@ -2208,6 +2275,11 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     reports for that pull request are checked. The message is fixed, the
     other parent must be on the upstream ``pr_base`` fetched here, and a
     conflict is never resolved out here.
+
+    The merge is computed in the object store (``git merge-tree``), committed
+    (``git commit-tree``) and then checked out (``reset --keep``): the commit
+    holds exactly the tree git computed from the two commits, a conflict leaves
+    the working tree untouched, and no merge state is left in the git directory.
     """
     worktree = resolve_worktree(git, p["worktree"], policy)
     check_repository_config(git, worktree)
@@ -2225,23 +2297,9 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
             f"{branch!r} is at {previous}, not the expected {expected}; it moved since the merge was "
             "approved, so look at it again"
         )
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_local_changes(git, policy, worktree)
     message = f"Merge {policy.upstream_repo} {policy.pr_base} into {branch}"
-    pins = [arg for pin in MERGE_CONFIG for arg in ("-c", pin)]
-    args = [
-        *pins,
-        "merge",
-        "--no-ff",
-        "--no-edit",
-        "--no-autostash",
-        "--no-rerere-autoupdate",
-        "--no-verify",
-        "-m",
-        message,
-        "--end-of-options",
-        onto,
-    ]
+    args = ["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", previous, onto]
     if dry_run:
         return " ".join(git.argv(worktree.path, *args))
     base = _fetch_base(git, worktree, policy)
@@ -2279,6 +2337,10 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
         objects.harness_entries(commit, policy.harness_paths)
         for commit in (previous, onto, fork.stdout.strip())
     )
+    # What it keeps must be on disk already, or upstream's where the branch left it.
+    _harness_from_upstream(
+        git, policy, worktree, objects, previous, repr(branch), "merge into it", fetch=True, known=ours
+    )
     both = [
         path
         for path in sorted(set(_changed_harness(common, ours)) & set(_changed_harness(common, theirs)))
@@ -2298,33 +2360,34 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
     check_repository_config(git, worktree, [onto])
     signing = require_signed(git, worktree, vouched, "merge")
-    argv, completed = git._call(worktree.path, *signing, *args)
-    if completed.returncode != 0:
-        conflicts = git._call(worktree.path, "diff", "--name-only", "--diff-filter=U", "-z")[1].stdout or ""
-        aborted = git._call(worktree.path, "merge", "--abort")[1].returncode == 0
-        paths = [path for path in conflicts.split("\0") if path]
+    argv, completed = git._call(worktree.path, *args)
+    tree, *paths = [field for field in (completed.stdout or "").split("\0") if field] or [""]
+    if completed.returncode != 0 or not _SHA.fullmatch(tree):
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = (
-            f"the merge was aborted and {branch} is still at {previous}"
-            if aborted
-            else f"`git merge --abort` failed too; {str(worktree.path)!r} is mid-merge"
-        )
         raise GitFailed(
             argv,
             completed.returncode,
-            f"{completed.stderr or ''}conflicting paths: {shown}; {state}. Resolve the conflict in the "
-            "sandbox and commit it with git-commit\n",
-            completed.stdout or "",
+            f"{completed.stderr or ''}conflicting paths: {shown}; the merge was aborted and {branch} is still "
+            f"at {previous}. Resolve the conflict in the sandbox and commit it with git-commit\n",
         )
-    merged = git.run(worktree.path, "rev-parse", "HEAD").strip()
-    # A merge acts on whatever HEAD is when it starts. If the branch or its tip
+    # `commit-tree` signs only when told to; `signing` is the pin `require_signed` settled on.
+    sign = "-S" if signing[-1].endswith("=true") else "--no-gpg-sign"
+    _refuse_links(worktree)
+    merged = git.run(
+        worktree.path, "commit-tree", sign, "-p", expected, "-p", onto, "-m", message, tree
+    ).strip()
+    # Signing may have waited for the user: look at the branch and the links again.
+    _refuse_moved_tip(git, worktree, branch, expected, "while the merge was made; look at it again")
+    _refuse_links(worktree)
+    git.run(worktree.path, "reset", "--keep", merged)
+    # The reset acts on whatever HEAD is when it starts. If the branch or its tip
     # changed after the checks, take the merge back off and refuse.
-    parents = git.run(worktree.path, "rev-list", "--parents", "-n", "1", merged).split()[1:]
+    before = git.run(worktree.path, "rev-parse", "--verify", "ORIG_HEAD").strip()
     now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
-    if parents != [expected, onto] or now != f"refs/heads/{branch}":
-        git.run(worktree.path, "reset", "--keep", parents[0])
+    if before != expected or now != f"refs/heads/{branch}":
+        git.run(worktree.path, "reset", "--keep", before)
         raise GitRefused(
-            f"the merge landed on {now or 'a detached HEAD'} at {parents[0]}, not on {branch!r} at the approved "
+            f"the merge landed on {now or 'a detached HEAD'} at {before}, not on {branch!r} at the approved "
             f"{expected}; it was taken back off. Look at the branch again"
         )
     note = _verify_harness_written(
@@ -2553,6 +2616,52 @@ def _plain_directories(root: Path, parts: Sequence[str]) -> bool:
     return True
 
 
+def _holds(worktree: Worktree, path: str, mode: str, content: bytes) -> bool | None:
+    """Whether ``path`` on disk is a file (or symlink, for ``mode`` 120000) with ``content``; None when missing.
+
+    A symlink where a directory should be raises (see `_plain_directories`).
+    """
+    parts = Path(path).parts
+    if not _plain_directories(worktree.path, parts[:-1]):
+        return None
+    dir_fd = open_dir((worktree.path / path).parent)
+    try:
+        return _entry_holds(dir_fd, parts[-1], mode, content)
+    finally:
+        os.close(dir_fd)
+
+
+def _entry_holds(dir_fd: int, name: str, mode: str, content: bytes) -> bool | None:
+    """`_holds` for the entry ``name`` of an open directory."""
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if mode == "120000":
+        return stat.S_ISLNK(st.st_mode) and os.readlink(name, dir_fd=dir_fd).encode() == content
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    with os.fdopen(fd, "rb") as handle:
+        return stat.S_ISREG(os.fstat(handle.fileno()).st_mode) and handle.read() == content
+
+
+def _harness_on_disk(
+    worktree: Worktree, entries: dict[str, tuple[str, str]], objects: _VerifiedObjects
+) -> bool:
+    """Whether every one of ``entries`` is in the working tree with exactly that content.
+
+    Read from the files themselves: neither ``HEAD`` nor the index says what is on disk.
+    """
+    try:
+        return all(
+            mode in _FILE_MODES and _holds(worktree, path, mode, objects.get(oid, "blob"))
+            for path, (mode, oid) in entries.items()
+        )
+    except GitRefused, OSError:
+        return False
+
+
 def _restore_written(
     worktree: Worktree, entries: dict[str, tuple[str, str]], objects: _VerifiedObjects
 ) -> list[str]:
@@ -2574,18 +2683,7 @@ def _restore_written(
         dir_fd = open_dir((worktree.path / path).parent)
         name = parts[-1]
         try:
-            try:
-                st: os.stat_result | None = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                st = None
-            ok = False
-            if st is not None and mode == "120000":
-                ok = stat.S_ISLNK(st.st_mode) and os.readlink(name, dir_fd=dir_fd).encode() == content
-            elif st is not None and stat.S_ISREG(st.st_mode):
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-                with os.fdopen(fd, "rb") as handle:
-                    ok = stat.S_ISREG(os.fstat(handle.fileno()).st_mode) and handle.read() == content
-            if ok:
+            if _entry_holds(dir_fd, name, mode, content):
                 continue
             temp = f".{name}.vetted-op-git-{os.urandom(8).hex()}"
             if mode == "120000":
@@ -2608,17 +2706,25 @@ def _restore_written(
     return restored
 
 
+def _index_entries(git: Git, worktree: Worktree) -> Iterator[tuple[str, str, str, str, str]]:
+    """The index's entries, as (tag, mode, oid, stage, path).
+
+    The tag is `git ls-files -v`'s: lowercase for an assume-unchanged entry, ``S`` for a skip-worktree one.
+    """
+    for record in git.run(worktree.path, "ls-files", "-v", "--stage", "-z").split("\0"):
+        if record:
+            info, _, path = record.partition("\t")
+            tag, mode, oid, stage = info.split(" ")
+            yield tag, mode, oid, stage, path
+
+
 def _index_harness_entries(git: Git, worktree: Worktree, extra: Sequence[str]) -> dict[str, tuple[str, str]]:
     """The harness entries of the index the checkout just wrote, as ``{path: (mode, oid)}``."""
-    entries = {}
-    for record in git.run(worktree.path, "ls-files", "--stage", "-z").split("\0"):
-        if not record:
-            continue
-        info, _, path = record.partition("\t")
-        mode, oid, _stage = info.split(" ")
-        if is_harness_path(path, extra):
-            entries[path] = (mode, oid)
-    return entries
+    return {
+        path: (mode, oid)
+        for _tag, mode, oid, _stage, path in _index_entries(git, worktree)
+        if is_harness_path(path, extra)
+    }
 
 
 def _changed_harness(before: dict[str, tuple[str, str]], after: dict[str, tuple[str, str]]) -> list[str]:
@@ -2682,13 +2788,15 @@ def _harness_from_upstream(
 
     The check `git-switch` makes, for every operation that checks a commit out:
     the commit's own history must not change a harness file. ``known`` are the
-    entries already checked out there; a target with exactly those writes no
-    harness file, so it needs no upstream. The file contents are read ahead,
-    for `_verify_harness_written`. None in a dry run that would have to fetch
-    upstream first.
+    entries of the commit checked out in ``worktree``; a target with exactly
+    those writes no harness file, so it needs no upstream, provided the files
+    on disk are those too: ``HEAD`` is a ref in the agent-writable `.git`, so on
+    its own it does not say what is checked out. The file contents are read
+    ahead, for `_verify_harness_written`. None in a dry run that would have to
+    fetch upstream first.
     """
     found = objects.harness_entries(target, policy.harness_paths)
-    if known is None or found != known:
+    if known is None or found != known or not _harness_on_disk(worktree, found, objects):
         fork_point = _fork_point(git, policy, worktree, objects, target, name, fetch)
         if fork_point is None:
             return None
@@ -2780,9 +2888,9 @@ def switch_branch(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
             f"{branch!r} is checked out in {elsewhere}; a branch is checked out in one place only"
         )
     target = git.run(worktree.path, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}").strip()
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
-    args = ["switch", "--detach", "--no-recurse-submodules", target]
+    _refuse_local_changes(git, policy, worktree)
+    # --quiet: otherwise git lists the local changes it kept, entering each submodule to do so.
+    args = ["switch", "--quiet", "--detach", "--no-recurse-submodules", target]
     objects = _VerifiedObjects(git, worktree.path)
     found = _harness_from_upstream(
         git, policy, worktree, objects, target, repr(branch), "switch to it", fetch=not dry_run
@@ -2826,8 +2934,7 @@ def switch_create(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
         raise GitRefused(f"{branch!r} is a protected branch; a new topic branch is created only")
     if git.ok(worktree.path, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"):
         raise GitRefused(f"branch {branch!r} already exists; switch to it with git-switch")
-    if _has_local_changes(git, worktree):
-        raise GitRefused(f"{str(worktree.path)!r} has uncommitted changes; commit or set them aside first")
+    _refuse_local_changes(git, policy, worktree)
     if dry_run:
         create = git.argv(
             worktree.path, "branch", "--no-track", branch, f"<{policy.pr_base} from the policy URL>"
@@ -2868,8 +2975,8 @@ def worktree_add(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) 
         raise GitRefused(f"branch {branch!r} already exists; worktree-add creates a new one")
     start = resolve_commit(git, checkout.path, sha(p["start"], "start"), "start")
     # The new worktree gets the start's harness files, written outside the
-    # sandbox: they must be the ones the checkout has, or upstream's where the
-    # start left it.
+    # sandbox: they must be the ones on disk in the checkout, or upstream's where
+    # the start left it.
     objects = _VerifiedObjects(git, checkout.path)
     head = git._call(checkout.path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
     known = (
@@ -3043,7 +3150,7 @@ def _stage_paths(worktree: Worktree, text: str) -> list[str]:
         raise GitRefused(f"the path list names {len(paths)} paths; at most {MAX_STAGE_PATHS} per call")
     for path in paths:
         parts = Path(path).parts
-        if path.startswith(("-", "/", ":")) or ".." in parts or ".git" in parts:
+        if path.startswith(("-", "/", ":")) or ".." in parts or ".git" in map(_path_key, parts):
             raise GitRefused(
                 f"{path!r} is not a plain relative path inside the worktree "
                 "(no leading '-', '/' or ':', no '..', nothing under .git)"
@@ -3054,31 +3161,131 @@ def _stage_paths(worktree: Worktree, text: str) -> list[str]:
     return paths
 
 
+#: Names the agent sandbox does not let commands read, so `git-stage` does not
+#: store their content in the object store, which they can read.
+UNREADABLE_NAMES = (".env", ".env.local", ".env.*.local")
+
+
+def _working_file(git: Git, worktree: Worktree, path: str) -> tuple[int, bytes] | None:
+    """The ``st_mode`` and content of ``path`` (a symlink's is its target text); None when it is not there.
+
+    Opened one directory at a time from the worktree's own descriptor, never
+    following a symlink, so the content is that of a file inside the worktree
+    whatever a directory on the path is replaced with meanwhile.
+    """
+    *directories, name = Path(path).parts
+    fd = os.dup(git.anchor(worktree.path))
+    try:
+        for directory in directories:
+            try:
+                child = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError as exc:
+                # A file or a symlink where a directory was: nothing of the worktree is at this path.
+                if exc.errno in (errno.ENOTDIR, errno.ELOOP):
+                    return None
+                raise
+            os.close(fd)
+            fd = child
+        found = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(found.st_mode):
+            return found.st_mode, os.fsencode(os.readlink(name, dir_fd=fd))
+        if stat.S_ISREG(found.st_mode):
+            handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(handle, "rb") as stream:
+                found = os.fstat(stream.fileno())
+                if stat.S_ISREG(found.st_mode):
+                    return found.st_mode, stream.read()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise GitRefused(f"{path!r} cannot be read: {exc.strerror}") from None
+    finally:
+        os.close(fd)
+    raise GitRefused(f"{path!r} is not a file or a symlink; list the files of a directory one by one")
+
+
+def _core_flag(git: Git, worktree: Worktree, key: str, default: bool) -> bool:
+    """A boolean ``core.*`` setting, as git reads it in ``worktree``."""
+    found = git._call(worktree.path, "config", "--bool", "--get", f"core.{key}")[1]
+    return (found.stdout or "").strip() == "true" if found.returncode == 0 else default
+
+
+def _index_mode(st_mode: int, tracked: str | None, *, file_mode: bool, symlinks: bool) -> str:
+    """The mode git records for a file: from the file, or from its entry where the file system cannot tell."""
+    if stat.S_ISLNK(st_mode):
+        return "120000"
+    if not symlinks and tracked == "120000":
+        return tracked
+    if not file_mode:
+        return "100755" if tracked == "100755" else "100644"
+    return "100755" if st_mode & stat.S_IXUSR else "100644"
+
+
 def stage_paths(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -> str:
-    """Stage exactly the paths listed in a workspace file (``git add`` with literal pathspecs)."""
+    """Stage exactly the files listed in a workspace file.
+
+    `git add` opens each path by name, one after another, so a directory
+    replaced by a symlink meanwhile would lead it out of the worktree. Each file
+    is read here instead (`_working_file`), stored with ``git hash-object``, and
+    entered into the index by its object name, all in one ``git update-index``.
+    """
     worktree = resolve_worktree(git, p["worktree"], policy)
     check_repository_config(git, worktree)
-    paths = _stage_paths(worktree, _workspace_text(policy, p["paths_file"], "paths_file"))
-    # Literal pathspecs: no glob or `:(magic)` in a listed path widens what is staged.
-    # Attributes come from the empty tree (`check_repository_config`), so no
-    # `.gitattributes` in the working tree can switch on a clean filter.
-    # A tracked file goes through `add -u`: it stages only what the index already
-    # holds, so the user's ignore rules (a global excludes file can cover a whole
-    # directory such as `.codex`) cannot refuse it. Every other path keeps the
-    # plain `add`, which still refuses a new file that an ignore rule covers.
-    listed = set(git.run(worktree.path, "--literal-pathspecs", "ls-files", "-z", "--", *paths).split("\0"))
-    tracked = [path for path in paths if path in listed]
-    other = [path for path in paths if path not in listed]
-    commands = [
-        ["--literal-pathspecs", "add", *flags, "--", *group]
-        for flags, group in ((["-u"], tracked), ([], other))
-        if group
+    paths = [
+        "/".join(Path(path).parts)
+        for path in _stage_paths(worktree, _workspace_text(policy, p["paths_file"], "paths_file"))
     ]
+    # As `git add` does with the names it is given.
+    if _core_flag(git, worktree, "precomposeunicode", False):
+        paths = [unicodedata.normalize("NFC", path) for path in paths]
+    index = {path: (tag, mode) for tag, mode, _oid, _stage, path in _index_entries(git, worktree)}
+    new = [path for path in paths if path not in index]
+    if new:
+        # A tracked file is staged whatever the user's ignore rules say; a new one they cover is not.
+        # Literal pathspecs: a listed path is a name, never a glob or `:(magic)`.
+        ignored = git.run(
+            worktree.path, "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+            "--exclude-standard", "--", *new,
+        )  # fmt: skip
+        if ignored:
+            raise GitRefused(f"an ignore rule covers {ignored.strip(chr(0)).replace(chr(0), ', ')}")
+        if _core_flag(git, worktree, "ignorecase", False):
+            folded = {path.casefold(): path for path in index}
+            for path in new:
+                if path.casefold() in folded:
+                    raise GitRefused(f"{path!r} is tracked as {folded[path.casefold()]!r}; list that name")
+    file_mode = _core_flag(git, worktree, "filemode", True)
+    symlinks = _core_flag(git, worktree, "symlinks", True)
+    args = ["update-index", "-z", "--index-info"]
+    records = []
+    for path in paths:
+        tag, tracked = index.get(path, ("", None))
+        parts = path.split("/")
+        inside = ["/".join(parts[:n]) for n in range(1, len(parts))]
+        if any(index.get(directory, ("", ""))[1] == "160000" for directory in inside):
+            raise GitRefused(f"{path!r} is inside a submodule")
+        found = _working_file(git, worktree, path)
+        if found is None:
+            if tracked is None:
+                raise GitRefused(f"{path!r} is neither a file in the worktree nor tracked")
+            if tag in ("S", "s"):
+                raise GitRefused(f"{path!r} is left out by a sparse checkout; it is not a deletion")
+            records.append(f"0 {'0' * (hashlib.new(git.object_format).digest_size * 2)}\t{path}\0")
+            continue
+        st_mode, content = found
+        if any(fnmatch.fnmatchcase(_path_key(parts[-1]), name) for name in UNREADABLE_NAMES):
+            raise GitRefused(f"{path!r} is a file the sandbox does not let commands read; stage it yourself")
+        if dry_run:
+            continue
+        mode = _index_mode(st_mode, tracked, file_mode=file_mode, symlinks=symlinks)
+        # `--path` applies the user's line-ending settings, as `git add` does; a symlink's text gets none.
+        named = [] if mode == "120000" else ["--path", path]
+        oid = git.run_bytes(worktree.path, "hash-object", "-w", "--stdin", *named, stdin=content)
+        records.append(f"{mode} {oid.decode('ascii').strip()}\t{path}\0")
     if dry_run:
-        return "\n".join(" ".join(git.argv(worktree.path, *args)) for args in commands)
+        return " ".join(git.argv(worktree.path, *args)) + f"  # {', '.join(paths)}"
     check_repository_config(git, worktree)
-    for args in commands:
-        git.run(worktree.path, *args)
+    git.run_bytes(worktree.path, *args, stdin="".join(records))
     return f"staged {len(paths)} path(s) in {worktree.path}"
 
 
@@ -3144,13 +3351,16 @@ def commit_staged(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool)
         raise GitRefused(f"{branch!r} is a protected branch; commit on a topic branch")
     if git.ok(worktree.path, "diff", "--cached", "--quiet"):
         raise GitRefused("nothing is staged; stage the change first (git-stage)")
+    _refuse_pending_stash(git, worktree)
     _require_checked(git, policy, worktree)
     # No hook runs (`core.hooksPath=/dev/null`, `--no-verify`): the pre-commit
     # checks are working-tree code, so `vetted-op-checks` runs them in the
     # sandbox before this call, and `_require_checked` refuses a staged change
     # they did not pass. Signing follows the user's global git configuration,
     # which is theirs; the repository's cannot change it.
-    args = ["commit", "--no-verify", "--cleanup=strip", "-m", message]
+    # Something is staged, as checked above; --allow-empty keeps git from reporting
+    # the working tree's state, which enters a submodule, should that change.
+    args = ["commit", "--no-verify", "--allow-empty", "--cleanup=strip", "-m", message]
     if dry_run:
         return " ".join(git.argv(worktree.path, *args[:-1], "<message from message_file>"))
     check_repository_config(git, worktree)
@@ -3393,7 +3603,8 @@ OPS: dict[str, GitOp] = {
             "git-stage",
             ("worktree", "paths_file"),
             "stage exactly the relative paths listed, one per line, in <paths_file> (a workspace "
-            "file); literal pathspecs, nothing outside the worktree",
+            "file): files and symlinks only, never a directory, read without following a symlink; "
+            "nothing outside the worktree",
             stage_paths,
         ),
         GitOp(
