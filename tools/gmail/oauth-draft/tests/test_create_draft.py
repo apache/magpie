@@ -375,6 +375,15 @@ def test_read_body_from_stdin_when_none(monkeypatch):
     assert read_body(None) == "default"
 
 
+@pytest.mark.parametrize("source", ["file", "stdin"])
+def test_read_body_is_utf8_whatever_the_locale(source, tmp_path, monkeypatch):
+    text = "Jos\u00e9 \u2014 \u0141ukasz"
+    p = tmp_path / "body.txt"
+    p.write_bytes(text.encode())
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode()), encoding="cp1252"))
+    assert read_body(str(p) if source == "file" else "-") == text
+
+
 # --- network-mocked helpers ------------------------------------------------
 
 
