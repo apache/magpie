@@ -1254,13 +1254,16 @@ snapshots are a separate, sibling tree — see
    the framework drift row.
 2. **Re-fetch per the committed pin.** Run the
    [`skill-sources`](skill-sources.md) fetch + verify for every
-   trusted source (git-tag `commit` / svn-zip `sha512` re-checked),
-   refresh `.apache-magpie-sources/<id>/`, and refresh the
+   trusted source (git-tag `commit` / svn-zip `sha512` re-checked):
+   it fetches beside `.apache-magpie-sources/<id>/`, swaps in only what
+   passed, and says what to do with the old snapshot when the check
+   fails. For each source that passed, refresh the
    canonical + relay `magpie-<name>` symlinks — adding skills a
    source newly `provides`, removing ones it dropped, repairing
    broken links. This is the source counterpart of
    [Step 6](#step-6--refresh-framework-skill-symlinks).
-3. **Update the source local lock** to the new fetch fingerprint.
+3. **Update the source local lock** to the new fetch fingerprint, for
+   the sources that passed only.
 
 Nothing happens when the trust list is absent or empty.
 

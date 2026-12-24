@@ -586,6 +586,10 @@ committed version with drift detection.
   upstream and compare it with the committed `commit` anchor: a moved
   tag stops them with both commits named, as `skill-sources` does for a
   trusted source; only a deliberate `bump-committed` re-pins.
+  A trusted source is fetched beside its live snapshot and swapped in only
+  when the check passes; after a failed check the live snapshot stays only
+  when the local lock records it as fetched and verified, and is unlinked
+  and removed otherwise.
   `method: local` is adopted with no drift (#1614), and a repo with no lock
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
