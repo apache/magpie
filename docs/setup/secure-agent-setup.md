@@ -65,6 +65,7 @@
     - [Verify](#verify-3)
     - [From your own terminal — git's program config](#from-your-own-terminal--gits-program-config)
     - [Beyond git — ssh, scp, sftp and rsync you type yourself](#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself)
+    - [Exact detection — scdaemon's request log](#exact-detection--scdaemons-request-log)
     - [Trade-offs](#trade-offs-2)
   - [Container gateway](#container-gateway)
     - [Why install it](#why-install-it-1)
@@ -3540,6 +3541,31 @@ What it costs, and what it does not double:
 
 To undo it: drop the `PATH` line and delete the directory.
 
+### Exact detection — scdaemon's request log
+
+By default the watcher infers a touch from what it can see: one of your `gpg` or `ssh-keygen` processes whose command line signs, or a new connection to the ssh agent, blocked past a short delay.
+That is a guess, and it guesses wrong when a look-alike runs — another session's ssh connection, or a test suite's fake signer.
+
+The card itself has the exact answer, and scdaemon writes it down when asked to.
+Every operation that can wait for a touch reaches the card as a scdaemon request — `PKSIGN` for a signature, `PKAUTH` for an ssh login, `PKDECRYPT` for a decryption — and the request stays open until the card answers.
+A request the card has held past the delay, with its PIN already given, is a touch the key is waiting for; nothing else is.
+With the log on, the watcher reads it and ignores processes and sockets entirely.
+
+It is opt-in, because it is your scdaemon configuration. Add two lines to `~/.gnupg/scdaemon.conf`:
+
+```text
+log-file /Users/<you>/.gnupg/scdaemon.log
+debug ipc
+```
+
+Give the log an absolute path, then restart scdaemon so it reads them: `gpgconf --kill scdaemon` (the agent starts it again on the next card operation).
+
+- **What the log holds.** Each request and reply line between gpg-agent and scdaemon. The PIN travels as confidential data and is logged as `[Confidential data not shown]`; check your own log once after a signature to confirm it. Do not use `debug cardio`, or the `expert` or `guru` levels: they log the card's own traffic as well, and the watcher does not need it.
+- **It is checked, not trusted.** At the start of every watch the watcher asks scdaemon for its pid, a question that touches no card, and uses the log only if that question shows up in it. A scdaemon still running on its old settings writes nothing, so the watcher falls back to the inference above rather than hiding every touch behind no window.
+- **It grows.** A few lines per card operation. Rotate or truncate it when you like; the watcher starts over on a log that got shorter.
+
+To undo it: remove the two lines and run `gpgconf --kill scdaemon`.
+
 ### Trade-offs
 
 - **Placement is X11's to give.** On Linux the overlay places and stacks
@@ -3565,10 +3591,12 @@ To undo it: drop the `PATH` line and delete the directory.
   up that is the overlay, which ignores them, rather than the browser or
   editor that happened to be in front.
 - **It watches the whole host, not just the agent.** The watcher keys off
-  any signing `gpg` process and any connection to the ssh agent that
-  stays open, so while an agent command has it armed, a commit — or an
-  ssh login — you make yourself in another terminal raises the window
-  too. For the rest of the time, the
+  any signing `gpg` or `ssh-keygen` process of yours and any connection
+  to the ssh agent that stays open (or, with
+  [scdaemon's request log](#exact-detection--scdaemons-request-log), any
+  request your card holds), so while an agent command has it armed, a
+  commit — or an ssh login — you make yourself in another terminal raises
+  the window too. For the rest of the time, the
   [program config above](#from-your-own-terminal--gits-program-config)
   is what covers your own git commands.
 

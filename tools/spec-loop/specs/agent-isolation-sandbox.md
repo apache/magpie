@@ -235,6 +235,26 @@ See `docs/adapters/harnesses/junie.md`.
   screen-sized `geometry`, before it first reaches the screen; never the
   `plain` MacWindowStyle, under which Tk 9 ignores every size request and
   the window stays at its default 200x200 (#3178).
+  A hook watcher, which has no wrapped signer to go by, counts a signature
+  only for a process of the same user named `gpg`, `gpg2` or `ssh-keygen`
+  whose command line signs (`--sign`, `--detach-sign`, `--clearsign`, a
+  key certification, a short-option cluster holding `s` or `b`, or
+  `ssh-keygen -Y sign`); one that verifies, lists keys or reads the card
+  never reaches the key and draws no window. A command line that cannot
+  be read while the process lives counts as signing. The names are a
+  test seam (`MAGPIE_GPG_TOUCH_SIGNER_NAMES`): the suite's look-alike
+  signers run under names no real watcher looks for, and skip before
+  starting where `pgrep` cannot list processes.
+  When scdaemon.conf sets `log-file` and `debug ipc` (or the `basic` or
+  `advanced` level), every watcher reads scdaemon's request log instead
+  of processes and sockets: a `PKSIGN`, `PKAUTH` or `PKDECRYPT` request
+  the card holds past its `NEEDPIN` inquiry (or with none asked) is the
+  operation, and an open `NEEDPIN` inquiry is the PIN prompt; a
+  request's `OK` or `ERR` ends it. The log is used only after the
+  watcher's `SCD GETINFO pid` question, which touches no card, shows up in
+  it within a second; a scdaemon still on its old settings leaves the
+  heuristics in place. A line still being written is left for the next
+  poll, and a log that got shorter starts over.
   An ssh authentication has no signer process to watch, so the watcher
   sees it as the agent socket holding more connections than a baseline.
   That baseline is counted by `arm` (when the command uses `aut`) and by

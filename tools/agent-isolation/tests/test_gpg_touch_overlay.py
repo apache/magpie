@@ -87,6 +87,34 @@ def _no_real_window(monkeypatch):
     monkeypatch.setenv("MAGPIE_GPG_TOUCH_OVERLAY", "true")
 
 
+# What the suite's look-alike signers are called. A real watcher looks for
+# gpg, gpg2 and ssh-keygen across the whole machine, so fakes under those
+# names raised the real touch prompt for any watcher armed while the suite
+# ran: an agent pushing in another worktree, a commit from a terminal. The
+# script under test is told these names instead, and no real watcher knows
+# them. Each stays within the 15 characters Linux keeps of a process name.
+_FAKE_SIGNER_PREFIX = "t-"
+_FAKE_SIGNER_NAMES = "t-gpg|t-gpg2|t-ssh-keygen"
+
+
+@pytest.fixture(autouse=True)
+def _fake_signer_names(monkeypatch):
+    """Point every script the suite runs at the fake signers' names."""
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SIGNER_NAMES", _FAKE_SIGNER_NAMES)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_scdaemon_log(monkeypatch, tmp_path):
+    """Keep the watchers off the developer's own scdaemon log.
+
+    A machine whose scdaemon.conf sets `debug ipc` and `log-file` would
+    otherwise put every watcher the suite starts on that log, and ask the
+    real agent for scdaemon's pid. A path that does not exist means no
+    log; the tests about the log name their own.
+    """
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(tmp_path / "no-scdaemon.log"))
+
+
 _WARM_UP = "MAGPIE_TEST_WARM_UP"
 
 
@@ -594,15 +622,26 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
 
 @pytest.fixture
 def process_named(tmp_path):
-    """Start a sleeping process under a chosen name, and clean it up.
+    """Start a sleeping look-alike signer, and clean it up.
 
-    The detector matches on the process name, so the only way to exercise
-    it is to give a harmless process the name it looks for. Every pytest
+    The detector matches on the process name and the command line, so the
+    only way to exercise it is a harmless process with both. `name` is the
+    program it stands for (`gpg`, `ssh-keygen`); the process itself runs
+    under the fake name `_FAKE_SIGNER_NAMES` lists for it, which no real
+    watcher looks for. By default its command line signs the way git's
+    does; `signing=False` gives it one that does not (`--verify`,
+    `-Y verify`), as a check or a fingerprint lookup would. Every pytest
     worker sees the same process table, so under `-n auto` one test's
     signer is another's signature in flight: the tests that start one take
     turns. A test that runs a signer some other way requests this fixture
     only to take its turn.
+
+    Where pgrep cannot list processes (a sandbox that denies it) the test
+    is skipped before anything starts: a fake started first lived for the
+    whole wait for a pgrep that could never see it.
     """
+    if not _pgrep_works():
+        pytest.skip("pgrep cannot list processes here")
     lock = open(
         Path(tempfile.gettempdir()) / f"magpie-gpg-touch-signers-{os.getuid()}.lock",
         "w",
@@ -610,18 +649,35 @@ def process_named(tmp_path):
     fcntl.flock(lock, fcntl.LOCK_EX)
     started = []
 
-    def start(name: str, seconds: float = 30) -> subprocess.Popen:
-        # A symlink, not a copy: the process name follows the path it was
-        # exec'd under either way, and copying a system binary out of its
-        # place gets the copy killed on a code-signing platform.
-        binary = tmp_path / name
-        binary.symlink_to(shutil.which("sleep"))
-        proc = subprocess.Popen([str(binary), str(seconds)])
+    def start(
+        name: str, seconds: float = 30, *, signing: bool = True
+    ) -> subprocess.Popen:
+        fake = _FAKE_SIGNER_PREFIX + name
+        if name.endswith("ssh-keygen"):
+            args = ["-Y", "sign" if signing else "verify", "-n", "git"]
+        else:
+            args = ["--status-fd=2", "-bsau", "KEY"] if signing else ["--verify"]
+        # A symlink to the interpreter, not a copy: the process name follows
+        # the path it was exec'd under, a copied system binary is killed on a
+        # code-signing platform, and an interpreter, unlike `sleep`, takes the
+        # signer's arguments without complaint.
+        binary = tmp_path / fake
+        binary.symlink_to(os.path.realpath(sys.executable))
+        proc = subprocess.Popen(
+            [
+                str(binary),
+                "-I",
+                "-c",
+                "import sys,time;time.sleep(float(sys.argv[1]))",
+                str(seconds),
+                *args,
+            ]
+        )
         started.append(proc)
         deadline = time.monotonic() + 5
-        while subprocess.run(["pgrep", "-x", name]).returncode != 0:
+        while subprocess.run(["pgrep", "-x", fake]).returncode != 0:
             if time.monotonic() >= deadline:
-                pytest.skip(f"pgrep never saw {name}")
+                pytest.skip(f"pgrep never saw {fake}")
             time.sleep(0.05)
         return proc
 
@@ -632,6 +688,18 @@ def process_named(tmp_path):
             proc.kill()
             proc.wait()
         lock.close()
+
+
+def _pgrep_works() -> bool:
+    """Whether pgrep can list processes: 0 or 1 for itself, not 2 or 3."""
+    if shutil.which("pgrep") is None:
+        return False
+    probe = subprocess.run(
+        ["pgrep", "-x", "-u", str(os.getuid()), "pgrep"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.returncode in (0, 1)
 
 
 # The probe sees the whole machine, so a test that needs it to report
@@ -648,7 +716,7 @@ def _no_signer_in_flight() -> bool:
     if shutil.which("pgrep") is None:
         return False
     probe = subprocess.run(
-        ["pgrep", "-x", "gpg|gpg2|ssh-keygen|pinentry.*"],
+        ["pgrep", "-x", f"{_FAKE_SIGNER_NAMES}|pinentry.*"],
         capture_output=True,
         check=False,
     )
@@ -698,6 +766,73 @@ def test_signing_in_flight_matches_the_whole_process_name(process_named) -> None
     if _run("_signing_in_flight").returncode == 0:
         pytest.skip("a real signature is in flight on this machine")
     process_named("ssh-keygenx")
+    assert _run("_signing_in_flight").returncode != 0
+
+
+@pytest.mark.parametrize(
+    ("argv", "signs"),
+    [
+        pytest.param(["gpg", "--status-fd=2", "-bsau", "KEY"], True, id="git-sign"),
+        pytest.param(
+            ["/usr/bin/gpg2", "-b", "-s", "-u", "KEY"], True, id="split-cluster"
+        ),
+        pytest.param(["gpg", "--detach-sign", "file"], True, id="detach-sign"),
+        pytest.param(["gpg", "--clearsign", "file"], True, id="clearsign"),
+        pytest.param(["gpg", "--quick-sign-key", "FPR"], True, id="certify"),
+        pytest.param(["ssh-keygen", "-Y", "sign", "-n", "git"], True, id="ssh-sign"),
+        pytest.param(
+            ["gpg", "--keyid-format=long", "--status-fd=1", "--verify", "sig", "-"],
+            False,
+            id="git-verify",
+        ),
+        pytest.param(
+            ["gpg", "--card-status", "--with-colons"], False, id="card-status"
+        ),
+        pytest.param(["gpg", "--list-secret-keys"], False, id="list-keys"),
+        pytest.param(["gpg", "-uSB", "--export"], False, id="value-holds-s"),
+        pytest.param(["gpg", "--", "-s"], False, id="after-double-dash"),
+        pytest.param(
+            ["ssh-keygen", "-Y", "verify", "-n", "git"], False, id="ssh-verify"
+        ),
+        pytest.param(["ssh-keygen", "-l", "-f", "key.pub"], False, id="fingerprint"),
+    ],
+)
+def test_signing_args_tells_a_signature_from_a_check(
+    argv: list[str], signs: bool
+) -> None:
+    """Only a command line that signs can be waiting on the key's touch.
+
+    gpg and ssh-keygen also verify, list keys and read the card; matched by
+    name alone, every one of those that ran past SHOW_DELAY raised the
+    window while a watcher was armed.
+    """
+    assert (_run("_signing_args", *argv).returncode == 0) is signs
+
+
+@_needs_a_quiet_signer
+@pytest.mark.parametrize("name", ["gpg", "ssh-keygen"])
+def test_signing_in_flight_ignores_a_signer_that_only_checks(
+    process_named, name: str
+) -> None:
+    """A gpg or ssh-keygen that verifies is not a signature in flight."""
+    if _run("_signing_in_flight").returncode == 0:
+        pytest.skip("another signature is in flight on this machine")
+    process_named(name, signing=False)
+    assert _run("_signing_in_flight").returncode != 0
+
+
+@pytest.mark.skipif(shutil.which("pgrep") is None, reason="needs pgrep")
+def test_signing_in_flight_looks_only_for_the_names_it_is_given(
+    process_named, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The suite's fakes are invisible to a watcher with the real names.
+
+    A watcher armed anywhere on the machine while the suite ran used to
+    raise the real touch prompt for the suite's look-alike signers.
+    """
+    process_named("gpg")
+    assert _run("_signing_in_flight").returncode == 0
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SIGNER_NAMES", "magpie-no-such-signer")
     assert _run("_signing_in_flight").returncode != 0
 
 
@@ -2130,7 +2265,8 @@ def test_the_aqua_window_covers_the_screen_borderless_under_tk_9() -> None:
     plain = [
         node
         for node in ast.walk(build)
-        if isinstance(node, ast.Constant) and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
+        if isinstance(node, ast.Constant)
+        and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
     ]
     assert not plain, "the plain MacWindowStyle pins the Tk 9 overlay at 200x200"
     redirect, geometry = calls("overrideredirect"), calls("geometry")
@@ -3007,7 +3143,9 @@ def _hold_a_connection(path: str, seconds: float) -> str:
 
 
 @_needs_a_quiet_signer
-@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses"
+)
 def test_wrap_counts_the_connections_before_the_program_starts(
     tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
 ) -> None:
@@ -3041,7 +3179,9 @@ def test_wrap_counts_the_connections_before_the_program_starts(
 
 
 @_needs_a_quiet_signer
-@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses"
+)
 def test_arm_counts_the_connections_before_the_command_starts(
     tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
 ) -> None:
@@ -3228,7 +3368,10 @@ def test_runtime_files_are_created_exclusively() -> None:
     """Every write of a registration, context, lease or signer file is made
     with noclobber set, and the debug log is removed before it is created."""
     text = SCRIPT.read_text()
-    assert """(set -C; printf '%s %s%s\\n' "$owner" "$watcher" "${baseline:+ $baseline}" >"$tmp")""" in text
+    assert (
+        """(set -C; printf '%s %s%s\\n' "$owner" "$watcher" "${baseline:+ $baseline}" >"$tmp")"""
+        in text
+    )
     assert text.count("""(set -C; printf '%s\\n' "$$" >"$WINDOW_LOCK/holder")""") == 2
     assert '\'set -C; printf "%s\\n" "$$" 2>/dev/null >"$1"' in text
     assert text.count('(set -C; : >"$log") 2>/dev/null || log=/dev/null') == 2
@@ -3587,7 +3730,9 @@ def test_a_repository_that_does_not_sign_arms_nothing_for_a_commit(
 
 def test_no_gpg_sign_overrides_the_configuration(tmp_path: Path) -> None:
     repo = _signing_repo(tmp_path, commit_gpgsign="true")
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit --no-gpg-sign -m x", repo) == ""
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit --no-gpg-sign -m x", repo) == ""
+    )
 
 
 def test_x509_signing_never_reaches_the_card(tmp_path: Path) -> None:
@@ -3601,8 +3746,14 @@ def test_a_leading_cd_moves_where_the_configuration_is_read(tmp_path: Path) -> N
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     repo = _signing_repo(tmp_path, commit_gpgsign="true")
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"cd {repo} && git commit -m x", elsewhere) == "arm"
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"git -C {repo} commit -m x", elsewhere) == "arm"
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, f"cd {repo} && git commit -m x", elsewhere)
+        == "arm"
+    )
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, f"git -C {repo} commit -m x", elsewhere)
+        == "arm"
+    )
 
 
 def test_without_a_directory_both_slots_are_asked_about(tmp_path: Path) -> None:
@@ -3695,7 +3846,11 @@ def test_wrap_passes_gpg_the_exact_input_and_records_the_commit(tmp_path: Path) 
     assert seen.read_bytes() == COMMIT_OBJECT.encode()
     assert summary.read_text() == "commit\tFix the vote tally & <escape> it\n"
     # The private copy of the input is gone with the wrapper.
-    assert not [p for p in (runtime / "magpie-gpg-touch").iterdir() if p.name.startswith(".signed.")]
+    assert not [
+        p
+        for p in (runtime / "magpie-gpg-touch").iterdir()
+        if p.name.startswith(".signed.")
+    ]
     assert _no_registrations(runtime)
 
 
@@ -3720,7 +3875,19 @@ def test_wrap_names_a_tag_from_the_file_ssh_keygen_signs(tmp_path: Path) -> None
         "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(SIG_OFF_AUT_ON)),
     }
     result = subprocess.run(
-        ["bash", str(SCRIPT), "wrap", "ssh-keygen", "-Y", "sign", "-n", "git", "-f", "k.pub", str(buffer)],
+        [
+            "bash",
+            str(SCRIPT),
+            "wrap",
+            "ssh-keygen",
+            "-Y",
+            "sign",
+            "-n",
+            "git",
+            "-f",
+            "k.pub",
+            str(buffer),
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -3782,7 +3949,10 @@ def test_a_new_command_drops_the_previous_signed_object(tmp_path: Path) -> None:
         subprocess.run(
             ["bash", str(SCRIPT), "arm"],
             input=json.dumps(
-                {"session_id": "sess-9", "tool_input": {"command": "git push origin main"}}
+                {
+                    "session_id": "sess-9",
+                    "tool_input": {"command": "git push origin main"},
+                }
             ),
             capture_output=True,
             text=True,
@@ -3809,12 +3979,20 @@ def test_a_new_command_drops_the_previous_signed_object(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "signed", "line"),
     [
-        ("cd /x && git commit -F - <<'EOF'\nmsg\nEOF", "commit\tFix it", 'Sign commit "Fix it"'),
+        (
+            "cd /x && git commit -F - <<'EOF'\nmsg\nEOF",
+            "commit\tFix it",
+            'Sign commit "Fix it"',
+        ),
         ("git tag -s v1", "tag\tv1", "Sign tag v1"),
         ("cd /x && git push origin main 2>&1 | tail -3", "", "Push to a remote"),
         ("git rebase main", "", "Sign the commits git writes"),
         ("ssh host", "", "Open an ssh connection"),
-        ("git commit -m x && git push", "", "2 operations: Sign a commit; then Push to a remote"),
+        (
+            "git commit -m x && git push",
+            "",
+            "2 operations: Sign a commit; then Push to a remote",
+        ),
     ],
 )
 def test_the_zenity_box_names_the_operation_not_the_command(
@@ -3828,3 +4006,257 @@ def test_the_zenity_box_names_the_operation_not_the_command(
     )
     assert result.stdout.strip() == line
     assert "&&" not in result.stdout and "2>&1" not in result.stdout
+
+
+# ------------------------------------------------------ scdaemon's log ---
+
+_PKSIGN = (
+    "2026-12-24 01:20:01 scdaemon[812] DBG: chan_7 <- PKSIGN --hash=sha256 OPENPGP.1\n"
+)
+_NEEDPIN = (
+    "2026-12-24 01:20:01 scdaemon[812] DBG: chan_7 -> INQUIRE NEEDPIN ||Please unlock\n"
+)
+_PIN = (
+    "2026-12-24 01:20:02 scdaemon[812] DBG: chan_7 <- [Confidential data not shown]\n"
+)
+_END = "2026-12-24 01:20:02 scdaemon[812] DBG: chan_7 <- END\n"
+_OK = "2026-12-24 01:20:03 scdaemon[812] DBG: chan_7 -> OK\n"
+
+
+def _scd_advance(log: Path, offset: int = 0, state: str = "") -> tuple[int, bool, str]:
+    result = _run("_scd_advance", str(log), str(offset), state)
+    assert result.returncode == 0, result.stderr
+    used, probed, words = (result.stdout.split("\n") + ["", "", ""])[:3]
+    return int(used), probed == "1", words.strip()
+
+
+@pytest.mark.parametrize(
+    ("lines", "state"),
+    [
+        pytest.param([_PKSIGN], "chan_7:c", id="signature-sent"),
+        pytest.param([_PKSIGN, _NEEDPIN], "chan_7:p", id="pin-asked"),
+        pytest.param([_PKSIGN, _NEEDPIN, _PIN, _END], "chan_7:c", id="pin-answered"),
+        pytest.param([_PKSIGN, _NEEDPIN, _PIN, _END, _OK], "", id="signed"),
+        pytest.param(
+            [_PKSIGN, "... DBG: chan_7 -> ERR 100663414 Timeout <SCD>\n"],
+            "",
+            id="timed-out",
+        ),
+        pytest.param(
+            ["... DBG: chan_0x0000000a <- PKAUTH OPENPGP.3\n"],
+            "chan_0x0000000a:c",
+            id="ssh-authentication",
+        ),
+        pytest.param(
+            ["... DBG: chan_5 <- PKDECRYPT OPENPGP.2\n"], "chan_5:c", id="decryption"
+        ),
+        pytest.param(
+            [_PKSIGN, "... DBG: chan_8 -> OK\n"],
+            "chan_7:c",
+            id="another-channel-answered",
+        ),
+        pytest.param(
+            [
+                "... DBG: chan_3 <- SERIALNO\n",
+                "... DBG: chan_3 <- LEARN --force\n",
+                "... DBG: chan_3 -> OK\n",
+            ],
+            "",
+            id="card-status",
+        ),
+        pytest.param(
+            ["... DBG: chan_3 <- GETINFO version\n", "... DBG: chan_3 -> OK\n"],
+            "",
+            id="getinfo",
+        ),
+    ],
+)
+def test_scd_log_says_when_the_card_holds_a_request(
+    tmp_path: Path, lines: list[str], state: str
+) -> None:
+    """Only a request the card holds, past its PIN, counts as waiting.
+
+    A card status, a GETINFO, an answered request or an open PIN inquiry
+    never raises the window, whatever processes are running.
+    """
+    log = tmp_path / "scd.log"
+    log.write_text("".join(lines))
+    used, _, words = _scd_advance(log)
+    assert used == log.stat().st_size
+    assert words == state
+
+
+def test_scd_log_leaves_a_line_still_being_written(tmp_path: Path) -> None:
+    """A half-written `-> OK` is read once it is whole, not as no answer."""
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + "... DBG: chan_7 -> O")
+    used, _, state = _scd_advance(log)
+    assert used == len(_PKSIGN)
+    assert state == "chan_7:c"
+    with log.open("a") as handle:
+        handle.write("K\n")
+    used, _, state = _scd_advance(log, used, state)
+    assert used == log.stat().st_size
+    assert state == ""
+
+
+def test_scd_log_starts_over_when_the_log_is_truncated(tmp_path: Path) -> None:
+    """A rotated log takes the requests it recorded with it."""
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN)
+    used, _, state = _scd_advance(log, 0, "")
+    log.write_text("")
+    used, _, state = _scd_advance(log, used + 100, state)
+    assert (used, state) == (0, "")
+
+
+def test_scd_log_sees_the_liveness_question(tmp_path: Path) -> None:
+    log = tmp_path / "scd.log"
+    log.write_text("... DBG: chan_9 <- GETINFO pid\n... DBG: chan_9 -> OK\n")
+    _, probed, state = _scd_advance(log)
+    assert probed and state == ""
+
+
+def _scd_conf(home: Path, conf: str) -> None:
+    home.mkdir(mode=0o700, exist_ok=True)
+    (home / "scdaemon.conf").write_text(conf)
+
+
+@pytest.mark.skipif(shutil.which("gpgconf") is None, reason="needs gpgconf")
+@pytest.mark.parametrize(
+    ("conf", "found"),
+    [
+        pytest.param("log-file {log}\ndebug ipc\n", True, id="debug-ipc"),
+        pytest.param("debug-level basic\nlog-file {log}\n", True, id="basic-level"),
+        pytest.param("log-file ~/scd.log\ndebug ipc\n", True, id="home-relative"),
+        pytest.param("log-file {log}\n", False, id="no-debug"),
+        pytest.param("debug ipc\n", False, id="no-log-file"),
+        pytest.param("log-file socket:///run/log\ndebug ipc\n", False, id="not-a-file"),
+    ],
+)
+def test_scd_log_is_read_from_scdaemon_conf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conf: str, found: bool
+) -> None:
+    home = tmp_path / "gnupg"
+    log = tmp_path / "scd.log"
+    log.write_text("")
+    _scd_conf(home, conf.format(log=log))
+    monkeypatch.delenv("MAGPIE_GPG_TOUCH_SCD_LOG")
+    monkeypatch.setenv("GNUPGHOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    result = _run("_scd_log")
+    assert result.returncode == 0, result.stderr
+    assert (result.stdout.strip() == str(log)) is found
+
+
+def test_scd_log_ignores_a_log_that_is_a_symlink(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "elsewhere.log"
+    target.write_text("")
+    link = tmp_path / "scd.log"
+    link.symlink_to(target)
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(link))
+    assert _run("_scd_log").stdout.strip() == ""
+
+
+def _fake_connect_agent(tmp_path: Path, log: Path, answers: bool) -> Path:
+    """A gpg-connect-agent whose scdaemon logs the question, or never does."""
+    agent = tmp_path / "gpg-connect-agent"
+    line = "2026-12-24 01:20:00 scdaemon[812] DBG: chan_9 <- GETINFO pid"
+    body = f"printf '%s\\n' '{line}' >> '{log}'\n" if answers else ""
+    _executable(agent, f"#!/bin/sh\n{body}exit 0\n")
+    return agent
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["live", "stale-scdaemon"])
+def test_scd_log_is_used_only_while_scdaemon_writes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
+    """A scdaemon still on its old settings never logs: the heuristics stay.
+
+    Trusting a log nobody writes would hide every touch behind no window.
+    """
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + _OK)
+    monkeypatch.setenv(
+        "MAGPIE_GPG_TOUCH_CONNECT_AGENT",
+        str(_fake_connect_agent(tmp_path, log, answers)),
+    )
+    assert (_run("_scd_log_live", str(log)).returncode == 0) is answers
+
+
+def _start_scd_watcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: Path, **extra: str
+) -> tuple[subprocess.Popen, Path]:
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + _OK)
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(log))
+    monkeypatch.setenv(
+        "MAGPIE_GPG_TOUCH_CONNECT_AGENT", str(_fake_connect_agent(tmp_path, log, True))
+    )
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_MAX_WAIT", "30")
+    for name, value in extra.items():
+        monkeypatch.setenv(name, value)
+    watcher = _start_watcher(tmp_path, window)
+    # The watcher reads the log from where it stood when it started, after
+    # its liveness question.
+    assert _wait_for(lambda: "GETINFO pid" in log.read_text(), timeout=5)
+    time.sleep(0.5)
+    return watcher, log
+
+
+def test_scd_watcher_shows_the_window_while_the_card_holds_a_signature(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window, shown = _fake_window(tmp_path, 3)
+    watcher, log = _start_scd_watcher(tmp_path, monkeypatch, window)
+    try:
+        with log.open("a") as handle:
+            handle.write(_PKSIGN + _NEEDPIN)
+        time.sleep(2.5)
+        assert _showings(shown) == 0, "the window covered the PIN prompt"
+        with log.open("a") as handle:
+            handle.write(_PIN + _END)
+        assert _wait_for(lambda: _showings(shown) >= 1, timeout=10), (
+            "a signature the card held past SHOW_DELAY drew no window"
+        )
+        with log.open("a") as handle:
+            handle.write(_OK)
+        time.sleep(1)
+        before = _showings(shown)
+        time.sleep(4)
+        assert _showings(shown) == before, (
+            "the window came back after the card answered"
+        )
+    finally:
+        watcher.terminate()
+        watcher.wait(timeout=5)
+
+
+def test_scd_watcher_ignores_everything_but_the_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a live log, nothing the heuristics go by raises the window.
+
+    A wrapped signer is "in flight" by its watcher's existence alone, and
+    a card status or a GETINFO goes through scdaemon too; none of them is
+    a request the card holds.
+    """
+    window, shown = _fake_window(tmp_path, 3)
+    watcher, log = _start_scd_watcher(
+        tmp_path,
+        monkeypatch,
+        window,
+        MAGPIE_GPG_TOUCH_WRAPPED_SIGNER="1",
+        MAGPIE_GPG_TOUCH_PARENT=str(os.getpid()),
+    )
+    try:
+        with log.open("a") as handle:
+            handle.write(
+                "... DBG: chan_3 <- SERIALNO\n... DBG: chan_3 <- LEARN --force\n"
+            )
+        time.sleep(4)
+        assert watcher.poll() is None
+        assert _showings(shown) == 0, "the window went up with no request on the card"
+    finally:
+        watcher.terminate()
+        watcher.wait(timeout=5)
