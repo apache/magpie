@@ -709,8 +709,13 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".local/share/uv/credentials",
+        ".ponymail-mcp",
         ".netrc",
         ".git-credentials",
+        ".config/git/credentials",
+        ".cache/huggingface/token",
+        ".cache/huggingface/stored_tokens",
         ".config/uv/uv.toml",
         ".junie",
     )
