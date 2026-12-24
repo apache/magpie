@@ -318,7 +318,16 @@ def test_publish_git_commits_only_tracker_root_and_pushes(
 
     msg = write(tmp_path / "msg.txt", "security: import SEC-0001\n")
     _, out = run(
-        capsys, root, "publish", "--message-file", str(msg), "--trailer", "Generated-by: test", "--push"
+        capsys,
+        root,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--trailer",
+        "Generated-by: test",
+        "--push",
     )
     assert out["committed"] and out["pushed"]
     files = _git(repo, "show", "--name-only", "--format=%B", "HEAD")
@@ -551,7 +560,16 @@ def test_publish_pushes_commits_left_unpushed(tmp_path: Path, capsys: pytest.Cap
     assert out["committed"] and not out["pushed"]
     _, pending = run(capsys, root, "pending")
     assert pending["unpushed_commits"] == 1 and pending["needs_publish"]
-    _, out = run(capsys, root, "publish", "--message-file", str(msg), "--push")
+    _, out = run(
+        capsys,
+        root,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--push",
+    )
     assert out["pushed"] and not out["committed"]
     assert run(capsys, root, "pending")[1]["unpushed_commits"] == 0
 
@@ -745,7 +763,21 @@ def test_publish_refuses_to_push_unrelated_commits(
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    assert main(["--root", str(root), "publish", "--message-file", str(msg), "--push"]) == 4
+    assert (
+        main(
+            [
+                "--root",
+                str(root),
+                "--git-push-url",
+                str(tmp_path / "remote.git"),
+                "publish",
+                "--message-file",
+                str(msg),
+                "--push",
+            ]
+        )
+        == 4
+    )
     assert "outside security/" in capsys.readouterr().err
     assert _git(remote, "log", "--oneline").count("\n") == 1  # nothing was pushed
 
@@ -847,7 +879,21 @@ def test_publish_counts_commits_already_on_another_remote_branch(
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    assert main(["--root", str(root), "publish", "--message-file", str(msg), "--push"]) == 4
+    assert (
+        main(
+            [
+                "--root",
+                str(root),
+                "--git-push-url",
+                str(tmp_path / "remote.git"),
+                "publish",
+                "--message-file",
+                str(msg),
+                "--push",
+            ]
+        )
+        == 4
+    )
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
@@ -868,7 +914,21 @@ def test_publish_sees_changes_that_exist_only_in_a_merge(
     _git(repo, "commit", "-q", "-m", "merge")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    assert main(["--root", str(root), "publish", "--message-file", str(msg), "--push"]) == 4
+    assert (
+        main(
+            [
+                "--root",
+                str(root),
+                "--git-push-url",
+                str(tmp_path / "remote.git"),
+                "publish",
+                "--message-file",
+                str(msg),
+                "--push",
+            ]
+        )
+        == 4
+    )
     assert "src.py" in capsys.readouterr().err
 
 
@@ -882,7 +942,16 @@ def test_publish_at_the_repository_root_with_unusual_names(
     f = write(tmp_path / "résumé.pdf", "x")
     run(capsys, repo, "attach", ident, str(f))
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code, out = run(capsys, repo, "publish", "--message-file", str(msg), "--push")
+    code, out = run(
+        capsys,
+        repo,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--push",
+    )
     assert code == 0 and out["pushed"]
 
 
@@ -899,7 +968,21 @@ def test_publish_refuses_without_a_push_destination(
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    assert main(["--root", str(root), "publish", "--message-file", str(msg), "--push"]) == 4
+    assert (
+        main(
+            [
+                "--root",
+                str(root),
+                "--git-push-url",
+                str(tmp_path / "remote.git"),
+                "publish",
+                "--message-file",
+                str(msg),
+                "--push",
+            ]
+        )
+        == 4
+    )
     assert "cannot tell where" in capsys.readouterr().err
 
 
@@ -943,7 +1026,16 @@ def test_repository_hooks_never_run_on_publish(tmp_path: Path, capsys: pytest.Ca
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code, out = run(capsys, root, "publish", "--message-file", str(msg), "--push")
+    code, out = run(
+        capsys,
+        root,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--push",
+    )
     assert code == 0 and out["pushed"]
     assert not marker.exists()
 
@@ -982,7 +1074,16 @@ def test_merging_the_published_branch_does_not_block_publish(
     msg = write(tmp_path / "msg.txt", "security: import\n")
     run(capsys, root, "publish", "--message-file", str(msg))  # commit only
     _git(repo, "pull", "-q", "--no-rebase", "--no-edit")  # merge the published src.py
-    code, out = run(capsys, root, "publish", "--message-file", str(msg), "--push")
+    code, out = run(
+        capsys,
+        root,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--push",
+    )
     assert code == 0 and out["pushed"]
 
 
@@ -1029,7 +1130,21 @@ def test_publish_refuses_a_merge_that_reverts_published_code(
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    assert main(["--root", str(root), "publish", "--message-file", str(msg), "--push"]) == 4
+    assert (
+        main(
+            [
+                "--root",
+                str(root),
+                "--git-push-url",
+                str(tmp_path / "remote.git"),
+                "publish",
+                "--message-file",
+                str(msg),
+                "--push",
+            ]
+        )
+        == 4
+    )
     assert "src.py" in capsys.readouterr().err
 
 
@@ -1059,7 +1174,16 @@ def test_publish_pushes_only_the_checked_branch(tmp_path: Path, capsys: pytest.C
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code, out = run(capsys, root, "publish", "--message-file", str(msg), "--push")
+    code, out = run(
+        capsys,
+        root,
+        "--git-push-url",
+        str(tmp_path / "remote.git"),
+        "publish",
+        "--message-file",
+        str(msg),
+        "--push",
+    )
     assert code == 0 and out["pushed"]
     assert _git(remote, "rev-parse", "other").strip() != _git(repo, "rev-parse", "other").strip()
     assert _git(remote, "rev-parse", main_branch).strip() == _git(repo, "rev-parse", "HEAD").strip()
@@ -1565,7 +1689,18 @@ def test_replace_refs_cannot_hide_a_file_outside_the_tracker(
     run(capsys, root, "init", "--access-restricted")
     new_report(capsys, root, tmp_path)
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    code = main(
+        [
+            "--root",
+            str(root),
+            "--git-push-url",
+            str(tmp_path / "remote.git"),
+            "publish",
+            "--message-file",
+            str(msg),
+            "--push",
+        ]
+    )
     err = capsys.readouterr().err
     assert code == 4
     assert "unrelated.txt" in err
@@ -1646,7 +1781,18 @@ def test_publish_push_reports_the_alternates_refusal(
     new_report(capsys, root, tmp_path)
     write(repo / ".git" / "objects" / "info" / "alternates", f"{decoy / '.git' / 'objects'}\n")
     msg = write(tmp_path / "msg.txt", "security: import\n")
-    code = main(["--root", str(root), "publish", "--message-file", str(msg), "--push"])
+    code = main(
+        [
+            "--root",
+            str(root),
+            "--git-push-url",
+            str(tmp_path / "remote.git"),
+            "publish",
+            "--message-file",
+            str(msg),
+            "--push",
+        ]
+    )
     err = capsys.readouterr().err
     assert code == 4
     assert "alternates" in err
@@ -2597,3 +2743,130 @@ def test_field_set_adds_a_field_before_trailing_details_blocks() -> None:
     # Rewriting the earlier field keeps the blocks.
     rewritten, _ = sections.set_field(new, "A", "z", 3)
     assert rewritten.endswith("<details>\nFix\n</details>\n")
+
+
+# ---------------------------------------------------------------- the repository a Git tracker belongs to
+
+
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+
+
+def _tracker_in(repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path]:
+    """A tracker with one report under ``repo``, and a commit message file."""
+    root = repo / "security"
+    run(capsys, root, "init", "--access-restricted")
+    new_report(capsys, root, tmp_path)
+    return root, write(tmp_path / "msg.txt", "security: import\n")
+
+
+@needs_git
+def test_git_push_refuses_without_a_configured_push_url(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    head = _git(repo, "rev-parse", "HEAD")
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg), "--push")
+    assert code == 4 and "git_push_url" in err and str(remote) in err
+    # Refused before anything is committed; committing alone needs no URL.
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert run(capsys, root, "publish", "--message-file", str(msg))[1]["committed"]
+
+
+@needs_git
+@pytest.mark.parametrize("extra_url", [False, True])
+def test_git_push_refuses_a_remote_other_than_the_configured_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra_url: bool
+) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    other = tmp_path / "other.git"
+    _git(tmp_path, "init", "--bare", "-q", str(other))
+    if extra_url:  # a second push URL beside the configured one
+        _git(repo, "config", "--add", "remote.origin.pushurl", str(remote))
+        _git(repo, "config", "--add", "remote.origin.pushurl", str(other))
+    else:
+        _git(repo, "remote", "set-url", "origin", str(other))
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    code, err = _run_err(
+        root, capsys, "--git-push-url", str(remote), "publish", "--message-file", str(msg), "--push"
+    )
+    assert code == 4 and "not to the configured git_push_url" in err
+    assert not _git(other, "for-each-ref")
+
+
+@needs_git
+def test_a_git_file_naming_another_repository_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    write(root / ".git", f"gitdir: {decoy / '.git'}\n")
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg))
+    assert code == 4 and "does not list this folder as its worktree" in err
+    assert _git(decoy, "rev-parse", "HEAD").strip() == decoy_head
+
+
+@needs_git
+def test_a_git_file_naming_another_folders_worktree_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(linked))
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    write(root / ".git", (linked / ".git").read_text())
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg))
+    assert code == 4 and "does not list this folder as its worktree" in err
+
+
+@needs_git
+def test_a_git_directory_borrowing_another_common_directory_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    write(root / ".git" / "HEAD", (decoy / ".git" / "HEAD").read_text())
+    write(root / ".git" / "commondir", f"{decoy / '.git'}\n")
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg))
+    assert code == 4 and "of another working copy" in err
+    assert _git(decoy, "rev-parse", "HEAD").strip() == decoy_head
+
+
+@needs_git
+def test_publish_works_in_a_linked_worktree(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    remote, repo = _repo_with_remote(tmp_path)
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(linked))
+    _git(linked, "push", "-q", "-u", "origin", "side")
+    root, msg = _tracker_in(linked, tmp_path, capsys)
+    # A trailing slash on the configured URL is not a difference.
+    code, out = run(
+        capsys, root, "--git-push-url", f"{remote}/", "publish", "--message-file", str(msg), "--push"
+    )
+    assert code == 0 and out["pushed"]
+    assert _git(remote, "rev-parse", "side") == _git(linked, "rev-parse", "HEAD")
+
+
+@needs_git
+@pytest.mark.parametrize("staged", [True, False])
+def test_publish_refuses_a_repository_nested_in_the_tracker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], staged: bool
+) -> None:
+    _remote, repo = _repo_with_remote(tmp_path)
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    decoy, decoy_head = _decoy_repo(tmp_path)
+    nested = root / "x"
+    decoy.rename(nested)
+    marker = tmp_path / "filter-ran"
+    if staged:
+        _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{decoy_head},security/x")
+        filter_script = write(tmp_path / "filter.sh", f"#!/bin/sh\ntouch '{marker}'\ncat\n")
+        filter_script.chmod(0o755)
+        _git(nested, "config", "filter.mark.clean", str(filter_script))
+        write(nested / ".git" / "info" / "attributes", "* filter=mark\n")
+        write(nested / "other.txt", "DECOY")  # the same size: only the content tells it changed
+    code, err = _run_err(root, capsys, "publish", "--message-file", str(msg))
+    assert not marker.exists()
+    assert code == 4 and "a Git repository of its own" in err
