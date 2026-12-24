@@ -105,11 +105,11 @@ HOST_PROBES = "host-probes"
 BATCH_CHECK = "batch-check"
 
 
-def _with_safe_path[**P](entry: Callable[P, int]) -> Callable[P, int]:
+def _with_safe_path(entry: Callable[..., int]) -> Callable[..., int]:
     """Run an entry point with ``PATH`` reduced to the directories programs are started from (programs.py)."""
 
     @functools.wraps(entry)
-    def run(*args: P.args, **kwargs: P.kwargs) -> int:
+    def run(*args: object, **kwargs: object) -> int:
         try:
             programs.restrict_path()
             return entry(*args, **kwargs)
