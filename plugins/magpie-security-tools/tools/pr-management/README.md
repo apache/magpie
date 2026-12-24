@@ -205,7 +205,8 @@ uv run --project <framework>/tools/pr-management pr-management quick-merge sessi
 
 `screen` applies Stage 1 (gates G1→G7: ready label, real CI green, no failed or pending checks, no pending workflow approval, no batch conflict, no unresolved collaborator thread, no changes requested after the last commit), Stage 2 (`max_churn` / `max_files`, deny before allow, tier A/B) and Stage 3 (the live `pr-live-state` read: `clean` / `has_hooks` / `unstable` / `behind` → ready; `blocked` + `REVIEW_REQUIRED` → needs approval; `dirty` → `gate:G5-conflict`; other `blocked` → `gate:G5-blocked`; unknown → `gate:G5-unknown`) over `express-ready.json`, ranks the ready PRs (tier A, churn, oldest) and prints each merge command for the maintainer to run.
 Globs: `**` is any number of segments, other segments are `fnmatch`, case-sensitive.
-`approve-check` enforces the approve protocol (head lock, gates re-checked, diff viewed this session) and prints the `gh pr review` command.
+`approve-check` enforces the approve protocol (head lock, gates re-checked, diff viewed this session) and prints the command that approves that commit (`commit_id`).
+`--head` is always the full SHA the screen printed: an abbreviated one never matches.
 It prints `{ready, needs_approval, drops, drop_reasons, needs, prefetch, handoff, summary, docs, warnings}`; every printed command is built with `shlex.join`.
 
 ### `stale-sweep` — pr-stale-sweep

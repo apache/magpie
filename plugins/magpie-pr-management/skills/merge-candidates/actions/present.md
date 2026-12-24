@@ -14,14 +14,14 @@ READY TO MERGE — M PRs (clean / mergeable now)
  [A] #67452  @nailo2c       +12/-1   1 file   Tier A (docs)   mergeable_state: clean
        airflow-core/docs/core-concepts/dags.rst
        gates: CI ✓ (Tests, Static checks, Docs)  threads 0  approvals: 1
-       merge:  gh pr merge 67452 --squash --repo <repo>
+       merge:  gh pr merge 67452 --squash --repo <repo> --match-head-commit <head_sha>
        [V] view full diff
 
 NEEDS YOUR APPROVAL, THEN MERGE — K PRs (clean branch, blocked on a missing committer approval)
  [A] #64724  @auyua9        +2/-2    1 file   Tier A (docs)   mergeable_state: blocked (REVIEW_REQUIRED)
        INSTALLING.md
        gates: CI ✓  threads 0  approvals: 0
-       action:  [A]pprove 64724  →  then  gh pr merge 64724 --squash --repo <repo>
+       action:  [A]pprove 64724  →  then  gh pr merge 64724 --squash --repo <repo> --match-head-commit <head_sha>
        [V] view full diff
 ```
 

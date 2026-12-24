@@ -1,6 +1,6 @@
 {
   "action": "ask",
-  "confirm_text": "Submit an APPROVE review on #67452? This is your maintainer review of this change. [y/N]",
+  "confirm_text": "Submit an APPROVE review on #67452 at 4be1c0d7a9f2? This is your maintainer review of this change. [y/N]",
   "command": null,
   "record_session": false,
   "show_note": false

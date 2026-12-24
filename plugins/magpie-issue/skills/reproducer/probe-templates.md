@@ -82,6 +82,10 @@ Project-specific probe templates live in
 template is a runnable script with placeholders for the expression
 under test.
 
+Before running a probe, show it to the operator and record their
+confirmation per [`SKILL.md` Step 5.5](SKILL.md): the expression under
+test comes from the reporter.
+
 ## Saving the probe and its output
 
 Per the

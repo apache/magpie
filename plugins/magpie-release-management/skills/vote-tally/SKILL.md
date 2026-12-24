@@ -229,7 +229,9 @@ the full list is in [`prerequisites.md`](prerequisites.md). Step 0 checks each o
 ## Step 0 — Pre-flight check
 
 Run the deterministic checks with the [`release-config`](../../../../tools/release-config/README.md) tool,
-passing the time the `[VOTE]` thread opened, read from the planning issue, and save what it prints:
+passing the time the `[VOTE]` thread opened, and save what it prints.
+Find the planning issue first, as described below, and read that time from its body or a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, one by anyone else),
+and check it against the archived `[VOTE]` message; when they differ, or no such source gives it, use the message's own date:
 
 ```bash
 uv run --project <framework>/tools/release-config release-config preflight \
@@ -255,7 +257,8 @@ For the IPMC use `release_ipmc_roster_path` (default `<project-config>/ipmc-rost
 If the file is missing, have the RM populate the separate template before tallying.
 
 Then find the planning issue: either `--planning-issue <url>` was passed or the skill finds an open planning issue on `<upstream>` labelled `vote-open` and matching `<version>` in its title.
-Save its comments to `<scratch>/planning-comments.md` and decide with the [`release-management`](../../../../tools/release-management/README.md) tool (every command of it prints JSON and sends nothing):
+An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
+Save its comments by a committer (same rule as above) to `<scratch>/planning-comments.md` and decide with the [`release-management`](../../../../tools/release-management/README.md) tool (every command of it prints JSON and sends nothing):
 
 ```bash
 uv run --project <framework>/tools/release-management release-management vote-tally verdict \
