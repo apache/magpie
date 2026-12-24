@@ -68,6 +68,10 @@
 #   time. Outside a git repo it's a silent no-op. The path is
 #   injected via a one-shot `--settings` merge — nothing on disk
 #   changes — and a stderr banner reports what was added.
+#   The root must be the nearest directory with a `.git` above the
+#   launch directory, and neither the home directory nor a parent of
+#   it. A root that git reports from elsewhere (`core.worktree`,
+#   GIT_WORK_TREE) is not added, and the banner says so.
 #
 # Worktree mode (`claude-iso -w` / `claude-iso --worktree`):
 #   Additive on top of the current-repo auto-allow above. When
@@ -76,6 +80,10 @@
 #   access to the *main* repo (resolved via
 #   `git rev-parse --git-common-dir`, so it works whether you
 #   launch from the main checkout or from a nested worktree).
+#   The main repo is added only when its own git directory lists
+#   the launch worktree; in a submodule, only the submodule's own
+#   git directory is added, when it names the checkout. A checkout
+#   made with `--separate-git-dir` gets its toplevel only.
 #   When run in the main repo, the toplevel and the main repo
 #   resolve to the same path and are deduped. Both paths ride
 #   into the session via a single `--settings` injection that
@@ -278,6 +286,69 @@ _agent_iso_under_any() {
     [[ "$1" == "$dir" || "$1" == "$dir"/* ]] && return 0
   done
   return 1
+}
+
+# Whether the directory `$1` is the home directory or one above it.
+_agent_iso_holds_home() {
+  local up
+  up="$(_agent_iso_realdir "${HOME%/}")"
+  while [[ -n "$up" ]]; do
+    [[ "$1" -ef "$up" ]] && return 0
+    up="${up%/*}"
+  done
+  [[ "$1" -ef / ]]
+}
+
+# Whether `$1`, the toplevel git reports, is the checkout the launch
+# directory is in: the nearest directory with a `.git`, and not one that
+# holds home. git reports whatever `core.worktree` names, and a sandboxed
+# command can write that setting.
+_agent_iso_is_launch_checkout() {
+  local dir
+  if [[ -n "${ZSH_VERSION-}" ]]; then
+    dir="${PWD:A}"
+  else
+    dir="$(builtin pwd -P)"
+  fi
+  while [[ -n "$dir" && ! -e "$dir/.git" && ! -L "$dir/.git" ]]; do
+    dir="${dir%/*}"
+  done
+  [[ -n "$dir" && "$1" -ef "$dir" ]] || return 1
+  ! _agent_iso_holds_home "$1"
+}
+
+# The main repo of the checkout `$1` whose common git directory is `$2`, or
+# failure; `$3` is git. A checkout's `.git` file is writable inside the
+# sandbox and can name any repository, so the repository has to name the
+# checkout back: as a submodule (its `core.worktree`), which adds only that
+# git directory, or in its list of worktrees. A git directory that is the
+# checkout or holds it is refused: its parent is outside everything the
+# repository is about.
+_agent_iso_main_repo() {
+  local top common parent line="" gitdir back=""
+  top="$(_agent_iso_realdir "$1")"
+  common="$(_agent_iso_realdir "$2")"
+  parent="${common%/*}"
+  [[ -n "$parent" ]] || return 1
+  _agent_iso_holds_home "$parent" && return 1
+  if [[ ! "$parent" -ef "$top" ]]; then
+    [[ "$top" != "$common" && "$top" != "$common"/* && -f "$top/.git" ]] || return 1
+    [[ "$common" != */.git/modules/* ]] || parent="$common"
+    back="$("$3" config --file "$common/config" --get core.worktree 2>/dev/null || true)"
+    [[ -z "$back" || "$back" == /* ]] || back="$common/$back"
+    if [[ "$parent" != "$common" || -z "$back" || ! "$back" -ef "$top" ]]; then
+      IFS= read -r line <"$top/.git" || [[ -n "$line" ]] || return 1
+      [[ "$line" == "gitdir: "* ]] || return 1
+      gitdir="${line#gitdir: }"
+      [[ "$gitdir" == /* ]] || gitdir="$top/$gitdir"
+      gitdir="$(_agent_iso_realdir "$gitdir")"
+      [[ "${gitdir%/*}" == "$common/worktrees" && -f "$gitdir/gitdir" ]] || return 1
+      IFS= read -r back <"$gitdir/gitdir" || [[ -n "$back" ]] || return 1
+      [[ "$back" == /* ]] || back="$gitdir/$back"
+      [[ "$back" -ef "$top/.git" ]] || return 1
+    fi
+  fi
+  printf '%s' "$parent"
 }
 
 # PATH without its relative or repeated entries and the directories
@@ -821,6 +892,10 @@ PY
     fi
     [[ "$found_rc" -ne 3 ]] || _agent_iso_warn_home "${agent}-iso" "$git_bin"
     [[ -z "$git_bin" ]] || cwd_toplevel="$("$git_bin" -C "$PWD" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$cwd_toplevel" ]] && ! _agent_iso_is_launch_checkout "$cwd_toplevel"; then
+      printf '[claude-iso] not added to sandbox allowRead: %q (git reports it as the root of this checkout, but it is not the nearest directory with a .git, or it holds your home directory)\n' "$cwd_toplevel" >&2
+      cwd_toplevel=""
+    fi
   fi
 
   local has_worktree=0
@@ -852,7 +927,7 @@ PY
   fi
 
   local main_repo=""
-  if [[ "$has_worktree" -eq 1 && -n "$git_bin" ]]; then
+  if [[ "$has_worktree" -eq 1 && -n "$git_bin" && -n "$cwd_toplevel" ]]; then
     local common_dir
     common_dir="$("$git_bin" -C "$PWD" rev-parse --git-common-dir 2>/dev/null || true)"
     if [[ -n "$common_dir" ]]; then
@@ -860,7 +935,10 @@ PY
         /*) ;;
         *) common_dir="$PWD/$common_dir" ;;
       esac
-      main_repo="$(cd "${common_dir%/*}/" 2>/dev/null && pwd)"
+      if ! main_repo="$(_agent_iso_main_repo "$cwd_toplevel" "$common_dir" "$git_bin")"; then
+        main_repo=""
+        printf '[claude-iso] main repo not added to sandbox allowRead: %q does not list this worktree\n' "$common_dir" >&2
+      fi
     fi
   fi
 

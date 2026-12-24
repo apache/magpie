@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -64,7 +64,7 @@
 # hook payload) and tints when that message ends as a question ("...?") or with
 # a strong trailing request ("want me to", "would you like", "should I", "OK
 # to", "your call", ...). A statement-shaped completion ("Done.", "All set.")
-# stays calm. Needs python3/python on PATH; if absent, `stop` defaults to calm
+# stays calm. Needs a system or package-manager python3; if absent, `stop` defaults to calm
 # (only the two EXACT signals tint).
 #
 # Colours are overridable via the environment (e.g. inline in the hook command):
@@ -100,6 +100,10 @@
 # 11 entirely simply see no change (fail-soft). For a guaranteed reset anywhere,
 # set CLAUDE_RESET_BG.
 set -u
+# Commands come from the system and package-manager directories only,
+# whatever PATH the session has.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
 WAIT_BG="${CLAUDE_WAIT_BG:-#2a1a3a}"
 RESET_BG="${CLAUDE_RESET_BG:-}"
 action="${1:-reset}"
