@@ -177,6 +177,22 @@ def test_stage_points_current_at_the_version_staged_last(tmp_path: Path) -> None
     assert (base / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").is_file()
 
 
+def test_stage_replaces_the_read_only_current_without_asking(tmp_path: Path) -> None:
+    """At a terminal, ``mv`` without ``-f`` asks before it replaces a read-only
+    file, and any answer but yes keeps the old one with exit 0."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "mv"
+    stub.write_text('#!/bin/sh\n[ "$1" = -f ] || [ ! -f "$2" ] || [ -w "$2" ] || exit 0\nexec /bin/mv "$@"\n')
+    stub.chmod(0o755)
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "a", "1.2.2"), home, "codex", bin_dir=bin_dir).returncode == 0
+    assert _stage(_framework(tmp_path / "b", "1.2.3"), home, "codex", bin_dir=bin_dir).returncode == 0
+    base = home / ".local/share/apache-magpie/codex/agent-guard"
+    assert (base / "current").read_text() == "1.2.3\n"
+    assert not _writable(base / "current")
+
+
 @pytest.mark.parametrize(
     "args",
     [

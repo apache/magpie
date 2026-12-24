@@ -157,6 +157,6 @@ for harness in "$@"; do
 done
 for harness in "$@"; do
   base="$HOME/.local/share/apache-magpie/$harness/agent-guard"
-  mv "$base/current.$$" "$base/current"
+  mv -f "$base/current.$$" "$base/current"
   printf 'stage-engine: staged %s for %s at %s (current)\n' "$version" "$harness" "$base/$version"
 done
