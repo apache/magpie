@@ -633,7 +633,7 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
-(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, the branch's own harness files on disk already or upstream's where it left `pr_base` for a pick or a merge, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
 editor task, run and MCP configurations included (`.vscode/tasks.json`,
 `.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
@@ -645,7 +645,7 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those of `HEAD` and on disk there, or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
@@ -663,9 +663,11 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
 checking the whole list before removing any and keeping one with changes while the rest go), and the publishing steps (#2224): `git-stage` (exactly the
-relative paths listed in a workspace file, as literal pathspecs inside the
-worktree; a tracked file through `add -u`, so an ignore rule over its directory
-does not refuse it, while a new ignored file stays refused), `git-commit` (what is staged, on a non-protected branch, message from
+files listed in a workspace file, relative paths inside the worktree, never a
+directory; each is read through the worktree's descriptor without following a
+symlink, stored with `git hash-object` and entered in the index by object name;
+an ignore rule does not refuse a tracked file, while a new ignored file and a
+`.env` name the sandbox cannot read stay refused), `git-commit` (what is staged, on a non-protected branch, message from
 a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
@@ -720,7 +722,9 @@ refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
 or a link git could write through in its git directory, the main one and a
 linked worktree's own (a symbolic or hard link at its top, a symbolic link
 under the directories git writes into, or a hard-linked reflog),
-checked with the configuration check (#2687);
+checked last in the configuration check (#2687);
+refusal while changes git set aside for an unfinished merge are pending, or
+while a harness file marked assume-unchanged or skip-worktree differs on disk;
 refusal of a repository with `.git/info/attributes`, which git reads even with
 the working tree's attributes off, and, when the user's configuration defines
 any filter driver, of a `.lfsconfig` in any letter case in the working tree,
@@ -728,7 +732,7 @@ the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
-tree, hooks never run, `--no-verify`, every configured filter driver switched
+tree, hooks never run, `--no-verify`, `rerere` off, no autostash applied, every configured filter driver switched
 off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
 repository (a non-empty `lfs/objects` store, not an empty one or the
 `lfs/tmp` and `lfs/cache` Git LFS leaves wherever its commands or hooks run, or `filter=lfs` in a
