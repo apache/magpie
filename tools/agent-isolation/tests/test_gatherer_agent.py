@@ -35,6 +35,12 @@ LAUNCHER_DIR = (
     Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher"
 )
 WITH_LAUNCHER = dict(os.environ)
+#: Where the hook starts: a project inside ``WITH_LAUNCHER``'s home. The launcher
+#: treats every directory above its start as one a sandboxed agent may write,
+#: home and its parents apart. Started in this checkout under a home that is not
+#: ``HOME``, the real home counted as writable, and with it a uv in
+#: ``~/.local/bin``, so the guard refused to run on any machine keeping uv there.
+START_DIR = Path()
 READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
 
 
@@ -53,6 +59,9 @@ def _installed_launcher(tmp_path_factory: pytest.TempPathFactory) -> None:
         LAUNCHER_DIR / "magpie-python"
     )
     WITH_LAUNCHER["HOME"] = str(home)
+    global START_DIR
+    START_DIR = home / "project"
+    START_DIR.mkdir()
 
 
 def _frontmatter(agent: Path = AGENT) -> list[str]:
@@ -89,6 +98,7 @@ def _decision(command: str) -> str:
         text=True,
         check=True,
         env=WITH_LAUNCHER,
+        cwd=START_DIR,
     )
     if not result.stdout.strip():
         return "pass"
