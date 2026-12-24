@@ -461,12 +461,12 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
-  The shipped launcher is version 7 (`LAUNCHER_VERSION` in
+  The shipped launcher is version 8 (`LAUNCHER_VERSION` in
   `python_runtime.py`, kept equal to the script's
   `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
-  installed (#2656).
+  installed (#2656); it resolves paths with the system's own `realpath`.
   Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
   it keeps every sandbox-writable directory on its list under the name it was given,
   prints no `pwd` error, and refuses with exit 2 when the launch directory itself does not resolve to an absolute path;

@@ -20,6 +20,7 @@ mark-ready, security-language) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
+import os
 import runpy
 from pathlib import Path
 
@@ -2302,9 +2303,10 @@ def test_git_run_pins_each_config_key(monkeypatch, pin):
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
     agent_guard._run(["git", "rev-parse", "HEAD"])
     args = seen["args"]
-    assert args[0] == "git" and args[-2:] == ["rev-parse", "HEAD"]
+    assert args[0] == "/opt/bin/git" and args[-2:] == ["rev-parse", "HEAD"]
     pairs = list(zip(args[1:-2:2], args[2:-2:2], strict=True))
     assert ("-c", pin) in pairs
     assert seen["env"]["GIT_NO_LAZY_FETCH"] == "1"
@@ -2320,8 +2322,73 @@ def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
     agent_guard._run(["gh", "--version"])
-    assert seen == {"args": ["gh", "--version"], "env": None}
+    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": None}
+
+
+def _program(directory, name="gh"):
+    directory.mkdir(parents=True, exist_ok=True)
+    program = directory / name
+    program.write_text("#!/bin/sh\necho ran\n")
+    program.chmod(0o755)
+    return program
+
+
+def test_find_program_skips_the_files_of_the_project(monkeypatch, tmp_path):
+    project = tmp_path / "work" / "project"
+    (project / "sub").mkdir(parents=True)
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    _program(project / "node_modules" / ".bin")
+    _program(tmp_path / "work" / "bin")
+    _program(tmp_path / "home" / ".cache" / "bin")
+    linked = tmp_path / "home" / "links"
+    linked.mkdir()
+    (linked / "gh").symlink_to(project / "node_modules" / ".bin" / "gh")
+    (tmp_path / "home" / "dir-link").symlink_to(project / "node_modules" / ".bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(project / "sub")
+    skipped = [
+        project / "node_modules" / ".bin",
+        tmp_path / "work" / "bin",
+        linked,
+        tmp_path / "home" / "dir-link",
+        tmp_path / "home" / ".cache" / "bin",
+        "",
+        ".",
+        "../node_modules/.bin",
+    ]
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, skipped)))
+    assert agent_guard.find_program("gh") is None
+    assert agent_guard._run(["gh", "--version"]) is None
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*skipped, installed.parent])))
+    assert agent_guard.find_program("gh") == str(installed)
+    assert agent_guard._run(["gh", "--version"]) == "ran"
+
+
+def test_find_program_skips_the_files_of_the_checkout_it_runs_in(monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    (other / "sub").mkdir()
+    own = _program(other / "bin")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    (tmp_path / "project").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path / "project")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    assert agent_guard.find_program("gh", str(other / "sub")) == str(installed)
+    # A home that is a repository itself still holds the installed programs.
+    (tmp_path / "home" / ".git").mkdir()
+    monkeypatch.setenv("PATH", str(installed.parent))
+    assert agent_guard.find_program("gh", str(tmp_path / "home")) == str(installed)
+
+
+def test_find_program_keeps_the_programs_under_home(monkeypatch, tmp_path):
+    installed = _program(tmp_path / ".local" / "bin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(installed.parent))
+    monkeypatch.chdir(tmp_path)
+    assert agent_guard.find_program("gh") == str(installed)
 
 
 def test_git_run_refuses_a_transport_outside_https_and_ssh(tmp_path):
