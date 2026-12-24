@@ -18,8 +18,10 @@
 """Tracker operations translated to the local-files and Jira security trackers."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -313,7 +315,7 @@ def test_local_translation(local_policy: Path, op_name: str, capsys: pytest.Capt
     assert code == cli.EXIT_OK
     line = out.splitlines()[0]
     prefix = (
-        f"uv run --quiet --project {REPO_TOOLS / 'local-tracker'} "
+        f"uv run --quiet --directory {REPO_TOOLS / 'local-tracker'} "
         f"magpie-local-tracker --root {local_policy.parent / 'reports'}"
     )
     assert line.startswith(prefix)
@@ -505,6 +507,18 @@ def test_tracker_entry_point_admits_procedures_and_publish_only(
     assert run("rollup-append") == cli.EXIT_OK
     assert run("tracker-publish") == cli.EXIT_OK
     assert run("issue-add-label") == cli.EXIT_POLICY
+
+
+def test_the_backend_link_does_not_follow_the_home_variable(tmp_path: Path) -> None:
+    code = "from vetted_ops import home, tracker_backends as t; print(t.STABLE_LINK.is_relative_to(home.account_home()))"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "True"
 
 
 # --- execution ---------------------------------------------------------------

@@ -395,6 +395,7 @@ per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
 
 The uv cache is protected (`docs/designs/2026-12-08-vetted-ops-uv-cache.md`, #2176, #2790): the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/`, which the sandbox cannot write, and the session hook publishes a versioned directory there.
 When the launcher cannot reach that cache it fails closed: inside the sandbox (`SANDBOX_RUNTIME` set) it says the command ran there, where creating the directory cannot help; outside, it names the `mkdir -p` that creates it.
+The launcher and the dispatchers look up `uv`, `gh` and `git` outside the project (the working directory, its checkout and a worktree's main checkout), the user's cache directories and the temporary directories, and take those directories off the `PATH` of everything they start (`vetted_ops/programs.py`); a program found only there is refused by path.
 The settings, the skills' call sites, the agent-guard spelling rule and `sandbox-lint` use the launcher form only, so the parent `uv` of a vetted operation and the tools it starts no longer reuse the sandbox-writable `~/.cache/uv`.
 
 ## Future work

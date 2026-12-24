@@ -880,6 +880,14 @@ The plugin's session hook publishes a directory per installed version under
 A missing or unwritable cache fails closed with the directory to create; the launcher never falls back to `~/.cache/uv`.
 A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
 The launcher imposes the same check on the `uv` it resolves from `PATH`.
+"The project" is the working directory, the checkout it is in and, for a linked worktree, the main checkout.
+A repository at the home directory itself (dotfiles) does not count.
+
+The dispatcher looks up `gh`, `git` and `uv` the same way.
+The launcher and the dispatcher take the project, `~/.cache`, `$XDG_CACHE_HOME`, the temporary directories and relative entries off `PATH`, for themselves and for every program they start.
+Homebrew, `/usr/local/bin`, `~/.local/bin`, Nix profiles, and mise and asdf shims stay.
+When a program is only in a directory that was taken off, for example a project's `.venv/bin`, the operation is refused with the path that was found: install the program outside the project and retry.
+The launcher also unsets the variables that would point uv or Python at other code or another environment, such as `PYTHONPATH`, `UV_PROJECT_ENVIRONMENT` and `VIRTUAL_ENV`.
 
 The skills, the permission rules and the sandbox exclusions all name this launcher, and nothing else: the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms are no longer allowed or excluded.
 Because the rules match the bare launcher command line, a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of it runs inside the sandbox and fails there.
@@ -1646,7 +1654,8 @@ The guarantees above carry over, because the translation lives in reviewed code
   `~/.claude/magpie/vetted-ops` link instead. A policy can be
   picked with `--config`, so a policy that could name code would let whoever
   writes one run code through the allowlisted read entry point; a `project` key
-  is therefore refused. The argv is `uv run --project <that dir> <script>`
+  is therefore refused. The argv is `uv run --directory <that dir> <script>`,
+  so uv looks for the script there and not in the caller's working directory,
   followed by the target and the translated subcommand.
 - **An SVN tracker names its repository.** When the tracker folder is in an SVN
   working copy, `svn_repos_root` is the repository root URL that working copy

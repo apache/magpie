@@ -34,7 +34,8 @@ of **derived facts**, never a file's content:
 
 It is a read, so it writes nothing: the comdev comparison asks upstream with
 ``git ls-remote`` instead of fetching into the operator's checkout, and every
-git call in a checkout runs with hooks and the file-system monitor turned off.
+git call runs with hooks and the file-system monitor turned off and without the
+caller's ``GIT_*`` variables.
 Refreshing a checkout stays with ``comdev-mcp-check --refresh``, run by the user.
 It takes no option or parameter, so it cannot be aimed at another file.
 """
@@ -49,6 +50,8 @@ import stat
 import subprocess
 import tomllib
 from pathlib import Path
+
+from .git_ops import clean_env
 
 #: The shell rc files `setup-isolated-setup-verify` check 4 reads.
 RC_FILES = (".bashrc", ".zshrc")
@@ -212,6 +215,7 @@ def _git(args: list[str], cwd: str | None = None) -> str | None:
         done = subprocess.run(
             ["git", *SAFE_GIT, *args],
             cwd=cwd,
+            env=clean_env(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
