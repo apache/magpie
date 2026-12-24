@@ -273,16 +273,11 @@ Then check what the tool cannot see:
 1. **Planning issue found**: `--planning-issue <url>`, or a planning issue on `<upstream>` with `<version>` in its title.
    An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
-3. **Every tag is free.** For a conventional release, check `<version>-<rcN>`.
-   For a wave, check the rendered `wave_tag` and every component `rc_tag` from
-   Step 1; this confirms each component's configured `rc_number` is its next
-   free RC number. For each tag, read the upstream tags with
-   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <tag>`,
-   save what it printed to a separate `<scratch>/rc-tags-<N>.txt`, and decide with
-   `uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags-<N>.txt <tag>`.
-   The read lists every tag starting with the prefix (`rc1` also lists `rc10`); the command matches exactly.
-   If `rc_tag_exists` is `true`, block and report it.
-   If it is `null`, the saved read holds something other than `refs/tags/` lines (an error, a truncated save): block and rerun the read.
+3. **Every tag is free.** Check the conventional `<version>-<rcN>` tag, or the
+   wave and component tags, with the complete tag-availability procedure in
+   [`build-configuration.md`](build-configuration.md#step-1--load-build-configuration).
+   For a wave, this confirms each configured `rc_number` is its next free RC
+   number.
 
 If any check fails (and is not overridable), stop and surface what is missing with the exact key name or API path that failed.
 

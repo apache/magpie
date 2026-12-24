@@ -49,6 +49,18 @@ archive is built from `wave_tag`; convenience artefacts retain their own
 component versions. Both fields are optional as a pair, so existing
 single-product configuration still produces only `<version>-<rcN>`.
 
+**Tag-availability check.** For a conventional release, check
+`<version>-<rcN>`. For a wave, check the rendered `wave_tag` and every
+component `rc_tag`; this confirms each component's configured `rc_number` is
+its next free RC number. For each tag, read the upstream tags with
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <tag>`,
+save what it printed to a separate `<scratch>/rc-tags-<N>.txt`, and decide with
+`uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags-<N>.txt <tag>`.
+The read lists every tag starting with the prefix (`rc1` also lists `rc10`);
+the command matches exactly. If `rc_tag_exists` is `true`, block and report it.
+If it is `null`, the saved read holds something other than `refs/tags/` lines
+(an error, a truncated save): block and rerun the read.
+
 Show the loaded configuration to the RM and get confirmation before Step 2.
 
 Return the `metadata` fields, `convenience_artefacts` aside, as this step's JSON:
