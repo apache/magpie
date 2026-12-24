@@ -593,7 +593,10 @@ The full block below is the two merged, annotated.
     "filesystem": {
       "denyRead": [
         "~/",                         // default-deny the entire home dir for Bash subprocesses
-        "~/.gnupg/private-keys-v1.d"  // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.gnupg/private-keys-v1.d", // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.config/git/credentials",  // credential files inside the directories opened below
+        "~/.cache/huggingface/token", "~/.cache/huggingface/stored_tokens",
+        "~/.local/share/uv/credentials"
       ],
       "allowRead": [
         ".",                          // the project tree (cwd)
@@ -706,15 +709,10 @@ The full block below is the two merged, annotated.
       // command prefix cannot tell a query from one, so raw `gh api graphql`
       // always prompts. Bounded GraphQL reads belong in vetted-ops reads, which
       // run without a prompt; a skill's direct GraphQL read prompts each time.
-      // Two read-only REST `gh api` GETs the skills need for read-only
-      // analysis (security-team / reviewer roster lookup; release-tag ↔
-      // fix-commit ancestry when verifying a fix shipped). Without these,
-      // read-only assessor subagents prompt mid-run for the roster/ancestry
-      // reads. Kept mutation-safe: the `collaborators --*` guard matches the
-      // list GET (`… /collaborators --paginate --jq …`) but NOT the add-member
-      // mutation (`… /collaborators/<user> -X PUT`, which has no ` --` prefix);
-      // `compare/…` is a GET-only endpoint with no mutating counterpart.
-      "Bash(gh api repos/*/*/collaborators --*)", "Bash(gh api repos/*/*/compare/*)",
+      // No other `gh api` allow either: a `*` also matches the options after
+      // the path. The roster and ancestry reads have vetted operations, which
+      // run without a prompt: `vetted-op-read … collaborators` and
+      // `vetted-op-read … compare <base> <head>`.
       // Read-only gh, allow-listed so they run without a prompt. Every
       // write/destructive gh subcommand, and every write-shaped `gh api`, is
       // on ask below; anything in neither list falls to the mode's default.
@@ -772,6 +770,11 @@ The full block below is the two merged, annotated.
     "deny": [
       "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.netrc)",
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
+      "Read(~/.config/git/credentials)",        // the same store's second default file
+      "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
+      "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
+      "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles
@@ -782,6 +785,10 @@ The full block below is the two merged, annotated.
       "Read(~/.config/uv/uv.toml)",             // the host-only uv cache-dir: unreadable inside the sandbox, so sandboxed uv keeps its own cache (see "Host-only uv state")
       "Edit(~/.config/uv/**)",
       "Edit(~/.cache/ponymail-attachments/**)",  // PonyMail save_attachments root: readable in the sandbox, written only by the MCP server
+      "Edit(~/.cache/node/**)", "Edit(~/.cache/gitstatus/**)",  // Corepack and gitstatus: caches your own shell and tools run code from
+      "Edit(~/.cache/p10k-*)", "Edit(~/.cache/p10k-*/**)",      // the Powerlevel10k prompt scripts your shell sources
+      // On Linux the sandbox applies only a trailing `/**`, so with Powerlevel10k there also add, with your user name,
+      // "Edit(~/.cache/p10k-instant-prompt-<user>.zsh)" and "Edit(~/.cache/p10k-<user>/**)" to your user settings.
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
@@ -1180,6 +1187,7 @@ Two places used to break that rule:
 
 - **`~/.local/share/uv/`** holds uv's managed interpreters (often what `python3` on `PATH` resolves to), its tool venvs (`prek`, `ruff`) and its credentials store.
   It stays in `allowRead`, so sandboxed uv can still use the interpreters already installed, but it is never in `allowWrite`.
+  Its `credentials/` directory is in `denyRead`: a package index that needs a login from `uv auth login` works from a terminal, not in the sandbox.
   The cost: a sandboxed `uv python install` or `uv tool install` fails; run those from a terminal.
   That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/launcher/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
   The launcher is copied from somewhere the sandbox cannot write, since every hook runs it outside the sandbox: a marketplace plugin directory as it is, while a pinned snapshot or a framework checkout, both inside the sandbox-writable project, is checked first against `apache/magpie` at its pinned tag (or `main`) and installed only when the two match.
