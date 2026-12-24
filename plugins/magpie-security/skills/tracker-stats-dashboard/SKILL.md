@@ -250,8 +250,12 @@ If the adopter passes nothing, surface the resolved output path and cache state 
    TRACKER_STATS_UPSTREAM_REPO=<upstream> \
    TRACKER_STATS_CONFIG=<project-config>/security-tracker-stats.yaml \
    TRACKER_STATS_CACHE=<cache> \
-   bash <framework>/tools/security-tracker-stats-dashboard/run.sh <output-path>
+   bash ~/.claude/magpie/security-tools/security-tracker-stats-dashboard/run.sh <output-path>
    ```
+
+   The pipeline starts `gh` itself, which does not work inside the sandbox, so give the user this command to run in their own terminal.
+   Name the installed plugin's copy exactly as above, never the one under `~/.cache/apache-magpie/framework/`.
+   Without the `magpie-security-tools` plugin, use `run.sh` in the user's own checkout of the framework, never the project's `.apache-magpie/` snapshot.
 
    When the user passed `monthly` / `quarterly` or
    `since:<start>`, prepend the matching `TRACKER_STATS_BUCKETS=` /
