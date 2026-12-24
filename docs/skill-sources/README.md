@@ -138,7 +138,8 @@ The [`setup`](../../plugins/magpie-setup/skills/setup/SKILL.md) skill drives the
    `.apache-magpie-sources/<source-id>/` (gitignored) reusing the framework
    [install recipes](../quick-start/other-install-methods.md) verbatim — `git clone
    --depth=1 --branch <ref>` for git methods; download + `sha512sum -c` +
-   optional `gpg --verify` for `svn-zip`.
+   optional `gpg --verify` for `svn-zip`. The fetch goes into a directory
+   beside the live one, which is replaced only when the check passes.
 3. Record the pins: committed `.apache-magpie.sources.lock` (per-source
    `method`/`url`/`ref` + anchor) and gitignored
    `.apache-magpie.sources.local.lock` (what this machine fetched + when) —

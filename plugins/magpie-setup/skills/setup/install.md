@@ -1480,10 +1480,10 @@ list".
 If `<project-config>/skill-sources.md` (the adopter trust list)
 exists and lists any source, run the
 [`skill-sources`](skill-sources.md) sub-action now as a content
-pass: fetch + verify each trusted source into
+pass: fetch + verify each trusted source, swap what passed into
 `.apache-magpie-sources/<id>/`, write both source locks, and
 create the canonical + relay `magpie-<name>` symlinks for the
-skills each source `provides` — the same wiring Step 8 does for
+skills each such source `provides` — the same wiring Step 8 does for
 framework skills, just targeting the source snapshots. Nothing is
 fetched if the trust list is absent or empty (the common case);
 this step is then a no-op.
