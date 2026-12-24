@@ -93,6 +93,8 @@ class TrackerBackend:
     root: str = ""
     #: local-files on SVN: the repository root URL the working copy must belong to.
     svn_repos_root: str = ""
+    #: local-files on Git: the URL the tracker's branch must push to.
+    git_push_url: str = ""
     #: jira: pinned target.
     jira_url: str = ""
     jira_project: str = ""
@@ -109,6 +111,8 @@ class TrackerBackend:
             argv += ["--root", self.root]
             if self.svn_repos_root:
                 argv.append(f"--svn-repos-root={self.svn_repos_root}")
+            if self.git_push_url:
+                argv.append(f"--git-push-url={self.git_push_url}")
             return argv
         argv += [
             "--url",
