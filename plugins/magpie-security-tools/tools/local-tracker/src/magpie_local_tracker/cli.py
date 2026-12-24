@@ -92,6 +92,8 @@ def _tracker(args: argparse.Namespace) -> Tracker:
     tracker = Tracker(root, desc)
     # An SVN move or commit compares the working copy's repository root with this.
     tracker.wc.svn_repos_root = getattr(args, "svn_repos_root", None) or ""
+    # A Git push compares the remote's push URLs with this.
+    tracker.wc.git_push_url = getattr(args, "git_push_url", None) or ""
     # A custom field layout is read only through its confirmed parser: every
     # command stops here (exit 2) while that parser cannot be trusted.
     tracker.body_parser()
@@ -414,6 +416,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--svn-repos-root",
         help="SVN trackers: the repository root URL the working copy must belong to; "
         "close (folder-per-state) and publish refuse without it or on a mismatch",
+    )
+    parser.add_argument(
+        "--git-push-url",
+        help="Git trackers: the URL the branch's remote must push to; "
+        "publish --push refuses without it or on a mismatch",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
