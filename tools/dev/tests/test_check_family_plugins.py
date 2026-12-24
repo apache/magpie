@@ -65,7 +65,7 @@ def _hook_env(home: Path, plugin: Path) -> dict[str, str]:
     if uv is None:
         pytest.skip("uv is not installed")
     python_dir = subprocess.run(
-        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+        [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
