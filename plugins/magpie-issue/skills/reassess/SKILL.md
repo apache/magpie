@@ -325,14 +325,13 @@ Proceed? [y / cap-to-<N>:5 / cap-to-<N>:10 / cancel]
 This catches a fuzzy filter that swept issues the user didn't mean
 to include, and lets them reduce the scope before the loop starts.
 
-This explicit `Proceed?` approval over the **named candidate set**
-is also the campaign's standing execution consent: it satisfies the
-bulk-mode gate in
-[`issue-reproducer` → Step 5.5](../reproducer/SKILL.md). Record
-the approved set with the campaign id. If the loop later reaches an
-issue **not** in the approved set (e.g. a resumed campaign whose
-pool changed), Step 5.5 stops it until the operator re-approves —
-the campaign does **not** auto-confirm.
+`Proceed?` approves the **pool**: reading these issues and writing
+their adapted reproducers. It does **not** approve running them,
+because no adapted code exists yet for the operator to read. Each
+reproducer runs only after the operator confirmed that file in
+[`issue-reproducer` → Step 5.5](../reproducer/SKILL.md);
+the campaign never confirms on their behalf, and an unattended
+campaign stops once the reproducers are prepared.
 
 ---
 
@@ -379,7 +378,8 @@ per-issue flow:
    contract.
 
 **Bulk mode** — for N > 5, fan out via read-only subagents per
-[`per-issue-flow.md` → *"Bulk mode subagent fanout"*](per-issue-flow.md#bulk-mode-subagent-fanout);
+[`per-issue-flow.md` → *"Bulk mode subagent fanout"*](per-issue-flow.md#bulk-mode-subagent-fanout):
+prepare, then the operator's confirmation, then run;
 verdict composition stays in the orchestrator's context for a
 consistent nature judgement.
 

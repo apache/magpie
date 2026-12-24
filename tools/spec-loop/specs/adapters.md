@@ -288,6 +288,8 @@ by swapping the adapter, not the skill.
   into the rollup with its own date and author, then deletes it; refuses to
   fold the rollup itself, or text that would not stay one entry: an unpaired
   `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
+  `append` and `amend-latest` refuse such a body too, with exit 4 and before
+  any `gh` call, as do `rollup-append` and `rollup-amend-latest` in vetted-ops.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a

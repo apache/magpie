@@ -30,7 +30,7 @@ from pathlib import Path
 from .. import mdconfig
 
 CONFIG_FILE = "pr-management-quick-merge-config.md"
-DEFAULT_MERGE_TEMPLATE = "gh pr merge <N> --squash --repo <repo>"
+DEFAULT_MERGE_TEMPLATE = "gh pr merge <N> --squash --repo <repo> --match-head-commit <head>"
 
 
 @dataclass
@@ -114,4 +114,8 @@ def load(project_root: Path, config_dir: Path | None = None) -> QuickMergeConfig
             f"{DEFAULT_MERGE_TEMPLATE!r}"
         )
         cfg.merge_template = DEFAULT_MERGE_TEMPLATE
+    elif "<head>" not in cfg.merge_template:
+        cfg.warnings.append(
+            "merge_command_template does not pin the screened commit; add `--match-head-commit <head>`"
+        )
     return cfg
