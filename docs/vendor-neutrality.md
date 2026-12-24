@@ -611,15 +611,15 @@ generated block below.
 | `contract:hook-manager` | ❌ | vendor-backed | — | no backend implemented yet |
 | `contract:sbom-pipeline` | ❌ | vendor-backed | — | no backend implemented yet |
 
-**Per-skill assessment: 91/91 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
+**Per-skill assessment: 92/92 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
 
 | Skill neutrality | Count |
 |---|---|
-| capability-pure (names no backend) | 19 |
+| capability-pure (names no backend) | 20 |
 | portable (named backends are swappable) | 72 |
 | vendor-coupled (sole-backend dependency) | 0 |
 
-Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 75.
+Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 76.
 
 **LLM / agent-integration neutrality**
 

@@ -367,6 +367,9 @@ per machine and project after each Magpie version change:
 | `committer-onboarding` | One post-vote onboarding walkthrough | 10K–30K | Mostly procedural; podling vs TLP path length | Not measured |
 | `setup-upgrade` | One post-upgrade check, plan and approved apply | 20K–50K | Skill body is 7,224 tokens. Gather reads only the catalogue sections `setup_preflight.upgrade gather` calls for: about 9K tokens on a marketplace or self-adopted install, 19K on a snapshot, plus 23K when the isolated setup changed or is due a check (all whole catalogues, about 58K, before). The rest is one Bash call per applied item. Estimated. | Not measured |
 
+`setup-detect-harness` returns `harness` and `source`, adding `candidates` only for ambiguous results.
+Callers can run its local helper directly to avoid loading the skill.
+
 ---
 
 <a id="auto-merge"></a>

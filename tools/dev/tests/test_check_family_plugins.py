@@ -959,6 +959,34 @@ def test_every_framework_plugin_path_a_skill_names_is_shipped():
     assert not missing, missing
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the bundled launcher uses a POSIX shell")
+def test_detect_harness_with_only_the_setup_plugin(tmp_path):
+    # On first use there may be no shared framework cache or installed checker.
+    plugin = tmp_path / "plugins" / "magpie-setup"
+    for directory in ("skills", "launcher"):
+        shutil.copytree(REPO_ROOT / "plugins" / "magpie-setup" / directory, plugin / directory)
+    skill = plugin / "skills" / "detect-harness"
+    body = (skill / "SKILL.md").read_text(encoding="utf-8")
+    helper = "../setup/setup_preflight/harness.py"
+    launcher = "../../launcher/magpie-python"
+    assert helper in body and launcher in body
+    project = tmp_path / "project"
+    project.mkdir()
+    hook = _hook_env(tmp_path, tmp_path, plugin)
+    output = subprocess.check_output(
+        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve()],
+        cwd=project,
+        env={
+            "HOME": hook["HOME"],
+            "PATH": os.environ["PATH"],
+            "UV_PYTHON_INSTALL_DIR": hook["UV_PYTHON_INSTALL_DIR"],
+            "CODEX_THREAD_ID": "session",
+        },
+    )
+    assert json.loads(output) == {"harness": "codex", "source": "session"}
+    assert not list(project.iterdir())
+
+
 def _load_preflight_core():
     path = REPO_ROOT / "plugins" / "magpie-setup" / "skills" / "setup"
     sys.path.insert(0, str(path))

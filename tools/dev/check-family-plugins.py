@@ -544,6 +544,8 @@ def _security_tool_copies() -> dict[str, str]:
         # audit-report's default schema, read framework-relative
         # (release_management/audit_report/record.py DEFAULT_SCHEMA).
         "plugins/magpie-release-management/skills/audit-report/audit-record-schema.md",
+        # detect-harness runs the same self-contained detector as setup.
+        "plugins/magpie-setup/skills/setup/setup_preflight/harness.py",
         # The workflow template `release-prepare` passes as `--template` when it
         # proposes ASF automated signing (prepare/automated-signing.md).
         "plugins/magpie-setup/templates/workflows/release-candidate.yml",

@@ -14,7 +14,7 @@
 
 # Install & first runs
 
-Install just this family — one plugin, 12 skills. Sandbox, clean environment, and the framework's own install/upgrade.
+Use this family to identify the active harness, set up isolation, install Magpie and keep it current.
 
 Once you have [added the marketplace](../setup/marketplace-install.md):
 
@@ -35,6 +35,9 @@ Dismiss it, or hide it for good, from its last line;
 *"show the setup welcome again"* or `/magpie-setup:welcome-guide setup` brings it back.
 
 ## The first run
+
+Ask [`setup-detect-harness`](../../plugins/magpie-setup/skills/detect-harness/SKILL.md) “Which harness am I running in?”
+It works before project setup.
 
 This family is what the other nine defer to. `/magpie-setup:setup` (`/magpie-setup`
 on a [pinned-snapshot install](marketplace.md#skill-names-differ-by-install-method)) works out how
