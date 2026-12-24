@@ -443,8 +443,8 @@ The Subversion binding ([#602](https://github.com/apache/magpie/issues/602))
 maps the operations onto SVN's centralized model: `commit` writes to the
 server, `fetch` has nothing to sync, and `push` is refused; the Jujutsu
 binding ([#603](https://github.com/apache/magpie/issues/603)) maps branches
-onto bookmarks and treats `stage` as a no-op because Jujutsu snapshots the
-working copy. Adding a
+onto bookmarks and, as Jujutsu has no staging area, remembers the staged
+paths for the next `commit`. Adding a
 backend means writing one concrete `VCSBackend` subclass and registering
 it — detection, dispatch, the CLI, and every skill that calls
 `magpie-vcs` pick it up automatically. Nothing else changes.

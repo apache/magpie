@@ -694,6 +694,32 @@ class JujutsuBackend(VCSBackend):
         template = r'local_bookmarks.map(|b| b.name() ++ "\n").join("")'
         return _run(["jj", "log", "--no-graph", "-r", rev, "-T", template], self.root).splitlines()
 
+    @property
+    def _stage_file(self) -> Path:
+        # Jujutsu has no staging area, and stage and commit are separate CLI calls.
+        return self.root / ".jj" / "magpie-staged.json"
+
+    def _change_id(self) -> str:
+        return _run(["jj", "log", "--no-graph", "-r", "@", "-T", "change_id"], self.root)
+
+    def _staged(self) -> list[str]:
+        """The paths staged for the current working-copy change."""
+        if not self._stage_file.exists():
+            return []
+        staged = json.loads(self._stage_file.read_text())
+        # A list left from another change (after a `switch` or a plain `jj commit`) is stale.
+        return staged["paths"] if staged["change"] == self._change_id() else []
+
+    def _relative(self, path: str) -> str:
+        relative = os.path.relpath(self.root / path, self.root)
+        if relative.split(os.sep)[0] == os.pardir:
+            raise VCSError(f"jj: {path} is outside the repository")
+        return relative
+
+    def _filesets(self, paths: Sequence[str]) -> list[str]:
+        """Quote the paths, so that fileset characters stay literal."""
+        return [f"root:{json.dumps(self._relative(path), ensure_ascii=False)}" for path in paths]
+
     @override
     def status(self) -> str:
         return _run(["jj", "diff", "--summary"], self.root)
@@ -713,14 +739,17 @@ class JujutsuBackend(VCSBackend):
 
     @override
     def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
-        # Jujutsu has no staging area: every working-copy change is part of
-        # the working-copy commit @ that commit records, so cached and
-        # uncached diffs show the same change.
+        # The cached diff is what commit records: the staged paths, or the
+        # whole working-copy change when nothing was staged.
         args = ["jj", "diff", "--git"]
+        staged = self._filesets(self._staged()) if cached else []
+        wanted = self._filesets(paths)
         if base:
             args.extend(["--from", base])
-        if paths:
-            args.extend(["--", *paths])
+        if staged and wanted:
+            args.extend(["--", f"({' | '.join(staged)}) & ({' | '.join(wanted)})"])
+        elif staged or wanted:
+            args.extend(["--", *staged, *wanted])
         return _run(args, self.root)
 
     @override
@@ -749,7 +778,7 @@ class JujutsuBackend(VCSBackend):
                 since_dt = since_dt.astimezone()
         args = ["jj", "log", "--no-graph", "-r", "::@- ~ root()", "-T", _JJ_LOG_TEMPLATE]
         if paths:
-            args.extend(["--", *paths])
+            args.extend(["--", *self._filesets(paths)])
         lines: list[str] = []
         for raw in _run(args, self.root).splitlines():
             fields = raw.split("\t", 4)
@@ -780,21 +809,20 @@ class JujutsuBackend(VCSBackend):
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing")
+        staged = sorted({*self._staged(), *map(self._relative, paths)})
+        self._stage_file.write_text(json.dumps({"change": self._change_id(), "paths": staged}))
 
     @override
     def changed_paths(self) -> list[tuple[str, str]]:
-        kinds = {"A": "added", "M": "modified", "D": "deleted", "R": "replaced", "C": "added"}
+        # `--summary` abbreviates a rename (`dir/{old => new}`); the template prints full paths.
+        template = r'self.status() ++ "\t" ++ json(self.source().path()) ++ "\t" ++ json(self.path()) ++ "\n"'
         changes: list[tuple[str, str]] = []
-        for line in self.status().splitlines():
-            code, sep, path = line.partition(" ")
-            if not sep or not path:
-                continue
-            kind = kinds.get(code)
-            if kind is None:
-                raise VCSError(f"jj diff --summary: unexpected status line {line!r}")
-            if " => " in path:
-                path = path.rsplit(" => ", 1)[1].rstrip("}")
-            changes.append((kind, path))
+        for line in _run(["jj", "diff", "-T", template], self.root).splitlines():
+            status, source, target = line.split("\t")
+            if status in ("renamed", "removed"):
+                changes.append(("deleted", json.loads(source)))
+            if status != "removed":
+                changes.append(("modified" if status == "modified" else "added", json.loads(target)))
         return changes
 
     @override
@@ -808,7 +836,13 @@ class JujutsuBackend(VCSBackend):
                     f"multiple bookmarks: {', '.join(sorted(parents))}"
                 )
             advance = parents
-        _run(["jj", "commit", "-m", message], self.root, capture=False)
+        args = ["jj", "commit", "-m", message]
+        if staged := self._staged():
+            if not self.diff(cached=True):
+                raise VCSError(f"commit: no changes in the staged paths: {', '.join(staged)}")
+            args.extend(["--", *self._filesets(staged)])
+        _run(args, self.root, capture=False)
+        self._stage_file.unlink(missing_ok=True)
         for name in advance:
             _run(["jj", "bookmark", "set", name, "-r", "@-"], self.root)
 
@@ -839,10 +873,11 @@ class JujutsuBackend(VCSBackend):
     @override
     def reset_worktree(self) -> None:
         _run(["jj", "restore"], self.root, capture=False)
+        self._stage_file.unlink(missing_ok=True)
 
     @override
     def cat(self, rev: str, path: str) -> str:
-        return _run(["jj", "file", "show", "-r", rev, "--", path], self.root)
+        return _run(["jj", "file", "show", "-r", rev, "--", *self._filesets([path])], self.root)
 
 
 def _split_layout(base: str, parts: Sequence[str]) -> tuple[str, str, str] | None:

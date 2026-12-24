@@ -894,6 +894,85 @@ def test_jj_changed_paths_reports_unstaged_new_file(jj_repo: Path) -> None:
 
 
 @jj_required
+def test_jj_commit_records_only_staged_paths(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    backend.create_branch("fix")
+    name = 'we"ird (x) | y.txt'
+    (jj_repo / name).write_text("staged\n")
+    (jj_repo / "file.txt").write_text("changed\n")
+    (jj_repo / "stray.txt").write_text("stray\n")
+    backend.stage([name])
+    # `stage` and `commit` are separate CLI calls.
+    JujutsuBackend(jj_repo).stage(["./file.txt"])
+    backend = JujutsuBackend(jj_repo)
+    cached = backend.diff(cached=True)
+    assert "+staged" in cached
+    assert "+changed" in cached
+    assert "stray" not in cached
+    assert "+staged" not in backend.diff(cached=True, paths=["file.txt"])
+    backend.commit("staged only")
+    assert backend.cat("fix", name) == "staged\n"
+    assert backend.cat("fix", "file.txt") == "changed\n"
+    with pytest.raises(VCSError):
+        backend.cat("fix", "stray.txt")
+    assert backend.changed_paths() == [("added", "stray.txt")]
+    assert (jj_repo / "stray.txt").read_text() == "stray\n"
+    assert backend.current_branch() == "fix"
+
+
+@jj_required
+def test_jj_staged_paths_do_not_outlive_their_change(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "a.txt").write_text("a\n")
+    backend.stage(["a.txt"])
+    _jj(jj_repo, "commit", "-m", "outside magpie")
+    (jj_repo / "b.txt").write_text("b\n")
+    backend.commit("add b.txt")
+    assert backend.is_clean()
+    assert backend.cat("@-", "b.txt") == "b\n"
+    (jj_repo / "c.txt").write_text("c\n")
+    backend.stage(["c.txt"])
+    backend.reset_worktree()
+    assert "c.txt" not in backend.diff(cached=True)
+    (jj_repo / "d.txt").write_text("d\n")
+    assert "+d" in backend.diff(cached=True)
+
+
+@jj_required
+def test_jj_stage_rejects_outside_path_and_commit_rejects_unchanged_path(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    with pytest.raises(VCSError, match="outside the repository"):
+        backend.stage(["../other.txt"])
+    (jj_repo / "stray.txt").write_text("stray\n")
+    backend.stage(["file.txt"])
+    with pytest.raises(VCSError, match="no changes in the staged paths"):
+        backend.commit("nothing staged")
+    assert backend.changed_paths() == [("added", "stray.txt")]
+
+
+@jj_required
+def test_jj_changed_paths_expands_renames(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "dir").mkdir()
+    (jj_repo / "y").mkdir()
+    (jj_repo / "dir" / "old.txt").write_text("one\ntwo\n")
+    (jj_repo / "y" / "file").write_text("three\nfour\n")
+    backend.commit("add files")
+    (jj_repo / "dir" / "old.txt").rename(jj_repo / "dir" / "new.txt")
+    (jj_repo / "y").rename(jj_repo / "x")
+    (jj_repo / "file.txt").unlink()
+    (jj_repo / "a => b").write_text("unrelated\n")
+    assert sorted(backend.changed_paths()) == [
+        ("added", "a => b"),
+        ("added", "dir/new.txt"),
+        ("added", "x/file"),
+        ("deleted", "dir/old.txt"),
+        ("deleted", "file.txt"),
+        ("deleted", "y/file"),
+    ]
+
+
+@jj_required
 def test_jj_current_branch_reports_ambiguous_bookmarks(jj_repo: Path) -> None:
     backend = JujutsuBackend(jj_repo)
     _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")

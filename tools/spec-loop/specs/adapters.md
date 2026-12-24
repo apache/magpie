@@ -436,8 +436,9 @@ by swapping the adapter, not the skill.
   `git`, `hg`, `fossil`, `svn`, and `jj` (Jujutsu) are complete backends;
   `svn` maps the operations onto the centralized model — no staging area
   (`commit` records every working-copy change), `fetch` a no-op, `push`
-  refused (#602). `jj` snapshots the working copy into `@` (so `stage` is
-  a no-op and `commit` records `@` and starts a new change), models
+  refused (#602). `jj` snapshots the working copy into `@` (`stage`
+  remembers its paths and `commit` records only those, or all of `@` when
+  none were staged, and starts a new change), models
   branches as bookmarks that advance with commits, and `update` fetches
   then rebases onto `trunk()` (#603).
   The `svn` backend needs Subversion 1.9+ (an older `svn` reports as
@@ -610,8 +611,8 @@ by swapping the adapter, not the skill.
 6. `magpie-vcs` drives Git, Mercurial, Fossil, Subversion, and Jujutsu
    working copies through the same abstract operations; on Subversion
    `fetch` is a no-op, `push` and `diff --cached` are refused, and every
-   `svn` call is non-interactive (#1609); on Jujutsu `stage` is a no-op,
-   branches are bookmarks, and `update` rebases onto `trunk()` (#603).
+   `svn` call is non-interactive (#1609); on Jujutsu `commit`
+   records only the staged paths, branches are bookmarks, and `update` rebases onto `trunk()` (#603).
 7. The drafting backend is Gmail or Maildir: the person's
    `tools.mail_create.backend` in `user.md`, else the project's
    `mail_create.backend` in `project.md`, else `gmail`. Every security

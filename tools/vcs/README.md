@@ -190,9 +190,9 @@ bookmarks:
 | `new-branch <name>` | `jj bookmark create <name> -r @`: a bookmark on the working-copy change, which follows edits as Jujutsu snapshots `@` and lands on the commit `commit` records |
 | `switch <ref>` | `jj new <ref>`: a new working-copy change on top of `<ref>` |
 | `status` | `jj diff --summary` |
-| `diff [--base] [--cached]` | `jj diff --git [--from <base>]`; no staging area, so `--cached` shows the same working-copy change `commit` records |
-| `stage <paths…>` | no-op beyond refusing an empty list: Jujutsu snapshots the working copy into `@` automatically |
-| `commit -m` | `jj commit -m <msg>` records `@` and starts a new working-copy change; when `@` carried no bookmark, the bookmark on `@-` advances to the new commit |
+| `diff [--base] [--cached]` | `jj diff --git [--from <base>]`; `--cached` shows what `commit` records: the staged paths, or the whole working-copy change when nothing was staged |
+| `stage <paths…>` | Jujutsu has no staging area, so the paths are remembered in `.jj/magpie-staged.json` for the next `commit` of the same change; an empty list is refused |
+| `commit -m` | `jj commit -m <msg> -- <staged paths>` records the staged paths and leaves other changes in the new working-copy change; without staged paths it records all of `@`; when `@` carried no bookmark, the bookmark on `@-` advances to the new commit |
 | `log` | `jj log --no-graph -r '::@- ~ root()'` (the committed history, excluding the working-copy change), one `<change-id> <subject>` line per commit; `--grep` / `--author` are regexes matched on the subject / author, `--since` takes an ISO 8601 date and compares the committer timestamp, and paths filter to commits touching them |
 | `cat <rev> <path>` | `jj file show -r <rev> <path>` |
 | `fetch [remote] [ref]` | `jj git fetch [--remote <remote>] [--branch <ref>]` |
