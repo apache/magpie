@@ -538,6 +538,9 @@ def _security_tool_copies() -> dict[str, str]:
         # shipped copy, which the sandbox cannot write: the checkout's own copy
         # is code the agent can edit, so it cannot vouch for that checkout.
         "tools/agent-isolation/verified-copy.sh",
+        # The root-owned managed-settings dispatcher, installed with sudo from
+        # this shipped copy.
+        "tools/agent-isolation/container-gateway-dispatch.sh",
         # The SHA-256 of every released version of those scripts, which the
         # upgrade reads to tell an older shipped copy from local edits.
         "tools/agent-isolation/shipped-hashes.json",

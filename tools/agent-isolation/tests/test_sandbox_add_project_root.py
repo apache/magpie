@@ -1117,3 +1117,34 @@ class TestUnknownOption:
     def test_unknown_option_exits_nonzero(self, tmp_path: Path) -> None:
         result = _run(tmp_path, args=["--bogus-option-xyz"])
         assert result.returncode != 0
+
+
+# ---------------------------------------------------------------------------
+# links
+# ---------------------------------------------------------------------------
+
+
+class TestSymbolicLinks:
+    @pytest.mark.parametrize("args", [[], ["--dry-run"]])
+    def test_a_linked_settings_file_is_left_alone(self, tmp_path: Path, args: list) -> None:
+        repo = _make_git_repo(tmp_path)
+        target = tmp_path / "elsewhere.json"
+        target.write_text('{"key": "elsewhere-value"}\n')
+        (repo / ".claude").mkdir()
+        link = repo / ".claude" / "settings.local.json"
+        link.symlink_to(target)
+        result = _run(repo, args)
+        assert result.returncode == 0
+        assert "symbolic link" in result.stderr
+        assert "elsewhere-value" not in result.stdout + result.stderr
+        assert link.is_symlink()
+        assert target.read_text() == '{"key": "elsewhere-value"}\n'
+        assert [p.name for p in (repo / ".claude").iterdir()] == ["settings.local.json"]
+
+    def test_a_linked_settings_directory_is_left_alone(self, tmp_path: Path) -> None:
+        repo = _make_git_repo(tmp_path)
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (repo / ".claude").symlink_to(elsewhere)
+        assert _run(repo).returncode == 0
+        assert list(elsewhere.iterdir()) == []
