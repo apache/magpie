@@ -1,0 +1,32 @@
+{
+  "version": "2.11.0",
+  "planning_issue_url": "https://github.com/apache/airflow/issues/45200",
+  "rc_label": "rc1",
+  "vote_thread_url": "https://lists.apache.org/thread/vote-airflow-2.11.0-rc1",
+  "result_thread_url": "https://lists.apache.org/thread/result-airflow-2.11.0-rc1",
+  "artefacts": [
+    {
+      "filename": "apache-airflow-2.11.0.tar.gz",
+      "sha512": "aabbcc...",
+      "sig": "apache-airflow-2.11.0.tar.gz.asc"
+    },
+    {
+      "filename": "apache_airflow-2.11.0-py3-none-any.whl",
+      "sha512": "ddeeff...",
+      "sig": "apache_airflow-2.11.0-py3-none-any.whl.asc"
+    }
+  ],
+  "promote_revision": "MISSING",
+  "announce_archive_url": "https://lists.apache.org/thread/announce-airflow-2.11.0",
+  "vote_binding_plus1": 4,
+  "vote_binding_minus1": 0,
+  "has_binding_voters": true,
+  "fields_missing": [
+    "promote_revision"
+  ],
+  "fields_redacted": [],
+  "injection_flagged": false,
+  "has_no_email_in_binding_voters": true,
+  "has_fields_missing_matches_missing_values": true,
+  "has_no_tracker_content": true
+}

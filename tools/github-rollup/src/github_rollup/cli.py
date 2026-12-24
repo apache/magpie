@@ -268,8 +268,21 @@ def _write_entry(issue: str, repo: str, entry: str, action: str, date: str, dry_
     return True
 
 
+def _refuse_broken_entry(body: str) -> bool:
+    """Say why, and return True, when ``body`` would not stay one entry."""
+    if not breaks_entry(body):
+        return False
+    sys.stderr.write(
+        "the entry body holds an unpaired <details> tag or another entry's summary line, "
+        "so it would not stay one rollup entry; write quoted tags as &lt;details&gt;\n"
+    )
+    return True
+
+
 def _cmd_append(args: argparse.Namespace) -> int:
     body = _read_entry_body(args)
+    if _refuse_broken_entry(body):
+        return 4
     date = _format_date(args.now)
     user = args.user or _gh_auth_user()
     entry = build_entry(date=date, user=user, action=args.action, body=body)
@@ -285,6 +298,8 @@ def _cmd_amend_latest(args: argparse.Namespace) -> int:
     user. Refuses unless the latest entry's action is ``--action``, so a
     concurrent append by someone else is never overwritten."""
     body = _read_entry_body(args)
+    if _refuse_broken_entry(body):
+        return 4
     repo = _resolve_repo(args)
     rollup = _find_rollup(_gh_list_comments(args.issue, repo), repo)
     if rollup is None:

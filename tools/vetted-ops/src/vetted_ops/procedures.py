@@ -393,7 +393,17 @@ def _today() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d")
 
 
+def _refuse_broken_entry(text: str) -> None:
+    """Raise when ``text`` would not stay inside the one entry it is written as."""
+    if breaks_entry(text):
+        raise ProcedureRefused(
+            "the entry body holds an unpaired <details> tag or another entry's summary line, "
+            "so it would not stay one rollup entry; write quoted tags as &lt;details&gt;"
+        )
+
+
 def rollup_append(r: Runner, *, number: str, action: str, text: str, date: str | None = None) -> int:
+    _refuse_broken_entry(text)
     login = r.read(list(_VIEWER_ARGV)).strip()
     if not login:
         raise ProcedureRefused("could not determine the authenticated gh login")
@@ -406,6 +416,7 @@ def rollup_append(r: Runner, *, number: str, action: str, text: str, date: str |
 
 
 def rollup_amend_latest(r: Runner, *, number: str, action: str, text: str) -> int:
+    _refuse_broken_entry(text)
     rollup = _find_rollup(r, _list_comments(r, number))
     if rollup is None:
         raise ProcedureRefused(f"no rollup on {r.tracker}#{number}")
