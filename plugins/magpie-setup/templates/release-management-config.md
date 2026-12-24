@@ -177,6 +177,7 @@ The state-change boundaries are backend-independent.
 | `release_dist_url_template` | `https://dist.apache.org/repos/dist/<bucket>/foo/<version>/` |
 | `archive_url_template` | `https://archive.apache.org/dist/foo/` |
 | `atr_project` | *(optional; defaults to the `<project>` slug passed to the release skill)* |
+| `atr_client_min_commit` | *(optional until the ATR client has a release; 7–40 hexadecimal characters)* |
 | `atr_platform_url` | *(set when `release_vote_backend = atr` or `release_dist_backend = atr`; `https://releases.apache.org/` — the former `release-test.apache.org` redirects there. Static catalogue: `https://release-catalog.apache.org/`)* |
 | `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> dist/*` for `github-releases`, `aws s3 cp --recursive dist/ s3://foo-releases/<version>/` for `s3`)* |
 
@@ -196,6 +197,10 @@ checks + vote; promotion is still `svn mv` to the `release` bucket.
 Leave it unset for a committee with one ATR product: the release skill's `<project>` slug is used.
 Set it when one committee manages several ATR products, without changing `project_dist_name`, artefact names, tags, or commit messages.
 A project with `ci-automated` signing must re-render its release-candidate workflow after changing `atr_project`, because the slug is copied into that workflow.
+
+`atr_client_min_commit` is the oldest tooling-releases-client commit allowed before a skill emits an `atr` command.
+Until the client has released versions, set it to the commit that supplies the command surface the project supports; leave the template value unset to skip the check explicitly.
+The pre-flight reads uv's `direct_url.json` receipt and blocks a known older or unverifiable local install.
 
 An ASF podling (`project_stage: incubating`) stages and releases under
 `incubator/foo/`, which the Incubator expects for its vote. Set
