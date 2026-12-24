@@ -376,6 +376,10 @@ AGENT_GUARD_HOOK_COMMAND = (
 # the installed plugin tree rather than in a consumer repository.
 VETTED_OPS_ENTRY = "tools/vetted-ops/src/vetted_ops/cli.py"
 PLUGIN_LINKS = "tools/plugin-links.sh"
+# How the link hooks below are started: a fixed bash in privileged mode, never
+# one found on PATH, as for magpie-setup's hooks. NixOS has no /bin/bash, so
+# there it is the one of the system profile.
+_LINK_HOOK_BASH = "b=/bin/bash; [ -x $b ] || b=/run/current-system/sw/bin/bash; $b -p"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
@@ -675,7 +679,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -706,7 +710,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -742,7 +746,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
+                            "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
                             "timeout": 10,
                         }
                     ],
