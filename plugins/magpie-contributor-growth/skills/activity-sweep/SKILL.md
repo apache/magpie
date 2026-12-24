@@ -225,7 +225,7 @@ It reads PRs and reviews from the code host (`contract:change-request`) and issu
 When `<project-config>/issue-tracker-config.md` declares a tracker other than `<upstream>`'s own issues, add `--tracker-config <that file>` and, when `<login>` has a different account there, `--tracker-login <account>` (ask the user, or take it from `contributor-identity-map`); the card is the same either way.
 
 ```bash
-uv run --directory <framework>/tools/contributor-metrics contributor-metrics fetch \
+uvx --from ~/.claude/magpie/security-tools/contributor-metrics contributor-metrics fetch \
   --repo <upstream> --login <login> --since <since> --end <today> \
   --substantive-body-chars 50 --substantive-line-comments 3 \
   --out <scratch>/items.json
@@ -233,6 +233,9 @@ uv run --directory <framework>/tools/contributor-metrics contributor-metrics sco
   --items <scratch>/items.json --timeline-kinds pr,issue,review,thread \
   --out <scratch>/metrics.json
 ```
+
+`fetch` starts `gh` itself, which does not work inside the sandbox, so give the user that command to run in their own terminal, with absolute paths.
+Name the installed plugin's copy exactly as above; without the `magpie-security-tools` plugin, use `tools/contributor-metrics` in the user's own checkout of the framework, never the project's `.apache-magpie/` snapshot.
 
 - Exit `2` means `<login>` or `<since>` is invalid: stop and report it.
 - Exit `1` means a backend failed: stop and show its error.
