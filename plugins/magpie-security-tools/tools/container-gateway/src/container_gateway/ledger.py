@@ -19,7 +19,8 @@
 
 The gateway cannot inject project labels into uploaded image archives.
 For Docker, Podman and BuildKit loads, verify both tags and immutable IDs
-against uploaded config digests and parse progress responses incrementally.
+against digests computed from the upload (an image's config, or the manifest or
+index that leads to it) and parse progress responses incrementally.
 Keep the ledger under the operator's account directory, outside the project
 tree, run directory and extra bind mounts.
 """
@@ -607,26 +608,36 @@ class LoadArchiveInspector:
                         if isinstance(tag, str):
                             _bind_tag(tag, actual)
 
+        # The manifest and index digests that lead to each config. Docker's
+        # containerd image store uses one of those as the image ID, the other
+        # stores the config digest.
+        descriptors: dict[str, set[str]] = {}
         index_obj = self._json_blobs.get("index.json")
         if isinstance(index_obj, dict):
-            self._collect_oci_index(index_obj, verified, _bind_tag, depth=0)
+            self._collect_oci_index(index_obj, verified, descriptors, _bind_tag, depth=0)
 
         self.verified_image_ids = frozenset(verified)
-        self.tag_to_ids = {k: frozenset(v) for k, v in tag_map.items()}
+        self.tag_to_ids = {
+            tag: frozenset(ids.union(*(descriptors.get(ident, ()) for ident in ids)))
+            for tag, ids in tag_map.items()
+        }
 
     def _collect_oci_index(
         self,
         index_obj: dict[object, object],
         verified: set[str],
+        descriptors: dict[str, set[str]],
         bind_tag: Any,
         *,
         depth: int,
-    ) -> None:
+    ) -> set[str]:
+        """Verify what an index lists, and return the config digests it leads to."""
+        configs: set[str] = set()
         if depth > 2:
-            return
+            return configs
         manifests = index_obj.get("manifests")
         if not isinstance(manifests, list):
-            return
+            return configs
         for desc in manifests:
             if not isinstance(desc, dict):
                 continue
@@ -648,20 +659,25 @@ class LoadArchiveInspector:
                 if isinstance(raw_ref, str):
                     desc_ref = raw_ref
             if isinstance(blob.get("manifests"), list):
-                self._collect_oci_index(blob, verified, bind_tag, depth=depth + 1)
+                found = self._collect_oci_index(blob, verified, descriptors, bind_tag, depth=depth + 1)
+            else:
+                cfg = blob.get("config")
+                if not isinstance(cfg, dict):
+                    continue
+                cfg_digest = cfg.get("digest")
+                if not isinstance(cfg_digest, str) or not is_immutable_image_id(cfg_digest):
+                    continue
+                cfg_path = f"blobs/sha256/{cfg_digest.split(':', 1)[1]}"
+                found = {cfg_digest} if self._file_digests.get(cfg_path) == cfg_digest else set()
+            if not found:
                 continue
-            cfg = blob.get("config")
-            if not isinstance(cfg, dict):
-                continue
-            cfg_digest = cfg.get("digest")
-            if not isinstance(cfg_digest, str) or not is_immutable_image_id(cfg_digest):
-                continue
-            cfg_path = f"blobs/sha256/{cfg_digest.split(':', 1)[1]}"
-            if self._file_digests.get(cfg_path) != cfg_digest:
-                continue
-            verified.add(cfg_digest)
-            if desc_ref is not None:
-                bind_tag(desc_ref, cfg_digest)
+            verified.update(found, (digest,))
+            for config_id in sorted(found):
+                descriptors.setdefault(config_id, set()).add(digest)
+                if desc_ref is not None:
+                    bind_tag(desc_ref, config_id)
+            configs |= found
+        return configs
 
 
 def account_home() -> Path | None:
