@@ -190,7 +190,8 @@ def _guard(command: str, matcher: str = "run_command", **extra: object) -> dict:
 SHIPPED = HOOKS["magpie-agent-guard"]["PreToolUse"][0]["hooks"][0]["command"]
 ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
 CHECKOUT = SHIPPED.replace(ENGINE, "/opt/magpie/tools/agent-guard/src")
-GUARD = 'PYTHONPATH="' + ENGINE + '" magpie-python -m agent_guard --antigravity'
+LAUNCHER = '"$HOME/.local/bin/magpie-python"'
+GUARD = 'PYTHONPATH="' + ENGINE + '" ' + LAUNCHER + " -m agent_guard --antigravity"
 ENGINE_CHECK = '[ -f "' + ENGINE + '/agent_guard/__init__.py" ]'
 DENY = '"decision": "deny"'
 
@@ -233,7 +234,7 @@ def test_guard_registration(hooks: dict, ok: bool) -> None:
         # Retired forms: on a python3 older than 3.14 they exit 1, a non-blocking hook error.
         'python3 "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity',
         'magpie-python "/opt/magpie/tools/agent-guard/src/agent_guard/__init__.py" --antigravity',
-        SHIPPED.replace(" magpie-python -m", " python3 -m"),
+        SHIPPED.replace(LAUNCHER + " -m", "python3 -m"),
         # The guard without its fallbacks: a missing launcher or engine, or a failing
         # guard, exits non-zero, which Antigravity ignores.
         GUARD,
@@ -261,8 +262,11 @@ def test_guard_registration(hooks: dict, ok: bool) -> None:
         "MAGPIE_GUARD_OFF=1 " + SHIPPED,
         "exec >/dev/null; " + SHIPPED,
         SHIPPED + " >/dev/null",
-        SHIPPED.replace(" magpie-python -m", " magpie-python -I -m"),
-        SHIPPED.replace(" magpie-python -m", " /tmp/x/magpie-python -m"),
+        SHIPPED.replace(LAUNCHER + " -m", LAUNCHER + " -I -m"),
+        SHIPPED.replace(LAUNCHER + " -m", "/tmp/x/magpie-python -m"),
+        # The launcher looked up on PATH.
+        SHIPPED.replace(LAUNCHER + " -m", "magpie-python -m"),
+        SHIPPED.replace("[ -x " + LAUNCHER + " ]", "command -v magpie-python >/dev/null 2>&1"),
         SHIPPED.replace("--antigravity", "--gemini"),
         SHIPPED.replace(ENGINE, ""),
         SHIPPED.replace(ENGINE, "$(evil)"),
