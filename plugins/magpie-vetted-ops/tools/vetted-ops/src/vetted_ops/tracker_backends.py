@@ -49,6 +49,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .home import account_home
 from .ops import ParamError
 
 PLATFORMS = ("github", "local-files", "jira")
@@ -62,7 +63,8 @@ BACKEND_SCRIPTS = {
 
 #: The stable path the vetted-ops plugin's SessionStart hook points at the
 #: installed plugin's ``tools/vetted-ops`` (outside every sandbox-writable root).
-STABLE_LINK = Path.home() / ".claude" / "magpie" / "vetted-ops"
+#: Resolved from the password database, never ``$HOME``.
+STABLE_LINK = account_home() / ".claude" / "magpie" / "vetted-ops"
 
 
 def backend_dir(platform: str) -> Path:
@@ -106,7 +108,8 @@ class TrackerBackend:
 
     def prefix(self) -> list[str]:
         _, script = BACKEND_SCRIPTS[self.platform]
-        argv = ["uv", "run", "--quiet", "--project", self.project, script]
+        # --directory, not --project: uv first looks for the script in its working directory.
+        argv = ["uv", "run", "--quiet", "--directory", self.project, script]
         if self.platform == "local-files":
             argv += ["--root", self.root]
             if self.svn_repos_root:
