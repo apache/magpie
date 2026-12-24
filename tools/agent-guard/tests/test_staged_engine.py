@@ -14,13 +14,14 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Snapshot installs load the guard engine from a user-staged copy, never from the project."""
+"""Snapshot installs and the framework checkout load the guard engine from a user-staged copy."""
 
 import json
 import os
 import shutil
 import stat
 import subprocess
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -593,3 +594,155 @@ def test_staged_real_engine_still_checks_the_skill_caller(
         assert "vetted-ops-caller" in decision["permissionDecisionReason"]
     else:
         assert "vetted-ops-caller" not in result.stdout
+
+
+#: The hooks this repository commits for its own checkout.
+CHECKOUT_HARNESSES = ("codex", "copilot")
+
+
+def _checkout_command(harness: str) -> str:
+    if harness == "copilot":
+        hooks = json.loads((REPO_ROOT / ".github/hooks/magpie.json").read_text(encoding="utf-8"))["hooks"]
+        (entry,) = hooks["preToolUse"]
+        return entry["bash"]
+    config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text(encoding="utf-8"))
+    (group,) = config["hooks"]["PreToolUse"]
+    (handler,) = group["hooks"]
+    return handler["command"]
+
+
+def _run_checkout_hook(
+    harness: str,
+    home: Path,
+    *,
+    cwd: Path = REPO_ROOT,
+    event: str = "{}",
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["/bin/sh", "-c", _checkout_command(harness)],
+        cwd=cwd,
+        env=env or {"PATH": "/usr/bin:/bin", "HOME": str(home)},
+        input=event,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+@pytest.mark.parametrize("version", ["1.2.3", "2.0.0.dev202612240000+g1a2b"])
+def test_checkout_hook_loads_the_current_staged_copy(harness: str, version: str, tmp_path: Path) -> None:
+    """Whatever version is current is loaded, whichever version the checkout is and from any directory."""
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path / "old", "1.0.0"), home, harness).returncode == 0
+    assert _stage(_framework(tmp_path, version), home, harness).returncode == 0
+    _stub_launcher(home)
+    staged = home / ".local/share/apache-magpie" / harness / f"agent-guard/{version}/tools/agent-guard/src"
+    for cwd in (REPO_ROOT, REPO_ROOT / "docs", tmp_path):
+        result = _run_checkout_hook(harness, home, cwd=cwd)
+        assert (result.returncode, result.stdout) == (0, f"PYTHONPATH={staged}\n"), result.stderr
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_never_loads_the_engine_of_the_tree_it_runs_in(harness: str, tmp_path: Path) -> None:
+    """With nothing staged the hook blocks, although the working tree holds an engine."""
+    project = _framework(tmp_path, "1.2.3")
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    home = tmp_path / "home"
+    _stub_launcher(home)
+    result = _run_checkout_hook(harness, home, cwd=project)
+    _assert_blocked(harness, result, "no staged guard engine")
+    assert "(current: none)" in result.stderr
+    assert "PYTHONPATH=" not in result.stdout
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_names_the_documented_staging_step(harness: str, tmp_path: Path) -> None:
+    result = _run_checkout_hook(harness, tmp_path / "home")
+    _assert_blocked(harness, result, f"/tools/agent-guard/stage-engine.sh {harness}")
+    _assert_blocked(harness, result, "docs/setup/staged-guard-engine.md#the-framework-checkout")
+    page = (REPO_ROOT / "docs/setup/staged-guard-engine.md").read_text(encoding="utf-8")
+    assert "\n## The framework checkout\n" in page
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+@pytest.mark.parametrize("current", ["../outside", "1.2.3/../../outside", "latest", '1"2', "1\t2"])
+def test_checkout_hook_blocks_a_current_that_is_not_a_version(
+    harness: str, current: str, tmp_path: Path
+) -> None:
+    # An engine sits where the path would lead, so only the version check blocks it.
+    home = tmp_path / "home"
+    base = home / ".local/share/apache-magpie" / harness / "agent-guard"
+    (base / "1.2.3").mkdir(parents=True)
+    engine = base / current / "tools/agent-guard/src/agent_guard"
+    engine.mkdir(parents=True)
+    (engine / "__init__.py").write_text("# engine\n")
+    (base / "current").write_text(f"{current}\n")
+    _stub_launcher(home)
+    _assert_blocked(harness, _run_checkout_hook(harness, home), "no staged guard engine")
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_blocks_when_the_current_copy_is_missing(harness: str, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    base = home / ".local/share/apache-magpie" / harness / "agent-guard"
+    base.mkdir(parents=True)
+    (base / "current").write_text("1.2.3\n")
+    _stub_launcher(home)
+    _assert_blocked(harness, _run_checkout_hook(harness, home), "(current: 1.2.3)")
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_blocks_when_the_engine_fails(harness: str, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
+    _stub_launcher(home, exit_code=1)
+    _assert_blocked(harness, _run_checkout_hook(harness, home), "failed to run (exit 1)")
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_blocks_without_the_launcher(harness: str, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _stage(_framework(tmp_path, "1.2.3"), home, harness).returncode == 0
+    result = _run_checkout_hook(harness, home)
+    _assert_blocked(harness, result, "magpie-python) is not installed")
+    for shown in (result.stderr, result.stdout):
+        assert "uv python install 3.14" in shown
+        assert "install -m 0755" in shown
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_checkout_hook_answers_as_the_snapshot_hook_does(harness: str) -> None:
+    """Both registrations share the deny function and the handling of the engine's exit code."""
+    checkout, snapshot = _checkout_command(harness).replace("\n", " "), _snapshot_command(harness)
+    assert checkout.startswith(snapshot[: snapshot.index(" root=")])
+    assert checkout.endswith(snapshot[snapshot.index("out=$(") :])
+
+
+@pytest.mark.parametrize("harness", CHECKOUT_HARNESSES)
+def test_staged_real_engine_denies_through_the_checkout_hook(
+    harness: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    assert _stage(_real_framework(tmp_path, "0.0.0.dev1"), home, harness).returncode == 0
+    env = launcher_env({**os.environ, "HOME": str(home)})
+
+    def run(command: str) -> subprocess.CompletedProcess[str]:
+        event = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": str(REPO_ROOT),
+        }
+        return _run_checkout_hook(harness, home, event=json.dumps(event), env=env)
+
+    denied = run("git commit --no-verify -m x")
+    assert denied.returncode == 0, denied.stderr
+    answer = json.loads(denied.stdout)
+    decision = answer.get("hookSpecificOutput", answer)
+    assert decision["permissionDecision"] == "deny"
+    assert "agent-guard[no-verify]" in decision["permissionDecisionReason"]
+    # No opinion on an ordinary command: the harness's own approval flow decides.
+    ordinary = run("touch x")
+    assert (ordinary.returncode, ordinary.stdout) == (0, ""), ordinary.stderr

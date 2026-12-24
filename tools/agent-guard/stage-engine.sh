@@ -16,7 +16,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Stage this framework copy's agent-guard engine for snapshot installs.
+# Stage this framework copy's agent-guard engine for snapshot installs and the framework checkout.
 #
 #   sh tools/agent-guard/stage-engine.sh [--version <version>] <harness>...
 #
@@ -36,7 +36,8 @@
 # at that version, only once every named harness's copy is in place. A
 # snapshot install's hook loads only the version named there, and only while
 # the project's snapshot is that same version.
-# The Freehand and Kiro hooks, which have no snapshot to match, load the version named there.
+# The Freehand and Kiro hooks, and the framework checkout's own Codex and Copilot
+# hooks, which have no snapshot to match, load the version named there.
 # The agent-guard directory, its version directories and `current` are left
 # read-only.
 # With --version, the copy must be exactly that version.

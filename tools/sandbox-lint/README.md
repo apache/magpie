@@ -399,7 +399,10 @@ end in the same suffix.
 
 ### Codex guard ownership
 
-`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks that the referenced engine exists in the framework or `.apache-magpie/` snapshot.
+`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks where it loads the engine from.
+With an `.apache-magpie/` snapshot, the hook must load the [staged copy](../../docs/setup/staged-guard-engine.md) for the snapshot's version, and that copy must be staged on this machine.
+Without one, it must load the staged copy, as this repository's own profile does, or an existing engine by absolute path outside the project; an engine in the project tree is reported.
+Whether a copy is staged is not checked there, so the result is the same on every machine and in CI.
 For a guard owned by the installed `magpie-agent-guard` plugin, use `--guard-from-plugin` with `--codex` and omit the duplicate project hook.
 That mode checks sandbox and native rule invariants but reports plugin registration and trust as uninspected; verify both in Codex’s `/hooks` browser.
 It still rejects a profile that explicitly disables hooks.

@@ -368,16 +368,15 @@ Under an older `python3` it cannot parse the engine at all and exits 1, which Cl
 
 Codex supports native synchronous `PreToolUse` hooks with the canonical `Bash` event and `tool_input.command`.
 Register `PYTHONPATH=<engine-src> magpie-python -m agent_guard --codex` in `.codex/config.toml`.
-In the framework checkout `<engine-src>` is `tools/agent-guard/src` under the git root; this repository's [`.codex/config.toml`](../../.codex/config.toml) is that form.
-It blocks (exit 2, reason on stderr) when the launcher is missing, when the working directory is not inside a git checkout, and when the engine exits non-zero, because Codex runs the command after a hook exit of 1.
+This repository's [`.codex/config.toml`](../../.codex/config.toml) takes `<engine-src>` from the [staged guard engine](../../docs/setup/staged-guard-engine.md#the-framework-checkout) you staged last, never from the checkout's `tools/`.
+It answers with a JSON deny when no copy is staged, when the launcher is missing, and when the engine exits non-zero, because Codex runs the command after a hook exit of 1.
 A snapshot install registers the `codex` entry of [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead, which loads the [staged guard engine](../../docs/setup/staged-guard-engine.md) for the snapshot's version and fails closed without it.
 The marketplace plugin's hook also works in Codex without a second registration; it runs the engine without `--codex`, and an event carrying both `turn_id` and `model`, the fields only Codex sends, is answered like `--codex`, so it never answers `ask`, which Codex does not support.
 The plugin route has no wrapper around the engine, so a crash there still fails open.
 The explicit adapter emits a native JSON deny on guard hits and no output on ordinary calls, leaving Codex approvals in charge.
 See the [Codex adapter](../../docs/adapters/harnesses/codex.md#deterministic-guard-rules) for wiring, trust review, and verification.
 
-Prefer the installed plugin for routine adopter sessions; a snapshot install uses the staged copy.
-The framework checkout's own engine can be edited by the agent without changing the trusted hook definition; report that limitation during verification.
+Prefer the installed plugin for routine adopter sessions; a snapshot install and the framework checkout use the staged copy.
 Use `/hooks` to trust the current definition after install or changes.
 Project trust alone does not activate an untrusted hook.
 Hook errors and timeouts are non-blocking in Codex, and interactive `write_stdin` input is not rechecked.
@@ -568,6 +567,8 @@ See the [harness contract](../../docs/adapters/harnesses/antigravity.md).
 The repository's [`.github/hooks/magpie.json`](../../.github/hooks/magpie.json)
 wires the `--copilot` adapter to Copilot CLI's `preToolUse` event (the
 PascalCase `PreToolUse` payload is accepted too).
+It loads the [staged guard engine](../../docs/setup/staged-guard-engine.md#the-framework-checkout) you staged last,
+and denies every shell call while no copy is staged, the launcher is missing, or the engine fails to run.
 The adapter prints one JSON decision on stdout and exits `0`:
 
 - a guard hit → `permissionDecision: "deny"` with the reason;

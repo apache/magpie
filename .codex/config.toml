@@ -26,23 +26,23 @@ approval_policy = "on-request"
 # approval/rules layer has evaluated the action.
 network_access = false
 
-# The framework checkout's own guard, loaded from its tools/. A snapshot
-# install registers the command from
+# The framework checkout's own guard, loaded from the read-only engine copy you
+# stage in your home directory, never from this checkout's tools/
+# (docs/setup/staged-guard-engine.md#the-framework-checkout). It loads whichever
+# version you staged last. A snapshot install registers the command from
 # plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json ("codex")
-# instead, which loads the user-staged engine copy.
+# instead, which also requires that version to match the project's snapshot.
 [[hooks.PreToolUse]]
 matcher = "^Bash$"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = '''root="$(command -p git rev-parse --show-toplevel)"
-[ -n "$root" ] || { printf 'agent-guard: blocked, not inside the framework checkout this hook is registered for\n' >&2; exit 2; }
-src="$root/tools/agent-guard/src"
-launcher="$root/plugins/magpie-setup/launcher/magpie-python"
-[ -x "$HOME/.local/bin/magpie-python" ] || { printf 'agent-guard: blocked, the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, then retry:\n    uv python install 3.14\n    t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/launcher/magpie-python -o "$t" && cmp "$t" "%s" && install -m 0755 "$t" ~/.local/bin/magpie-python\n' "$launcher" >&2; exit 2; }
-PYTHONPATH="$src" "$HOME/.local/bin/magpie-python" -m agent_guard --codex; rc=$?
-[ "$rc" -eq 0 ] && exit 0
-printf 'agent-guard: blocked, the guard engine failed to run (exit %s)\n' "$rc" >&2
-exit 2'''
+command = '''deny() { printf 'agent-guard: blocked, %s\n' "$1" >&2; r=$(printf '%s' "$1" | command -p sed 's/[\\"]/\\&/g'); printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"agent-guard: blocked, %s"}}\n' "$r"; exit 0; };
+version=$(command -p head -n 1 "$HOME/.local/share/apache-magpie/codex/agent-guard/current" 2>/dev/null);
+case $version in [0-9]*) case $version in *[!0-9A-Za-z.+-]*) version=;; esac;; *) version=;; esac;
+src="$HOME/.local/share/apache-magpie/codex/agent-guard/$version/tools/agent-guard/src";
+[ -n "$version" ] && [ -r "$src/agent_guard/__init__.py" ] || deny "no staged guard engine for Codex (current: ${version:-none}). Stage it in your own terminal, from a fresh clone of apache/magpie: sh <clone>/tools/agent-guard/stage-engine.sh codex, see https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#the-framework-checkout";
+[ -x "$HOME/.local/bin/magpie-python" ] || deny 'the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, at the root of the checkout, then retry: uv python install 3.14; t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/launcher/magpie-python -o "$t" && cmp "$t" plugins/magpie-setup/launcher/magpie-python && install -m 0755 "$t" ~/.local/bin/magpie-python';
+out=$(PYTHONPATH="$src" "$HOME/.local/bin/magpie-python" -m agent_guard --codex); rc=$?; case $rc in 0) [ -z "$out" ] || printf '%s\n' "$out"; exit $rc;; esac; deny "the staged guard engine for Magpie $version failed to run (exit $rc)"'''
 timeout = 30
 statusMessage = "Checking Magpie command guards"

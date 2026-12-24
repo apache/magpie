@@ -99,8 +99,7 @@ repository instructions; `SKILL.md` remains the workflow source.
 Prefer the installed `magpie-agent-guard` plugin for routine adopter sessions: its engine lives outside workspace-writable roots.
 A snapshot install registers a project hook that loads the [staged guard engine](../../setup/staged-guard-engine.md),
 a read-only copy you stage per version under `~/.local/share/apache-magpie/codex/agent-guard/<version>/`.
-The framework checkout's own registration loads the checkout's engine, which the agent can write; trusting the hook definition does not cover that file's contents.
-Report that limitation explicitly when verifying a framework checkout.
+The framework checkout's own registration loads the staged copy too, in whichever version you [staged last](../../setup/staged-guard-engine.md#the-framework-checkout), and blocks every shell command until you stage one.
 
 The project profile is optional.
 Its sandbox, network and approval settings apply whenever Codex loads this trusted project, even outside Magpie workflows.
@@ -120,14 +119,12 @@ Step 1 of the setup lifecycle runs for every project; the remaining steps run on
    On a snapshot install the command is the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`.
    It finds the project root by walking up from the working directory to `.apache-magpie/` (no git needed), reads the snapshot's version from `.apache-magpie/pyproject.toml`, and starts the staged copy for that version as `PYTHONPATH=<staged>/tools/agent-guard/src magpie-python -m agent_guard --codex`.
    With no staged copy of that version, it answers every command with a JSON `deny` decision naming the version and path (also when the snapshot, the launcher or the engine fails), never a bare non-zero exit, which Codex does not treat as blocking; stage it as [the staged guard engine](../../setup/staged-guard-engine.md) describes.
-   The framework checkout's own `.codex/config.toml` starts the checkout's `tools/agent-guard/src` instead.
-   That checkout hook blocks the command (exit 2, with the reason on stderr) when it is not inside a git checkout or when the engine fails to run, because Codex treats a hook exit of 1 as a hook error and runs the command anyway.
-   When `magpie-python` is not installed, the hook blocks the command (exit 2) and prints the two install commands.
-   Resolve the git root at invocation time so launching from a subdirectory works.
+   The framework checkout's own `.codex/config.toml` starts the staged copy that `current` names, with no snapshot version to match, and works from any subdirectory.
+   It answers with the same JSON `deny` when no copy is staged, when `magpie-python` is not installed (with the install commands), or when the engine fails to run, because Codex treats a hook exit of 1 as a hook error and runs the command anyway.
    For marketplace installs, enable `magpie-agent-guard` instead: its Claude-compatible plugin hook runs without `--codex`, and the engine recognises Codex's event by its `turn_id` and `model` fields and answers it like `--codex`, so it never answers `ask`, which Codex does not support.
    Keep one guard registration; do not add a repository hook alongside the plugin hook.
 4. Runs `sandbox-lint --codex .codex` on the project profile.
-   Static lint checks that the registered engine exists in the framework checkout; on a snapshot install it checks that the hook loads the staged copy and that the copy for the snapshot's version is staged on this machine.
+   In the framework checkout, static lint checks that the hook loads the staged copy, not whether this machine has one; on a snapshot install it checks that the hook loads the staged copy and that the copy for the snapshot's version is staged on this machine.
    A marketplace adopter that keeps a project profile uses `sandbox-lint --codex .codex --guard-from-plugin` instead.
    This mode checks sandbox and exec-policy invariants while explicitly reporting that plugin registration and trust still need separate verification.
    Do not copy the project guard hook when using that plugin mode.
@@ -212,7 +209,7 @@ A new or changed hook runs only after you review and trust it: an untrusted hook
 A configured but untrusted hook is skipped; static lint cannot certify that a running session has trusted it.
 Malformed events follow the shared guard’s fail-open behavior.
 Codex also treats hook execution errors and timeouts as non-blocking: a hook that exits 1 lets the command run (verified), and only exit 2 with a reason on stderr, or a JSON `deny`, blocks.
-The framework checkout's registration therefore turns any engine failure into exit 2, but the plugin route still fails open on a crash, so these hooks complement the sandbox rather than replacing it.
+The framework checkout's registration therefore turns any engine failure into a JSON `deny`, but the plugin route still fails open on a crash, so these hooks complement the sandbox rather than replacing it.
 Interactive shell input through `write_stdin` does not trigger another `PreToolUse` check.
 These are native hook limits, documented in [OpenAI’s hooks reference](https://learn.chatgpt.com/docs/hooks).
 
@@ -324,8 +321,8 @@ Also verify:
 
 - `/skills` lists `magpie-setup` and a representative workflow skill.
 - `/hooks` lists the guard and shows the current definition as trusted; hooks are enabled.
-- Identify the engine location: the installed plugin, or on a snapshot install the staged copy for the snapshot's version under `~/.local/share/apache-magpie/codex/agent-guard/`.
-  Report a framework-checkout engine under the writable workspace as a known limitation; static lint and hook trust do not change it.
+- Identify the engine location: the installed plugin, or the staged copy under `~/.local/share/apache-magpie/codex/agent-guard/`, for the snapshot's version on a snapshot install and for the version `current` names in the framework checkout.
+  In the framework checkout, when no copy is staged, print the [staging command](../../setup/staged-guard-engine.md#the-framework-checkout) for the operator's own terminal.
 - Feed synthetic native `PreToolUse` events for `git status` (silent success) and `git commit --no-verify -m test` (JSON deny) to the registered command.
   These are input to the hook, never commands to execute.
 - For vetted operations, verify stable-path provenance, every generated native rule (an `allow` for `vetted-op-read` and a `prompt` for every other dispatcher, under each supported launcher), an authenticated permitted read, and the read dispatcher’s write refusal.
@@ -378,8 +375,9 @@ The same session also checked:
 - Codex listed the Magpie skills as `magpie-<family>:<alias>`, for example `magpie-contributor-growth:activity-sweep`.
 - The skill-evals runner with `--cli "codex exec -s read-only --ephemeral --skip-git-repo-check -" --cli-cwd <empty directory> --tag local-smoke` on `tools/skill-evals/evals/ci-runner-audit/` passed 4 of 4 cases; the same suite with `--cli "claude -p"` also passed 4 of 4.
 - The framework checkout's own `.codex/config.toml` hook, in a linked worktree after trusting it once in `/hooks`: `codex exec -s workspace-write` ran `git status --short`, and did not run `git commit --dry-run --no-verify -m probe` (Codex logged `Command blocked by PreToolUse hook: agent-guard[no-verify]`).
+  That run used an earlier definition, which loaded the engine from the checkout.
 
-Not exercised in a live Codex session, and covered by offline tests only: the `magpie-agent-guard` marketplace plugin's hook (the no-flag route, `tests/test_adapter_parity.py` and `tests/test_codex.py`), and the checkout hook's engine-failure path (`tests/test_codex.py`), since a changed hook needs a new trust in `/hooks`.
+Not exercised in a live Codex session, and covered by offline tests only: the `magpie-agent-guard` marketplace plugin's hook (the no-flag route, `tests/test_adapter_parity.py` and `tests/test_codex.py`), and the checkout hook's current definition, which loads the staged copy (`tests/test_staged_engine.py`), since a changed hook needs a new trust in `/hooks`.
 The `allow_login_shell=false` launch override is covered by offline wrapper tests but still needs a live Codex recheck.
 Not exercised at all: `shell_environment_policy`, Linux, the IDE and the desktop app.
 
@@ -433,7 +431,7 @@ The Claude checklist is [the verification skill](../../../plugins/magpie-setup/s
 | Live denials | Native rule-classification tests are offline evidence. Actual file-read and network denials require separate live probes; a rule result does not prove OS enforcement. |
 | Project root and worktrees | Codex uses its own workspace roots. Claude’s absolute-path helper and global hook dispatcher are not Codex requirements; test each worktree’s effective roots. |
 | Vetted reads and writes | Fixed installed paths and generated native rules replace Claude allow/ask/exclusion entries; verify authentication, read refusal of writes, and hook trust. |
-| Guard engine tamper protection | Plugin installs load the plugin's engine and snapshot installs the staged read-only copy, both outside writable roots. **Gap for the framework checkout:** its own engine is workspace-writable; changing it does not renew hook trust. |
+| Guard engine tamper protection | Plugin installs load the plugin's engine; snapshot installs and the framework checkout load the staged read-only copy. Both are outside writable roots. |
 | Vetted tamper protection | Installed plugin code is outside writable roots. **Gap:** no equivalent to Claude’s tool-level `Edit` denies for the repository policy. Both profiles leave shell writes to in-repo policy possible. |
 | Hardware signing and touch overlay | Shared git/gpg configuration may work, but the Codex branch does not verify the signing key, socket or overlay. |
 | GitHub outside sandbox | Every direct `gh` command prompts, then runs outside the sandbox; the generated rules allow `vetted-op-read` without a prompt. Claude’s exclusion syntax does not apply. |
