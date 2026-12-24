@@ -1032,9 +1032,14 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
+   The same rule covers the credential files inside `~/.config/git/`,
+   `~/.local/share/uv/` and `~/.cache/`.
+   `Edit()` denies keep sandboxed commands out of the caches under `~/.cache/`
+   that Corepack, gitstatus and Powerlevel10k load code from.
    The home paths every shipped harness profile keeps from the agent are one
    list, `agent_guard.protected_home` (credential directories, gpg's secret
-   keys, `~/.netrc`, `~/.git-credentials`, the host-only uv config): the Junie
+   keys, `~/.netrc`, git's two credential files, uv's credentials store, the
+   Hugging Face tokens, the PonyMail session, the host-only uv config): the Junie
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`
