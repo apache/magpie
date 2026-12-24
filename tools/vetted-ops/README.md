@@ -558,7 +558,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "pr-view"]
+"mentoring-welcome"     = ["repo-thread-view", "repo-first-thread-by-author",
+                           "repo-issue-comments", "team-members", "repo-issue-comment"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",
@@ -586,9 +587,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-delete-fork-branch"]
 ```
 
-`mentoring-welcome` needs no operation of its own: it works on upstream issues
-and PRs, which the issue and PR families already cover. A family earns new
-operations only when it has a shape the catalogue lacks.
+`mentoring-welcome` reads the opening post and author association with `repo-thread-view`.
+For `NONE`, `repo-first-thread-by-author` returns the author's earliest visible issue or PR in the upstream repository, including closed threads.
 
 **A second policy, for the security records site.** A project that publishes its
 security records to a site repository through pull requests

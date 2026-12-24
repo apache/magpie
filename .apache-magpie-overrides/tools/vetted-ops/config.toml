@@ -377,7 +377,6 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
 "flaky-test-triage" = ["run-list", "run-view", "pr-view"]
 "issue-backlog-stats" = ["repo-issue-list"]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
-"mentoring-welcome" = ["repo-issue-view", "pr-view"]
 "release-verify-rc" = ["release-list", "release-view", "tags", "repo-file"]
 
 # Callers that write to upstream issues. Each write runs through `vetted-op`
@@ -393,6 +392,13 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "repo-issue-view",
     "repo-issue-comment",
     "repo-issue-close",
+]
+"mentoring-welcome" = [
+    "repo-thread-view",
+    "repo-first-thread-by-author",
+    "repo-issue-comments",
+    "team-members",
+    "repo-issue-comment",
 ]
 
 # The other skills that publish a change through vetted-op-git (each skill's
