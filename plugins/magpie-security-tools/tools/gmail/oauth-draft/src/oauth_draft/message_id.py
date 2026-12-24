@@ -25,7 +25,7 @@ first) message — the inbound report.
 
 Usage::
 
-    uv run --project tools/gmail/oauth-draft \
+    uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
       oauth-draft-message-id <threadId> [<threadId> ...]
 
 Output is one TSV line per thread: ``<threadId>\\t<message-id>``. A thread
