@@ -594,6 +594,10 @@ move anything personal into `.claude/settings.local.json`. That copy was gitigno
 `git pull` silently overwrites an ignored file, so back it up first in your own terminal
 (`cp .claude/settings.json .claude/settings.json.bak`; the agent sandbox cannot touch it).
 
+Codex and Copilot CLI block every shell command in this repository until you stage their guard engine
+once per machine, in your own terminal: see
+[The framework checkout](docs/setup/staged-guard-engine.md#the-framework-checkout).
+
 ### Lightening the agent context
 
 Many skills in this repository are runtime workflows for adopters

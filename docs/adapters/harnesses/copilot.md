@@ -226,7 +226,9 @@ Copilot CLI has no committed sandbox profile, so the isolated setup is a
 **hook plus a short user-level allow list**, installed with no questions asked.
 The hook is the [`--copilot` adapter](../../../tools/agent-guard/README.md#copilot-cli)
 of agent-guard, registered in `.github/hooks/magpie.json`
-(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout).
+(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout,
+which loads the [guard engine copy you staged last](../../setup/staged-guard-engine.md#the-framework-checkout)
+and blocks every shell call with a JSON `deny` decision until you stage one).
 A snapshot install registers the `copilot` entry of
 [`snapshot-agent-guard-hooks.json`](../../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead:
 it loads the [staged guard engine](../../setup/staged-guard-engine.md) for the snapshot's version
@@ -303,7 +305,8 @@ PYTHONUTF8=1 uv run --project tools/vendor-neutrality-score vendor-neutrality-sc
 # 4. Check documentation table of contents and formatting
 uv run prek run doctoc --all-files
 
-# 5. Prove the hook: a guard hit denies, a read allows, a write stays silent
+# 5. Prove the engine: a guard hit denies, a read allows, a write stays silent
+#    (the hook itself loads the staged copy: put its src directory in PYTHONPATH to prove that one)
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr view 1"}}' \
   | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # permissionDecision: allow
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr create"}}' \
@@ -322,7 +325,9 @@ Claude-compatible shapes are accepted).
 
 Run [Verify](#verify) first, then diagnose in the live session: a prompt on a
 read-only `gh`/`git` call means the hook did not run (wrong path, hooks
-disabled, untrusted folder); a missing `deny` means the same. Report native
+disabled, untrusted folder); a missing `deny` means the same.
+A `deny` on every shell call that starts with `agent-guard: blocked` names what is missing on this machine:
+the [staged guard engine](../../setup/staged-guard-engine.md) or the `magpie-python` launcher. Report native
 approval and network failures separately from hook failures.
 
 ## setup-isolated lifecycle
