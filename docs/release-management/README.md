@@ -182,6 +182,9 @@ Two non-negotiable boundaries cross every Agentic Drafting skill above:
   and announce. Same 14-step lifecycle and same skills as the
   `svnpubsub` runbook; ATR replaces the mechanics of Steps 5–11. ATR is
   in beta and is **Magpie's release backend** — start here.
+- [**`atr-client-preflight.md`**](atr-client-preflight.md), the temporary
+  commit-baseline check for uv-installed ATR clients, including every pass,
+  blocker, warning and skip outcome.
 - [**`manual-release-process.md`**](manual-release-process.md), the
   concrete **as-executed** record of the `0.1.0` release on the
   now-retired hybrid backend (`release_dist_backend = svnpubsub` +
