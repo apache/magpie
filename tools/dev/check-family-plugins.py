@@ -447,6 +447,7 @@ SECURITY_STATS_DASHBOARD_FILES = (
     "fetch_prs.py",
     "fetch_roster.py",
     "gh_retry.py",
+    "private_files.py",
     "render.py",
     "default-config.yaml",
     "src/security_tracker_stats_dashboard",

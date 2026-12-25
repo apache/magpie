@@ -43,11 +43,13 @@ fi
 # Prefer python with PyYAML if available; render.py falls back to a tiny
 # built-in YAML subset parser when pyyaml is missing. Adopters who use
 # `uv` can opt in to a clean PyYAML invocation by setting
-# TRACKER_STATS_PY=uv-yaml; default is plain python3.
+# TRACKER_STATS_PY=uv-yaml; default is plain python3. `uv tool run` reads no
+# project, uv.toml or .python-version of the current directory; `uv run` does,
+# even with --no-project.
 PY="${TRACKER_STATS_PY:-python3}"
 case "$PY" in
   uv-yaml)
-    PY_CMD=(uv run --with pyyaml python3)
+    PY_CMD=(uv tool run --with pyyaml==6.0.3 python3)
     ;;
   *)
     PY_CMD=("$PY")

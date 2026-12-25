@@ -13,11 +13,14 @@ The skill never counts by hand; it runs the tool, confirms the judgement calls t
 Write the configured `automated_pushback_phrases` to a tempfile, one per line, and the roster handles (when the Apache Projects MCP or `pmc-roster.md` supplied them) to another, whitespace-separated:
 
 ```bash
-uv run --directory <framework>/tools/contributor-metrics contributor-metrics fetch \
+uvx --from ~/.claude/magpie/security-tools/contributor-metrics contributor-metrics fetch \
   --repo <upstream> --login <login> --end <today> --months <window> \
   --phrases-file <scratch>/phrases.txt --maintainers-file <scratch>/maintainers.txt \
   --out <scratch>/items.json
 ```
+
+`fetch` starts `gh` itself, which does not work inside the sandbox, so give the user that command to run in their own terminal, with absolute paths.
+Name the installed plugin's copy exactly as above; without the `magpie-security-tools` plugin, use `tools/contributor-metrics` in the user's own checkout of the framework, never the project's `.apache-magpie/` snapshot.
 
 PRs and reviews come from the code host (`contract:change-request`); issues from the tracker (`contract:tracker`).
 When `<project-config>/issue-tracker-config.md` declares a tracker other than `<upstream>`'s own issues, add `--tracker-config <that file>`, `--tracker-login <account>` when the candidate's account there differs (ask the nominator, or take it from `contributor-identity-map`), and `--tracker-maintainers-file` with the maintainers' accounts there.
