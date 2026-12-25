@@ -240,7 +240,10 @@ def loaded(
         "staging_url": f"https://dist.apache.org/repos/dist/dev/airflow/{rc_id}/",
     }
     config = {"release_dist_backend": backend, "project_dist_name": "airflow"} if backend else {}
-    return {"config": config, "metadata": base | meta}
+    merged = base | meta
+    if merged["vote_backend"] == "atr" and "atr_platform_url" not in meta:
+        merged["atr_platform_url"] = "https://releases.apache.org"
+    return {"config": config, "metadata": merged}
 
 
 def draft(rc_id: str = "2.11.0-rc1", hours: int = 72, **kw: Any) -> render.VoteDraft:
@@ -630,36 +633,179 @@ def test_step2_canned_body_without_the_nexus_placeholder_warns() -> None:
     )
 
 
+ATR_KW: dict[str, Any] = {"atr_revision": "00003", "atr_vote_mode": "email"}
+
+
 def test_step2_atr_backend_adds_the_candidate_page_and_the_command() -> None:
     d = draft(vote_backend="atr", backend="svnpubsub")
-    with pytest.raises(render.RenderError, match="atr_candidate_url"):
+    with pytest.raises(render.RenderError, match="atr-vote-mode"):
         render.step2(d, svn_revision="1", **urls("2.11.0-rc1"))
-    out = render.step2(
-        d,
-        svn_revision="1",
-        atr_candidate_url="https://release-test.apache.org/c/airflow/2.11.0",
-        **urls("2.11.0-rc1"),
-    )
+    with pytest.raises(render.RenderError, match="atr-revision"):
+        render.step2(d, svn_revision="1", atr_vote_mode="email", **urls("2.11.0-rc1"))
+    out = render.step2(d, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))
     assert (
-        "ATR check results for this candidate:\n  https://release-test.apache.org/c/airflow/2.11.0"
+        "ATR check results for this candidate:\n  https://releases.apache.org/vote/airflow/2.11.0"
         in out["body"]
     )
+    assert "ATR: https://releases.apache.org/vote/airflow/2.11.0" not in out["body"]
+    assert "https://releases.apache.org/vote/airflow/2.11.0" in out["body"]
+    assert (
+        "The file manifest for ATR revision 00003:\n"
+        "  https://releases.apache.org/manifest/airflow/2.11.0/00003"
+    ) in out["body"]
     cmd = out["atr_vote_command"]
     assert "atr vote start -m dev@airflow.apache.org" in cmd
     assert "--duration 72" in cmd
     assert '--subject "[VOTE] Release Apache Airflow 2.11.0 from 2.11.0-rc1"' in cmd
+    assert "--body-file <scratch>/atr-vote-body.txt" in cmd
     assert "--no-auto-publish" in cmd
-    assert "  airflow 2.11.0\n" in cmd
-    assert "/dist/dev/airflow/2.11.0-rc1/" in out["body"]  # voters still fetch from the dist backend
-    with_rev = render.step2(
-        d, svn_revision="1", atr_candidate_url="u", atr_revision="00003", **urls("2.11.0-rc1")
-    )["atr_vote_command"]
-    assert "--revision 00003 \\\n  airflow 2.11.0" in with_rev
+    assert "--revision 00003 \\\n  airflow 2.11.0\n" in cmd
+    assert out["atr_vote_mode"] == "email"
+    assert out["atr_vote_url"] == "https://releases.apache.org/vote/airflow/2.11.0"
+    assert out["atr_manifest_url"] == "https://releases.apache.org/manifest/airflow/2.11.0/00003"
+    assert out["atr_body_file"] == "<scratch>/atr-vote-body.txt"
+    assert out["atr_vote_body"].startswith("Hi all,") and "To:" not in out["atr_vote_body"].splitlines()[0]
+    assert "ATR check results for this candidate:" in out["atr_vote_body"]
+    assert "/dist/dev/airflow/2.11.0-rc1/" in out["atr_vote_body"]  # voters still fetch from the dist backend
+
+    override = render.step2(
+        d,
+        svn_revision="1",
+        atr_candidate_url="https://release-test.apache.org/c/airflow/2.11.0",
+        **ATR_KW,
+        **urls("2.11.0-rc1"),
+    )
+    assert (
+        "ATR check results for this candidate:\n  https://release-test.apache.org/c/airflow/2.11.0"
+        in override["body"]
+    )
+    assert "ATR vote page" in override["body"] and "ATR vote page" not in override["atr_vote_command"]
+
+
+def test_step2_atr_vote_instructions_follow_the_project_vote_mode() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    email = render.step2(d, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))
+    trusted = render.step2(
+        d, svn_revision="1", atr_revision="00003", atr_vote_mode="trusted", **urls("2.11.0-rc1")
+    )
+    assert "manually by replying to this email" in email["body"]
+    assert "Binding votes must be cast in ATR" in trusted["body"]
+    assert "replying to this email" not in trusted["body"]
+    assert trusted["atr_vote_mode"] == "trusted"
+
+
+def test_step2_atr_full_flow_derives_links_and_uses_custom_body_file() -> None:
+    d = draft(vote_backend="atr", backend="atr")
+    out = render.step2(
+        d,
+        svn_revision="1",
+        atr_body_file="/tmp/atr vote body.txt",
+        **ATR_KW,
+        **urls("2.11.0-rc1"),
+    )
+    assert out["atr_vote_command"].count("--body-file '/tmp/atr vote body.txt'") == 1
+    assert out["atr_body_file"] == "/tmp/atr vote body.txt"
+    assert out["atr_manifest_url"] == "https://releases.apache.org/manifest/airflow/2.11.0/00003"
+
+
+def test_step2_atr_canned_body_fills_atr_links_and_instructions() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    canned = (
+        "Tracking issue: https://github.com/apache/airflow/issues/123\n"
+        "Review: {{REVIEW_URL}}\nManifest: {{MANIFEST_URL}}\n"
+        "Or Magpie links: <atr_vote_url> and <atr_manifest_url>\n"
+        "{{VOTE_INSTRUCTIONS}}\nProject: {{PROJECT_KEY}} {{PROJECT_NAME}} {{VERSION}}-{{REVISION}}"
+    )
+    out = render.step2(d, canned_body=canned, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))
+    assert "Tracking issue: https://github.com/apache/airflow/issues/123" in out["body"]
+    assert "Review: https://releases.apache.org/vote/airflow/2.11.0" in out["body"]
+    assert "Manifest: https://releases.apache.org/manifest/airflow/2.11.0/00003" in out["body"]
+    assert (
+        "Or Magpie links: https://releases.apache.org/vote/airflow/2.11.0 and https://releases.apache.org/manifest/airflow/2.11.0/00003"
+        in out["body"]
+    )
+    assert "manually by replying to this email" in out["body"]
+    assert "Project: airflow Apache Airflow 2.11.0-00003" in out["body"]
+    assert "{{" not in out["body"] and "{{" not in out["atr_vote_body"]
+
+
+def test_step2_atr_refuses_an_unfilled_atr_template_variable() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    with pytest.raises(render.RenderError, match=r"\{\{TRACKING_URL\}\}"):
+        render.step2(
+            d,
+            canned_body="Track: {{TRACKING_URL}}\nReview: {{REVIEW_URL}}",
+            svn_revision="1",
+            **ATR_KW,
+            **urls("2.11.0-rc1"),
+        )
+    with pytest.raises(render.RenderError, match=r"\{\{COMMITTEE\}\}"):
+        render.step2(
+            d,
+            canned_body="Hello {{COMMITTEE}}, {{REVIEW_URL}}",
+            svn_revision="1",
+            **ATR_KW,
+            **urls("2.11.0-rc1"),
+        )
+
+
+def test_step2_atr_project_unset_falls_back_to_project_slug() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    out = render.step2(
+        d,
+        svn_revision="1",
+        project="airflow",
+        **ATR_KW,
+        **urls("2.11.0-rc1"),
+    )
+    assert "  airflow 2.11.0\n" in out["atr_vote_command"]
+    assert "atr check concerns airflow 2.11.0" in out["atr_vote_command"]
+    assert out["atr_vote_url"] == "https://releases.apache.org/vote/airflow/2.11.0"
+
+
+def test_step2_atr_project_changes_the_vote_and_check_commands() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    d.config["atr_project"] = "airflow-providers"
+    out = render.step2(
+        d,
+        svn_revision="1",
+        project="airflow",
+        **ATR_KW,
+        **urls("2.11.0-rc1"),
+    )
+    cmd = out["atr_vote_command"]
+    assert "  airflow-providers 2.11.0\n" in cmd
+    assert "atr check concerns airflow-providers 2.11.0" in cmd
+    assert " airflow 2.11.0" not in cmd
+    assert out["atr_vote_url"] == "https://releases.apache.org/vote/airflow-providers/2.11.0"
+    assert out["atr_manifest_url"] == "https://releases.apache.org/manifest/airflow-providers/2.11.0/00003"
+
+
+def test_step2_atr_project_refuses_a_space() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub")
+    d.config["atr_project"] = "airflow providers"
+    with pytest.raises(render.RenderError, match="atr_project 'airflow providers'"):
+        render.step2(
+            d,
+            svn_revision="1",
+            project="airflow",
+            **ATR_KW,
+            **urls("2.11.0-rc1"),
+        )
+
+
+def test_step2_atr_requires_the_platform_url() -> None:
+    d = draft(vote_backend="atr", backend="svnpubsub", atr_platform_url="")
+    with pytest.raises(render.RenderError, match="atr_platform_url is unset"):
+        render.step2(d, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))
+    d = draft(vote_backend="atr", backend="svnpubsub", atr_platform_url="not-a-url")
+    with pytest.raises(render.RenderError, match="not an http"):
+        render.step2(d, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))
 
 
 def test_step2_atr_command_quotes_a_hostile_subject() -> None:
     d = draft(vote_backend="atr", backend="svnpubsub", subject_template='[VOTE] $(touch pwned) "x" <version>')
-    cmd = render.step2(d, svn_revision="1", atr_candidate_url="u", **urls("2.11.0-rc1"))["atr_vote_command"]
+    cmd = render.step2(d, svn_revision="1", **ATR_KW, **urls("2.11.0-rc1"))["atr_vote_command"]
     assert '--subject "[VOTE] \\$(touch pwned) \\"x\\" 2.11.0"' in cmd
 
 
@@ -884,6 +1030,46 @@ def test_cli_render_verdict_and_refusal(tmp_path, capsys) -> None:
     assert json.loads(capsys.readouterr().out)["verdict"] == "proceed"
 
 
+def test_cli_render_atr_accepts_vote_mode_and_revision(tmp_path, capsys) -> None:
+    load = tmp_path / "load.json"
+    load.write_text(
+        json.dumps(
+            loaded(vote_backend="atr", backend="svnpubsub", atr_platform_url="https://releases.apache.org")
+        ),
+        encoding="utf-8",
+    )
+    canned = tmp_path / "canned.txt"
+    canned.write_text("Review: {{REVIEW_URL}}\nVote: {{VOTE_INSTRUCTIONS}}\n", encoding="utf-8")
+    base = [
+        "vote-draft",
+        "render",
+        "--load",
+        str(load),
+        "--product-name",
+        "Apache Airflow",
+        "--step",
+        "2",
+        "--tag-url",
+        "https://github.com/apache/airflow/releases/tag/2.11.0-rc1",
+        "--changelog-url",
+        "https://github.com/apache/airflow/blob/2.11.0-rc1/CHANGELOG.md",
+        "--svn-revision",
+        "1",
+        "--canned-body",
+        str(canned),
+    ]
+    assert main([*base, "--atr-vote-mode", "email"]) == 2
+    assert "atr-revision" in json.loads(capsys.readouterr().out)["refused"]
+    assert main([*base, "--atr-vote-mode", "trusted", "--atr-revision", "00003"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["atr_vote_mode"] == "trusted"
+    assert out["atr_vote_url"] == "https://releases.apache.org/vote/airflow/2.11.0"
+    assert out["atr_manifest_url"] == "https://releases.apache.org/manifest/airflow/2.11.0/00003"
+    assert "--body-file <scratch>/atr-vote-body.txt" in out["atr_vote_command"]
+    assert out["atr_vote_body"].startswith("Review: https://releases.apache.org/vote/airflow/2.11.0")
+    assert "Binding votes must be cast in ATR" in out["atr_vote_body"]
+
+
 # --- adversarial-review regressions ---------------------------------------------
 
 
@@ -970,7 +1156,9 @@ def test_canned_verify_section_checks_atr_and_trusted_hardware() -> None:
     atr = "https://release-test.apache.org/c/airflow/2.11.0"
     d = draft(vote_backend="atr", backend="svnpubsub", signing_mode="ci-automated")
     canned = "Vote.\n\nHow to verify this candidate before voting\nSWHID: see the issue\n"
-    out = render.step2(d, canned_body=canned, svn_revision="1", atr_candidate_url=atr, **urls("2.11.0-rc1"))
+    out = render.step2(
+        d, canned_body=canned, svn_revision="1", atr_candidate_url=atr, **ATR_KW, **urls("2.11.0-rc1")
+    )
     missing = out["canned_verify_missing"]
     assert len(missing) == 2
     assert atr in missing[0] and "vote_backend = atr" in missing[0]
@@ -983,6 +1171,7 @@ def test_canned_verify_section_checks_atr_and_trusted_hardware() -> None:
         svn_revision="1",
         atr_candidate_url=atr,
         planning_issue=PLANNING,
+        **ATR_KW,
         **urls("2.11.0-rc1"),
     )
     assert ok["canned_verify_missing"] == []

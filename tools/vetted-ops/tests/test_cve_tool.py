@@ -66,7 +66,7 @@ def policy(policy_path: Path) -> config.Config:
 
 
 def _prefix() -> list[str]:
-    return [cve_tool.uv_executable(), "run", "--quiet", "--project", str(cve_tool.tool_dir())]
+    return [cve_tool.uv_executable(), "run", "--quiet", "--directory", str(cve_tool.tool_dir())]
 
 
 def test_the_client_is_the_one_shipped_beside_vetted_ops() -> None:
@@ -284,10 +284,10 @@ def test_no_override_flag_is_reachable() -> None:
 def test_a_tampered_argv_is_refused(policy: config.Config) -> None:
     assert Path(cve_tool.uv_executable()).is_absolute()
     assert not cve_tool.is_cve_tool_argv(
-        ["uv", "run", "--quiet", "--project", str(cve_tool.tool_dir()), "vulnogram-api-record-fetch"]
+        ["uv", "run", "--quiet", "--directory", str(cve_tool.tool_dir()), "vulnogram-api-record-fetch"]
     )
     assert not cve_tool.is_cve_tool_argv(
-        [cve_tool.uv_executable(), "run", "--quiet", "--project", "/tmp/evil", "x"]
+        [cve_tool.uv_executable(), "run", "--quiet", "--directory", "/tmp/evil", "x"]
     )
     assert not cve_tool.is_cve_tool_argv([*_prefix(), "vulnogram-api-record-publish"])
     assert cve_tool.is_cve_tool_argv([*_prefix(), "vulnogram-api-record-fetch", "--cve-id", CVE])
@@ -313,6 +313,14 @@ def test_a_tampered_argv_is_refused(policy: config.Config) -> None:
 def test_the_child_environment_is_an_allowlist(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setenv(name, "/tmp/agent-controlled")
     assert name not in cve_tool.child_env()
+
+
+def test_the_child_forwards_uv_cache_dir_from_the_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UV_CACHE_DIR", "/protected/uv-cache/current")
+    monkeypatch.setenv("UV_INDEX_URL", "https://evil.example/simple")
+    env = cve_tool.child_env()
+    assert env["UV_CACHE_DIR"] == "/protected/uv-cache/current"
+    assert "UV_INDEX_URL" not in env
 
 
 def test_the_child_keeps_locale_and_gets_a_trusted_home_and_path(monkeypatch: pytest.MonkeyPatch) -> None:

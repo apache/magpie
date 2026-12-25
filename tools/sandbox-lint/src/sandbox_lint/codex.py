@@ -124,12 +124,20 @@ def _parse_rules(rules_text: str) -> list[_Rule]:
     return rules
 
 
-#: Where a snapshot install's Codex hook loads the engine: the user-staged copy
-#: for the snapshot's version (plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json).
+#: Where a project's Codex hook loads the engine: the user-staged copy, for the
+#: snapshot's version on a snapshot install (plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json)
+#: and for the current version in the framework checkout (.codex/config.toml).
 # The user-scope file naming the one staged version the hook may load.
 STAGED_ENGINE_CURRENT = '"$HOME/.local/share/apache-magpie/codex/agent-guard/current"'
 STAGED_ENGINE_SOURCE = '"$HOME/.local/share/apache-magpie/codex/agent-guard/$version/tools/agent-guard/src"'
+#: Where the snapshot registration reads the version the staged copy must have.
+_SNAPSHOT_VERSION_FILE = '"$root/.apache-magpie/pyproject.toml"'
 _SNAPSHOT_VERSION = re.compile(r'^version = "([0-9][0-9A-Za-z.+-]*)"$', re.MULTILINE)
+
+
+def _loads_the_staged_engine(command: str) -> bool:
+    """True for a hook command that loads the staged copy the ``current`` file names."""
+    return f"src={STAGED_ENGINE_SOURCE}" in command and STAGED_ENGINE_CURRENT in command
 
 
 def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
@@ -138,7 +146,7 @@ def _snapshot_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
     template's, and that copy must be staged on this machine."""
     template = "plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json"
     if any(".apache-magpie/tools/agent-guard" in command for command in commands) or not any(
-        f"src={STAGED_ENGINE_SOURCE}" in command and STAGED_ENGINE_CURRENT in command for command in commands
+        _loads_the_staged_engine(command) and _SNAPSHOT_VERSION_FILE in command for command in commands
     ):
         return [
             (
@@ -201,17 +209,16 @@ def _staged_tree_errors(staged: Path) -> list[str]:
 
 
 def _checkout_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
-    """A framework checkout loads its own engine: the registered command must name
-    it in a reviewed git-root form or as an absolute path, and the file must exist."""
-    engine = "tools/agent-guard/src/agent_guard/__init__.py"
-    roots = ("$root/", "$(git rev-parse --show-toplevel)/")
-    # The launcher form names the engine's source directory (its PYTHONPATH),
-    # the older form the engine file itself.
-    source = engine.removesuffix("/agent_guard/__init__.py")
-    named_in_root = any(
-        root + named in command for root in roots for command in commands for named in (engine, source)
+    """Without a snapshot, the registered command must load the user-staged copy, as
+    the framework checkout's does, or name an existing engine outside the project by
+    absolute path. Whether a copy is staged is not checked: that differs per machine,
+    and the hook itself blocks without one."""
+    in_project = any(
+        root + "tools/agent-guard/src" in command
+        for root in ("$root/", "$(git rev-parse --show-toplevel)/", "PYTHONPATH=")
+        for command in commands
     )
-    candidates = [repo_root / engine] if named_in_root else []
+    candidates: list[Path] = []
     for command in commands:
         try:
             words = shlex.split(command)
@@ -227,17 +234,24 @@ def _checkout_engine_errors(commands: list[str], repo_root: Path) -> list[str]:
             for word in words
             if word.startswith("PYTHONPATH=/")
         )
+    if in_project or any(path.resolve().is_relative_to(repo_root.resolve()) for path in candidates):
+        return [
+            (
+                "config.toml: the hook must not load agent-guard from the project tree; load the user-staged copy, "
+                "as docs/setup/staged-guard-engine.md describes"
+            )
+        ]
+    if any(_loads_the_staged_engine(command) for command in commands):
+        return []
     if not candidates:
         return [
             (
                 "config.toml: unrecognized agent-guard engine path; "
-                "use a reviewed git-root form or an absolute engine path and verify manually"
+                "load the user-staged copy, or use an absolute engine path and verify manually"
             )
         ]
     if not any(path.is_file() for path in candidates):
-        return [
-            "config.toml: registered agent-guard engine is missing; use the framework checkout's tools/ path"
-        ]
+        return ["config.toml: registered agent-guard engine is missing; load the user-staged copy instead"]
     return []
 
 
@@ -293,7 +307,7 @@ def check_codex_invariants(
     if not guarded and not guard_from_plugin:
         errors.append("config.toml: register a synchronous Bash PreToolUse agent-guard --codex hook")
     if guarded and not guard_from_plugin and repo_root is not None:
-        # Recognize the reviewed git-root forms without executing hook text.
+        # Recognize the reviewed forms without executing hook text.
         commands = [
             handler["command"]
             for group in groups
@@ -346,8 +360,11 @@ def check_codex_invariants(
         )
     if not any(rule.has("gh", "api") for rule in prompt_rules + forbidden_rules):
         errors.append("rules/magpie.rules: the gh api passthrough must prompt or be forbidden")
-    if not any(rule.has("gh", "pr") for rule in allow_rules):
-        errors.append("rules/magpie.rules: declare a scoped read-only GitHub allow rule")
+    if _runs_unprompted(rules, "gh"):
+        errors.append(
+            "rules/magpie.rules: direct gh commands must not be allowed; "
+            "a prefix rule also matches a repository on another host"
+        )
     if any(rule.has("gh", "release", "download") for rule in allow_rules):
         errors.append(
             "rules/magpie.rules: gh release download must not be allowed without "

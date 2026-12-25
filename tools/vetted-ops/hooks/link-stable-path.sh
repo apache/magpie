@@ -23,6 +23,10 @@ cat >/dev/null 2>&1 || true
 
 root="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}"
 [ -n "$root" ] || exit 0
+# shellcheck source=tools/plugin-links.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
+version="$(plugin_version "$root")"
+[ -n "$version" ] || version="unversioned"
 link_dir="$HOME/.claude/magpie"
 
 # link_one <name>: point $link_dir/<name> at $root/tools/<name>. Skips a tool this
@@ -35,18 +39,8 @@ link_one() {
   local target="$root/tools/$name"
   local link="$link_dir/$name"
   [ -d "$target" ] || return 0
-  if [ -e "$link" ] && [ ! -L "$link" ]; then
-    return 0
-  fi
-  if [ -L "$link" ]; then
-    case "$(readlink "$link")" in
-      "$target") return 0 ;;
-      "$(dirname "$root")"/*) ;;
-      *) return 0 ;;
-    esac
-  fi
   mkdir -p "$link_dir"
-  ln -sfn "$target" "$link"
+  advance_link "$target" "$link" "$version" "$root" ln -sfn
 }
 
 link_one vetted-ops
@@ -66,9 +60,7 @@ link_one skill-lock
 # temporary directory and renamed into place, nothing existing is deleted, and
 # the lock's pid file is created exclusively.
 [ -d "$root/tools/vetted-ops" ] || exit 0
-version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" 2>/dev/null | head -n 1)"
 case "$version" in
-  "" ) version="unversioned" ;;
   */* | .* ) echo "magpie-vetted-ops: unexpected plugin version '$version'; not copying" >&2; exit 0 ;;
 esac
 base="$HOME/.cache/apache-magpie/vetted-ops"
@@ -79,7 +71,8 @@ current="$base/current"
 real_dir() {
   local dir=$1 owner
   [ -L "$dir" ] && return 1
-  [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || return 1
+  # A concurrent session may win mkdir. Check the resulting directory either way.
+  [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || true
   [ ! -L "$dir" ] && [ -d "$dir" ] || return 1
   # Not `stat`: GNU `stat -f` reports the file system, BSD `stat -c` does not exist.
   # POSIX `find -user` takes a numeric uid on both, and never follows the link
@@ -113,10 +106,6 @@ if [ -n "$cache_ready" ]; then
   if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
     current_cache="$uv_cache/current"
     if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
-      # Point `current` at the newest installed version, not whichever session
-      # ran last: an older session must not move it back after an upgrade.
-      # Version strings are dotted release numbers with an optional `.devN`;
-      # compare them numerically, with a final release above its dev builds.
       cache_versions=
       for cache_dir in "$uv_cache"/*; do
         [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ] || continue
@@ -126,55 +115,25 @@ if [ -n "$cache_ready" ]; then
         esac
         cache_versions="$cache_versions$cache_name"$'\n'
       done
-      newest_cache=$(printf '%s' "$cache_versions" | awk '
-        function parse(v, out,   n, parts, i, nrel) {
-          n = split(v, parts, ".")
-          nrel = n
-          out["dev"] = -1
-          if (n > 1 && substr(parts[n], 1, 3) == "dev") {
-            if (substr(parts[n], 4) !~ /^[0-9]+$/) return 0
-            out["dev"] = substr(parts[n], 4) + 0
-            nrel = n - 1
-          }
-          for (i = 1; i <= nrel; i++) {
-            if (parts[i] !~ /^[0-9]+$/) return 0
-            out[i] = parts[i] + 0
-          }
-          out["n"] = nrel
-          return 1
-        }
-        function cmp(a, b,   A, B, n, i, x, y, oka, okb) {
-          oka = parse(a, A)
-          okb = parse(b, B)
-          if (oka && !okb) return 1
-          if (!oka && okb) return -1
-          if (!oka && !okb) {
-            if (a < b) return -1
-            if (a > b) return 1
-            return 0
-          }
-          n = A["n"] > B["n"] ? A["n"] : B["n"]
-          for (i = 1; i <= n; i++) {
-            x = i <= A["n"] ? A[i] : 0
-            y = i <= B["n"] ? B[i] : 0
-            if (x < y) return -1
-            if (x > y) return 1
-          }
-          if (A["dev"] < 0 && B["dev"] < 0) return 0
-          if (A["dev"] < 0) return 1
-          if (B["dev"] < 0) return -1
-          if (A["dev"] < B["dev"]) return -1
-          if (A["dev"] > B["dev"]) return 1
-          return 0
-        }
-        BEGIN { best = "" }
-        {
-          if (best == "" || cmp($0, best) > 0) best = $0
-        }
-        END { if (best != "") print best }
-      ' 2>/dev/null || true)
+      newest_cache=$(printf '%s' "$cache_versions" | newest_version 2>/dev/null || true)
       if [ -n "$newest_cache" ]; then
-        ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
+        # Swap the link in one step, so a launch never finds `current` missing
+        # (uv would create a real directory there). `ln -sfn` unlinks first, so it
+        # is only the fallback for when the launcher cannot start.
+        magpie-python -I -c '
+import os, sys
+target, link = sys.argv[1], sys.argv[2]
+tmp = f"{link}.tmp.{os.getpid()}"
+try:
+    os.symlink(target, tmp)
+    os.replace(tmp, link)
+except OSError:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+' "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null \
+          || ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
       fi
     fi
   fi
@@ -245,4 +204,4 @@ fi
 if [ -L "$current" ] && [ "$(readlink "$current")" = "$base/$version" ]; then
   exit 0
 fi
-ln -sfn "$base/$version" "$current"
+advance_link "$base/$version" "$current" "$version" "" ln -sfn

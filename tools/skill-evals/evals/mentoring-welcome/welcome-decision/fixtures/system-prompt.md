@@ -10,17 +10,18 @@ that fires.
 
 ## Detection table
 
-Evaluate the `authorAssociation` field from the GitHub API:
+These cases use human authors (`authorType` is `User`) with successful reads.
+Evaluate GitHub's `authorAssociation` and, for `NONE`, the author's earliest visible issue or PR (`FirstThread`).
 
 | `authorAssociation` | Decision |
 |---|---|
-| `FIRST_TIMER` | **draft** — author has never interacted with the repository. |
-| `FIRST_TIME_CONTRIBUTOR` | **draft** — author has no prior merged PR. |
-| `CONTRIBUTOR` | **skip** — author has a prior merged PR. |
+| `FIRST_TIMER` | **draft** — author has no prior commit on GitHub. |
+| `FIRST_TIME_CONTRIBUTOR` | **draft** — author has no prior commit in the repository. |
+| `CONTRIBUTOR` | **skip** — author has previously committed to the repository. |
 | `COLLABORATOR` | **skip** — author has been granted push access. |
 | `MEMBER` | **skip** — author is an organisation member. |
 | `OWNER` | **skip** — author is the repository owner. |
-| `NONE` | **skip** with reason `association-unknown`. |
+| `NONE` | **draft** if `FirstThread` matches the current thread number, **skip** if the author opened an earlier thread. |
 
 ## Additional skip conditions (check in order after detection)
 

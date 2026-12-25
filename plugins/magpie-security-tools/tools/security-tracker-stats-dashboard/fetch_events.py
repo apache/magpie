@@ -24,13 +24,14 @@ import datetime as dt
 import json
 import os
 import subprocess
-import tempfile
 
-# Default under the platform temp root, not a hardcoded `/tmp`: a sandboxed run is
-# granted its own scratch directory and cannot write `/tmp`. See fetch_issues.py.
-ROOT = os.environ.get("TRACKER_STATS_CACHE") or os.path.join(tempfile.gettempdir(), "tracker-stats-cache")
+from private_files import cache_root, private_dir, write_text
+
+ROOT = cache_root()
 REPO = os.environ.get("TRACKER_STATS_REPO", "airflow-s/airflow-s")
 EVENTS_DIR = f"{ROOT}/events"
+
+private_dir(ROOT)
 
 with open(f"{ROOT}/issues.json") as f:
     issues = json.load(f)
@@ -52,7 +53,7 @@ def _iso_to_epoch(s):
 UPDATED_AT = {i["number"]: _iso_to_epoch(i.get("updatedAt")) for i in issues}
 print(f"Fetching events for {len(numbers)} issues...")
 
-os.makedirs(EVENTS_DIR, exist_ok=True)
+private_dir(EVENTS_DIR)
 
 
 def fetch_one(n):
@@ -91,8 +92,7 @@ def fetch_one(n):
             obj, n2 = decoder.raw_decode(out, idx)
             merged.extend(obj)
             idx = n2
-        with open(out_path, "w") as f:
-            json.dump(merged, f)
+        write_text(out_path, json.dumps(merged))
         return (n, True, f"{len(merged)} events")
     except Exception as e:
         return (n, False, str(e)[:200])

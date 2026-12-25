@@ -46,13 +46,16 @@ acceptance:
     run directory and the personal layer. Missing paths count, symlinks
     are resolved, spellings are compared case-folded and by file
     identity, and the set is taken at start and recomputed per request.
+    A bind source is an absolute path without a `..` component.
     Only an exact `ro` makes a bind read-only, and `U` beside it counts
     as writable. Overlay mount options (`O`, `upperdir=`, `workdir=`)
     are refused outright.
   - A create, exec, update or build request carrying a field or query
     parameter the gateway has not learned is refused with HTTP 403;
     the create body, the exec body, the update body and the build
-    query are all allow-lists.
+    query are all allow-lists. Fields whose value could name a host path,
+    another network or a runtime setting have value rules of their own
+    (the README's rule table lists them).
   - >-
     Every rule reads request keys through one canonicalisation step
     (`canonical.py`): a JSON object repeating a key, or spelling one
@@ -63,10 +66,20 @@ acceptance:
     in another spelling, is refused (one shared value reads alike on both
     daemons, and remote podman's attach sends `detachKeys` and
     `detachkeys` so); and the relay
-    forwards the parsed body re-serialised, never the client's bytes.
+    forwards the parsed body re-serialised, never the client's bytes;
+    a chunked body that streams through is re-framed the same way.
   - Containers created through the gateway receive `HTTP_PROXY` /
     `HTTPS_PROXY` / `NO_PROXY` pointing at the egress gateway when it
-    is reachable; the `require` mode refuses creation when it is not.
+    is reachable; the `require` mode refuses creation when it is not,
+    and always refuses a classic image build.
+  - A start, restart, init or attach, and a copy into or out of a
+    container, applies the bind rules again to the container's mounts as
+    their sources resolve then, and to the containers started with it. A
+    copy into a container that has a write-protected path or a checkout
+    root mounted is refused with HTTP 403, read-only mounts included.
+  - The body of an image build, an image load or an archive upload is
+    forwarded as `application/x-tar`, form data there is refused, and a
+    body on any other route the policy does not read is dropped.
   - Each backend (Podman machine, Docker Desktop, Linux docker.sock,
     Linux rootless podman) is optional; the gateway serves whichever
     exist and exits quietly when none does. The doctor reports ⊘, not
@@ -380,7 +393,8 @@ build, tag, remove, prune, load, save, search); volumes and networks
 (list, inspect, create, remove, connect, disconnect, prune); system
 (ping, version, info, events, df); `_ping`, `/version`, `/info`.
 
-**Denied outright**: `auth` (registry login), image push, swarm,
+**Denied outright**: `auth` (registry login), image push, pod prune
+(Podman takes no filters on it, so it cannot be limited to the label), swarm,
 services, tasks, nodes, plugins, secrets, configs, distribution, session,
 `system/dial-stdio`, and any path not in the allowed families. Unknown
 API versions are forwarded as-is after policy; unknown paths are denied,
@@ -426,8 +440,10 @@ tree) and:
   Every gateway tracks Docker and Podman loads, including BuildKit
   `--load`, with or without `--buildkit`. Before forwarding a load it
   snapshots backend image IDs. On success it checks both tags and
-  immutable IDs against config digests verified from the uploaded
-  archive. Only new IDs without a foreign project label qualify.
+  immutable IDs against digests computed from the uploaded archive:
+  a config digest, or, for Docker's containerd image store, the digest
+  of the manifest or index that leads to a config in the archive.
+  Only new IDs without a foreign project label qualify.
   The gateway records them under the operator's
   `~/.claude/magpie-gateway/loaded-images/` before completing the
   response. Failed verification grants no access. A ledger write
@@ -466,7 +482,9 @@ podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside
 the create path's keyword set, an `nsoptions` entry joining a host
 namespace other than `user`, an `output` naming a filesystem
 destination, an `isolation` other than the default OCI one (buildah's
-`chroot` has no network namespace of its own) — are refused, and
+`chroot` has no network namespace of its own), an image name (`t`,
+`tag`, `manifest`, `from`, a bare `output`, an image build context) with
+a transport prefix or a path in it — are refused, and
 anything not enumerated is refused as `denied-build-parameter`. The
 JSON-valued `nsoptions`, `idmappingoptions` and
 `additionalbuildcontexts` entries are closed key sets, and only an
@@ -479,7 +497,9 @@ and remote podman's own `nsoptions` names only the user namespace.
 `nsoptions` must therefore arrive spelled exactly so, once. When the egress mode is not `off` and a proxy
 is resolved, `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` are merged into
 `buildargs` (client-supplied values for those names dropped first) and
-podman's own `httpproxy` is turned off, so property 3 covers builds.
+podman's own `httpproxy` is turned off, so property 3 covers the `RUN`
+steps of a build. The Dockerfile itself is not read, so `--egress require`
+refuses the build.
 
 **Denied outright by action**: `checkpoint`, `restore`, `generate` and
 `play` on containers and pods — the first two name a host path for the
@@ -501,6 +521,7 @@ every route, as a backstop for a verb this policy has not enumerated.
 | `NetworkMode` | allow-list of safe keywords (`default`, `bridge`, `none`, `private`, `slirp4netns`, `pasta`, `pod`, or unset) plus a named network that looks like a real network name and carries the label, checked by the relay; `host`, `container:<id>` without the label, and anything else are denied |
 | `SecurityOpt` | allow-list per key: `seccomp` only `""` / `default`; `apparmor` denies only `unconfined` (any other value, including a custom profile, is allowed); `label` denies `disable` and the unconfined SELinux types `type:spc_t` / `type:unconfined_t` (libpod `selinux_opts` likewise); `no-new-privileges` allows only `""` / `true` (any other value, including `false`, is denied); `systempaths` allows only `""` (any non-empty value is denied); an unrecognised key (including `unmask`, `proc-opts`) is denied outright |
 | `Sysctls`, `CgroupParent`, `Runtime`, `Isolation` | deny |
+| `Annotations` | only `org.opencontainers.image.*` |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
 | `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A writable bind covering a write-protected path (`.claude/` settings, hooks and skills, `.git`, the git directory's `hooks` / `config`) is denied; read-only is allowed. `tmpfs` allowed |
 | `Mounts[type=volume]`, named volumes in `Binds` | the named volume must carry the label, checked (and, for an unknown name, pre-created labelled) by the relay before the backend ever sees the create call |

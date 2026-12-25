@@ -15,14 +15,16 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-# Moves the dev stamp on `main`, on request.
+# Moves the dev stamp on `main` or a `vX-Y-test` branch, on request.
 #
-# The marketplace is served straight from `main`, and `claude plugin update`
-# compares version strings rather than commit SHAs. While the stamp sits still,
-# an adopter running that command is told they are already current no matter how
-# far behind they are — see docs/setup/marketplace.md.
+# The marketplace (and release-branch test installs) compare version strings
+# rather than commit SHAs, and `claude plugin update` does the same. While the
+# stamp sits still, an adopter running that command is told they are already
+# current no matter how far behind they are — see docs/setup/marketplace.md.
 #
-# Run from the Actions tab: **bump dev version** -> *Run workflow*. It is
+# Run from the Actions tab: **bump dev version** -> *Run workflow*, with
+# *Use workflow from* set to `main` or the target `vX-Y-test` branch (other
+# branches and tags are refused). It is
 # deliberately manual rather than on-merge, because the judgement of *when a
 # bump is wanted* is not mechanical — it is wanted before pointing anyone at
 # `claude plugin update`, before announcing a change adopters should take, or
@@ -37,15 +39,16 @@
 #
 # SHAPE.
 #
-#   prepare  ->  branch carrying the signed candidate commit
-#   open-pr  ->  open the pull request as a draft
-#   cleanup  ->  delete the branch when something failed
+#   prepare        ->  branch carrying the signed candidate commit
+#   open-pr        ->  open the pull request, ready
+#   dispatch-checks -> start its required checks (`dispatch-pr-ci.yml`)
+#   cleanup        ->  delete the branch when no pull request was opened
 #
 # This workflow runs no checks of its own. It used to call `pre-commit.yml`,
 # `tests.yml`, `rat.yml` and `zizmor.yml` against the candidate before opening
-# the PR, which was a second copy of a suite the pull request already runs the
-# moment it is marked ready — see below. One run of the gate is enough, and the
-# run that matters is the one attached to the commit being merged.
+# the PR, which was a second copy of a suite the pull request already runs —
+# see below. One run of the gate is enough, and the run that matters is the one
+# attached to the commit being merged.
 #
 # A pull request is also the only shape that works. The first version of this
 # workflow committed straight to `main` and run #1 was refused outright:
@@ -58,20 +61,13 @@
 # special enough to route around that, so the bump goes through review like
 # every other change.
 #
-# WHY THE PULL REQUEST IS A DRAFT. GitHub raises no `pull_request` events for
-# anything done with `GITHUB_TOKEN`, so a PR opened from here starts no checks
-# of its own, and the checks this workflow ran are attached to the run's own
-# commit rather than to the PR head — evidence in the run log, not green ticks
-# on the PR. Left as a ready PR it would sit forever on "N of N required status
-# checks are expected".
-#
-# Opening it as a draft turns that into a normal gesture: marking a draft ready
-# raises `pull_request: ready_for_review`, which *is* a real event because a
-# human does it. `pre-commit.yml`, `tests.yml`, `rat.yml` and `zizmor.yml` list
-# that type explicitly — it is not in the default set — so pressing *Ready for
-# review* starts the required checks against the PR head, exactly as an ordinary
-# PR gets them. That is also why this workflow needs to run none of them itself.
-# Review the diff, mark it ready, let the checks run, merge.
+# HOW THE PULL REQUEST GETS ITS CHECKS. GitHub holds the `pull_request` runs
+# of a PR that `GITHUB_TOKEN` opens for approval, so a PR opened from here
+# starts no checks of its own. `dispatch-checks` starts them by dispatch, posts
+# them back as commit statuses, links the runs and deletes the held runs, so
+# the PR opens ready with nothing to approve; `dispatch-pr-ci.yml` explains
+# how, and the backport PRs (`backport-commit.yml`) get their checks the same
+# way. Review the diff, wait for the checks, merge.
 ---
 name: bump dev version
 
@@ -89,10 +85,24 @@ jobs:
       # Creating the temporary branch and committing the candidate onto it.
       contents: write
     outputs:
+      base_branch: ${{ steps.validate.outputs.base_branch }}
       branch: ${{ steps.candidate.outputs.branch }}
       version: ${{ steps.candidate.outputs.version }}
       changed: ${{ steps.bump.outputs.changed }}
     steps:
+      - name: Validate dispatch ref
+        id: validate
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" != "branch" || ( "$REF_NAME" != "main" && ! "$REF_NAME" =~ ^v[0-9]+-[0-9]+-test$ ) ]]; then
+            echo "::error::bump dev version can only run on main or a vX-Y-test branch (got ${REF_TYPE}:${REF_NAME})."
+            exit 1
+          fi
+          echo "base_branch=$REF_NAME" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # The commit is created through GitHub's API rather than `git push`,
@@ -144,6 +154,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ steps.validate.outputs.base_branch }}
           VERSION: ${{ steps.bump.outputs.version }}
           HEAD_SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
@@ -165,11 +176,11 @@ jobs:
           {
             echo "chore: bump dev version to $VERSION"
             echo
-            echo "Move the dev stamp so adopters' \`claude plugin update\` picks up the"
-            echo "work merged since the previous stamp. The marketplace is served from"
-            echo "\`main\` and the update check compares version strings, so a frozen"
-            echo "suffix is a silent no-op: an adopter running that command is told they"
-            echo "are already current while sitting behind."
+            echo "Move the dev stamp on \`$BASE_BRANCH\` so adopters' \`claude plugin update\` picks up"
+            echo "the work merged since the previous stamp. Update checks compare version"
+            echo "strings rather than commit SHAs, so a frozen suffix is a silent no-op:"
+            echo "an adopter running that command is told they are already current while"
+            echo "sitting behind."
             echo
             echo "Run from the Actions tab by @${ACTOR}. Generated by"
             echo ".github/workflows/bump-dev-version.yml with the documented steps: bump"
@@ -214,11 +225,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      url: ${{ steps.create.outputs.url }}
     steps:
       - name: Create the pull request
+        id: create
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ needs.prepare.outputs.base_branch }}
           BRANCH: ${{ needs.prepare.outputs.branch }}
           VERSION: ${{ needs.prepare.outputs.version }}
           ACTOR: ${{ github.actor }}
@@ -226,10 +241,10 @@ jobs:
         run: |
           set -euo pipefail
           body=$(cat <<EOF
-          Moves the dev stamp to \`$VERSION\` so adopters' \`claude plugin update\` picks
-          up the work merged since the previous stamp. The marketplace is served from
-          \`main\` and the update check compares version strings, so a frozen suffix is a
-          silent no-op — see [\`docs/setup/marketplace.md\`](docs/setup/marketplace.md).
+          Moves the dev stamp on \`$BASE_BRANCH\` to \`$VERSION\` so adopters' \`claude plugin update\`
+          picks up the work merged since the previous stamp. Update checks compare version
+          strings rather than commit SHAs, so a frozen suffix is a silent no-op — see
+          [\`docs/setup/marketplace.md\`](docs/setup/marketplace.md).
 
           The reconciliation stamp in \`.apache-magpie.lock\` moves with it: every skill at
           its current surface hash, except those in \`tools/dev/reconciled-stamp-excluded.txt\`. Specs are
@@ -237,30 +252,40 @@ jobs:
           [Bumping the dev version](CONTRIBUTING.md#bumping-the-dev-version)).
 
           Requested from the Actions tab by @$ACTOR, who is credited on the commit. The
-          commit is signed by GitHub and the candidate was checked before this PR was
-          opened — prek, tests, rat and zizmor all passed in [the run that produced it]($RUN_URL).
-
-          Those runs are attached to that workflow run rather than to this PR, so the
-          required checks here start out unstarted: GitHub raises no events for anything
-          \`GITHUB_TOKEN\` does. **Press *Ready for review* to start them** — that raises
-          a real event, and the check workflows listen for it.
+          commit is signed by GitHub. [The run that produced it]($RUN_URL) also started
+          the required checks here, which report back as commit statuses; there is
+          nothing to approve. Review the diff, wait for the checks, merge.
 
           Opened by [\`bump-dev-version.yml\`](.github/workflows/bump-dev-version.yml).
           EOF
           )
-          # Draft on purpose — see the note at the top of this file. Marking it
-          # ready is what starts the required checks.
-          url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
+          # The PR opens ready; `dispatch-checks` starts its required checks.
+          url=$(gh pr create --repo "$REPO" --base "$BASE_BRANCH" --head "$BRANCH" \
             --title "chore: bump dev version to $VERSION" \
             --body "$body")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+
+  # The bump PR's own `pull_request` runs are held for approval, so this starts
+  # its required checks by dispatch (see `dispatch-pr-ci.yml`).
+  dispatch-checks:
+    name: Start the bump pull request's checks
+    needs: open-pr
+    uses: ./.github/workflows/dispatch-pr-ci.yml  # zizmor: ignore[self-repository]
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: write
+      statuses: write
+    with:
+      pr-url: ${{ needs.open-pr.outputs.url }}
 
   cleanup:
     name: Drop the temporary branch
     needs: [prepare, open-pr]
-    # Only when something above did not succeed. On the happy path the branch
-    # is the pull request's head and must stay. Without this a failed `prepare`
-    # or `open-pr` leaves an orphan candidate branch behind.
+    # Only when no pull request was opened. Once it is, the branch is its head
+    # and must stay, even if starting its checks fails. Without this a failed
+    # `prepare` or `open-pr` leaves an orphan candidate branch behind.
     if: always() && needs.prepare.outputs.changed == 'true' && contains(needs.*.result, 'failure')
     runs-on: ubuntu-slim
     timeout-minutes: 5

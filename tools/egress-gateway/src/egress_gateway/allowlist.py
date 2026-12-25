@@ -30,6 +30,7 @@ PyPI, vulnerability registries). It is separate from the sandbox's
 dot means "this suffix and all sub-hosts").
 """
 
+import ipaddress
 import os
 from typing import Any, override
 
@@ -86,6 +87,14 @@ def _parse_extra(raw: str | None) -> tuple[frozenset[str], tuple[str, ...]]:
     return frozenset(exact), tuple(suffixes)
 
 
+def _is_ipv6(text: str) -> bool:
+    try:
+        ipaddress.IPv6Address(text)
+    except ValueError:
+        return False
+    return True
+
+
 def host_allowed(
     host: str,
     *,
@@ -97,15 +106,23 @@ def host_allowed(
     *host* may include a ``:port`` suffix and trailing dot; both are
     normalised away. Bare and bracketed IPv6 literals (``::1``, ``[::1]:443``)
     are handled without mangling. Matching is case-insensitive.
+
+    The whole of *host* has to be read: the proxy connects to the name as it was
+    sent, so a part this function skipped would be a part nobody checked.
+    Brackets hold an IPv6 literal and nothing but a port follows them.
     """
     norm = host.strip().lower().rstrip(".")
+    port = ""
     if norm.startswith("["):  # bracketed IPv6, optionally [::1]:port
-        end = norm.find("]")
-        if end != -1:
-            norm = norm[1:end]
-    elif norm.count(":") == 1:  # host:port (a bare IPv6 has >1 colon)
-        norm = norm.split(":", 1)[0]
-    if not norm:
+        norm, closed, rest = norm[1:].partition("]")
+        if not closed or not _is_ipv6(norm) or (rest and not rest.startswith(":")):
+            return False
+        port = rest[1:]
+    elif norm.count(":") == 1:  # host:port
+        norm, _, port = norm.partition(":")
+    elif ":" in norm and not _is_ipv6(norm):  # a bare IPv6 has >1 colon
+        return False
+    if not norm or (port and not (port.isascii() and port.isdigit())):
         return False
     if norm in ALLOW_LOOPBACK or norm in ALLOW_EXACT:
         return True

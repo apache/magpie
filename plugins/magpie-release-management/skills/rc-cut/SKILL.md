@@ -251,8 +251,13 @@ passing the arguments as the RM typed them:
 
 ```bash
 uv run --project <framework>/tools/release-config release-config preflight \
-  --skill rc-cut <version> <rcN> [--allow-unreviewed-archive]
+  --skill rc-cut <version> <rcN> [--allow-unreviewed-archive] > <scratch>/rc-cut-preflight.json
 ```
+
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON and do not emit the first `atr` command until the checker result comes back.
+Surface its message and warnings, and stop on any blocker in that result before every `atr` command.
+A Step 0 report without the checker result is not itself a blocker, but it does not authorize emitting an `atr` command while the checker result is absent.
 
 It covers the argument formats (the source version and RC rule in *Inputs*),
 the required `release-build.md` and `release-management-config.md` keys,
@@ -266,9 +271,10 @@ Surface `warnings` and carry on; an accepted `--allow-unreviewed-archive` is car
 Then check what the tool cannot see:
 
 1. **Planning issue found**: `--planning-issue <url>`, or a planning issue on `<upstream>` with `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
 3. **RC tag does not exist.** Read the upstream tags with
-   `uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller release-rc-cut tags <version>-<rcN>`,
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <version>-<rcN>`,
    save what it printed to `<scratch>/rc-tags.txt`, and decide with
    `uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags.txt <version>-<rcN>`.
    The read lists every tag starting with the prefix (`rc1` also lists `rc10`); the command matches exactly.
@@ -313,7 +319,7 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 Substitute every `<…>` with its real value before running it.
 `--framework` is the framework root, quoted into every `repro-archive` command the render emits (default: the checkout the tool runs from; the render refuses when neither is known).
 
-A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend —
+A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend, or an unresolved config placeholder shaped like `<name>` —
 exits `2` with `{"ok": false, "refused": "<why>"}`. Surface `refused` as written and stop; see [`classifications/refused.md`](classifications/refused.md).
 
 ## Step 2 — Emit RC tag, build, sign, and checksum commands
@@ -328,10 +334,10 @@ and one checksum per artefact and digest.
 Surface `warnings` (for example a source artefact whose extension does not match `source_archive_format`).
 
 Present `text` to the RM, who runs the sections in order, and ask for confirmation before Step 3.
-Return the render's `section_1_tag_commands`, `section_2_build_command`, `section_3_sign_commands`, `section_4_checksum_commands`,
+Return the render's `section_1_tag_commands`, `atr_project_check`, `section_2_build_command`, `section_3_sign_commands`, `section_4_checksum_commands`,
 `prohibited_digests_omitted` and `proposed` as this step's JSON.
 
-When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3.
+When `signing_mode` is `ci-automated`, Sections 3 and 4 come back empty (CI signs and checksums) and `next_step` is `2c`: continue with Step 2c instead of Step 3. That flow always uploads to ATR, so Section 1 starts with `atr_project_check`; stop before the tag push if it fails.
 
 ---
 
@@ -369,7 +375,7 @@ How Step 2b outcomes and convenience artefacts are recorded: [`reproducibility-s
 
 Present `comment` to the RM and ask for confirmation before posting (Golden rule 4).
 If the RM confirms, write it to `<scratch>/rc-cut-comment.md` (the record `vote-draft` reads later), copy it to `<workspace>/rc-cut-comment.md`, and post that copy with
-`uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller release-rc-cut repo-issue-comment <planning-issue-number> <workspace>/rc-cut-comment.md`
+`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller release-rc-cut repo-issue-comment <planning-issue-number> <workspace>/rc-cut-comment.md`
 (every write still asks; the dispatcher deletes the posted copy once the comment is up).
 Without the secure setup (no `vetted-op` dispatcher), read [`without-secure-setup.md`](without-secure-setup.md) for this call and Step 0's tag read.
 

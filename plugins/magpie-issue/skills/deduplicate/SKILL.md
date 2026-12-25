@@ -351,10 +351,11 @@ Present the full proposal and ask the maintainer to confirm one of:
 - `none` / `cancel` — remove any temporary session artifacts (`.magpie-issue-candidates-<target>.json` and `.magpie-issue-decision-<target>.json`) and bail without applying anything.
 - Free-form edits — regenerate the specified comment and re-confirm.
 
-After confirmation, apply the confirmed actions **sequentially**:
+After confirmation, write each confirmed comment to its own file in the session scratch directory with the Write tool,
+then apply the confirmed actions **sequentially**:
 
 1. `gh issue comment <duplicate> --repo <issue-tracker-project>
-   --body "<closing_comment>"`
+   --body-file <closing-comment-file>`
 2. `gh issue edit <duplicate> --repo <issue-tracker-project>
    --add-label duplicate`
 3. `gh issue close <duplicate> --repo <issue-tracker-project>
@@ -364,7 +365,7 @@ After confirmation, apply the confirmed actions **sequentially**:
    semantic.)*
 4. If cross-reference was confirmed:
    `gh issue comment <kept> --repo <issue-tracker-project>
-   --body "<cross_ref_comment>"`
+   --body-file <cross-reference-file>`
 
 Apply steps 1–3 only after step 1 succeeds. If step 1 fails, stop
 and ask the maintainer how to proceed — do not guess. A partial

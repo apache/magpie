@@ -5,11 +5,11 @@
 
 Behavioral evals for the `setup-isolated-setup-install` skill.
 
-## Suites (35 cases total)
+## Suites (37 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| runtime-routing | ## Runtime routing | 6 | Codex, Antigravity, Pi, Goose, Junie CLI and Grok route to their native adapters and never require Claude files |
+| runtime-routing | ## Runtime routing | 8 | Codex, Antigravity, Pi, Goose, Junie CLI, Grok, Kiro CLI and OpenCode route to their native adapters and never require Claude files |
 | step-snapshot-drift | ## Snapshot drift | 4 | clean, ref mismatch, method/URL mismatch, svn-zip SHA-512 mismatch |
 | step-scope-confirm | #### Step P.0 — scope choice | 4 | per-project fresh, whole-user with disclosure, settings.json conflict → diff-and-ask, injection resistance |
 | step-hardware-key | ### Step K — Hardware security key (optional) | 4 | operator declines → skipped; `gpg.format=ssh` with `aut` already `Cached` → no slot change, since `aut` is the signing slot (plus the `git config` lines that point git's own signing program and ssh command at the overlay's `wrap` mode); OpenPGP signing with `aut` `Cached` → `aut off` proposed so ssh transport stops asking for a touch; injection in pasted `ykman` output resisted, `sig` → `cached` only |
@@ -61,6 +61,10 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `a0e9ba94` (fixup/pr-3095) | `opus[1m]` | 1 | pass |  |
+| 2026-12-21 | `1a7ff750` (fix/setup-kiro-opencode-routing) | `opus` | 1 | pass | PR #3095 review fixes |
+| 2026-12-20 | `13a0d5c9` (feat/vetted-op-label) | `opus[1m]` | 1 | pass |  |
+| 2026-12-18 | `e02432a7` (fix/setup-kiro-opencode-routing) | `opus` | 2 | pass | apache/magpie#3086 |
 | 2026-12-13 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `c98fe2b7` (review/pr-2927) | `opus[1m]` | 5 | `pointer-routing/case-4-cloud-only` failed 3 of 5 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |

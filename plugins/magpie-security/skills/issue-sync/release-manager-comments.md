@@ -142,7 +142,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   - `SECURITY_LIST`, `USERS_LIST`, `ANNOUNCE_LIST` — from
     [`<project-config>/project.md`](../../../../<project-config>/project.md#mailing-lists).
   - `RECORD_URL`, `SOURCE_TAB_URL`, `EMAIL_TAB_URL` — substitute `<CVE-ID>` into
-    `cve_tool_record_url_template` (from project.md): as is for `RECORD_URL`, with
+    `cve_authority.record_url_template`: as is for `RECORD_URL`, with
     `#source` / `#email` appended for the others, per [`tools/cve-tool-vulnogram/record.md`](../../../../tools/cve-tool-vulnogram/record.md#record-urls).
     Every link that sends a reader to the record uses `RECORD_URL`; `SOURCE_TAB_URL` is only the manual-paste target.
   - `JSON_ANCHOR_URL` — the deep link `generate-cve-json` prints on every regen
@@ -252,7 +252,7 @@ Part of the Step 2b lookup in [`signals-to-actions.md`](signals-to-actions.md), 
   `<saved-path>` is the `saved` path the read prints:
 
   ```bash
-  uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-sync --save probe-<n>.b64 repo-file '<path>' '<branch>'
   tr -d '\n' < <saved-path> | base64 --decode | grep -F -- '<string>'
   ```
 

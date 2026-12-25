@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
@@ -399,6 +400,26 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 APPROVAL_TARGET = re.compile(r"(?:apache-magpie/vetted-ops|<approved_dir>)/<([^>]+)>\.toml")
 
 
+def _repo_markdown() -> list[Path]:
+    """The Markdown git tracks in the repository, or every file where there is no git.
+
+    Untracked and ignored files are not the repository's docs: a scan report
+    or a scratch note left in a developer's checkout failed these checks
+    there and nowhere else. An export without git (a `git archive` of a PR
+    head) holds tracked files only, so there the whole tree is the answer.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", "*.md"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except OSError, subprocess.CalledProcessError:
+        return sorted(REPO_ROOT.rglob("*.md"))
+    paths = (REPO_ROOT / name for name in listed.decode().split("\0") if name)
+    return sorted(path for path in paths if path.is_file())
+
+
 def test_rendered_approval_command_names_the_defined_placeholder() -> None:
     """Every approval command uses `<project>`, the one name the README defines.
 
@@ -406,7 +427,7 @@ def test_rendered_approval_command_names_the_defined_placeholder() -> None:
     "the earlier copy's name" cannot fill it in and hands the user a placeholder.
     """
     found: dict[str, str] = {}
-    for path in sorted(REPO_ROOT.rglob("*.md")):
+    for path in _repo_markdown():
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel.startswith((".git/", ".apache-magpie/")) or "/node_modules/" in rel:
             continue
@@ -539,7 +560,7 @@ def test_one_checkout_name_in_two_places_gets_distinct_copies(tmp_path: Path) ->
 def test_the_approval_command_runs_the_approver_from_the_checkout(tmp_path: Path) -> None:
     root = tmp_path / "x; touch pwned #"
     assert config.approval_command(root) == (
-        f"cd '{root}' && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve"
+        f"cd '{root}' && ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve"
     )
 
 

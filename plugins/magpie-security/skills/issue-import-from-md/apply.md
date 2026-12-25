@@ -21,7 +21,7 @@ and confirmed rendered body to
 For a GitHub tracker:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-md issue-create-labeled <workspace>/import-md-<basename>-<index>-title.txt <workspace>/import-md-<basename>-<index>-body.md '["needs triage","security issue"]'
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import-from-md issue-create-labeled <workspace>/import-md-<basename>-<index>-title.txt <workspace>/import-md-<basename>-<index>-body.md '["needs triage","security issue"]'
 ```
 
 The finding title is attacker-controlled, so it travels as a file: the dispatcher reads and validates it, and the shell never sees it.
@@ -50,13 +50,13 @@ Run the orphan-issue path with the new issue's `node_id`, then set `Status` to `
 
 First, when the findings file ships companion files for this finding (a patch, a reproducer, a log, a PoC the finding names next to the markdown file), post them, unasked and listed in the Step 4 proposal,
 as [reporter-material comments](../issue-import/attachments.md#reporter-material-comments) (`kind: scan` for tool output, `reporter` for a person's findings):
-`render-material`, then `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import-from-md issue-comment <new-issue-number> <workspace>/<file>` per comment, and say so in the rollup entry.
+`render-material`, then `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import-from-md issue-comment <new-issue-number> <workspace>/<file>` per comment, and say so in the rollup entry.
 The finding's own sections are already in the body.
 
 Write the Step 3e `text` to `<workspace>/import-md-<basename>-<index>-rollup.md` with the Write tool, then:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker --caller security-issue-import-from-md rollup-append <new-issue-number> "Import from markdown (<basename>, finding <K>/<N>)" <workspace>/import-md-<basename>-<index>-rollup.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-md rollup-append <new-issue-number> "Import from markdown (<basename>, finding <K>/<N>)" <workspace>/import-md-<basename>-<index>-rollup.md
 ```
 
 Without the secure setup, see [`backends/vetted-ops.md`](backends/vetted-ops.md).

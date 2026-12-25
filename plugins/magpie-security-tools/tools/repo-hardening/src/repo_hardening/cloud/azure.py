@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -30,6 +31,7 @@ from typing import Any, Protocol
 from repo_hardening.cloud.contract import (
     NOT_CONFIGURED,
     UNKNOWN,
+    AuditLogging,
     CiIdentity,
     Grant,
     MaybeUnknown,
@@ -51,8 +53,88 @@ CATALOGUE_OPERATIONS = frozenset(
         "az-ad-app-certificate-list",
         "az-role-assignment-list",
         "az-storage-blob-service-properties-show",
+        "az-monitor-diagnostic-settings-subscription-list",
+        "az-monitor-diagnostic-settings-list",
+        "az-storage-account-show",
+        "az-storage-container-immutability-policy-show",
     }
 )
+
+_SUBSCRIPTION_SETTINGS = "az-monitor-diagnostic-settings-subscription-list"
+_RESOURCE_SETTINGS = "az-monitor-diagnostic-settings-list"
+_ACCOUNT_SHOW = "az-storage-account-show"
+_CONTAINER_POLICY = "az-storage-container-immutability-policy-show"
+
+# Every activity-log category; H-CL-13 needs each one sent to a storage account.
+_ACTIVITY_LOG_CATEGORIES = (
+    "Administrative",
+    "Security",
+    "ServiceHealth",
+    "Alert",
+    "Recommendation",
+    "Policy",
+    "Autoscale",
+    "ResourceHealth",
+)
+# A management-group diagnostic setting exports only these categories of its subscriptions.
+_MANAGEMENT_GROUP_CATEGORIES = frozenset({"Administrative", "Policy"})
+# Azure Monitor writes activity logs to this container, and resource logs to insights-logs-<category>.
+_ACTIVITY_LOG_CONTAINER = "insights-activity-logs"
+_KEY_VAULT_CATEGORY = "AuditEvent"
+_STORAGE_WRITE_CATEGORY = "StorageWrite"
+# Category groups that include a resource's audit categories (AuditEvent, StorageWrite).
+_AUDIT_CATEGORY_GROUPS = frozenset({"audit", "alllogs"})
+# The one category group that covers every activity-log category.
+_ACTIVITY_CATEGORY_GROUPS = frozenset({"alllogs"})
+
+_DIAGNOSTIC_ACTIONS = (
+    "Microsoft.Insights/diagnosticSettings/write",
+    "Microsoft.Insights/diagnosticSettings/delete",
+)
+_CONTAINER_POLICY_ACTIONS = tuple(
+    f"Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies/{action}"
+    for action in ("write", "delete", "extend/action", "lock/action")
+)
+_DESTINATION_ACTIONS = (
+    *_CONTAINER_POLICY_ACTIONS,
+    # Account-level (version-level) immutability is a storage-account property.
+    "Microsoft.Storage/storageAccounts/write",
+)
+_ROLE_ASSIGNMENT_WRITE = "Microsoft.Authorization/roleAssignments/write"
+_LOG_DISABLING_PERMISSIONS = (*_DIAGNOSTIC_ACTIONS, *_DESTINATION_ACTIONS, _ROLE_ASSIGNMENT_WRITE)
+# Built-in roles, by lowercased name, and the log-disabling actions each grants.
+_LOG_DISABLING_ROLES: dict[str, tuple[str, ...]] = {
+    "owner": _LOG_DISABLING_PERMISSIONS,
+    "contributor": (*_DIAGNOSTIC_ACTIONS, *_DESTINATION_ACTIONS),
+    "storage account contributor": (*_DIAGNOSTIC_ACTIONS, *_DESTINATION_ACTIONS),
+    "monitoring contributor": _DIAGNOSTIC_ACTIONS,
+    "log analytics contributor": _DIAGNOSTIC_ACTIONS,
+    # Its blobServices/containers/* actions include the containers' immutability policies.
+    "storage blob data owner": _CONTAINER_POLICY_ACTIONS,
+    "user access administrator": (_ROLE_ASSIGNMENT_WRITE,),
+    "role based access control administrator": (_ROLE_ASSIGNMENT_WRITE,),
+}
+# Built-in data-plane roles that grant none of those actions.
+_NO_LOGGING_ROLES = frozenset(
+    {
+        "storage blob data contributor",
+        "storage blob data reader",
+        "storage blob delegator",
+        "key vault secrets user",
+        "key vault secrets officer",
+        "key vault crypto user",
+        "key vault certificates officer",
+        "key vault administrator",
+        "key vault crypto officer",
+        "acrpush",
+    }
+)
+_STORAGE_ACCOUNT_ID = re.compile(
+    r"/subscriptions/(?P<subscription>[^/]+)/resourceGroups/[^/]+"
+    r"/providers/Microsoft\.Storage/storageAccounts/(?P<account>[^/]+)",
+    re.IGNORECASE,
+)
+_RESOURCE_SUBSCRIPTION = re.compile(r"/subscriptions/(?P<subscription>[^/]+)/", re.IGNORECASE)
 
 _EXIT_USAGE = 2
 _EXIT_POLICY = 3
@@ -226,6 +308,7 @@ class AzureAdapter:
         runner: AzureRunner | None = None,
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
+        key_vaults: Sequence[str] = (),
     ) -> None:
         self._identities = {spec.id: spec for spec in identities}
         self._storage_rgs = dict(storage_resource_groups or {})
@@ -233,6 +316,10 @@ class AzureAdapter:
         self._runner = runner or default_azure_runner
         self._repository_id = repository_id
         self._repository_owner_id = repository_owner_id
+        # No catalogue read lists Key Vaults, so the vaults CI uses are configured by resource ID.
+        self._key_vaults = tuple(vault.strip() for vault in key_vaults if vault.strip())
+        self._discovered: tuple[CiIdentity, ...] | Unknown | None = None
+        self._audit_reads: dict[tuple[str, tuple[tuple[str, str], ...]], Any] = {}
 
     def _call(self, op: str, params: Mapping[str, str]) -> Any | Unknown:
         if op not in CATALOGUE_OPERATIONS:
@@ -241,6 +328,18 @@ class AzureAdapter:
             return self._runner(op, params, scope=self._scope)
         except AzureCommandError as exc:
             return Unknown(str(exc))
+
+    def _audit_read(self, op: str, **params: str) -> Any | AzureCommandError:
+        """One audit read, cached for the run, returning the failure so its kind stays visible."""
+        if op not in CATALOGUE_OPERATIONS:
+            raise ValueError(f"{op} is not a catalogue read this adapter uses")
+        key = (op, tuple(sorted(params.items())))
+        if key not in self._audit_reads:
+            try:
+                self._audit_reads[key] = self._runner(op, params, scope=self._scope)
+            except AzureCommandError as exc:
+                self._audit_reads[key] = exc
+        return self._audit_reads[key]
 
     def _federated_credentials(self, spec: AzureIdentitySpec) -> list[dict[str, Any]] | Unknown:
         if spec.kind == "managed-identity":
@@ -258,6 +357,11 @@ class AzureAdapter:
         return raw
 
     def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
+        result = self._discover(repo)
+        self._discovered = result
+        return result
+
+    def _discover(self, repo: str) -> tuple[CiIdentity, ...] | Unknown:
         discovered: list[CiIdentity] = []
         for spec in self._identities.values():
             creds = self._federated_credentials(spec)
@@ -433,12 +537,12 @@ class AzureAdapter:
             if isinstance(days, int) and not isinstance(days, bool):
                 soft_delete_days = days
         retention_days: ProviderOptional[int]
-        if versioning_enabled:
+        if versioning_enabled is True:
             retention_days = Unknown("lifecycle management and immutability rules are not read")
-        elif delete_protection is False:
-            retention_days = 0
+        elif versioning_enabled is False:
+            retention_days = 0 if delete_protection is False else soft_delete_days
         else:
-            retention_days = soft_delete_days
+            retention_days = Unknown("storage versioning is not reported")
         return StorageProtection(
             versioning=versioning_enabled,
             retention_days=retention_days,
@@ -451,3 +555,451 @@ class AzureAdapter:
 
     def last_used(self, identity: CiIdentity) -> ProviderOptional[datetime]:
         return None
+
+    # ---- audit logging ---------------------------------------------------
+
+    def get_audit_logging(self, publishing_targets: Sequence[str]) -> MaybeUnknown[AuditLogging]:
+        """Normalize the subscription's diagnostic settings and their log storage.
+
+        H-CL-13: a subscription diagnostic setting sends every activity-log
+        category to a storage account (several settings may share them). The
+        activity log is global, and Azure has no log-integrity feature, so
+        ``log_validation`` is ``None``.
+        H-CL-14: each configured Key Vault sends ``AuditEvent`` (or the
+        ``audit`` / ``allLogs`` group), which covers secret and key reads and
+        writes, and each publishing storage account's blob service sends
+        ``StorageWrite`` (or those groups), to any destination.
+        H-CL-15: every log class (each activity category, each vault's and
+        each publishing account's logs) needs one storage copy that is
+        immutable under a locked retention: account-level version immutability
+        with a ``Locked`` policy, or a ``Locked`` time-based policy with
+        protected append writes on the class's ``insights-*`` container. A
+        storage account in another subscription makes only the destination
+        facts Unknown naming that subscription; ``owner_outside_scope`` stays
+        None, so the subscription's own facts are still decided here.
+        CI permissions on the diagnostic settings or the destination's
+        immutability, inside the selected subscription, are always listed.
+        """
+        self._audit_reads = {}
+        subscription = self._subscription()
+        try:
+            activity = self._settings(_SUBSCRIPTION_SETTINGS)
+            vaults = [self._resource_settings(vault, subscription) for vault in self._key_vaults]
+            targets = [
+                target.strip() for target in publishing_targets if isinstance(target, str) and target.strip()
+            ]
+            blob_services = [self._blob_service(target, subscription) for target in targets]
+            publishing = [
+                service if isinstance(service, Unknown) else self._resource_settings(service, subscription)
+                for service in blob_services
+            ]
+        except _BadResponse as exc:
+            return Unknown(str(exc))
+
+        classes: list[_LogClass] = []
+        if isinstance(activity, Unknown):
+            management: bool | Unknown = activity
+            classes.append(_LogClass("activity", _ACTIVITY_LOG_CONTAINER, activity))
+        else:
+            carried = {
+                category: [
+                    setting
+                    for setting in activity
+                    if _carries(setting, category, _ACTIVITY_CATEGORY_GROUPS) and _storage(setting)
+                ]
+                for category in _ACTIVITY_LOG_CATEGORIES
+            }
+            unread_groups = sorted(
+                {
+                    str(log.get("categoryGroup"))
+                    for setting in activity
+                    if _storage(setting)
+                    for log in setting.get("logs") or ()
+                    if log.get("enabled") is True
+                    and log.get("categoryGroup")
+                    and str(log.get("categoryGroup")).lower() not in _ACTIVITY_CATEGORY_GROUPS
+                }
+            )
+            # H-CL-13 requires the subscription's own diagnostic setting, so a missing local
+            # category stays a GAP; only H-CL-15 defers the log store to a management group.
+            management = (
+                True
+                if all(carried.values())
+                else Unknown(f"activity-log category groups are not read: {', '.join(unread_groups)}")
+                if unread_groups
+                else False
+            )
+            classes.extend(
+                _LogClass(category, _ACTIVITY_LOG_CONTAINER, settings)
+                for category, settings in carried.items()
+            )
+
+        vault_logged: list[bool | Unknown] = []
+        for vault, settings in zip(self._key_vaults, vaults, strict=True):
+            vault_logged.append(self._resource_class(classes, vault, settings, _KEY_VAULT_CATEGORY))
+        secrets_logged: bool | Unknown = (
+            _all_of(vault_logged)
+            if vault_logged
+            else Unknown("no Key Vault is configured; list the vaults CI uses in key_vaults")
+        )
+        publishing_logged = _all_of(
+            self._resource_class(classes, target, settings, _STORAGE_WRITE_CATEGORY)
+            for target, settings in zip(targets, publishing, strict=True)
+        )
+
+        immutable, locked, retention = self._combine(classes, subscription)
+        diagnostic_scopes = [
+            *(() if isinstance(subscription, Unknown) else (f"/subscriptions/{subscription}",)),
+            *self._key_vaults,
+            *(service for service in blob_services if isinstance(service, str)),
+        ]
+        return AuditLogging(
+            management_all_regions=management,
+            log_validation=None,
+            secret_and_key_reads_logged=secrets_logged,
+            secret_and_key_writes_logged=secrets_logged,
+            publishing_writes_logged=publishing_logged,
+            destination_immutable=immutable,
+            retention_days=retention,
+            retention_locked=locked,
+            ci_disabling_permissions=self._ci_logging_permissions(
+                subscription, diagnostic_scopes, self._destination_accounts(classes, subscription)
+            ),
+            owner_outside_scope=None,
+        )
+
+    def _subscription(self) -> str | Unknown:
+        if not self._scope or not self._scope.strip():
+            return Unknown("no subscription is selected for the audit-log reads")
+        return self._scope.strip().strip("/").removeprefix("subscriptions/").lower()
+
+    def _settings(self, op: str, **params: str) -> list[Mapping[str, Any]] | Unknown:
+        """Diagnostic settings from ``op``; a failed read is Unknown, a bad response raises."""
+        raw = self._audit_read(op, **params)
+        if isinstance(raw, AzureCommandError):
+            return Unknown(f"{op}: {raw}")
+        if isinstance(raw, Mapping):
+            if raw.get("nextLink"):
+                raise _BadResponse(f"{op}: paginated Azure response was incomplete")
+            raw = raw.get("value")
+        if not isinstance(raw, list) or not all(_setting_parses(setting) for setting in raw):
+            raise _BadResponse(f"{op} output could not be parsed")
+        return raw
+
+    def _resource_settings(
+        self, resource: str, subscription: str | Unknown
+    ) -> list[Mapping[str, Any]] | Unknown:
+        match = _RESOURCE_SUBSCRIPTION.match(resource)
+        if match is None:
+            return Unknown(f"{resource} is not an Azure resource ID")
+        if isinstance(subscription, Unknown):
+            return subscription
+        if match["subscription"].lower() != subscription:
+            return Unknown(f"{resource} is outside the selected subscription")
+        return self._settings(_RESOURCE_SETTINGS, resource=resource)
+
+    def _blob_service(self, target: str, subscription: str | Unknown) -> str | Unknown:
+        resource_group = self._storage_rgs.get(target, "")
+        if not resource_group:
+            return Unknown(f"publishing target {target!r} has no storage resource group configured")
+        if isinstance(subscription, Unknown):
+            return subscription
+        return (
+            f"/subscriptions/{subscription}/resourceGroups/{resource_group}"
+            f"/providers/Microsoft.Storage/storageAccounts/{target}/blobServices/default"
+        )
+
+    def _resource_class(
+        self,
+        classes: list[_LogClass],
+        resource: str,
+        settings: list[Mapping[str, Any]] | Unknown,
+        category: str,
+    ) -> bool | Unknown:
+        """Record ``resource``'s log class and return whether ``category`` is logged anywhere."""
+        container = f"insights-logs-{category.lower()}"
+        if isinstance(settings, Unknown):
+            classes.append(_LogClass(resource, container, settings))
+            return settings
+        carrying = [setting for setting in settings if _carries(setting, category, _AUDIT_CATEGORY_GROUPS)]
+        classes.append(_LogClass(resource, container, [setting for setting in carrying if _storage(setting)]))
+        return bool(carrying)
+
+    def _combine(
+        self, classes: Sequence[_LogClass], subscription: str | Unknown
+    ) -> tuple[bool | Unknown, bool | Unknown, int | Unknown]:
+        """All-of across log classes, any-of across the storage copies of one class."""
+        results: list[_Destination] = []
+        for log_class in classes:
+            if isinstance(log_class.settings, Unknown):
+                results.append(_Destination(log_class.settings, log_class.settings, log_class.settings))
+                continue
+            copies = [
+                self._destination(_storage(setting), log_class.container, subscription)
+                for setting in log_class.settings
+            ]
+            result = _best_copy(copies, log_class.name)
+            if log_class.name in _MANAGEMENT_GROUP_CATEGORIES:
+                # A management-group setting may keep a locked copy of these categories,
+                # which no catalogue read shows; the other categories still decide locally.
+                elsewhere = Unknown(
+                    f"{log_class.name} activity logs may be exported by a management-group diagnostic "
+                    "setting, which is not read; confirm with its owner, or a locked copy from a "
+                    "subscription setting settles it locally"
+                )
+                result = _Destination(
+                    elsewhere if result.immutable is False else result.immutable,
+                    elsewhere if result.locked is False else result.locked,
+                    result.retention,
+                )
+            results.append(result)
+        immutable = _all_of(result.immutable for result in results)
+        locked = _all_of(result.locked for result in results)
+        retentions = [result.retention for result in results]
+        retention: int | Unknown = next(
+            (value for value in retentions if isinstance(value, Unknown)),
+            Unknown("no log class has a storage destination"),
+        )
+        if retentions and all(isinstance(value, int) for value in retentions):
+            retention = min(value for value in retentions if isinstance(value, int))
+        return immutable, locked, retention
+
+    def _destination(self, account_id: str, container: str, subscription: str | Unknown) -> _Destination:
+        """Whether one storage copy is immutable, under a locked retention, in this subscription."""
+        match = _STORAGE_ACCOUNT_ID.fullmatch(account_id)
+        if match is None:
+            unread = Unknown(f"the log destination {account_id} is not a storage account ID")
+            return _Destination(unread, unread, unread)
+        if isinstance(subscription, Unknown):
+            return _Destination(subscription, subscription, subscription)
+        account = match["account"].lower()
+        if match["subscription"].lower() != subscription:
+            owner = f"subscriptions/{match['subscription']}"
+            elsewhere = Unknown(f"the log storage account {account} is in {owner}; confirm with its owner")
+            return _Destination(elsewhere, elsewhere, elsewhere)
+        account_policy = self._account_policy(account)
+        if isinstance(account_policy, Unknown):
+            return _Destination(account_policy, account_policy, account_policy)
+        account_days = _period(account_policy) if account_policy is not None else None
+        account_appends = account_policy is not None and _appends(account_policy)
+        if account_policy is not None and account_days and account_policy.get("state") == "Locked":
+            # Version-level immutability covers every container, including ones not created yet;
+            # without protected append writes Azure Monitor cannot write its append blobs.
+            return _Destination(account_appends, True, account_days)
+        raw = self._audit_read(_CONTAINER_POLICY, storage_account=account, container=container)
+        if isinstance(raw, AzureCommandError):
+            if raw.kind != "not_found":
+                unread = Unknown(f"{_CONTAINER_POLICY} {account}/{container}: {raw}")
+                return _Destination(unread, unread, unread)
+            policy: Mapping[str, Any] = {}
+        elif isinstance(raw, Mapping):
+            policy = raw
+        else:
+            unread = Unknown(f"{_CONTAINER_POLICY} output could not be parsed")
+            return _Destination(unread, unread, unread)
+        days = _period(policy)
+        state = policy.get("state")
+        if days and state in ("Locked", "Unlocked"):
+            # Azure Monitor appends to the blobs it writes: without protected append writes
+            # a time-based policy stops the logs from landing at all.
+            return _Destination(_appends(policy), state == "Locked", days)
+        if account_policy is not None and account_days and account_policy.get("state") == "Unlocked":
+            return _Destination(account_appends, False, account_days)
+        return _Destination(
+            False, False, Unknown(f"the container {container} of {account} has no immutability policy")
+        )
+
+    def _account_policy(self, account: str) -> Mapping[str, Any] | Unknown | None:
+        """The account-level immutability policy, ``{}`` when enabled without one, None when off."""
+        raw = self._audit_read(_ACCOUNT_SHOW, storage_account=account)
+        if isinstance(raw, AzureCommandError):
+            return Unknown(f"{_ACCOUNT_SHOW} {account}: {raw}")
+        if not isinstance(raw, Mapping):
+            return Unknown(f"{_ACCOUNT_SHOW} output could not be parsed")
+        immutability = raw.get("immutableStorageWithVersioning")
+        if immutability is None:
+            return None
+        if not isinstance(immutability, Mapping):
+            return Unknown(f"{_ACCOUNT_SHOW} output could not be parsed")
+        if immutability.get("enabled") is not True:
+            return None
+        policy = immutability.get("immutabilityPolicy")
+        return policy if isinstance(policy, Mapping) else {}
+
+    def _destination_accounts(self, classes: Sequence[_LogClass], subscription: str | Unknown) -> list[str]:
+        """The storage accounts in this subscription that receive a log class."""
+        if isinstance(subscription, Unknown):
+            return []
+        accounts: list[str] = []
+        for log_class in classes:
+            if isinstance(log_class.settings, Unknown):
+                continue
+            for setting in log_class.settings:
+                match = _STORAGE_ACCOUNT_ID.fullmatch(_storage(setting))
+                if match and match["subscription"].lower() == subscription:
+                    accounts.append(_storage(setting))
+        return list(dict.fromkeys(accounts))
+
+    def _ci_logging_permissions(
+        self, subscription: str | Unknown, diagnostic_scopes: Sequence[str], destinations: Sequence[str]
+    ) -> tuple[str, ...] | Unknown:
+        """Permissions CI identities hold, inside the subscription, to disable or redirect its logging."""
+        if self._discovered is None:
+            return Unknown("identity discovery has not run")
+        if isinstance(self._discovered, Unknown):
+            return self._discovered
+        if isinstance(subscription, Unknown):
+            return subscription
+        targets = {
+            **dict.fromkeys(_DIAGNOSTIC_ACTIONS, tuple(diagnostic_scopes)),
+            **dict.fromkeys(_DESTINATION_ACTIONS, tuple(destinations)),
+            _ROLE_ASSIGNMENT_WRITE: (*diagnostic_scopes, *destinations),
+        }
+        everything = (*diagnostic_scopes, *destinations)
+        found: set[str] = set()
+        unknown: Unknown | None = None
+        for identity in self._discovered:
+            spec = self._identities.get(identity.id) if isinstance(identity.id, str) else None
+            if spec is None or not spec.assignee:
+                unknown = unknown or Unknown("missing principal assignee object ID")
+                continue
+            raw = self._call("az-role-assignment-list", {"assignee": spec.assignee})
+            if isinstance(raw, Unknown):
+                unknown = unknown or raw
+                continue
+            if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+                unknown = unknown or Unknown("az-role-assignment-list output could not be parsed")
+                continue
+            for item in raw:
+                role = str(item.get("roleDefinitionName") or "")
+                scope = str(item.get("scope") or "")
+                if not role or not scope:
+                    unknown = unknown or Unknown("az-role-assignment-list output could not be parsed")
+                    continue
+                actions = _LOG_DISABLING_ROLES.get(role.strip().lower())
+                if actions is None:
+                    if role.strip().lower() in _NO_LOGGING_ROLES or _is_known_read_only_role(role):
+                        continue
+                    if any(_scope_covers(scope, target) for target in everything):
+                        unknown = unknown or Unknown(f"role permissions are not readable: {role}")
+                    continue
+                found.update(
+                    action
+                    for action in actions
+                    if any(_scope_covers(scope, target) for target in targets[action])
+                )
+        if found:
+            return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
+        return unknown or ()
+
+
+class _BadResponse(Exception):
+    """An audit-log list that was truncated or could not be parsed."""
+
+
+@dataclass(frozen=True)
+class _LogClass:
+    """One class of logs and the diagnostic settings that send it to storage."""
+
+    name: str
+    container: str
+    settings: list[Mapping[str, Any]] | Unknown
+
+
+@dataclass(frozen=True)
+class _Destination:
+    immutable: bool | Unknown
+    locked: bool | Unknown
+    retention: int | Unknown
+
+
+def _setting_parses(setting: object) -> bool:
+    if not isinstance(setting, Mapping):
+        return False
+    logs = setting.get("logs")
+    if logs is not None and (not isinstance(logs, list) or not all(isinstance(log, Mapping) for log in logs)):
+        return False
+    destination = setting.get("storageAccountId")
+    return destination is None or isinstance(destination, str)
+
+
+def _carries(setting: Mapping[str, Any], category: str, groups: frozenset[str]) -> bool:
+    """Whether a diagnostic setting has ``category`` (or one of ``groups``) enabled."""
+    for log in setting.get("logs") or ():
+        if log.get("enabled") is not True:
+            continue
+        if str(log.get("category") or "").lower() == category.lower():
+            return True
+        if str(log.get("categoryGroup") or "").lower() in groups:
+            return True
+    return False
+
+
+def _storage(setting: Mapping[str, Any]) -> str:
+    destination = setting.get("storageAccountId")
+    return destination.strip() if isinstance(destination, str) else ""
+
+
+def _appends(policy: Mapping[str, Any]) -> bool:
+    """Whether an immutability policy allows the append writes Azure Monitor makes."""
+    return (
+        policy.get("allowProtectedAppendWrites") is True
+        or policy.get("allowProtectedAppendWritesAll") is True
+    )
+
+
+def _period(policy: Mapping[str, Any]) -> int | None:
+    days = policy.get("immutabilityPeriodSinceCreationInDays")
+    return days if type(days) is int and days > 0 else None
+
+
+def _best_copy(copies: Sequence[_Destination], name: str) -> _Destination:
+    """One immutable, locked copy of a log class suffices; other copies may be mutable."""
+    if not copies:
+        return _Destination(False, False, Unknown(f"no storage account receives the {name} logs"))
+    qualifying = [
+        copy.retention
+        for copy in copies
+        if copy.immutable is True and copy.locked is True and isinstance(copy.retention, int)
+    ]
+    if qualifying:
+        return _Destination(True, True, max(qualifying))
+    days = [copy.retention for copy in copies if isinstance(copy.retention, int)]
+    retention: int | Unknown = (
+        max(days) if days else next(copy.retention for copy in copies if isinstance(copy.retention, Unknown))
+    )
+    return _Destination(
+        _any_of(copy.immutable for copy in copies), _any_of(copy.locked for copy in copies), retention
+    )
+
+
+def _scope_covers(scope: str, resource: str) -> bool:
+    """Whether a role assignment at ``scope`` applies to ``resource``."""
+    lowered = scope.strip().rstrip("/").lower()
+    if not lowered or lowered.startswith("/providers/microsoft.management/managementgroups/"):
+        # The root scope and management groups cover every subscription beneath them.
+        return True
+    target = resource.lower()
+    return target == lowered or target.startswith(f"{lowered}/")
+
+
+def _all_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """False if any value is False, else the first Unknown, else True."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is False:
+            return False
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or True
+
+
+def _any_of(values: Iterable[bool | Unknown]) -> bool | Unknown:
+    """True if any value is True, else the first Unknown, else False."""
+    unknown: Unknown | None = None
+    for value in values:
+        if value is True:
+            return True
+        if isinstance(value, Unknown):
+            unknown = unknown or value
+    return unknown or False

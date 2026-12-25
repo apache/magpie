@@ -210,6 +210,11 @@ review.
 
 ## Step 1 — Compute drift
 
+**First run [the source check](install.md#check-the-source-before-fetching)**
+and settle its findings: the drift commands below and Step 3 contact the
+lock's `url`. `unchecked-snapshot` is no finding here, since Step 3 always
+fetches a new snapshot.
+
 Compare `<committed-lock>` to `<local-lock>` and to upstream
 where applicable:
 
@@ -249,7 +254,7 @@ For each kind of drift, present:
   remaining steps execute against the new content.
 
 Ask for explicit confirmation before deleting and re-
-installing.
+installing. Name the `url` it fetches from in the question.
 
 ## Step 3 — Fetch the new snapshot beside the old one
 
@@ -382,7 +387,7 @@ bootstrap logic. It implements
    ```bash
    # Overwrite the canonical committed copy:
    rm -rf .agents/skills/magpie-setup
-   cp -r .apache-magpie/skills/setup \
+   cp -RL .apache-magpie/skills/setup \
          .agents/skills/magpie-setup
    # The relay symlinks (.claude/skills/magpie-setup,
    # .github/skills/magpie-setup) point at
@@ -1177,7 +1182,7 @@ directory holding the `index.js` in its `args`, such as
 [`comdev-mcp.md`](../isolated-setup-update/comdev-mcp.md) defines
 them. Print commands with those absolute paths, never a
 placeholder. When the sandbox keeps the agent from reading the
-registration, print that file's self-resolving script instead
+registration, hand the operator the `comdev-mcp-check` command that file names instead
 ([When the registration cannot be read](../isolated-setup-update/comdev-mcp.md#when-the-registration-cannot-be-read)).
 Then — **surface only, never auto-pull** (same contract as Step 6b):
 
@@ -1249,13 +1254,16 @@ snapshots are a separate, sibling tree — see
    the framework drift row.
 2. **Re-fetch per the committed pin.** Run the
    [`skill-sources`](skill-sources.md) fetch + verify for every
-   trusted source (git-tag `commit` / svn-zip `sha512` re-checked),
-   refresh `.apache-magpie-sources/<id>/`, and refresh the
+   trusted source (git-tag `commit` / svn-zip `sha512` re-checked):
+   it fetches beside `.apache-magpie-sources/<id>/`, swaps in only what
+   passed, and says what to do with the old snapshot when the check
+   fails. For each source that passed, refresh the
    canonical + relay `magpie-<name>` symlinks — adding skills a
    source newly `provides`, removing ones it dropped, repairing
    broken links. This is the source counterpart of
    [Step 6](#step-6--refresh-framework-skill-symlinks).
-3. **Update the source local lock** to the new fetch fingerprint.
+3. **Update the source local lock** to the new fetch fingerprint, for
+   the sources that passed only.
 
 Nothing happens when the trust list is absent or empty.
 

@@ -77,8 +77,22 @@ def add_parsers(sub: Any) -> None:
         )
     render_p.add_argument("--canned-body", help="Step 2: file holding the canned [VOTE] template block")
     render_p.add_argument("--skip-verify-check", help="Step 2: the --skip-verify-check reason")
-    render_p.add_argument("--atr-candidate-url", help="Step 2 (atr): the candidate's ATR page")
-    render_p.add_argument("--atr-revision", help="Step 2 (atr): a specific uploaded revision")
+    render_p.add_argument(
+        "--atr-candidate-url", help="Step 2 (atr): override the derived ATR candidate/vote page URL"
+    )
+    render_p.add_argument(
+        "--atr-revision", help="Step 2 (atr, required): the ATR revision under vote (from the planning issue)"
+    )
+    render_p.add_argument(
+        "--atr-vote-mode",
+        choices=list(render.ATR_VOTE_MODES),
+        help="Step 2 (atr, required): the ATR project policy's vote mode, email or trusted",
+    )
+    render_p.add_argument(
+        "--atr-body-file",
+        default=render.DEFAULT_ATR_BODY_FILE,
+        help="Step 2 (atr): where the RM saves the body for `atr vote start --body-file`",
+    )
     render_p.add_argument(
         "--nexus-staging-repo",
         help="Step 2 (JVM): the Nexus staging repository id or URL from the planning issue",
@@ -127,6 +141,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 skip_verify=args.skip_verify_check,
                 atr_candidate_url=args.atr_candidate_url,
                 atr_revision=args.atr_revision,
+                atr_vote_mode=args.atr_vote_mode,
+                atr_body_file=args.atr_body_file,
                 nexus_staging_repo=args.nexus_staging_repo,
                 planning_issue=args.planning_issue,
                 project=args.project,

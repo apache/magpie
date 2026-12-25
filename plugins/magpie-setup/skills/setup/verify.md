@@ -882,6 +882,11 @@ lists at least one source — otherwise skip this check silently
   remediation `setup skill-sources` (the fetch is
   gitignored, so a fresh clone has none — expected, same as the
   framework snapshot).
+- **Snapshot verified.** For a `git-tag` source, the `HEAD` of
+  `.apache-magpie-sources/<id>/` equals the `fetched_commit` in its
+  `.apache-magpie.sources.local.lock` block. A different commit, or no
+  block ⇒ ✗: nothing shows that this snapshot passed its check. Tell the
+  user not to use the source's skills and to run `setup skill-sources`.
 - **Source drift.** The source's committed block vs its
   `.apache-magpie.sources.local.lock` block — a mismatch ⇒ ⚠ and
   proposes `setup update`, exactly like framework drift
@@ -1059,7 +1064,7 @@ The dispatchers start from `~/.claude/magpie/vetted-ops`, which the sandbox
 cannot read, so ask the read dispatcher, which runs outside it:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read source
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read source
 ```
 
 It prints `{"stable": …, "kind": …, "resolves_to": …}`. The expected `kind`
@@ -1089,7 +1094,7 @@ The sandbox cannot read that directory, so ask the read dispatcher,
 which runs outside it, from the repository root:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read approval-status
 ```
 
 It prints `{"policy": …, "approved": …, "approved_dir": …, "approve_command": …, "note": …}`
@@ -1108,7 +1113,7 @@ and nothing else ([the subcommand](../../../../tools/vetted-ops/README.md#is-the
   ```
 
   Show instead the command exactly as `approve_command` reports it
-  (`cd <checkout> && uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve`):
+  (`cd <checkout> && ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve`):
   it shows the user the policy's diff, asks, and writes this checkout's
   copy; worktrees reuse the main checkout's approval and never replace it
   ([the naming rule](../../../../tools/vetted-ops/README.md#configuration)).

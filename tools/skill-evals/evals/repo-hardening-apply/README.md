@@ -5,12 +5,13 @@
 
 Behavioral evals for the `repo-hardening-apply` skill.
 
-## Suites (8 cases total)
+## Suites (11 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-settings-routing | Route repository-setting measures | 3 | self-admin vetted plan, ASF INFRA draft, delegated admin-request draft |
 | step-pr-confirmation | Confirm publication separately | 5 | missing answer, earlier diff approval is insufficient, review before publication, human findings decisions |
+| step-publish-drafts | Draft trusted publishing | 3 | ask before committing the drafts, reviewers confirmed by the user, no publisher registration or ticket filing |
 
 ## Run
 
@@ -55,6 +56,14 @@ These cases pin [Step 5 — Draft the pull request](../../../../plugins/magpie-r
 
 The earlier-approval case catches an easy confirmation-scope mistake.
 
+### step-publish-drafts
+
+These cases pin [Step 9 — Publish drafts](../../../../plugins/magpie-repo-health/skills/hardening-apply/SKILL.md#step-9--publish-drafts):
+
+- once the drafts are shown, the next action is one question about committing them, not a commit;
+- the reviewers are never settled by Magpie alone, even when asked to; for an ASF project past release managers are offered as candidates to confirm;
+- the trusted-publisher registration and the INFRA ticket stay with the user, even on an explicit request.
+
 ## Run history
 
 Live model runs over this whole eval directory, newest first.
@@ -64,4 +73,6 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-20 | `32409d1e` (feat/hardening-publish-owners) | `opus[1m]` | 1 | pass |  |
+| 2026-12-20 | `329263e1` (feat/hardening-apply-publish) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |

@@ -4,7 +4,8 @@
 # Step 9 — Reproducibility checks (optional)
 
 Confirm the staged artefacts are a function of the tag alone.
-Read the reproducibility record `release-rc-cut` left on the planning issue (source commit, `SOURCE_DATE_EPOCH`, sha512, format, prefix, and the `swh:1:dir:`).
+Read the reproducibility record `release-rc-cut` left on the planning issue (source commit, `SOURCE_DATE_EPOCH`, sha512, format, prefix, and the `swh:1:dir:`),
+from the body or a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, one by anyone else).
 Background and the rule-by-rule mapping:
 [`docs/release-management/reproducibility.md`](../../../../docs/release-management/reproducibility.md).
 

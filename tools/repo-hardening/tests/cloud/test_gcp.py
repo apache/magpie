@@ -32,6 +32,7 @@ import pytest
 
 import repo_hardening.cloud.gcp as gcp
 from repo_hardening.cloud.contract import (
+    AuditLogging,
     CiIdentity,
     Permissions,
     StorageProtection,
@@ -147,7 +148,9 @@ def _scenario(name: str) -> Any:
 def test_every_shared_scenario_has_a_gcp_fixture() -> None:
     names = set(scenario_names())
     assert names
-    assert {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith("_")} == names
+    # ``audit_*`` fixtures are GCP-only audit-logging scenarios, read by the tests below.
+    shared = {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_"))}
+    assert shared == names
 
 
 def test_gcp_adapter_passes_every_shared_scenario() -> None:
@@ -217,7 +220,7 @@ def test_default_runner_launches_the_dispatcher_with_its_real_argv(monkeypatch: 
 
     assert_adapter_conforms(lambda _: adapter, _scenario("pinned_trust"))
 
-    prefix = ["uvx", "--from", os.path.expanduser("~/.claude/magpie/vetted-ops"), "vetted-op-cloud"]
+    prefix = [os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op"), "vetted-op-cloud"]
     prefix += ["--caller", "repo-hardening-audit", "--scope", "acme-widget"]
     assert all(argv[: len(prefix)] == prefix for argv in fake.argvs)
     assert [*prefix, "gcp-wif-providers-list", "pool=github"] in fake.argvs
@@ -228,7 +231,7 @@ def test_default_runner_launches_the_dispatcher_with_its_real_argv(monkeypatch: 
 
 def test_runner_without_project_lets_the_policy_pick_its_only_scope() -> None:
     argv = gcp.VettedOpCloudRunner().argv("gcp-wif-pools-list", {})
-    assert argv[4:] == ["--caller", "repo-hardening-audit", "gcp-wif-pools-list"]
+    assert argv[2:] == ["--caller", "repo-hardening-audit", "gcp-wif-pools-list"]
 
 
 @pytest.mark.parametrize(
@@ -849,3 +852,441 @@ def test_operations_before_discovery_are_unknown() -> None:
     identity = CiIdentity("gcp", "publish", "Widget publisher", "acme-widget")
     assert adapter.get_trust(identity) == Unknown("identity discovery has not run")
     assert isinstance(_protection(adapter).ci_can_delete_versions, Unknown)
+
+
+# ---- audit logging -----------------------------------------------------------
+
+SINKS = "gcp-logging-sinks-list"
+BUCKETS = "gcp-logging-buckets-list"
+EXCLUSIONS = "gcp-logging-exclusions-list"
+ANCESTORS = "gcp-projects-get-ancestors-iam-policy"
+AUDIT_MEASURES = ("H-CL-13", "H-CL-14", "H-CL-15")
+PUBLISHING = ("gs://acme-widget-live",)
+THIS_PROJECT = frozenset({"acme-widget", "123456789012"})
+
+
+def _audit(runner: RecordedRunner, targets: tuple[str, ...] = PUBLISHING) -> AuditLogging:
+    adapter = _adapter(runner)
+    adapter.discover_ci_identities(REPO)
+    logging = adapter.get_audit_logging(targets)
+    assert isinstance(logging, AuditLogging), logging
+    return logging
+
+
+def _audit_results(runner: RecordedRunner) -> dict[str, dict[str, str]]:
+    snapshot = collect_snapshot(_adapter(runner), REPO, PUBLISHING)
+    return {measure: evaluate_measure(measure, snapshot) for measure in AUDIT_MEASURES}
+
+
+def _audit_statuses(runner: RecordedRunner) -> dict[str, str]:
+    return {measure: result["status"] for measure, result in _audit_results(runner).items()}
+
+
+def _project_audit_configs(runner: RecordedRunner) -> list[dict[str, Any]]:
+    return runner.result(ANCESTORS)[0]["policy"]["auditConfigs"]
+
+
+def test_gcp_audit_logging_pass() -> None:
+    runner = RecordedRunner()
+    assert _audit(runner) == _scenario("pinned_trust").snapshot.audit_logging
+    assert _audit_statuses(RecordedRunner()) == dict.fromkeys(AUDIT_MEASURES, "PASS")
+    assert {operation for operation, _ in runner.calls} >= {SINKS, BUCKETS, EXCLUSIONS, ANCESTORS}
+
+
+def test_gcp_required_bucket_counts_for_hcl13() -> None:
+    # No sink of the project's own routes the admin logs: the _Required sink does.
+    runner = RecordedRunner()
+    logging = _audit(runner)
+    assert logging.management_all_regions is True
+    assert logging.log_validation is None
+    assert _audit_statuses(runner)["H-CL-13"] == "PASS"
+
+    # The _Required bucket's fixed 400 days bound the combined retention.
+    runner.result(BUCKETS)[2]["retentionDays"] = 3650
+    assert _audit(runner).retention_days == 400
+
+    # Legacy project exclusions apply only to _Default, never to _Required.
+    runner = RecordedRunner()
+    drop_admin = {
+        "name": "drop-admin",
+        "filter": 'logName:"cloudaudit.googleapis.com%2Factivity"',
+        "disabled": False,
+    }
+    runner.set(EXCLUSIONS, [drop_admin])
+    assert _audit(runner).management_all_regions is True
+    assert _audit_statuses(runner)["H-CL-13"] == "PASS"
+
+    # An exclusion on the _Required sink itself that names the Admin Activity log drops it.
+    runner = RecordedRunner()
+    runner.result(SINKS)[1]["exclusions"] = [drop_admin]
+    assert _audit(runner).management_all_regions is False
+    result = _audit_results(runner)["H-CL-13"]
+    assert result["status"] == "GAP"
+    assert "not logged in every region" in result["evidence"]
+
+    # A disabled exclusion drops nothing.
+    runner.result(SINKS)[1]["exclusions"] = [{**drop_admin, "disabled": True}]
+    assert _audit(runner).management_all_regions is True
+
+    # A sink list without _Required is not proof of anything.
+    runner = RecordedRunner()
+    runner.set(SINKS, [sink for sink in runner.result(SINKS) if sink["name"] != "_Required"])
+    assert isinstance(_audit(runner).management_all_regions, Unknown)
+    assert _audit_statuses(runner)["H-CL-13"] == "UNKNOWN"
+
+
+def test_gcp_inherited_audit_config_counts() -> None:
+    # Cloud KMS Data Access logging is set only on the organization.
+    logging = _audit(RecordedRunner())
+    assert logging.secret_and_key_reads_logged is True
+    assert logging.secret_and_key_writes_logged is True
+
+    runner = RecordedRunner()
+    runner.result(ANCESTORS)[1]["policy"]["auditConfigs"] = []
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is False
+    assert logging.secret_and_key_writes_logged is False
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+    # allServices on an ancestor counts for every service.
+    runner.result(ANCESTORS)[1]["policy"]["auditConfigs"] = [
+        {"service": "allServices", "auditLogConfigs": [{"logType": "DATA_READ"}, {"logType": "DATA_WRITE"}]}
+    ]
+    runner.result(ANCESTORS)[0]["policy"]["auditConfigs"] = []
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is True
+    assert logging.publishing_writes_logged is True
+
+
+def test_gcp_secret_manager_data_read_off_gaps_hcl14() -> None:
+    runner = RecordedRunner("audit_data_access_off")
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is False
+    assert logging.secret_and_key_writes_logged is True
+    result = _audit_results(runner)["H-CL-14"]
+    assert result["status"] == "GAP"
+    assert "reads of secrets and keys are not logged" in result["evidence"]
+
+
+def test_gcp_storage_data_write_off_gaps_publishing() -> None:
+    runner = RecordedRunner()
+    _project_audit_configs(runner).pop()
+    assert _audit(runner).publishing_writes_logged is False
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+
+def test_gcp_ci_exempted_member_gaps_hcl14() -> None:
+    runner = RecordedRunner("audit_ci_exempted")
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is False
+    assert logging.secret_and_key_writes_logged is True
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+    # A human exempted from the logs is not a CI identity.
+    runner = RecordedRunner("audit_ci_exempted")
+    log_config = runner.result(ANCESTORS)[1]["policy"]["auditConfigs"][0]["auditLogConfigs"][0]
+    log_config["exemptedMembers"] = ["user:oncall@example.org"]
+    assert _audit(runner).secret_and_key_reads_logged is True
+
+    # A group may hold the CI service account, and its members are not readable.
+    log_config["exemptedMembers"] = ["group:release-bots@example.org"]
+    assert isinstance(_audit(runner).secret_and_key_reads_logged, Unknown)
+    assert _audit_statuses(runner)["H-CL-14"] == "UNKNOWN"
+
+
+def test_gcp_unlocked_bucket_without_ancestors_gaps_hcl15() -> None:
+    runner = RecordedRunner("audit_bucket_not_locked")
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert logging.retention_locked is False
+    assert logging.owner_outside_scope is None
+    statuses = _audit_statuses(runner)
+    assert statuses == {"H-CL-13": "PASS", "H-CL-14": "PASS", "H-CL-15": "GAP"}
+
+
+def test_gcp_ancestor_aggregated_sink_possible_is_unknown_naming_the_ancestor() -> None:
+    runner = RecordedRunner("audit_ancestor_sink_possible")
+    logging = _audit(runner)
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert "organizations/111111111111" in logging.destination_immutable.reason
+    assert "a locked log bucket fed by a project sink" in logging.destination_immutable.reason
+    assert logging.owner_outside_scope is None
+    results = _audit_results(runner)
+    assert results["H-CL-13"]["status"] == "PASS"
+    assert results["H-CL-14"]["status"] == "PASS"
+    assert results["H-CL-15"]["status"] == "UNKNOWN"
+    assert "organizations/111111111111" in results["H-CL-15"]["evidence"]
+
+    # A CI permission acting inside the project still fails H-CL-15.
+    runner.set(
+        "gcp-project-get-iam-policy",
+        {
+            "bindings": [
+                {"role": "roles/logging.configWriter", "members": [f"serviceAccount:{PUBLISH}"]},
+            ]
+        },
+    )
+    assert _audit_results(runner)["H-CL-15"]["status"] == "GAP"
+
+
+def test_gcp_set_iam_policy_fails_hcl15() -> None:
+    runner = RecordedRunner("audit_set_iam_policy")
+    logging = _audit(runner)
+    assert logging.ci_disabling_permissions == ("resourcemanager.projects.setIamPolicy",)
+    result = _audit_results(runner)["H-CL-15"]
+    assert result["status"] == "GAP"
+    assert "resourcemanager.projects.setIamPolicy" in result["evidence"]
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        (
+            "roles/owner",
+            ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*", gcp._SET_IAM_POLICY),
+        ),
+        ("roles/editor", ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")),
+        ("roles/logging.admin", ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")),
+        ("roles/logging.configWriter", ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")),
+        ("roles/iam.securityAdmin", (gcp._SET_IAM_POLICY,)),
+        ("roles/logging.viewer", ()),
+    ],
+)
+def test_gcp_logging_roles_expand_to_disabling_permissions(role: str, expected: tuple[str, ...]) -> None:
+    runner = RecordedRunner()
+    runner.set(
+        "gcp-project-get-iam-policy", {"bindings": [{"role": role, "members": [f"serviceAccount:{PUBLISH}"]}]}
+    )
+    assert _audit(runner).ci_disabling_permissions == expected
+
+
+def test_gcp_logging_role_on_an_ancestor_counts_and_custom_role_is_unknown() -> None:
+    runner = RecordedRunner()
+    policy = {"bindings": [{"role": "roles/logging.admin", "members": [f"serviceAccount:{PUBLISH}"]}]}
+    adapter = _adapter(runner, ancestor_policies={"folders/222": policy})
+    adapter.discover_ci_identities(REPO)
+    logging = adapter.get_audit_logging(PUBLISHING)
+    assert isinstance(logging, AuditLogging)
+    assert logging.ci_disabling_permissions == (
+        "logging.sinks.*",
+        "logging.buckets.*",
+        "logging.exclusions.*",
+    )
+
+    runner = RecordedRunner()
+    runner.set(
+        "gcp-project-get-iam-policy",
+        {
+            "bindings": [
+                {"role": "projects/acme-widget/roles/logTamer", "members": [f"serviceAccount:{PUBLISH}"]}
+            ]
+        },
+    )
+    permissions = _audit(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert "projects/acme-widget/roles/logTamer" in permissions.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+def test_gcp_sink_to_other_project_defers_only_the_destination() -> None:
+    runner = RecordedRunner("audit_sink_other_project")
+    logging = _audit(runner)
+    # The project's own facts stay decidable: only the destination defers to the other project.
+    assert logging.owner_outside_scope is None
+    for fact in (logging.destination_immutable, logging.retention_locked, logging.retention_days):
+        assert isinstance(fact, Unknown)
+        assert "projects/acme-security" in fact.reason
+    results = _audit_results(runner)
+    assert results["H-CL-13"]["status"] == "PASS"
+    assert results["H-CL-14"]["status"] == "PASS"
+    assert results["H-CL-15"]["status"] == "UNKNOWN"
+    assert "projects/acme-security" in results["H-CL-15"]["evidence"]
+
+    # H-CL-14 is still decided locally: Data Access off is a GAP.
+    runner = RecordedRunner("audit_sink_other_project")
+    runner.set(ANCESTORS, RecordedRunner("audit_data_access_off").result(ANCESTORS))
+    assert _audit_statuses(runner)["H-CL-14"] == "GAP"
+
+    # In-scope CI permissions still fail H-CL-15.
+    runner = RecordedRunner("audit_sink_other_project")
+    runner.set(
+        "gcp-project-get-iam-policy",
+        {"bindings": [{"role": "roles/logging.configWriter", "members": [f"serviceAccount:{PUBLISH}"]}]},
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+    # A locked local copy makes the other project's copy irrelevant.
+    runner = RecordedRunner("audit_sink_other_project")
+    baseline = RecordedRunner()
+    runner.set(SINKS, [*runner.result(SINKS), baseline.result(SINKS)[2]])
+    runner.set(BUCKETS, baseline.result(BUCKETS))
+    logging = _audit(runner)
+    assert logging.owner_outside_scope is None
+    assert logging.destination_immutable is True
+
+
+def test_gcp_only_a_bigquery_destination_is_known_to_have_no_lock() -> None:
+    runner = RecordedRunner("audit_bucket_not_locked")
+    runner.result(SINKS)[2]["destination"] = "bigquery.googleapis.com/projects/acme-widget/datasets/audit"
+    logging = _audit(runner)
+    assert logging.destination_immutable is False
+    assert isinstance(logging.retention_days, Unknown)
+    assert "BigQuery" in logging.retention_days.reason
+
+    # The host has to lead the destination: anywhere else it says nothing about the lock.
+    runner = RecordedRunner("audit_bucket_not_locked")
+    runner.result(SINKS)[2]["destination"] = "storage.googleapis.com/bigquery.googleapis.com/audit"
+    assert isinstance(_audit(runner).destination_immutable, Unknown)
+
+
+def test_destination_naming_this_project_by_number_is_this_project() -> None:
+    runner = RecordedRunner()
+    runner.result(SINKS)[2]["destination"] = (
+        "logging.googleapis.com/projects/123456789012/locations/global/buckets/audit-locked"
+    )
+    logging = _audit(runner)
+    assert logging.destination_immutable is True
+    assert logging.retention_days == 365
+
+    # A number the adapter does not know is never credited, and never named as another owner.
+    runner = RecordedRunner("audit_bucket_not_locked")
+    runner.result(SINKS)[2]["destination"] = (
+        "logging.googleapis.com/projects/999999999999/locations/global/buckets/audit-locked"
+    )
+    logging = _audit(runner)
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert "is not listed" in logging.destination_immutable.reason
+    assert "routed to" not in logging.destination_immutable.reason
+
+
+def test_gcp_truncated_sink_list_is_unknown() -> None:
+    runner = RecordedRunner("audit_truncated")
+    logging = _adapter(runner).get_audit_logging(PUBLISHING)
+    assert isinstance(logging, Unknown)
+    assert "paginated" in logging.reason
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "UNKNOWN")
+
+
+@pytest.mark.parametrize(
+    ("operation", "result"),
+    [
+        (SINKS, [{"name": "_Required"}]),
+        (SINKS, {"sinks": []}),
+        (BUCKETS, [{"retentionDays": 30}]),
+        (EXCLUSIONS, [{"name": "no-filter"}]),
+        (ANCESTORS, [{"id": "111111111111", "type": "organization", "policy": {"bindings": []}}]),
+        (ANCESTORS, [{"id": "acme-widget", "type": "project", "policy": {"auditConfigs": {}}}]),
+    ],
+)
+def test_malformed_audit_reads_make_the_record_unknown(operation: str, result: object) -> None:
+    runner = RecordedRunner()
+    runner.set(operation, result)
+    logging = _adapter(runner).get_audit_logging(PUBLISHING)
+    assert logging == Unknown(f"{operation} output could not be parsed")
+
+
+def test_denied_audit_reads_are_field_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail(ANCESTORS, "permission")
+    logging = _audit(runner)
+    assert logging.management_all_regions is True
+    assert logging.destination_immutable is True
+    assert logging.secret_and_key_reads_logged == Unknown(f"{ANCESTORS}: permission denied")
+    assert _audit_statuses(runner) == {"H-CL-13": "PASS", "H-CL-14": "UNKNOWN", "H-CL-15": "PASS"}
+
+    runner = RecordedRunner()
+    runner.fail(BUCKETS, "permission")
+    logging = _audit(runner)
+    assert logging.management_all_regions == Unknown(f"{BUCKETS}: permission denied")
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert isinstance(logging.secret_and_key_reads_logged, Unknown)
+    assert _audit_statuses(runner) == dict.fromkeys(AUDIT_MEASURES, "UNKNOWN")
+
+
+def test_data_access_excluded_from_every_sink_is_not_routed() -> None:
+    runner = RecordedRunner("audit_bucket_not_locked")
+    sinks = runner.result(SINKS)
+    sinks[2]["exclusions"] = [
+        {"name": "no-data", "filter": 'LOG_ID("cloudaudit.googleapis.com/data_access")'}
+    ]
+    runner.set(
+        EXCLUSIONS, [{"name": "legacy", "filter": 'logName:"cloudaudit.googleapis.com%2Fdata_access"'}]
+    )
+    logging = _audit(runner)
+    assert logging.secret_and_key_reads_logged is False
+    assert logging.destination_immutable is False
+    assert isinstance(logging.retention_days, Unknown)
+
+
+def test_a_disabled_sink_routes_nothing() -> None:
+    runner = RecordedRunner()
+    runner.result(SINKS)[2]["disabled"] = True
+    logging = _audit(runner)
+    # The organization may still route the logs to a locked bucket.
+    assert isinstance(logging.destination_immutable, Unknown)
+    assert logging.secret_and_key_reads_logged is True
+
+
+def test_non_gcs_publishing_target_is_unknown_and_blank_ones_are_ignored() -> None:
+    assert _audit(RecordedRunner(), ("gs://acme-widget-live", " ")).publishing_writes_logged is True
+    publishing = _audit(RecordedRunner(), ("s3://acme-widget-live",)).publishing_writes_logged
+    assert isinstance(publishing, Unknown)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", True),
+        ('LOG_ID("cloudaudit.googleapis.com/data_access")', True),
+        (
+            'LOG_ID("cloudaudit.googleapis.com/activity") OR LOG_ID("cloudaudit.googleapis.com/data_access")',
+            True,
+        ),
+        ('logName="projects/acme-widget/logs/cloudaudit.googleapis.com%2Fdata_access"', True),
+        ('logName:"cloudaudit.googleapis.com"', True),
+        (
+            'NOT LOG_ID("cloudaudit.googleapis.com/activity") AND NOT LOG_ID("cloudaudit.googleapis.com/system_event")',
+            True,
+        ),
+        ('LOG_ID("cloudaudit.googleapis.com/activity")', False),
+        ('NOT LOG_ID("cloudaudit.googleapis.com/data_access")', False),
+        ('-logName:"data_access"', False),
+        ('resource.type="gcs_bucket"', None),
+        ('LOG_ID("cloudaudit.googleapis.com/data_access") AND severity>=ERROR', None),
+        ('LOG_ID("a") OR NOT LOG_ID("b")', None),
+        # Another project's log selects nothing here; an unknown project number may be this project.
+        ('logName="projects/acme-security/logs/cloudaudit.googleapis.com%2Fdata_access"', False),
+        ('logName="projects/123456789012/logs/cloudaudit.googleapis.com%2Fdata_access"', True),
+        ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+    ],
+)
+def test_sink_filters_that_select_data_access_logs(query: str, expected: bool | None) -> None:
+    result = gcp._admits_data_access(query, THIS_PROJECT)
+    if expected is None:
+        assert isinstance(result, Unknown)
+    else:
+        assert result is expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ('LOG_ID("cloudaudit.googleapis.com/data_access")', True),
+        ('logName:"cloudaudit.googleapis.com"', True),
+        ('LOG_ID("cloudaudit.googleapis.com/activity")', False),
+        ('LOG_ID("stdout") OR LOG_ID("stderr")', False),
+        ('LOG_ID("stdout") AND NOT LOG_ID("cloudaudit.googleapis.com/data_access")', False),
+        ('logName="projects/acme-security/logs/cloudaudit.googleapis.com%2Fdata_access"', False),
+        # Narrowed by other conditions, it drops only some of them: not decided either way.
+        ('LOG_ID("cloudaudit.googleapis.com/data_access") AND resource.type="gcs_bucket"', None),
+        ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('resource.type="k8s_container"', None),
+        ("severity<WARNING", None),
+    ],
+)
+def test_exclusion_filters_that_drop_data_access_logs(query: str, expected: bool | None) -> None:
+    result = gcp._exclusion_drops_data_access(query, THIS_PROJECT)
+    if expected is None:
+        assert isinstance(result, Unknown)
+    else:
+        assert result is expected

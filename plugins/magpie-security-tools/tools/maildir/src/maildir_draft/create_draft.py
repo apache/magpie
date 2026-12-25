@@ -123,6 +123,14 @@ def _read_body(body_file: str) -> str:
     return Path(body_file).read_text(encoding="utf-8")
 
 
+def read_subject(path: str) -> str:
+    """The one-line subject in `path`; a second line would add a header."""
+    subject = Path(path).expanduser().read_text(encoding="utf-8").strip()
+    if not subject or len(subject.splitlines()) != 1:
+        raise ValueError(f"--subject-file {path}: expected exactly one line")
+    return subject
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="maildir-draft-create",
@@ -131,7 +139,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--from", dest="sender", required=True, help="From: address.")
     parser.add_argument("--to", required=True, help="To: address(es).")
     parser.add_argument("--cc", default=None, help="Cc: address(es).")
-    parser.add_argument("--subject", required=True, help="Subject line.")
+    subject = parser.add_mutually_exclusive_group(required=True)
+    subject.add_argument(
+        "--subject", help="Subject line you wrote yourself; use --subject-file for one taken from a message."
+    )
+    subject.add_argument("--subject-file", help="Path to a one-line file with the subject.")
     parser.add_argument(
         "--body-file",
         required=True,
@@ -160,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
         help="draft (default): file an editable draft. send: declared but not implemented.",
     )
     args = parser.parse_args(argv)
+    if args.subject_file is not None:
+        try:
+            args.subject = read_subject(args.subject_file)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
 
     if args.mode == SEND_MODE:
         parser.error(

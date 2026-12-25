@@ -5,8 +5,9 @@
 
 The Step 7a body file, written per PR with every `<…>` placeholder filled.
 
-```bash
-cat > <workspace>/import-pr-<N>-body.md <<'EOF'
+The file is `<workspace>/import-pr-<N>-body.md`, written with the Write tool:
+
+````markdown
 ### The issue description
 
 > **Imported from public PR <upstream>#<N>** — there is no inbound `security@` report; the PR description below is the public statement of the vulnerability.
@@ -52,5 +53,4 @@ _No response_
 ### CVE tool link
 
 _No response_
-EOF
-```
+````

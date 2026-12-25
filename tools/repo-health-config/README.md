@@ -76,6 +76,7 @@ From Python, `repo_health_config.hardening.load(project_root)` returns the same 
 - The committed copy is `.apache-magpie-overrides/repo-health-config.md`: an opt-out there is a reviewed project decision.
 - The personal copy is `repo-health-config.md` in the first personal layer that has one, resolved as every other Magpie config file is (`layers.py`, a copy of `setup_preflight/layers.py`): `.apache-magpie-local/` in an adopted repository, `<git-common-dir>/apache-magpie/` otherwise.
 - The personal copy may only add opt-outs and category opt-outs, which are marked `"personal": true`.
+  A `confirm` entry it adds is kept, marked `"personal": true`, only so the audit reports it as ignored: a confirmation counts only from the committed copy.
   It cannot remove a committed opt-out, and any other key it sets to a different value is ignored with a warning.
   A personal copy with errors adds nothing.
 

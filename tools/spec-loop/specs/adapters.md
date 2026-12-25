@@ -16,7 +16,7 @@ source: >
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
-  tools/asf-security-dash/.
+  tools/asf-security-dash/, tools/report-store/.
 acceptance:
   - Project-specific integrations live behind adapter modules, not
     hardcoded into skills.
@@ -69,11 +69,17 @@ by swapping the adapter, not the skill.
 - `tools/maildir/` — private-mail drafting to a local Maildir spool
   (`maildir-draft-create`, plus the read-only `maildir-draft-find` for the
   existing-draft check); an offline alternative to Gmail, selected per
-  project with a per-person override. It is also the vendor home for the
+  project with a per-person override.
+  `maildir-draft-find` lists every matching message in the Drafts Maildir except those with the `T` (trashed) flag,
+  including drafts saved without the `D` flag (Thunderbird, mutt);
+  its `draft_flag` field says whether `D` is set (#3034).
+  It is also the vendor home for the
   local-files `contract:mail-source` backend: `maildir-source-threads`,
   `maildir-source-read` and `maildir-source-thread-url` read a static
   mbox / Maildir / `.eml` directory — forensics, air-gapped triage and
   compliance exports — with no credentials and no network.
+  A part declared `Content-Disposition: attachment` is not the message body even without a filename,
+  unless the message has no other text, and an empty text part does not hide a later one of the same type (#3119).
 - `tools/ponymail/` — public mailing-list archive search.
   An explicit date range is written `dfr=yyyy-mm-dd|dto=yyyy-mm-dd`: with a
   space the search reports 0 hits and no error (#1980).
@@ -187,6 +193,14 @@ by swapping the adapter, not the skill.
   value, or a switched or externals item under the tracker; `publish`
   commits only the changed paths under the tracker folder, named in
   `--targets`, and nothing when there are none (#2697).
+  On Git, `publish --push` compares every push URL of the branch's remote
+  with `--git-push-url` (from vetted-ops' policy key `[tracker]
+  git_push_url`) before it stages anything, and refuses (exit `4`; `3`
+  through vetted-ops) on a mismatch or a missing value.
+  A git step is refused when a `gitdir:` file names a git directory that does
+  not list the folder as its linked worktree, or a `.git` directory uses
+  another common directory; `publish` and `move` refuse a repository nested in
+  the folder they add or move.
   Git runs with none of the caller's `GIT_*` variables, `HOME` set to the
   account's home, and replace refs and grafts off; a git step is refused
   when the common or a linked worktree's git directory has
@@ -272,7 +286,10 @@ by swapping the adapter, not the skill.
   user, and refuses with exit 4 when that entry's action differs, so another
   writer's entry is never overwritten), `fold` (moves one legacy bot comment
   into the rollup with its own date and author, then deletes it; refuses to
-  fold the rollup itself), `list`, and `latest`.
+  fold the rollup itself, or text that would not stay one entry: an unpaired
+  `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
+  `append` and `amend-latest` refuse such a body too, with exit 4 and before
+  any `gh` call, as do `rollup-append` and `rollup-amend-latest` in vetted-ops.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a
@@ -334,6 +351,12 @@ by swapping the adapter, not the skill.
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
+- `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
+  `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
+  Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:
+  a report built from a private source goes only to a `private` store, and otherwise stays a local file.
+  The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
+  the operations are in [vetted-command-surface.md](vetted-command-surface.md).
 - `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
@@ -342,7 +365,8 @@ by swapping the adapter, not the skill.
   printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
-  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`.
+  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`, or to
+  `CI_SERVER_URL` when the token is `CI_JOB_TOKEN`.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected

@@ -16,7 +16,7 @@ source: >
   tools/dev/bump-hook-npm-pins.py,
   tools/dev/refresh-reconciled-stamp.py,
   tools/dev/ci-pytest-batches.py, tools/dev/generate-shipped-hashes.py,
-  tools/dev/check-script-inventory.py, and
+  tools/dev/check-script-inventory.py, tools/dev/check-doc-sync.py, and
   the write-skill / list-skills utility skills.
 acceptance:
   - Skill definitions are validated (frontmatter keys name/description/
@@ -186,6 +186,7 @@ trustworthy as it grows.
   not only a value off the `YYYY-MM-DD` shape (#2286).
   A `#` comment line at column 0 and a trailing ` # comment` on a `key:` line
   are ignored, as in YAML, so a report keeps the template's frontmatter comments.
+  A complete single-line quoted `profile` or `date` value is checked without its quotes (#3031).
   Pilot reports are the primary
   evidence source for advancing a skill from `experimental` to `stable`.
   Capability: `substrate:framework-dev`. Stdlib-only, offline.
@@ -305,6 +306,7 @@ trustworthy as it grows.
   - `hooks/report-issue-guard.ts` (#2806) is a `tool.call` guard on Bash.
     It refuses a `gh issue create` whose `--title` / `-t`, `--body` / `-b` or `--body-file` / `-F` content still matches a `report-framework-issue` Step 2 category: `cve-id`, `secret`, `private-endpoint` or `local-path`.
     A relative body file is resolved from the session's working directory.
+    A double-quoted option value is read up to its closing quote, past any backslash-escaped quote inside it, so text after an escaped quote is still scanned (#3022).
     The refusal starts with `magpie-utilities:` and names the categories found, never the matched text.
     `MAGPIE_ALLOW_PUBLIC_SCRUB=1` is the explicit override.
     Both Bash guards return `{ deny: reason }`, the only shape the mod engine acts on (#2967).
@@ -357,6 +359,8 @@ trustworthy as it grows.
   whole file (#2759).
   `tools/dev/check-setup-no-improvised-code.py` (the `check-setup-no-improvised-code` hook) fails when an instruction under `plugins/magpie-setup/skills/` tells the agent to write a file itself, compose a script, hand-write a file or use inline code, so every setup write goes through a shipped operation (#2837).
   A prohibition passes only when its negator sits in the imperative's own clause (after the last `,`, `;` or `:`); inline code and fenced blocks are quotations and are skipped.
+  `tools/dev/check-doc-sync.py` (the `check-doc-sync` hook) runs on every commit without a path filter and discovers its own inputs, so a deleted or renamed family page fails it even when no matching path is in the diff;
+  it scans tracked and new documents, leaving gitignored local drafts out (#3042).
 
 ## Behaviour & contract
 
@@ -536,9 +540,14 @@ trustworthy as it grows.
   once per file content (`acknowledged.oversize`). The diagnosis can go to the
   `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
   `Grep` and `Glob`: it proposes and never applies.
+  The tree's own git configuration names no program the check runs: a
+  repository that configures a filter driver or a partial clone itself
+  reports nothing.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
+  Its report goes to the job summary and, in a collapsible group, to the
+  job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
   is measured against its own body cap instead of 5,000 tokens: a skill over
   the budget, whose remaining body is safety text or text every run reads, is
@@ -582,8 +591,35 @@ trustworthy as it grows.
   result.
   `bump-hook-npm-pins.yml` (`tools/dev/bump-hook-npm-pins.py`) moves the
   npm pins in hooks' `additional_dependencies`, which Dependabot never
-  touches, in one draft PR, with a 7-day cooldown and 12 hours for
-  Claude Code. A green PR check is therefore not a
+  touches, in one PR, with a 7-day cooldown and 12 hours for
+  Claude Code.
+  It, `bump-dev-version.yml` and `backport-commit.yml` open their PR ready, not as a draft,
+  and call the reusable `dispatch-pr-ci.yml` to dispatch
+  `ci.yml`, `rat.yml`, `zizmor.yml` and `skill-size.yml` on its branch,
+  since GitHub holds the `pull_request` runs of a PR `GITHUB_TOKEN` opens for approval.
+  A dispatched run's checks reach no PR, so each of those workflows posts its
+  result as commit statuses under the required checks' names
+  (`dispatch-statuses.yml`); `dispatch-pr-ci.yml` posts those checks as
+  `pending` as soon as it dispatches each run, linked to the run and then to the
+  check's job once the run has planned it, so the PR never
+  looks green while checks are still running. It also deletes the held runs and
+  comments on the PR with a link to each dispatched run; when a dispatch fails it keeps the held runs.
+  `skill-size` is dispatched only when the PR changes a `SKILL.md`,
+  `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise it posts that
+  status directly.
+  `automatic-backport.yml` runs on each push to `main` and calls `backport-commit.yml`
+  once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
+  `backport-commit.yml`, also run by hand from the Actions tab,
+  cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
+  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR
+  in the milestone of the version the target releases next (its `project.version` without `.dev`,
+  checked after setting since GitHub drops a milestone it may not set; a missing one only warns),
+  or comments the manual commands on the merged PR when the pick conflicts.
+  After a line's release is announced, the `release-announce-draft` override moves its `vX-Y-test`
+  to the next patch's dev version and has the next milestone created.
+  On an ordinary PR the required `skill-size` job still runs, but skips its setup and measurement when none of those files, the
+  checker or the workflow changed.
+  A green PR check is therefore not a
   whole-repo result, which is why a whole-tree prek run before pushing
   is a required pre-flight (#1317; the tests in it are scoped since #1764,
   below).
@@ -597,6 +633,10 @@ trustworthy as it grows.
   the run, so a rename updates the list.
   A dev bump is preceded by a local spec sync, since the sync needs an agent
   and the workflow has none.
+- **CI syncs the workspace against the committed lock.**
+  Both workspace sync steps in `.github/workflows/pre-commit.yml` run
+  `uv sync --locked --all-packages --group dev`, so a missing or stale
+  `uv.lock` fails the run instead of being re-resolved silently (#2981).
 - **Workspace pytest runs only the affected members, batched.**
   `tools/dev/ci-pytest-batches.py` picks the members that get pytest (a
   `[tool.pytest.ini_options]` section and no `[tool.magpie.checks]` opt-out,
@@ -667,6 +707,8 @@ trustworthy as it grows.
   `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
   Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
   `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
+  both keep a linear history, and `v*-test` takes changes only through a pull request (#3220).
   `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
   only when every selected analysis succeeded or the language selection was
   confirmed empty.
@@ -856,7 +898,7 @@ uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tool
 - **The 500-line cap is advisory.** `skill-line-limit` is a SOFT check, so
   nothing blocks a `SKILL.md` growing past it. These are over it,
   per `skill-and-tool-validate`'s `skill-line-limit` warnings:
-  `issue-triage` (539), `issue-stale-sweep` (536),
+  `issue-triage` (540), `issue-stale-sweep` (537),
   `issue-reassess` (528), `issue-reproducer` (520) and
   `audit-finding-fix` (512); `release-verify-rc` dropped under it when it was
   split (#2441), and `issue-deduplicate` when it was split for the

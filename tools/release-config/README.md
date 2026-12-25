@@ -107,6 +107,8 @@ Rules more than one skill applies have one implementation, so every skill gives 
 - **Automated signing.** Offered only when the organization manifest key `release_process.automated_signing` resolves to a value: `project.md` → `organizations/<org>/organization.md` (in-tree, then adopter-local) → framework default (not offered).
   `prepare automated-signing` blocks otherwise, and `signing_mode` is `ci-automated` only for `automated_release_signing: enabled` where it is offered.
 - **Archive destination.** `archive_url_template`, defaulting to `https://archive.apache.org/dist/<project>/` (from `project_dist_name`) for both ASF backends, `svnpubsub` and `atr`; other backends need `archive_url_template`.
+- **ATR project.** `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
+- **ATR client baseline.** The six ATR-backed skills return `atr_client_min_commit` in pre-flight `values`; unset and template-placeholder values remain unset so `release-management atr-client check` can report an explicit skip.
 
 ## Per-skill rules
 

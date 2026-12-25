@@ -28,9 +28,13 @@ silently clobber each other. The edit path is:
    any change a competing writer landed between our audit pass and
    our edit pass).
 3. Mutate `permissions.allow[]` in place.
-4. Write to `<file>.tmp.<pid>` in the same directory.
+4. Write to a new, randomly named file in the same directory, with the
+   target's mode.
 5. `os.replace(tmp, target)` — atomic on the same filesystem.
 6. Release the lock.
+
+A settings file that is a symbolic link is refused: the edit would
+replace the link with a copy of what it points at.
 
 The lock is taken on the **target file** itself. Two edit
 processes serialize without either losing work
@@ -47,6 +51,8 @@ is touched. Top-level keys are written in their original order.
 import fcntl
 import json
 import os
+import stat
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,7 +87,15 @@ def _lock_current(settings_path: Path) -> TextIO | None:
     names the locked file: another writer's `os.replace` (or a removal)
     landed while we waited, so the lock and the content behind it are stale.
     """
-    fh = settings_path.open("r+", encoding="utf-8")
+    try:
+        fd = os.open(settings_path, os.O_RDWR | os.O_NOFOLLOW)
+    except OSError as e:
+        if settings_path.is_symlink():
+            raise ValueError(
+                f"{settings_path}: is a symbolic link; pass the path of the file it points at"
+            ) from e
+        raise
+    fh = os.fdopen(fd, "r+", encoding="utf-8")
     try:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         if _is_file_at(fh, settings_path):
@@ -120,7 +134,7 @@ def apply_changes(
     Raises:
         FileNotFoundError: if the file does not exist and
             `create_if_missing` is False.
-        ValueError: if the file exists but is not valid JSON, or
+        ValueError: if the file is a symbolic link or not valid JSON, or
             if `permissions.allow` is present but not a list.
         RuntimeError: if another writer replaced the file every time
             the lock was granted, `_LOCK_ATTEMPTS` times in a row.
@@ -130,7 +144,7 @@ def apply_changes(
     file_was_created = False
 
     for _attempt in range(_LOCK_ATTEMPTS):
-        if not settings_path.exists():
+        if not settings_path.exists() and not settings_path.is_symlink():
             if not create_if_missing:
                 raise FileNotFoundError(settings_path)
             settings_path.parent.mkdir(parents=True, exist_ok=True)
@@ -200,12 +214,17 @@ def apply_changes(
             if not added and not removed:
                 return EditOutcome(added=[], removed=[], file_was_created=file_was_created)
 
-            tmp_path = settings_path.with_name(f"{settings_path.name}.tmp.{os.getpid()}")
-            tmp_path.write_text(
-                json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-            os.replace(tmp_path, settings_path)
+            # mkstemp opens a new file only, so nothing already in the
+            # directory is written through.
+            tmp_fd, tmp_name = tempfile.mkstemp(dir=settings_path.parent, prefix=f"{settings_path.name}.")
+            try:
+                with os.fdopen(tmp_fd, "w", encoding="utf-8") as tmp:
+                    os.fchmod(tmp.fileno(), stat.S_IMODE(os.fstat(fh.fileno()).st_mode))
+                    tmp.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+                os.replace(tmp_name, settings_path)
+            except BaseException:
+                Path(tmp_name).unlink(missing_ok=True)
+                raise
 
             return EditOutcome(added=added, removed=removed, file_was_created=file_was_created)
         finally:

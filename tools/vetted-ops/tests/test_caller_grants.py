@@ -30,6 +30,7 @@ prose list of steps, which names operations without a `--caller` call each.
 """
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -115,11 +116,31 @@ def calls(text: str) -> list[tuple[str, str]]:
     return found
 
 
+def _repo_markdown() -> list[Path]:
+    """The Markdown git tracks in the repository, or every file where there is no git.
+
+    Untracked and ignored files are not the repository's docs: a scan report
+    or a scratch note left in a developer's checkout failed these checks
+    there and nowhere else. An export without git (a `git archive` of a PR
+    head) holds tracked files only, so there the whole tree is the answer.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", "*.md"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except OSError, subprocess.CalledProcessError:
+        return sorted(REPO_ROOT.rglob("*.md"))
+    paths = (REPO_ROOT / name for name in listed.decode().split("\0") if name)
+    return sorted(path for path in paths if path.is_file())
+
+
 def _docs() -> list[Path]:
     """The repository's Markdown, without mirrors, tests, eval fixtures or vendored trees."""
     skip = ("/.venv/", "/node_modules/", "/tests/")
     found = []
-    for path in sorted(REPO_ROOT.rglob("*.md")):
+    for path in _repo_markdown():
         rel = path.relative_to(REPO_ROOT).as_posix()
         if any(part in f"/{rel}" for part in skip) or rel.startswith((".git/", "tools/skill-evals/evals/")):
             continue
@@ -140,9 +161,9 @@ def _named_calls() -> dict[tuple[str, str], list[str]]:
 
 def test_the_parser_reads_the_call_shapes_the_docs_use() -> None:
     text = (
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage "
         'issue-list-label open "<label>"\n'
-        "uv run --project ~/.claude/magpie/vetted-ops \\\n"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op \\\n"
         "  vetted-op-read --caller security-issue-import \\\n"
         "  --save security-import-index.json issue-list-with-bodies\n"
         "(`vetted-op --caller security-issue-invalidate advisory-comment <GHSA> <file>`)\n"
@@ -150,7 +171,7 @@ def test_the_parser_reads_the_call_shapes_the_docs_use() -> None:
         "vetted-op-read --caller <caller> issue-view <N>\n"
         "vetted-op-read --caller security-issue-sync policy\n"
         "vetted-op-git --dry-run --caller setup-upstream-fix git-commit <file>\n"
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-ops-is-not-an-entry --caller x y\n"
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-ops-is-not-an-entry --caller x y\n"
     )
     assert calls(text) == [
         ("security-issue-triage", "issue-list-label"),
@@ -194,6 +215,32 @@ def test_the_readme_template_grants_what_the_docs_run(caller: str) -> None:
         if who == caller and op in known and op not in granted
     }
     assert not missing, f"{README.relative_to(REPO_ROOT)} does not grant {caller}: {missing}"
+
+
+def _main_example_grants() -> dict[str, set[str]]:
+    """The first `[callers]` example: the project's own policy, without the site policies'."""
+    for toml in re.findall(r"```toml\n(.*?)```", README.read_text(encoding="utf-8"), re.S):
+        if "[callers]" in toml:
+            return {caller: set(ops) for caller, ops in tomllib.loads(toml)["callers"].items()}
+    raise AssertionError("no [callers] example in the README")
+
+
+def test_a_call_without_a_site_policy_is_granted_by_the_main_example() -> None:
+    # A later example (the advisory-records site policy) grants a caller more, but
+    # only to a call that names that policy with `--policy-from`.
+    granted = _main_example_grants()
+    missing = set()
+    for path in _docs():
+        text = re.sub(r"\\\n\s*", " ", path.read_text(encoding="utf-8", errors="replace"))
+        for match in ENTRY.finditer(text):
+            line = text[match.start() :].split("\n", 1)[0]
+            for caller, operation in calls(line)[:1]:
+                own_call = line.split(f" {operation}", 1)[0]
+                if "--policy-from" in own_call or operation in NOT_NEEDED.get(caller, set()):
+                    continue
+                if operation in _known_ops() and operation not in granted.get(caller, set()):
+                    missing.add((caller, operation, path.relative_to(REPO_ROOT).as_posix()))
+    assert not missing, f"the main [callers] example does not grant: {sorted(missing)}"
 
 
 #: Body directories the dispatchers never read from: a body file lives only under the policy's

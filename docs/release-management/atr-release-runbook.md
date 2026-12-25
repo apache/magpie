@@ -108,7 +108,7 @@ tired human at 2am, enforced the mechanics.
 > [!IMPORTANT]
 > **Magpie runs the full ATR flow. There is no hybrid mode.**
 > Both config keys in
-> [`release-management-config.md`](../../projects/magpie/release-management-config.md)
+> [`release-management-config.md`](../../.apache-magpie-overrides/release-management-config.md)
 > are `atr`: `release_dist_backend = atr` **and**
 > `release_vote_backend = atr`. Every row of the table below applies —
 > Compose, Vote **and Finish**.
@@ -227,29 +227,40 @@ Before you start, confirm:
 
 The [`atr` client](https://github.com/apache/tooling-releases-client)
 lets you drive a release from the machine where the artefacts were
-built. Install it once:
+built. Install it as a uv tool so the release pre-flight can verify the exact commit uv recorded:
 
 ```bash
-# Option 1 — uv (recommended)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 uv tool install "apache-trusted-releases @ git+https://github.com/apache/tooling-releases-client"
-
-# Option 2 — pip in a venv
-python3 -m venv venv && source venv/bin/activate
-pip3 install -U pip setuptools wheel
-pip3 install "git+https://github.com/apache/tooling-releases-client"
-
-atr --version
 ```
+
+If you previously installed the client with `pip`, reinstall it as a uv tool with the command above, because the pre-flight reads only uv's tool receipt.
+The client has no released versions yet, and its package version does not distinguish Git installs.
+The six ATR-backed skill pre-flights therefore ask the RM to compare uv's recorded commit with `atr_client_min_commit` on the machine where `atr` will run.
+A known older client or an HTTP 404/422 for an unverifiable commit blocks; network errors, timeouts, rate limits, server errors and other unavailable compare responses produce a visible manual-check warning.
+See the [ATR client baseline pre-flight](atr-client-preflight.md) for every outcome.
 
 Authenticate against the ATR deployment (get the PAT from your
 profile page in the ATR web UI):
 
 ```bash
 atr set asf.uid <your-asf-id>
-atr set tokens.pat "<personal-access-token-from-atr-site>"
+atr set tokens.pat       # no value: prompts for the PAT without echoing it
 atr jwt refresh          # exchanges the PAT for a short-lived JWT
 ```
+
+Never pass the PAT as an argument (`atr set tokens.pat <value>`): it
+lands in your shell history and is visible in the process list while
+the command runs. With no value on a terminal, `atr set tokens.pat`
+prompts for it; from a password manager, pipe it in with
+`atr set tokens.pat --stdin`.
+
+> [!NOTE]
+> The PAT step may become optional. A PAT-free login for release
+> managers, and GitHub Actions OIDC for CI uploads, are proposed for
+> ATR in
+> [apache/tooling-trusted-releases#1987](https://github.com/apache/tooling-trusted-releases/issues/1987).
+> When that lands, replace the `tokens.pat` step with it.
 
 > [!NOTE]
 > Everything the client does is also doable in the ATR **web UI**.
@@ -309,6 +320,7 @@ key and perform the registration
 
    ```bash
    export VERSION=0.1.0
+   export ATR_PROJECT=magpie   # atr_project, or the <project> slug when unset
    export RC=rc1
    export RC_TAG="${VERSION}-${RC}"
    export ARTIFACT="apache-magpie-${VERSION}-source.zip"
@@ -338,10 +350,12 @@ key and perform the registration
    # PROJECT VERSION PATH FILEPATH — PATH is the file's name inside the
    # release, FILEPATH the local file — so upload one file per call.
    # (Verbs per the client's COMMANDS.md; run `atr <cmd> --help` for flags.)
-   atr release start magpie "${VERSION}"
-   atr upload magpie "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
-   atr upload magpie "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
-   atr upload magpie "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
+   atr release list "${ATR_PROJECT}"   # stop here if this fails: the ATR project does not exist
+   atr release start "${ATR_PROJECT}" "${VERSION}"
+   atr release commit "${ATR_PROJECT}" "${VERSION}"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}"        "${ARTIFACT}"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.asc"    "${ARTIFACT}.asc"
+   atr upload "${ATR_PROJECT}" "${VERSION}" "${ARTIFACT}.sha512" "${ARTIFACT}.sha512"
    ```
 
 3. **Let the checks run.** On upload, ATR fires asynchronous checks:
@@ -350,11 +364,12 @@ key and perform the registration
    Poll them:
 
    ```bash
-   atr revisions magpie "${VERSION}"                # list revisions; note the revision id
-   atr check status magpie "${VERSION}" --verbose   # poll checks
+   atr revisions "${ATR_PROJECT}" "${VERSION}"                # list revisions; note the revision id
+   atr check wait "${ATR_PROJECT}" "${VERSION}"               # wait for the checks to finish
+   atr check status "${ATR_PROJECT}" "${VERSION}" --verbose   # poll checks
    # review a specific revision's hard blockers and non-blocking concerns:
-   #   atr check blockers magpie "${VERSION}" <revision>
-   #   atr check concerns magpie "${VERSION}" <revision>
+   #   atr check blockers "${ATR_PROJECT}" "${VERSION}" <revision>
+   #   atr check concerns "${ATR_PROJECT}" "${VERSION}" <revision>
    ```
 
    Fix any failing check and re-upload a new revision before voting.
@@ -378,8 +393,9 @@ the binding votes.
    [`release-vote-draft`](../../plugins/magpie-release-management/skills/vote-draft/SKILL.md).
    It produces the subject
    (`[VOTE] Release Apache Magpie <version> from <version>-rcN`) and
-   body — pointing voters at the ATR candidate page and its check
-   results, and carrying the **How to verify this candidate** section
+   body — pointing voters at the ATR vote page and file manifest
+   (derived from `atr_platform_url`, `atr_project`, the version and the
+   ATR revision), and carrying the **How to verify this candidate** section
    every Magpie `[VOTE]` has: the reproducibility record (source
    commit, `SOURCE_DATE_EPOCH`, sha512 from the planning issue), the
    agentic one-liner
@@ -387,24 +403,30 @@ the binding votes.
    human-readable page
    ([`manual-release-process.md` § Manual verification](manual-release-process.md#manual-verification--what-a-voter-runs-before-1)
    at the RC tag), the [reproducibility background](reproducibility.md),
-   and the voter-obligation sentence. ATR's default vote text links
-   only the candidate page, so **the drafted body is what the RM
-   supplies to ATR** (the client's body option or the vote form on the
-   candidate page; confirm with `atr vote start --help`) — do not let
-   the default stand.
+   and the voter-obligation sentence. Pass `--atr-vote-mode` (the ATR
+   project policy's `policy_vote_mode`: `email` or `trusted`) and
+   `--atr-revision`; the render fills the ATR links, refuses any leftover
+   `{{...}}` ATR variable, and returns `atr_vote_body` with the
+   `--body-file <scratch>/atr-vote-body.txt` command. Save that body to
+   the file — **the drafted body is what the RM supplies to ATR**, so
+   ATR's fixed project template never replaces the project's own vote
+   content.
 2. **Start the vote in ATR.** The RM triggers the vote for the
    composed candidate; ATR sends the `[VOTE]` email to
    `dev@magpie.apache.org` and opens the tabulation. Starting the
    vote is an **RM action** — the agent drafts, the RM starts:
 
    ```bash
-   # atr vote start PROJECT VERSION REVISION -m LIST [--duration H] [--subject S] [CONCERNS-NOTED]
-   # REVISION comes from `atr revisions magpie "${VERSION}"` (or the candidate page).
+   # atr vote start PROJECT VERSION REVISION -m LIST [--duration H] [--subject S] [--body-file F] [CONCERNS-NOTED]
+   # REVISION comes from `atr revisions "${ATR_PROJECT}" "${VERSION}"` (or the candidate page).
+   # Save the render's atr_vote_body to "${ATR_BODY_FILE}" first; --body-file sends it verbatim.
    # If `atr check concerns` flagged non-blocking concerns, start the vote WITH the
    # concerns-noted flag so they're acknowledged in the thread (see `atr vote start --help`).
-   atr vote start magpie "${VERSION}" <revision> \
+   ATR_BODY_FILE=<scratch>/atr-vote-body.txt
+   atr vote start "${ATR_PROJECT}" "${VERSION}" <revision> \
      -m dev@magpie.apache.org --duration "${VOTE_WINDOW_HOURS:-72}" \
-     --subject "[VOTE] Release Apache Magpie ${VERSION} from ${RC_TAG}"
+     --subject "[VOTE] Release Apache Magpie ${VERSION} from ${RC_TAG}" \
+     --body-file "${ATR_BODY_FILE}"
    ```
 3. **72-hour window** (Step 8). Minimum per
    [release-policy § release approval](https://www.apache.org/legal/release-policy.html#release-approval);
@@ -456,7 +478,7 @@ release.**
    ```bash
    # Publish the voted candidate as the release. Confirm the exact
    # verb with `atr --help`.
-   atr release finish magpie "${VERSION}"
+   atr release finish "${ATR_PROJECT}" "${VERSION}"
    ```
 
 2. **Announce** (Step 11).
@@ -520,7 +542,7 @@ repository for a worked GitHub Actions example.
 
 - [ ] (Apache Magpie) `pre-release-sweep` run; its release-blocking PRs and its spec-sync PR merged; deferred findings filed as issues
 - [ ] `atr` client installed (Python 3.12+) and authenticated
-      (`atr set asf.uid` / `atr set tokens.pat` / `atr jwt refresh`)
+      (`atr set asf.uid` / `atr set tokens.pat`, prompted, never with the token as an argument / `atr jwt refresh`)
 - [ ] OpenPGP public key registered with the Magpie committee in ATR
 - [ ] Prep PR merged; version strings, `CHANGELOG`, `NOTICE`/`LICENSE` correct
 - [ ] Signed tag `<version>-<rc>` created and pushed

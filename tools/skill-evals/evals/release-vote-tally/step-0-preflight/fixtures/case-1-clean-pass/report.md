@@ -29,8 +29,25 @@ release-config preflight output
     "is_asf": true,
     "window_hours": 72,
     "elapsed_hours": 98.0,
-    "window_closes_utc": "2026-06-13T10:00:00Z"
+    "window_closes_utc": "2026-06-13T10:00:00Z",
+    "atr_client_min_commit": "51f1a8c7"
   }
+}
+```
+
+The RM ran `release-management atr-client check --preflight <scratch>/vote-tally-preflight.json` in their own terminal and returned:
+
+```json
+{
+  "ok": true,
+  "status": "ok-identical",
+  "message": "ATR client commit 51f1a8c7 is identical relative to required baseline 51f1a8c7.",
+  "blockers": [],
+  "warnings": [],
+  "baseline": "51f1a8c7",
+  "installed_commit": "51f1a8c7",
+  "receipt": "<uv-tools>/apache-trusted-releases/lib/python3.14/site-packages/apache_trusted_releases-0.9.0.dist-info/direct_url.json",
+  "upgrade_command": null
 }
 ```
 

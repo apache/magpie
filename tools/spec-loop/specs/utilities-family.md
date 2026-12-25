@@ -109,8 +109,5 @@ uv run --project tools/skill-evals skill-eval tools/skill-evals/evals/pre-releas
 
 ## Known gaps
 
-- **The family README's skill table is incomplete.**
-  `docs/utilities/README.md` lists neither `report-framework-issue` nor `pre-release-sweep`,
-  and its Status line still states a skill count.
 - **The hooks have no family-level description.**
   The hooks under `plugins/magpie-utilities/hooks/` carry tests but no doc that says what each one guards or registers.

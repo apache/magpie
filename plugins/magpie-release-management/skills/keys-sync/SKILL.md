@@ -243,6 +243,10 @@ uv run --project <framework>/tools/release-config release-config preflight \
   --skill keys-sync [--fingerprint <fp>] [--keys-url <url>] [--keyserver <host>] > <scratch>/keys-preflight.json
 ```
 
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
+
 It resolves the fingerprint, `keys_file_url` and `keyserver` from the flags, the config's Signing section and the RM's `user.md`,
 and prints `{"ok", "blockers", "warnings", "values"}`.
 Surface `warnings` and carry on.
@@ -389,7 +393,7 @@ The AI-driven part ends with a hand-back artefact containing:
 
 | Symptom | Likely cause | Remediation |
 |---|---|---|
-| Pre-flight blocked — fingerprint not configured | `rm_key_fingerprint` absent from config and overrides | Add it to `<project-config>/release-management-config.md` Signing section or `.apache-magpie-overrides/user.md` |
+| Pre-flight blocked — fingerprint not configured | No fingerprint in `user.md` or the config | Set `release_manager.gpg_fingerprint` in `user.md`, or `rm_key_fingerprint` in the Signing section of `<project-config>/release-management-config.md` |
 | Pre-flight noop — key already in KEYS | Fingerprint present for same UID | No action needed; proceed to `release-rc-cut` |
 | Pre-flight blocked — key rolled | Fingerprint in KEYS but UID changed on keyserver | RM decides: append the new key block or replace; update `rm_key_fingerprint` in config |
 | Pre-flight blocked — KEYS file unreachable | Network issue or incorrect `keys_file_url` | Correct `keys_file_url`; check network/VPN if accessing `dist.apache.org` |

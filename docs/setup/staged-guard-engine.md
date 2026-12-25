@@ -9,6 +9,9 @@
   - [Stage a version](#stage-a-version)
   - [After an update](#after-an-update)
   - [Linked worktrees](#linked-worktrees)
+  - [The framework checkout](#the-framework-checkout)
+  - [Kiro without a snapshot](#kiro-without-a-snapshot)
+  - [Freehand without a snapshot](#freehand-without-a-snapshot)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -22,7 +25,7 @@ never from the project's `.apache-magpie/` snapshot:
 ~/.local/share/apache-magpie/<harness>/agent-guard/<version>/
 ```
 
-`<harness>` is `claude`, `codex`, `copilot` or `grok`.
+`<harness>` is `claude`, `codex`, `copilot`, `freehand`, `grok` or `kiro`.
 The copy holds the engine and every plugin's skills (their guards, `SKILL.md` and other files) of `<version>`,
 and a `STAGED` file recording the version, the source directory, its git commit and the time.
 
@@ -36,8 +39,8 @@ You stage the copy yourself, in your own terminal, from a fresh download of the 
 The agent cannot write there.
 `setup install` and `setup update` print the exact command for your project; this page explains it.
 
-Marketplace installs (the `magpie-agent-guard` plugin) and the framework's own checkout are unchanged:
-they keep loading the engine from the plugin and from the checkout's `tools/`.
+Marketplace installs (the `magpie-agent-guard` plugin) load the engine from the plugin and need no staged copy.
+The Codex and Copilot CLI hooks committed in the framework's own repository load a staged copy too: see [The framework checkout](#the-framework-checkout).
 Junie has its own staged copy, described in [the Junie adapter](../adapters/harnesses/junie.md#isolation).
 
 ## When the hook blocks
@@ -120,3 +123,83 @@ The staging script leaves each harness's `agent-guard` directory, its version di
 
 Nothing is staged per worktree.
 Each worktree's `.apache-magpie/` links to the main checkout's snapshot, so every worktree reads the same version and loads the same staged copy.
+
+## The framework checkout
+
+A clone of `apache/magpie` commits a guard hook for Codex (`.codex/config.toml`) and Copilot CLI (`.github/hooks/magpie.json`).
+Both load the copy that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names, whatever its version, never the checkout's own `tools/`.
+A checkout has no snapshot version to match, so switching branches or pulling a new version keeps the hook working with the copy you staged last.
+
+The hook answers every shell command with a JSON `deny` when `current` is missing or does not name a version, its copy is not staged, `magpie-python` is not installed, or the engine fails to run.
+Only shell commands are blocked: the message says what to run, and you run it in your own terminal, not through the agent.
+
+Before you start Codex or Copilot CLI in a clone of this repository, stage the engine once on each machine.
+Name only the harnesses you use:
+
+```bash
+t="$(mktemp -d)" && git clone --quiet --depth 1 https://github.com/apache/magpie "$t/magpie" \
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" codex copilot; rm -rf "$t"
+```
+
+Then install the launcher if `~/.local/bin/magpie-python` is missing, from the root of the checkout:
+
+```bash
+uv python install 3.14
+t=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/apache/magpie/main/plugins/magpie-setup/launcher/magpie-python -o "$t" \
+  && cmp "$t" plugins/magpie-setup/launcher/magpie-python && install -m 0755 "$t" ~/.local/bin/magpie-python
+```
+
+Codex runs a new or changed hook only after you trust it, so review it in `/hooks` as well.
+A copy you already staged for a snapshot install of the same harness works here as it is.
+The reverse needs care: staging from `main` moves `current`, so a project pinned to another version blocks until you [stage that version](#stage-a-version) again.
+
+Run the staging command again to pick up guard and skill changes from `main`; nothing restages by itself.
+Until you do, the hook applies the guards and the skills' `--caller` names of the staged copy.
+
+To test a change to the engine itself, run its unit tests, or send an event to the checkout's engine directly:
+
+```bash
+echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}' \
+  | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --codex
+```
+
+To try it in a live session, review the change, then run `sh tools/agent-guard/stage-engine.sh codex` from your checkout in your own terminal, and stage from `main` again afterwards.
+
+## Kiro without a snapshot
+
+A Kiro Power or a skill imported on its own has no `.apache-magpie/` snapshot, so the Kiro guard hook
+([template](../../plugins/magpie-setup/templates/kiro-agent-guard-hook.json)) has no snapshot version to match.
+It loads the copy that `~/.local/share/apache-magpie/kiro/agent-guard/current` names, whatever its version,
+and fails closed (exit code 2) when `current` is missing, does not name a version (the same `[0-9][0-9A-Za-z.+-]*` form a snapshot version takes, so it cannot lead outside the staged copies), or names a copy that is not staged.
+The copy's `STAGED` file records where it came from.
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides the staged copy: the hook then loads the engine from that `src` directory.
+
+Stage the copy in your own terminal, from a clone of the release tag you installed
+(`<version>` is the `version` in that tag's `pyproject.toml`):
+
+```bash
+t="$(mktemp -d)" && git clone --quiet --depth 1 --branch <tag> https://github.com/apache/magpie "$t/magpie" \
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" --version <version> kiro; rm -rf "$t"
+```
+
+Or use the SHA-512-verified release source archive, with the `svn-zip` command in [Stage a version](#stage-a-version) and `kiro` as the harness.
+After an upgrade, stage the new tag the same way: `current` moves to it only once the new copy is in place.
+
+## Freehand without a snapshot
+
+Freehand reads its user-only `pre_bash` hook from `~/.freehand/config.json`, so it has no project snapshot from which to load the guard engine.
+The [hook recipe](../../tools/agent-guard/README.md#freehand) loads the copy that `~/.local/share/apache-magpie/freehand/agent-guard/current` names and refuses every command when `current` is missing or invalid, its copy is not staged, `magpie-python` is unavailable, or the engine fails to run.
+`MAGPIE_AGENT_GUARD_SRC`, when set, overrides the staged copy.
+
+Stage the copy in your own terminal from a clone of the release tag you installed (`<version>` is the version in that tag's `pyproject.toml`):
+
+```bash
+t="$(mktemp -d)" && git clone --quiet --depth 1 --branch <tag> https://github.com/apache/magpie "$t/magpie" \
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" --version <version> freehand; rm -rf "$t"
+```
+
+Or use the SHA-512-verified release source archive, with the `svn-zip` command in [Stage a version](#stage-a-version) and `freehand` as the harness.
+After an upgrade, stage the new tag the same way: `current` changes only after the new copy is in place.
+
+The staged copy is protected only by being read-only.
+An agent that can write to your home directory could still change it, so full protection against tampering needs the whole agent inside a sandbox ([`tools/agent-isolation`](../../tools/agent-isolation/), a container or a VM).

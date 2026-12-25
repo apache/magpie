@@ -28,12 +28,11 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Default under the platform temp root, not a hardcoded `/tmp`: a sandboxed run is
-# granted its own scratch directory and cannot write `/tmp`. See fetch_issues.py.
-ROOT = os.environ.get("TRACKER_STATS_CACHE") or os.path.join(tempfile.gettempdir(), "tracker-stats-cache")
+from private_files import cache_root, private_dir, write_text
+
+ROOT = cache_root()
 UPSTREAM = os.environ.get("TRACKER_STATS_UPSTREAM_REPO", "apache/airflow")
 if UPSTREAM in ("", "none", "null"):
     print("TRACKER_STATS_UPSTREAM_REPO is empty/none - skipping PR fetch.")
@@ -41,6 +40,8 @@ if UPSTREAM in ("", "none", "null"):
 
 EXTRA = f"{ROOT}/issue_extra.json"
 OUT = f"{ROOT}/prs.json"
+
+private_dir(ROOT)
 
 with open(EXTRA) as f:
     extra = json.load(f)
@@ -77,8 +78,7 @@ for issue_n, v in extra.items():
     all_prs.update(prs)
 
 # Save the issue_to_prs linkage map alongside
-with open(f"{ROOT}/issue_to_prs.json", "w") as f:
-    json.dump(issue_to_prs, f)
+write_text(f"{ROOT}/issue_to_prs.json", json.dumps(issue_to_prs))
 print(f"unique {UPSTREAM} PRs to fetch: {len(all_prs)}")
 
 # Resume support
@@ -115,11 +115,9 @@ with ThreadPoolExecutor(max_workers=12) as ex:
         cache[str(n)] = data
         done += 1
         if done % 25 == 0:
-            with open(OUT, "w") as f:
-                json.dump(cache, f)
+            write_text(OUT, json.dumps(cache))
             print(f"  {done}/{len(todo)}")
 
-with open(OUT, "w") as f:
-    json.dump(cache, f)
+write_text(OUT, json.dumps(cache))
 errs = sum(1 for v in cache.values() if "error" in v)
 print(f"done: cached {len(cache)} PRs ({errs} errors) → {OUT}")

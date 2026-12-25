@@ -31,7 +31,7 @@ user in `.apache-magpie-overrides/user.md` under
 
 | Backend | Value | Thread attach? | Setup |
 |---|---|---|---|
-| OAuth + `curl` script | `oauth_curl` (**strongly preferred — use this**) | **yes** — via `threadId` (and explicit `In-Reply-To` / `References` headers) | one-time Google OAuth client + refresh-token setup, automated via `uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-setup` — see [`oauth-draft/README.md`](oauth-draft/README.md) |
+| OAuth + `curl` script | `oauth_curl` (**strongly preferred — use this**) | **yes** — via `threadId` (and explicit `In-Reply-To` / `References` headers) | one-time Google OAuth client + refresh-token setup, automated via `uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-setup` — see [`oauth-draft/README.md`](oauth-draft/README.md) |
 | claude.ai Gmail MCP | `claude_ai_mcp` (**discouraged — do not use; see privacy warning**) | **yes** — via `replyToMessageId` (a message ID resolved from the inbound thread) | none — works as soon as the Gmail connector is authenticated on claude.ai, **but silently rewrites embedded URLs into Google tracking redirects (see below)** |
 
 The `oauth_curl` backend is also exposed as an **MCP server**
@@ -236,7 +236,7 @@ fallback ([`threading.md`](threading.md)).
 uv run --project <framework>/tools/maildir maildir-draft-find \
   --maildir <drafts_path> \
   --message-id <each Message-ID of the thread> \
-  --subject "<root subject>" --to <recipient>
+  --subject-file <subject-file> --to <recipient>
 ```
 
 Any result is surfaced to the user before drafting a new one, the same rule as
@@ -250,7 +250,7 @@ Messages carrying the Maildir `T` (trashed) flag are not returned.
 ```bash
 uv run --project <framework>/tools/maildir maildir-draft-create \
   --from <from_address> --to <recipient> --cc <cc> \
-  --subject "Re: <root subject>" --body-file <file> \
+  --subject-file <subject-file> --body-file <file> \
   --maildir <drafts_path> \
   --in-reply-to <Message-ID> --references "<chain>"
 ```

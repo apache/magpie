@@ -208,6 +208,23 @@ def test_no_area_match_makes_everyone_eligible() -> None:
     assert r["primary"]["handle"] == "a" and r["backup"]["handle"] == "b"  # alphabetical tiebreak
 
 
+@pytest.mark.parametrize("path", ["docs/guide.md", "area/kubelet/main.py"])
+def test_slash_label_scores_once_with_or_without_a_matching_path(path: str) -> None:
+    members = [roster.Member("alice", ["docs"]), roster.Member("bob", ["area/kubelet"])]
+    item = score.Item("pr", 17, "t", ["Area/Kubelet"], [path])
+    r = _run(members, item, {}, {})
+    assert r["primary"]["handle"] == "bob" and r["backup"] is None
+    assert r["primary"]["areas_matched"] == ["area/kubelet"]
+    assert r["primary"]["score"] == 3
+
+
+def test_slash_area_is_not_a_label_prefix() -> None:
+    members = [roster.Member("alice", ["docs"]), roster.Member("bob", ["area/kubelet"])]
+    r = _run(members, score.Item("issue", 17, "t", ["area/kubelet-extra"], []), {}, {})
+    assert r["touched_areas"] == []
+    assert r["roster_size"]["eligible"] == 2
+
+
 def test_path_prefix_areas_and_codeowners_count() -> None:
     members = [roster.Member("a", ["src/core/"]), roster.Member("b", ["src/core/"])]
     item = score.Item("pr", 4, "t", [], ["src/core/x.py"])
@@ -253,6 +270,34 @@ def test_codeowners_match_the_code_review_rules(text: str, path: str, owner: str
 def test_codeowners_skip_nested_files_under_a_wildcard_and_email_owners() -> None:
     assert cli.owned_paths("docs/* @docs\n", ["docs/build-app/troubleshooting.md"]) == {}
     assert cli.owned_paths("*.go docs@example.com\n", ["main.go"]) == {}
+
+
+@pytest.mark.parametrize(
+    ("declared", "labels", "area"),
+    [
+        pytest.param("area/kubelet", ["area/kubelet"], [], id="label"),
+        pytest.param("area/kubelet", [], ["AREA/Kubelet"], id="inferred"),
+        pytest.param("src/core/", [], ["SRC/CORE/"], id="inferred-path-prefix"),
+    ],
+)
+def test_propose_matches_slash_areas_on_issues(
+    tmp_path: Path, declared: str, labels: list[str], area: list[str]
+) -> None:
+    cfg = _cfg(tmp_path, [("alice", ["docs"], 5), ("bob", [declared], 5)])
+    (tmp_path / "routing-issue-17.json").write_text(
+        json.dumps({"title": "t", "labels": [{"name": label} for label in labels]})
+    )
+    for handle in ("alice", "bob"):
+        (tmp_path / f"routing-load-{handle}.json").write_text("[]")
+    args = _args(
+        tmp_path, cfg, target="issue:17", saved_dir=tmp_path, area=area, no_codeowners=True, injection=None
+    )
+    r = cli.propose(args)
+    assert r["touched_areas"] == [declared]
+    assert r["primary"]["areas_matched"] == [declared]
+    assert r["roster_size"]["eligible"] == 1
+    assert r["primary"]["handle"] == "bob" and r["primary"]["score"] == 3
+    assert r["backup"] is None
 
 
 def test_propose_asks_for_reads_then_scores(tmp_path: Path) -> None:
@@ -324,3 +369,19 @@ def test_propose_prefers_the_github_directory_when_it_exists(tmp_path: Path) -> 
     args.codeowners_missing = []
     r = cli.propose(args)
     assert "needs" not in r and r["primary"]["codeowner_paths"] == 1
+
+
+def test_propose_skips_the_history_of_a_path_the_read_refuses(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, [("bob", ["component:scheduler"], 5)])
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    args = _args(tmp_path, cfg, target="pr:42", saved_dir=saved, area=[], no_codeowners=True, injection=None)
+    files = [{"path": p} for p in ("a/$(x).py", "a b.py", "-x.py", "a/b.py")]
+    (saved / "routing-pr-42.json").write_text(json.dumps({"title": "fix", "labels": [], "files": files}))
+    reads = [n for n in cli.propose(args)["needs"] if n["op"] == "commits-by-path"]
+    assert [n["params"] for n in reads] == [["a/b.py"]]
+    (saved / reads[0]["save"]).write_text("bob\n")
+    (saved / "routing-load-bob.json").write_text("[]")
+    result = cli.propose(args)
+    assert result["paths_without_history"] == 3
+    assert result["primary"]["handle"] == "bob"

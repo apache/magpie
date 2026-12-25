@@ -105,6 +105,8 @@ FORBIDDEN_ALLOW_READ = {
     "~/.ssh",
     "~/.netrc",
     "~/.git-credentials",
+    # The PonyMail MCP server's session cookie.
+    "~/.ponymail-mcp",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -153,50 +155,62 @@ ALLOWED_READ_SUBPATHS = {
 # settings carry any vetted-op rule. The `~` base is the only spelling the
 # skills use, and the agent-guard `vetted-ops-spelling` guard refuses others.
 VETTED_OPS_BASE = "~/.claude/magpie/vetted-ops"
-VETTED_OP_READ_LAUNCHERS = ("uv run --project", "uvx --from")
-REQUIRED_VETTED_OP_READ_ALLOW = tuple(
-    f"Bash({launcher} {VETTED_OPS_BASE} vetted-op-read *)" for launcher in VETTED_OP_READ_LAUNCHERS
+# Every dispatcher starts through the launcher, which runs uv on the protected
+# cache under ~/.local/share/apache-magpie (docs/designs/2026-12-08-vetted-ops-uv-cache.md).
+# The old `uv run --project` / `uvx --from` forms use the sandbox-writable
+# ~/.cache/uv, so they are reported rather than accepted.
+VETTED_OPS_LAUNCHER = f"{VETTED_OPS_BASE}/launcher/vetted-op"
+# The old direct-uv spellings of a vetted-ops launch, for the stale-form finding.
+VETTED_OPS_UV_RUNNERS = (("uv", "run", "--project"), ("uvx", "--from"), ("uv", "tool", "run", "--from"))
+# The protected cache the launcher runs uv on: the sandbox must not write it.
+VETTED_OPS_UV_CACHE_DENY = "Edit(~/.local/share/apache-magpie/**)"
+REQUIRED_VETTED_OP_READ_ALLOW = (f"Bash({VETTED_OPS_LAUNCHER} vetted-op-read *)",)
+# The label dispatcher adds or removes one upstream label and refuses every
+# guarded one (a label that starts CI, merges, releases or deploys), so it is
+# the one write dispatcher the floor may allow. Not required: a project that
+# leaves it out keeps every label change behind a prompt.
+VETTED_OP_LABEL_ALLOW = f"Bash({VETTED_OPS_LAUNCHER} vetted-op-label *)"
+VETTED_OP_LABEL_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-label *",)
+VETTED_OP_LABEL_SAMPLE_COMMANDS = (
+    f"{VETTED_OPS_LAUNCHER} vetted-op-label --caller sandbox-lint pr-add-label 1 sandbox-lint",
 )
-# Sample read commands an ask rule is matched against, for both launchers and
-# both bases: the literal `~`, and a resolved absolute home, which an agent
-# without the spelling guard may still produce.
+# Sample read commands an ask rule is matched against, for both bases: the
+# literal `~`, and a resolved absolute home, which an agent without the
+# spelling guard may still produce.
 VETTED_OP_READ_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {base} vetted-op-read --caller sandbox-lint pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
+    f"{base}/launcher/vetted-op vetted-op-read --caller sandbox-lint pr-view"
     for base in (VETTED_OPS_BASE, "/home/sandbox-lint/.claude/magpie/vetted-ops")
 )
-# Sample write commands, one per write dispatcher and launcher. Both run outside
-# the sandbox once excluded, so each must still match an `ask` rule: ask beats
+# Sample write commands, one per write dispatcher, plus the launcher with no
+# entry point (it then runs the write dispatcher). Each runs outside the
+# sandbox once excluded, so it must still match an `ask` rule: ask beats
 # allow, and the prompt is then the gate on every remote mutation.
-VETTED_OP_WRITE_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
-    for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
-    for launcher in VETTED_OP_READ_LAUNCHERS
+VETTED_OP_WRITE_SAMPLE_COMMANDS = (
+    *(
+        f"{VETTED_OPS_LAUNCHER} {name} --caller sandbox-lint pr-add-label 1 sandbox-lint"
+        for name in ("vetted-op-tracker", "vetted-op-tracker-batch", "vetted-op-git", "vetted-op")
+    ),
+    f"{VETTED_OPS_LAUNCHER} --caller sandbox-lint pr-add-label 1 sandbox-lint",
 )
 # `vetted-op-grant add` writes the policy and its approved copy: excluded so it
 # can, and approved only through its prompt, which names every grant it adds.
 # Its `plan` is a read that runs in the sandbox, so only `add` is excluded.
-VETTED_OP_GRANT_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
-VETTED_OP_GRANT_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-grant add sandbox-lint:pr-view"
-    for launcher in VETTED_OP_READ_LAUNCHERS
-)
-# The unprompted private-tracker batch dispatcher, one sample per launcher. It
-# runs only a checked manifest of private-tracker writes, and only under a
-# policy that sets `[approval] private_tracker_writes = "none"`, so it is the
-# one write dispatcher an adopter may put in `allow`; excluded, it must still
-# match `ask` or `allow`. `vetted-op-tracker-batch` (which also runs `batch`
+VETTED_OP_GRANT_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-grant add *",)
+VETTED_OP_GRANT_SAMPLE_COMMANDS = (f"{VETTED_OPS_LAUNCHER} vetted-op-grant add sandbox-lint:pr-view",)
+# The unprompted private-tracker batch dispatcher. It runs only a checked
+# manifest of private-tracker writes, and only under a policy that sets
+# `[approval] private_tracker_writes = "none"`, so it is the one write
+# dispatcher an adopter may put in `allow`; excluded, it must still match
+# `ask` or `allow`. `vetted-op-tracker-batch` (which also runs `batch`
 # policies) stays with the write dispatchers above: ask, never allow.
-VETTED_OP_BATCH_SAMPLE_COMMANDS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json"
-    for launcher in VETTED_OP_READ_LAUNCHERS
+VETTED_OP_BATCH_SAMPLE_COMMANDS = (
+    f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch-unprompted --caller sandbox-lint --expect 0 m.json",
 )
 # Spellings that name a dispatcher: `vetted-op ` carries its trailing space so
 # the `vetted-ops` path segment alone does not count.
 VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op-read",
+    "vetted-op-label",
     "vetted-op-tracker",
     "vetted-op-git",
     "vetted-op-cloud",
@@ -204,9 +218,7 @@ VETTED_OP_DISPATCHER_NAMES = (
     "vetted-op ",
 )
 # The dispatcher may read cloud state only at the fixed, protected install.
-VETTED_OP_CLOUD_EXCLUSIONS = tuple(
-    f"{launcher} {VETTED_OPS_BASE} vetted-op-cloud *" for launcher in VETTED_OP_READ_LAUNCHERS
-)
+VETTED_OP_CLOUD_EXCLUSIONS = (f"{VETTED_OPS_LAUNCHER} vetted-op-cloud *",)
 # The tamper protection that makes the unprompted read safe to allow.
 REQUIRED_VETTED_OPS_DENY = (
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
@@ -263,6 +275,17 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.netrc)",
     # git's plain-text credential store (`credential.helper store`).
     "Read(~/.git-credentials)",
+    "Read(~/.config/git/credentials)",
+    # The Hugging Face client's saved tokens.
+    "Read(~/.cache/huggingface/token)",
+    "Read(~/.cache/huggingface/stored_tokens)",
+    # They sit under the `~/.cache/` write grant, so writes need a deny too.
+    "Edit(~/.cache/huggingface/token)",
+    "Edit(~/.cache/huggingface/stored_tokens)",
+    # uv's credentials store (`uv auth login`).
+    "Read(~/.local/share/uv/credentials/**)",
+    # The PonyMail MCP server's session cookie.
+    "Read(~/.ponymail-mcp/**)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",
@@ -289,6 +312,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Edit(~/.config/uv/**)",
     "Read(~/.azure/**)",
     "Edit(~/.azure/**)",
+    "Read(~/.freehand/**)",
+    "Edit(~/.freehand/**)",
     "Read(//**/.env)",
     "Read(//**/.env.local)",
     "Read(//**/.env.*.local)",
@@ -339,6 +364,17 @@ HOOK_MANAGER_HOMES = (
 )
 # END generated by tools/dev/sync-hook-managers.py
 REQUIRED_PERMISSIONS_DENY |= {f"Edit({h[2]}/**)" for h in HOOK_MANAGER_HOMES}
+
+# Other caches under the `~/.cache/` write grant that programs outside the
+# sandbox load code from: Corepack's package managers, and the gitstatus
+# binary and prompt scripts that Powerlevel10k loads when a shell starts.
+HOST_CODE_CACHE_DENY = {
+    "Edit(~/.cache/node/**)",
+    "Edit(~/.cache/gitstatus/**)",
+    "Edit(~/.cache/p10k-*)",
+    "Edit(~/.cache/p10k-*/**)",
+}
+REQUIRED_PERMISSIONS_DENY |= HOST_CODE_CACHE_DENY
 
 # pnpm keeps the package-manager versions it downloads (PNPM_HOME/.tools), its
 # metadata cache and its package store outside the project: ~/Library/... on
@@ -410,16 +446,24 @@ ALL_UNIX_SOCKETS_DENY_READ = (
 )
 
 # Paths inside a directory a shipped allowRead entry opens that still hold
-# credentials: gpg's secret keys under `~/.gnupg/`. Each must be in denyRead
-# whenever an allowRead entry covers it, and no allowRead entry may name it
-# or a path inside it.
+# credentials: gpg's secret keys under `~/.gnupg/`, git's second credential
+# file, uv's credentials store and the Hugging Face tokens. Each must be in
+# denyRead whenever an allowRead entry covers it, and no allowRead entry may
+# name it or a path inside it.
 CLOUD_CREDENTIAL_DIRS = (
     "~/.config/apache-magpie/cloud",
     "~/.config/gcloud",
     "~/.aws",
     "~/.azure",
 )
-NESTED_CREDENTIAL_DENY_READ = ("~/.gnupg/private-keys-v1.d", *CLOUD_CREDENTIAL_DIRS)
+NESTED_CREDENTIAL_DENY_READ = (
+    "~/.gnupg/private-keys-v1.d",
+    "~/.config/git/credentials",
+    "~/.local/share/uv/credentials",
+    "~/.cache/huggingface/token",
+    "~/.cache/huggingface/stored_tokens",
+    *CLOUD_CREDENTIAL_DIRS,
+)
 
 # Settings that switch a control off wholesale, whichever layer sets them. A
 # local file may add personal entries; it may not add one of these.
@@ -445,20 +489,17 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
     {
         "gh *",
         "roborev *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
+        # One launcher form per dispatcher. `vetted-op-checks` runs inside the
+        # sandbox and is never excluded.
+        f"{VETTED_OPS_LAUNCHER} vetted-op-read *",
+        *VETTED_OP_LABEL_EXCLUSIONS,
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-tracker-batch-unprompted *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op-git *",
         *VETTED_OP_CLOUD_EXCLUSIONS,
         *VETTED_OP_GRANT_EXCLUSIONS,
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+        f"{VETTED_OPS_LAUNCHER} vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         CVE_TOOL_EXCLUSION,
         "~/.claude/scripts/magpie-run-evals.sh *",
@@ -617,6 +658,20 @@ def _read_project_exclusions(project_root: Path | None) -> tuple[frozenset[str],
     return frozenset(s for s in (line.strip() for line in lines) if s and not s.startswith("#")), None
 
 
+def _is_direct_uv_vetted_ops_launch(command: str) -> bool:
+    """Whether ``command`` starts a vetted-ops dispatcher with ``uv``/``uvx``
+    pinned to the stable path, instead of through the launcher.
+
+    Either base spelling counts: the literal ``~`` and a resolved absolute home.
+    """
+    words = command.strip().split()
+    for runner in VETTED_OPS_UV_RUNNERS:
+        n = len(runner)
+        if tuple(words[:n]) == runner and len(words) > n:
+            return words[n].rstrip("/").endswith("/.claude/magpie/vetted-ops")
+    return False
+
+
 def _is_allowed_exclusion(entry: str, allowed: frozenset[str]) -> bool:
     """``entry`` is an allowed exclusion or a narrowing of one: the same
     command with more of its arguments named (``gh auth *`` under ``gh *``)."""
@@ -744,6 +799,23 @@ def _allowed_read_subpath(path: str) -> bool:
     return any(_under(path, _normalise(allowed)) for allowed in ALLOWED_READ_SUBPATHS)
 
 
+def _glob_reaches(entry: str, target: str) -> bool:
+    """Whether a glob ``entry`` can match ``target``, a directory above it or a
+    path inside it, compared segment by segment (``~/*`` matches ``~/.ssh``).
+    An absolute pattern (``/Users/*/.ssh``) is compared with the real home path.
+    Entries without a glob are compared as paths instead."""
+    if not _has_glob(entry):
+        return False
+    if entry.startswith("/") and target.startswith("~/"):
+        target = _normalise(os.path.expanduser("~")) + target[1:]
+    for given, wanted in zip(entry.split("/"), target.split("/"), strict=False):
+        if given == "**":
+            return True
+        if not fnmatch.fnmatchcase(wanted, given):
+            return False
+    return True
+
+
 def _deny_covers(entry: str, target: str) -> bool:
     """Whether a denyRead ``entry`` hides ``target``: the entry is the target
     or an ancestor of it, segment by segment (globs allowed; a ``<uid>``
@@ -849,8 +921,9 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     - The floor holds every ``deny`` and ``ask``: a local rule can only add, and
       nobody's local file can weaken a protective rule.
     - The floor's only ``allow`` entries are MCP tools, derived from the
-      families the project adopted (``setup`` writes them), and the
-      ``vetted-op-read`` pair a vetted-ops project must never be prompted for;
+      families the project adopted (``setup`` writes them), the
+      ``vetted-op-read`` launcher rule a vetted-ops project must never be prompted for,
+      and the ``vetted-op-label`` launcher rule, which refuses every guarded label;
       every other allow is a local convenience.
     - The local template carries no MCP allows (they come from the family
       registry for families installed on one machine) and no scalar the floor
@@ -862,11 +935,16 @@ def split_errors(floor: dict[str, Any], local: dict[str, Any]) -> list[str]:
     perms_local = local.get("permissions", {}) or {}
     for rule in perms_floor.get("allow", []) or []:
         if not (
-            isinstance(rule, str) and (rule.startswith("mcp__") or rule in REQUIRED_VETTED_OP_READ_ALLOW)
+            isinstance(rule, str)
+            and (
+                rule.startswith("mcp__")
+                or rule in REQUIRED_VETTED_OP_READ_ALLOW
+                or rule == VETTED_OP_LABEL_ALLOW
+            )
         ):
             errors.append(
                 f"floor permissions.allow: {rule!r} is neither a derived MCP tool nor the vetted-op-read "
-                "pair; move it to the local template"
+                "or vetted-op-label launcher rule; move it to the local template"
             )
     for key in ("deny", "ask"):
         for rule in perms_local.get(key, []) or []:
@@ -946,6 +1024,12 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
 
     if sandbox.get("enabled") is not True:
         errors.append("sandbox.enabled: must be true")
+    if sandbox.get("enableWeakerNestedSandbox"):
+        errors.append(
+            "sandbox.enableWeakerNestedSandbox: must not be set (it drops most of the sandbox's isolation)"
+        )
+    if settings.get("disableAllHooks"):
+        errors.append("disableAllHooks: must not be set (it switches off agent-guard and every other hook)")
 
     fs_settings = sandbox.get("filesystem")
     perms_settings = settings.get("permissions")
@@ -1078,7 +1162,13 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         errors.append(project_exclusions_error)
     allowed_exclusions = EXCLUDED_COMMAND_ALLOWLIST | project_exclusions
     for entry in sandbox.get("excludedCommands", []) or []:
-        if isinstance(entry, str) and not _is_allowed_exclusion(entry, allowed_exclusions):
+        if isinstance(entry, str) and _is_direct_uv_vetted_ops_launch(entry):
+            errors.append(
+                f"sandbox.excludedCommands: {entry!r} starts vetted-ops through uv directly, which "
+                "runs it from the sandbox-writable ~/.cache/uv; exclude the launcher form "
+                f"'{VETTED_OPS_LAUNCHER} <entry-point> *' instead (docs/designs/2026-12-08-vetted-ops-uv-cache.md)"
+            )
+        elif isinstance(entry, str) and not _is_allowed_exclusion(entry, allowed_exclusions):
             errors.append(
                 f"sandbox.excludedCommands: {entry!r} is not on the exclusion allowlist; an excluded "
                 "command runs outside the sandbox, so only the framework's own exclusions are accepted. "
@@ -1108,8 +1198,10 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 )
 
         allow_read = _normalised_set(fs.get("allowRead", []) or [])
+        # Absolute spellings of home paths count as their `~` form.
+        read_home = {_tilde_form(e) for e in allow_read}
         for forbidden in FORBIDDEN_ALLOW_READ:
-            if _normalise(forbidden) in allow_read:
+            if _normalise(forbidden) in read_home:
                 errors.append(
                     f"sandbox.filesystem.allowRead: must not contain {forbidden!r} (credential/root path)"
                 )
@@ -1117,7 +1209,7 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         # `~/.ssh/id_ed25519` hands over the key although it is not `~/.ssh`.
         # `~/` and `/` stay exact-match only, since every path is under them,
         # and the Docker CLI sub-trees are the one intended exception.
-        for entry in allow_read:
+        for entry in read_home:
             for forbidden in FORBIDDEN_ALLOW_READ:
                 root = _normalise(forbidden)
                 if root in ("~", "/") or entry == root:
@@ -1147,6 +1239,26 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                     errors.append(
                         f"sandbox.filesystem.denyRead: must contain {nested!r}, since allowRead "
                         f"{entry!r} would otherwise open it (credential path)"
+                    )
+
+        # The sandbox also takes globs, which name a credential path without
+        # spelling it.
+        for key, credential_roots in (
+            ("allowRead", (*FORBIDDEN_ALLOW_READ, *NESTED_CREDENTIAL_DENY_READ)),
+            ("allowWrite", FORBIDDEN_ALLOW_WRITE),
+        ):
+            for entry in sorted({_tilde_form(e) for e in _normalised_set(fs.get(key, []) or [])}):
+                if key == "allowRead" and _allowed_read_subpath(entry):
+                    continue
+                reached = sorted(
+                    root
+                    for root in map(_normalise, credential_roots)
+                    if root not in ("~", "/") and _glob_reaches(entry, root)
+                )
+                if reached:
+                    errors.append(
+                        f"sandbox.filesystem.{key}: {entry!r} is a pattern that matches {reached[0]!r} "
+                        "(credential path); name the directories you need"
                     )
 
         allow_write = _normalised_set(fs.get("allowWrite", []) or [])
@@ -1240,12 +1352,14 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
             )
             if bare or (inner is not None and _runs_anything(inner, writable)):
                 errors.append(f"permissions.allow: {rule!r} approves every shell command without a prompt")
-            if (
-                inner is not None
-                and inner.split()
-                and inner.split()[:2] == ["gh", "api"]
-                and (len(inner.split()) == 2 or inner.split()[2] in ("*", "graphql"))
-            ):
+            # Claude Code's legacy prefix form `cmd:*` means the same as `cmd *`.
+            words = (inner[:-2] + " *" if inner.endswith(":*") else inner).split() if inner else []
+            if words in (["gh"], ["gh", "*"]):
+                errors.append(
+                    f"permissions.allow: {rule!r} approves every gh command without a prompt, writes "
+                    "included; allow the read subcommands one by one"
+                )
+            if words[:2] == ["gh", "api"] and (len(words) == 2 or words[2] in ("*", "graphql")):
                 errors.append(
                     f"permissions.allow: {rule!r} approves `gh api` calls that can write "
                     "(a GraphQL mutation, or any REST method) without a prompt; "
@@ -1362,7 +1476,7 @@ def _vetted_op_read_rules(
     errors: list[str] = []
     allow = set(perms.get("allow", []) or [])
     # Cloud reads reach the maintainer's provider login. Require the exact
-    # pair in ask, or the same narrow rules in allow after catalogue review.
+    # rule in ask, or the same narrow rules in allow after catalogue review.
     # A blanket uv/uvx allow never counts as a reviewed cloud grant.
     if any("vetted-op-cloud" in c for c in [*bash_rules, *excluded]):
         for entry in VETTED_OP_CLOUD_EXCLUSIONS:
@@ -1397,6 +1511,15 @@ def _vetted_op_read_rules(
                 f"permissions.deny: must contain {required!r} "
                 "(tamper protection for the vetted-ops catalogue, fixed path and policy)"
             )
+    if (
+        any("/launcher/vetted-op" in c for c in [*bash_rules, *excluded])
+        and VETTED_OPS_UV_CACHE_DENY not in deny
+    ):
+        errors.append(
+            f"permissions.deny: must contain {VETTED_OPS_UV_CACHE_DENY!r} where the vetted-ops launcher is "
+            "configured (the launcher runs uv on the protected cache under it; a cache the sandbox can "
+            "write lets a sandboxed command change what the dispatcher runs outside it)"
+        )
     return errors
 
 
@@ -1438,6 +1561,18 @@ def _vetted_op_writes_prompt(perms: dict[str, Any], ask: set[str], excluded: lis
                 f"permissions.ask: must contain a rule matching {command.split(' --caller')[0]!r} "
                 f"(sandbox.excludedCommands {excluded_by[0]!r} runs it outside the sandbox; "
                 "ask, or allow only where the policy sets private_tracker_writes = 'none')"
+            )
+    # The label dispatcher may be allowed (it refuses guarded labels) or asked;
+    # excluded with neither, its approval is left to chance.
+    for command in VETTED_OP_LABEL_SAMPLE_COMMANDS:
+        if any(_bash_rule_matches(rule, command) for rule in [*ask, *allow]):
+            continue
+        excluded_by = [entry for entry in excluded if fnmatch.fnmatchcase(command, entry)]
+        if excluded_by:
+            errors.append(
+                f"permissions.allow: must contain {VETTED_OP_LABEL_ALLOW!r}, or permissions.ask a rule matching "
+                f"{command.split(' --caller')[0]!r} (sandbox.excludedCommands {excluded_by[0]!r} runs it "
+                "outside the sandbox)"
             )
     return errors
 

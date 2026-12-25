@@ -10,15 +10,15 @@ The label is the signal; no note is posted, except the ✅ flip when the PR carr
 **Golden rule 1b: never mark ready while workflow approval is pending.** Read the live state, then guard:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save runs-head-<N>.json runs-at-head <head_sha>
 uv run --project <framework>/tools/pr-management pr-management triage guard mark-ready --pr <N> --head <head_sha> --saved-dir <workspace>/saved
 ```
 
 - `proceed: true` → apply the label:
 
   ```bash
-  uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label --caller pr-management-triage pr-add-label <N> "ready for maintainer review"
   ```
 
   then, when `details.fold_flip` is set, deliver the ✅ note ([`deliver-note.md`](deliver-note.md), action `ready`), which also unassigns the author.
@@ -29,6 +29,6 @@ It checks the repository the write actually reaches: `pr-add-label` writes to th
 The policy is the one the dispatcher would use: the committed policy wins over a personal layer, and a `--policy-from` checkout must be one the operator's own `operator-git.toml` lists — the guard checks that before it reads anything there, and stops the write when it cannot.
 A label the policy's `[values] upstream_labels` does not list exits `5`: handle it with the [unlisted-value ask](../unlisted-value-ask.md), not by retrying around it.
 Any other refusal exits `3`.
-The usual cause is an approved policy copy older than the policy that grants `pr-add-label` to this caller: stop the label action, run `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read approval-status`, and when it reports `"approved": false` give the user the re-approval `cp` from [the prerequisites](../prerequisites.md#1c-the-vetted-ops-policy-is-approved-non-blocking).
+The usual cause is an approved policy copy older than the policy that grants `pr-add-label` to this caller: stop the label action, run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read approval-status`, and when it reports `"approved": false` give the user the re-approval `cp` from [the prerequisites](../prerequisites.md#1c-the-vetted-ops-policy-is-approved-non-blocking).
 Never retry with another `--caller`, and never fall back to `gh pr edit`.
 If the label does not exist on the repo, stop and surface it: this action's sole purpose is the label, so there is no graceful degradation.

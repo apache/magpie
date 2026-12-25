@@ -50,13 +50,15 @@ uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target p
 ```
 
 Spell the path exactly so, with the literal `~`: the agent-guard [`vetted-ops-spelling`](../agent-guard/README.md#guards) guard refuses an expanded home path or a checkout path.
-`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at the installed version every session, so the sandbox exclusion names a fixed path instead of a wildcard where the version sits.
+`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances it on upgrade and keeps it in place when a project loads an older version.
+The sandbox exclusion can therefore name a fixed path.
 A `*` there would also match spaces, letting a command with extra `uv` options spliced in at that position (`--with <any package>`, a second `--from`) run outside the sandbox.
 Other harnesses use the installed plugin directory, for example `~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/<version>/tools/adversarial-review`.
 
 With `--target pr:<N>`, pass `--repo` whenever `--repo-dir` is not a checkout of the PR's repository, such as an exported PR head: without it, `gh` infers the repository from the git remotes of `--repo-dir`, and an export has none.
 
 `run` reads the reviewer list from `adversarial-review.md` (`.apache-magpie-local/` first, then `.apache-magpie-overrides/`, under `--project-root`), or from `--reviewers codex,copilot`.
+A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error: it is not your personal choice, and a project's reviewers belong in `.apache-magpie-overrides/`.
 The model running the harness is skipped; `--self none` turns that off.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.
@@ -115,13 +117,13 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 
 ### Files and hosts each reviewer can reach
 
-Each of these four reviewers runs with `--repo-dir` as its working directory.
+`pi` and `codex` run from a new empty directory and read the tree at the path the prompt names; `grok` and `antigravity` run with `--repo-dir` as their working directory.
 "Not restricted by this tool" means the command line this tool builds sets no limit there; the CLI's own settings may.
 
 | Reviewer | Files | Hosts |
 |---|---|---|
-| `pi` | Its `read`, `grep`, `find` and `ls` tools, starting in `--repo-dir`; the prompt arrives on stdin. Paths outside `--repo-dir`: not restricted by this tool. | The model provider configured under `~/.pi/agent`. The session has no shell, web, MCP or extension tool, so the model has no tool that makes a request. The CLI's own connections: not restricted by this tool. |
-| `codex` | `-C <repo-dir>` under `-s read-only`, which blocks writes, not reads: any file your user can read. | The model provider configured under `~/.codex`. The read-only sandbox blocks network access for the commands it runs, and `-c mcp_servers={}` starts no MCP server. The CLI's own connections: not restricted by this tool. |
+| `pi` | Its `read`, `grep`, `find` and `ls` tools, reading the tree at the path the prompt names; the prompt arrives on stdin. Paths outside `--repo-dir`: not restricted by this tool. | The model provider configured under `~/.pi/agent`. The session has no shell, web, MCP or extension tool, so the model has no tool that makes a request. The CLI's own connections: not restricted by this tool. |
+| `codex` | The tree at the path the prompt names, read from a new empty directory (no `-C`) under `-s read-only`, which blocks writes, not reads: any file your user can read. | The model provider configured under `~/.codex`. The read-only sandbox blocks network access for the commands it runs, and `-c mcp_servers={}` starts no MCP server. The CLI's own connections: not restricted by this tool. |
 | `grok` | `read_file`, `grep` and `list_dir`, which are not confined to `--repo-dir`: any file your user can read. It also reads the brief from its temporary directory. | The model provider configured under `~/.grok`. `--disable-web-search`, `--deny WebFetch` and `--deny MCPTool` leave the model no tool that makes a request; its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
 | `antigravity` | Its workspace, which is `--repo-dir` or an enclosing git work tree, while `allowNonWorkspaceAccess` stays `false` in `~/.gemini/antigravity-cli/settings.json`; with it `true`, not restricted by this tool. | The model provider behind the sign-in cached under `~/.gemini/antigravity-cli`. Headless plan mode denies web fetches and MCP calls unless your `permissions.allow` pre-approves them; under `proceed-in-sandbox` its commands run in the terminal sandbox, which reaches no network. Its MCP servers stay connected. The CLI's own connections: not restricted by this tool. |
 

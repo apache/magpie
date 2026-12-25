@@ -69,8 +69,9 @@ the remaining items are per-tracker. Each tracker gets:
    - a recent merged/open PR touches the same file + function the
      report cites and its title/body matches the vulnerability
      class (e.g. "fix XSS in …", "escape … input", "validate
-     …"), found via `gh search prs --repo <upstream> -- <path>
-     <vuln-keyword>` (≤ 2 calls per tracker, mirrors the Step 4
+     …"), found via `gh search prs --repo <upstream> -- '<path>'
+     <vuln-keyword>`, only for a path made of letters, digits and `. _ / -`
+     that does not start with `-` (≤ 2 calls per tracker, mirrors the Step 4
      `@`-mention routing budget);
    - the *PR with the fix* body field is empty but a sibling
      tracker's PR — surfaced by Step 2's cross-reference search —
@@ -120,8 +121,8 @@ the remaining items are per-tracker. Each tracker gets:
    ([procedure](release-check.md)). The tag list comes from this skill's vetted read, never the clone:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage tags <prefix>
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage release-list
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage tags <prefix>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage release-list
    ```
 
    Step 3 reads the verdict; without a clone or a path to name, the verdict is `unknown` and changes nothing.
@@ -131,7 +132,7 @@ the remaining items are per-tracker. Each tracker gets:
    Take the commit that was read (`git -C <clone> rev-parse HEAD`) and ask upstream how far behind its default branch that commit is:
 
    ```bash
-   uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage compare-behind <default-branch> <commit>
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage compare-behind <default-branch> <commit>
    ```
 
    - `behind_by` and `ahead_by` are both `0`: the verdict is `current`.
@@ -162,10 +163,10 @@ Subagents run only the genuinely per-tracker searches (item 3, item 6) and never
 A subagent limited to vetted reads (or any read on a non-GitHub tracker) makes those searches under this skill's own caller:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage repo-pr-search "<words>"
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage repo-code-search "<identifier>"
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage cr-path-commits <repo-path>
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage issue-search "<key>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage repo-pr-search "<words>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage repo-code-search "<identifier>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage cr-path-commits <repo-path>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage issue-search "<key>"
 ```
 
 `repo-pr-search` covers the item 3 upstream searches, and `issue-search` the item 6 cross-reference search and the [Step 2.6](security-model-and-precedents.md) precedent search; neither takes a `:` qualifier, so filter the returned `state` and `labels` instead of passing `--state` or `--label`.
@@ -218,7 +219,7 @@ Record a skipped tracker as `skip-awaiting-reaction` with the proposal's `create
 Where the item 1 batch is not at hand (a gatherer limited to vetted reads, or a chained run deciding which trackers still lack a proposal), read them through vetted-ops:
 
 ```bash
-uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-triage --save triage-replies.json issue-triage-replies "<needs-triage label>"
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-triage --save triage-replies.json issue-triage-replies "<needs-triage label>"
 ```
 
 It prints one JSON line per open tracker carrying the label: `number`, `title`, `url`, `updated_at`, the latest comment carrying both markers above as `proposal` (`null` when there is none) and every comment after it as `replies`, each with `author`, `author_association`, `created_at`, `url` and `body`.

@@ -122,6 +122,60 @@ def test_diff_for_branch_runs_no_textconv_filter(git_repo, tmp_path):
     assert not marker.exists()
 
 
+def test_diff_for_branch_shows_a_submodule_as_its_changed_pointer(git_repo, tmp_path):
+    """The diff names the old and new submodule commit and starts nothing in the submodule."""
+    identity = {
+        f"GIT_{who}_{what}": "t@example.invalid"
+        for who in ("AUTHOR", "COMMITTER")
+        for what in ("NAME", "EMAIL")
+    }
+
+    def git(repo, *args):
+        return subprocess.run(
+            ["git", "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, **identity},
+        ).stdout.strip()
+
+    library = tmp_path / "library"
+    library.mkdir()
+    git(library, "init", "-q", "-b", "main")
+    (library / "f").write_text("a\n", encoding="utf-8")
+    git(library, "add", "f")
+    git(library, "commit", "-qm", "a")
+    git(git_repo, "submodule", "add", "-q", str(library), "sub")
+    git(git_repo, "commit", "-qm", "add sub")
+    git(git_repo, "branch", "with-sub")
+    sub = git_repo / "sub"
+    old = git(sub, "rev-parse", "HEAD")
+    (sub / "f").write_text("b\n", encoding="utf-8")
+    git(sub, "commit", "-qam", "b")
+    new = git(sub, "rev-parse", "HEAD")
+    git(git_repo, "commit", "-qm", "bump", "sub")
+    marker = tmp_path / "marker"
+    external = tmp_path / "external.sh"
+    external.write_text(f'#!/bin/sh\ntouch "{marker}"\n', encoding="utf-8")
+    external.chmod(0o755)
+    git(git_repo, "config", "diff.submodule", "diff")
+    git(sub, "config", "diff.external", str(external))
+
+    diff = diff_for_branch(git_repo, "with-sub")
+    assert f"-Subproject commit {old}" in diff and f"+Subproject commit {new}" in diff
+    assert not marker.exists()
+    # A plain `git diff` in the pinned environment, as a reviewer may run it.
+    plain = subprocess.run(
+        ["git", "-C", str(git_repo), "diff", "with-sub...HEAD"],
+        env=pinned_git_env(os.environ),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert f"+Subproject commit {new}" in plain
+    assert not marker.exists()
+
+
 def test_pinned_git_env_drops_git_variables_and_overrides_repository_config(git_repo):
     subprocess.run(["git", "-C", str(git_repo), "config", "core.sshCommand", "other"], check=True)
     env = pinned_git_env({**os.environ, "GIT_DIR": "/elsewhere", "GIT_CONFIG_COUNT": "9"})

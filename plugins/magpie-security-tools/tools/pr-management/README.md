@@ -59,7 +59,7 @@ Run it from the adopter repo root (or pass `--project-root`).
 ### `triage preflight` — Step 0 checks 2–3
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save preflight.json gql-pr-triage-preflight
 uv run --project <framework>/tools/pr-management pr-management triage preflight --saved-dir <workspace>/saved
 ```
 
@@ -70,10 +70,10 @@ Prints `{ok, viewer, permission, blocking, missing_labels, warnings}`: `ok` is f
 The skill first saves the sweep and the once-per-session reads:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save triage-pages.json gql-pr-triage-open
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save action-required.json runs-action-required
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save main-failures.json gql-main-recent-failures
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage --save team-members.txt team-members <committers-team-slug>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save triage-pages.json gql-pr-triage-open
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save action-required.json runs-action-required
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save main-failures.json gql-main-recent-failures
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage --save team-members.txt team-members <committers-team-slug>
 ```
 
 then classifies:
@@ -169,8 +169,8 @@ The read-only command does not remove history or repeat an action.
 The skill saves the reads, from the [pr-management-stats reads](https://github.com/apache/magpie/blob/main/tools/vetted-ops/README.md#the-pr-management-stats-reads):
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save stats-open.json gql-pr-stats-open
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-stats --save team-members.txt team-members <committers-team-slug>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-stats --save stats-open.json gql-pr-stats-open
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-stats --save team-members.txt team-members <committers-team-slug>
 ```
 
 then builds:
@@ -205,7 +205,8 @@ uv run --project <framework>/tools/pr-management pr-management quick-merge sessi
 
 `screen` applies Stage 1 (gates G1→G7: ready label, real CI green, no failed or pending checks, no pending workflow approval, no batch conflict, no unresolved collaborator thread, no changes requested after the last commit), Stage 2 (`max_churn` / `max_files`, deny before allow, tier A/B) and Stage 3 (the live `pr-live-state` read: `clean` / `has_hooks` / `unstable` / `behind` → ready; `blocked` + `REVIEW_REQUIRED` → needs approval; `dirty` → `gate:G5-conflict`; other `blocked` → `gate:G5-blocked`; unknown → `gate:G5-unknown`) over `express-ready.json`, ranks the ready PRs (tier A, churn, oldest) and prints each merge command for the maintainer to run.
 Globs: `**` is any number of segments, other segments are `fnmatch`, case-sensitive.
-`approve-check` enforces the approve protocol (head lock, gates re-checked, diff viewed this session) and prints the `gh pr review` command.
+`approve-check` enforces the approve protocol (head lock, gates re-checked, diff viewed this session) and prints the command that approves that commit (`commit_id`).
+`--head` is always the full SHA the screen printed: an abbreviated one never matches.
 It prints `{ready, needs_approval, drops, drop_reasons, needs, prefetch, handoff, summary, docs, warnings}`; every printed command is built with `shlex.join`.
 
 ### `stale-sweep` — pr-stale-sweep

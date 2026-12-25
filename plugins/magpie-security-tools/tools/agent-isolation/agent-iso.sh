@@ -56,6 +56,7 @@
 #   # Keep selected normal commands unwrapped; explicit *-iso commands remain available.
 #   AGENT_ISO_EXCLUDE=claude,codex
 #   AGENT_ISO_DISABLE_CLAUDE=1
+#   AGENT_ISO_EXCLUDE=kiro-cli     # or kiro: the Kiro alias is kiro-cli, its harness name kiro
 #
 # Current-repo auto-allow:
 #   Whenever the wrapper is invoked from inside a git working
@@ -67,6 +68,10 @@
 #   time. Outside a git repo it's a silent no-op. The path is
 #   injected via a one-shot `--settings` merge — nothing on disk
 #   changes — and a stderr banner reports what was added.
+#   The root must be the nearest directory with a `.git` above the
+#   launch directory, and neither the home directory nor a parent of
+#   it. A root that git reports from elsewhere (`core.worktree`,
+#   GIT_WORK_TREE) is not added, and the banner says so.
 #
 # Worktree mode (`claude-iso -w` / `claude-iso --worktree`):
 #   Additive on top of the current-repo auto-allow above. When
@@ -75,6 +80,10 @@
 #   access to the *main* repo (resolved via
 #   `git rev-parse --git-common-dir`, so it works whether you
 #   launch from the main checkout or from a nested worktree).
+#   The main repo is added only when its own git directory lists
+#   the launch worktree; in a submodule, only the submodule's own
+#   git directory is added, when it names the checkout. A checkout
+#   made with `--separate-git-dir` gets its toplevel only.
 #   When run in the main repo, the toplevel and the main repo
 #   resolve to the same path and are deduped. Both paths ride
 #   into the session via a single `--settings` injection that
@@ -109,10 +118,6 @@ _agent_iso_asf_hosts() {
   printf '%s' "lists.apache.org dist.apache.org repository.apache.org downloads.apache.org archive.apache.org cveprocess.apache.org"
 }
 
-# The real path of the `$1` on PATH, unless it lies somewhere a sandboxed
-# agent can write (the checkout `$2`, the launch directory, temporary
-# directories, ~/.cache): an interpreter or git swapped in there, such as an
-# active virtualenv's python3, would otherwise run outside the sandbox.
 # The resolved path of an existing directory `$1`, or `$1` itself when it does
 # not exist; zsh resolves with :A, since it runs chpwd hooks even on
 # `builtin cd`.
@@ -125,23 +130,118 @@ _agent_iso_realdir() {
   fi
 }
 
-_agent_iso_trusted_bin() {
-  local found real
+# The resolved path of the file `$1`, every symlink followed. bash has no
+# builtin for it and `realpath` is missing on older macOS.
+_agent_iso_realfile() {
   if [[ -n "${ZSH_VERSION-}" ]]; then
-    found="$(whence -p "$1" 2>/dev/null)" || return 1
     # shellcheck disable=SC2296
-    real="${found:A}"
-  else
-    found="$(type -P "$1" 2>/dev/null)" || return 1
-    real="$(command -p realpath -- "$found" 2>/dev/null)" || return 1
+    printf '%s' "${1:A}"
+    return 0
   fi
-  [[ -n "$real" ]] || return 1
-  _agent_iso_trusted_path "$real" "$2" || return 1
-  printf '%s' "$real"
+  local file="$1" link dir hops=0
+  while link="$(command -p readlink -- "$file" 2>/dev/null)"; do
+    hops=$((hops + 1))
+    [[ "$hops" -le 40 ]] || return 1
+    case "$link" in
+      /*) file="$link" ;;
+      *) file="${file%/*}/$link" ;;
+    esac
+  done
+  [[ -e "$file" && ! -L "$file" ]] || return 1
+  dir="$(_agent_iso_realdir "${file%/*}/")"
+  printf '%s/%s' "${dir%/}" "${file##*/}"
+}
+
+# The first `$1` on PATH that no sandboxed agent can have written: both the
+# PATH directory and the file it resolves to lie outside the checkout `$2` and
+# the other places _agent_iso_writable_dirs lists. A match inside one, such as
+# an active virtualenv's python3, would otherwise run outside the sandbox, so
+# it is passed over for the next one.
+# Printed as PATH spells it, not resolved: a mise or volta shim is a link to
+# one program that acts by the name it is called by.
+# Fails with 1 when PATH has no `$1`, and with 2, printing the first match,
+# when every match was passed over. With 3, it prints the first match passed
+# over only because the launch directory is the home directory, where the
+# user's own installs live; the caller decides whether to use it.
+# A name with a slash is a path the user gave and is no PATH lookup, so it is
+# returned as it is.
+_agent_iso_find_bin() {
+  local rest="$PATH:" entry found real dir writable="" but_home="" refused="" at_home=""
+  if [[ "$1" == */* ]]; then
+    [[ -f "$1" && -x "$1" ]] || return 1
+    printf '%s' "$1"
+    return 0
+  fi
+  while [[ -n "$rest" ]]; do
+    entry="${rest%%:*}"
+    rest="${rest#*:}"
+    # An empty or relative entry follows the current directory.
+    [[ "$entry" == /* ]] || entry="$PWD/$entry"
+    entry="${entry%/}"
+    found="$entry/$1"
+    [[ -f "$found" && -x "$found" ]] || continue
+    if [[ -z "$writable" ]]; then
+      writable="$(_agent_iso_writable_dirs "$2")"
+      but_home="$(_agent_iso_without_home "$writable")"
+    fi
+    dir="$(_agent_iso_realdir "$entry/")"
+    real="$(_agent_iso_realfile "$found")" || real=""
+    if [[ -n "$real" ]]; then
+      if ! _agent_iso_under_any "$dir" "$writable" && ! _agent_iso_under_any "$real" "$writable"; then
+        printf '%s' "$found"
+        return 0
+      fi
+      if [[ -z "$at_home" ]] && ! _agent_iso_under_any "$dir" "$but_home" \
+        && ! _agent_iso_under_any "$real" "$but_home"; then
+        at_home="$found"
+      fi
+    fi
+    refused="${refused:-$found}"
+  done
+  if [[ -n "$at_home" ]]; then
+    printf '%s' "$at_home"
+    return 3
+  fi
+  [[ -n "$refused" ]] || return 1
+  printf '%s' "$refused"
+  return 2
+}
+
+# The newline-separated directories `$1` without the home directory itself.
+# They hold it only for a launch from there.
+_agent_iso_without_home() {
+  local rest="$1" dir home
+  home="$(_agent_iso_realdir "${HOME%/}")"
+  while [[ -n "$rest" ]]; do
+    dir="${rest%%$'\n'*}"
+    rest="${rest#"$dir"}"
+    rest="${rest#$'\n'}"
+    [[ -z "$dir" || "$dir" == "$home" ]] || printf '%s\n' "$dir"
+  done
+}
+
+# The resolved path of the `$1` _agent_iso_find_bin finds, or failure.
+_agent_iso_trusted_bin() {
+  local found
+  found="$(_agent_iso_find_bin "$1" "$2")" || return 1
+  _agent_iso_realfile "$found"
+}
+
+# Tells the user that launcher `$1`, started in the home directory, runs `$2`
+# from there. A session in home can write most of it anyway, so refusing the
+# usual place of an install would protect little.
+_agent_iso_warn_home() {
+  echo "$1: warning: running $2, which a session started in your home directory can write. Start in a project directory instead." >&2
+}
+
+# Tells the user why launcher `$1` stops: every `$2` on PATH was passed over,
+# `$3` first.
+_agent_iso_refuse_bin() {
+  echo "$1: not running $3: it is in a directory a sandboxed session can write (the launch directory or one above it, a temporary directory or a cache), and PATH has no other '$2'. Install '$2' outside those, for example in ~/.local/bin, and put that directory on PATH." >&2
 }
 
 # Whether the resolved path `$1` lies outside every place a sandboxed agent can
-# write, as _agent_iso_trusted_bin requires of a command; `$2` is the checkout.
+# write, as _agent_iso_find_bin requires of a command; `$2` is the checkout.
 _agent_iso_trusted_path() {
   ! _agent_iso_under_any "$1" "$(_agent_iso_writable_dirs "$2")"
 }
@@ -186,6 +286,69 @@ _agent_iso_under_any() {
     [[ "$1" == "$dir" || "$1" == "$dir"/* ]] && return 0
   done
   return 1
+}
+
+# Whether the directory `$1` is the home directory or one above it.
+_agent_iso_holds_home() {
+  local up
+  up="$(_agent_iso_realdir "${HOME%/}")"
+  while [[ -n "$up" ]]; do
+    [[ "$1" -ef "$up" ]] && return 0
+    up="${up%/*}"
+  done
+  [[ "$1" -ef / ]]
+}
+
+# Whether `$1`, the toplevel git reports, is the checkout the launch
+# directory is in: the nearest directory with a `.git`, and not one that
+# holds home. git reports whatever `core.worktree` names, and a sandboxed
+# command can write that setting.
+_agent_iso_is_launch_checkout() {
+  local dir
+  if [[ -n "${ZSH_VERSION-}" ]]; then
+    dir="${PWD:A}"
+  else
+    dir="$(builtin pwd -P)"
+  fi
+  while [[ -n "$dir" && ! -e "$dir/.git" && ! -L "$dir/.git" ]]; do
+    dir="${dir%/*}"
+  done
+  [[ -n "$dir" && "$1" -ef "$dir" ]] || return 1
+  ! _agent_iso_holds_home "$1"
+}
+
+# The main repo of the checkout `$1` whose common git directory is `$2`, or
+# failure; `$3` is git. A checkout's `.git` file is writable inside the
+# sandbox and can name any repository, so the repository has to name the
+# checkout back: as a submodule (its `core.worktree`), which adds only that
+# git directory, or in its list of worktrees. A git directory that is the
+# checkout or holds it is refused: its parent is outside everything the
+# repository is about.
+_agent_iso_main_repo() {
+  local top common parent line="" gitdir back=""
+  top="$(_agent_iso_realdir "$1")"
+  common="$(_agent_iso_realdir "$2")"
+  parent="${common%/*}"
+  [[ -n "$parent" ]] || return 1
+  _agent_iso_holds_home "$parent" && return 1
+  if [[ ! "$parent" -ef "$top" ]]; then
+    [[ "$top" != "$common" && "$top" != "$common"/* && -f "$top/.git" ]] || return 1
+    [[ "$common" != */.git/modules/* ]] || parent="$common"
+    back="$("$3" config --file "$common/config" --get core.worktree 2>/dev/null || true)"
+    [[ -z "$back" || "$back" == /* ]] || back="$common/$back"
+    if [[ "$parent" != "$common" || -z "$back" || ! "$back" -ef "$top" ]]; then
+      IFS= read -r line <"$top/.git" || [[ -n "$line" ]] || return 1
+      [[ "$line" == "gitdir: "* ]] || return 1
+      gitdir="${line#gitdir: }"
+      [[ "$gitdir" == /* ]] || gitdir="$top/$gitdir"
+      gitdir="$(_agent_iso_realdir "$gitdir")"
+      [[ "${gitdir%/*}" == "$common/worktrees" && -f "$gitdir/gitdir" ]] || return 1
+      IFS= read -r back <"$gitdir/gitdir" || [[ -n "$back" ]] || return 1
+      [[ "$back" == /* ]] || back="$gitdir/$back"
+      [[ "$back" -ef "$top/.git" ]] || return 1
+    fi
+  fi
+  printf '%s' "$parent"
 }
 
 # PATH without its relative or repeated entries and the directories
@@ -464,18 +627,21 @@ agent_iso_run() {
   shift
 
   # Resolve the agent binary on PATH before clobbering the env so
-  # the lookup uses the user's normal $PATH. Use a path-only lookup
-  # (bash `type -P`, zsh `whence -p`) instead of `command -v`: with
-  # `command -v`, an `alias claude=claude-iso` in the user's rc file
-  # (a documented setup option — see `docs/setup/secure-agent-setup.md`) would
-  # resolve back to the alias and recurse.
-  local agent_bin
-  if [[ -n "${ZSH_VERSION-}" ]]; then
-    agent_bin="$(whence -p "$agent" 2>/dev/null || true)"
-  else
-    agent_bin="$(type -P "$agent" 2>/dev/null || true)"
+  # the lookup uses the user's normal $PATH. _agent_iso_find_bin looks at
+  # files only, never at aliases as `command -v` does: an
+  # `alias claude=claude-iso` in the user's rc file (a documented setup
+  # option, see `docs/setup/secure-agent-setup.md`) would resolve back to
+  # the alias and recurse. It also passes over a PATH directory a sandboxed
+  # session can write, as for every other command this script runs.
+  local agent_bin found_rc=0
+  agent_bin="$(_agent_iso_find_bin "$agent" "$PWD")" || found_rc=$?
+  if [[ "$found_rc" -eq 2 ]]; then
+    _agent_iso_refuse_bin "${agent}-iso" "$agent" "$agent_bin"
+    return 126
   fi
-  if [[ -z "$agent_bin" ]]; then
+  if [[ "$found_rc" -eq 3 ]]; then
+    _agent_iso_warn_home "${agent}-iso" "$agent_bin"
+  elif [[ "$found_rc" -ne 0 ]]; then
     echo "${agent}-iso: '${agent}' not found on PATH. Install per docs/setup/secure-agent-setup.md." >&2
     return 127
   fi
@@ -543,8 +709,13 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".local/share/uv/credentials",
+        ".ponymail-mcp",
         ".netrc",
         ".git-credentials",
+        ".config/git/credentials",
+        ".cache/huggingface/token",
+        ".cache/huggingface/stored_tokens",
         ".config/uv/uv.toml",
         ".junie",
     )
@@ -614,6 +785,11 @@ PY
     # no Layer 3 adapter is responsible for providing its own push gate.
     SSH_AUTH_SOCK
   )
+  # The Kiro guard hook reads MAGPIE_AGENT_GUARD_SRC (a path, not a credential);
+  # it overrides the hook's staged guard engine.
+  if [[ "$agent" == "kiro-cli" ]]; then
+    passthrough+=(MAGPIE_AGENT_GUARD_SRC)
+  fi
 
   # Build an `env -i ... NAME=value ...` argv from the passthrough list.
   # Use `eval` for the indirect lookup so this works under both bash and
@@ -657,6 +833,42 @@ PY
     done
   fi
 
+  # Copilot CLI re-reads the login-shell environment for the shell commands it
+  # runs, which would bring back variables the clean-environment wrapper stripped.
+  if [[ "$agent" == "copilot" ]]; then
+    env_args+=("COPILOT_DISABLE_LOGIN_SHELL_ENV=1")
+  fi
+
+  # Codex otherwise runs shell tools as login shells by default. A login shell
+  # reads the user's startup files after this wrapper has stripped the parent
+  # environment, bringing exported credentials and other variables back into
+  # the session. The per-launch override has higher precedence than user and
+  # project config and leaves every other Codex argument unchanged.
+  if [[ "$agent" == "codex" ]]; then
+    local codex_arg codex_config="" codex_config_next=0
+    for codex_arg in "$@"; do
+      [[ "$codex_arg" == "--" ]] && break
+      if [[ "$codex_config_next" -eq 1 ]]; then
+        codex_config="$codex_arg"
+        codex_config_next=0
+      else
+        case "$codex_arg" in
+          -c|--config) codex_config_next=1 ;;
+          --config=*) codex_config="${codex_arg#--config=}" ;;
+          -c=*) codex_config="${codex_arg#-c=}" ;;
+          -c?*) codex_config="${codex_arg#-c}" ;;
+          *) codex_config="" ;;
+        esac
+      fi
+      if [[ -n "$codex_config" && "$codex_config" =~ ^[[:space:]]*allow_login_shell[[:space:]]*= ]]; then
+        echo "codex-iso: do not override the required allow_login_shell=false setting." >&2
+        return 2
+      fi
+      codex_config=""
+    done
+    set -- -c allow_login_shell=false "$@"
+  fi
+
   # Sandbox auto-allow injection. See the "Current-repo auto-allow"
   # and "Worktree mode" sections in the file header for the full
   # rationale. The injection uses `claude --settings <json>`, which
@@ -673,8 +885,23 @@ PY
   #     sessions can see the original checkout.
   # When both resolve to the same path (no worktree, or `-w` from
   # the main repo) they collapse to a single entry.
-  local cwd_toplevel
-  cwd_toplevel="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || true)"
+  # Only Claude Code gets the grant, so only its launch asks git. Without
+  # any git there is no grant.
+  local cwd_toplevel="" git_bin=""
+  if [[ "$agent" == "claude" ]]; then
+    found_rc=0
+    git_bin="$(_agent_iso_find_bin git "$PWD")" || found_rc=$?
+    if [[ "$found_rc" -eq 2 ]]; then
+      _agent_iso_refuse_bin "${agent}-iso" git "$git_bin"
+      return 126
+    fi
+    [[ "$found_rc" -ne 3 ]] || _agent_iso_warn_home "${agent}-iso" "$git_bin"
+    [[ -z "$git_bin" ]] || cwd_toplevel="$("$git_bin" -C "$PWD" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$cwd_toplevel" ]] && ! _agent_iso_is_launch_checkout "$cwd_toplevel"; then
+      printf '[claude-iso] not added to sandbox allowRead: %q (git reports it as the root of this checkout, but it is not the nearest directory with a .git, or it holds your home directory)\n' "$cwd_toplevel" >&2
+      cwd_toplevel=""
+    fi
+  fi
 
   local has_worktree=0
   local arg
@@ -705,15 +932,18 @@ PY
   fi
 
   local main_repo=""
-  if [[ "$has_worktree" -eq 1 ]]; then
+  if [[ "$has_worktree" -eq 1 && -n "$git_bin" && -n "$cwd_toplevel" ]]; then
     local common_dir
-    common_dir="$(git -C "$PWD" rev-parse --git-common-dir 2>/dev/null || true)"
+    common_dir="$("$git_bin" -C "$PWD" rev-parse --git-common-dir 2>/dev/null || true)"
     if [[ -n "$common_dir" ]]; then
       case "$common_dir" in
         /*) ;;
         *) common_dir="$PWD/$common_dir" ;;
       esac
-      main_repo="$(cd "$(dirname "$common_dir")" 2>/dev/null && pwd)"
+      if ! main_repo="$(_agent_iso_main_repo "$cwd_toplevel" "$common_dir" "$git_bin")"; then
+        main_repo=""
+        printf '[claude-iso] main repo not added to sandbox allowRead: %q does not list this worktree\n' "$common_dir" >&2
+      fi
     fi
   fi
 
@@ -778,11 +1008,13 @@ PY
     local goose_plugin="${MAGPIE_GOOSE_PLUGIN:-$HOME/.agents/plugins/magpie}"
     local goose_launch="$goose_plugin/tools/agent-isolation/goose/launch.ts"
     local node_bin
-    if [[ -n "${ZSH_VERSION-}" ]]; then
-      node_bin="$(whence -p node 2>/dev/null || true)"
-    else
-      node_bin="$(type -P node 2>/dev/null || true)"
+    found_rc=0
+    node_bin="$(_agent_iso_find_bin node "$PWD")" || found_rc=$?
+    if [[ "$found_rc" -eq 2 ]]; then
+      _agent_iso_refuse_bin goose-iso node "$node_bin"
+      return 126
     fi
+    [[ "$found_rc" -ne 3 ]] || _agent_iso_warn_home goose-iso "$node_bin"
     if [[ ! -f "$goose_launch" || -z "$node_bin" ]]; then
       echo "goose-iso: needs node and the Magpie Goose plugin at $goose_plugin (goose plugin install https://github.com/apache/magpie). Not starting Goose unsandboxed." >&2
       return 127
@@ -809,11 +1041,12 @@ PY
   # exec (lost permission bit, bad interpreter, binary replaced mid-upgrade)
   # would take the shell down with it. In sourced mode run the agent as a
   # child and hand its exit status back to the shell instead.
+  # `env` is named by its path, which every system has, never looked up.
   if [[ -n "${_AGENT_ISO_SOURCED-}" ]]; then
-    env -i "${env_args[@]}" "$agent_bin" "$@"
+    /usr/bin/env -i "${env_args[@]}" "$agent_bin" "$@"
     return $?
   fi
-  exec env -i "${env_args[@]}" "$agent_bin" "$@"
+  exec /usr/bin/env -i "${env_args[@]}" "$agent_bin" "$@"
 }
 
 # Back-compat wrapper: the historical entry point defaults to `claude`, and
@@ -884,7 +1117,7 @@ if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   agent_iso_excluded claude || alias claude=claude-iso
   agent_iso_excluded opencode || alias opencode=opencode-iso
   agent_iso_excluded grok || alias grok=grok-iso
-  agent_iso_excluded kiro || alias kiro=kiro-iso
+  agent_iso_excluded kiro || agent_iso_excluded kiro-cli || alias kiro-cli=kiro-iso
   agent_iso_excluded junie || alias junie=junie-iso
   agent_iso_excluded codex || alias codex=codex-iso
   agent_iso_excluded cursor-agent || alias cursor-agent=cursor-agent-iso
@@ -908,7 +1141,7 @@ else
   # Executed directly: this process exists only to become the agent, so the
   # `exec` in `agent_iso_run` and the `exit`s below are the correct exits.
   _AGENT_ISO_SOURCED=
-  _aig_basename="$(basename "${0}")"
+  _aig_basename="${0##*/}"
   case "$_aig_basename" in
     opencode-iso*) agent_iso_run opencode "$@" ;;
     grok-iso*)     agent_iso_run grok "$@" ;;

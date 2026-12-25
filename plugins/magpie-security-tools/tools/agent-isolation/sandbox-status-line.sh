@@ -56,7 +56,8 @@
 # - Git segment is local-only (no network): branch, dirty marker
 #   (`-uno` skips untracked files and changes inside submodules are not
 #   counted; `?` when the check was skipped because
-#   the repository's config sets a command), ahead/behind vs upstream
+#   the repository's config sets a command, or when it failed),
+#   ahead/behind vs upstream
 #   from cached refs.
 # - PR segment runs `gh pr view` once per branch with a 5-min success
 #   / 60-s miss cache under `~/.claude/statusline-cache/`.
@@ -135,6 +136,11 @@
 # keep correct.
 
 set -u
+
+# For every git below: a partial clone fetches no missing object (the empty
+# protocol list says the same to a git that does not know the first variable),
+# and no command writes the index.
+export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL="" GIT_OPTIONAL_LOCKS=0
 
 input=$(cat)
 
@@ -315,6 +321,36 @@ fi
 git_info=""
 branch=""
 
+# A cache directory that is a symlink or owned by another user is not used:
+# the dirty check then shows "?" and the PR segment stays silent.
+cache_dir="$HOME/.claude/statusline-cache"
+mkdir -p "$cache_dir" 2>/dev/null
+if [ -L "$cache_dir" ] || [ ! -O "$cache_dir" ]; then
+    cache_dir=""
+fi
+
+# git_status: `git status` of <cwd>'s working tree under a configuration
+# written here, not the repository's own. Git takes config and info/attributes
+# from the common directory, so it gets a temporary one that links to the
+# repository's refs and holds only the settings that decide how the files and
+# the index are read; none of them names a program. What the repository's
+# config says by the time git starts makes no difference.
+git_status() {
+    [ -n "$cache_dir" ] && common=$(mktemp -d "$cache_dir/.git.XXXXXX" 2>/dev/null) || return 1
+    # This function runs in a command substitution, so its trap and variables
+    # are its own; a `local` would be gone by the time the trap runs.
+    trap 'rm -rf "$common"' EXIT
+    keys='^(core\.(repositoryformatversion|filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|checkstat|trustctime|sparsecheckout|sparsecheckoutcone)|extensions\.(objectformat|refstorage)|index\.sparse)$'
+    git -C "$cwd" config --get-regexp "$keys" 2>/dev/null |
+        awk 'NF <= 2 && $2 ~ /^[A-Za-z0-9]*$/ {
+            dot = index($1, ".")
+            printf "[%s]\n\t%s%s\n", substr($1, 1, dot - 1), substr($1, dot + 1), (NF > 1 ? " = " $2 : "")
+        }' >"$common/config" || return 1
+    ln -s "$cwd_common/refs" "$cwd_common/packed-refs" "$cwd_common/reftable" "$common/" || return 1
+    GIT_DIR="$git_dir" GIT_COMMON_DIR="$common" GIT_OBJECT_DIRECTORY="$cwd_common/objects" GIT_WORK_TREE="$wt_root" \
+        git -C "$wt_root" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno --ignore-submodules=all 2>/dev/null
+}
+
 if git_dir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null); then
     if [[ "$git_dir" != /* ]]; then
         git_dir="$cwd/$git_dir"
@@ -335,14 +371,19 @@ if git_dir=$(git -C "$cwd" rev-parse --git-dir 2>/dev/null); then
     # directive in that config also skips it: a file-scoped `git config`
     # does not follow includes unless asked to, while `git status` does.
     # Otherwise `git status` runs with the fsmonitor off, no hooks
-    # directory, and without descending into submodules.
+    # directory, without descending into submodules, and under the
+    # configuration `git_status` writes; a failure is shown as "?" too.
     dirty=""
     command_keys='^(core\.fsmonitor|core\.hookspath|filter\..*\.(clean|smudge|process)|include\..*|includeif\..*)$'
     if git -C "$cwd" config --local --includes --get-regexp "$command_keys" >/dev/null 2>&1 ||
        git -C "$cwd" config --worktree --includes --get-regexp "$command_keys" >/dev/null 2>&1; then
         dirty="?"
-    elif [ -n "$(git -C "$cwd" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno --ignore-submodules=all 2>/dev/null)" ]; then
-        dirty="*"
+    elif [ -n "$wt_root" ]; then
+        if changes=$(git_status); then
+            [ -n "$changes" ] && dirty="*"
+        else
+            dirty="?"
+        fi
     fi
 
     ahead_behind=""
@@ -364,13 +405,6 @@ fi
 # ---------------------------------------------------------------------------
 pr_info=""
 if [ -n "$branch" ] && [[ "$branch" != *"(detached)" ]] && command -v gh >/dev/null 2>&1; then
-    # A cache directory that is a symlink or owned by another user is not
-    # used; the PR segment then stays silent.
-    cache_dir="$HOME/.claude/statusline-cache"
-    mkdir -p "$cache_dir" 2>/dev/null
-    if [ -L "$cache_dir" ] || [ ! -O "$cache_dir" ]; then
-        cache_dir=""
-    fi
     if [ -n "$cache_dir" ] && repo_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
         safe_key=$(printf '%s/%s' "$repo_root" "$branch" | tr '/ ' '__')
         cache_file="$cache_dir/pr_${safe_key}"

@@ -75,7 +75,8 @@ sandbox with workspace network access disabled, `on-request` approvals
 exec-policy coverage — known remote mutations (`git push`, `gh pr`/`gh
 issue` mutations) must `prompt`, the `gh api` passthrough must `prompt`
 or be `forbidden`, `gh auth token` and `gh auth refresh` must be
-`forbidden`, at least one scoped read-only `allow` rule must exist, no
+`forbidden`, no rule may let a direct `gh` command run without a prompt
+(a prefix rule cannot limit the host a read names), no
 `allow` rule may end in a mutation verb (`merge`, `delete`, `push`, …),
 and `gh release download` must not be unconditionally allowed. Invariants only — adopters may keep unrelated Codex
 configuration in the same files.
@@ -136,7 +137,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
-     `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
+     `~/.ponymail-mcp`, `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
      (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
      (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
      because the baseline reads them on purpose.
@@ -144,28 +145,44 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      although the baseline reads `~/.gnupg/`: no `allowRead` entry names
      them or a path inside them, and when an `allowRead` entry sits above
      them, `denyRead` names them, or a directory between the two.
+     The same holds for git's second credential file (`~/.config/git/credentials`),
+     uv's credentials store (`~/.local/share/uv/credentials`) and the Hugging Face
+     tokens (`~/.cache/huggingface/token` and `stored_tokens`).
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
      contains no credential, config-root, or homedir-root path, or a path
      under one, with no exception.
    - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
      segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
      path, so the segment is refused rather than resolved.
+   - An absolute path under the home directory counts as its `~/` form,
+     and no `allowRead` or `allowWrite` pattern matches a credential path
+     (`~/*`, `~/.s?h`).
    - `permissions.deny` contains the verbatim entries listed in
      [`src/sandbox_lint/__init__.py`](src/sandbox_lint/__init__.py)
      (`REQUIRED_PERMISSIONS_DENY`).
-   - Both launchers of `vetted-op-cloud` use the protected vetted-ops
-     path and require confirmation outside the sandbox. A maintainer may
+   - Every vetted-ops dispatcher starts through its launcher,
+     `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry-point> …`,
+     which runs uv on the protected cache under `~/.local/share/apache-magpie/`
+     ([design](../../docs/designs/2026-12-08-vetted-ops-uv-cache.md)).
+     A `sandbox.excludedCommands` entry that starts vetted-ops through uv directly
+     (`uv run --project`, `uvx --from` or `uv tool run --from` on the vetted-ops path)
+     is reported on its own: it runs on the sandbox-writable `~/.cache/uv`.
+     Where any rule names the launcher, `permissions.deny` must carry
+     `Edit(~/.local/share/apache-magpie/**)`, so the sandbox cannot write the cache.
+     `vetted-op-checks` runs inside the sandbox and is never excluded.
+   - The `vetted-op-cloud` launcher entry uses the protected vetted-ops
+     path and requires confirmation outside the sandbox. A maintainer may
      move the exact rules to `allow` after reviewing the read catalogue.
      The agent cannot read or edit `~/.aws`, `~/.azure`, `~/.config/gcloud`
      or the dedicated provider folders under `~/.config/apache-magpie/cloud/`.
    - When a `Bash(...)` permission rule or a `sandbox.excludedCommands`
      entry names a vetted-op dispatcher (the defensive `Edit` deny rules
      alone do not count), the read dispatcher never prompts:
-     `permissions.allow` carries `vetted-op-read` for both launchers
-     (`uv run --project`, `uvx --from`) on the
-     `~/.claude/magpie/vetted-ops` base, no `permissions.ask` rule
+     `permissions.allow` carries
+     `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`,
+     no `permissions.ask` rule
      matches a `vetted-op-read` command (matched as a pattern, so a
-     broad `Bash(uvx *)` counts),
+     broad `Bash(~/.claude/magpie/*)` counts),
      `permissions.blockReadsOutsideWorkingDirectories` is not `true`,
      and `permissions.deny` carries the three vetted-ops `Edit`
      tamper-protection rules. See
@@ -213,10 +230,12 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      fail; every other `uv` subcommand (`sync`, `lock`, `pip`, `build`) counts
      too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`;
      `permissions.disableBypassPermissionsMode` set to `"disable"`, so `--dangerously-skip-permissions` cannot switch every prompt off;
-     and no `*` in `sandbox.network.allowedDomains`.
+     no `*` in `sandbox.network.allowedDomains`;
+     no allow rule for every `gh` command (`Bash(gh *)`);
+     and neither `disableAllHooks` nor `sandbox.enableWeakerNestedSandbox` set.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,
-     the four vetted-ops forms, the adversarial-review runner and
+     one launcher entry per vetted-ops dispatcher, the adversarial-review runner, `cve-tool` and
      `~/.claude/scripts/magpie-run-evals.sh *`) or narrows one of them
      (`gh auth *`, `gh`). The shape check above cannot recognise every
      command that runs its arguments (`find -exec`, `git -c`, `make`), and an
@@ -327,7 +346,7 @@ project root of the `--settings` file, or passed with `--local-template`), the
 lint merges it over `.claude/settings.json` the way Claude Code layers
 `.claude/settings.local.json`, compares the merge with the baseline, and
 enforces the split: every `deny` and `ask` stays in the committed file, its only
-`allow` entries are derived MCP tools and the `vetted-op-read` pair, and the
+`allow` entries are derived MCP tools and the `vetted-op-read` and `vetted-op-label` launcher rules, and the
 template neither adds MCP allows nor overrides a value the committed file sets.
 
 Any legitimate edit to `.claude/settings.json` or the template must be paired with
@@ -383,7 +402,10 @@ end in the same suffix.
 
 ### Codex guard ownership
 
-`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks that the referenced engine exists in the framework or `.apache-magpie/` snapshot.
+`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks where it loads the engine from.
+With an `.apache-magpie/` snapshot, the hook must load the [staged copy](../../docs/setup/staged-guard-engine.md) for the snapshot's version, and that copy must be staged on this machine.
+Without one, it must load the staged copy, as this repository's own profile does, or an existing engine by absolute path outside the project; an engine in the project tree is reported.
+Whether a copy is staged is not checked there, so the result is the same on every machine and in CI.
 For a guard owned by the installed `magpie-agent-guard` plugin, use `--guard-from-plugin` with `--codex` and omit the duplicate project hook.
 That mode checks sandbox and native rule invariants but reports plugin registration and trust as uninspected; verify both in Codex’s `/hooks` browser.
 It still rejects a profile that explicitly disables hooks.

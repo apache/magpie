@@ -1,0 +1,26 @@
+{
+  "harness": "claude",
+  "lock": [
+    "method: marketplace",
+    "url: apache/magpie",
+    "min_version: 0.3.0",
+    "plugins:",
+    "  - magpie-setup",
+    "  - magpie-repo-health"
+  ],
+  "marketplace": null,
+  "plugins": [
+    [
+      "magpie-setup",
+      "0.3.0"
+    ],
+    [
+      "magpie-vetted-ops",
+      "0.3.0"
+    ],
+    [
+      "magpie-security-tools",
+      "0.3.0"
+    ]
+  ]
+}

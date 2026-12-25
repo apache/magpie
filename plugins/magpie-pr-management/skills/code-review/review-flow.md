@@ -16,8 +16,8 @@ Three roles: **read** (saved reads, tool commands — no prompts), **propose** (
 **Read** the PR in full and its diff, then let the tool build the headline and every mechanical result for Steps 2–4:
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save cr-pr-<N>.json gql-cr-pr <N>
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save diff-<N>.patch pr-diff <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save cr-pr-<N>.json gql-cr-pr <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save diff-<N>.patch pr-diff <N>
 uv run --project <framework>/tools/pr-management pr-management code-review context --saved-dir <workspace>/saved --pr <N> --repo-root <checkout>
 ```
 
@@ -351,7 +351,7 @@ Write the one-sentence summary line (never boilerplate) and run:
 ```bash
 uv run --project <framework>/tools/pr-management pr-management code-review render --saved-dir <workspace>/saved --pr <N> --findings <file> --summary <file> \
   --repo <repo> --disposition <DISP> --keep <answer> --reviewers <reviewers-output> --out-dir <scratch> \
-  [--security-note <file>] [--inline off]
+  [--inline off]
 ```
 
 When `<file>.curated.json` is present beside `<file>`, `render` validates its PR and source hash directly, using the curated findings when valid and falling back to `<file>` otherwise.
@@ -371,7 +371,7 @@ Substantive edits re-render and re-confirm.
 ## Step 8 — SHA recheck and post
 
 ```bash
-uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-code-review --save liveness-<N>.json gql-pr-liveness <N>
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-code-review --save liveness-<N>.json gql-pr-liveness <N>
 uv run --project <framework>/tools/pr-management pr-management code-review guard --saved-dir <workspace>/saved --pr <N> --head <head_sha> --viewer <viewer>
 ```
 

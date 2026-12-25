@@ -26,7 +26,7 @@ on:  # yamllint disable-line rule:truthy
       - "tools/skill-and-tool-validator/**"
       - ".github/workflows/skill-and-tool-validator.yml"
   push:
-    branches: [main]
+    branches: [main, "v*-test", "v*-stable"]
     paths:
       - "skills/**"
       - ".claude/skills/**"

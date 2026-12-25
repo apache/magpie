@@ -13,7 +13,7 @@
 
 # Apache Magpie — reviewer roster
 
-Used by the [`reviewer-routing`](../skills/reviewer-routing/SKILL.md) skill
+Used by the [`reviewer-routing`](../plugins/magpie-pr-management/skills/reviewer-routing/SKILL.md) skill
 to score and propose reviewers for inbound issues and PRs. Fill in each
 maintainer's GitHub handle, the areas or file-path patterns they cover,
 and optionally a `max_reviews` cap (default: 5).

@@ -59,6 +59,14 @@ def test_floor_may_hold_derived_mcp_and_the_vetted_op_read_pair() -> None:
     assert split_errors(floor, {}) == []
 
 
+def test_floor_may_hold_the_label_dispatcher_allow_but_no_other_write() -> None:
+    from sandbox_lint import VETTED_OP_LABEL_ALLOW
+
+    assert split_errors({"permissions": {"allow": [VETTED_OP_LABEL_ALLOW]}}, {}) == []
+    write = VETTED_OP_LABEL_ALLOW.replace("vetted-op-label", "vetted-op")
+    assert split_errors({"permissions": {"allow": [write]}}, {}) != []
+
+
 def test_the_shipped_split_is_clean() -> None:
     assert split_errors(_load(FLOOR), _load(LOCAL_TEMPLATE)) == []
 
@@ -288,19 +296,21 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
 @pytest.mark.parametrize(
     "command",
     [
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
         "gh *",
         "~/.claude/scripts/magpie-run-evals.sh *",
         "zizmor *",
         "uv --version",
         "gh auth status*",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
+        # The pinned uv forms are still judged by what they run; the
+        # exclusion check reports them separately as off the protected cache.
+        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
         "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
         "npm --version",
@@ -454,3 +464,9 @@ def test_status_check_allow_is_the_bare_command() -> None:
 
     assert "Bash(gh auth status)" in allow
     assert not [entry for entry in allow if entry.startswith("Bash(gh auth status") and entry.endswith("*)")]
+
+
+def test_browse_is_not_allowed_without_a_prompt() -> None:
+    for path in (LOCAL_TEMPLATE, REPO_ROOT / "tools" / "sandbox-lint" / "expected.json"):
+        allow = _load(path)["permissions"]["allow"]
+        assert not [entry for entry in allow if entry.startswith("Bash(gh browse")], path

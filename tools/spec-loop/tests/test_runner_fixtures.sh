@@ -133,7 +133,9 @@ test_harness_command_construction() {
     spec_loop_launch_agent kiro "$TMPDIR_TEST/kiro-cli" /repo "$TMPDIR_TEST/prompt.md" "" text
     wait "$SPEC_LOOP_AGENT_PID"
     assert_contains "$TMPDIR_TEST/kiro.log" "<chat>"
+    assert_contains "$TMPDIR_TEST/kiro.log" "<--v3>"
     assert_contains "$TMPDIR_TEST/kiro.log" "<--no-interactive>"
+    assert_contains "$TMPDIR_TEST/kiro.log" "<--trust-all-tools>"
     assert_contains "$TMPDIR_TEST/kiro.log" "<PROMPT BODY>"
     assert_not_contains "$TMPDIR_TEST/kiro.log" "<--model>"
     assert_not_contains "$TMPDIR_TEST/kiro.log" "<--effort>"
@@ -266,6 +268,15 @@ test_harness_command_construction() {
     assert_contains "$TMPDIR_TEST/grok.log" "<--output-format> <plain>"
     assert_not_contains "$TMPDIR_TEST/grok.log" "<--reasoning-effort>"
     assert_not_contains "$TMPDIR_TEST/grok.log" "<--model>"
+
+    # Freehand: headless `-p -` reading stdin, `--json` for stream-json, `--effort`.
+    make_fake_agent "$TMPDIR_TEST/freehand" "$TMPDIR_TEST/freehand.log"
+    spec_loop_launch_agent freehand "$TMPDIR_TEST/freehand" /repo "$TMPDIR_TEST/prompt.md" freehand-test stream-json high
+    wait
+    assert_contains "$TMPDIR_TEST/freehand.log" "<--model> <freehand-test>"
+    assert_contains "$TMPDIR_TEST/freehand.log" "<--json>"
+    assert_contains "$TMPDIR_TEST/freehand.log" "<--effort> <max>"
+    assert_contains "$TMPDIR_TEST/freehand.log" "<-p> <PROMPT BODY>"
 }
 
 # loop.sh validates SPEC_LOOP_EFFORT at startup (reject anything other than

@@ -17,7 +17,7 @@
 
 """The vetted-ops-caller rule: a ``vetted-op*`` launch must pass the running
 skill's own ``--caller`` (#2124). Transcripts here are synthetic, in the shape
-Claude Code writes: one JSON object per line."""
+Claude Code and Codex write: one JSON object per line."""
 
 import io
 import json
@@ -28,7 +28,7 @@ import pytest
 import agent_guard
 from agent_guard.harnesses import codex
 
-LAUNCH = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller {caller} issue-add-label 1 x"
+LAUNCH = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller {caller} issue-add-label 1 x"
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +89,23 @@ def slash(name, message_first=True):
 
 def prompt(text="go on"):
     return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def codex_message(text):
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+        },
+    }
+
+
+def codex_skill(name):
+    return codex_message(
+        f"<skill>\n<name>{name}</name>\n<path>/skills/{name}/SKILL.md</path>\nbody\n</skill>"
+    )
 
 
 def tool_result():
@@ -173,9 +190,7 @@ def test_a_skill_is_known_bare_and_by_plugin(skills, tmp_path, name):
 
 def test_the_equals_form_is_read(skills, tmp_path):
     t = write(tmp_path / "s.jsonl", skill_call("issue-sync"))
-    command = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller=security-cve-allocate pr-view 1"
-    )
+    command = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller=security-cve-allocate pr-view 1"
     assert agent_guard.dispatch(command, transcript_path=t)
 
 
@@ -185,7 +200,7 @@ def test_the_equals_form_is_read(skills, tmp_path):
 )
 def test_every_vetted_op_entry_point_is_checked(skills, tmp_path, entry):
     t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
-    command = f"uv run --project ~/.claude/magpie/vetted-ops {entry} --caller security-issue-sync x"
+    command = f"~/.claude/magpie/vetted-ops/launcher/vetted-op {entry} --caller security-issue-sync x"
     assert agent_guard.dispatch(command, transcript_path=t)
     assert (
         agent_guard.dispatch(
@@ -404,17 +419,89 @@ def test_claude_hook_passes_its_transcript(skills, tmp_path, monkeypatch, capsys
     assert "vetted-ops-caller" in out["permissionDecisionReason"]
 
 
-def test_codex_transcripts_are_not_read(skills, tmp_path, capsys):
-    # Codex writes its own transcript format; the rule stays off there.
-    t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
+def test_codex_skill_caller_is_enforced(skills, tmp_path, capsys):
+    # Codex injects an explicit skill's instructions as a <skill> user message.
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"))
+    assert check(t, "security-cve-allocate")
     event = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Bash",
         "transcript_path": t,
-        "tool_input": {"command": LAUNCH.format(caller="security-issue-sync")},
+        "tool_input": {"command": LAUNCH.format(caller="security-cve-allocate")},
     }
-    assert codex._codex_event(event) == 0
-    assert "vetted-ops-caller" not in capsys.readouterr().out
+    assert codex.codex_event(event) == 0
+    out = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "vetted-ops-caller" in out["permissionDecisionReason"]
+
+
+def test_codex_skills_own_caller_is_allowed(skills, tmp_path):
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"))
+    assert check(t, "security-issue-sync") is None
+
+
+def test_a_new_codex_skill_replaces_the_earlier_one(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync"),
+        codex_skill("issue-sync"),
+        codex_message("$cve-allocate"),
+        codex_skill("cve-allocate"),
+    )
+    assert check(t, "security-cve-allocate") is None
+    assert check(t, "security-issue-sync")
+
+
+def test_a_codex_skill_stays_running_after_the_users_answer(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync"),
+        codex_skill("issue-sync"),
+        codex_message("yes, apply"),
+    )
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate")
+
+
+def test_codex_skills_selected_together_both_count(skills, tmp_path):
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync $cve-allocate"),
+        codex_skill("issue-sync"),
+        codex_skill("cve-allocate"),
+    )
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate") is None
+    assert check(t, "security-issue-fix")
+
+
+def test_a_codex_skill_block_in_an_assistant_message_is_not_an_invocation(skills, tmp_path):
+    quoted = codex_skill("cve-allocate")
+    quoted["payload"]["role"] = "assistant"
+    t = write(tmp_path / "s.jsonl", codex_message("$issue-sync"), codex_skill("issue-sync"), quoted)
+    assert check(t, "security-issue-sync") is None
+    assert check(t, "security-cve-allocate")
+
+
+def test_an_implicit_codex_skill_after_an_explicit_one_uses_the_explicit_callers(skills, tmp_path):
+    implicit = codex_skill("cve-allocate")
+    implicit["payload"]["role"] = "assistant"
+    t = write(
+        tmp_path / "s.jsonl",
+        codex_message("$issue-sync"),
+        codex_skill("issue-sync"),
+        implicit,
+    )
+    reason = check(t, "security-cve-allocate")
+    assert reason
+    assert "`issue-sync`" in reason
+    assert "`$name`" in reason
+
+
+def test_a_codex_hint_is_not_shown_for_a_claude_transcript(skills, tmp_path):
+    t = write(tmp_path / "s.jsonl", skill_call("magpie-security:issue-sync"))
+    reason = check(t, "security-cve-allocate")
+    assert reason and "$name" not in reason
 
 
 def test_the_shipped_skills_name_their_own_callers(tmp_path):
@@ -445,7 +532,7 @@ def test_the_shipped_bulk_sync_subagents_read_under_syncs_own_caller(tmp_path):
         tmp_path / "proj" / "abc" / "subagents" / "agent-1.jsonl",
         {"type": "user", "message": {"content": "gather one tracker"}},
     )
-    read = "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller {caller} issue-view 1"
+    read = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller {caller} issue-view 1"
     assert agent_guard.dispatch(read.format(caller="security-issue-sync"), transcript_path=sub) is None
     assert agent_guard.dispatch(read.format(caller="security-issue-sync-gatherer"), transcript_path=sub)
 
@@ -457,9 +544,9 @@ def test_the_shipped_hand_offs_to_sync_are_skill_calls(tmp_path, skill):
     root = agent_guard.framework_root()
     if root is None:
         pytest.skip("not running from a framework tree")
-    doc = (Path(root) / "plugins" / "magpie-security" / "skills" / skill / "SKILL.md").read_text(
-        encoding="utf-8"
-    )
+    # The whole skill: a step can live in a sibling file behind a pointer.
+    skill_dir = Path(root) / "plugins" / "magpie-security" / "skills" / skill
+    doc = "\n".join(p.read_text(encoding="utf-8") for p in sorted(skill_dir.rglob("*.md")))
     assert "through the `Skill` tool as `magpie-security:issue-sync`" in doc
     # Naming sync's caller in the skill's own files would make it the skill's.
     assert agent_guard._skill_callers(f"magpie-security:{skill}") == {f"security-{skill}"}

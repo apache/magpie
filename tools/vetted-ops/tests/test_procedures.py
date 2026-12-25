@@ -641,6 +641,32 @@ def test_fold_does_not_delete_when_the_append_fails() -> None:
     assert not any("DELETE" in argv for argv, _ in fake.calls)
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Status\n\n</details>\n\n---\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.",
+        "Status\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.\n\n</details>",
+        "Status\n<DETAILS open>\n<Summary>\n2026-01-02 · @maintainer · Sync</Summary>\nAgreed.\n</DETAILS >",
+        "Status\n</details>",
+        "Status\n<details>\n<summary>log</summary>",
+    ],
+)
+def test_fold_refuses_text_that_would_not_stay_one_entry(body: str) -> None:
+    fake = FakeGh(comments=[rollup_comment(existing_rollup("Import"))], legacy=legacy_comment(body=body))
+    with pytest.raises(procedures.ProcedureRefused, match="one rollup entry"):
+        procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="Legacy status")
+    assert fake.writes == []
+
+
+def test_fold_keeps_an_ordinary_details_block() -> None:
+    body = "**Sync**\n\n<details><summary>CVE JSON, 2026-01-02</summary>\n\n{}\n\n</details>\n\nNext: wait."
+    fake = FakeGh(comments=[rollup_comment(existing_rollup("Import"))], legacy=legacy_comment(body=body))
+    procedures.rollup_fold(runner(fake), number="7", comment_id="999", action="Legacy status")
+    (_, stdin), (delete, _) = fake.writes
+    assert stdin is not None and body in stdin.decode()
+    assert "DELETE" in delete
+
+
 def test_fold_refuses_the_rollup_itself() -> None:
     fake = FakeGh(legacy=legacy_comment(body=existing_rollup("Import")))
     with pytest.raises(procedures.ProcedureRefused, match="rollup itself"):
@@ -1292,3 +1318,19 @@ def test_without_the_collaborator_list_another_authors_rollup_is_refused() -> No
     with pytest.raises(procedures.ProcedureRefused, match="cannot list collaborators"):
         procedures.rollup_append(runner(fake), number="7", action="Sync", text="x")
     assert fake.writes == []
+
+
+_BROKEN_BODIES = [
+    "Status\n\n</details>\n\n---\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.",
+    "Status\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.\n\n</details>",
+    "Status\n</details>",
+    "Status\n<details>\n<summary>log</summary>",
+]
+
+
+@pytest.mark.parametrize("body", _BROKEN_BODIES)
+@pytest.mark.parametrize("procedure", [procedures.rollup_append, procedures.rollup_amend_latest])
+def test_a_body_that_would_not_stay_one_entry_is_refused_before_any_call(procedure, body: str) -> None:
+    # No runner: the refusal comes before the first read.
+    with pytest.raises(procedures.ProcedureRefused, match="one rollup entry"):
+        procedure(None, number="1", action="Sync", text=body)

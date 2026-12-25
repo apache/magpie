@@ -262,7 +262,8 @@ and prints `{"ok", "blockers", "warnings", "values"}`.
 Each `blockers` entry is a hard blocker; surface it as written.
 `automated-signing` is 🪶 ASF-specific: when the tool blocks it (the organization does not offer it), do not describe the flow further.
 Surface `warnings` and carry on.
-The verdict below copies `sub_command`, `version`, `release_branch_base` and `previous_tag` from `values`;
+The verdict below copies `sub_command`, `version`, `release_branch_base` and `previous_tag` from `values`
+(templates such as `v{X}-{Y}-stable` are resolved from `<version>`);
 when `previous_tag` is detectable at pre-flight, pass it as `--previous-tag`.
 
 Then check what the tool cannot see:
@@ -271,6 +272,7 @@ Then check what the tool cannot see:
    the verdict below decides it from the train patterns (`2.x`) and versions those lines name.
 2. **For Step 2 (`prep`):** Planning issue found and labelled `release-planning`.
    Either `--planning-issue <url>` was passed or the skill finds a `release-planning` issue on `<upstream>` matching `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 3. **For Step 14 (`post`):** Planning issue found and labelled `announced`.
 4. **`<upstream>` access.** `gh pr list --repo <upstream>` succeeds.
 5. **Drift check** — the generated pre-flight block reports snapshot drift.

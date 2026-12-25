@@ -12,6 +12,7 @@
   - [Template scaffold](#template-scaffold)
   - [Derived wiring merge](#derived-wiring-merge)
   - [Per-user template](#per-user-template)
+  - [Snapshot source check](#snapshot-source-check)
   - [Floor lock write](#floor-lock-write)
   - [Output](#output)
     - [The scopes](#the-scopes)
@@ -248,6 +249,22 @@ creates the parent directory at `0700`, and writes the file at `0600`.
 Without `--write` it reports and leaves the destination alone. The skill fills
 the `TODO` fields after the copy; the command only places the template.
 
+## Snapshot source check
+
+`setup install` and `setup update` run this before they fetch what a committed
+lock names, or reuse a snapshot that is already there:
+
+```bash
+uv run --project tools/setup-preflight setup-snapshot-source --project-root <repo-root>
+```
+
+It exits `0` for the `apache/magpie` repository or its release area on
+`apache.org`, and `3` with one finding per thing to settle: another source, a
+`ref` that is no branch, tag or version, a snapshot the repository itself
+carries, or an existing one that cannot be checked (an unpacked zip, or any snapshot outside a git repository).
+A lock that is missing or unreadable exits `2`. It fetches and writes nothing.
+The copied checker runs it as `-m setup_preflight.snapshot_source`.
+
 ## Floor lock write
 
 `setup adopt` Step 2 writes the marketplace floor in `.apache-magpie.lock`.
@@ -467,7 +484,11 @@ A branch that shrinks a big file, symlinks, and the `.apache-magpie/` snapshot a
 The agent proposes `optimize-skill` or `optimize-agents-md` once, after the requested work, and can hand the diagnosis
 to the read-only `optimizer` agent the `magpie-utilities` plugin ships;
 it records `acknowledged.oversize.<path>` as the file's digest, which suppresses that file until its content changes.
-Git runs with fsmonitor and external diff drivers off; a tree that is not a git checkout, or has no base branch, reports nothing,
+The tree's own git configuration names no program this check runs:
+git runs with fsmonitor, hooks, filter drivers, external diff drivers and every transport off,
+and a repository whose own configuration (included files and `config.worktree` too) defines a filter driver or a partial clone reports nothing.
+A filter driver in the user's own configuration, such as Git LFS, leaves the check on, except for the files stored through it.
+A tree that is not a git checkout, or has no base branch, reports nothing,
 and `--no-oversize` leaves the check out.
 The same measurement runs as a required pull-request check, [`skill-size`](../../.github/workflows/skill-size.yml):
 `magpie-python -m setup_preflight.oversize --base <ref> [--format markdown]` exits 1 when a changed file grew past a budget,

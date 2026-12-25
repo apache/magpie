@@ -534,6 +534,9 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-CL-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-10.md) Reviewed plan and apply environments
 - [H-CL-11](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-11.md) Secure remote state backend
 - [H-CL-12](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-12.md) Scheduled drift detection
+- [H-CL-13](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-13.md) Administrative operations logged in every region
+- [H-CL-14](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-14.md) Sensitive reads and writes logged
+- [H-CL-15](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-CL-15.md) Audit logs in immutable storage
 
 ### Supply chain
 
@@ -553,6 +556,12 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-RL-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-05.md) Immutable releases
 - [H-RL-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-06.md) Automated syncs through approved bot PRs
 - [H-RL-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-07.md) Signed artefacts with checksums
+- [H-RL-08](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-08.md) Registry uploads only from release tags release managers create and no one moves
+- [H-RL-09](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-09.md) Release tag signature verified against the published keys before the build
+- [H-RL-10](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-10.md) Uploads started from the default branch, and the start checked by the upload
+- [H-RL-11](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-11.md) A second release manager approves each upload
+- [H-RL-12](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-12.md) Identity token only in the upload job, which does not build
+- [H-RL-13](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-RL-13.md) Final uploads are the voted artefacts, matched byte for byte
 
 ### Disclosure and monitoring
 
@@ -568,6 +577,8 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-MN-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-03.md) Publish and sync failure notifications
 - [H-MN-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-04.md) Settings changes verified live
 - [H-MN-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-05.md) Periodic OpenSSF Scorecard
+- [H-MN-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-06.md) Organization audit log kept in immutable storage
+- [H-MN-07](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-MN-07.md) Audit log stream covers Git and token events
 
 ### ASF repositories only
 

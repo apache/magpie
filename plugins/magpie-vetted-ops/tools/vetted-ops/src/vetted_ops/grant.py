@@ -50,13 +50,14 @@ import re
 import sys
 import tempfile
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
 from . import config
 from .approve import _write as write_approved
-from .policy_source import ConfigError, Source, TamperedPath, read_regular_file
+from .policy_source import ConfigError, Source, TamperedPath, advisory_read, read_regular_file
 
 PROG = "vetted-op-grant"
 EXIT_OK = 0
@@ -327,10 +328,12 @@ def check(catalogue: Catalogue, policy: bytes, pairs: dict[str, list[str]]) -> N
                 raise Refused(f"{caller!r} already has {op!r}")
 
 
-def _locate(cwd: Path) -> tuple[Path, Path, bytes, Path]:
+def _locate(
+    cwd: Path, *, reader: Callable[[Path], bytes | None] = read_regular_file
+) -> tuple[Path, Path, bytes, Path]:
     """The checkout, its policy and bytes, and the approved copy's path."""
     base = config.checkout_root(cwd)
-    found = config._discover_optional(base)
+    found = config._discover_optional(base, reader=reader)
     if found is None:
         raise Refused(f"no vetted-ops policy found in {base}")
     policy, data = found
@@ -339,11 +342,13 @@ def _locate(cwd: Path) -> tuple[Path, Path, bytes, Path]:
 
 def _command(grants: list[Grant]) -> str:
     pairs = " ".join(f"{g.caller}:{g.op}" for g in grants)
-    return f"uvx --from ~/.claude/magpie/vetted-ops {PROG} add {pairs}"
+    return f"~/.claude/magpie/vetted-ops/launcher/vetted-op {PROG} add {pairs}"
 
 
 def plan(cwd: Path, as_json: bool) -> int:
-    base, policy, data, _ = _locate(cwd)
+    # `plan` runs inside the sandbox and changes nothing: `add` re-reads the
+    # policy strictly, outside it, and acts only on the approved bytes.
+    base, policy, data, _ = _locate(cwd, reader=advisory_read)
     catalogue = installed_catalogue()
     grants = missing(catalogue, data)
     conditional = sorted(c for c in catalogue.conditional if c in declared(data))

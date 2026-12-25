@@ -53,19 +53,39 @@ cannot verify TLS) while its writes keep their confirmation.
 """
 
 import argparse
+import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, discussions, procedures, tracker_backends, transient, trust, wiki
+from . import (
+    cve_tool,
+    discussions,
+    host_probes,
+    procedures,
+    programs,
+    tracker_backends,
+    transient,
+    trust,
+    wiki,
+)
 from . import ops as ops_mod
-from .config import Config, ConfigError, approval_status, describe, load, unapproved_policy_error
+from .config import (
+    DEFAULT_LABEL_GUARDS,
+    Config,
+    ConfigError,
+    approval_status,
+    describe,
+    load,
+    unapproved_policy_error,
+)
 from .safe_read import unlink_regular_file
 
 EXIT_OK = 0
@@ -79,8 +99,51 @@ EXIT_UNLISTED = 5
 #: The `vetted-op-read` subcommand that reports whether the discovered policy is approved.
 APPROVAL_STATUS = "approval-status"
 SOURCE = "source"
+#: The `vetted-op-read` subcommand that reports the secure-setup facts the sandbox hides (host_probes.py).
+HOST_PROBES = "host-probes"
 #: The `vetted-op-read` subcommand that checks a tracker-write batch (see batch.py).
 BATCH_CHECK = "batch-check"
+
+
+def _with_safe_path(entry: Callable[..., int]) -> Callable[..., int]:
+    """Run an entry point with ``PATH`` reduced to the directories programs are started from (programs.py)."""
+
+    @functools.wraps(entry)
+    def run(*args: object, **kwargs: object) -> int:
+        try:
+            programs.restrict_path()
+            return entry(*args, **kwargs)
+        except FileNotFoundError as exc:
+            if not isinstance(exc, programs.ProgramMissing) and exc.filename not in programs.PROGRAMS:
+                raise
+            print(f"vetted-op: refused: {programs.explain(exc)}", file=sys.stderr)
+            return EXIT_POLICY
+
+    return run
+
+
+def _upstream_label_names(config: Config) -> Callable[[], list[str]]:
+    """
+    Read the upstream's label names, through the `upstream-label-list` read, when first asked.
+
+    Any failure to read or parse refuses the label: an unknown list never admits one.
+    """
+
+    def names() -> list[str]:
+        op = ops_mod.resolve("upstream-label-list")
+        argv = build_argv(op, {}, config)
+        if not isinstance(argv, list):
+            raise ops_mod.ParamError("the upstream's labels cannot be listed on this tracker backend")
+        done = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if done.returncode != 0:
+            raise ops_mod.ParamError("could not list the upstream's labels to check the label against")
+        try:
+            rows = json.loads(done.stdout)
+            return [row["name"] for row in rows if isinstance(row.get("name"), str)]
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ops_mod.ParamError(f"could not read the upstream's label list: {exc}") from None
+
+    return names
 
 
 def _validate_params(
@@ -106,8 +169,18 @@ def _validate_params(
             # A missing [values] key stays a ConfigError (exit 3): the policy is
             # incomplete, which is not something one approved value fixes.
             allowed, patterns = config.enum_values(key), config.enum_patterns(key)
+            if key == "upstream_labels":
+                # A read only filters by a label; a write is what can start CI or a merge.
+                validate = ops_mod.upstream_label(
+                    allowed,
+                    patterns,
+                    config.label_guards() if op.writes else (),
+                    _upstream_label_names(config) if config.labels_from_repo() else None,
+                )
+            else:
+                validate = ops_mod.enum(allowed, patterns)
             try:
-                resolved[name] = ops_mod.enum(allowed, patterns)(raw)
+                resolved[name] = validate(raw)
             except ops_mod.ParamError as exc:
                 # Only a plain name is a candidate for the policy; anything else
                 # (a control character, a quote, 101 characters) stays malformed.
@@ -252,7 +325,7 @@ def build_argv(
     backend = config.tracker_backend
     if backend is not None and tracker_backends.is_tracker_op(op.name):
         call = tracker_backends.translate(backend, op.name, params)
-        if call.argv[:2] != ["uv", "run"]:  # pragma: no cover - fixed in tracker_backends
+        if call.argv[:4] != ["uv", "run", "--quiet", "--directory"]:  # pragma: no cover
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed backend argv")
         return call
     result = op.build(config.as_mapping(), **params)
@@ -315,11 +388,39 @@ def _reject_repeated_caller(argv: Sequence[str]) -> None:
         )
 
 
-def _entry_point_admits(op: ops_mod.Op, *, read_only: bool, tracker_only: bool) -> bool:
+def _entry_point_admits(
+    op: ops_mod.Op, *, read_only: bool, tracker_only: bool, label_only: bool = False
+) -> bool:
     """Whether an operation exists at all on this entry point."""
     if read_only and op.writes:
         return False
+    if label_only and op.name not in LABEL_OPS:
+        return False
     return not (tracker_only and not _tracker_entry(op))
+
+
+#: What `vetted-op-label` runs: adding or removing one upstream label, nothing else.
+LABEL_OPS = frozenset({"pr-add-label", "pr-remove-label", "repo-issue-add-label", "repo-issue-remove-label"})
+
+
+def _refuse_guarded_label(params: dict[str, str], config: Config) -> None:
+    """
+    Refuse, on `vetted-op-label`, a label a guard matches, even one `upstream_labels` names.
+
+    The entry point is meant to run without a prompt, so a label that makes the
+    forge act (CI with the project's secrets, a merge, a release) goes through
+    `vetted-op`, which keeps the confirmation. The framework's default guards
+    always apply here, on top of the policy's own: a policy that narrows or
+    empties `upstream_labels_guarded` relaxes `vetted-op`, never this entry point.
+    """
+    label = params.get("label", "")
+    guards = [*config.label_guards(), *(re.compile(p) for p in DEFAULT_LABEL_GUARDS)]
+    hit = next((g.pattern for g in guards if g.search(label)), None)
+    if hit is not None:
+        raise ops_mod.ParamError(
+            f"label {label!r} matches the guarded pattern {hit!r}, and this is the unprompted label "
+            "dispatcher; run it through 'vetted-op', which stays behind confirmation"
+        )
 
 
 def _tracker_entry(op: ops_mod.Op) -> bool:
@@ -329,9 +430,19 @@ def _tracker_entry(op: ops_mod.Op) -> bool:
     return op.backend == "procedure" or op.tracker_entry
 
 
-def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only: bool = False) -> int:
+@_with_safe_path
+def main(
+    argv: list[str] | None = None,
+    *,
+    read_only: bool = False,
+    tracker_only: bool = False,
+    label_only: bool = False,
+) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
-    if read_only:
+    if label_only:
+        prog = "vetted-op-label"
+        description = "Add or remove one upstream label that no guard matches. No pass-through arguments."
+    elif read_only:
         prog = "vetted-op-read"
         description = "Run one fixed, policy-scoped read operation. No pass-through arguments."
     elif tracker_only:
@@ -376,26 +487,30 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
         "operation",
         nargs="?",
         help="operation name, or 'list-ops' / 'policy'"
-        + (" / 'approval-status' / 'source' / 'batch-check'" if read_only else ""),
+        + (" / 'approval-status' / 'source' / 'host-probes' / 'batch-check'" if read_only else ""),
     )
     parser.add_argument("params", nargs="*", help="operation parameters, positionally")
     args = parser.parse_args(argv)
 
     if args.operation in (None, "list-ops"):
         for name, op in sorted(ops_mod.OPS.items()):
-            if not _entry_point_admits(op, read_only=read_only, tracker_only=tracker_only):
+            if not _entry_point_admits(
+                op, read_only=read_only, tracker_only=tracker_only, label_only=label_only
+            ):
                 continue
             kind = "write" if op.writes else "read "
             print(f"{kind}  {name:<22} {' '.join(op.params)}\n        {op.summary}")
         return EXIT_OK
 
-    if args.policy_from is not None and args.operation in (APPROVAL_STATUS, SOURCE):
+    if args.policy_from is not None and args.operation in (APPROVAL_STATUS, SOURCE, HOST_PROBES):
         print(f"{prog}: refused: {args.operation} takes no --policy-from", file=sys.stderr)
         return EXIT_USAGE
     if read_only and args.operation == APPROVAL_STATUS:
         return _approval_status(args, prog)
     if read_only and args.operation == SOURCE:
         return _source(args, prog)
+    if read_only and args.operation == HOST_PROBES:
+        return _host_probes(args, prog)
 
     # Every entry point runs outside the sandbox, so a policy it acts on must
     # be one the agent cannot write. `--config` names any file, including one
@@ -491,6 +606,13 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"{op.name!r} is not a tracker procedure, and this is the tracker dispatcher; "
                 f"run it through 'vetted-op' or 'vetted-op-read'"
             )
+        # And for the label entry point, which runs without a prompt: only the
+        # four label writes exist on it, whatever the policy grants the caller.
+        if label_only and op.name not in LABEL_OPS:
+            raise ops_mod.ParamError(
+                f"{op.name!r} is not a label operation, and this is the label dispatcher; "
+                f"run it through 'vetted-op' or 'vetted-op-read'"
+            )
         permitted = config.ops_for(args.caller)
         if op.name not in permitted:
             raise ops_mod.ParamError(
@@ -498,6 +620,10 @@ def main(argv: list[str] | None = None, *, read_only: bool = False, tracker_only
                 f"permitted: {', '.join(sorted(permitted)) or '(none)'}"
             )
         params, body = _validate_params(op, list(args.params), config)
+        if label_only:
+            # After the policy's own check, so an unlisted label still gets the
+            # offer to add it; a guarded one never runs here, listed or not.
+            _refuse_guarded_label(params, config)
         if (args.expected_block_hash is not None or args.update_only) and op.name != "release-plan-put":
             raise ops_mod.ParamError("--expected-block-hash and --update-only apply to release-plan-put only")
         if args.expected_block_hash is not None:
@@ -583,6 +709,27 @@ def _source(args: argparse.Namespace, prog: str) -> int:
         print(f"{prog}: refused: {SOURCE} takes no options or parameters", file=sys.stderr)
         return EXIT_USAGE
     print(json.dumps(stable_source()))
+    return EXIT_OK
+
+
+def _host_probes(args: argparse.Namespace, prog: str) -> int:
+    """Print the secure-setup facts the sandbox hides, as one JSON object (see host_probes.py).
+
+    Like `source`, it takes nothing: the files it reads are fixed, so it cannot
+    be aimed at another one, and it prints derived facts, never a file's content.
+    """
+    if (
+        args.config is not None
+        or args.caller is not None
+        or args.save is not None
+        or args.dry_run
+        or args.expected_block_hash is not None
+        or args.update_only
+        or args.params
+    ):
+        print(f"{prog}: refused: {HOST_PROBES} takes no options or parameters", file=sys.stderr)
+        return EXIT_USAGE
+    print(json.dumps(host_probes.probe()))
     return EXIT_OK
 
 
@@ -910,7 +1057,7 @@ def _run_wiki(
             print(f"vetted-op: {op.name} failed (exit {exc.returncode})", file=sys.stderr)
             return EXIT_COMMAND
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
-            print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
+            print(f"vetted-op: {op.name} failed: {programs.explain(exc)}", file=sys.stderr)
             return EXIT_COMMAND
 
 
@@ -990,6 +1137,20 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
         return EXIT_COMMAND
 
 
+def main_label(argv: list[str] | None = None) -> int:
+    """
+    The `vetted-op-label` console script: `main`, with everything but the four
+    upstream label writes made unreachable, and every guarded label refused.
+
+    It is the one write entry point meant for `permissions.allow`: adding or
+    removing an ordinary label (an area, a kind, a triage marker) is routine and
+    reversible, while a label that starts CI, merges, releases or deploys is
+    refused here whatever the policy says, and runs only through `vetted-op`,
+    behind the harness's confirmation.
+    """
+    return main(argv, label_only=True)
+
+
 def main_read(argv: list[str] | None = None) -> int:
     """The `vetted-op-read` console script: `main`, with writes made unreachable."""
     return main(argv, read_only=True)
@@ -1022,11 +1183,13 @@ BATCH_SINGLE = batch_mod.SingleCall(
 )
 
 
+@_with_safe_path
 def main_batch(argv: list[str] | None = None) -> int:
     """The `vetted-op-tracker-batch` console script: a checked batch under a `batch` or `none` policy (see batch.py)."""
     return batch_mod.main(argv, single=BATCH_SINGLE)
 
 
+@_with_safe_path
 def main_batch_unprompted(argv: list[str] | None = None) -> int:
     """The `vetted-op-tracker-batch-unprompted` console script: the same, for a `none` policy only."""
     return batch_mod.main(argv, single=BATCH_SINGLE, unprompted=True)

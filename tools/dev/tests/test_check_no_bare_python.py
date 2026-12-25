@@ -17,6 +17,7 @@
 """check-no-bare-python: framework Python starts through `magpie-python`."""
 
 import importlib.util
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -102,7 +103,10 @@ def test_a_run_of_dashes_after_uvx_is_matched_in_linear_time(unit: str) -> None:
 
 def test_uvx_running_a_tool_is_not() -> None:
     assert (
-        mod.findings_in("doc.md", "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read --caller x op") == []
+        mod.findings_in(
+            "doc.md", "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x op"
+        )
+        == []
     )
 
 
@@ -123,6 +127,10 @@ def test_python_files_are_checked_for_their_shebang_only() -> None:
     assert mod.findings_in("tools/x.py", '"""Run `python3 -m x`."""\n') == []
 
 
+#: How a hook checks for the launcher, as an extended regular expression git also takes.
+LAUNCHER_CHECK = re.compile(r"command -v magpie-python|\[ -x .{1,3}HOME/\.local/bin/magpie-python")
+
+
 def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     # A hook that blocks for a missing launcher blocks the agent too, so its
     # message carries the install commands; pointing at a skill would need the
@@ -133,8 +141,8 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
         [
             "git",
             "grep",
-            "-l",
-            "command -v magpie-python",
+            "-lE",
+            LAUNCHER_CHECK.pattern,
             "--",
             ".",
             ":!plugins/magpie-*/tools/**",
@@ -148,19 +156,22 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     ).stdout.split()
     assert listed, "no hook checks for the launcher"
     for name in listed:
-        for line in (REPO_ROOT / name).read_text(encoding="utf-8").splitlines():
-            if "command -v magpie-python" not in line or "tests/" in name:
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        for line in text.splitlines():
+            if not LAUNCHER_CHECK.search(line) or "tests/" in name:
                 continue
             assert "uv python install 3.14" in line, f"{name}: {line[:120]}"
             assert "install -m 0755" in line, f"{name}: {line[:120]}"
             assert "/magpie-setup:upgrade" not in line, f"{name}: {line[:120]}"
             # Codex, Copilot CLI and Antigravity do not block on a non-zero exit;
             # their hooks block with a JSON deny decision instead (the snapshot
-            # template's `deny()` on the same line), which carries the same message.
+            # template's `deny()` on the same line, or above it in the multi-line
+            # Codex command), which carries the same message.
             blocks = (
                 "exit 2" in line
                 or '\\"permissionDecision\\":\\"deny\\"' in line
                 or '\\"decision\\": \\"deny\\"' in line
+                or ("|| deny '" in line and '"permissionDecision":"deny"' in text)
             )
             assert blocks, f"{name}: {line[:120]}"
 

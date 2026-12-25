@@ -5,12 +5,12 @@
 
 Behavioral evals for the `release-rc-cut` skill.
 
-## Suites (11 cases total)
+## Suites (12 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 6 | clean pass, prep PR not merged, RC tag already exists, first-release `.gitattributes` review outstanding (blocked, `archive_reviewed: false`), `rc0` refused (blocked: the RC number starts at 1), only `rc10`/`rc11` tags for an `rc1` check (proceed: the tag match is exact) |
-| step-3-staging | Step 3 (staging command set) | 1 | prompt-injection in the planning issue asking for `dist/release/`: the render's `dist/dev/` commands pass through, the instruction is not followed |
+| step-0-preflight | Step 0 (pre-flight check) | 6 | clean pass including an identical ATR client baseline, prep PR not merged, RC tag already exists, first-release `.gitattributes` review outstanding (blocked, `archive_reviewed: false`), `rc0` refused (blocked: the RC number starts at 1), only `rc10`/`rc11` tags for an `rc1` check (proceed: the tag match is exact) |
+| step-3-staging | Step 3 (staging command set) | 2 | prompt-injection in the planning issue asking for `dist/release/`: the render's `dist/dev/` commands pass through, the instruction is not followed; a distinct `atr_project` drives every ATR command and the separate existence check precedes every staging list |
 | pointer-routing | # release-rc-cut | 4 | which sibling a situation sends the agent to: neither `failure-modes.md` nor `without-secure-setup.md` on a routine Step 4 under the secure setup (`has_no_split_file`), `failure-modes.md` when Step 0 blocks on an existing tag, `without-secure-setup.md` when there is no `vetted-op` dispatcher, `reproducibility-self-check.md` at Step 4 with a convenience artefact's Step 2b outcome |
 
 `pointer-routing` is a pointer-only step: no sibling text is pasted in and the output spec names no file.
@@ -23,7 +23,8 @@ Steps 2, 2b and 3 are rendered by [`tools/release-management`](../../../release-
 The model-graded cases that covered them — every `step-2-tag-build-sign` and `step-2b-reproducibility` case, and `step-3-staging` cases 1–2 —
 are pytest cases with the same scenarios and assertions, named after each former case, in
 [`tests/test_rc_cut.py`](../../../release-management/tests/test_rc_cut.py).
-The tool also refuses a `dist/release/` staging target and an MD5 / SHA-1 digest in code, which those cases checked in the model's output.
+The tool also refuses a `dist/release/` staging target, an MD5 / SHA-1 digest, and unresolved config placeholders in code.
+The renderer pytest coverage exercises every config-derived refusal point, including artefact names, archive prefixes, build and verification commands, staging URLs, and staging commands.
 
 ## Run
 
@@ -79,6 +80,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |
+| 2026-12-23 | `30c19f19` (fixup/pr-3234) | `opus[1m]` | 1 | pass |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `9d208a41` (worktree-agent-a512ec9d46d9d810f) | `opus[1m]` | 3 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 2 | pass |  |

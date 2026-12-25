@@ -24,6 +24,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,6 +89,48 @@ def test_invalid_json_is_silent(monkeypatch, capsys):
     assert capsys.readouterr().out == ""
 
 
+def _codex_route(route: str, monkeypatch, capsys, payload):
+    """Run the payload through the `--codex` hook or the no-flag plugin hook (which needs Codex's fields)."""
+    if route == "plugin" and isinstance(payload, dict):
+        payload = {**payload, "turn_id": "t1", "model": "m"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    rc = agent_guard.cli(["--codex"] if route == "--codex" else [])
+    return rc, capsys.readouterr()
+
+
+@pytest.mark.parametrize("route", ["--codex", "plugin"])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        event(None),
+        event([]),
+        event(tool_name="apply_patch"),
+        event(hook_event_name="PostToolUse"),
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": "bad"},
+    ],
+)
+def test_both_codex_routes_skip_events_the_hook_does_not_handle(route, payload, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(codex, "evaluate", lambda *a, **k: calls.append(a) or "test denial")
+    rc, out = _codex_route(route, monkeypatch, capsys, payload)
+    assert calls == []
+    assert (rc, out.out, out.err) == (0, "", "")
+
+
+@pytest.mark.parametrize("route", ["--codex", "plugin"])
+def test_both_codex_routes_evaluate_a_pretooluse_bash_command(route, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(
+        codex,
+        "evaluate",
+        lambda command, *a, **k: calls.append(command) or SimpleNamespace(reason="test denial"),
+    )
+    rc, out = _codex_route(route, monkeypatch, capsys, event("git push"))
+    assert calls == ["git push"]
+    assert rc == 0
+    assert json.loads(out.out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
 def test_real_guard_blocks_before_side_effect(tmp_path):
     marker = tmp_path / "should-not-exist"
     command = f"git commit --no-verify -m test; touch {marker}"
@@ -101,27 +144,6 @@ def test_real_guard_blocks_before_side_effect(tmp_path):
     assert proc.returncode == 0
     assert json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert not marker.exists()
-
-
-def test_committed_registration_runs_from_a_subdirectory(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
-):
-    import tomllib
-
-    root = Path(__file__).resolve().parents[3]
-    config = tomllib.loads((root / ".codex/config.toml").read_text())
-    command = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    result = subprocess.run(
-        command,
-        shell=True,
-        cwd=root / "docs",
-        env=launcher_env(dict(os.environ)),
-        input=json.dumps(event("git commit --no-verify -m test", cwd=str(root))),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_snapshot_hook_works_in_a_snapshot_adopter(

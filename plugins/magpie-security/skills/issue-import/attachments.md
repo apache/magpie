@@ -24,7 +24,7 @@ mcp__ponymail__save_attachments(
 The harness asks before the call; the tool refuses until `PONYMAIL_ATTACHMENT_DIRS` is set ([setup](../../../../tools/ponymail/tool.md#2-register-the-mcp-with-claude-code)).
 The directory is read-only to the agent: read the saved files, but never create, move or delete anything in it.
 When that tool is not available, or the report came only through Gmail, save each message that has attachments with
-`uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-fetch-message <messageId> --out <scratch>/<threadId>/<messageId>.eml`
+`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-fetch-message <messageId> --out <scratch>/<threadId>/<messageId>.eml`
 (the raw source, byte-exact; [adapter](../../../../tools/gmail/oauth-draft/README.md)) and pass it to `render-material` as an `eml` item, which reads its attachments in memory.
 Only when neither is set up, list the attachment names in the Step 5 proposal and in the material comment as not quoted, with the thread link.
 Never try to recover an attachment through `get_source`, `get_mbox`, `WebFetch` or a shell download: they truncate, or they bypass the tool's write rules.
@@ -83,7 +83,7 @@ That evidence comment stands in for the import's reporter-material comment: a sc
   reads archives and messages in memory, and splits over GitHub's 65,536-character limit into as many comments as needed, so nothing is dropped.
 - **One comment per tracker per source** (or its numbered parts); never fold the material into the issue body. Before posting, check the tracker's comments for the marker: material already there is not posted again.
 - Copy each file it wrote into `<workspace>` and post it with the calling skill's `issue-comment` vetted operation, e.g.
-  `uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<id>-1.md`.
+  `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import issue-comment <N> <workspace>/material-<id>-1.md`.
 - Record each post in the status rollup: the source, the comment link, the counts the tool printed (`redacted`, `not_quoted`), or why there was none.
 
 **Safety.**

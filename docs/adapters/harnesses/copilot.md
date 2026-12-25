@@ -215,6 +215,7 @@ agent-iso copilot
 ```
 
 The `agent-iso` launcher scrubs ambient cloud tokens while preserving local developer tooling (`git`, `uv`, `gh`, `copilot`).
+It also sets `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`, so the CLI's login-shell environment read cannot bring the stripped variables back into the shell commands it runs.
 
 > [!WARNING]
 > **Layer 0 Isolation Caveat:** As documented in [`tools/agent-isolation/README.md`](../../../tools/agent-isolation/README.md), generic harness invocations (`agent-iso <cli>`) provide **Layer 0 environment stripping only — no push gate**. Copilot receives the live `SSH_AUTH_SOCK` with nothing gating a `git push` at the wrapper boundary. Gating remote pushes relies on operator diligence, keeping `--allow-all` / `--yolo` off, and branch protection rules.
@@ -225,7 +226,9 @@ Copilot CLI has no committed sandbox profile, so the isolated setup is a
 **hook plus a short user-level allow list**, installed with no questions asked.
 The hook is the [`--copilot` adapter](../../../tools/agent-guard/README.md#copilot-cli)
 of agent-guard, registered in `.github/hooks/magpie.json`
-(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout).
+(the [committed file](../../../.github/hooks/magpie.json) in a framework checkout,
+which loads the [guard engine copy you staged last](../../setup/staged-guard-engine.md#the-framework-checkout)
+and blocks every shell call with a JSON `deny` decision until you stage one).
 A snapshot install registers the `copilot` entry of
 [`snapshot-agent-guard-hooks.json`](../../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead:
 it loads the [staged guard engine](../../setup/staged-guard-engine.md) for the snapshot's version
@@ -256,7 +259,7 @@ What the hook decides, per shell call:
 | Command | Decision |
 |---|---|
 | Matches an agent-guard rule (push gates, trailers, ...) | `deny` with the reason |
-| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `git status/diff/log` with only the options listed for that subcommand, in a repository whose own config names no program git would run, GET-only `gh api`, `vetted-op-read`) | `allow` — no prompt |
+| One simple read-only call (`gh pr view`, `gh issue list`, `gh search`, `gh auth status`, `gh api <path>`, `git status/diff/log`, each with only the options listed for that subcommand, `gh` on github.com only, `git` in a repository whose own config names no program git would run, `git diff` with no path outside the working directory; `vetted-op-read`) | `allow` — no prompt |
 | Anything else, including every write and any compound command | no opinion — Copilot's normal prompt |
 
 Writes keep exactly one confirmation: the sync **apply gate**. Never pass
@@ -274,7 +277,7 @@ make that unforgeable.
 - `allow` is emitted only for a single simple command: any shell metacharacter,
   redirection, substitution, glob character (`*`, `?`, `[`), `-c` config override
   or write-shaped `gh api` flag falls back to the prompt, and so does a
-  `vetted-op-read` launch whose `uvx --from` / `uv run --project` words are quoted.
+  `vetted-op-read` launch whose launcher path or entry-point words are quoted.
 - `copilot` remains Layer 0 only (no push gate at the wrapper).
 
 ## Upgrade Magpie
@@ -302,7 +305,8 @@ PYTHONUTF8=1 uv run --project tools/vendor-neutrality-score vendor-neutrality-sc
 # 4. Check documentation table of contents and formatting
 uv run prek run doctoc --all-files
 
-# 5. Prove the hook: a guard hit denies, a read allows, a write stays silent
+# 5. Prove the engine: a guard hit denies, a read allows, a write stays silent
+#    (the hook itself loads the staged copy: put its src directory in PYTHONPATH to prove that one)
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr view 1"}}' \
   | PYTHONPATH=tools/agent-guard/src magpie-python -m agent_guard --copilot   # permissionDecision: allow
 echo '{"tool_name":"Bash","tool_input":{"command":"gh pr create"}}' \
@@ -321,7 +325,9 @@ Claude-compatible shapes are accepted).
 
 Run [Verify](#verify) first, then diagnose in the live session: a prompt on a
 read-only `gh`/`git` call means the hook did not run (wrong path, hooks
-disabled, untrusted folder); a missing `deny` means the same. Report native
+disabled, untrusted folder); a missing `deny` means the same.
+A `deny` on every shell call that starts with `agent-guard: blocked` names what is missing on this machine:
+the [staged guard engine](../../setup/staged-guard-engine.md) or the `magpie-python` launcher. Report native
 approval and network failures separately from hook failures.
 
 ## setup-isolated lifecycle

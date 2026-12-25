@@ -104,8 +104,8 @@ APPLY_READS = frozenset(
     }
 )
 
-#: Where the vetted-ops dispatcher is installed (``uvx --from <here> vetted-op``).
-VETTED_OPS = "~/.claude/magpie/vetted-ops"
+#: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
 
 #: Where the ruleset documents go, under the vetted-ops workspace.
 DOCUMENT_DIR = "hardening-settings"
@@ -174,6 +174,11 @@ CHANGE = {
     "H-DP-04": "Turn on Dependabot alerts.",
     "H-RL-01": "Publish packages through trusted publishing and remove long-lived registry tokens.",
     "H-RL-05": "Turn on immutable releases (Settings, General, Releases).",
+    "H-RL-08": "Add tag rulesets for the release tags the upload environment deploys from: one that blocks "
+    "updating and deleting them with no bypass, and one that blocks creating them for everyone but a team of "
+    "release managers; limit the upload environment's deployments to those tags.",
+    "H-RL-11": "Give the upload environment the release managers as required reviewers and turn on prevent "
+    "self-review.",
     "H-RL-06": "Allow auto-merge, so bot pull requests merge once a maintainer approves them and the "
     "required checks pass.",
     "H-MN-01": "Turn on secret scanning and push protection.",
@@ -490,6 +495,16 @@ def _required_checks(
     return [_ruleset_step(measure_id, title, document)], None
 
 
+def _upload_tags(
+    measure_id: str, inputs: Inputs, statuses: Mapping[str, str]
+) -> tuple[list[Step], str | None]:
+    """H-RL-08's no-bypass part: the release-tag ruleset of H-BR-07, so the two share one write."""
+    steps, reason = _release_tags("H-BR-07", inputs, statuses)
+    for step in steps:
+        step.measures = [measure_id]
+    return steps, reason
+
+
 #: The measures the plan can change, each with its recipe.  Every other measure
 #: whose route goes through the API is made by hand: the grant has no operation
 #: for it (secrets, environments, deploy keys, the fork approval policy,
@@ -500,6 +515,7 @@ RECIPES: dict[str, Recipe] = {
     "H-BR-04": _required_checks,
     "H-BR-06": _code_owners,
     "H-BR-07": _release_tags,
+    "H-RL-08": _upload_tags,
     "H-BR-08": _signatures,
     "H-WF-01": _restrict_token,
     "H-WF-14": _restrict_token,
@@ -509,6 +525,14 @@ RECIPES: dict[str, Recipe] = {
 }
 
 NO_OPERATION = "no operation of the repo-hardening-apply grant changes this setting; change it by hand"
+
+#: What stays by hand for a measure whose recipe covers only part of it.
+PARTLY_BY_HAND = {
+    "H-RL-08": (
+        "the upload environment, the release-managers team and the tag-creation ruleset with that team "
+        "as its only bypass actor: repo-hardening-apply-publish writes the exact settings"
+    ),
+}
 
 
 @dataclass
@@ -557,6 +581,10 @@ def plan_self_admin(summary: Mapping[str, Any], inputs: Inputs, measures: set[st
         if reason is not None:
             plan.by_hand.append({"id": measure_id, "reason": reason, "where": CONFIRM.get(measure_id, "")})
             continue
+        if measure_id in PARTLY_BY_HAND:
+            plan.by_hand.append(
+                {"id": measure_id, "reason": PARTLY_BY_HAND[measure_id], "where": CONFIRM.get(measure_id, "")}
+            )
         for step in steps:
             if step.op not in APPLY_WRITES:  # pragma: no cover - a recipe bug, kept as a guard
                 raise AssertionError(f"{measure_id}: {step.op} is not in the {CALLER} grant")
@@ -578,7 +606,7 @@ def write_command(op: str, params: Sequence[str]) -> str:
     if op not in APPLY_WRITES:
         raise ValueError(f"{op} is not a write of the {CALLER} grant")
     args = "".join(f" {_quote(p)}" for p in params)
-    return f"uvx --from {VETTED_OPS} vetted-op --caller {CALLER} {op}{args}"
+    return f"{VETTED_OPS_LAUNCHER} vetted-op --caller {CALLER} {op}{args}"
 
 
 def read_command(op: str, params: Sequence[str], save: str) -> str:
@@ -586,7 +614,7 @@ def read_command(op: str, params: Sequence[str], save: str) -> str:
     if op not in APPLY_READS:
         raise ValueError(f"{op} is not a read of the {CALLER} grant")
     args = "".join(f" {_quote(p)}" for p in params)
-    return f"uvx --from {VETTED_OPS} vetted-op-read --caller {CALLER} --save {save} {op}{args}"
+    return f"{VETTED_OPS_LAUNCHER} vetted-op-read --caller {CALLER} --save {save} {op}{args}"
 
 
 def _read_entry(read: Mapping[str, Any], save: str) -> dict[str, Any]:

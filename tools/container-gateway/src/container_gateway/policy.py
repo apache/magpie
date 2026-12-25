@@ -43,11 +43,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .canonical import CATALOG_ANCHOR
+from .canonical import CATALOG_ANCHOR, key_violation
 from .labels import with_label
 from .layers import git_common_dir
 from .policy_shape import (
     CREATE_ALLOWED_FIELDS,
+    ENDPOINT_SETTINGS_KEYS,
     EXEC_ALLOWED_FIELDS,
     EXEC_KNOWN_KEYS,
     UPDATE_ALLOWED_FIELDS,
@@ -67,7 +68,9 @@ __all__ = [
     "Deny",
     "PolicyContext",
     "apply_create_rewrites",
+    "check_container_binds",
     "check_create",
+    "check_endpoint_settings",
     "check_exec_create",
     "check_network_create",
     "check_update",
@@ -179,7 +182,14 @@ _LIST_OR_NONE_HOST_FIELDS = (
     "volumes_from",
 )
 _MOUNT_LIST_HOST_FIELDS = ("Mounts", "mounts", "portmappings", "volumes")
-_DICT_OR_NONE_HOST_FIELDS = ("Sysctls", "sysctl", "LogConfig", "log_configuration")
+_DICT_OR_NONE_HOST_FIELDS = (
+    "Sysctls",
+    "sysctl",
+    "LogConfig",
+    "log_configuration",
+    "Tmpfs",
+    "resource_limits",
+)
 _NAMESPACE_HOST_FIELDS = (
     "PidMode",
     "IpcMode",
@@ -198,7 +208,7 @@ _NAMESPACE_HOST_FIELDS = (
 # (Env/Labels/NetworkingConfig for compat, env/labels/networks for libpod —
 # and for libpod the body *is* `host`, so this is equivalent to host.get()
 # there too).
-_DICT_OR_NONE_BODY_FIELDS = ("NetworkingConfig", "networks", "Networks")
+_DICT_OR_NONE_BODY_FIELDS = ("NetworkingConfig", "networks", "Networks", "Volumes")
 _STR_LIST_BODY_FIELDS = ("Env",)
 _STR_DICT_BODY_FIELDS = ("env", "Labels", "labels")
 
@@ -264,7 +274,20 @@ def _is_excluded(real: Path, ctx: PolicyContext) -> bool:
     return False
 
 
+def _source_is_unambiguous(src: str) -> bool:
+    """An absolute path with no ``..`` component.
+
+    Python resolves a symlink before it applies the ``..`` after it; the
+    daemons fold ``..`` away textually first, so the path checked here and
+    the path mounted could differ. A relative source would be resolved
+    against the gateway's working directory here and the daemon's there.
+    """
+    return src.startswith("/") and ".." not in src.split("/")
+
+
 def resolve_bind_source(src: str, ctx: PolicyContext) -> bool:
+    if not _source_is_unambiguous(src):
+        return False
     try:
         real = Path(src).resolve(strict=False)
     except OSError, RuntimeError:
@@ -276,6 +299,11 @@ def resolve_bind_source(src: str, ctx: PolicyContext) -> bool:
 
 def _bind_deny(src: str, ctx: PolicyContext) -> Deny:
     """Why `src` was refused as a bind source (after `resolve_bind_source` said no)."""
+    if not _source_is_unambiguous(src):
+        return Deny(
+            f"bind-mount: the source {src} must be an absolute path without `..`, "
+            "which the daemon resolves differently"
+        )
     try:
         real = Path(src).resolve(strict=False)
     except OSError, RuntimeError:
@@ -649,6 +677,45 @@ def _binds_spec_read_only(spec: str) -> bool:
     return _options_read_only(parts[2].split(","))
 
 
+# Docker Desktop reports a bind source as its VM sees it, below this prefix.
+_DESKTOP_HOST_PREFIX = "/host_mnt"
+
+
+def check_container_binds(info: Any, ctx: PolicyContext, *, upload: bool = False) -> Deny | None:
+    """Apply the bind rules to an existing container's mounts, as its sources resolve now.
+
+    ``info`` is the daemon's inspect payload, whose ``Mounts`` has the same
+    shape in both APIs. With ``upload``, a read-only bind that covers a
+    write-protected path is refused too: which side of the mount an archive
+    is unpacked on is the daemon's choice, so the read-only flag is not relied
+    on for one.
+    """
+    mounts = info.get("Mounts") if isinstance(info, dict) else None
+    if mounts is None:
+        return None
+    if not isinstance(mounts, list) or not all(isinstance(m, dict) for m in mounts):
+        return Deny("bind-mount: the container's mounts could not be checked")
+    for mount in mounts:
+        if mount.get("Type") not in (None, "", "bind"):
+            continue
+        source = str(mount.get("Source") or "")
+        if not resolve_bind_source(source, ctx):
+            if source.startswith(_DESKTOP_HOST_PREFIX + "/"):
+                source = source.removeprefix(_DESKTOP_HOST_PREFIX)
+            if not resolve_bind_source(source, ctx):
+                return _bind_deny(source, ctx)
+        read_only = mount.get("RW") is False
+        denial = _write_protected_deny(source, read_only, ctx)
+        if denial is not None:
+            return denial
+        if upload and read_only and _write_protected_hit(source, ctx) is not None:
+            return Deny(
+                f"archive: the container has {source} mounted, which covers a write-protected path, so files "
+                "cannot be copied into it; stream them through an exec instead (`exec -i <container> tar -x`)"
+            )
+    return None
+
+
 def _list_of_dicts_deny(name: str, value: Any) -> Deny | None:
     if value is None:
         return None
@@ -853,11 +920,11 @@ def _log_config_deny(host: dict[str, Any]) -> Deny | None:
     return None
 
 
-# podman's own annotation namespace: `io.podman.annotations.privileged`
-# and its siblings are how podman records (and, on some paths, restores)
-# the very flags this policy refuses, so an annotation in that namespace
-# is refused whatever its value.
-_PODMAN_ANNOTATION_PREFIX = "io.podman.annotations."
+# Annotations are how podman, the OCI runtime and its hooks take settings
+# (`io.podman.annotations.*`, `run.oci.*`, `org.systemd.property.*`), and any
+# host component may read more of them, so this is an allow-list: only the
+# descriptive keys the OCI image specification defines.
+_ANNOTATION_ALLOWED_PREFIX = "org.opencontainers.image."
 
 
 def _annotations_deny(body: dict[str, Any], host: dict[str, Any]) -> Deny | None:
@@ -865,8 +932,11 @@ def _annotations_deny(body: dict[str, Any], host: dict[str, Any]) -> Deny | None
         if not isinstance(source, dict):
             continue
         for key in source:
-            if str(key).casefold().startswith(_PODMAN_ANNOTATION_PREFIX):
-                return Deny(f"annotations: {key} is podman's own control namespace and is refused")
+            if not str(key).startswith(_ANNOTATION_ALLOWED_PREFIX):
+                return Deny(
+                    f"annotations: {key} is refused; only {_ANNOTATION_ALLOWED_PREFIX}* is allowed "
+                    "(use a label for other metadata)"
+                )
     return None
 
 
@@ -888,6 +958,14 @@ def _security_opt_deny(host: dict[str, Any]) -> Deny | None:
     if host.get("seccomp_profile_path"):
         return Deny(f"security-opt: seccomp_profile_path={host['seccomp_profile_path']} is refused")
     return None
+
+
+# libpod's ``base_hosts_file``: any other value is a path the daemon reads.
+_BASE_HOSTS_FILE_ALLOWED = (None, "", "image", "none")
+
+# libpod's ``healthLogDestination``: any other value is a directory the
+# daemon writes to, or the host's event log. podman's client sends ``local``.
+_HEALTH_LOG_ALLOWED = (None, "", "local")
 
 
 # A volume driver configuration is the ``VolumeDriver`` capability reached
@@ -949,6 +1027,69 @@ def _overlay_options(options: Any) -> bool:
     return False
 
 
+# Options that belong to a bind mount: a tmpfs entry must not carry them,
+# since the runtime reads the option before the declared type.
+_BIND_LIKE_OPTIONS = frozenset({"bind", "rbind"})
+
+
+def _tmpfs_options_deny(options: Any) -> Deny | None:
+    """Refuse a bind option on a tmpfs, in an option string or (nested) option list."""
+    if isinstance(options, list):
+        return next((d for d in map(_tmpfs_options_deny, options) if d is not None), None)
+    for option in str(options or "").split(","):
+        if option.strip().casefold() in _BIND_LIKE_OPTIONS:
+            return Deny(f"mount-options: {option.strip()} is refused on a tmpfs mount")
+    return None
+
+
+def _tmpfs_map_deny(tmpfs: Any) -> Deny | None:
+    """Compat ``HostConfig.Tmpfs``: container path to option string."""
+    for target, options in (tmpfs or {}).items():
+        if options is not None and not isinstance(options, str):
+            return Deny("malformed: Tmpfs options must be strings")
+        if ":" in str(target):
+            # podman joins the two as `target:options` and splits them again.
+            return Deny(f"mount-options: a tmpfs path must not contain `:` ({target})")
+        denial = _tmpfs_options_deny(options)
+        if denial is not None:
+            return denial
+    return None
+
+
+def _volumes_deny(volumes: Any) -> Deny | None:
+    """Compat ``Volumes``: each key is one container path for an anonymous volume.
+
+    podman reads a key like a ``-v`` value, where ``:`` is a separator, so
+    only a plain path is accepted; a bind belongs in ``Binds``.
+    """
+    for key in volumes or {}:
+        if not key.startswith("/") or ":" in key or not key.isprintable():
+            return Deny(
+                f"volumes: {key!r} must be an absolute container path without `:`; use Binds for a bind"
+            )
+    return None
+
+
+def _splits_mount_string(value: str) -> bool:
+    return any(c == "," or c < " " or c == "\x7f" for c in value)
+
+
+def _compat_mount_strings_deny(entry: dict[str, Any]) -> Deny | None:
+    """Refuse a separator inside a string field of a compat ``Mounts`` entry.
+
+    podman renders the entry as one comma-separated ``--mount`` value and
+    parses it again, so each string must hold one value.
+    The direct string members of ``BindOptions`` and its siblings count
+    too; maps below them (volume labels) are not part of that string.
+    """
+    for key, value in entry.items():
+        members = value.items() if isinstance(value, dict) else [(key, value)]
+        for name, text in members:
+            if isinstance(text, str) and _splits_mount_string(text):
+                return Deny(f"mount-options: {name} must not contain a comma or a control character")
+    return None
+
+
 def _mount_type_deny(
     entry: dict[str, Any], type_key: str, source_key: str, ctx: PolicyContext
 ) -> Deny | None:
@@ -956,6 +1097,10 @@ def _mount_type_deny(
     mtype = str(raw_type).casefold() if raw_type else ""
     if _overlay_options(entry.get("options")):
         return Deny(_OVERLAY_DENY_REASON)
+    if type_key == "Type":
+        denial = _compat_mount_strings_deny(entry)
+        if denial is not None:
+            return denial
     if mtype == "bind":
         source = str(entry.get(source_key, ""))
         if not resolve_bind_source(source, ctx):
@@ -972,6 +1117,14 @@ def _mount_type_deny(
             return Deny(_VOLUME_DRIVER_DENY_REASON)
         return None  # a named volume; the relay label-checks it (Task 9)
     if mtype in _MOUNT_PASSTHROUGH_TYPES:
+        denial = _tmpfs_options_deny(entry.get("options"))
+        if denial is not None:
+            return denial
+        # `TmpfsOptions`'s own keys are not covered by the spelling check.
+        for value in (entry.get("TmpfsOptions") or {}).values():
+            denial = _tmpfs_options_deny(value)
+            if denial is not None:
+                return denial
         return None
     if mtype in _MOUNT_REFUSED_TYPES:
         return Deny(f"mount-type: {raw_type} is refused")
@@ -982,6 +1135,9 @@ def _mounts_deny(
     body: dict[str, Any], host: dict[str, Any], ctx: PolicyContext, *, libpod: bool
 ) -> Deny | None:
     if not libpod:
+        denial = _volumes_deny(body.get("Volumes")) or _tmpfs_map_deny(host.get("Tmpfs"))
+        if denial is not None:
+            return denial
         for spec in host.get("Binds") or []:
             parts = str(spec).split(":")
             if len(parts) >= 3 and _overlay_options(parts[2].split(",")):
@@ -1166,6 +1322,25 @@ def _network_key_deny(name: str) -> Deny | None:
     return None
 
 
+def check_endpoint_settings(settings: Any, where: str) -> Deny | None:
+    """One compat ``EndpointSettings`` object: known keys only, and no ``NetworkID``.
+
+    The network is the one the map key or the request path names, which is
+    what the relay label-checks, so ``NetworkID`` must be empty, as the
+    clients send it.
+    """
+    if settings is None:
+        return None
+    if not isinstance(settings, dict):
+        return Deny(f"malformed: {where} must be a JSON object")
+    violation = key_violation(settings, ENDPOINT_SETTINGS_KEYS, where)
+    if violation is not None:
+        return violation
+    if settings.get("NetworkID"):
+        return Deny(f"network: {where}.NetworkID is refused; name the network instead")
+    return None
+
+
 def _named_network_candidate(host: dict[str, Any], libpod: bool) -> str | None:
     """The named-network value of ``NetworkMode``/``netns``, if any.
 
@@ -1342,6 +1517,12 @@ def _check_create(body: dict[str, Any], ctx: PolicyContext, *, libpod: bool) -> 
         for k in ("Devices", "DeviceRequests", "DeviceCgroupRules", "devices", "device_cgroup_rule")
     ):
         return Deny("devices: host devices are refused; run without --device / --gpus")
+    if any(str(k).casefold() == "devices" and v for k, v in (body.get("resource_limits") or {}).items()):
+        return Deny("devices: device rules in resource_limits are refused; run without --device-cgroup-rule")
+    if body.get("base_hosts_file") not in _BASE_HOSTS_FILE_ALLOWED:
+        return Deny("hosts-file: base_hosts_file may only be `image` or `none`")
+    if body.get("healthLogDestination") not in _HEALTH_LOG_ALLOWED:
+        return Deny("health-log: a healthLogDestination other than `local` is refused")
 
     for key in (
         "PidMode",
@@ -1376,6 +1557,13 @@ def _check_create(body: dict[str, Any], ctx: PolicyContext, *, libpod: bool) -> 
             key_deny = _network_key_deny(str(network_key))
             if key_deny is not None:
                 return key_deny
+    endpoints = (body.get("NetworkingConfig") or {}).get("EndpointsConfig")
+    if endpoints is not None and not isinstance(endpoints, dict):
+        return Deny("malformed: EndpointsConfig has the wrong type")
+    for settings in (endpoints or {}).values():
+        endpoint_deny = check_endpoint_settings(settings, "EndpointsConfig")
+        if endpoint_deny is not None:
+            return endpoint_deny
 
     security_opt_deny = _security_opt_deny(host)
     if security_opt_deny is not None:
@@ -1571,8 +1759,8 @@ def _split_binds_spec(
 
     A generated entry whose path or target holds a `:` cannot be a `Binds` string, so
     it becomes a structured mount, which cannot carry SELinux relabelling or a
-    consistency hint; with such options it is left out, and the path stays read-only
-    under its read-only parent.
+    consistency hint, nor a comma in either path; in those cases it is left out, and
+    the path stays read-only under its read-only parent.
     """
     parts = spec.split(":")
     src = parts[0]
@@ -1610,7 +1798,7 @@ def _split_binds_spec(
             continue
         if ":" not in str(path) and ":" not in dest:
             binds.append(render(str(path), dest, read_only))
-        elif not options:
+        elif not options and not _splits_mount_string(str(path) + dest):
             mounts.append({"Type": "bind", "Source": str(path), "Target": dest, "ReadOnly": read_only})
     return binds, mounts
 
@@ -1649,8 +1837,16 @@ def _split_mount_entry(entry: Any, ctx: PolicyContext, explicit: list[str], *, l
     rendered = []
     for path, read_only in plan:
         dest = _split_target(target, root, path)
+        # A generated compat mount follows the rule the request's own mounts do
+        # (`_compat_mount_strings_deny`): the root keeps the source as the request
+        # spelled it, and a child is left out, so read-only under its parent.
+        spelled = str(path)
+        if not libpod and _splits_mount_string(spelled + dest):
+            if path != root:
+                continue
+            spelled = source
         if keep(dest):
-            rendered.append(render(str(path), dest, read_only))
+            rendered.append(render(spelled, dest, read_only))
     return rendered
 
 

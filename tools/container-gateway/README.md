@@ -116,9 +116,13 @@ The fields that turn a container into host access on their own (`rootfs`, `overl
 Both daemons decode JSON keys case-insensitively, the last of two colliding keys winning, and podman matches query parameter names case-insensitively too.
 A request whose body the policy reads (creates, exec, update, rename, network connect and disconnect, pull, commit, wait) has that body read as JSON whatever its `Content-Type`, since podman decodes it whatever its type and remote `podman` sends its create body with none; the checked body is forwarded as `application/json`, and a non-empty body that is not JSON is refused.
 So before any rule runs, a JSON body or JSON-valued query parameter that repeats a key exactly is refused, and so is an object that spells one key two ways, or spells a field the gateway reads other than canonically.
-The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
+The levels the gateway models completely (the create top level and `HostConfig`, `LogConfig`, `NetworkingConfig` and its endpoint settings, a network connect's `EndpointConfig`, the volume and network create bodies with a network's IPAM and subnet entries, a build's `nsoptions`, `idmappingoptions` and `additionalbuildcontexts` entries, the exec and update bodies) also refuse keys they do not have; the rest (mount and port-binding entries, label and network maps) are checked for spelling only and passed through.
 A query parameter spelled two ways is refused, and `container`, `filters`, `labels`, `buildargs`, `httpproxy` and `nsoptions` must arrive spelled exactly so, once.
 What is forwarded is the parsed request re-serialised, never the client's original bytes.
+Only an image build, an image load and a copy into a container (`PUT .../archive`) take a streamed body.
+It is forwarded as `application/x-tar` whatever its declared type, and form data there is refused, since a daemon would read request parameters from it.
+A body on any other route, `start` and the prunes among them, is read and dropped: the daemon gets the request without it.
+A body that streams through chunked is re-framed by the gateway: chunk extensions are dropped, and a control character in a chunk-size or trailer line is refused.
 
 The create-time rules below apply to containers and pods (the same fields under `HostConfig` in compat and at top level in libpod):
 
@@ -128,17 +132,32 @@ The create-time rules below apply to containers and pods (the same fields under 
 | `CapAdd` | deny any; `CapDrop` allowed |
 | `Capabilities` | deny any non-null value |
 | HostConfig members at the top level of a compat body | deny any value but `null`, `false`, `0` or `""`; older dockerd releases read them there |
-| `Devices`, `DeviceRequests`, `DeviceCgroupRules` | deny |
+| `Devices`, `DeviceRequests`, `DeviceCgroupRules`, libpod `resource_limits.devices` | deny |
 | `PidMode`, `IpcMode`, `UTSMode`, `UsernsMode`, `CgroupnsMode` | deny `host` and `container:<id>` unless `<id>` carries the label |
 | `NetworkMode` | deny `host`; `container:<id>` only with the label; named networks must carry the label |
+| `EndpointsConfig` values, a network connect's `EndpointConfig` | only moby's `EndpointSettings` members; `NetworkID` must be empty, since the network is named by the map key or the path |
 | `SecurityOpt` | deny `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, `label=type:spc_t` (and `unconfined_t`), `no-new-privileges=false`, `systempaths=unconfined` |
 | `Sysctls`, `CgroupParent`, `Runtime`, `Isolation` | deny |
+| `Annotations` | only `org.opencontainers.image.*`; every other key is refused, since podman, the OCI runtime and its hooks take settings from annotations |
+| libpod `base_hosts_file` | only empty, `image` or `none` |
+| libpod `healthLogDestination` | only empty or `local`, podman's default |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
-| `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed. `tmpfs` allowed |
+| `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must be an absolute path without a `..` component, which the daemon resolves differently, and must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed |
+| compat `Mounts` string fields (`Source`, `Target`, `Propagation`, ...) | deny a comma or a control character |
+| `Tmpfs`, `Mounts[type=tmpfs]`, libpod `mounts` of type `tmpfs` | allowed; deny a `bind` or `rbind` option, and a `:` in a `Tmpfs` path |
+| compat `Volumes` | each key must be an absolute container path without `:` |
 | `Mounts[type=volume]`, named volumes in `Binds`, `VolumesFrom` | the volume / container must carry the label; a volume driver configuration (compat `VolumeOptions.DriverConfig`, libpod `volume-opt=`) is refused whatever the driver, since `local` with `type=none,device=/,o=bind` is a host-root bind |
 | `PortBindings` / `publish` | allowed; an empty `HostIp` is rewritten to `127.0.0.1` |
 | `LogConfig` | deny any driver but `json-file`, `local`, `none` or unset; options (`--log-opt`, compose `logging.options`) only on `json-file` / `local`, and only rotation-shaped keys — `path` is refused |
 | `Env` | proxy variables injected per the egress rule below; a client-supplied value for the same names is replaced |
+
+**Binds are checked again when they are mounted.**
+A start, restart, `init` or attach, and a copy into or out of a container, applies the bind rules once more to the sources in the container's inspect payload, as they resolve at that moment.
+So a container whose bind source has since become a symlink out of the allowed roots, or onto a write-protected path, is not started; it can still be stopped, inspected and removed.
+Starting a pod checks each of its containers, and starting a Podman container also checks the ones it depends on.
+
+**Copying files into a container** (`docker cp`, `podman cp`) is refused when it has a write-protected path or a checkout root mounted, read-only included: which side of the mount an archive is unpacked on is the daemon's choice, so the gateway does not rely on the read-only flag for it.
+Stream the files through an exec instead (`tar -c . | docker exec -i <container> tar -x -C /dest`); copying out is allowed.
 
 **Write-protected paths.**
 The agent harness refuses sandboxed writes to the files that configure or run code outside the sandbox, but a container is started by the daemon, which the sandbox does not confine.
@@ -164,19 +183,22 @@ A libpod mount's options go to the runtime as written, and runc reads `ro=true` 
 So does `U` beside `ro`: podman changes the source's ownership on the host before mounting, read-only or not.
 Overlay mounts (`O`, `upperdir=`, `workdir=`) are refused on every bind and volume: their writes land in a host directory the bind rules never see.
 In practice: `-v "$PWD":/src` is split (the container can write `src/`, `build/` and everything else that exists, but not `/src/.claude/settings.json`, not `/src/.git`, and it cannot create `/src/.mcp.json`), while `-v "$PWD":/src:ro` and `-v "$PWD/build":/out` pass through unchanged and `-v "$PWD/.claude":/c` is refused.
-The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only).
+The split does not mask protected paths with overlay mounts, which would have to cover paths that do not exist yet and could be undone by renaming an unmasked parent such as `.claude/` or `.git/`. It keeps the checkout root itself read-only instead, so nothing can be created, renamed or removed directly under it, and only children that cover no protected path become writable. A mount the request itself names below the split's target wins over the generated ones, and a child whose name holds a `:` is mounted through a structured `Mounts` entry (or, with relabelling options a structured mount cannot carry, left read-only). A child whose name holds a comma is left read-only wherever it would need a structured compat mount.
 
 `POST /build` gets the same treatment: `volume`, `remote`, `securityopt`, `cgroupparent`, `ulimits`, `devices`, `secrets`, `ssh`, `session`, podman's `addcaps` / `labelopts` / `extrahosts`, a `networkmode` outside the keyword set above, an `nsoptions` entry joining a host namespace other than `user`, and an `output` / `outputs` that names a filesystem destination — a path-shaped bare value, a `local` / `tar` / `oci` exporter, any `dest=` attribute, anything but `type=image` / `type=registry` in the JSON or comma form — are all refused, as is any parameter the gateway has not learned.
+The image names (`t`, `tag`, `manifest`, `from`, a bare `output`, an image build context) must be plain `[host[:port]/]path[:tag][@digest]` ones: Podman reads a transport prefix such as `oci-archive:` or `dir:` as a place to store or load the image, so such a value is refused.
+A `dockerfile` must name relative paths inside the build context: an absolute path or a `..` component is refused.
 An `isolation` other than the default OCI one is refused, as the create path refuses `Isolation`: buildah's `chroot` isolation runs `RUN` without a network namespace of its own.
 An `additionalbuildcontexts` entry passes only when it names an image: one fetched from a URL is refused like `remote`, since the daemon downloads it outside the egress proxy, and a local one names a path on the daemon's host (remote podman uploads a local context inside the build tarball instead).
 A build that names no network namespace gets a private one added to its `nsoptions` (`{"Name":"network","Host":false}`, what `podman build --network private` sends): podman gives a build without `nsoptions` the host's network, and remote podman's own `nsoptions` names only the user namespace.
 A build also gets the egress proxy merged into its `buildargs`, so `RUN` obeys the same allow-list a container does.
+With `--egress require` a build is refused, like the BuildKit builder: the daemon itself fetches what a Dockerfile names (`ADD <url>`), and the gateway does not read the Dockerfile.
 A volume create gets the project label and is refused when it names a driver other than `local` or carries any driver options (compat `DriverOpts`, libpod `options`), for the same reason as the mount rule above: a labelled volume can then be mounted by name.
 A network create is refused unless it makes a plain bridge: any driver but `bridge` (`macvlan` and `ipvlan` attach to a host interface), a libpod `network_interface`, a driver option other than the MTU, `isolate`, `metric` and inter-container settings, an IPAM driver other than the built-in one, and a swarm or config-only network.
 An image pull, import or load query is allow-listed to the parameters the CLIs send; a compat import from a URL (`fromSrc=<url>`), which the daemon fetches outside the egress proxy, is refused.
 
 **Every gateway tracks image loads**, including `docker load`, `podman load` and BuildKit `--load`, even when the gateway starts without `--buildkit`.
-The gateway snapshots existing image IDs before forwarding the load and verifies both tags and IDs against image config digests in the uploaded archive.
+The gateway snapshots existing image IDs before forwarding the load and verifies both tags and IDs against digests computed from the uploaded archive: an image's config digest, or, for Docker's containerd image store, the digest of the manifest or index that leads to it.
 Before completing a successful response, it records new IDs without a foreign project label in a per-project ledger under the operator's `~/.claude/magpie-gateway/loaded-images/`.
 If verification fails, the project gains no permission. If a ledger write fails, the gateway logs a warning and returns the backend response intact.
 
@@ -190,6 +212,7 @@ An inspect of a container, pod, volume or network whose name is not one of the p
 When the daemon gives no usable answer to the label check, the inspect is refused with `403` like every other call.
 The gateway-owned BuildKit builder has rules of its own ([BuildKit builder](#buildkit-builder)).
 `auth` (registry login), image push, swarm, services, tasks, nodes, plugins, secrets, configs, distribution, session and `system/dial-stdio` are denied outright, along with any path not in the allowed families.
+So is `POST /libpod/pods/prune`: Podman takes no filters on it, so it cannot be limited to the project; remove pods by name.
 So are `checkpoint`, `restore`, `generate` and `play` (the first two write a host path daemon-side, the last two hand the daemon a Kubernetes manifest), and `export` / `import` as query parameters on any route.
 
 ## BuildKit builder
@@ -287,7 +310,7 @@ With `inject-if-available` the builder daemon gets the proxy variables, so its o
 
 At start the gateway resolves the egress gateway address for each backend and probes it once.
 `inject-if-available` (the default) injects `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` into every container it creates when the probe succeeded, and logs one warning per session otherwise.
-`require` refuses container creation with `403` while the egress gateway is unreachable.
+`require` refuses container creation with `403` while the egress gateway is unreachable, and image builds always.
 `off` never injects, for adopters who run their own filtering.
 This is the extent of the network control.
 `--network host` is denied above, but a raw socket or custom DNS from inside a container is not intercepted.
@@ -333,10 +356,14 @@ Known and accepted, in the order you are likely to meet them:
   The container can write everything that exists below the root except the protected paths, but cannot create or delete entries directly under the root, nor anything under a protected directory such as `.claude/` or `.git`.
   A writable bind of `.claude`, `.git` or any other subdirectory that covers a protected path is still refused.
   Only the listed paths are protected, compared by path and file identity: the target of a symlink inside a protected directory, a hard link to a protected file, a `.claude/worktrees/<name>` created after the request, other files under `.claude/`, and other in-tree files that a tool runs later — a `Makefile`, a git hook directory named by `core.hooksPath` inside the tree — are as writable through a subdirectory bind as they are to the sandboxed shell.
-- **A bind source is checked on the host at decision time and re-resolved by the daemon at mount time.**
-  A symlink swapped between those two moments is not caught — the check and the mount are two separate resolutions of the same path, and the gateway holds no lock on the filesystem in between.
+- **A bind source is checked on the host at create and at every start, and re-resolved by the daemon at mount time.**
+  A symlink swapped between the last check and the mount is not caught, nor is one swapped before the daemon restarts a container on its own under a restart policy — the check and the mount are two separate resolutions of the same path, and the gateway holds no lock on the filesystem in between.
 - **Images are shared across projects by design.**
   Pull, list, inspect, history, save and build are allowed on any image on the host. Remove and tag require a project label or verified ledger entry. A project can therefore see, and run, an image another project pulled.
+- **The Dockerfile of a classic build is not read.**
+  It arrives inside the build context, and base images can add instructions of their own, so the gateway checks the build request only.
+  What the instructions ask of the daemon, such as fetching an `ADD <url>` or a step's own `--network` on Podman, is up to the daemon.
+  Use `--egress require`, which refuses classic builds, where that matters; the [BuildKit builder](#buildkit-builder) grants no host-network entitlement.
 - **`/info`, `/version` and `/_ping` return host-level daemon facts** — the daemon's version, its storage driver, the number of containers on the whole host — not a per-project view.
 - **Container egress is a friction layer, not a wall.**
   The gateway injects proxy variables; a tool that ignores them, or a raw socket, or DNS, goes straight out. RFC-AI-0004 says the same of the permission layer.

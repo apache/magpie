@@ -25,7 +25,7 @@ Run (in order, stop at the first that produces results):
 1. **Tracker body field** — read the "PR with the fix" field value:
 
    ```bash
-   uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
+   ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller security-issue-fix body-field-get <N> "PR with the fix"
    ```
 
    If it contains a `<upstream>` PR URL or `#NNN` reference, that is the candidate.
@@ -35,10 +35,17 @@ Run (in order, stop at the first that produces results):
 2. **Tracker comments** — scan the comment thread for `<upstream>` PR
    URLs posted by tracker collaborators.
 3. **GitHub search** — query the `<upstream>` repo for open PRs that
-   touch the same area:
+   touch the same area.
+   Write the keywords to `<scratch>/pr-kw-<N>.txt` with the Write tool and clean them:
 
    ```bash
-   gh pr list --repo <upstream> --state open --search "<keywords from issue title or affected file paths>" --limit 100 --json number,title,url,author,headRefName
+   uvx --from <framework>/tools/security-management security-management issue-import keyword --file <scratch>/pr-kw-<N>.txt
+   ```
+
+   Then search with the `cleaned` value it prints, single-quoted (an `empty` result means no keyword search):
+
+   ```bash
+   gh pr list --repo <upstream> --state open --search '<cleaned keywords>' --limit 100 --json number,title,url,author,headRefName
    ```
 
    Use 2–3 distinctive keywords from the issue's description (e.g. the affected function name, the module path, or the endpoint name).

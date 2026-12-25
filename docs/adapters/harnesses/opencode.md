@@ -35,6 +35,7 @@ through a different registration mechanism.
 | Magpie requirement | OpenCode implementation |
 |---|---|
 | Skill discovery | OpenCode is part of the cluster that converged on `.agents/skills/`, which is the canonical target the `universal` row in [`agents.md`](../../../plugins/magpie-setup/skills/setup/agents.md) already writes. It also reads `.opencode/skills/` and `.claude/skills/` in the project, and `~/.config/opencode/skills/`, `~/.claude/skills/` and `~/.agents/skills/` for the user. OpenCode has no plugin marketplace (`opencode plugin <module>` installs npm modules only, and Magpie is not on npm), so a personal install links skill directories from a framework checkout into `~/.agents/skills/`. |
+| Tool bridges | Skills invoke the existing `tools/*` CLI adapters through OpenCode's shell tool (`bash`, or `shell` in V2); authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | A [plugin](https://opencode.ai/docs/build/plugins/) supporting OpenCode V1 (`tool.execute.before`) and V2 (`ctx.tool.hook("execute.before", ...)`) forwards each `bash`/`shell` command to `PYTHONPATH=<framework>/tools/agent-guard/src magpie-python -m agent_guard --opencode` and throws the deny reason, which aborts the tool call. |
 | Spec-loop | The `opencode` profile passes the prompt positionally to `opencode run`, with `--auto`, `--model`, and `--format json`. |
 | Credential isolation | `opencode-iso` launches the CLI through the clean-environment wrapper. |
@@ -138,8 +139,19 @@ The `agents-md` suite passed 13 of 23 in exact mode; the ten failures all added
 a `reason` key that the exact comparator rejects, so they need the prose grader
 to judge and are not a content result.
 
-This does not establish full parity: Linux, the desktop app and IDE, the live
-guard probes, and the non-exact grader remain unverified.
+A second probe on 2026-12-18 with OpenCode v2.6.1 on macOS 26.6.2 and the
+`opencode-go/deepseek-v4.1-flash` model ran the two live guard probes from
+[Verify](#verify) in a temporary Git repository, with the plugin symlinked at
+`.opencode/plugin/agent-guard.js` and the checkout's `magpie-python` launcher
+on `PATH`: `git status --short` ran and printed the untracked directory, and
+`git commit --dry-run --no-verify -m hook-probe` was blocked before Git
+started with `agent-guard[no-verify]` and the prek-hook reason.
+This exercises the V2 `setup(ctx)` entrypoint and the OpenCode V2 `shell`
+tool; it does not cover a full secure setup or sandboxed skill runs.
+
+This does not establish full parity: Linux, the desktop app and IDE, the
+secure setup's verify and doctor flows and sandboxed skill runs, and the
+non-exact grader remain unverified.
 
 ## Verify
 

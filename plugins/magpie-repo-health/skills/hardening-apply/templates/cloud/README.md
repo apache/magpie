@@ -5,6 +5,7 @@
 
 Starting points for the cloud resources CI depends on, as Terraform or OpenTofu code,
 for the configuration-as-code measures H-CL-09 to H-CL-12 and the trust measures H-CL-01 to H-CL-08.
+The audit-logging measures H-CL-13 to H-CL-15 have no template here: `repo-hardening-apply-cloud` drafts them into the access layer from the [provider recipes](../../recipes/cloud/).
 Magpie drafts from these templates and never runs `plan` or `apply`.
 
 ## Layout
@@ -17,6 +18,15 @@ Magpie drafts from these templates and never runs `plan` or `apply`.
 
 `<provider>` is `aws`, `gcp` or `azure`.
 Copy one provider's layers to `cloud/access/` and `cloud/workload/` of the repository, and its workflow to `.github/workflows/cloud.yml`.
+
+Those directories and the environments `cloud-plan` and `cloud-apply` are defaults.
+To use others, change them in the copied files, nowhere else:
+
+- the layer directories in the workflow's `paths:` filters and its `ACCESS_DIR` and `WORKLOAD_DIR` variables;
+- the environment names in the workflow's `environment:` lines and its header comment, and the access layer's `plan_environment` and `apply_environment` inputs;
+- the directories in the `providers lock` commands below.
+
+The repository is the access layer's `github_repository` input; the workflow itself names no repository.
 
 The apply identity cannot change its own trust or permissions, because those live in the access layer, which CI never applies.
 

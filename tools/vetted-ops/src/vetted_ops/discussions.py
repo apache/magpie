@@ -18,9 +18,9 @@
 """Run the public Discussions adapter shipped beside the installed dispatcher."""
 
 import os
-import shutil
 from pathlib import Path
 
+from . import programs
 from .home import account_home
 
 TOOL_SUBDIR = "mail-archive-github-discussions"
@@ -47,10 +47,7 @@ def tool_dir() -> Path:
 
 def executable(name: str) -> str:
     """Resolve uv/gh from the harness's PATH, before scrubbing the child's environment."""
-    found = shutil.which(name)
-    if found is None:
-        raise FileNotFoundError(f"{name} is not on PATH; the Discussions operations require it")
-    return str(Path(found).resolve())
+    return programs.find(name)
 
 
 def argv(channel: str, operation: str, *args: str) -> list[str]:
@@ -85,7 +82,7 @@ def child_env() -> dict[str, str]:
     As with the CVE-tool backend, the bare installed dispatcher prefix supplies
     the harness's PATH. HOME comes from the account database, not the caller.
     """
-    passed = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "GH_TOKEN", "GITHUB_TOKEN")
+    passed = ("LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "GH_TOKEN", "GITHUB_TOKEN", "UV_CACHE_DIR")
     env = {key: os.environ[key] for key in passed if key in os.environ}
     env["HOME"] = str(account_home())
     env["PATH"] = os.pathsep.join(

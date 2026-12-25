@@ -59,6 +59,8 @@ from collections import defaultdict
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "src"))
 
+from private_files import cache_root, private_dir, write_text  # noqa: E402
+
 from security_tracker_stats_dashboard.core import (  # noqa: E402
     _minimal_yaml_load,
     bucket_bounds,
@@ -117,7 +119,8 @@ except ImportError:
 # Both defaults sit under the platform temp root, not a hardcoded `/tmp`: a
 # sandboxed run is granted its own scratch directory and can write neither.
 # See fetch_issues.py.
-ROOT = os.environ.get("TRACKER_STATS_CACHE") or os.path.join(tempfile.gettempdir(), "tracker-stats-cache")
+ROOT = cache_root()
+private_dir(ROOT)
 OUT_PATH = os.environ.get("TRACKER_STATS_OUT") or os.path.join(
     tempfile.gettempdir(), "airflow_s_monthly.html"
 )
@@ -1190,7 +1193,6 @@ meanChart('c_resp',   'Mean time to first response (hours)',  {js_array(resp_ys)
 </html>
 """
 
-with open(OUT_PATH, "w") as f:
-    f.write(HTML)
+write_text(OUT_PATH, HTML)
 
 print(f"\nWrote {OUT_PATH} ({len(HTML)} bytes)")

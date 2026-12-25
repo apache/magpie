@@ -110,7 +110,8 @@ The main checkout is authoritative: a linked worktree resolves to it and acts wh
 A copy under any other name approves nothing, so a stale or another checkout's copy cannot keep or lend an approval.
 `policy_source.checkout_root`, `approved_copy_name` and `is_approved` decide it, so agent-guard's advice agrees with the dispatchers.
 The user approves with `vetted-op-approve`, run in their own terminal from the checkout: it shows the policy or its diff against the approved copy, asks, and writes the copy; it refuses without an interactive terminal and is never sandbox-excluded.
-One narrower path adds grants without a terminal: `vetted-op-grant add <caller>:<operation> …` (sandbox-excluded, on `ask`, never `allow`) adds only operations the installed package's copy of the README's `[callers]` example (`caller_grants.toml`, kept equal by a test) grants a caller the policy already declares, without a condition, and writes the same bytes to the policy and its approved copy; it refuses, writing nothing, unless the policy is byte for byte the approved copy, and the result must parse to the old policy plus exactly those operations. `vetted-op-grant plan` lists what is missing, with the example's reason for each, from the sandbox.
+One narrower path adds grants without a terminal: `vetted-op-grant add <caller>:<operation> …` (sandbox-excluded, on `ask`, never `allow`) adds only operations the installed package's copy of the README's `[callers]` example (`caller_grants.toml`, kept equal by a test) grants a caller the policy already declares, without a condition, and writes the same bytes to the policy and its approved copy; it refuses, writing nothing, unless the policy is byte for byte the approved copy, and the result must parse to the old policy plus exactly those operations. `vetted-op-grant plan` lists what is missing, with the example's reason for each, from the sandbox, started as `uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan`: the launcher's protected cache is not writable there, so agent-guard lets that one uv spelling through, as it does `vetted-op-checks`'s.
+It reads the policy by its full path, not with the component walk every write and approval uses: the secure setup's sandbox refuses to open the account home on the way down, although the checkout under it is readable, and `add` reads the policy strictly again, outside the sandbox, before it acts.
 The refusal prints that command with the `cd` filled in, plus the equivalent `cp`; `vetted-op-read approval-status` reports it as `approve_command` (or, in a worktree whose policy differs from the main checkout's, a `note` instead), so skills show it instead of deriving the name.
 Discovery, the personal-layer shapes and the `--policy-from` checkout checks are decided in one module, `policy_source.py`, which the CLI, the batch dispatcher and `vetted-op-git` share (#2499).
 It imports only the standard library, so agent-guard carries a generated copy (`tools/agent-guard/src/agent_guard/policy_source.py`), written by `tools/dev/sync-policy-source.py`;
@@ -190,7 +191,7 @@ A third entry point, `vetted-op-tracker`, refuses every operation except the
 procedure ones before it reads the policy — the same shape as
 `vetted-op-read`'s write refusal. It is excluded from the sandbox, because the
 procedures' `gh` must verify TLS, and kept on `ask`, never `allow`.
-`vetted-op` is excluded too, in both launcher forms, and likewise never
+`vetted-op` is excluded too, through the launcher, and likewise never
 `allow`ed (#1956): a sandboxed `vetted-op` cannot read `~/.claude/magpie/` to
 start, and every operation is a fixed `gh` argv with no shell and bodies read
 only from the owner-only workspace, so it reaches less than the bare `gh *`
@@ -241,8 +242,8 @@ vetted operation keeps its prompt, and verify treats such rules as a failure.
 
 Permission rules and sandbox exclusions name the fixed path
 `~/.claude/magpie/vetted-ops`, never the versioned plugin-cache directory. The
-plugin's `SessionStart` hook points that path at the installed version each
-session, and it is `Edit`-denied alongside the catalogue. A `*` in place of the
+plugin's `SessionStart` hook advances that path on upgrade and keeps it in place
+when a project loads an older version. It is `Edit`-denied alongside the catalogue. A `*` in place of the
 version would also match spaces, approving a command with extra `uv` options
 spliced in at that position; sandbox-lint rejects any Bash `allow` rule with a
 `*` before its end.
@@ -262,12 +263,20 @@ literally, which the read check cannot resolve, so every call prompts while
 the block is on, whatever the `allow` rules or working directories say.
 Read-only vetted ops must never prompt, because background gatherer agents
 cannot answer a prompt and each one becomes a silent denial. The required
-shape is `vetted-op-read` allowed and excluded for both launchers on the
+shape is `vetted-op-read` allowed and excluded through the launcher on the
 literal `~` base only, no `ask` rule matching a `vetted-op-read` command, the
 read block off in every scope, and the three vetted-ops `Edit` deny rules present.
 The install skill applies it (Step V.1), verify checks it (check 16), update
 reports drift as must-fix, and sandbox-lint enforces it on the committed
 settings. `vetted-op-tracker` and `vetted-op` keep their `ask`.
+`vetted-op-label` is the one write entry point the shipped settings allow (and exclude):
+it runs only `pr-add-label`, `pr-remove-label`, `repo-issue-add-label` and `repo-issue-remove-label`,
+whatever the policy grants, and refuses any label a guard matches even when `upstream_labels` names it,
+the framework's default guards always applying on top of the policy's `upstream_labels_guarded`;
+such a label runs only through `vetted-op`, behind the prompt.
+agent-guard reads its calls as `vetted-op` calls, so a contributed guard on `pr-add-label` (pr-triage's `mark_ready`) still holds;
+sandbox-lint accepts its allow in the committed floor and requires `allow` or `ask` once it is excluded;
+verify check 9 and the update drift check report it, and the Codex rules allow it.
 Under Claude Code, `pr-management-code-review` prefetch uses `magpie-gatherer-offline` with only `Read`, `Grep` and `Glob`, no hooks and no dispatcher access.
 If that grant is unavailable, the parent assesses the saved reads without prefetch (#2580).
 `pr-management-stack-review`'s layer readers and the `security-issue-sync`
@@ -287,9 +296,12 @@ For the security bulk modes the orchestrator reads each tracker's mail
 dispatch, and inlines the results, since the agent has no mail tool.
 Every call spells the base `~/.claude/magpie/<tool>` (AGENTS.md golden rule):
 the agent-guard `vetted-ops-spelling` guard refuses an expanded home path,
-`$HOME/…` or a relative checkout path for `vetted-op`, `vetted-op-read`,
-`vetted-op-tracker`, both batch dispatchers and `adversarial-review`, and
+`$HOME/…`, a quoted `~` or a relative checkout path for `vetted-op`, `vetted-op-read`,
+`vetted-op-tracker`, both batch dispatchers, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant` and `adversarial-review`, and
 names the `~` command.
+The vetted-ops dispatchers start only through the launcher, `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry> …`:
+the guard also refuses a `uv run --project` / `uvx --from` launch of one of them, since that reuses the sandbox-writable `~/.cache/uv`.
+`vetted-op-checks` runs inside the sandbox and keeps its uv launch.
 The `excluded-chain` guard covers the other half of the exclusion contract:
 a sandbox-excluded command (a `~/.claude/magpie/…` `uv run --project` /
 `uvx --from` launch, or an excluded user-scope script) runs outside the
@@ -312,12 +324,13 @@ registered `--stable-path`, else the account's home from the password
 database), since Codex execpolicy cannot match `~`; any other root is one the
 agent could have built and stays refused.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
-It reads the hook's `transcript_path`, takes the skills invoked in the session, back to the last slash command that starts a skill, and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of their files name.
-It allows when there is no transcript, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
+It reads the hook's `transcript_path` and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of the running skills' files name.
+In Claude Code the running skills are those invoked in the session, back to the last slash command that starts a skill; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+It allows when there is no transcript, when the transcript is in neither format, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
 Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.
-The agent chooses its own Skill calls, so the rule catches an accidental caller swap, not a deliberate one (see Scoping below).
-So a skill that hands off to another invokes it through the `Skill` tool rather than running its steps inline.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one (see Scoping below).
+So a Claude Code skill that hands off to another invokes it through the `Skill` tool rather than running its steps inline.
 
 **Project-board operations** (#2179, #2181).
 A GitHub-backed tracker's Projects V2 board is kept through five operations
@@ -380,8 +393,10 @@ supports it, the only other shipping runtime adapter is Codex
 (`experimental`), and the remaining runtimes are unimplemented extension points
 per [`docs/adapters/registry.md`](../../../docs/adapters/registry.md).
 
-The uv cache is still a shared boundary: the parent `uv run` / `uvx` of a vetted operation and the tools it starts reuse `~/.cache/uv`, which the sandbox can write.
-The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #2790) ships: the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/` and the session hook publishes a versioned directory there. Moving the settings and skill call sites to the launcher is outstanding.
+The uv cache is protected (`docs/designs/2026-12-08-vetted-ops-uv-cache.md`, #2176, #2790): the `vetted-op` launcher sets `UV_CACHE_DIR` to the protected cache under `~/.local/share/apache-magpie/vetted-ops/uv-cache/`, which the sandbox cannot write, and the session hook publishes a versioned directory there.
+When the launcher cannot reach that cache it fails closed: inside the sandbox (`SANDBOX_RUNTIME` set) it says the command ran there, where creating the directory cannot help; outside, it names the `mkdir -p` that creates it.
+The launcher and the dispatchers look up `uv`, `gh` and `git` outside the project (the working directory, its checkout and a worktree's main checkout), the user's cache directories and the temporary directories, and take those directories off the `PATH` of everything they start (`vetted_ops/programs.py`); a program found only there is refused by path.
+The settings, the skills' call sites, the agent-guard spelling rule and `sandbox-lint` use the launcher form only, so the parent `uv` of a vetted operation and the tools it starts no longer reuse the sandbox-writable `~/.cache/uv`.
 
 ## Future work
 
@@ -432,6 +447,7 @@ The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #279
    digits, so they are validated with their own bound of 19 digits (any int64);
    issue and pull request numbers keep ten (#2264).
    Magpie's own policy and the README template also grant `pr-close` and `run-rerun` to `pr-management-triage`, for its closes and its cancel-and-rerun and 403 fallback (#2932).
+   The README template also grants `pr-reopen` to `pr-management-triage`, so a close it confirms can be undone, or paired with a reopen where a project restarts CI that way.
    `security-issue-sync` reads a GitHub Security Advisory's comments with
    `advisory-comments` and posts a reply the reporter sees with
    `advisory-comment` (#1964).
@@ -451,7 +467,9 @@ The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #279
    (`issue-search`, `issue-view`) and its Step 2c upstream search
    (`repo-pr-search`, which `security-issue-sync` also runs in Step 1b);
    `security-issue-invalidate` posts the closing GHSA comment
-   (`advisory-comment`).
+   (`advisory-comment`);
+   `security-issue-sync` checks that a fix is on the release branch before it proposes `fix released` (`repo-file`);
+   `security-issue-import` checks after a stopped batch whether a rollup entry of unknown outcome was posted (`issue-comments`, #3258).
    `security-issue-import-from-scan` has its own caller for the import and
    triage steps it reuses: the open-tracker list (`issue-list-with-bodies`),
    the duplicate and precedent searches (`issue-search`, `issue-view`), the
@@ -489,12 +507,12 @@ The first slice of `docs/designs/2026-12-08-vetted-ops-uv-cache.md` (#2176, #279
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They
-   needed seven operations between them — `repo-view`, `repo-tree`, `run-list`,
-   `run-view`, `release-list`, `release-view`, `user-profile` — because they are
-   overwhelmingly read surfaces; mentoring needed none at all, working entirely
-   through the issue and PR operations. A family earns new operations only when
-   it has a shape the catalogue lacks.
-   `release-rc-cut` needed none either: its only GitHub access is the existing
+   use `repo-view`, `repo-tree`, `run-list`, `run-view`, `release-list`,
+   `release-view` and `user-profile`.
+   `mentoring-welcome` reads the author association with `repo-thread-view`
+   and uses `repo-first-thread-by-author` only for `NONE`.
+   A family earns new operations only when it has a shape the catalogue lacks.
+   `release-rc-cut` uses only the existing
    `tags` read in Step 0 and, after the Release Manager confirms it, the
    `repo-issue-comment` planning-issue comment, which runs through `vetted-op`
    and asks every time (#1518).
@@ -616,7 +634,7 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is taken back off),
-(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, the branch's own harness files on disk already or upstream's where it left `pr_base` for a pick or a merge, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness,
 editor task, run and MCP configurations included (`.vscode/tasks.json`,
 `.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
@@ -628,7 +646,7 @@ and every harness file written hashed again after the checkout),
 `pr_base` as the policy's URL reports it during the call, then `git-switch`
 to it; a branch it could not switch to is deleted again),
 `git-worktree-sync` (`reset --keep` of a
-clean linked worktree, to a commit whose harness files are those checked out there or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
+clean linked worktree, to a commit whose harness files are those of `HEAD` and on disk there, or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
 refused unless the branch is at the caller's expected SHA, and put back if it
@@ -646,9 +664,11 @@ pick onto a moved branch is taken back off), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
 checking the whole list before removing any and keeping one with changes while the rest go), and the publishing steps (#2224): `git-stage` (exactly the
-relative paths listed in a workspace file, as literal pathspecs inside the
-worktree; a tracked file through `add -u`, so an ignore rule over its directory
-does not refuse it, while a new ignored file stays refused), `git-commit` (what is staged, on a non-protected branch, message from
+files listed in a workspace file, relative paths inside the worktree, never a
+directory; each is read through the worktree's descriptor without following a
+symlink, stored with `git hash-object` and entered in the index by object name;
+an ignore rule does not refuse a tracked file, while a new ignored file and a
+`.env` name the sandbox cannot read stay refused), `git-commit` (what is staged, on a non-protected branch, message from
 a workspace file, signed as `commit.gpgSign` reads in that repository), `git-fetch` (one upstream
 branch from the policy's URL into `refs/remotes/<upstream_remote>/<branch>`) and
 `git-pr-create` (a pull request from `<fork>:<branch>` against `pr_base`, the
@@ -671,7 +691,7 @@ term is still refused).
 approved policy; on all of them the directory must be a `checkouts` entry of
 the operator's `operator-git.toml`, checked before the file system is touched,
 and the policy's upstream table must list it, so the unprompted read dispatcher
-cannot probe the host; `approval-status` and `source` refuse it) discovers the
+cannot probe the host; `approval-status`, `source` and `host-probes` refuse it) discovers the
 policy from that directory instead of the working directory; only an approved policy acts either way, so it lets a
 tracker session reach a site repository's own policy without a `cd` that would
 put the call back in the sandbox. `security-issue-sync` uses it to publish its
@@ -700,9 +720,12 @@ trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
 so a signer set in a matching `includeIf` section is kept (#2716);
 refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
-or a symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
-directory of its git directory, the main one and a linked worktree's own,
-checked with the configuration check (#2687);
+or a link git could write through in its git directory, the main one and a
+linked worktree's own (a symbolic or hard link at its top, a symbolic link
+under the directories git writes into, or a hard-linked reflog),
+checked last in the configuration check (#2687);
+refusal while changes git set aside for an unfinished merge are pending, or
+while a harness file marked assume-unchanged or skip-worktree differs on disk;
 refusal of a repository with `.git/info/attributes`, which git reads even with
 the working tree's attributes off, and, when the user's configuration defines
 any filter driver, of a `.lfsconfig` in any letter case in the working tree,
@@ -710,7 +733,7 @@ the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
 config (no fsmonitor/gc, `https`/`ssh` only, attributes read from the empty
-tree, hooks never run, `--no-verify`, every configured filter driver switched
+tree, hooks never run, `--no-verify`, `rerere` off, no autostash applied, every configured filter driver switched
 off on each call, no submodule recursion, no lazy fetch); refusal of a Git LFS
 repository (a non-empty `lfs/objects` store, not an empty one or the
 `lfs/tmp` and `lfs/cache` Git LFS leaves wherever its commands or hooks run, or `filter=lfs` in a
@@ -777,13 +800,24 @@ and update (a fifth drift check) run it too, and `vetted-op-read
 approval-status` (no options, so it cannot probe other files) prints whether
 the discovered policy is approved, for verify check 11a and for the
 re-approval line `upgrade` hands the user.
+`vetted-op-read host-probes` (no options either) reads the secure-setup facts
+the sandbox hides and prints derived facts, never a file's content: the
+`agent-iso.sh` source lines of `~/.bashrc` / `~/.zshrc`, the `cache-dir` of
+`~/.config/uv/uv.toml`, whether `~/.config/apache-magpie/agent-iso.sh` matches
+the plugin's copy, and whether each comdev MCP checkout registered in
+`~/.claude.json` is at `apache/comdev` `main` (`git ls-remote`, never a fetch,
+hooks and fsmonitor off). `upgrade`, `isolated-setup-update` and
+`isolated-setup-verify` run it instead of handing the user those commands, and
+`isolated_verify check --host-probes <file>` decides checks 4 and 19b from it.
 The example grants only what a skill runs: the unused OSV grants for
 `security-issue-triage` and `security-issue-deduplicate` were dropped, with a
 test that every OSV grant those callers hold is named in the skill (#2250).
 
 **A value the policy does not list** (#2404).
 The dispatchers' exit codes are `0` ok, `2` usage, `3` refused, `4` the command failed, and `5` an unlisted value:
-a plain-name value of an enum-gated parameter that its `[values]` list (and, for milestones, `milestones_patterns`) does not admit.
+a plain-name value of an enum-gated parameter that its `[values]` list (and, for milestones and upstream labels, its `_patterns`) does not admit.
+An upstream label is also admitted, with `upstream_labels_from_repo = true`, when the upstream repository already defines it (read live with `upstream-label-list` only when the list and patterns did not decide; an unreadable list admits nothing).
+Neither a pattern nor the repository's list admits a guarded label to a write: `upstream_labels_guarded` patterns, by default `ci` and `test` as words and `merg`, `release`/`releasing`, `backport`, `deploy` anywhere, mark the labels that start CI, merge, release or deploy, and only an exact `upstream_labels` entry admits one (`tests/test_upstream_labels.py`).
 Exit `5` prints the human refusal line and then one JSON object line per value on stderr
 (`refused: "unlisted-value"`, `operation`, `caller`, `parameter`, `value`, `key`, `policy`, `approved_copy`, plus `entry` in a batch),
 on every entry point, reads, dry runs and both batch scripts included, before anything runs;
@@ -851,8 +885,8 @@ where the skill permits it). A raw `gh`, `curl` or `git push` never replaces a
 catalogue operation. A refusal (no fixed-shape operation, or a missing caller
 grant) stops the harness, which reports the operation, parameters, caller and
 reason; the fix is the smallest reviewed catalogue or caller-policy entry.
-Native harness approval is an additional layer, not a replacement. The
-harness pages link to it, except Kiro and OpenCode.
+Native harness approval is an additional layer, not a replacement. Every
+harness page links to it.
 
 The `cloud-cli` guard rejects direct `aws`, `gcloud`, `az`, `gsutil` and `bq` invocations, and `aws-vault exec` (#2893).
 Cloud reads use the installed `vetted-op-cloud` dispatcher alone with the current checkout's approved policy.
@@ -865,6 +899,13 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
 
 A failed operation also prints the login command.
+
+The catalogue's audit-logging reads serve the cloud audit-log measures, each scoped to the policy's account, project or subscription:
+CloudTrail trails, trail status and event selectors on AWS, where only a trail may be named by name instead of ARN, so no other parameter can skip the account check;
+log sinks, log buckets, exclusions and the IAM bindings and audit configs of the project and its folders and organization on Google Cloud;
+subscription and resource diagnostic settings, storage account properties and container immutability policies on Azure.
+Storage reads accept only the buckets and storage accounts the policy lists; `az-storage-account-show` returns the whole account object, network rules included, but no access keys.
+`vetted-op-cloud list-ops` and the [vetted-ops README](../../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) list the operations.
 
 ## Codex native integration
 
@@ -880,7 +921,7 @@ or a relative `~` directory). `--hook` prints a Codex-only PreToolUse hook that
 rewrites a command that is exactly one `vetted-op-read` call in the `~` spelling
 to the absolute path fixed at render time, before the rules evaluate it.
 The hook leaves cloud reads, writes and compound commands untouched.
-Both uv launchers allow only `vetted-op-read` and prompt for the other dispatchers,
+The launcher rules allow only `vetted-op-read` and `vetted-op-label` and prompt for the other dispatchers,
 including `vetted-op-cloud`. There is no general uv allowance or automatic policy edit.
 Codex escalation and native rules replace Claude's sandbox exclusions.
 

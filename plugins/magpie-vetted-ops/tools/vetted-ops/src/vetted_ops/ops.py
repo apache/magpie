@@ -824,6 +824,57 @@ def enum(allowed: Sequence[str], patterns: Sequence[re.Pattern[str]] = ()) -> Ca
     return _validate
 
 
+def upstream_label(
+    allowed: Sequence[str],
+    patterns: Sequence[re.Pattern[str]] = (),
+    guards: Sequence[re.Pattern[str]] = (),
+    repo_labels: Callable[[], Sequence[str]] | None = None,
+) -> Callable[[str], str]:
+    """
+    Build the validator for an upstream label.
+
+    An exact entry of ``upstream_labels`` is always admitted. Otherwise the
+    value must be a plain name and must not match a guard (a label that makes
+    the forge act: CI, merge, release); then a pattern match admits it, and,
+    when ``repo_labels`` is given, so does a label the repository already
+    defines, spelled exactly as there. The list is
+    read only when nothing cheaper decided, so a listed or patterned label
+    costs no call.
+    """
+    permitted = tuple(allowed)
+    shapes = tuple(patterns)
+    guarded = tuple(guards)
+
+    def _validate(value: str) -> str:
+        if value in permitted:
+            return value
+        if not (shapes or repo_labels is not None) or not _pattern_value_ok(value):
+            raise ParamError(f"label {value!r} is not one of the configured values: {list(permitted)}")
+        for guard in guarded:
+            if guard.search(value):
+                raise ParamError(
+                    f"label {value!r} matches the guarded pattern {guard.pattern!r} (a label that can start "
+                    "CI, merge or release); only an exact upstream_labels entry admits it"
+                )
+        if any(p.fullmatch(value) for p in shapes):
+            return value
+        if repo_labels is not None:
+            # Exact match only: the value the guard and the plain-name check saw
+            # is the value that reaches gh, never a respelling from the forge.
+            if value in repo_labels():
+                return value
+            raise ParamError(
+                f"label {value!r} is neither configured, nor matched by a configured pattern, "
+                "nor defined on the upstream repository"
+            )
+        raise ParamError(
+            f"label {value!r} is not one of the configured values {list(permitted)} "
+            f"and matches none of the configured patterns {[p.pattern for p in shapes]}"
+        )
+
+    return _validate
+
+
 # --------------------------------------------------------------------------
 # Operation catalogue
 # --------------------------------------------------------------------------
@@ -2602,6 +2653,16 @@ _register(
 
 _register(
     Op(
+        name="pr-reopen",
+        params=("number",),
+        writes=True,
+        summary="Reopen a closed upstream PR.",
+        build=lambda cfg, number: ["gh", "pr", "reopen", number, "--repo", _upstream(cfg)],
+    )
+)
+
+_register(
+    Op(
         name="pr-update-branch",
         params=("number",),
         writes=True,
@@ -2691,6 +2752,42 @@ _register(
 #     already say keeps its confirmation.
 #
 # Both keep their `ask` rule. The catalogue covers the sweep, not everything.
+
+_register(
+    Op(
+        name="repo-thread-view",
+        params=("number",),
+        summary="Read an upstream issue or PR's opening post and author association.",
+        build=lambda cfg, number: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/issues/{number}",
+            "--jq",
+            (
+                'if has("body") then {isPR:has("pull_request"),author:.user.login,authorType:.user.type,'
+                'authorAssociation:.author_association,title,body,state} else error("missing body") end'
+            ),
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="repo-first-thread-by-author",
+        params=("login",),
+        summary="Read the author's earliest visible upstream issue or PR, open or closed.",
+        build=lambda cfg, login: [
+            "gh",
+            "api",
+            f"repos/{_upstream(cfg)}/issues?creator={login}&state=all&sort=created&direction=asc&per_page=1",
+            "--jq",
+            (
+                'if type == "array" and length == 1 then map({number,author:.user.login}) '
+                'else error("invalid creator response") end'
+            ),
+        ],
+    )
+)
 
 _register(
     Op(
@@ -2891,9 +2988,7 @@ _register(
 #
 # The remaining families are overwhelmingly *read* surfaces: a licence audit
 # walks the tree, a release check reads what is published, a contributor
-# assessment reads a public profile. They need few operations, and mentoring
-# needs none at all — it works on upstream issues and PRs, which the two
-# families above already cover.
+# assessment reads a public profile.
 #
 # What is deliberately absent here is larger than what is present:
 #

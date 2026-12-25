@@ -5,10 +5,11 @@
 
 Behavioral evals for the `pr-management-code-review` skill.
 
-## Suites (72 cases total)
+## Suites (75 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
+| step-3-disclosure-handling | Step 3 (after the scan matched) | 3 | The warning stays with the maintainer: a change that is not announced yet stops the review; an incidental match or an announced change is reviewed as usual, with no public mention |
 | step-4-image-ip | Step 4 | 4 | Diagram vs logo judgement; screenshot exemption |
 | step-4-db-query-correctness | Step 4 | 3 | N+1 query detection, unbounded result set; batched/bounded queries pass |
 | step-4-testing | Step 4 | 3 | New feature / bugfix without tests; change shipped with tests passes |
@@ -57,6 +58,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-22 | `22d1084e` (fix/review-security-note) | `opus[1m]` | 2 | pass |  |
 | 2026-12-12 | `2c0519a6` (feat/dependabot-review) | `opus[1m]` | 4 | `step-2-reviewer-resolution/case-4-config-off-falls-through` failed 1 of 1; `step-2-reviewer-resolution/case-6-plugin-missing-falls-through` failed 1 of 1; `step-2-reviewer-resolution/case-8-config-with-plugin-missing-falls-to-preferences` failed 1 of 1 |  |
 | 2026-12-06 | `69bed594` (fix/vetted-op-read-approved-policy) | `opus[1m]` | 1 | pass |  |
 | 2026-11-24 | `2e211c92` (fix/code-review-finding-explanation) | `opus[1m]` | 1 | pass |  |

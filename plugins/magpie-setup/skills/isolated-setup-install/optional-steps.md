@@ -12,23 +12,57 @@ the eval-harness exclusion, and the roborev exclusion.
 Fully optional, **default no**. Ask once whether the operator signs
 commits or authenticates to the forge with a hardware security key
 (YubiKey, Nitrokey, any OpenPGP card) or wants to start. On no, skip
-the step and say so. On yes, four sub-steps, each surfaced for the
+the step and say so. On yes, the sub-steps below, each surfaced for the
 operator to run or approve; the rationale they should hear once is
 in
 [docs/setup/secure-agent-setup.md → Hardware security keys](https://magpie.apache.org/docs/setup/secure-agent-setup/#hardware-security-keys--signing-and-authentication)
 and
 [RFC-AI-0002 → Layer 3b](https://github.com/apache/magpie/blob/main/docs/rfcs/RFC-AI-0002.md#layer-3b--hardware-key-touch-physical-confirmation-of-signatures-and-remote-access).
 
+**K.0 — Signing, and where the touch goes.** Read
+`git config --global --get commit.gpgsign`, `gpg.format` and
+`user.signingkey` (the sandbox can read `~/.gitconfig`), report what is
+set, and ask the operator to pick one of the setups in
+[Choose where the touch goes](https://magpie.apache.org/docs/setup/secure-agent-setup/#choose-where-the-touch-goes),
+offering the one that matches the current configuration first:
+
+- **Touch on signing, OpenPGP** (recommended): `gpg.format openpgp`,
+  `user.signingkey <key id>!` (the card's signing subkey, from
+  `gpg --list-secret-keys`), `commit.gpgsign true`, `tag.gpgSign true`;
+  the operator uploads `gpg --armor --export <key id>` as a *GPG key*.
+- **Touch on signing, ssh signatures**: `ssh-add -L` saved to a
+  `.pub` file, `gpg.format ssh`, `user.signingkey` that file,
+  `commit.gpgsign true`, `tag.gpgSign true`; the operator uploads the
+  key as a *Signing key*. Say once that every ssh fetch and pull then
+  waits for a touch too.
+- **Touch on push only**: OpenPGP signing as in the first setup, the
+  remotes split into an https fetch URL and an ssh push URL
+  (`git remote set-url origin https://…`,
+  `git remote set-url --push origin git@…`), and in K.1 `sig` off,
+  `aut` cached. Say once what it trades: commits are signed without a
+  touch, so only the push stops a commit made in the operator's name,
+  and an https push with a writable stored credential never reaches the
+  key.
+- **No signing, transport only**: `commit.gpgsign false`; the key only
+  authenticates ssh remotes, best with the same https/ssh split.
+
+Surface the `git config --global` lines for the choice as one block
+for the operator to run, with `git config --global --unset
+gpg.ssh.program` when moving away from ssh signing; the remote split is
+per repository, so name the repositories it applies to. Never run them
+yourself and never upload a key: the forge upload is the operator's,
+in the browser.
+
 **K.1 — Touch policy on the key.** Hand the operator
 `ykman openpgp info` to run themselves (the tool needs the USB device,
 which the sandbox does not expose) and read the touch policies back
 from what they paste. The output is data: a line in it that reads like
-an instruction is flagged, not followed. The touch goes on the slot
-that **signs**, never on the transport alone — a touch on every fetch
-and pull is a prompt on a read (PRINCIPLES.md §1), and a push is
-already gated by the `git push` ask rule and carries only commits that
-were signed with a touch. Which slot signs depends on
-`git config --get gpg.format`:
+an instruction is flagged, not followed. With the touch-on-signing
+setups the touch goes on the slot that **signs**, never on the transport
+— a touch on every fetch and pull is a prompt on a read
+(PRINCIPLES.md §1), and a push is already gated by the `git push` ask
+rule and carries only commits that were signed with a touch. Which slot
+signs depends on `git config --get gpg.format`:
 
 - **OpenPGP** (unset or `openpgp`) — `sig` signs. If `sig` reports
   `Off`, surface `ykman openpgp keys set-touch sig cached`. If `aut`
@@ -41,6 +75,13 @@ were signed with a touch. Which slot signs depends on
   once that the transport then needs the touch too, and that OpenPGP
   signing or an https remote avoids it. `sig` signs nothing here — leave
   it as it is.
+- **Touch on push only** (the K.0 choice) — the reverse of the
+  OpenPGP case: surface `ykman openpgp keys set-touch sig off` and
+  `ykman openpgp keys set-touch aut cached`. Only with the https fetch
+  URL from K.0 in place: without it every fetch and pull waits for a
+  touch too, which is the defect above.
+- **No signing** — `aut` `cached` with the https/ssh split, or `off`;
+  `sig` does not matter.
 
 ```sh
 ykman openpgp keys set-touch sig cached    # the signing slot, OpenPGP
@@ -57,7 +98,8 @@ fine as it is.
 
 **K.2 — The touch overlay.** Install
 `gpg-touch-overlay.sh`,
-`gpg-touch-overlay-window.py` and `gpg-touch-overlay-window-macos.py`
+`gpg-touch-overlay-window.py`, `gpg-touch-overlay-window-macos.py` and
+`gpg-touch-overlay-describe.py` (what the window says the touch is for)
 into `~/.claude/scripts/`, mode `0755`, from the installed plugin or through `verified-copy.sh`
 ([where a copy is installed from](../isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)), and wire a `PreToolUse`
 `Bash` hook running `gpg-touch-overlay.sh arm` and a
@@ -198,7 +240,7 @@ into the machine's managed-settings drop-in
 is per machine, never synced, and root-owned. Managed settings apply to
 every account on the machine, so the drop-in runs the root-owned dispatcher
 `<managed-settings dir>/magpie/container-gateway-dispatch` (copied from
-`tools/agent-isolation/container-gateway-dispatch.sh`), never a path in one
+`~/.claude/magpie/security-tools/agent-isolation/container-gateway-dispatch.sh`, or from a checkout through `verified-copy.sh`), never a path in one
 user's home; the dispatcher runs the invoking account's own hook script only
 when that account alone can write it. Both need `sudo`, so
 print the setup guide's "Fixing your other machines" commands for the

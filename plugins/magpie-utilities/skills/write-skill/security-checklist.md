@@ -224,15 +224,16 @@ pattern from Pattern 1 anyway.
 
 ## Where these patterns are wired in
 
-The patterns are not enforced mechanically — they are documented
-expectations the skill author meets. The framework provides four
-backstops:
+Most patterns are documented expectations the skill author meets.
+The framework provides four backstops:
 
 1. **`init_skill.py`** scaffolds a SKILL.md skeleton with
    placeholders for the injection-guard callout (Pattern 4) and
    the Privacy-LLM gate-check (Pattern 6).
 2. **`tools/skill-and-tool-validator`** validates frontmatter shape and
-   placeholder usage — it does not check for the patterns above.
+   placeholder usage, and warns about a missing injection-guard callout
+   (Pattern 4), dynamic `-f`/`-F` values and heredocs holding a
+   placeholder (Patterns 1-2), and inline `--body` text (Pattern 9).
 3. **`prek` hooks** (`check-placeholders`, `markdownlint`,
    `typos`) catch common mistakes but not pattern violations.
 4. **PR review** — every new skill goes through the

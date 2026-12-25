@@ -58,12 +58,14 @@
   - [Hardware security keys — signing and authentication](#hardware-security-keys--signing-and-authentication)
     - [Configure the key to require a touch](#configure-the-key-to-require-a-touch)
     - [Point git and ssh at the key](#point-git-and-ssh-at-the-key)
+    - [Choose where the touch goes](#choose-where-the-touch-goes)
     - [Agent side: never blind-run a signing commit](#agent-side-never-blind-run-a-signing-commit)
   - [Hardware-key touch overlay](#hardware-key-touch-overlay)
     - [Install (user-scope)](#install-user-scope-2)
     - [Verify](#verify-3)
     - [From your own terminal — git's program config](#from-your-own-terminal--gits-program-config)
     - [Beyond git — ssh, scp, sftp and rsync you type yourself](#beyond-git--ssh-scp-sftp-and-rsync-you-type-yourself)
+    - [Exact detection — scdaemon's request log](#exact-detection--scdaemons-request-log)
     - [Trade-offs](#trade-offs-2)
   - [Container gateway](#container-gateway)
     - [Why install it](#why-install-it-1)
@@ -158,6 +160,7 @@ They route Pi to its [setup lifecycle](../adapters/harnesses/pi.md#setup-isolate
 They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-isolated-lifecycle): one per-user plugin install carries the guard hook and the baseline's deny rules, and `agent-iso goose` runs the whole Goose process in sandbox-runtime in approve mode.
 They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
 Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
+They route Kiro CLI to its [adapter page](../adapters/harnesses/kiro.md) and OpenCode to its [adapter page](../adapters/harnesses/opencode.md): a guard hook for Kiro and one symlinked guard plugin for OpenCode, each with a `*-iso` clean-environment wrapper and no Magpie OS-level sandbox.
 
 ### Agent-guided (recommended)
 
@@ -168,7 +171,7 @@ changes for explicit approval before applying — nothing
 privilege-elevating runs without you saying so.
 
 With Codex, start the repository through `agent-iso codex`, invoke the
-same skills by their `$magpie-*` names, and follow the Codex branch they
+same skills by their `$magpie-<family>:<alias>` names, and follow the Codex branch they
 select. The end state and verification commands are documented in the
 [Codex adapter](../adapters/harnesses/codex.md#setup-isolated-lifecycle).
 
@@ -241,9 +244,9 @@ npm install -g --no-save @anthropic-ai/claude-code@latest
 #    can write), optionally alias `claude=claude-iso`. Section: "The
 #    clean-env wrapper" below.
 
-# 4. User-scope hooks. Copy `sandbox-bypass-warn.sh`,
-#    `sandbox-error-hint.sh`, and `sandbox-status-line.sh` into
-#    `~/.claude/scripts/`, wire them into `~/.claude/settings.json`
+# 4. User-scope hooks. Install `sandbox-bypass-warn.sh`,
+#    `sandbox-error-hint.sh`, and `sandbox-status-line.sh` from the
+#    magpie-security-tools plugin into `~/.claude/scripts/`, wire them into `~/.claude/settings.json`
 #    under `PreToolUse`, `PostToolUse`, and `statusLine`.
 #    Sections: "Sandbox-bypass visibility hook",
 #    "Sandbox-error hint hook", and "Sandbox-state status line"
@@ -535,8 +538,10 @@ The full block below is the two merged, annotated.
     // it keeps its permission prompt (no `allow`), and the plugin cache is
     // `Edit`-denied below. See the isolated-setup-install skill, Step R.
     // The vetted-ops READ dispatcher calls `gh` and the network, so it runs
-    // outside the sandbox too — in both invocation forms the skills and the
-    // read-only gatherer agents use (`uv run --project` and `uvx --from`).
+    // outside the sandbox too, started through the vetted-op launcher. The
+    // launcher points uv at the protected cache under
+    // ~/.local/share/apache-magpie/vetted-ops/uv-cache, which the sandbox
+    // cannot write, so a sandboxed command cannot change what it runs.
     // The vetted-ops WRITE dispatchers (`vetted-op-tracker`, the two batch entry points, `vetted-op`) are
     // excluded for the same reason: their writes need a gh that can verify
     // TLS, and a sandboxed `vetted-op` cannot even read ~/.claude/magpie to
@@ -563,20 +568,14 @@ The full block below is the two merged, annotated.
     // `ask` below, reads included (sandbox-lint enforces the pairing).
     "excludedCommands": [
       "gh *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *",
-      "uv run --project ~/.claude/magpie/vetted-ops vetted-op *",
-      "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
+      "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
       "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
       "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
     ],
@@ -595,7 +594,10 @@ The full block below is the two merged, annotated.
     "filesystem": {
       "denyRead": [
         "~/",                         // default-deny the entire home dir for Bash subprocesses
-        "~/.gnupg/private-keys-v1.d"  // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.gnupg/private-keys-v1.d", // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.config/git/credentials",  // credential files inside the directories opened below
+        "~/.cache/huggingface/token", "~/.cache/huggingface/stored_tokens",
+        "~/.local/share/uv/credentials"
       ],
       "allowRead": [
         ".",                          // the project tree (cwd)
@@ -708,15 +710,10 @@ The full block below is the two merged, annotated.
       // command prefix cannot tell a query from one, so raw `gh api graphql`
       // always prompts. Bounded GraphQL reads belong in vetted-ops reads, which
       // run without a prompt; a skill's direct GraphQL read prompts each time.
-      // Two read-only REST `gh api` GETs the skills need for read-only
-      // analysis (security-team / reviewer roster lookup; release-tag ↔
-      // fix-commit ancestry when verifying a fix shipped). Without these,
-      // read-only assessor subagents prompt mid-run for the roster/ancestry
-      // reads. Kept mutation-safe: the `collaborators --*` guard matches the
-      // list GET (`… /collaborators --paginate --jq …`) but NOT the add-member
-      // mutation (`… /collaborators/<user> -X PUT`, which has no ` --` prefix);
-      // `compare/…` is a GET-only endpoint with no mutating counterpart.
-      "Bash(gh api repos/*/*/collaborators --*)", "Bash(gh api repos/*/*/compare/*)",
+      // No other `gh api` allow either: a `*` also matches the options after
+      // the path. The roster and ancestry reads have vetted operations, which
+      // run without a prompt: `vetted-op-read … collaborators` and
+      // `vetted-op-read … compare <base> <head>`.
       // Read-only gh, allow-listed so they run without a prompt. Every
       // write/destructive gh subcommand, and every write-shaped `gh api`, is
       // on ask below; anything in neither list falls to the mode's default.
@@ -727,7 +724,7 @@ The full block below is the two merged, annotated.
       "Bash(gh workflow view *)", "Bash(gh workflow list *)",
       "Bash(gh release view *)", "Bash(gh release list *)",
       "Bash(gh label list *)", "Bash(gh cache list *)",
-      "Bash(gh search *)", "Bash(gh browse *)", "Bash(gh auth status)",
+      "Bash(gh search *)", "Bash(gh auth status)",
       // The vetted-ops READ dispatcher. Safe to `allow` rather than `ask`
       // because it refuses every write operation before it consults policy or
       // --caller, so no argv can talk it into a mutation. The write dispatcher
@@ -739,12 +736,17 @@ The full block below is the two merged, annotated.
       // the version in the plugin-cache path instead: a `*` also matches
       // spaces, so it would approve (and, excluded, run unsandboxed) a command
       // with extra `uv` options spliced in at that position.
-      // These two rules are the committed half of an imperative: no
-      // vetted-op-read call may ever prompt. The absolute-$HOME forms are
-      // per machine and the install skill adds them. See "Read-only vetted
-      // ops never prompt" below.
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *)",
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)",   // same dispatcher, the form bulk gatherer agents use
+      // This rule is the committed half of an imperative: no vetted-op-read
+      // call may ever prompt. It names the launcher, which points uv at the
+      // protected cache the sandbox cannot write. See "Read-only vetted ops
+      // never prompt" below.
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)",
+      // The one write dispatcher on allow: it adds or removes one upstream
+      // label and refuses every label a guard matches (CI, test, merge,
+      // release, backport, deploy, and the policy's own guards), even a listed
+      // one, so a label that makes the forge act still goes through
+      // `vetted-op` and its prompt. Move it to `ask` to confirm every label.
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-label *)",
       // Read-only MCP tools the security skills call on every sync / import /
       // triage run. Without these, each read of a named thread or message
       // prompts, and a bulk sync fans out into hundreds of prompts. Whole-mailbox
@@ -769,6 +771,11 @@ The full block below is the two merged, annotated.
     "deny": [
       "Read(~/.aws/**)", "Read(~/.ssh/**)", "Read(~/.netrc)",
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
+      "Read(~/.config/git/credentials)",        // the same store's second default file
+      "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
+      "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
+      "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles
@@ -779,6 +786,10 @@ The full block below is the two merged, annotated.
       "Read(~/.config/uv/uv.toml)",             // the host-only uv cache-dir: unreadable inside the sandbox, so sandboxed uv keeps its own cache (see "Host-only uv state")
       "Edit(~/.config/uv/**)",
       "Edit(~/.cache/ponymail-attachments/**)",  // PonyMail save_attachments root: readable in the sandbox, written only by the MCP server
+      "Edit(~/.cache/node/**)", "Edit(~/.cache/gitstatus/**)",  // Corepack and gitstatus: caches your own shell and tools run code from
+      "Edit(~/.cache/p10k-*)", "Edit(~/.cache/p10k-*/**)",      // the Powerlevel10k prompt scripts your shell sources
+      // On Linux the sandbox applies only a trailing `/**`, so with Powerlevel10k there also add, with your user name,
+      // "Edit(~/.cache/p10k-instant-prompt-<user>.zsh)" and "Edit(~/.cache/p10k-<user>/**)" to your user settings.
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
@@ -821,19 +832,13 @@ The full block below is the two merged, annotated.
     ],
     "ask": [
       "Bash(git push *)",                        // including --force / --force-with-lease variants
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op *)",  // the vetted-ops WRITE dispatcher: bounded in shape, but still a remote mutation, and excluded from the sandbox above, so it keeps a confirmation
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-tracker-batch-unprompted *)",
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",  // the vetted-ops WRITE dispatcher: bounded in shape, but still a remote mutation, and excluded from the sandbox above, so it keeps a confirmation
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
       "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-git *)",
-      "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
-      "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-cloud *)",
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
+      "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       // gh WRITE subcommands, listed one by one. Claude Code evaluates deny,
       // then ask, then allow, and "a matching ask rule prompts even when a
       // more specific allow rule also matches the same call" — so a catch-all
@@ -978,11 +983,11 @@ through the `oauth-draft` MCP server instead (see
 which Claude Code starts outside the sandbox. That is why neither
 `oauth2.googleapis.com` nor `gmail.googleapis.com` is in
 `allowedDomains`. The `oauth-draft-*` CLIs still work, but only
-outside the sandbox: approve each run, or add a per-machine
-`sandbox.excludedCommands` entry naming your framework checkout's
-absolute path in user-scope or `settings.local.json` settings. Never use
-a wildcard path there. `sandbox-lint` refuses the token path in
-`allowRead`.
+outside the sandbox: run them from the installed plugin
+(`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
+sandboxed commands cannot write, and approve each run. Do not add a
+`sandbox.excludedCommands` entry for them. `sandbox-lint` refuses the
+token path in `allowRead`.
 
 **What the vetted-ops exclusion does and does not cover.** The `deny`
 rules block the agent's own `Edit`/`Write` tools. The catalogue gets
@@ -1022,7 +1027,7 @@ belongs to whoever runs the command.
 so a rewritten policy changes no read until you approve it again.
 
 `vetted-op-cloud` reads cloud settings using the approved policy for the current checkout.
-Ask for confirmation for both launchers. Only a maintainer who has reviewed the catalogue may move the exact cloud rules to `allow`.
+Ask for confirmation on its launcher rule. Only a maintainer who has reviewed the catalogue may move that exact rule to `allow`.
 The `cloud-cli` guard on `PreToolUse` refuses direct provider commands.
 Keep the `cloud/` folder under `~/.config/apache-magpie/` and the providers' everyday configuration directories outside the agent's read and write grants.
 
@@ -1055,7 +1060,7 @@ Approve a policy yourself, in your own terminal, after reviewing it, and again a
 mkdir -p ~/.config/apache-magpie/vetted-ops && cp .apache-magpie-overrides/tools/vetted-ops/config.toml ~/.config/apache-magpie/vetted-ops/<project>.toml
 ```
 
-Or, easier, from the checkout: `uvx --from ~/.claude/magpie/vetted-ops vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
+Or, easier, from the checkout: `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-approve` shows the policy (or its diff since the last approval), asks, and writes the copy.
 `<project>` names the checkout, with a digest of its path, and only that checkout's copy approves; worktrees reuse the main checkout's approval while their policy matches it, and only the main checkout's policy is approved ([the naming rule](../../tools/vetted-ops/README.md#configuration)).
 
 The home directory comes from the password database, not `$HOME`, so `HOME=… vetted-op …` cannot move it.
@@ -1084,16 +1089,16 @@ A bulk sync over a few dozen trackers then returns patchy results that cannot be
 In the foreground the same gap is one prompt per read per tracker, which trains the operator to approve without reading.
 
 **The required shape.**
-The allow pair, the exclusions and the three deny rules may live in the committed project `.claude/settings.json` (as in the framework's own) or in user scope `~/.claude/settings.json`; sandbox-lint checks the project file whenever it names a dispatcher.
-Every rule spells the base as the literal `~/.claude/magpie/vetted-ops`, the only spelling the skills and agents use.
+The allow rule, the exclusions and the three deny rules may live in the committed project `.claude/settings.json` (as in the framework's own) or in user scope `~/.claude/settings.json`; sandbox-lint checks the project file whenever it names a dispatcher.
+Every rule spells the launcher as the literal `~/.claude/magpie/vetted-ops/launcher/vetted-op`, the only spelling the skills and agents use.
 An expanded spelling (`/home/<you>/…`, `$HOME/…`) or a checkout path (`tools/vetted-ops`) is refused by the agent-guard [`vetted-ops-spelling`](../../tools/agent-guard/README.md#guards) guard, which names the `~` command to run instead, so no per-machine absolute rule is needed.
 Codex is the exception that proves the rule: its execpolicy cannot match `~`, so its own hook rewrites a lone read to the absolute path on the fly (see [Codex native rules](../../tools/vetted-ops/README.md#codex-native-rules)).
 
-1. `permissions.allow` carries `vetted-op-read` for both launchers (`uvx --from` and `uv run --project`) with the literal `~/.claude/magpie/vetted-ops` base.
-2. No `permissions.ask` rule, in any scope, matches a `vetted-op-read` command in either launcher form; a broad rule such as `Bash(uvx *)` counts.
+1. `permissions.allow` carries `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`, with the literal `~`.
+2. No `permissions.ask` rule, in any scope, matches a `vetted-op-read` launcher command; a broad rule such as `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op *)` counts.
    Claude Code evaluates deny, then ask, then allow, and a matching ask rule prompts even when an allow rule also matches.
 3. `permissions.blockReadsOutsideWorkingDirectories` is `false` or absent, in every scope.
-   With it on, every call prompts (*"uvx names '~/.claude/magpie/vetted-ops', which cannot be checked against the read block"*): the read check cannot resolve the literal `~` that the commands spell, and the skills and agents spell it that way because the `~` exclusions are written that way.
+   With it on, every call prompts (the command names a `~/.claude/magpie/vetted-ops` path, which cannot be checked against the read block): the read check cannot resolve the literal `~` that the commands spell, and the skills and agents spell it that way because the `~` exclusions are written that way.
    No `allow` rule overrides that check, and listing `$HOME/.claude/magpie` in `permissions.additionalDirectories` must not be tried: it makes the checkout sandbox-writable (see [Working directories](#working-directories-under-the-read-outside-working-directories-block)).
    Turning the setting off does not unsandbox anything: sandboxed Bash still reads only what `sandbox.filesystem` allows, and the agent's `Read` tool keeps its `permissions.deny` rules on credential paths.
 4. `permissions.deny` carries all the tamper-protection rules:
@@ -1106,23 +1111,26 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 
    They are what makes an unprompted read safe to allow: the `allow` rests on the catalogue's shape, so the agent that calls the dispatcher must not be able to edit it.
    A missing rule is a must-fix.
-5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op` exclusions in both `~` launcher forms, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
+5. `sandbox.excludedCommands` keeps the `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud` and `vetted-op` exclusions, one launcher entry each with the literal `~`, as in [the framework's own settings](#the-frameworks-own-claudesettingsjson).
    Without them, an allowed call runs inside the sandbox, where its `gh` cannot verify TLS: a silent failure again.
+   Exclusions left over for the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms match no call any more and can go.
 6. The agent-guard plugin is installed, so the `vetted-ops-spelling` guard turns an expanded spelling into a refusal instead of a sandboxed call that fails silently.
+7. The protected uv cache `~/.local/share/apache-magpie/vetted-ops/uv-cache/current` exists and the operator can write it.
+   The launcher sets `UV_CACHE_DIR` to it, never falls back to the sandbox-writable `~/.cache/uv`, and refuses to run while it is missing, naming the `mkdir -p` that creates it.
+   The magpie-vetted-ops plugin's `SessionStart` hook creates it: one directory per plugin version under `uv-cache/`, with `current` linked to the newest.
+   The sandbox cannot write under `~/.local/share/apache-magpie/`, so when the hook has not run yet, start a new session or run that `mkdir -p` in your own terminal.
 
 ```jsonc
 // committed project .claude/settings.json, or user scope
 "sandbox": {
   "excludedCommands": [
-    "uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *",
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *"
-    // ...plus the two vetted-op-tracker, two vetted-op-tracker-batch, two vetted-op-tracker-batch-unprompted, two vetted-op-git, two vetted-op-cloud and two vetted-op entries
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *"
+    // ...plus the vetted-op-tracker, vetted-op-tracker-batch, vetted-op-tracker-batch-unprompted, vetted-op-git, vetted-op-cloud and vetted-op launcher entries
   ]
 },
 "permissions": {
   "allow": [
-    "Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)",
-    "Bash(uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *)"
+    "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)"
   ],
   "deny": [
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-vetted-ops/**)",
@@ -1139,7 +1147,7 @@ Codex is the exception that proves the rule: its execpolicy cannot match `~`, so
 }
 ```
 
-An agent definition that narrows its tools, such as a read-only gatherer's `tools:` list, names the same `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *` form; any other spelling is a prompt the agent cannot answer.
+An agent definition that narrows its tools, such as a read-only gatherer's `tools:` list, names the same `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *` form; any other spelling is a prompt the agent cannot answer.
 
 The imperative covers the read dispatcher only.
 `vetted-op-tracker` and `vetted-op` write: they keep their `ask` rule and never go in `allow` ([why](#the-frameworks-own-claudesettingsjson)), so a skill runs them from the foreground session, never from a background agent.
@@ -1160,7 +1168,7 @@ If that local-read-only grant is unavailable, the parent assesses the saved read
 Install Step V.2, verify check 21 and the update inventory cover both user-scope files.
 The remote-read agent, `magpie-gatherer`:
 
-- **Tools:** `Read`, `Grep`, `Glob` and `Bash(uvx --from ~/.claude/magpie/vetted-ops vetted-op-read *)`; no MCP tool, nothing that writes.
+- **Tools:** `Read`, `Grep`, `Glob` and `Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *)`; no MCP tool, nothing that writes.
   It runs on the session's model.
 - **Its own hook enforces the Bash limit:** the `tools:` line is not trusted alone, so a `PreToolUse` hook in the agent's frontmatter denies every Bash command except that exact read, with no chaining, redirection, `--config` or `--policy-from` (another policy), each parameter a plain word or one quoted phrase.
   It allows `--save`, which `vetted-op-read` writes only into the policy workspace's `saved/` directory, and only once that directory exists and holds its `.vetted-ops-save` marker.
@@ -1174,12 +1182,13 @@ The agent returns a report; the orchestrator applies every change, sequentially,
 
 ## Host-only uv state
 
-Several things run Python through uv **outside** the sandbox: the excluded `uvx --from ~/.claude/magpie/… ` and `uv run --project ~/.claude/magpie/…` commands (`vetted-op-read` among them, with no prompt at all), MCP servers launched with `uv`, hooks that call `python3`, and every `uv` / `prek` you run from a terminal.
+Several things run Python through uv **outside** the sandbox: the excluded `~/.claude/magpie/vetted-ops/launcher/vetted-op …` and `uvx --from ~/.claude/magpie/…` commands (`vetted-op-read` among them, with no prompt at all), MCP servers launched with `uv`, hooks that call `python3`, and every `uv` / `prek` you run from a terminal.
 Whatever they execute must live where a sandboxed command cannot write, or any sandboxed command — which runs without a prompt — can plant code that runs unsandboxed the next time one of them starts.
 Two places used to break that rule:
 
 - **`~/.local/share/uv/`** holds uv's managed interpreters (often what `python3` on `PATH` resolves to), its tool venvs (`prek`, `ruff`) and its credentials store.
   It stays in `allowRead`, so sandboxed uv can still use the interpreters already installed, but it is never in `allowWrite`.
+  Its `credentials/` directory is in `denyRead`: a package index that needs a login from `uv auth login` works from a terminal, not in the sandbox.
   The cost: a sandboxed `uv python install` or `uv tool install` fails; run those from a terminal.
   That includes the Python 3.14 the framework runs on, and its launcher: run `uv python install 3.14` and install `magpie-python` (`plugins/magpie-setup/launcher/magpie-python`) to `~/.local/bin` once from a terminal; `/magpie-setup:upgrade` prints both commands.
   The launcher is copied from somewhere the sandbox cannot write, since every hook runs it outside the sandbox: a marketplace plugin directory as it is, while a pinned snapshot or a framework checkout, both inside the sandbox-writable project, is checked first against `apache/magpie` at its pinned tag (or `main`) and installed only when the two match.
@@ -1188,6 +1197,7 @@ Two places used to break that rule:
   It also skips any interpreter, and refuses a `uv`, whose real path lies where a sandboxed agent can write (the launch directory and the directories above it, temporary directories, `~/.cache`), the same rule as `agent-iso.sh`'s trusted `python3`: a `python3.14` planted early on `PATH` is passed over, and when it is the only one, the launcher stops and asks for `uv python install 3.14`.
 - **`~/.cache/uv/`** is the cache `uvx` runs from: `uvx --from <path> <cmd>` executes the unpacked package straight out of `archive-v0/`.
   Sandboxed uv needs a writable cache, and Claude Code has no environment that applies only inside the sandbox, so the split goes through a file the sandbox cannot read.
+  The vetted-ops launcher does not depend on that split: it sets `UV_CACHE_DIR` to its own protected cache, `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, and refuses to run without it.
 
 The user-level uv config gives the host its own cache, and `Read(~/.config/uv/uv.toml)` hides it from the sandbox:
 
@@ -1375,7 +1385,8 @@ sandbox-allowlist content via a PR.
 The helper takes paths exclusively from
 `git rev-parse --show-toplevel` and
 `git worktree list --porcelain` — both walk the operator's own
-local git state. The only paths added are working directories the
+local git state. A `.claude/settings.local.json` that is a symbolic
+link is skipped with a warning. The only paths added are working directories the
 operator has already created themselves with `git clone` /
 `git worktree add`. No command-line path argument; no
 environment-variable injection.
@@ -1767,8 +1778,11 @@ you run there. The global copy sits in `~/.config/apache-magpie/`,
 outside every workspace. Claude Code's sandboxed commands cannot write
 it, and the `Edit(~/.config/apache-magpie/**)` deny rule keeps it out
 of Claude Code's file tools. That rule is Claude Code's own: Codex,
-Goose, Antigravity, OpenCode and Kiro keep their writes inside the
-workspace with their own sandboxes, while Pi asks before a native write
+Goose and Antigravity keep their writes inside the
+workspace with their own sandboxes, OpenCode and Kiro rely on a sandbox the
+adopter runs around the whole agent (for Kiro, see the
+[clean-environment wrapper](../adapters/harnesses/kiro.md#clean-environment-wrapper)),
+while Pi asks before a native write
 outside the working folder, and Cursor, Copilot and Aider rely on their
 per-write approval prompt, so never approve a write to that folder
 there. Install it once, from the installed `magpie-security-tools` plugin
@@ -1781,27 +1795,15 @@ which the sandbox cannot write; the checkout's own
 `tools/agent-isolation/verified-copy.sh` is for you to run in your own terminal
 ([where a copy is installed from](../../plugins/magpie-setup/skills/isolated-setup-update/script-inventory.md#where-a-copy-is-installed-from)).
 
-The per-repo install takes the script from a directory that holds the framework's `tools/agent-isolation/`:
+The copy is taken from a directory that holds the framework's `tools/agent-isolation/`:
 a framework checkout, a pinned snapshot (`<your-tracker>/.apache-magpie/`),
 or a harness plugin that stages the whole repository (Antigravity, Goose, Pi).
 Never take it from `~/.cache/apache-magpie/framework/current`, which the sandbox can write.
 The [`setup-isolated-setup-install`](../../plugins/magpie-setup/skills/isolated-setup-install/SKILL.md) skill asks for that checkout too.
 
-**Per-repo install** — source the script directly from the
-framework checkout. Simplest, always tracks the wrapper version in
-the repo (so a `git pull` of the framework updates the wrapper),
-but only works on hosts where the framework path resolves, and only
-for a checkout no agent works in: whatever an agent writes to that
-file runs in your next login shell, outside the sandbox. Not for the
-secure setup.
-
-```bash
-# ~/.bashrc or ~/.zshrc
-source /path/to/magpie/tools/agent-isolation/agent-iso.sh
-```
-
-**Global (user-scope) install** — copy the script into
-`~/.config/apache-magpie/` and source from there. Survives
+Copy the script into `~/.config/apache-magpie/` and source it from
+there, never from a checkout, a snapshot or a cache, so that only you
+change the file your login shell reads. The copy survives
 branch / worktree / repo-path changes, travels with the rest of
 `~/.claude/` when you sync dotfiles between machines, and works
 regardless of whether the framework repo happens to be checked
@@ -1821,9 +1823,8 @@ install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh \
     && . "$HOME/.config/apache-magpie/agent-iso.sh"
 ```
 
-Trade-off: the global install decouples the wrapper from the
-repo's pinned copy. If a future framework release changes the
-wrapper (new passthrough vars, security fix), you need to
+Trade-off: the copy is decoupled from the framework's own.
+If a future framework release changes the wrapper (new passthrough vars, security fix), you need to
 re-`cp` it into `~/.config/apache-magpie/` by hand. Diff the
 two paths periodically — or schedule it via `/schedule` — to
 surface drift.
@@ -1864,12 +1865,21 @@ the wrapper is sourced, you can alias `claude` to it so every plain
 alias claude='claude-iso'
 ```
 
-The wrapper resolves the underlying binary via shell-aware path lookup
-(`type -P` in bash, `whence -p` in zsh) rather than `command -v`, so
-the alias does not loop back into itself. Each launch prints a dim
+The wrapper looks for the underlying binary among the files on `PATH`
+rather than with `command -v`, so the alias does not loop back into
+itself. Each launch prints a dim
 one-line banner on stderr (`[claude-iso] running in isolated env (…)`)
 so it is obvious which mode the agent is starting in. To bypass the
 alias for a single invocation, use `command claude …` or `\claude …`.
+
+The binary is resolved like the wrapper's other commands (`git`, Goose's `node`), never from a directory the session can write:
+the launch directory and the directories above it (home, its parents and system install locations such as `/usr` and `/opt/homebrew` aside), temporary directories and `~/.cache`.
+Both the `PATH` directory and the file it leads to count.
+A match in one of those, such as a project's `node_modules/.bin/claude`, is passed over for the next one on `PATH`;
+when there is no other, the launch stops with status 126 and names the path it refused.
+Install the command outside those directories, for example in `~/.local/bin`.
+A session started in the home directory can write all of it, `~/.local/bin` included.
+The launch then still takes a command from there when `PATH` has no other, with a warning; start in a project directory instead.
 
 The trade-off is the same one as any "shadow the binary with a safer
 wrapper" pattern: a session you forgot to start in a tracker checkout
@@ -1919,7 +1929,10 @@ you do not also need the project root hand-listed in
 read the source tree. (The settings.local.json fix remains the
 right answer for plain `claude` launches — the harness can't
 see the wrapper's argv.) Outside a git repo, this is a silent
-no-op.
+no-op. The root is added only when it is the nearest directory with
+a `.git` above the launch directory and does not hold your home
+directory; otherwise the banner says it was not added, for example
+when `core.worktree` names another directory.
 
 **Worktree mode (`claude-iso -w` / `claude-iso --worktree`).**
 Additive on top of the current-repo auto-allow. When `-w` is on
@@ -1927,6 +1940,7 @@ the argv and `$PWD` is a worktree, the *main* repo (resolved via
 `git rev-parse --git-common-dir`) is also added — that path is
 otherwise unreachable from a worktree session, because the
 sandbox's relative `.` rule covers only the worktree itself.
+It is added only when that repo's git directory lists the worktree.
 Run inside the main repo, `-w` is effectively a no-op: the
 working-tree root and the main repo resolve to the same path
 and dedupe into a single `allowRead` entry. Both paths ride
@@ -1972,14 +1986,14 @@ user level.
 ### Install (user-scope)
 
 ```bash
-# Copy the hook script into ~/.claude/scripts/ (or symlink it from
-# the framework checkout — see "Syncing user-scope config across
-# machines" below for the multi-host pattern).
+# Copy the hook script from the installed magpie-security-tools plugin,
+# which the sandbox cannot write.
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-bypass-warn.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-bypass-warn.sh \
     ~/.claude/scripts/sandbox-bypass-warn.sh
-chmod +x ~/.claude/scripts/sandbox-bypass-warn.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Then wire the hook into `~/.claude/settings.json` under the
 `PreToolUse` block, matched on the `Bash` tool. If a `Bash` matcher
@@ -2003,6 +2017,23 @@ array rather than creating a second matcher block:
   }
 }
 ```
+
+#### Installing the scripts from a checkout
+
+These scripts run outside the sandbox, so install them only from a source a sandboxed command cannot change.
+That is the `magpie-security-tools` plugin, or a checkout through `verified-copy.sh`,
+which copies a file or a package directory only when it is exactly what `apache/magpie` has on `main`.
+Never use a plain `cp` from a checkout, or a symlink into one.
+
+Without the plugin, run the helper from a fresh clone, in your own terminal:
+
+```bash
+git clone https://github.com/apache/magpie.git ~/magpie-install
+~/magpie-install/tools/agent-isolation/verified-copy.sh ~/magpie-install \
+    tools/agent-isolation/sandbox-bypass-warn.sh ~/.claude/scripts/sandbox-bypass-warn.sh
+```
+
+The other scripts on this page install the same way, with their own name in both paths.
 
 ### Verify
 
@@ -2046,7 +2077,7 @@ A `PreToolUse` hook that, unlike the bypass-visibility hook above,
 that would violate a hard framework rule — protections that must not
 depend on the model remembering a `SKILL.md` instruction. The engine
 lives in [`tools/agent-guard`](../../tools/agent-guard/README.md) and
-ships two **bundled** (universal `git` hygiene) guards:
+ships three **bundled** (universal `git` and `gh`) guards:
 
 - **commit-trailer** — never let a `git commit` carry a
   `Co-Authored-By:` trailer, unless the repository's
@@ -2055,6 +2086,8 @@ ships two **bundled** (universal `git` hygiene) guards:
 - **empty-rebase** — never force-push a branch with no commits over
   its base (an empty push to a PR head auto-closes it and revokes
   write).
+- **gh-jq-env** — a `gh --jq` filter works on the JSON GitHub
+  returned, never on the environment (`env`, `$ENV`).
 
 The domain-specific guards are **owned by the skills that need them**
 and discovered the same way (below) — `skills/pr-management-triage/guards/`
@@ -2124,7 +2157,7 @@ one as that migration. For reference, the entry looked like:
         "hooks": [
           {
             "type": "command",
-            "command": "command -v magpie-python >/dev/null 2>&1 || { l=$(ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | sort -V | tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
+            "command": "[ -x \"$HOME/.local/bin/magpie-python\" ] || { l=$(command -p ls -d \"$HOME\"/.claude/plugins/cache/*/magpie-setup/*/launcher/magpie-python 2>/dev/null | command -p sort -V | command -p tail -n 1); printf 'agent-guard: blocked, the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"${l:-<the magpie-setup plugin>/launcher/magpie-python}\" >&2; exit 2; }; magpie-python \"$HOME/.claude/scripts/agent-guard.py\"",
             "timeout": 30
           }
         ]
@@ -2160,19 +2193,94 @@ and tracked by the pre-commit sync check).
 
 ### Scoping and fail-closed gates
 
-- **Private tracker exemption**: Subcommands explicitly targeting the private security
-  tracker repository (`tracker_repo` in `project.md`, e.g. `-R airflow-s/airflow-s`)
-  are exempt. When working directory context falls back to `$.session.root()` (i.e. `cwd`
-  is omitted in the tool call event), the tracker cwd exemption is disabled to protect
-  against undetected in-session `cd ../<upstream>` transitions, falling through to the
-  deterministic term scan.
-  The Bash tool call carries no `cwd`, so in practice this is always the case:
-  tracker commands that mention a CVE id need an explicit `--repo <tracker_repo>`, and the
-  block message says so.
-- **Upstream repository protection**: Subcommands targeting the public codebase
-  (`upstream_repo` in `project.md`) or operating within an upstream working tree
-  are scrubbed. Commands targeting unrelated third-party or adopter documentation
-  repositories pass unchecked.
+- **Exemptions come only from what the agent cannot write**:
+  Anything that lets a command through unscanned is read from the tracker's committed manifest on GitHub, never from a local file.
+  The hook takes the candidate tracker from `tracker_repo` of the manifest committed at `HEAD` of the checkout the command runs in
+  (`git show HEAD:.apache-magpie-overrides/project.md`, never the working tree),
+  and accepts it only when the tracker's own `.apache-magpie-overrides/project.md` on its default branch on GitHub names itself `tracker_repo`
+  and GitHub reports the tracker's `visibility` as `private`.
+  The upstream is `upstream_repo` of that GitHub manifest.
+  The `HEAD` manifest, `.apache-magpie-local/project.md`, the working-tree manifest, `user.md` and parent directories may only add upstreams
+  (and `upstream_clone` marks a directory as upstream), never remove one.
+  The lookups run through `$.process.run` only when a command would otherwise be blocked,
+  and share one wall-clock budget.
+  They run on the host, outside the sandbox, as the user:
+  `git show` and `git remote -v` in the directory the command runs in,
+  with agent-guard's `-c` pins (no fsmonitor, hooks, ssh command or submodules from the repository's config, only the https and ssh transports),
+  `-c protocol.ext.allow=never -c protocol.file.allow=never`, which a repository's own `protocol.<name>.allow` cannot re-enable,
+  `--no-lazy-fetch` and `GIT_NO_LAZY_FETCH=1`, so a crafted `.git/config` or a partial clone runs no program and fetches nothing;
+  and `gh api` reads of the tracker, of each upstream and of each repository about to pass as unrelated, authenticated as the user,
+  on `gh`'s default host, as the `gh` command itself uses.
+  `git` before 2.44 does not know `--no-lazy-fetch` and exits with an error, so with it no command is exempt.
+  The mod hands `$.process.run` only to `scrubLookupRunner`, which refuses any other command
+  and passes on only the directory, the time limit and the environment,
+  and `/magpie-mod-doctor` reports that exact call, in that file, as vetted.
+  The lookups are skipped when the session inherits a variable that repoints `git` or `gh` (`GH_HOST`, `GH_REPO`, `GIT_DIR`, ...).
+  A lookup that fails, times out or returns anything else means no exemption, so the command is scanned.
+  It follows the trust rule of agent-guard's `security-language` guard for where the tracker and the upstream come from;
+  unlike that guard, which exempts only a destination GitHub reports private,
+  this hook also lets through a public repository unrelated to the upstream (see below).
+- **Private tracker exemption**: A command explicitly targeting the verified tracker (e.g. `-R airflow-s/airflow-s`) is exempt, unless the tracker is also an upstream.
+  A command without a repository flag gets no tracker exemption of its own:
+  tracker commands that mention a CVE id name `--repo <tracker_repo>`,
+  and when the directory looks like the tracker checkout, the block message says so.
+  The tracker is named by the manifest committed at `HEAD` of the directory the command runs in,
+  so a tracker command run from any other directory (an upstream clone, a worktree without that commit, a scratch directory) is scanned.
+- **Upstream repository protection**: Subcommands targeting the public codebase (`upstream_repo`),
+  a repository of the same name under another owner (a fork),
+  or operating within an upstream working tree are scrubbed.
+  A `gh` command targeting another repository (third-party or adopter documentation repositories)
+  passes unchecked only when the verified GitHub manifest names the upstream
+  and the target is neither it, a local upstream, nor a fork of one;
+  otherwise it is scanned.
+  GitHub redirects a renamed or transferred repository to its new name, and `gh` follows the redirect,
+  so the hook also asks GitHub for the target's current name, its parent's and its source's
+  (`gh api repos/<target> --jq '[.full_name, .parent.full_name, .source.full_name]'`)
+  and scans the command when any of them is an upstream or a fork of one, or when GitHub does not answer.
+  It asks the same for each upstream and adds the names GitHub gives it to the upstreams,
+  so a manifest that still names an upstream by its old name keeps the current name scanned;
+  when GitHub does not answer for an upstream, nothing passes as unrelated.
+  A local `upstream_repo` written as a URL (any user or port included), as `user@host:owner/name`,
+  as `github.com/owner/name` or as `owner/name.git`
+  counts as its plain `owner/name` when the host is github.com, or absent, and the path is exactly `owner/name`.
+  After a URL scheme or `user@host:` the next segment is always the host;
+  without one, a first segment with a dot is the host.
+  Only the value's first word is read,
+  and a first word that names no repository, such as `TBD`, `see: owner/name` or an absolute local path, adds no upstream;
+  a relative or `~` path counts by its last segment, like any value that is not exactly owner/name.
+  A host without a dot followed by a single segment, such as `https://gitserver/name` or `git@gitserver:name`,
+  adds no upstream, since `gitserver/name` would read as a plain `owner/name`.
+  Any other value (on another host, such as `ghe.example.com/owner/name`, `git@ghe.example.com:name`
+  or `https://gitserver/owner/name`,
+  or a path that is not exactly `owner/name`, such as `github.com/owner`) is never looked up,
+  and a repository named as its last segment, under any owner, is scanned.
+  Each of these lookups is a `gh api` call on the host, and the agent can add remotes or upstreams at will,
+  so a command in a checkout with more than four distinct remote repositories (for the remote pass below),
+  or in a project with more than four upstreams, is scanned without them.
+  The target must be written as a plain `owner/name`:
+  `gh` also accepts `HOST/OWNER/REPO`, a URL or `owner/name.git` for the same repository,
+  so a target in any of those spellings is scanned, the tracker included,
+  and so is an `owner/name.wiki` target, a repository's wiki,
+  and a target whose owner has a dot, which names a host, never a GitHub owner.
+- **Remote pass for git commands**: A `git commit`, `git tag` or `git merge` passes unchecked
+  in a checkout whose remotes, as `git remote -v` resolves them (after `insteadOf`, `pushInsteadOf` and `pushurl`),
+  are each a plain `owner/name` remote that is neither the verified upstream, a local upstream, nor a fork of one,
+  under any name GitHub gives it, as for a target,
+  under the same verified GitHub manifest; a local-path remote, a wiki remote or one the hook cannot read means it is scanned.
+  A partial clone's `git remote -v` filter note (`(fetch) [blob:none]`) is read like any other line.
+  A `gh` command without a repository flag never passes this way:
+  `gh` also picks its repository from `remote.<name>.gh-resolved` and ssh host aliases in agent-writable config.
+  Under the `$.session.root()` fallback (the current directory unknown) there is no remote pass at all.
+- **What the exemptions cost**: Because nothing local can exempt a command,
+  a user without read access to the tracker on GitHub gets no exemption and no unrelated-repository pass,
+  and a tracker manifest on GitHub whose `tracker_repo` or `upstream_repo` cell holds anything besides `owner/name` slugs
+  (a YAML form, a placeholder, or a note such as `(derived from the git remote)`) declares nothing,
+  which turns the tracker exemption or the unrelated-repository pass off.
+  The `upstream_repo` and `tracker_repo` rows of the template are therefore slug-only.
+  A repository that passes as unrelated must exist on `gh`'s default host (github.com unless `gh` is logged in to a single other host) and be readable by the user,
+  and a remote counts only when its URL names `github.com`,
+  so a remote on another host, or behind an ssh host alias, is scanned, like a `gh` target on another host.
+  With `git` older than 2.44 nothing is exempt.
 - **Simple commands only**: The tracker exemption and the unrelated-repository pass apply
   only to a *simple* `gh` command, one the hook reads exactly as `gh` will; every other
   command is scanned (a scan blocks only when a forbidden term is present). Simple means:
@@ -2191,9 +2299,7 @@ and tracked by the pre-commit sync check).
   line that may have changed the environment (anything but a short list of read-only
   commands: `export`, `declare`, `set`, `read`, `printf -v`, `alias`, `unset`, a function
   definition, an assignment, `eval`, `source`, a conditional `cd`, ...). A flag's value is
-  never read as a repository flag (`--body "-Rx/y"` is text). The exemption for a command
-  run in the tracker checkout without a repository flag, and the pass for one run in an
-  unrelated checkout, need a simple command too (`gh api` keeps its own rules).
+  never read as a repository flag (`--body "-Rx/y"` is text).
   A `pr`, `issue`, `release`, `gist` or `repo` command whose verb is hidden behind another
   flag, or whose verb writes but has no parser of its own (`gh issue develop`, `gh gist
   create`, `gh release edit`, ...), is scanned whole: every word, every file a file flag
@@ -2213,6 +2319,8 @@ and tracked by the pre-commit sync check).
   either, when the target is also trusted (a simple `gh` command that no environment
   variable or earlier segment can steer elsewhere): the framework builds the tooling for
   these records and has to name them.
+  The checkout case still reads its upstream from local values (`upstream_repo`, `upstream_clone` and `.git/config`), not the verified GitHub manifest;
+  the always-scanned terms (a CVE id, security-fix framing) are unaffected.
   Every other word is still scanned, a CVE id and security-fix framing are matched on
   the text as written, every other term (`vulnerability`, `advisory`, `exploit`, …)
   still blocks, and on any other repository the same names and the bare word block as
@@ -2221,7 +2329,14 @@ and tracked by the pre-commit sync check).
 - **`cd <dir>` transition tracking**: Tracks working directory transitions across
   composite subcommands (e.g. `cd ../upstream && git commit -m "..."`).
 - **Deterministic git remote verification**: Repository scope is determined by
-  reading `.git/config` remotes rather than directory-name substring heuristics.
+  reading `.git/config` remotes rather than directory-name substring heuristics;
+  a remote read this way only widens the scan (an upstream remote), and the remote pass reads `git remote -v`.
+  The pass covers the configured remotes `git remote -v` lists when the commit is made, nothing else a later push may use:
+  a remote added afterwards, `git push <url>`,
+  a `branch.<name>.remote`, `branch.<name>.pushRemote` or `remote.pushDefault` set to a URL,
+  and a legacy `.git/remotes/<name>` or `.git/branches/<name>` file, which `git remote -v` does not list.
+  Refusing the pass when those are present would not close the gap, since the agent can add any of them after the commit,
+  so the hook does not inspect them.
 - **Fail-closed on indeterminate scope**: If the target repository scope cannot
   be verified deterministically, commands containing embargo terms fail closed.
 - **Fail-closed on unreadable files**: Invocations referencing message files
@@ -2248,6 +2363,18 @@ static scope.
 
 - **Unsandboxed execution**: Claude Code mods and hooks execute directly in the
   local Node runtime outside the container sandbox.
+- **Another readable tracker decides what is unrelated**: The tracker is the one the manifest committed at `HEAD`
+  of the command's directory names.
+  In a checkout the agent made itself, or after a local commit in the real one,
+  that `HEAD` manifest can name any private tracker the user can read on GitHub, such as another project's tracker,
+  and that tracker's own GitHub manifest confirms it; no repository has to be created.
+  Its `upstream_repo` then decides what is unrelated,
+  so the real upstream passes as unrelated, both as a `gh` target and in the remote pass.
+  Only the unrelated-repository pass is affected:
+  the tracker exemption then covers only that other private tracker.
+  agent-guard's `security-language` guard takes the tracker the same way,
+  but exempts only a destination GitHub reports private,
+  so there the same `HEAD` manifest lets text reach only another private repository.
 - **File inspection**: The hook inspects message files specified by `-F <file>`
   via the Claude Code plugin filesystem capability (`$.fs.read()`).
 - **Human-only escape hatch**: When legitimate post-coordinated-disclosure
@@ -2390,10 +2517,11 @@ unrelated sessions silent.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-error-hint.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-error-hint.sh \
     ~/.claude/scripts/sandbox-error-hint.sh
-chmod +x ~/.claude/scripts/sandbox-error-hint.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Then wire under `PostToolUse` with a `Bash` matcher. If a
 `PostToolUse` `Bash` matcher already exists for another hook,
@@ -2523,9 +2651,9 @@ another when several are open across worktrees and repos:
   `<repo>/<worktree>` for another repository);
 - **the git branch**, with a dirty marker and ahead/behind against the
   upstream — read from local refs only, no network (changes inside
-  submodules are not counted); `?` in place of the
-  dirty marker means the check was skipped because the repository's
-  config sets a command;
+  submodules are not counted, and a partial clone fetches nothing);
+  `?` in place of the dirty marker means the check was skipped
+  because the repository's config sets a command, or that it failed;
 - **the PR**, number and title, from one cached `gh pr view` per
   branch;
 - **the model**.
@@ -2623,10 +2751,11 @@ asking before each command.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-status-line.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-status-line.sh \
     ~/.claude/scripts/sandbox-status-line.sh
-chmod +x ~/.claude/scripts/sandbox-status-line.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Wire it into `~/.claude/settings.json` under the `statusLine` key:
 
@@ -2775,10 +2904,11 @@ sessions. Install in `~/.claude/settings.json`.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/claude-term-bg.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/claude-term-bg.sh \
     ~/.claude/scripts/claude-term-bg.sh
-chmod +x ~/.claude/scripts/claude-term-bg.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Wire it into `~/.claude/settings.json` under six hook events. If
 you already have hooks on any of these events, add the command as
@@ -3011,6 +3141,61 @@ the overlay below tells you when it is waiting. `git fetch`, `git pull`
 and `git push` go through without a touch, unless `aut` carries a
 policy (as it must with `gpg.format=ssh`).
 
+### Choose where the touch goes
+
+The signing format decides which slot signs;
+the touch policies decide which operations wait for your finger.
+The combinations that make sense:
+
+| Setup | `gpg.format` | `sig` | `aut` | Touch on |
+|---|---|---|---|---|
+| Touch on signing (recommended) | `openpgp` | `cached` | `off` | every commit, tag and rebase burst |
+| Touch on signing, ssh signatures | `ssh` | any | `cached` | every signature **and** every ssh fetch, pull and push |
+| Touch on push only | `openpgp` | `off` | `cached`, with an https fetch URL | every push over ssh |
+| Transport only, no signing | — (`commit.gpgsign false`) | any | `cached`, with an https fetch URL | every push over ssh |
+
+**Touch on push only** moves the one human check from each signature to the moment the work leaves the machine:
+commits are signed without a touch, and a push waits for one.
+It trades the per-commit check for fewer touches, so it is the operator's choice, not the recommendation:
+a commit made in your name by a prompt-injected agent is signed without you,
+and only the push stops it.
+Set the signature slot off and the authentication slot to `cached`, sign with OpenPGP,
+and fetch over https so reads never ask the key:
+
+```sh
+ykman openpgp keys set-touch sig off
+ykman openpgp keys set-touch aut cached
+git config --global gpg.format openpgp
+git config --global user.signingkey <key id>!    # the signing subkey, from gpg --list-secret-keys
+git config --global --unset gpg.ssh.program      # only if you signed with ssh before
+# per repository: read over https, write over ssh
+git remote set-url origin https://github.com/<owner>/<repo>.git
+git remote set-url --push origin git@github.com:<owner>/<repo>.git
+```
+
+Two caveats.
+The touch gates only pushes that go over ssh:
+an https push authenticated by a stored credential (`gh auth setup-git`, a credential helper with a token that can write) never reaches the key,
+so for the touch to gate every push, the https credential has to be read-only or absent.
+And the `!` after the key id pins git to that exact subkey, so gpg cannot pick another one, such as a software key with the same user ID.
+
+**Switching between the formats** is a git configuration change and a matching upload on the forge, nothing else:
+both keys live on the same card.
+To OpenPGP: upload the card's public key (`gpg --armor --export <key id>`) as a *GPG key*,
+then set `gpg.format openpgp` and `user.signingkey <key id>!` as above.
+To ssh: upload the `ssh-add -L` key as a *Signing key*, then set `gpg.format ssh` and `user.signingkey` to the public-key file.
+Re-check the touch policies after a switch, since the signing slot moved;
+commits signed before the switch keep verifying as long as the old key stays on your forge account.
+
+**The overlay follows the setup.**
+It reads `gpg.format`, `user.signingkey` and the `commit.gpgsign` / `tag.gpgsign` settings of the repository a command runs in,
+and the touch policy of each slot from the card,
+and watches only the operations that reach a slot that asks for a touch:
+with the recommended setup a commit raises it and a push does not;
+with touch on push only, the reverse;
+in a repository that does not sign, a commit never raises it.
+A FIDO2 (`sk-`) signing key asks for a touch on every signature, so its signatures are always watched.
+
 ### Agent side: never blind-run a signing commit
 
 The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-conventions) points to before an agent runs a signing git operation.
@@ -3049,9 +3234,10 @@ The rule the repository-wide [`AGENTS.md`](../../AGENTS.md#commit-and-pr-convent
   around the agent's git commands, and as git's own signing program
   and ssh command (`gpg.ssh.program` / `gpg.program`,
   `core.sshCommand`) for the ones the operator runs by hand.
-  A key whose signature and authentication touch policies are both
-  `off` never waits for a touch, so the overlay stays out of the way
-  for it.
+  The overlay watches only an operation that reaches a slot with a
+  touch policy, per
+  [Choose where the touch goes](#choose-where-the-touch-goes),
+  so a key whose policies are all `off` never raises it.
   On `cached=-`, surface a dialogue naming the key and telling the
   operator to expect the prompt, or hand them the `git commit` line to run
   in their own terminal — do not run it and hope. On `cached=1`, commit
@@ -3107,11 +3293,19 @@ connection to the agent's socket — ssh opens one, asks, and closes it as
 soon as the answer is back — so the watcher counts the agent's
 connections against the number it saw when the command started.
 
-When **both** the signature and the authentication slot are `Off`, the key never waits for a touch, and the hook arms nothing: no watcher, no window.
+The hook arms only for an operation that reaches a slot with a touch policy, and nothing otherwise: no watcher, no window.
+Which slot an operation reaches comes from the repository it runs in:
+an OpenPGP signature uses `sig`;
+an ssh signature (`gpg.format=ssh`) and every ssh connection to a remote use `aut`;
+a FIDO2 (`sk-`) signing key always asks;
+and a commit, rebase or merge in a repository that does not sign (`commit.gpgsign` unset or false, no `-S`) reaches no slot at all.
+So with touch on signing only a push arms nothing, and with touch on push only a commit arms nothing
+([Choose where the touch goes](#choose-where-the-touch-goes)).
 It reads the two policies from `gpg --card-status --with-colons` (the `uif:` record, `0` for off) before the command runs, not from `ykman`, which needs PC/SC and competes with scdaemon for the card.
 `Cached` counts as a touch policy like `On`, because the first signature of each burst still waits.
-An `On` answer is kept for ten minutes, an `Off` answer for one, so turning touch on with `ykman openpgp keys set-touch` is noticed within a minute; a stale `Off` would leave a signature waiting for a touch with nothing on screen.
-To pick up a change at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
+An `On` is kept for ten minutes, per slot.
+An `Off` is asked again every time, so turning touch on with `ykman openpgp keys set-touch` counts from the next command: a stale `Off` would leave a signature waiting for a touch with nothing on screen.
+To pick up touch being turned off at once, delete the cached answer, `touch-policy` in the overlay's runtime directory (`$XDG_RUNTIME_DIR/magpie-gpg-touch/`, else `~/.cache/magpie-gpg-touch/`).
 No card, no gpg, or a token whose listing has no `uif:` record means the policy is unknown, and an unknown policy keeps the window.
 
 This is the operator-facing half of the hardware-key rule in
@@ -3127,31 +3321,48 @@ that never prompts.
 pinentry does for the PIN: the desktop dims and a pulsing contact ring
 says which key is waiting. It closes itself the moment the touch lands.
 
-The window also names **what** the touch is for — the command that is
-blocked and the directory it runs in:
+The window also says **what** the touch is for, in words, and the directory it happens in:
 
 ```text
                      Touch your security key
              Your security key is waiting for a touch
 
-                  git commit -m 'fix the parser'
-                        in ~/code/magpie
+        Sign commit “Fix the parser” on fix/parser in magpie
+                     in ~/code/magpie.fix-parser
 ```
+
+A push reads `Push fix/parser to origin (github.com:apache/magpie)` in the same place.
+
+It names the operation, never the command line.
+What an agent runs is rarely a bare `git commit`:
+it is a `cd` chain, a commit message in a heredoc, a pipe into `tail`, or a vetted operation behind a launcher path,
+and none of that says which commit is being signed or where a push goes.
+[`gpg-touch-overlay-describe.py`](../../tools/agent-isolation/gpg-touch-overlay-describe.py) reads the command
+(git, the vetted git operations, `gh`, ssh, scp and rsync)
+and the repository it runs in, and says:
+which commit, by its subject, on which branch, in which repository (a linked worktree is named by its main repository);
+what is pushed, to which remote, and the host and path that remote points at;
+a force-push or a branch deletion as such;
+a vetted push to a pull request by the pull request's number.
+When git hands the signer the commit or tag itself, the signing wrapper records its subject or tag name too,
+so a rebase or an amend that names no commit on its command line still shows the one being signed.
+An operation it does not recognise shows a generic line rather than the command.
 
 That is the difference between a prompt you can answer and one you have
 to go and investigate. An agent session and a terminal can both be
 waiting on the same key, several worktrees of the same repository look
 alike from the outside, and a touch given to the wrong one is not
 recoverable — the key fires its OTP slot into whatever has focus. The
-two lines come from the hook payload of the command about to run
+command and directory come from the hook payload of the command about to run
 (`arm`), or from the wrapper's own `$PWD` and argv when git calls it
-directly (`wrap`); a second command arming into a session that is
-already watched replaces them, so the window always names the command
-actually blocked rather than the one that started the watcher.
+directly (`wrap`), and each command keeps its own.
+While several commands of one session are armed at once,
+the wrapper cannot tell which of them is signing,
+so the window describes the command without the commit's subject.
 
 A password embedded in a URL — `git push https://user:token@host/repo`
-— is masked to `user:***@` before it is recorded. Nothing else is
-scrubbed: this is a full-screen window raised at an unpredictable
+— is masked to `user:***@` before it is recorded, and a remote is shown as host and path, without its user part. A commit subject is
+shown as written: this is a full-screen window raised at an unpredictable
 moment, so treat what it shows as visible to anyone who can see the
 screen.
 
@@ -3159,15 +3370,18 @@ screen.
 
 ```sh
 mkdir -p ~/.claude/scripts
-cp tools/agent-isolation/gpg-touch-overlay.sh \
-   tools/agent-isolation/gpg-touch-overlay-window.py \
-   tools/agent-isolation/gpg-touch-overlay-window-macos.py \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay.sh \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-window.py \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-window-macos.py \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-describe.py \
    ~/.claude/scripts/
-chmod +x ~/.claude/scripts/gpg-touch-overlay*
 ```
 
-Both files go in the same directory — the shell script finds the window
-next to itself. Then wire the two modes into `~/.claude/settings.json`,
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
+
+All the files go in the same directory — the shell script finds the window
+next to itself, and the window finds the describer that words what the
+touch is for. Then wire the two modes into `~/.claude/settings.json`,
 in the `Bash` matcher groups you already have:
 
 ```json
@@ -3202,10 +3416,22 @@ in the `Bash` matcher groups you already have:
 ```
 
 **Disarm is wired to three events, not one.**
-`PreToolUse` fires *before* the permission prompt, so a command the operator rejects has already armed a watcher that `PostToolUse` will never tear down.
-It then lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
+`PreToolUse` fires *before* the permission prompt, so a command that is then refused has already armed a watcher that `PostToolUse` will never tear down.
+Left alone it lives until `MAX_WAIT` — ten minutes — and because `signing_in_flight` is a machine-wide `pgrep` for `gpg` / `ssh-keygen` rather than something scoped to the armed context, any unrelated signature inside that window raises the window with nothing of the operator's pending.
 The touch that follows lands while no signature waits, which fires the key's OTP slot and types `cccc…` into whatever has focus.
-`PermissionDenied` and `PostToolUseFailure` are the events that fire when a Bash call does not run; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+`PostToolUseFailure` fires when a Bash call fails, and `PermissionDenied` when auto mode refuses one; `disarm` is idempotent and exits 0 with nothing armed, so the extra calls cost nothing.
+Each of them takes down the watcher of the command it names (`tool_use_id`) and no other, so a command that ends leaves a parallel one that is still waiting for its touch watched.
+
+**A command in the background stays watched for two minutes.**
+Claude Code fires `PostToolUse` as such a command launches, and no hook when it ends.
+`disarm` recognises it by the `backgroundTaskId` in the payload and leaves the watcher to end by itself, never while something still waits on the key.
+A touch asked for later than that, such as a commit whose hooks run for minutes, has no window: run it in the foreground.
+Within the two minutes an unrelated signature can raise the window too, so read what it says before touching.
+
+**A refused command ends its own watch.**
+No event fires when another `PreToolUse` hook blocks the call or the operator rejects it at the prompt.
+For those the watcher looks for the call's error result in the session transcript, about once a second, and ends itself when it finds one.
+The transcript's format is not documented by Claude Code: if it changes, such a watcher lasts until `MAX_WAIT` again.
 
 On Linux this needs `python3` with PyGObject for the dimmed overlay;
 where that is missing it falls back to a `zenity` dialog. On macOS it
@@ -3289,7 +3515,7 @@ What this covers, and what it costs:
 - Every signature — a commit, a tag, each commit a rebase replays — and every ssh transport, from any terminal, IDE or agent, with the same window after the same grace.
 - Verify-only calls pass straight through: `git log --show-signature` runs `ssh-keygen -Y verify` once per commit, and none of those gets a watcher or a display probe.
 - The toolkit probe runs once per signature or ssh connection, about a third of a second.
-- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each agent session, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
+- One signature, one window. Inside an agent session (Claude Code marks its Bash with `CLAUDECODE=1`) the wrapper only runs the program: the hook armed a watcher outside the sandbox before the command started, and that one shows the window for the agent's commits. Outside a session the wrapper starts a watcher of its own. Every signing context — each command an agent session runs, each wrapped git — owns the watcher it started and can tear down no other, so two sessions signing at once, or a terminal commit beside one, cannot blind each other. What they share is the window, leased by whichever watcher reaches it first, so one touch still draws exactly one. So the hook stays necessary for the agent's own git commands, and the wrapper never doubles it.
 The shim directory below does not double it either: the lookup that finds the real program skips every `PATH` entry resolving back to this script, so a wrapped git reaches `/usr/bin/ssh` and not the shim.
 
 **Under the sandbox this needs one more grant.** Global git config is read by the git the agent runs too, and the sandbox denies reads under `~/.claude/` wholesale — so without it every sandboxed `git commit` fails at once with `fatal: cannot exec '…/gpg-touch-wrap-ssh-keygen': Operation not permitted`, before the key is asked for anything.
@@ -3349,6 +3575,31 @@ What it costs, and what it does not double:
 
 To undo it: drop the `PATH` line and delete the directory.
 
+### Exact detection — scdaemon's request log
+
+By default the watcher infers a touch from what it can see: one of your `gpg` or `ssh-keygen` processes whose command line signs, or a new connection to the ssh agent, blocked past a short delay.
+That is a guess, and it guesses wrong when a look-alike runs — another session's ssh connection, or a test suite's fake signer.
+
+The card itself has the exact answer, and scdaemon writes it down when asked to.
+Every operation that can wait for a touch reaches the card as a scdaemon request — `PKSIGN` for a signature, `PKAUTH` for an ssh login, `PKDECRYPT` for a decryption — and the request stays open until the card answers.
+A request the card has held past the delay, with its PIN already given, is a touch the key is waiting for; nothing else is.
+With the log on, the watcher reads it and ignores processes and sockets entirely.
+
+It is opt-in, because it is your scdaemon configuration. Add two lines to `~/.gnupg/scdaemon.conf`:
+
+```text
+log-file /Users/<you>/.gnupg/scdaemon.log
+debug ipc
+```
+
+Give the log an absolute path, then restart scdaemon so it reads them: `gpgconf --kill scdaemon` (the agent starts it again on the next card operation).
+
+- **What the log holds.** Each request and reply line between gpg-agent and scdaemon. The PIN travels as confidential data and is logged as `[Confidential data not shown]`; check your own log once after a signature to confirm it. Do not use `debug cardio`, or the `expert` or `guru` levels: they log the card's own traffic as well, and the watcher does not need it.
+- **It is checked, not trusted.** At the start of every watch the watcher asks scdaemon for its pid, a question that touches no card, and uses the log only if that question shows up in it. A scdaemon still running on its old settings writes nothing, so the watcher falls back to the inference above rather than hiding every touch behind no window.
+- **It grows.** A few lines per card operation. Rotate or truncate it when you like; the watcher starts over on a log that got shorter.
+
+To undo it: remove the two lines and run `gpgconf --kill scdaemon`.
+
 ### Trade-offs
 
 - **Placement is X11's to give.** On Linux the overlay places and stacks
@@ -3374,10 +3625,12 @@ To undo it: drop the `PATH` line and delete the directory.
   up that is the overlay, which ignores them, rather than the browser or
   editor that happened to be in front.
 - **It watches the whole host, not just the agent.** The watcher keys off
-  any signing `gpg` process and any connection to the ssh agent that
-  stays open, so while an agent command has it armed, a commit — or an
-  ssh login — you make yourself in another terminal raises the window
-  too. For the rest of the time, the
+  any signing `gpg` or `ssh-keygen` process of yours and any connection
+  to the ssh agent that stays open (or, with
+  [scdaemon's request log](#exact-detection--scdaemons-request-log), any
+  request your card holds), so while an agent command has it armed, a
+  commit — or an ssh login — you make yourself in another terminal raises
+  the window too. For the rest of the time, the
   [program config above](#from-your-own-terminal--gits-program-config)
   is what covers your own git commands.
 
@@ -3403,17 +3656,20 @@ This is the same *socket gateways* layer [RFC-AI-0004](../rfcs/RFC-AI-0004.md) P
 ```bash
 mkdir -p ~/.claude/scripts
 # Always a plain copy, never a symlink into a sync repo: the managed-settings dispatcher
-# refuses links. `rm` first, since `cp` onto an existing link writes through it.
+# refuses links. `rm` first, so that an existing link goes.
 rm -f ~/.claude/scripts/container-gateway-hook.sh
-cp /path/to/magpie/tools/agent-isolation/container-gateway-hook.sh ~/.claude/scripts/
-chmod +x ~/.claude/scripts/container-gateway-hook.sh
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/container-gateway-hook.sh ~/.claude/scripts/
 mkdir -p ~/.claude/scripts/container-gateway/src
-cp -r /path/to/magpie/tools/container-gateway/src/container_gateway \
+rm -rf ~/.claude/scripts/container-gateway/src/container_gateway
+cp -R ~/.claude/magpie/security-tools/container-gateway/src/container_gateway \
     ~/.claude/scripts/container-gateway/src/container_gateway
 # The managed-settings dispatcher runs the hook only when you alone can write it and
 # the directories holding it; a umask of 0002 would leave them group-writable.
 chmod go-w ~ ~/.claude ~/.claude/scripts ~/.claude/scripts/container-gateway-hook.sh
 ```
+
+Without the plugin, install both through `verified-copy.sh`, the second with the path
+`tools/container-gateway/src/container_gateway`: see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 The hook executes only code from a location the operator installed or
 pinned, never from the repository being opened, so the second copy is
@@ -3488,7 +3744,7 @@ Three events, one script:
 }
 ```
 
-**Fixing your other machines.** If `~/.claude/scripts/container-gateway-hook.sh` is a symlink (a sync-repo layout), first replace it with a plain copy as in the install recipe above (`rm -f` the link, then `cp`); the dispatcher refuses links. If the hooks are registered in a synced `~/.claude/settings.json` or in `~/.claude/settings.local.json`, move them: delete the `container-gateway-hook.sh` entries from those files (from the synced one once, on any machine), then on **every** machine install the dispatcher and write the drop-in, from a framework checkout:
+**Fixing your other machines.** If `~/.claude/scripts/container-gateway-hook.sh` is a symlink (a sync-repo layout), first replace it with a plain copy as in the install recipe above (`rm -f` the link, then `install`); the dispatcher refuses links. If the hooks are registered in a synced `~/.claude/settings.json` or in `~/.claude/settings.local.json`, move them: delete the `container-gateway-hook.sh` entries from those files (from the synced one once, on any machine), then on **every** machine install the dispatcher from the `magpie-security-tools` plugin and write the drop-in (without the plugin, first copy `tools/agent-isolation/container-gateway-dispatch.sh` to `~/.claude/scripts/` [through `verified-copy.sh`](#installing-the-scripts-from-a-checkout) and install it from there):
 
 ```bash
 case "$(uname -s)" in
@@ -3497,7 +3753,7 @@ case "$(uname -s)" in
 esac
 x="$(dirname "$d")/magpie/container-gateway-dispatch"
 sudo install -d -m 0755 "$(dirname "$x")" "$d"
-sudo install -m 0755 tools/agent-isolation/container-gateway-dispatch.sh "$x"
+sudo install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/container-gateway-dispatch.sh "$x"
 jq -n --arg x "$x" '($x | @sh) as $q | {hooks: {
   SessionStart: [{hooks: [{type: "command", command: ($q + " start")}]}],
   SessionEnd: [{hooks: [{type: "command", timeout: 10, command: ($q + " stop")}]}],
@@ -4037,14 +4293,10 @@ sub-section that follows.
    installing it. Preserve existing local settings. Do not copy the
    fragment into user-scope settings or widen the shared egress gateway.
 
-3. Make `claude-iso` available on your shell — either per-repo
-   (sourcing the script from the framework snapshot) or globally
-   (copying the script to `~/.config/apache-magpie/` and
-   sourcing from there). Both options are documented in
-   [The clean-env wrapper](#the-clean-env-wrapper). When the
-   framework is consumed via the standard snapshot path, the
-   per-repo source path is
-   `<your-tracker>/.apache-magpie/tools/agent-isolation/agent-iso.sh`.
+3. Make `claude-iso` available on your shell: copy the script to
+   `~/.config/apache-magpie/` and source it from there, as described in
+   [The clean-env wrapper](#the-clean-env-wrapper). Never source it from
+   the snapshot or a checkout.
 4. Decide whether to gitignore `.claude/settings.local.json` in your
    tracker repo — Claude Code does this by default; verify with
    `git check-ignore .claude/settings.local.json`.
@@ -4116,9 +4368,9 @@ Then walk through:
    make prompts, and a bulk sync prompts hundreds of times. Copy
    only read-only entries; never add a write rule to `allow`.
    Then apply [Read-only vetted ops never prompt](#read-only-vetted-ops-never-prompt):
-   confirm the two `vetted-op-read` allow rules and the matching
-   `sandbox.excludedCommands` entries use the literal
-   `~/.claude/magpie/vetted-ops` base (propose removing any copy
+   confirm the `vetted-op-read` allow rule and the matching
+   `sandbox.excludedCommands` entry use the literal
+   `~/.claude/magpie/vetted-ops/launcher/vetted-op` launcher (propose removing any copy
    spelled with my resolved `$HOME`), confirm no `ask` rule matches a
    `vetted-op-read` command and `blockReadsOutsideWorkingDirectories` is not on in any
    scope, and that the three vetted-ops `Edit` deny rules are
@@ -4126,12 +4378,13 @@ Then walk through:
    settings.json already exists, surface a diff of the merged
    result first and ask me to approve before writing.
 
-3. **Clean-env wrapper.** Surface the line to add to my
-   `~/.bashrc` or `~/.zshrc` to source
-   `<magpie>/tools/agent-isolation/agent-iso.sh`. Ask
-   whether I want it as the default `claude` (alias) or
-   on-demand only. Print the line; do not edit my shell rc
-   yourself.
+3. **Clean-env wrapper.** Print the commands of
+   [The clean-env wrapper](#the-clean-env-wrapper) that copy
+   `agent-iso.sh` to `~/.config/apache-magpie/agent-iso.sh`,
+   for me to run in my own terminal, and the line to add to my
+   `~/.bashrc` or `~/.zshrc` to source that copy, never the one
+   in `<magpie>`. Ask whether I want it as the default `claude`
+   (alias) or on-demand only. Do not edit my shell rc yourself.
 
 4. **User-scope hook scripts.** `mkdir -p ~/.claude/scripts`,
    then copy
@@ -4384,16 +4637,16 @@ never delete it:
      the catalogue, because the operation's caller name is chosen
      by whoever runs the command.
    - `vetted-op-tracker`, `vetted-op-git` and `vetted-op` are each in `ask` and in
-     `sandbox.excludedCommands` (both forms), never in `allow`;
+     `sandbox.excludedCommands` (launcher form), never in `allow`;
      an exclusion without its `ask` is ✗ (the prompt is the only
      gate on an unsandboxed write).
-   - Both `vetted-op-cloud` commands are in `sandbox.excludedCommands` and in `ask` unless the maintainer confirms a reviewed opt-in.
+   - The `vetted-op-cloud` launcher command is in `sandbox.excludedCommands` and in `ask` unless the maintainer confirms a reviewed opt-in.
      Verify `Read` and `Edit` denies covering `~/.config/apache-magpie/**` (including `cloud/`), `~/.aws`, `~/.config/gcloud` and `~/.azure`.
      Verify the direct CLI denies and the trusted Bash `PreToolUse` hook running agent-guard with the `cloud-cli` rule.
      Inspect settings and hook registration without reading credentials or executing a provider CLI.
-   - `vetted-op-tracker-batch` is in `ask` and `sandbox.excludedCommands` (both forms),
+   - `vetted-op-tracker-batch` is in `ask` and `sandbox.excludedCommands` (launcher form),
      never in `allow` (it also runs `batch` policies, which asked for a prompt).
-   - `vetted-op-tracker-batch-unprompted` is in `sandbox.excludedCommands` (both forms) and in `ask`,
+   - `vetted-op-tracker-batch-unprompted` is in `sandbox.excludedCommands` (launcher form) and in `ask`,
      or in `allow` only when the approved policy sets
      `[approval] private_tracker_writes = "none"`; excluded with neither is ✗.
    - `permissions.deny` denies `Edit` on
@@ -4547,13 +4800,12 @@ never delete it:
     per-host.
 16. **Read-only vetted ops never prompt**, if the repo uses the
     vetted-ops dispatcher (n/a otherwise). Every item is ✗ when it
-    fails: `permissions.allow` has `vetted-op-read` for both
-    launchers (`uvx --from`, `uv run --project`) with the literal
-    `~/.claude/magpie/vetted-ops` base; `sandbox.excludedCommands`
-    has a `vetted-op-read` entry for each of those two forms too;
+    fails: `permissions.allow` has `vetted-op-read` in the
+    launcher form, `~/.claude/magpie/vetted-ops/launcher/vetted-op`,
+    with the literal `~`; `sandbox.excludedCommands` has the same
+    `vetted-op-read` launcher entry;
     no `permissions.ask` rule in any scope matches a
-    `vetted-op-read` command (broad rules such as `Bash(uvx *)`
-    count);
+    `vetted-op-read` launcher command (broad rules count);
     `permissions.blockReadsOutsideWorkingDirectories` is not `true`
     in any scope (user, project, local, managed); the three
     vetted-ops `Edit` deny rules from check 9 are present; and no
@@ -4684,16 +4936,16 @@ The prompt after each plugin update tells you to run `/magpie-setup:upgrade`, wh
 3. **User-scope script copies.** If you installed any helpers
    user-scope (per
    [Syncing user-scope config across machines](#syncing-user-scope-config-across-machines)),
-   diff each installed copy against the framework's
-   source-of-truth and re-`cp` if it has drifted:
+   diff each installed copy against the plugin's copy and
+   run its install command again if it has drifted:
 
    ```bash
    diff ~/.claude/scripts/sandbox-bypass-warn.sh \
-       /path/to/magpie/tools/agent-isolation/sandbox-bypass-warn.sh
+       ~/.claude/magpie/security-tools/agent-isolation/sandbox-bypass-warn.sh
    diff ~/.claude/scripts/sandbox-status-line.sh \
-       /path/to/magpie/tools/agent-isolation/sandbox-status-line.sh
+       ~/.claude/magpie/security-tools/agent-isolation/sandbox-status-line.sh
    diff ~/.config/apache-magpie/agent-iso.sh \
-       /path/to/magpie/tools/agent-isolation/agent-iso.sh
+       ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh
    ```
 
 4. **comdev MCP checkouts.** If you registered the `ponymail`
@@ -4750,10 +5002,10 @@ anything — I will decide what to apply:
    own dir (where its registered `index.js` lives, e.g.
    `mcp/ponymail-mcp/`), with real absolute paths, plus the
    `github.com/apache/comdev/compare/<sha>...main` link. If the
-   sandbox keeps you from reading where they are registered, print
-   the self-resolving script from the framework's
-   `plugins/magpie-setup/skills/isolated-setup-update/comdev-mcp.md`
-   for me to run, never a command with a placeholder in it. These
+   sandbox keeps you from reading where they are registered, give
+   me the `comdev-mcp-check` command to run in my own terminal
+   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`
    against the framework's. List every read-only entry I am

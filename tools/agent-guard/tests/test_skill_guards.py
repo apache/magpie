@@ -541,7 +541,7 @@ def test_mark_ready_override(monkeypatch):
 # The triage actions add the label through the vetted `pr-add-label` operation;
 # rule 1b has to hold there too, so the guard reads the operation's arguments.
 VETTED_READY = (
-    "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+    "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
     'pr-add-label 5 "ready for maintainer review"'
 )
 
@@ -566,7 +566,7 @@ def in_checkout(cwd, monkeypatch, handler):
     return _dispatch
 
 
-VETTED_COMMENT = "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+VETTED_COMMENT = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
 
 
 @pytest.mark.parametrize(
@@ -717,6 +717,16 @@ def test_mark_ready_checks_the_policy_upstream_not_the_checkout(monkeypatch, tmp
     assert not any(args[:3] == ["gh", "repo", "view"] for args in calls)
 
 
+def test_mark_ready_holds_on_the_unprompted_label_dispatcher(monkeypatch, tmp_path):
+    # `vetted-op-label` adds the same label without a prompt: rule 1b must still hold.
+    write_policy(tmp_path, "apache/up")
+    command = VETTED_READY.replace("vetted-op vetted-op --caller", "vetted-op vetted-op-label --caller")
+    assert "vetted-op-label" in command
+    reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", []))(command)
+    assert reason and "awaiting approval" in reason
+    assert in_checkout(tmp_path, monkeypatch, _vetted_handler("0", []))(command) is None
+
+
 def test_mark_ready_allows_a_clean_target_upstream(monkeypatch, tmp_path):
     # The policy's upstream has no run awaiting approval: the label may go on.
     write_policy(tmp_path, "apache/up")
@@ -782,7 +792,7 @@ def test_mark_ready_reads_the_policy_behind_policy_from(monkeypatch, tmp_path):
     with_home(tmp_path / "home", monkeypatch)
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
@@ -809,7 +819,7 @@ def test_mark_ready_refuses_an_unlisted_policy_from_before_reading_it(monkeypatc
     monkeypatch.setattr(agent_guard.policy_source, "read_regular_file", counting)
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
@@ -828,7 +838,7 @@ def test_mark_ready_refuses_a_policy_from_when_no_operator_table_can_be_read(mon
     monkeypatch.setattr(agent_guard, "account_home", lambda: None)
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
@@ -845,7 +855,7 @@ def test_mark_ready_denies_a_policy_from_whose_policy_names_another_upstream(mon
     with_home(tmp_path / "home", monkeypatch)
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         f'--policy-from "{site.as_posix()}" pr-add-label 5 "ready for maintainer review"'
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("0", calls))(cmd)
@@ -906,7 +916,7 @@ def test_mark_ready_pending_denied_through_the_uvx_spelling(monkeypatch, tmp_pat
     write_policy(tmp_path, "apache/up")
     calls = []
     cmd = (
-        "uvx --from ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         'pr-add-label 5 "ready for maintainer review"'
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
@@ -969,7 +979,7 @@ def test_mark_ready_fails_closed_where_the_policy_cannot_be_read_safely(monkeypa
 def test_mark_ready_vetted_operation_reads_every_option_form(monkeypatch, tmp_path, options):
     write_policy(tmp_path, "apache/up")
     calls = []
-    cmd = f"uv run --project ~/.claude/magpie/vetted-ops vetted-op {options} pr-add-label 5 'ready for maintainer review'"
+    cmd = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op {options} pr-add-label 5 'ready for maintainer review'"
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
     assert reason and "awaiting approval" in reason
 
@@ -980,7 +990,7 @@ def test_mark_ready_vetted_operation_behind_the_end_of_options(monkeypatch, tmp_
     write_policy(tmp_path, "apache/up")
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         "-- pr-add-label 5 'ready for maintainer review'"
     )
     reason = in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd)
@@ -990,7 +1000,7 @@ def test_mark_ready_vetted_operation_behind_the_end_of_options(monkeypatch, tmp_
 def test_mark_ready_other_label_through_the_vetted_operation_allowed(monkeypatch, tmp_path):
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller pr-management-triage "
         "pr-add-label 5 'area:scheduler'"
     )
     assert in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd) is None
@@ -1001,7 +1011,7 @@ def test_mark_ready_ignores_the_vetted_reads(monkeypatch, tmp_path):
     # the fast path even with runs awaiting approval.
     calls = []
     cmd = (
-        "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read --caller pr-management-triage "
+        "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller pr-management-triage "
         "--save recovery-5.json pr-triage-recovery-state 5"
     )
     assert in_checkout(tmp_path, monkeypatch, _vetted_handler("2", calls))(cmd) is None
@@ -1496,3 +1506,81 @@ def test_lefthook_framework_path_comparison_ignores_case(monkeypatch):
     monkeypatch.setattr(agent_guard, "_run", fake_run(hooks_path_stub(FRAMEWORK_HOOKS.upper())))
     reason = dispatch("lefthook install --force")
     assert reason and "lefthook-hooks-path" in reason
+
+
+# --- the spellings gh accepts for the same call ---------------------------- #
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr new --title "Fix path traversal" --body x',
+        'gh pr create -dt "Fix path traversal" -b x',
+        'gh pr create -t x -db "Fix path traversal"',
+        'gh pr create -t x -dwb"Fix path traversal"',
+        "gh pr create -t x -dF {body}",
+        "gh pr create -t x -dF{body}",
+    ],
+)
+def test_security_language_is_read_in_every_spelling(tmp_path, command):
+    body = tmp_path / "body.md"
+    body.write_text("Fixes a path traversal.\n")
+    reason = dispatch(command.format(body=body))
+    assert reason and "security-language" in reason and "path traversal" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create -t x --body-file -",
+        "gh pr create -t x -dF -",
+        "gh pr create -t x -F /dev/stdin",
+        "MAGPIE_ALLOW_MENTIONS=1 gh pr edit 5 --body-file -",
+        "gh pr create --fill",
+        "gh pr create -f",
+        "gh pr create -df",
+        "gh pr create --fill-first --title x",
+        "gh pr create --fill-verbose --body x",
+    ],
+)
+def test_security_language_refuses_text_it_cannot_read(command):
+    reason = dispatch(command)
+    assert reason and "security-language" in reason and "cannot be checked" in reason
+    assert dispatch(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}") is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create --fill --title x --body y",
+        "gh pr create -t x -b y --draft",
+        "gh pr create -t -df -b y",  # `-df` is the title
+        "gh pr edit 5 --add-label area:docs",
+        "gh pr create --web",
+    ],
+)
+def test_security_language_lets_readable_text_through(command):
+    assert dispatch(command) is None
+
+
+def test_mark_ready_without_a_number_checks_the_current_pull_request(monkeypatch):
+    def handler(args):
+        if args[:3] == ["gh", "repo", "view"]:
+            return "o/r"
+        if args[:3] == ["gh", "pr", "view"] and "number" in args:
+            return "5"
+        return _mark_ready_handler("2")(args)
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch('gh pr edit --add-label "ready for maintainer review"')
+    assert reason and "awaiting approval" in reason
+
+
+@pytest.mark.parametrize("repo", ["", " --repo o/r"])
+def test_mark_ready_refuses_a_pull_request_it_cannot_name(monkeypatch, repo):
+    def handler(args):
+        return "o/r" if args[:3] == ["gh", "repo", "view"] else None
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch(f'gh pr edit{repo} --add-label "ready for maintainer review"')
+    assert reason and "which pull request" in reason

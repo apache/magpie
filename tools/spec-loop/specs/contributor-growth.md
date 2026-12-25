@@ -83,9 +83,9 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
 
 - Skill: `mentoring-welcome` — drafts a first-contact orientation
   comment for a first-time contributor on a newly opened issue or PR.
-  Detects first-time authorship via the GitHub `author_association`
-  field; skips repeat contributors; proposes the comment and does not
-  post without maintainer confirmation. Ships `mode: Mentoring`
+  When GitHub reports `author_association: NONE`, checks the author's first visible issue or PR in the repository.
+  Skips repeat contributors and requires maintainer confirmation before posting.
+  Ships `mode: Mentoring`
   + `experimental`, eval suite under
   `tools/skill-evals/evals/mentoring-welcome/`.
 - Skill: `contributor-activity-sweep` — read-only GitHub activity
@@ -273,6 +273,10 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   For a name-match row the maintainer can cycle through its candidates.
   Submitting stages `.magpie-identity-map-action.json` (version 1, one decision per row) and closes the pane.
   The `identity-map` skill names the command as an optional, Claude Code-only alternative; its text table stays the universal fallback.
+  Its `pane-handoff.md` (#3000) gives both file shapes: the skill writes the queue file (string `candidates` with a `selectedCandidate` among them, and a per-row default `decision`) before asking for confirmation,
+  uses the action file only when its version is 1, its handle and context match the run, every channel is a queued row and every decision is a known value (otherwise it ignores the file and says so),
+  treats a valid file as pre-selections that still need the maintainer's explicit confirmation before Step 2c (an `edit` still needs the corrected handle),
+  and deletes both files on cancel and after the run; both file names are gitignored.
 
 ## Behaviour & contract
 
@@ -427,8 +431,8 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
 
 ## Acceptance criteria
 
-1. `mentoring-welcome` does not draft or post for repeat contributors
-   (the `author_association` gate fires before any draft is produced).
+1. `mentoring-welcome` skips repeat contributors.
+   For `NONE`, only a verified match with the author's earliest visible issue or PR can lead to a draft.
 2. `contributor-nomination` and `contributor-activity-sweep` are
    read-only — neither posts, labels, nor modifies any issue or PR.
 3. `committer-onboarding` emits paste-ready command recipes; no step
