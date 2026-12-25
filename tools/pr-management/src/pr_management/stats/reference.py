@@ -426,7 +426,7 @@ def classify(pr, ctx, *, partial=False):
     has_qc_marker = bool(triage_events)
     has_ai_footer = any(is_ai for _, is_ai in triage_events)
     has_review = any(
-        r.get("author", {}).get("login") and not is_bot(r["author"]["login"])
+        not is_bot(r["author"]["login"] if r.get("author") else None)
         for r in (pr.get("latestReviews", {}).get("nodes") or [])
     )
     # reviewThreads — required for inline-comment-only engagement (e.g. line review without submitted review)

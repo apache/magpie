@@ -133,6 +133,28 @@ def test_ready_label_is_engagement_even_when_only_author_has_events():
     assert pr["_label_added_at"] == reference.parse_iso(_iso(1))
 
 
+def _review(author):
+    return {"author": {"login": author} if author else None, "state": "COMMENTED"}
+
+
+def test_review_by_a_human_counts_as_engagement():
+    pr = make_pr(1, reviews=[_review("maintainer")])
+
+    reference.classify(pr, make_ctx())
+
+    assert pr["_is_engaged"] is True
+
+
+@pytest.mark.parametrize("author", ["github-actions[bot]", "Copilot", None])
+def test_review_by_a_bot_or_deleted_account_does_not_count_as_engagement(author):
+    pr = make_pr(1, reviews=[_review(author)])
+
+    reference.classify(pr, make_ctx())
+
+    assert pr["_is_engaged"] is False
+    assert pr["_is_untriaged"] is True
+
+
 def test_other_human_event_with_deleted_pr_author():
     pr = make_pr(1, author=None, timeline=[_event("LabeledEvent", "maintainer")])
 
