@@ -47,3 +47,8 @@ When the selected runtime is OpenCode, follow [docs/adapters/harnesses/opencode.
 A personal install linked from a checkout refreshes with `git pull` in that checkout; a pinned snapshot refreshes with `setup update`.
 Report drift and the refresh only; do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.
+
+When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md): compare the registered `pre_bash` hook in `~/.freehand/config.json` with the [agent-guard Freehand recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#freehand).
+Report whether the version the [staged engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)'s `current` names matches the installed tag, and that a newer tag is staged in the operator's own terminal with `stage-engine.sh freehand`; an engine `MAGPIE_AGENT_GUARD_SRC` names is reported as an override, not as drift.
+Report drift and the refresh only; do not apply changes or require Claude configuration.
+Then stop before the Claude-specific drift report below.
