@@ -52,7 +52,9 @@ link_one skill-lock
 # ~/.claude/magpie is read-denied there, so they cannot start from it; ~/.cache is
 # readable. The copy is sandbox-writable, which grants nothing: the commands it
 # serves run sandboxed, and the checks' record is already documented as keeping an
-# agent honest, not as proof. Every command that runs *outside* the sandbox keeps using
+# agent honest, not as proof. An edited lock can only defeat the coordination it
+# provides, which the re-read of each item just before its write already backs up.
+# Every command that runs *outside* the sandbox keeps using
 # ~/.claude/magpie, which the agent cannot edit. One copy per plugin version.
 #
 # This hook itself runs outside the sandbox, in a tree the sandbox can write,
