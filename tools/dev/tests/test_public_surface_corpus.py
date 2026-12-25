@@ -36,10 +36,12 @@ LOOKUP_KEY = re.compile(r"gh \S.*|git \S.* @ (/.*|\(session directory\))")
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
-    keys = [key for key, _ in pairs]
-    duplicates = sorted({key for key in keys if keys.count(key) > 1})
+    seen: set[str] = set()
+    duplicates: set[str] = set()
+    for key, _ in pairs:
+        (duplicates if key in seen else seen).add(key)
     if duplicates:
-        raise ValueError(f"duplicate JSON keys: {duplicates}")
+        raise ValueError(f"duplicate JSON keys: {sorted(duplicates)}")
     return dict(pairs)
 
 
@@ -73,8 +75,6 @@ def test_the_corpus_is_strict_json_in_its_fixed_layout() -> None:
 
 def check_cases(cases: list) -> None:
     """Fails with AssertionError on any case whose fields are not the documented ones."""
-    names = [case.get("name") for case in cases]
-    assert len(names) == len(set(names)), "case names must be unique"
     for case in cases:
         name = case.get("name")
         assert isinstance(name, str) and name.strip(), case
@@ -97,6 +97,8 @@ def check_cases(cases: list) -> None:
         assert _is_term_list(expect.get("terms", [])), name
         exact = expect.get("exactTerms", [])
         assert _is_term_list(exact) and len(exact) == len(set(exact)), name
+    names = [case["name"] for case in cases]
+    assert len(names) == len(set(names)), "case names must be unique"
 
 
 def test_every_case_has_only_the_documented_fields() -> None:
@@ -125,6 +127,7 @@ def test_the_field_check_accepts_a_documented_case() -> None:
     "change",
     [
         pytest.param({"name": " "}, id="blank-name"),
+        pytest.param({"name": ["a"]}, id="non-string-name"),
         pytest.param({"cwd": ""}, id="empty-cwd"),
         pytest.param({"cwd": "p"}, id="relative-cwd"),
         pytest.param({"env": {"": "x"}}, id="empty-env-name"),
@@ -146,6 +149,11 @@ def test_the_field_check_accepts_a_documented_case() -> None:
 def test_the_field_check_refuses_anything_else(change: dict) -> None:
     with pytest.raises(AssertionError):
         check_cases([{**VALID_CASE, **change}])
+
+
+def test_the_field_check_refuses_repeated_names() -> None:
+    with pytest.raises(AssertionError, match="unique"):
+        check_cases([VALID_CASE, VALID_CASE])
 
 
 VALID_BODY = 'export default [\n  {"name": "a", "command": "git status", "expect": {"blocked": false}}\n];\n'
