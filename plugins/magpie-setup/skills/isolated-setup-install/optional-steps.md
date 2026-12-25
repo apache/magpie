@@ -240,7 +240,7 @@ into the machine's managed-settings drop-in
 is per machine, never synced, and root-owned. Managed settings apply to
 every account on the machine, so the drop-in runs the root-owned dispatcher
 `<managed-settings dir>/magpie/container-gateway-dispatch` (copied from
-`tools/agent-isolation/container-gateway-dispatch.sh`), never a path in one
+`~/.claude/magpie/security-tools/agent-isolation/container-gateway-dispatch.sh`, or from a checkout through `verified-copy.sh`), never a path in one
 user's home; the dispatcher runs the invoking account's own hook script only
 when that account alone can write it. Both need `sudo`, so
 print the setup guide's "Fixing your other machines" commands for the

@@ -244,9 +244,9 @@ npm install -g --no-save @anthropic-ai/claude-code@latest
 #    can write), optionally alias `claude=claude-iso`. Section: "The
 #    clean-env wrapper" below.
 
-# 4. User-scope hooks. Copy `sandbox-bypass-warn.sh`,
-#    `sandbox-error-hint.sh`, and `sandbox-status-line.sh` into
-#    `~/.claude/scripts/`, wire them into `~/.claude/settings.json`
+# 4. User-scope hooks. Install `sandbox-bypass-warn.sh`,
+#    `sandbox-error-hint.sh`, and `sandbox-status-line.sh` from the
+#    magpie-security-tools plugin into `~/.claude/scripts/`, wire them into `~/.claude/settings.json`
 #    under `PreToolUse`, `PostToolUse`, and `statusLine`.
 #    Sections: "Sandbox-bypass visibility hook",
 #    "Sandbox-error hint hook", and "Sandbox-state status line"
@@ -1377,7 +1377,8 @@ sandbox-allowlist content via a PR.
 The helper takes paths exclusively from
 `git rev-parse --show-toplevel` and
 `git worktree list --porcelain` — both walk the operator's own
-local git state. The only paths added are working directories the
+local git state. A `.claude/settings.local.json` that is a symbolic
+link is skipped with a warning. The only paths added are working directories the
 operator has already created themselves with `git clone` /
 `git worktree add`. No command-line path argument; no
 environment-variable injection.
@@ -1920,7 +1921,10 @@ you do not also need the project root hand-listed in
 read the source tree. (The settings.local.json fix remains the
 right answer for plain `claude` launches — the harness can't
 see the wrapper's argv.) Outside a git repo, this is a silent
-no-op.
+no-op. The root is added only when it is the nearest directory with
+a `.git` above the launch directory and does not hold your home
+directory; otherwise the banner says it was not added, for example
+when `core.worktree` names another directory.
 
 **Worktree mode (`claude-iso -w` / `claude-iso --worktree`).**
 Additive on top of the current-repo auto-allow. When `-w` is on
@@ -1928,6 +1932,7 @@ the argv and `$PWD` is a worktree, the *main* repo (resolved via
 `git rev-parse --git-common-dir`) is also added — that path is
 otherwise unreachable from a worktree session, because the
 sandbox's relative `.` rule covers only the worktree itself.
+It is added only when that repo's git directory lists the worktree.
 Run inside the main repo, `-w` is effectively a no-op: the
 working-tree root and the main repo resolve to the same path
 and dedupe into a single `allowRead` entry. Both paths ride
@@ -1973,14 +1978,14 @@ user level.
 ### Install (user-scope)
 
 ```bash
-# Copy the hook script into ~/.claude/scripts/ (or symlink it from
-# the framework checkout — see "Syncing user-scope config across
-# machines" below for the multi-host pattern).
+# Copy the hook script from the installed magpie-security-tools plugin,
+# which the sandbox cannot write.
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-bypass-warn.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-bypass-warn.sh \
     ~/.claude/scripts/sandbox-bypass-warn.sh
-chmod +x ~/.claude/scripts/sandbox-bypass-warn.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Then wire the hook into `~/.claude/settings.json` under the
 `PreToolUse` block, matched on the `Bash` tool. If a `Bash` matcher
@@ -2004,6 +2009,23 @@ array rather than creating a second matcher block:
   }
 }
 ```
+
+#### Installing the scripts from a checkout
+
+These scripts run outside the sandbox, so install them only from a source a sandboxed command cannot change.
+That is the `magpie-security-tools` plugin, or a checkout through `verified-copy.sh`,
+which copies a file or a package directory only when it is exactly what `apache/magpie` has on `main`.
+Never use a plain `cp` from a checkout, or a symlink into one.
+
+Without the plugin, run the helper from a fresh clone, in your own terminal:
+
+```bash
+git clone https://github.com/apache/magpie.git ~/magpie-install
+~/magpie-install/tools/agent-isolation/verified-copy.sh ~/magpie-install \
+    tools/agent-isolation/sandbox-bypass-warn.sh ~/.claude/scripts/sandbox-bypass-warn.sh
+```
+
+The other scripts on this page install the same way, with their own name in both paths.
 
 ### Verify
 
@@ -2487,10 +2509,11 @@ unrelated sessions silent.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-error-hint.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-error-hint.sh \
     ~/.claude/scripts/sandbox-error-hint.sh
-chmod +x ~/.claude/scripts/sandbox-error-hint.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Then wire under `PostToolUse` with a `Bash` matcher. If a
 `PostToolUse` `Bash` matcher already exists for another hook,
@@ -2720,10 +2743,11 @@ asking before each command.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/sandbox-status-line.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/sandbox-status-line.sh \
     ~/.claude/scripts/sandbox-status-line.sh
-chmod +x ~/.claude/scripts/sandbox-status-line.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Wire it into `~/.claude/settings.json` under the `statusLine` key:
 
@@ -2872,10 +2896,11 @@ sessions. Install in `~/.claude/settings.json`.
 
 ```bash
 mkdir -p ~/.claude/scripts
-cp /path/to/magpie/tools/agent-isolation/claude-term-bg.sh \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/claude-term-bg.sh \
     ~/.claude/scripts/claude-term-bg.sh
-chmod +x ~/.claude/scripts/claude-term-bg.sh
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 Wire it into `~/.claude/settings.json` under six hook events. If
 you already have hooks on any of these events, add the command as
@@ -3337,13 +3362,14 @@ screen.
 
 ```sh
 mkdir -p ~/.claude/scripts
-cp tools/agent-isolation/gpg-touch-overlay.sh \
-   tools/agent-isolation/gpg-touch-overlay-window.py \
-   tools/agent-isolation/gpg-touch-overlay-window-macos.py \
-   tools/agent-isolation/gpg-touch-overlay-describe.py \
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay.sh \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-window.py \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-window-macos.py \
+   ~/.claude/magpie/security-tools/agent-isolation/gpg-touch-overlay-describe.py \
    ~/.claude/scripts/
-chmod +x ~/.claude/scripts/gpg-touch-overlay*
 ```
+
+Without the plugin, see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 All the files go in the same directory — the shell script finds the window
 next to itself, and the window finds the describer that words what the
@@ -3622,17 +3648,20 @@ This is the same *socket gateways* layer [RFC-AI-0004](../rfcs/RFC-AI-0004.md) P
 ```bash
 mkdir -p ~/.claude/scripts
 # Always a plain copy, never a symlink into a sync repo: the managed-settings dispatcher
-# refuses links. `rm` first, since `cp` onto an existing link writes through it.
+# refuses links. `rm` first, so that an existing link goes.
 rm -f ~/.claude/scripts/container-gateway-hook.sh
-cp /path/to/magpie/tools/agent-isolation/container-gateway-hook.sh ~/.claude/scripts/
-chmod +x ~/.claude/scripts/container-gateway-hook.sh
+install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/container-gateway-hook.sh ~/.claude/scripts/
 mkdir -p ~/.claude/scripts/container-gateway/src
-cp -r /path/to/magpie/tools/container-gateway/src/container_gateway \
+rm -rf ~/.claude/scripts/container-gateway/src/container_gateway
+cp -R ~/.claude/magpie/security-tools/container-gateway/src/container_gateway \
     ~/.claude/scripts/container-gateway/src/container_gateway
 # The managed-settings dispatcher runs the hook only when you alone can write it and
 # the directories holding it; a umask of 0002 would leave them group-writable.
 chmod go-w ~ ~/.claude ~/.claude/scripts ~/.claude/scripts/container-gateway-hook.sh
 ```
+
+Without the plugin, install both through `verified-copy.sh`, the second with the path
+`tools/container-gateway/src/container_gateway`: see [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout).
 
 The hook executes only code from a location the operator installed or
 pinned, never from the repository being opened, so the second copy is
@@ -3707,7 +3736,7 @@ Three events, one script:
 }
 ```
 
-**Fixing your other machines.** If `~/.claude/scripts/container-gateway-hook.sh` is a symlink (a sync-repo layout), first replace it with a plain copy as in the install recipe above (`rm -f` the link, then `cp`); the dispatcher refuses links. If the hooks are registered in a synced `~/.claude/settings.json` or in `~/.claude/settings.local.json`, move them: delete the `container-gateway-hook.sh` entries from those files (from the synced one once, on any machine), then on **every** machine install the dispatcher and write the drop-in, from a framework checkout:
+**Fixing your other machines.** If `~/.claude/scripts/container-gateway-hook.sh` is a symlink (a sync-repo layout), first replace it with a plain copy as in the install recipe above (`rm -f` the link, then `install`); the dispatcher refuses links. If the hooks are registered in a synced `~/.claude/settings.json` or in `~/.claude/settings.local.json`, move them: delete the `container-gateway-hook.sh` entries from those files (from the synced one once, on any machine), then on **every** machine install the dispatcher from the `magpie-security-tools` plugin and write the drop-in (without the plugin, first copy `tools/agent-isolation/container-gateway-dispatch.sh` to `~/.claude/scripts/` [through `verified-copy.sh`](#installing-the-scripts-from-a-checkout) and install it from there):
 
 ```bash
 case "$(uname -s)" in
@@ -3716,7 +3745,7 @@ case "$(uname -s)" in
 esac
 x="$(dirname "$d")/magpie/container-gateway-dispatch"
 sudo install -d -m 0755 "$(dirname "$x")" "$d"
-sudo install -m 0755 tools/agent-isolation/container-gateway-dispatch.sh "$x"
+sudo install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/container-gateway-dispatch.sh "$x"
 jq -n --arg x "$x" '($x | @sh) as $q | {hooks: {
   SessionStart: [{hooks: [{type: "command", command: ($q + " start")}]}],
   SessionEnd: [{hooks: [{type: "command", timeout: 10, command: ($q + " stop")}]}],
@@ -4899,16 +4928,16 @@ The prompt after each plugin update tells you to run `/magpie-setup:upgrade`, wh
 3. **User-scope script copies.** If you installed any helpers
    user-scope (per
    [Syncing user-scope config across machines](#syncing-user-scope-config-across-machines)),
-   diff each installed copy against the framework's
-   source-of-truth and re-`cp` if it has drifted:
+   diff each installed copy against the plugin's copy and
+   run its install command again if it has drifted:
 
    ```bash
    diff ~/.claude/scripts/sandbox-bypass-warn.sh \
-       /path/to/magpie/tools/agent-isolation/sandbox-bypass-warn.sh
+       ~/.claude/magpie/security-tools/agent-isolation/sandbox-bypass-warn.sh
    diff ~/.claude/scripts/sandbox-status-line.sh \
-       /path/to/magpie/tools/agent-isolation/sandbox-status-line.sh
+       ~/.claude/magpie/security-tools/agent-isolation/sandbox-status-line.sh
    diff ~/.config/apache-magpie/agent-iso.sh \
-       /path/to/magpie/tools/agent-isolation/agent-iso.sh
+       ~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh
    ```
 
 4. **comdev MCP checkouts.** If you registered the `ponymail`
