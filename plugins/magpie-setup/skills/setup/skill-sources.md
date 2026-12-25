@@ -164,26 +164,50 @@ For every entry in `<trust-list>`
 Into **`.apache-magpie-sources/<source-id>/`** (gitignored,
 sibling to `<snapshot-dir>` — kept separate on purpose so a
 framework `update`, which deletes `<snapshot-dir>` outright, does
-**not** wipe the source snapshots). Reuse the framework [install
+**not** wipe the source snapshots).
+
+The linked skills resolve into that directory, so never fetch into it:
+fetch into **`.apache-magpie-sources/<source-id>.next/`**, verify there,
+and swap in only a snapshot that passed. Clean up after an interrupted
+run first: when `<source-id>/` is missing and `<source-id>.old/` exists,
+rename it back; then remove a leftover `<source-id>.next/` or
+`<source-id>.old/`. Reuse the framework [install
 recipes](https://magpie.apache.org/docs/quick-start/other-install-methods/) **verbatim**,
 parameterized by the source `url`/`ref`:
 
 - **`git-tag` / `git-branch`** — `git clone --depth=1 --branch <ref>
-  <url> .apache-magpie-sources/<id>`. For `git-tag`, resolve
+  <url> .apache-magpie-sources/<id>.next`. For `git-tag`, resolve
   `HEAD` after clone and confirm it equals the committed `commit`
   anchor; a mismatch aborts that source (the tag moved — a
   supply-chain signal).
 - **`svn-zip`** — download the archive, `sha512sum -c` against the
   committed `sha512`, optional `gpg --verify` against the source's
   published `KEYS`, then unzip into
-  `.apache-magpie-sources/<id>/`. A checksum failure aborts that
-  source.
+  `.apache-magpie-sources/<id>.next/`. A checksum failure aborts that
+  source, and nothing is unpacked.
 
-A source that fails verification is left un-installed and
-reported; the others proceed. Never fall back to an unverified
-fetch.
+**Passed** → rename `<id>/` to `<id>.old/` and `<id>.next/` to `<id>/`,
+then delete `<id>.old/`.
+
+**Failed** → delete `<id>.next/`, write no lock block for the source
+(Step 3), create no new link to its skills, and report it (both commits for a
+`git-tag` mismatch); the others proceed. Never fall back to an
+unverified fetch. Then look at the `<id>/` already in place:
+
+- For a `git-tag` source, resolve its `HEAD`. When it equals the
+  `fetched_commit` in the source's `<sources-local-lock>` block, it is
+  the snapshot verified earlier: leave it and its links as they are,
+  and say that the source stays at that version.
+- Otherwise, also when there is no such block, nothing shows that it was
+  ever verified: remove `<id>/` and the source's `magpie-<name>`
+  symlinks, canonical and relays, and say so.
+- For an `svn-zip` source, leave it when the source has a
+  `<sources-local-lock>` block, and remove it the same way when it has
+  none.
 
 ## Step 3 — Write both source locks
+
+Only for the sources whose fetch passed in Step 2:
 
 1. **`<sources-lock>`** (committed) — for a first pin of a source,
    write its block: `method`/`url`/`ref` + the resolved anchor
@@ -279,7 +303,7 @@ there are no worktrees.
 |---|---|---|
 | "nothing to do — no trusted sources" | `<trust-list>` absent or empty | Expected when running only in-tree skills. Add a source to `<trust-list>` (and commit its pin) to install one. |
 | A source is skipped with a validation error | Unknown `organization:`, bad `method`, or a missing anchor on a non-`git-branch` source | Fix the descriptor / pin in `<trust-list>` (or the org's `skill-sources.md`) and re-run. |
-| `git-tag` fetch aborts on a `commit` mismatch | The upstream tag was moved after it was pinned — a supply-chain signal | Re-review the source; only re-pin (bump `commit` in `<sources-lock>`) once the new tag is trusted. |
+| `git-tag` fetch aborts on a `commit` mismatch | The upstream tag was moved after it was pinned — a supply-chain signal | The new clone is already deleted (Step 2). Re-review the source; only re-pin (bump `commit` in `<sources-lock>`) once the new tag is trusted. |
 | `svn-zip` fetch aborts on a checksum failure | The archive changed, or the pinned `sha512` is wrong | Re-verify the archive out-of-band before re-pinning. |
 | A provided `magpie-<name>` collides with a framework or another source skill | Two sources (or a source and the framework) claim the same prefixed name | Rename is the source's call; drop one `provides`/pointer to resolve locally. |
 | Worktree can't see a source skill | Source snapshots are shared via the worktree's `<snapshot-dir>` symlink, seeded by `worktree-init` | `setup verify` in the worktree; `worktree-init` if the symlink is missing. |
