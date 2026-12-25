@@ -23,7 +23,7 @@ when_to_use: |
   `--skip-verify-check` with an explicit reason).
 argument-hint: "<version>-rcN [--skip-verify-check <reason>]"
 capability: capability:resolve
-surface_hash: sha256:8b482c33fe48c4c6
+surface_hash: sha256:2865216f80556d20
 license: Apache-2.0
 ---
 
@@ -312,13 +312,8 @@ Under `vote_backend = atr`, `--atr-vote-mode` and `--atr-revision` are required:
 The ATR command carries `--body-file <scratch>/atr-vote-body.txt`; save the render's `atr_vote_body` (the body without `To:` / `Subject:` headers) there before the RM runs it.
 
 It renders the subject from `vote_subject_template` and the body from the default template or, with `--canned-body`, from the project's (read [`canned-body.md`](canned-body.md)).
-Every body carries the *How to verify this candidate* section: the reproducibility-record lines the planning issue provides, the fixed *Agentic path* paragraph with `/<verification_skill> <version>-rcN`,
-the *Manual path* links, and the voter-obligation sentence.
-The conditional blocks follow the facts: the SVN revision under `svnpubsub`, the convenience artefacts when the project declares any,
-the Nexus staging-repository URL when the RC carries JVM artefacts (read it from the planning issue for this RC, or from `release-build.md` when the issue does not carry it, and confirm it names this RC; never guess it),
-the ATR vote page and file-manifest links under `vote_backend = atr` (derived from `atr_platform_url`, `atr_project`, the version and `--atr-revision`; `--atr-candidate-url` overrides only the candidate link in the verify section),
-the CI-signed paragraph under `signing_mode: ci-automated`, and the `[EXPEDITED]` / `[SKIP-VERIFY]` notices
-([`overrides/expedited.md`](overrides/expedited.md), [`overrides/skip-verify.md`](overrides/skip-verify.md)).
+Every body carries the *How to verify this candidate* section, plus the conditional blocks the RC's facts call for: [what the body carries](canned-body.md#what-every-body-carries).
+When the RC carries JVM artefacts, read `--nexus-staging-repo` from the planning issue for this RC, or from `release-build.md` when the issue does not carry it, and confirm it names this RC; never guess it.
 
 A missing URL, a missing `svn_revision` under `svnpubsub`, a missing ATR platform URL, vote mode or revision, a canned body still carrying an unfilled `<...>` placeholder or an ATR `{{...}}` variable, or a window below 72 hours without `--expedited`
 makes it exit `2` with `{"ok": false, "refused": "<why>"}`: surface `refused` as written and get the missing value; never compose the body by hand.
