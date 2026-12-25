@@ -71,14 +71,14 @@ Suites are currently implemented for:
 - **good-first-issue-sweep** — 15 cases across 3 suites (step-2-classify, step-3-present-proposals, item-failure-budget)
 - **issue-backlog-stats** — 15 cases across 4 suites (step-2-classify, step-3-aggregate, step-4-recommend, step-5-render)
 - **issue-deduplicate** — 12 cases across 3 suites (step-0-preflight, step-2-build-proposal, step-3-confirm)
-- **issue-reassess** — 14 cases across 4 suites (headline-extraction, skip-if-resolvable, step-2-resumability, item-failure-budget)
+- **issue-reassess** — 16 cases across 5 suites (headline-extraction, skip-if-resolvable, step-1-pool-approval, step-2-resumability, item-failure-budget)
 - **issue-stale-sweep** — 36 cases across 8 suites (step-1-fetch-pool, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)
 - **license-compliance-audit** — 9 cases across 2 suites (step-findings-report, step-scope-selection)
 - **mentoring-welcome** — 20 cases across 2 suites (tone-checks, welcome-decision)
 - **pr-management-merge-candidates** — 5 cases across 1 suite (approve-protocol); the gates, triviality screen and live buckets are pytest-tested in `tools/pr-management`
 - **release-announce-draft** — 2 cases across 2 suites (step-0-preflight, step-3-site-bump); the Step 0 verdict and Steps 2–3 are rendered and pytest-tested in `tools/release-management`
 - **release-archive-sweep** — 2 cases across 2 suites (step-0-preflight, step-2-emit-commands); the Step 0 verdict, the listing, trains, retention rule and archive command set are code, pytest-tested in `tools/release-management`
-- **release-audit-report** — 4 cases across 3 suites (step-0-preflight, step-1-gather-record, step-2-assemble-record); the Step 0 verdict, the Step 1 search plan, voter handles and field check, the record and the PR proposal are code, pytest-tested in `tools/release-management`
+- **release-audit-report** — 5 cases across 3 suites (step-0-preflight, step-1-gather-record, step-2-assemble-record); the Step 0 verdict, the Step 1 search plan, voter handles and field check, the record and the PR proposal are code, pytest-tested in `tools/release-management`
 - **release-keys-sync** — 2 cases across 2 suites (step-0-preflight, step-2-svn-commands); the KEYS lookup, the strength floor and the Step 2 render are pytest-tested in `tools/release-management` (keys read by `release-verify list-keys`)
 - **release-prepare** — 6 cases across 3 suites (step-0-preflight, step-1-plan, step-2-prep); the Step 0 verdict, the planning issue, the changelog, the prep and post-release PRs and the 2e bucket table are rendered and pytest-tested in `tools/release-management`
 - **release-promote** — 5 cases across 3 suites (step-0-preflight, step-2-emit-commands); the Step 0 verdict and Step 2 are rendered and pytest-tested in `tools/release-management`

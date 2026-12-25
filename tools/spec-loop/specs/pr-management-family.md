@@ -444,6 +444,9 @@ same directory; the behaviour is unchanged.
   Stage-2 triviality screen on the fresh file list, and refuses when either
   regressed, the head moved, the diff was not viewed at that head this
   session, approvals are disabled, or the branch now conflicts.
+  Heads are compared as full SHAs; the approval names the viewed commit
+  (`commit_id`) and the printed default merge command pins it
+  (`--match-head-commit`).
   Gate G7 blocks on any request for changes that still stands; a later push
   does not dismiss it, only the reviewer can.
   An optional `approve_body` ends with the triage-style `<sub>` credit line

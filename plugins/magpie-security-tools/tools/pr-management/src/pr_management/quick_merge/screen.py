@@ -238,6 +238,11 @@ def stage2(
     return None, tier, reason
 
 
+def same_head(a: str, b: str) -> bool:
+    """True when both name the same commit in full; an abbreviated SHA never matches."""
+    return bool(a) and a.lower() == b.lower()
+
+
 def stage3(item: Screened, saved: Path) -> None:
     """Bucket a candidate from its live read, or record the reads it needs."""
     number = item.pr.number
@@ -249,7 +254,7 @@ def stage3(item: Screened, saved: Path) -> None:
     live = json.loads(live_path.read_text(encoding="utf-8"))
     item.live = live
     head = str(live.get("head_sha") or "")
-    if head and not head.startswith(item.pr.head_sha[:7]):
+    if head and not same_head(head, item.pr.head_sha):
         item.stage = "needs"
         item.needs.append({"op": "gql-pr-express-one", "params": [str(number)], "save": one_file(number)})
         item.reason = "the head moved since the sweep — re-screen this PR"
@@ -303,15 +308,24 @@ def _load_review(item: Screened, saved: Path, *, required: bool) -> None:
     }
 
 
-def merge_command(template: str, number: int, repo: str) -> str:
-    tokens = [t.replace("<N>", str(number)).replace("<repo>", repo) for t in shlex.split(template)]
+def merge_command(template: str, number: int, repo: str, head: str) -> str:
+    tokens = [
+        t.replace("<N>", str(number)).replace("<repo>", repo).replace("<head>", head)
+        for t in shlex.split(template)
+    ]
     return shlex.join(tokens)
 
 
-def approve_command(number: int, repo: str, body_file: str | None = None) -> str:
-    argv = ["gh", "pr", "review", str(number), "--repo", repo, "--approve"]
+def approve_command(number: int, repo: str, head: str, body_file: str | None = None) -> str:
+    """The approving review, submitted for the commit ``head``.
+
+    `gh pr review` has no option for the commit, so it approves whatever the head
+    is by then; the REST call names the commit the maintainer looked at.
+    """
+    argv = ["gh", "api", f"repos/{repo}/pulls/{number}/reviews", "-X", "POST"]
+    argv += ["-f", "event=APPROVE", "-f", f"commit_id={head}"]
     if body_file:
-        argv += ["--body-file", body_file]
+        argv += ["-F", f"body=@{body_file}"]
     return shlex.join(argv)
 
 
@@ -372,7 +386,7 @@ def _entry(item: Screened, repo: str, qcfg: QuickMergeConfig) -> dict[str, Any]:
         "tier": item.tier,
         "mergeable_state": item.live.get("mergeable_state"),
         "reason": item.reason,
-        "merge_command": merge_command(qcfg.merge_template, pr.number, repo),
+        "merge_command": merge_command(qcfg.merge_template, pr.number, repo, pr.head_sha),
     }
     if item.review:
         entry["approvals"] = item.review.get("approvals")

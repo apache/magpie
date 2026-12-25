@@ -401,7 +401,7 @@ def test_a_blocked_survivor_asks_for_its_review_decision(tmp_path: Path) -> None
 
 def test_a_moved_head_asks_for_a_fresh_read(tmp_path: Path) -> None:
     saved = save(tmp_path, node(5))
-    (saved / screen.live_file(5)).write_text(json.dumps({"head_sha": "ffffffff", **CLEAN}))
+    (saved / screen.live_file(5)).write_text(json.dumps({"head_sha": "abc1234fffffff", **CLEAN}))
     r = screen.run(saved, cfg(), qcfg())
     assert r["needs"][0]["op"] == "gql-pr-express-one"
 
@@ -421,7 +421,9 @@ def test_tier_a_ranks_first_then_smallest_then_oldest(tmp_path: Path) -> None:
 
 def test_the_merge_command_is_quoted_and_never_run(tmp_path: Path) -> None:
     r = run(tmp_path, node(7))
-    assert r["ready"][0]["merge_command"] == "gh pr merge 7 --squash --repo apache/airflow"
+    assert r["ready"][0]["merge_command"] == (
+        "gh pr merge 7 --squash --repo apache/airflow --match-head-commit abc1234def5678"
+    )
 
 
 def test_docs_name_only_what_occurred(tmp_path: Path) -> None:

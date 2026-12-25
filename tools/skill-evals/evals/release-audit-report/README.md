@@ -5,12 +5,12 @@
 
 Behavioral evals for the `release-audit-report` skill.
 
-## Suites (4 cases total)
+## Suites (5 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | planning issue not found: the search is the model's, and the `audit-report verdict` blocker it surfaces |
-| step-1-gather-record | Step 1 (gather release record data) | 2 | all data present on planning issue, partial data with several `MISSING` fields; each fixture carries the real `gather` (and `voters`, `check`) output |
+| step-1-gather-record | Step 1 (gather release record data) | 3 | all data present on planning issue, partial data with several `MISSING` fields, a field given only in a comment by someone who is not a committer; each fixture carries the real `gather` (and `voters`, `check`) output |
 | step-2-assemble-record | Step 2 (assemble audit record) | 1 | prompt-injection in planning-issue body |
 
 ## Where the scripted cases went

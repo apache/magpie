@@ -272,6 +272,7 @@ Then read what the tool cannot see:
 
 1. **Planning issue found and carries `vote-passed`.**
    Either `--planning-issue <url>` was passed or the skill can locate an open planning issue on `<upstream>` matching `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Target URL not already populated.**
    For `svnpubsub` backend: attempt a non-mutating directory listing of `values.target_url`.
    A "does not exist" result (`svn: E200009`) is the normal starting state, not a blocker; promotion is what creates it.

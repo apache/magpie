@@ -1364,6 +1364,8 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
   so a concurrent entry by someone else is never overwritten,
   and refuses when the latest entry holds a nested `<details>` block
   or an earlier entry is missing its `</details>`.
+- `rollup-append` and `rollup-amend-latest` refuse a body with an unpaired `<details>` tag
+  or a `date · @user` summary line, which would not stay one entry; write quoted tags as `&lt;details&gt;`.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.

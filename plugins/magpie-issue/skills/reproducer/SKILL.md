@@ -371,23 +371,30 @@ from attacker-controlled input (Golden rule 8). Before invoking
    re-ask. An explicit decline classifies as
    `cannot-run-environment` with a note that the operator withheld
    execution consent.
-3. Record that confirmation was given (operator + timestamp) in the
-   evidence package.
+3. Record the confirmation in the evidence package: operator,
+   timestamp, the exact command, and the SHA-256 of each file shown.
+
+The confirmation covers **those files with that command** and nothing
+else. A file edited afterwards, another command, or a Step 9 probe
+needs a new confirmation.
 
 **Bulk / campaign mode.**
 [`issue-reassess`](../reassess/SKILL.md) calls this skill once
 per candidate. It MUST NOT auto-confirm on the operator's behalf.
-Either the campaign runs attended (confirm per issue), or the
-operator pre-authorises the **named candidate set** up front in a
-single explicit approval that this step records. An unattended run
-with no prior named-set approval **stops** here.
+Approval of a pool, a list of keys or a set of titles is **not** this
+confirmation, because it was given before the adapted code existed.
+One prompt may cover several candidates only when it shows every file
+verbatim with its command. An unattended run **stops** here, with the
+reproducers prepared and none of them run.
 
 ---
 
 ## Step 6 — Run with bounded resources
 
 **Pre-conditions: the Step 0 isolation check passed AND the Step 5.5
-confirmation is recorded** — otherwise do not invoke `<runtime>`.
+confirmation is recorded** for this file and command — otherwise do
+not invoke `<runtime>`. Compute the file's SHA-256 again just before
+the run; when it differs from the recorded one, go back to Step 5.5.
 
 Invoke the runtime Step 2 resolved (`<runtime>`, or the candidate
 language's row) on the adapted reproducer with a bounded timeout;
@@ -445,7 +452,8 @@ When the reproducer exercises a multi-backing-type or
 multi-operator-variant behaviour, run a quick cross-family probe (~50-line
 script per family). Full pattern in
 [`probe-templates.md`](probe-templates.md); skip with `--no-probe` when
-no family-typed behaviour.
+no family-typed behaviour. A probe built from the reporter's expression
+goes through Step 5.5 before it runs, like the reproducer itself.
 
 ---
 
