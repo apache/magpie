@@ -133,6 +133,7 @@ framework substrate:
 
 | Label | Kind | Definition |
 |---|---|---|
+| `contract:agent-identity` | contract | Bind an individual to sessions, sub-agents, worktrees and outbound operations. |
 | `contract:tracker` | contract | Issue / board / label backend. |
 | `contract:source-control` | contract | Branch / commit / diff / push (VCS). |
 | `contract:change-request` | contract | Proposed-change review + merge gate (pull request / merge request / Gerrit change). |
@@ -337,6 +338,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 
 | Tool | Capability / capabilities | Role |
 |---|---|---|
+| [`tools/agent-identity`](../tools/agent-identity/) | `contract:agent-identity` | Optional host identity adapter contract. Lifecycle and dispatch hooks in vetted-ops and the egress gateway. |
 | [`tools/agent-guard`](../tools/agent-guard/) | `substrate:action-guard` | Deterministic pre-execution guard dispatcher (harness-neutral core behind Claude Code and Codex native `PreToolUse` hooks, an OpenCode `tool.execute.before` plugin, a Kiro `preToolUse` hook, an Antigravity `PreToolUse` hook, a Pi `tool_call` extension, and a Goose `PreToolUse` plugin hook): blocks `gh`/`git` commands that would ping maintainers, carry a `Co-Authored-By` trailer, mark-ready prematurely, leak security language publicly, or empty a PR via force-push. Extensible — skills contribute guards via `guards.d` |
 | [`tools/agent-isolation`](../tools/agent-isolation/) | `substrate:sandbox` | Secure-agent sandbox helpers |
 | [`tools/apache-projects`](../tools/apache-projects/) | `contract:project-metadata` | ASF project-metadata substrate (`apache/comdev` `apache-projects-mcp`); read-only `projects.apache.org/json` rosters / people / releases. Backs `contributor-nomination` and the security roster-resolution paths; tracked at `main`, not pinned |

@@ -60,6 +60,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import agent_identity
 from .config import Config, ConfigError, checkout_root, load
 from .home import account_home
 from .policy_source import symlink_free
@@ -1674,6 +1675,10 @@ def main(argv: list[str] | None = None) -> int:
         forbidden = agent_writable_roots(config)
         if "ca_bundle" in scope.network:
             check_ca_bundle(scope.network["ca_bundle"], forbidden=forbidden)
+        try:
+            agent_identity.bind("dispatch", op.name)
+        except agent_identity.IdentityError:
+            raise CloudError("identity adapter refused dispatch") from None
         return run(op, command, scope, forbidden)
     except (CloudError, ConfigError) as exc:
         print(f"{PROG}: refused: {exc}", file=sys.stderr)

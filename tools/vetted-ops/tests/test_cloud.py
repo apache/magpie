@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from vetted_ops import cloud
+from vetted_ops import agent_identity, cloud
 from vetted_ops.config import Config, ConfigError
 
 # Placeholder credential values, assembled at run time so that no literal in this file
@@ -1395,3 +1395,26 @@ def test_resource_id_case_follows_azure() -> None:
     assert lowered in cloud.build_argv(op, params, _scope(op))
     with pytest.raises(cloud.CloudError, match="is not listed"):
         cloud.build_argv(op, {"resource": lowered.replace("ExampleDocs", "OtherDocs")}, _scope(op))
+
+
+def test_cloud_identity_refusal_precedes_provider_calls(
+    policy: list[bool], recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = recorder(AWS_ACCESS_KEYS)
+    monkeypatch.setenv(agent_identity.INSTANCE, "session-1")
+    calls = []
+
+    def refuse(**event):
+        calls.append(event)
+        raise agent_identity.IdentityError
+
+    monkeypatch.setattr(agent_identity, "_exchange", refuse)
+    operation = "aws-iam-list-access-keys"
+    argv = ["--caller", "repo-hardening-audit", operation, "user=ci-user"]
+    assert cloud.main(["--dry-run", *argv]) == cloud.EXIT_OK
+    assert not calls
+    assert cloud.main(argv) == cloud.EXIT_POLICY
+    assert calls == [
+        {"event": "dispatch", "instance_id": "session-1", "operation": operation, "audience": None}
+    ]
+    assert not rec.calls

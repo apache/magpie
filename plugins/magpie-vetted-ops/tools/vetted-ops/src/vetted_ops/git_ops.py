@@ -113,7 +113,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import layers, policy_source
+from . import agent_identity, layers, policy_source
 from .config import (
     OPERATOR_GIT_FILE,
     Config,
@@ -3733,6 +3733,11 @@ def main(argv: list[str] | None = None, *, git: Git | None = None) -> int:
                 "no git command was run. Approve the policy to see the command it would run."
             )
             return EXIT_OK
+        # Even an approved dry run can query the forge or run git ls-remote.
+        try:
+            agent_identity.bind("dispatch", op.name)
+        except agent_identity.IdentityError:
+            raise GitRefused("identity adapter refused dispatch") from None
         runner = git or Git()
         try:
             print(op.run(runner, policy, params, args.dry_run))

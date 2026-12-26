@@ -468,6 +468,12 @@ family:utilities:
           - 'tools/skill-evals/evals/skill-reconciler/**'
           - 'tools/skill-evals/evals/write-skill/**'
 
+contract:agent-identity:
+  - any:
+      - changed-files:
+          - any-glob-to-any-file:
+              - 'tools/agent-identity/**'
+
 contract:body-field:
   - any:
       - changed-files:

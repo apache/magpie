@@ -16,7 +16,7 @@ source: >
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
-  tools/asf-security-dash/, tools/report-store/.
+  tools/asf-security-dash/, tools/report-store/, tools/agent-identity/.
 acceptance:
   - Project-specific integrations live behind adapter modules, not
     hardcoded into skills.
@@ -351,6 +351,11 @@ by swapping the adapter, not the skill.
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
+- [`tools/agent-identity/`](../../agent-identity/README.md) defines `contract:agent-identity` (#3122).
+  A trusted host asks the adopter's adapter to record a session or a child linked to a parent.
+  The adapter owns the principal mapping. Only the instance ID goes to the launcher.
+  Without `MAGPIE_AGENT_INSTANCE`, dispatch and egress contact no adapter.
+  With it, a missing or refusing adapter stops the call. No identity decision grants permission.
 - `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
   `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
   Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:

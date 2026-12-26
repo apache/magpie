@@ -54,3 +54,6 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = ["magpie-dev"]
+
+[tool.magpie.checks]
+reads = ["tools/vetted-ops/src/vetted_ops/agent_identity.py"]

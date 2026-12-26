@@ -54,6 +54,7 @@ cannot verify TLS) while its writes keep their confirmation.
 
 import argparse
 import functools
+import http.client
 import json
 import os
 import re
@@ -64,11 +65,12 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import batch as batch_mod
 from . import (
+    agent_identity,
     cve_tool,
     discussions,
     host_probes,
+    identity_http,
     procedures,
     programs,
     tracker_backends,
@@ -76,6 +78,7 @@ from . import (
     trust,
     wiki,
 )
+from . import batch as batch_mod
 from . import ops as ops_mod
 from .config import (
     DEFAULT_LABEL_GUARDS,
@@ -637,12 +640,7 @@ def main(
         # discovered, approved one. A translated tracker call only prints.
         # The approval is the one `load` decided for the bytes this config was
         # parsed from; the policy file is never read a second time.
-        if (
-            args.dry_run
-            and op.backend in ("procedure", "wiki")
-            and not isinstance(command, tracker_backends.BackendCall)
-            and not config.approved
-        ):
+        if args.dry_run and _preview_reads(op, command) and not config.approved:
             if args.config is not None:
                 raise ConfigError(
                     f"--config is not accepted for a dry run of {op.name!r}, which still runs its reads; "
@@ -801,6 +799,11 @@ def _approval_status(args: argparse.Namespace, prog: str) -> int:
     return EXIT_OK
 
 
+def _preview_reads(op: ops_mod.Op, command: object) -> bool:
+    """Only native procedure and wiki previews run reads under the approved policy."""
+    return op.backend in ("procedure", "wiki") and not isinstance(command, tracker_backends.BackendCall)
+
+
 def _dispatch(
     op: ops_mod.Op,
     command: object,
@@ -810,12 +813,20 @@ def _dispatch(
     config: Config,
 ) -> int:
     """Run a validated operation and return the dispatcher's exit code."""
+    # A batch hands each entry its own retry state. A refusal here precedes every request.
+    retry: transient.Retry | None = getattr(args, "retry", None)
+    executes = not args.dry_run or _preview_reads(op, command)
+    if executes and op.backend != "http-read":
+        try:
+            agent_identity.bind("dispatch", op.name)
+        except agent_identity.IdentityError:
+            if retry is not None:
+                retry.not_sent = True
+            print("vetted-op: identity adapter refused dispatch", file=sys.stderr)
+            return EXIT_POLICY
+
     if isinstance(command, tracker_backends.BackendCall):
         return _run_backend(command, body, dry_run=args.dry_run, save=args.save, config=config)
-
-    # A batch hands each entry a `transient.Retry`: its gh calls are retried when
-    # they fail before a request left this machine, and never otherwise.
-    retry: transient.Retry | None = getattr(args, "retry", None)
 
     if op.backend == "procedure":
         if not isinstance(command, procedures.Plan):
@@ -891,9 +902,9 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid request descriptor")
         if args.save is not None:
             sink = bytearray()
-            code = _run_http(command, body=body, sink=sink)
+            code = _run_http(command, operation=op.name, body=body, sink=sink)
             return code if code != EXIT_OK else _save(args.save, bytes(sink), config)
-        return _run_http(command, body=body)
+        return _run_http(command, operation=op.name, body=body)
     elif op.backend in {"cve-tool", "discussions"}:
         if not isinstance(command, list):
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
@@ -1085,7 +1096,9 @@ def _save(name: str, data: bytes, config: Config) -> int:
     return EXIT_OK
 
 
-def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: bytearray | None = None) -> int:
+def _run_http(
+    request_desc: dict[str, object], *, body: bytes | None, operation: str = "", sink: bytearray | None = None
+) -> int:
     """Execute an HTTP read operation, streaming to stdout or into ``sink``."""
     url = request_desc.get("url")
     method = request_desc.get("method", "GET")
@@ -1117,9 +1130,20 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
     for k, v in headers.items():
         req.add_header(str(k), str(v))
 
+    if agent_identity.INSTANCE in os.environ:
+        try:
+            identity_http.attach(req, operation)
+        except agent_identity.IdentityError:
+            print("vetted-op: identity adapter refused HTTP dispatch", file=sys.stderr)
+            return EXIT_POLICY
+
+    assertion = req.get_header("X-magpie-identity") if agent_identity.INSTANCE in os.environ else None
     try:
         with urllib.request.urlopen(req, timeout=30) as response:
             result = response.read()
+            if assertion and assertion.encode() in result:
+                print("vetted-op: identity assertion echoed by endpoint", file=sys.stderr)
+                return EXIT_COMMAND
             if sink is not None:
                 sink.extend(result)
                 return EXIT_OK
@@ -1127,13 +1151,22 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
             sys.stdout.buffer.flush()
             return EXIT_OK
     except urllib.error.HTTPError as exc:
-        print(f"vetted-op: http request failed with {exc.code} {exc.reason}", file=sys.stderr)
+        reason = "request refused" if assertion else exc.reason
+        print(f"vetted-op: http request failed with {exc.code} {reason}", file=sys.stderr)
         return EXIT_COMMAND
     except urllib.error.URLError as exc:
-        print(f"vetted-op: http request failed: {exc.reason}", file=sys.stderr)
+        reason = "connection error" if assertion else exc.reason
+        print(f"vetted-op: http request failed: {reason}", file=sys.stderr)
         return EXIT_COMMAND
     except TimeoutError as exc:
-        print(f"vetted-op: http request timed out: {exc}", file=sys.stderr)
+        detail = "" if assertion else f": {exc}"
+        print(f"vetted-op: http request timed out{detail}", file=sys.stderr)
+        return EXIT_COMMAND
+    except http.client.HTTPException, OSError:
+        # A malformed status line or response header can contain a reflected assertion.
+        if not assertion:
+            raise
+        print("vetted-op: HTTP response failed", file=sys.stderr)
         return EXIT_COMMAND
 
 
