@@ -24,6 +24,7 @@
   - [Reducing costs](#reducing-costs)
   - [Long-term: the ASF inference endpoint](#long-term-the-asf-inference-endpoint)
     - [Planned: measuring the modes against LLMAO](#planned-measuring-the-modes-against-llmao)
+    - [ASF-only: initial LLMAO Tier 1 observations (2026-12-26)](#asf-only-initial-llmao-tier-1-observations-2026-12-26)
   - [Cross-references](#cross-references)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -496,6 +497,45 @@ Plain conversation and tool use against the gateway were verified in a Claude
 Code smoke test with a committer PAT on 2026-12-14
 ([issue 1260](https://github.com/apache/magpie/issues/1260)), so the measurement
 run can proceed; it is tracked in
+[issue 1261](https://github.com/apache/magpie/issues/1261).
+
+### ASF-only: initial LLMAO Tier 1 observations (2026-12-26)
+
+> **ASF committers only.** Access to `llm.apache.org` requires an ASF committer
+> PAT. These figures do **not** apply to non-ASF readers and are intentionally
+> kept out of the main vendor-comparable tables above.
+
+Sequential `claude -p --output-format json` runs on `apache/magpie` (one model
+at a time, `2026-12-26`, pilot gateway under active capacity work; model
+versions as served by `llm.apache.org` on that date):
+
+| Task | Model | Effort | Wall-clock | Turns | Input tokens | Output tokens | Status |
+|---|---|---|---:|---:|---:|---:|---|
+| `tools/release-verify/README.md` summary | `gemma4-26b` | default | `34.3s` | 2 | `60,231` | `914` | OK |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | default (`high`) | `5.8s` | 1 | `0` | `0` | `400 BadRequestError` |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | `--effort medium` | `33.5s` | 2 | `61,337` | `1,056` | OK |
+| `tools/release-verify/README.md` summary | `qwen3-8b` | default | `14.5s` | 2 | `59,709` | `162` | OK |
+| `setup-status` (`SKILL.md` read) | `gemma4-26b` | default | `13.4s` | 2 | `58,684` | `570` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `36.0s` | 3 | `102,291` | `1,012` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3-8b` | default | `13.1s` | 1 | `27,106` | `114` | Skipped `Read` |
+| `issue-triage` (`SKILL.md` read) | `gemma4-26b` | default | `11.1s` | 2 | `63,430` | `355` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `43.9s` | 2 | `63,461` | `1,537` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3-8b` | default | `12.2s` | 1 | `27,112` | `277` | Skipped `Read` |
+
+Observed failure modes and notes from these runs:
+
+- `qwen3.8-27b` rejected Claude Code's default reasoning effort (`high`) with
+  `400 litellm.BadRequestError: Hosted_vllmException - Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low.`
+  Passing `--effort medium` succeeded.
+- `qwen3-8b` skipped the `Read` tool on both `setup-status` and `issue-triage`
+  (1 turn) and returned generic lists instead of reading `SKILL.md`.
+- `cache_read_input_tokens` and `cache_creation_input_tokens` were `0` across
+  every run, so each turn resent the full input context.
+- Every run emitted `[claude-code:unrecognized_model]` and the auto-mode
+  classifier billing incompatibility notice for `llm.apache.org`.
+
+Tier 2 measurements (real Apache Airflow `issue-triage` and security-family
+workloads after agreeing a window with ASF Tooling) remain open in
 [issue 1261](https://github.com/apache/magpie/issues/1261).
 
 The file counts and bounded replays on this page are initial evidence for
