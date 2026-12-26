@@ -223,6 +223,8 @@ def section_bullets(text: str, section: str, limit: int) -> list[str]:
 
 def validation_commands(text: str, limit: int) -> list[str]:
     """Extract compact command lines from fenced blocks in Validation."""
+    if limit <= 0:
+        return []
     body = get_section_body(text, "Validation")
     commands: list[str] = []
     for block in _FENCED_CODE_RE.findall(body):

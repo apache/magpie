@@ -143,7 +143,17 @@ description: |
     assert fm["description"] == "# Heading\nC # sharp"
 
 
-def test_validation_commands_extracts_non_comment_lines() -> None:
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (0, []),
+        (-1, []),
+        (1, ["bash -n tools/spec-loop/loop.sh"]),
+        (2, ["bash -n tools/spec-loop/loop.sh", "uv run --project tools/spec-validator spec-validate"]),
+    ],
+    ids=["zero", "negative", "one", "two"],
+)
+def test_validation_commands_extracts_non_comment_lines(limit: int, expected: list[str]) -> None:
     text = """---
 title: Example
 status: experimental
@@ -160,10 +170,7 @@ uv run --project tools/spec-validator spec-validate
 ```
 """
 
-    assert validation_commands(text, 2) == [
-        "bash -n tools/spec-loop/loop.sh",
-        "uv run --project tools/spec-validator spec-validate",
-    ]
+    assert validation_commands(text, limit) == expected
 
 
 def test_first_description_line_skips_blank_lines() -> None:
@@ -191,7 +198,8 @@ line-length = 100
     assert parse_project_scripts(pyproject) == ["example-tool"]
 
 
-def test_build_inventory_summarizes_specs_skills_and_tools(tmp_path: Path) -> None:
+@pytest.mark.parametrize("max_validation", [0, 2])
+def test_build_inventory_summarizes_specs_skills_and_tools(tmp_path: Path, max_validation: int) -> None:
     specs_dir = tmp_path / "tools" / "spec-loop" / "specs"
     specs_dir.mkdir(parents=True)
     (specs_dir / "example.md").write_text(
@@ -265,11 +273,11 @@ example-tool = "example:main"
     )
     (tool_dir / "tests").mkdir()
 
-    inventory = build_inventory(tmp_path, max_where=2, max_validation=2, max_gaps=2)
+    inventory = build_inventory(tmp_path, max_where=2, max_validation=max_validation, max_gaps=2)
 
     assert inventory.specs[0].title == "Example Spec"
     assert inventory.specs[0].where == ["`tools/example/`"]
-    assert inventory.specs[0].validation == ["uv run --project tools/example pytest"]
+    assert inventory.specs[0].validation == ["uv run --project tools/example pytest"][:max_validation]
     assert inventory.specs[0].known_gaps == ["Needs more tests."]
     assert inventory.skills[0].name == "magpie-example"
     assert inventory.skills[0].capability == "capability:triage"
