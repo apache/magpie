@@ -521,6 +521,9 @@ versions as served by `llm.apache.org` on that date):
 | `issue-triage` (`SKILL.md` read) | `gemma4-26b` | default | `11.1s` | 2 | `63,430` | `355` | OK |
 | `issue-triage` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `43.9s` | 2 | `63,461` | `1,537` | OK |
 | `issue-triage` (`SKILL.md` read) | `qwen3-8b` | default | `12.2s` | 1 | `27,112` | `277` | Skipped `Read` |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `gemma4-26b` | default | `25.4s` | 3 | `101,329` | `1,529` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3.8-27b` | `--effort medium` | `34.2s` | 3 | `65,003` | `1,150` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3-8b` | default | `18.3s` | 3 | `62,397` | `111` | `400 ContextWindowExceededError` |
 
 Observed failure modes and notes from these runs:
 
@@ -529,13 +532,16 @@ Observed failure modes and notes from these runs:
   Passing `--effort medium` succeeded.
 - `qwen3-8b` skipped the `Read` tool on both `setup-status` and `issue-triage`
   (1 turn) and returned generic lists instead of reading `SKILL.md`.
+- On `apache/airflow#79920`, `qwen3-8b` hit its `40,960`-token ceiling on
+  turn 3 (`400 litellm.ContextWindowExceededError`: `32,769` input + `8,192`
+  requested output = `40,961 > 40,960`).
 - `cache_read_input_tokens` and `cache_creation_input_tokens` were `0` across
   every run, so each turn resent the full input context.
 - Every run emitted `[claude-code:unrecognized_model]` and the auto-mode
   classifier billing incompatibility notice for `llm.apache.org`.
 
-Tier 2 measurements (real Apache Airflow `issue-triage` and security-family
-workloads after agreeing a window with ASF Tooling) remain open in
+Broader Tier 2 workloads (additional public issues and security-family skills,
+plus sharing findings back with ASF Tooling) are tracked in
 [issue 1261](https://github.com/apache/magpie/issues/1261).
 
 The file counts and bounded replays on this page are initial evidence for
