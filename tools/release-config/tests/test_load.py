@@ -589,3 +589,94 @@ def test_expected_artefacts_skip_an_intro_paragraph_before_the_list():
         {"name": "apache_foo_*.whl", "kind": "convenience"},
     ]
     assert build.optional_artefacts == ["apache_foo_*.whl"]
+
+
+def test_release_variables_use_wave_version_not_component_version(project, load, preflight):
+    build = (
+        WAVE_BUILD.replace(
+            "Empty — the source archive comes from `git-archive`.",
+            """```bash
+make release DATE=<YYYY-MM-DD> CHANNEL=<channel>
+```""",
+        )
+        + """
+## Release variables
+
+> ```yaml
+> channel: example
+> ```
+
+```yaml
+YYYY-MM-DD: <version>
+channel: "stable-2"  # a non-secret identifier
+```
+"""
+    )
+    root = project(build=build)
+    assert preflight(root, "rc-cut", "2026-12-21")["ok"]
+    loaded = load(root, "rc-cut", "2026-12-21")
+    assert loaded["build"]["release_variables"] == {"YYYY-MM-DD": "<version>", "channel": "stable-2"}
+    assert loaded["metadata"]["build_command"] == "make release DATE=2026-12-21 CHANNEL=stable-2"
+    assert loaded["metadata"]["release_components"][0]["rc_tag"] == "providers-amazon/9.0.0rc2"
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "version: shadow",
+        "rcN: shadow",
+        "upstream: shadow",
+        "project: shadow",
+        "N: shadow",
+        "bad name: x",
+        "name: one\nname: two",
+        "name:",
+        "name: <other>",
+        "name: x y",
+        "name: x;echo",
+        "name: $(date)",
+        "name: ../outside",
+        "name: --flag",
+        "name: |\n  foo",
+        "missing-colon",
+        "name: missing\n  nested: value",
+    ],
+)
+def test_invalid_release_variables_block_preflight_and_direct_load(project, load, preflight, declaration, capsys):
+    root = project(build=BUILD_SOURCE_ONLY + f"\n## Release variables\n\n```yaml\n{declaration}\n```\n")
+    result = preflight(root, "rc-cut", "1.2", "rc1")
+    assert not result["ok"] and "Release variables" in result["blockers"][0]
+    with pytest.raises(SystemExit) as exc:
+        load(root, "verify-rc", "1.2-rc1")
+    assert exc.value.code == 2
+    assert "Release variables" in capsys.readouterr().err
+
+
+def test_release_variables_expand_archive_paths_and_preserve_optional_status(project, load):
+    build = BUILD_SOURCE_ONLY.replace("apache-foo-", "apache-<flavour>-").replace(
+        "\n## Digest set",
+        """- `<flavour>-docs.zip`, optional convenience artefact.
+
+## Release variables
+
+```yaml
+flavour: lite
+```
+
+## Digest set""",
+    )
+    root = project(build=build)
+    cut = load(root, "rc-cut", "1.2", "rc1")["metadata"]
+    verify = load(root, "verify-rc", "1.2-rc1")["metadata"]
+    assert cut["source_archive_prefix"] == verify["source_archive_prefix"] == "apache-lite-1.2"
+    assert cut["expected_artefacts"] == [a["name"] for a in verify["expected_artefacts"]] == ["apache-lite-1.2-source.tar.gz", "lite-docs.zip"]
+    assert [a["required"] for a in verify["expected_artefacts"]] == [True, False]
+
+
+@pytest.mark.parametrize("version", ["2026-02-30", "1.0\n"])
+def test_release_variable_alias_validates_the_source_version_on_direct_load(project, load, version, capsys):
+    root = project(build=BUILD_SOURCE_ONLY + "\n## Release variables\n\n```yaml\nrelease: <version>\n```\n")
+    with pytest.raises(SystemExit) as exc:
+        load(root, "rc-cut", version, "rc1")
+    assert exc.value.code == 2
+    assert "valid source version" in capsys.readouterr().err

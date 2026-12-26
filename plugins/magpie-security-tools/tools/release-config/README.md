@@ -90,6 +90,14 @@ Rules more than one skill applies have one implementation, so every skill gives 
 
 - **Source version and RC.** The source release candidate every skill takes (`<version>` plus `rcN`, tagged `<version>-rcN`): `<version>` is a dotted version of two or more numeric parts with no `.postN` (`2.11`, `2.11.0`, `2.11.0.1`), or a calendar date `YYYY-MM-DD` for a release wave named by date (`2026-10-06`; an impossible date such as `2026-02-30` blocks), optionally suffixed `-incubating` for an ASF podling (`2.11.0-incubating`, `2026-10-06-incubating`); the RC is `rcN` with N ≥ 1 (`rc0` and `rc01` block), so a podling RC tag reads `<version>-incubating-rcN` (`2.11.0-incubating-rc1`).
   `rc-cut`, `verify-rc`, `vote-draft`, `vote-tally` and `promote` check the RC; `announce-draft`, `audit-report` and `prepare` check the version alone.
+- **Release variables.** The first unquoted `yaml` fence in `release-build.md` § Release variables holds a flat mapping of case-sensitive names to non-secret identifiers.
+  For example, `YYYY-MM-DD: <version>` and `target: linux-x86_64` on separate lines turn `make dist DATE=<YYYY-MM-DD> TARGET=<target>` into `make dist DATE=2026-12-21 TARGET=linux-x86_64` for the 2026-12-21 wave.
+  Names match `[A-Za-z_][A-Za-z0-9_.-]*`. Each name must be unique and cannot be `version`, `rcN`, `N`, `project` or `upstream`.
+  Values match `[A-Za-z0-9_][A-Za-z0-9_.+-]*` or are exactly `<version>`, which takes the source release version even inside a convenience artefact's command.
+  Invalid declarations block pre-flight and make a direct `load` exit with code 2.
+  `build.release_variables` preserves the declarations when present.
+  With a release version, `load` expands declared tokens once in `metadata` for the project build command, archive prefix, artefact names and convenience build, verification, staging and publish commands.
+  Built-in placeholders retain their usual meanings. The tool never reads an environment variable or runs a command to obtain a value.
 - **Convenience-artefact versions.** Each § Convenience artefacts entry may carry its own `version` (default the release version; `<version>` in it is rendered, e.g. `<version>.post1`), validated by the entry's optional `version_scheme`: a wheel `2.10.5.post1` passes against source release `2.10.5`.
   `promote` renders the artefact's name and `publish_command` with that version.
   `versions.SCHEMES` is the registry of validated schemes: `python` (a dotted version with an optional `.postN`, RC `rcN` with N ≥ 1).

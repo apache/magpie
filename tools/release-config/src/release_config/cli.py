@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from release_config.config import load
-from release_config.preflight import SKILLS, metadata, normalise_skill, preflight
+from release_config.mdconfig import ReleaseVariableError
+from release_config.preflight import SKILLS, Result, metadata, normalise_skill, preflight
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -78,10 +79,16 @@ def run(argv: list[str] | None = None) -> dict[str, Any]:
         parser.error(str(exc))
     if args.command == "preflight" and skill is None:
         parser.error("preflight needs --skill")
-    cfg = load(Path(args.project_root).resolve(), Path(args.config_dir).resolve() if args.config_dir else None, args.user_config)
-    if args.command == "preflight":
-        assert skill is not None
-        return preflight(skill, cfg, args)
+    try:
+        cfg = load(Path(args.project_root).resolve(), Path(args.config_dir).resolve() if args.config_dir else None, args.user_config)
+        if args.command == "preflight":
+            assert skill is not None
+            return preflight(skill, cfg, args)
+        meta = metadata(skill, cfg, args)
+    except ReleaseVariableError as exc:
+        if args.command == "preflight" and skill:
+            return Result(skill, blockers=[str(exc)]).as_dict()
+        parser.error(str(exc))
     return {
         "skill": skill,
         "sources": cfg.sources,
@@ -97,7 +104,7 @@ def run(argv: list[str] | None = None) -> dict[str, Any]:
             "approver_roster_path": cfg.approver_roster_path,
             "release_lines": cfg.release_lines(),
         },
-        "metadata": metadata(skill, cfg, args),
+        "metadata": meta,
     }
 
 

@@ -45,6 +45,7 @@ from release_config.config import (
     DIST_BACKENDS,
     RMC,
     TRAINS,
+    BuildConfig,
     Loaded,
     iso,
     parse_time,
@@ -776,7 +777,7 @@ def preflight(skill: str, cfg: Loaded, args: argparse.Namespace) -> dict[str, An
 # --------------------------------------------------------------------------- load
 
 
-def _convenience_split(cfg: Loaded, version: str | None, verify: list[str]) -> dict[str, list[dict[str, Any]]]:
+def _convenience_split(build: BuildConfig, version: str | None, verify: list[str]) -> dict[str, list[dict[str, Any]]]:
     """promote Step 2: which convenience artefacts publish and which are held.
 
     `--verify-binary NAME=STATUS` carries the verify-rc Step 9 result from the
@@ -789,7 +790,7 @@ def _convenience_split(cfg: Loaded, version: str | None, verify: list[str]) -> d
         statuses[_render(name.strip(), version)] = status.strip().lower()
     publish: list[dict[str, Any]] = []
     held: list[dict[str, Any]] = []
-    for entry in cfg.build.convenience_artefacts:
+    for entry in build.convenience_artefacts:
         own = versions.artefact_version(entry, version)
         name = _render(str(entry.get("name")), own)
         channel = entry.get("publish_channel") or "dist-release"
@@ -814,7 +815,6 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
     """The config-derived Step 1 fields of a skill, named as its Step 1 table names them."""
     if skill is None:
         return {}
-    build = cfg.build
     version: str | None = None
     rc: str | None = None
     if skill == "rc-cut":
@@ -824,6 +824,7 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
         version, rc = (match.group("version"), match.group("rc")) if match else (None, None)
     elif skill in ("announce-draft", "audit-report"):
         version = _positional(args, 0)
+    build = cfg.build.for_release(version)
     fingerprint = cfg.raw.get("rm_key_fingerprint")
     if not isinstance(fingerprint, str) or md.is_placeholder(fingerprint):
         fingerprint = _user_value(cfg, "release_manager.gpg_fingerprint")
@@ -890,7 +891,7 @@ def metadata(skill: str | None, cfg: Loaded, args: argparse.Namespace) -> dict[s
             "promote_command_template": cfg.raw.get("release_publish_command_template"),
             "rm_gpg_fingerprint": _user_value(cfg, "release_manager.gpg_fingerprint"),
             "git_upstream_remote": cfg.get("git_upstream_remote"),
-            "convenience": _convenience_split(cfg, version, args.verify_binary or []),
+            "convenience": _convenience_split(build, version, args.verify_binary or []),
         }
     if skill == "verify-rc":
         optional = set(build.optional_artefacts)

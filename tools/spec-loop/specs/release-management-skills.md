@@ -380,7 +380,11 @@ own ASF credentials.
 **Adopter knobs.** Inherits `<project-config>/release-build.md`
 verbatim, see the
 [`projects/_template/release-build.md`](../../../plugins/magpie-setup/templates/release-build.md)
-scaffold. Convenience artefacts — anything the project ships besides
+scaffold.
+In § Release variables, an adopter can declare extra identifiers for artefact names, the archive prefix and build, verification, staging and publish commands.
+`release-config load` resolves them once in the skill metadata, with `<version>` in a declaration referring to the source release even for independently versioned artefacts.
+Duplicate names, overrides of built-ins and values outside the [allowed identifiers](../../release-config/README.md#shared-rules) block pre-flight.
+Convenience artefacts — anything the project ships besides
 the source — are project-specific by nature and are declared one by
 one under `§ Convenience artefacts` (`build`, `build_command`, `staging` /
 `stage_command`, `reproducibility`, `vote_included`,
