@@ -34,6 +34,8 @@ import ipaddress
 import os
 from typing import Any, override
 
+from . import agent_identity
+
 # Exact hostnames that do not fall under an allowed suffix.
 ALLOW_EXACT: frozenset[str] = frozenset(
     {
@@ -147,6 +149,7 @@ class EgressAllowlistPlugin(HttpProxyBasePlugin):
     # Pass-through to proxy.py's plugin constructor, whatever it takes.
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        self._relay: tuple[bytes, bytes, bytes] | None = None
         self._extra_exact, self._extra_suffixes = _parse_extra(os.environ.get(_ENV_EXTRA))
 
     @override
@@ -162,10 +165,48 @@ class EgressAllowlistPlugin(HttpProxyBasePlugin):
                 reason=b"Forbidden",
                 body=b"egress-gateway: host not on allowlist\n",
             )
+        if agent_identity.INSTANCE in os.environ:
+            # One gateway per instance. Never take identity from the proxy client.
+            self._relay = None
+            tunnel = request.is_https_tunnel
+            scheme = "connect" if tunnel else "http"
+            authority = f"[{host}]:{request.port}" if ":" in host else f"{host}:{request.port}"
+            audience = f"{scheme}://{authority}"
+            try:
+                reply = agent_identity.bind("egress", scheme, audience)
+                if reply and "relay" in reply:
+                    # Only a local, explicitly selected HTTP relay can receive
+                    # attribution headers. A CONNECT tunnel remains opaque.
+                    if tunnel or host != "127.0.0.1" or reply["relay"] != audience:
+                        raise agent_identity.IdentityError
+                    self._relay = (
+                        authority.encode("ascii"),
+                        reply["principal_id"].encode("ascii"),
+                        reply["instance_id"].encode("ascii"),
+                    )
+            except agent_identity.IdentityError:
+                raise HttpRequestRejected(
+                    status_code=403, reason=b"Forbidden", body=b"egress-gateway: identity refused\n"
+                ) from None
         return request
 
     @override
     def handle_client_request(self, request: HttpParser) -> HttpParser | None:
+        if agent_identity.INSTANCE not in os.environ:
+            return request
+        # proxy.py can reuse the upstream for pipelined requests.
+        request.del_headers([b"X-Magpie-Principal", b"X-Magpie-Instance", b"X-Magpie-Identity"])
+        if self._relay is not None:
+            authority, principal, instance = self._relay
+            if (
+                request.is_https_tunnel
+                or not request.has_header(b"Host")
+                or request.header(b"Host") != authority
+                or (request.host and request.host + b":" + str(request.port).encode() != authority)
+            ):
+                raise HttpRequestRejected(status_code=403, reason=b"Forbidden", body=b"relay host mismatch\n")
+            request.add_header(b"X-Magpie-Principal", principal)
+            request.add_header(b"X-Magpie-Instance", instance)
         return request
 
     @override

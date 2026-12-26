@@ -64,11 +64,12 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import batch as batch_mod
 from . import (
+    agent_identity,
     cve_tool,
     discussions,
     host_probes,
+    identity_http,
     procedures,
     programs,
     tracker_backends,
@@ -76,6 +77,7 @@ from . import (
     trust,
     wiki,
 )
+from . import batch as batch_mod
 from . import ops as ops_mod
 from .config import (
     DEFAULT_LABEL_GUARDS,
@@ -810,6 +812,13 @@ def _dispatch(
     config: Config,
 ) -> int:
     """Run a validated operation and return the dispatcher's exit code."""
+    if not args.dry_run and op.backend != "http-read":
+        try:
+            agent_identity.bind("dispatch", op.name)
+        except agent_identity.IdentityError:
+            print("vetted-op: identity adapter refused dispatch", file=sys.stderr)
+            return EXIT_POLICY
+
     if isinstance(command, tracker_backends.BackendCall):
         return _run_backend(command, body, dry_run=args.dry_run, save=args.save, config=config)
 
@@ -891,9 +900,9 @@ def _dispatch(
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid request descriptor")
         if args.save is not None:
             sink = bytearray()
-            code = _run_http(command, body=body, sink=sink)
+            code = _run_http(command, operation=op.name, body=body, sink=sink)
             return code if code != EXIT_OK else _save(args.save, bytes(sink), config)
-        return _run_http(command, body=body)
+        return _run_http(command, operation=op.name, body=body)
     elif op.backend in {"cve-tool", "discussions"}:
         if not isinstance(command, list):
             raise ops_mod.ParamError(f"operation {op.name!r} produced invalid command type")
@@ -1085,7 +1094,9 @@ def _save(name: str, data: bytes, config: Config) -> int:
     return EXIT_OK
 
 
-def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: bytearray | None = None) -> int:
+def _run_http(
+    request_desc: dict[str, object], *, body: bytes | None, operation: str = "", sink: bytearray | None = None
+) -> int:
     """Execute an HTTP read operation, streaming to stdout or into ``sink``."""
     url = request_desc.get("url")
     method = request_desc.get("method", "GET")
@@ -1117,9 +1128,20 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
     for k, v in headers.items():
         req.add_header(str(k), str(v))
 
+    if agent_identity.INSTANCE in os.environ:
+        try:
+            identity_http.attach(req, operation)
+        except agent_identity.IdentityError:
+            print("vetted-op: identity adapter refused HTTP dispatch", file=sys.stderr)
+            return EXIT_POLICY
+
+    assertion = req.get_header("X-magpie-identity") if agent_identity.INSTANCE in os.environ else None
     try:
         with urllib.request.urlopen(req, timeout=30) as response:
             result = response.read()
+            if assertion and assertion.encode() in result:
+                print("vetted-op: identity assertion echoed by endpoint", file=sys.stderr)
+                return EXIT_COMMAND
             if sink is not None:
                 sink.extend(result)
                 return EXIT_OK
@@ -1127,13 +1149,16 @@ def _run_http(request_desc: dict[str, object], *, body: bytes | None, sink: byte
             sys.stdout.buffer.flush()
             return EXIT_OK
     except urllib.error.HTTPError as exc:
-        print(f"vetted-op: http request failed with {exc.code} {exc.reason}", file=sys.stderr)
+        reason = "request refused" if assertion else exc.reason
+        print(f"vetted-op: http request failed with {exc.code} {reason}", file=sys.stderr)
         return EXIT_COMMAND
     except urllib.error.URLError as exc:
-        print(f"vetted-op: http request failed: {exc.reason}", file=sys.stderr)
+        reason = "connection error" if assertion else exc.reason
+        print(f"vetted-op: http request failed: {reason}", file=sys.stderr)
         return EXIT_COMMAND
     except TimeoutError as exc:
-        print(f"vetted-op: http request timed out: {exc}", file=sys.stderr)
+        detail = "" if assertion else f": {exc}"
+        print(f"vetted-op: http request timed out{detail}", file=sys.stderr)
         return EXIT_COMMAND
 
 

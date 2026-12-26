@@ -21,6 +21,11 @@ is correct but unusable degrades into a posture that is bypassed.
 
 ## Approach
 
+The optional [identity adapter](../../agent-identity/README.md) binds validated catalogue
+dispatches to the calling instance. Dry runs skip it. A native HTTPS read can carry a
+short-lived assertion for that exact origin and operation on the first request only.
+Subprocess backends get no assertion. All existing approval gates still apply.
+
 Replace the wildcard, not the confirmation. Route forge actions through a
 dispatcher whose operations are a **closed catalogue** of fixed shapes:
 

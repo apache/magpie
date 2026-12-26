@@ -66,7 +66,10 @@ With a non-GitHub security tracker (`[tracker] platform`), tracker operations ru
 `vetted-op-cloud` runs `aws`, `gcloud` or `az` instead, each only for the providers its policy configures (see [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)).
 The public `discussions-*` reads run `uv` and the [Discussions adapter](../mail-archive-github-discussions/README.md#sandboxed-reads) shipped beside this dispatcher.
 - **Credentials:** whatever `gh` already uses (`~/.config/gh/`).
-This tool reads no credential of its own and stores none.
+This tool stores no credential. An optional [agent identity adapter](../agent-identity/README.md)
+can supply a short-lived assertion for a native HTTPS read. A trusted launcher runs
+`uv run --project /opt/magpie/tools/vetted-ops python -I -m vetted_ops.identity_cli session`, `subagent` or `worktree` to register instances.
+Leave `MAGPIE_AGENT_INSTANCE` unset for the default behaviour.
 - **Network:** `github.com` / `api.github.com` for `gh` operations.
 HTTP operations connect to the domains configured in the `[endpoints]` table (e.g., `api.osv.dev`, `cveawg.mitre.org`).
 - **Configuration:** a policy TOML (see *Configuration*).

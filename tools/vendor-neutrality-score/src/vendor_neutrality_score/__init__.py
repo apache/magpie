@@ -76,6 +76,10 @@ MIN_VENDORS = 2
 
 # contract -> (neutrality class, human-readable capability summary)
 CONTRACT_POLICY: dict[str, tuple[str, str]] = {
+    "contract:agent-identity": (
+        AGNOSTIC,
+        "Human and agent-instance attribution through an optional host adapter",
+    ),
     "contract:tracker": (VENDOR_BACKED, "Issue / board / label backend"),
     "contract:source-control": (VENDOR_BACKED, "Branch / commit / diff / push (VCS)"),
     "contract:change-request": (
