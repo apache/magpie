@@ -326,6 +326,7 @@ agent could have built and stays refused.
 
 Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
 It reads the hook's `transcript_path` and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of the running skills' files name.
+The one exception is `maintainer-publish`, for a maintainer's own mid-session change alongside a running skill without widening that skill's grants; it stays behind `vetted-op-git` confirmation and the policy's fork, upstream, and `pr_base`.
 In Claude Code the running skills are those invoked in the session, back to the last slash command that starts a skill; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
 It allows when there is no transcript, when the transcript is in neither format, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
 Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.

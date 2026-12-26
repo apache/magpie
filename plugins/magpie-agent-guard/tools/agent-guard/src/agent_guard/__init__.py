@@ -4458,11 +4458,15 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     The policy grants operations per caller, but the caller is whatever the
     agent writes. When the transcript shows which skills are running (see
     ``running_skills``) and their files name the callers they use, any other
-    caller is refused. The agent chooses its own Skill calls, so this catches
-    an accidental caller swap, not a deliberate one. In every other case (no
-    transcript, a format this does not read, no skill invoked, a running skill
-    it does not know, or no running skill naming a caller) it allows, as
-    before. A known skill that names no caller adds nothing to the allowed set.
+    caller is refused. ``maintainer-publish`` is exempted so a maintainer can
+    publish their own mid-session change alongside a running skill without
+    widening that skill's grants; it remains behind ``vetted-op-git``
+    confirmation and the policy's fork, upstream, and ``pr_base``. The agent
+    chooses its own Skill calls, so this catches an accidental caller swap,
+    not a deliberate one. In every other case (no transcript, a format this
+    does not read, no skill invoked, a running skill it does not know, or no
+    running skill naming a caller) it allows, as before. A known skill that
+    names no caller adds nothing to the allowed set.
     """
     launch = _vetted_launch(seg.argv, seg.head)
     if launch is None or not launch[2].startswith("vetted-op") or not transcript_path:
@@ -4482,7 +4486,9 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     allowed = frozenset().union(*known)
     if not allowed:
         return None  # no running skill names a caller
-    wrong = [c for c in passed if c not in allowed]
+    # `maintainer-publish` is for a maintainer's own mid-session change and may be used
+    # alongside a running skill's own callers (without widening that skill's grants).
+    wrong = [c for c in passed if c not in allowed and c != "maintainer-publish"]
     if not wrong:
         return None
     running = ", ".join(f"`{skill}`" for skill in skills)
