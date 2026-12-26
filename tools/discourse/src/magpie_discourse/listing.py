@@ -30,7 +30,7 @@ _DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 _TIMESTAMP = re.compile(_DATE + r"T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
 
 
-def _timestamp(value: Any, field: str, *, allow_date: bool = False) -> datetime:
+def parse_timestamp(value: Any, field: str, *, allow_date: bool = False) -> datetime:
     """Parse explicit ISO times without silently discarding sub-microsecond precision."""
     message = f"Invalid {field}: use an ISO-8601 timestamp with a timezone and at most six fractional digits"
     if not isinstance(value, str):
@@ -56,11 +56,11 @@ def _summary(raw: Any, config: DiscourseConfig) -> tuple[dict[str, Any], datetim
         or raw["posts_count"] < 0
     ):
         raise DiscourseError("Discourse returned an invalid topic summary")
-    _timestamp(raw.get("created_at"), "topic created_at")
-    bumped = _timestamp(raw.get("bumped_at"), "topic bumped_at")
+    parse_timestamp(raw.get("created_at"), "topic created_at")
+    bumped = parse_timestamp(raw.get("bumped_at"), "topic bumped_at")
     last_posted = raw.get("last_posted_at")
     if last_posted is not None:
-        _timestamp(last_posted, "topic last_posted_at")
+        parse_timestamp(last_posted, "topic last_posted_at")
     for field in ("pinned", "closed", "archived"):
         if not isinstance(raw.get(field, False), bool):
             raise DiscourseError(f"Discourse returned an invalid topic {field} flag")
@@ -96,7 +96,7 @@ def list_topics(
     """Return at most ``limit`` unique matches, looking ahead for proof of truncation."""
     if type(limit) is not int or limit < 1:
         raise DiscourseError("limit must be at least 1")
-    lower_bound = _timestamp(since, "since", allow_date=True) if since is not None else None
+    lower_bound = parse_timestamp(since, "since", allow_date=True) if since is not None else None
     selected = resolve_category(config, category)
     threads: list[dict[str, Any]] = []
     matched_ids: set[str] = set()

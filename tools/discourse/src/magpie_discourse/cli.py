@@ -23,7 +23,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
-from magpie_discourse import listing, search, topics
+from magpie_discourse import listing, search, topics, users
 from magpie_discourse.client import load_config
 
 
@@ -40,6 +40,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = listing.list_topics(config, args.category, since=args.since, limit=args.limit)
     elif args.subcommand == "topic" and args.topic_action == "search":
         result = search.search_topics(config, args.query, limit=args.limit)
+    elif args.subcommand == "user":
+        result = users.fetch_user(config, args.handle, since=args.since, limit=args.limit)
     else:  # pragma: no cover - argparse rejects anything else
         raise AssertionError(f"unhandled command {args}")
 
@@ -88,5 +90,14 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=search.DEFAULT_LIMIT,
         help=f"Return at most this many distinct topics (default {search.DEFAULT_LIMIT}).",
+    )
+    user = subparsers.add_parser("user", help="Read a profile and recent topics and replies by that user.")
+    user.add_argument("handle", help="Forum username with or without a leading @.")
+    user.add_argument("--since", help="Inclusive cutoff: UTC date or ISO-8601 timestamp with timezone.")
+    user.add_argument(
+        "--limit",
+        type=int,
+        default=users.DEFAULT_LIMIT,
+        help=f"Return at most this many distinct posts (default {users.DEFAULT_LIMIT}).",
     )
     return parser
