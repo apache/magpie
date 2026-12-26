@@ -409,9 +409,24 @@ by swapping the adapter, not the skill.
   Only an extra distinct topic proves `truncated`.
   If page 10 signals more results,
   `server_limit_reached` is true regardless of the topic limit.
+  `user <handle> [--since <ISO-8601>] [--limit N]` reads a profile and recent topics and regular replies by that account.
+  Profile reads request `skip_track_visit=true` and fail on explicit hidden or inactive markers.
+  The top-level boolean `authenticated` records whether the bridge sent an API key, without inferring visibility.
+  Every activity row on a received page must belong to the profile, including rows beyond either stopping point.
+  Only posts currently attributed to the account qualify.
+  Selection stops at the first extra eligible post or the first `created_at` strictly before `--since`.
+  The bridge checks the timestamp before other selection fields and validates titles and excerpts only for returned posts.
+  The original actor can differ after a transfer, and a moved reply can occupy post number 1.
+  A chronological merge can displace an opening post without adding a reply entry for its author.
+  The activity stream can therefore omit contributions even when `truncated` is false.
+  The bridge excludes posts marked hidden or deleted, but a hidden opening post can lack a marker for an authorised viewer.
+  Offsets advance by raw rows while the positive limit (default 30) counts distinct topic ID and post number pairs.
+  The first page requests up to `limit + 1` rows capped at 100, then 100 per page.
+  If the read still needs more data, two consecutive full pages without new raw post keys fail the command.
+  Only an additional eligible post proves truncation.
+  An unavailable profile, inconsistent page or failed read produces no partial output.
   Only GET requests are permitted.
-  User activity, guarded writes and the remaining mail-archive verbs are
-  tracked in #307.
+  Guarded writes and the remaining mail-archive verbs are tracked in [#307](https://github.com/apache/magpie/issues/307).
 - `tools/forgejo/` — doc-only Forgejo / Gitea adapter (#1469, part of
   #310), declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
