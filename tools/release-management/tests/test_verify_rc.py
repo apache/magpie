@@ -1198,6 +1198,32 @@ def test_build_source_needs_a_resolved_project_command(command: str | None, erro
         run_repro(v)
 
 
+def test_registry_image_uses_the_shared_build_and_requires_a_digest_comparison() -> None:
+    image = "registry.example.org/apache/foo:1.0.0-rc1"
+    v = vrc(
+        reproducibility_source="off",
+        build_command="make image",
+        convenience=[
+            {
+                "name": image,
+                "kind": "container-image",
+                "build": "source",
+                "staging": "registry-staging",
+                "reproducibility": "byte-identical",
+            }
+        ],
+    )
+    out = run_repro(v, clone="/src/foo")
+    recipe = out["paste_recipe"]
+    build = "( cd /src/foo && make image )"
+    assert recipe.count(build) == 1
+    assert recipe.index(build) < recipe.index(f"{image}: pull the staged image by digest")
+    assert "image produced by the project build" in recipe
+    assert "<build_command>" not in recipe and "cmp " not in recipe
+    assert out["status"] is None and out["pending"] == [f"--binary {image}=…"]
+    assert run_repro(v, binary_results=[f"{image}=differs"])["status"] == "FAIL"
+
+
 def test_build_source_off_needs_no_project_command() -> None:
     v = vrc(convenience=[{"name": "foo.whl", "build": "source", "reproducibility": "off"}])
     assert "foo.whl" not in run_repro(v)["paste_recipe"]

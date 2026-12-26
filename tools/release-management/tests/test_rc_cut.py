@@ -387,6 +387,153 @@ def test_step0_case_6_tag_prefix_not_exact() -> None:
     assert render.tag_exists(refs + "refs/tags/2.12.0-rc1\n", "2.12.0-rc1") is True
 
 
+def test_date_named_wave_tags_each_component_and_builds_source_from_wave_tag() -> None:
+    data = loaded(
+        version="2026-12-21",
+        artefacts=[
+            ("apache-airflow-providers-2026-12-21-source.tar.gz", "source"),
+            ("apache_airflow_provider_amazon-9.0.0-py3-none-any.whl", "convenience"),
+        ],
+        method="git-archive",
+        build_command=None,
+        backend="atr",
+        staging_url="https://dist.apache.org/repos/dist/dev/airflow/providers/2026-12-21/",
+    )
+    data["metadata"].update(
+        wave_tag="providers/2026-12-21",
+        release_components=[
+            {
+                "name": "amazon",
+                "version": "9.0.0",
+                "rc_number": "rc2",
+                "rc_tag": "providers-amazon/9.0.0rc2",
+            },
+            {
+                "name": "google",
+                "version": "10.1.0",
+                "rc_number": "rc1",
+                "rc_tag": "providers-google/10.1.0rc1",
+            },
+        ],
+    )
+    wave = render.RcCut.from_load(data, upstream="apache/airflow", project="airflow")
+
+    assert wave.release_tags == [
+        "providers/2026-12-21",
+        "providers-amazon/9.0.0rc2",
+        "providers-google/10.1.0rc1",
+    ]
+    for tag in wave.release_tags:
+        assert render.tag_exists(f"refs/tags/{tag}\n", tag) is True
+    out = render.step2(wave)
+    assert out["release_tags"] == wave.release_tags
+    assert "git tag -s providers/2026-12-21" in out["section_1_tag_commands"]
+    assert "git tag -s providers-amazon/9.0.0rc2" in out["section_1_tag_commands"]
+    assert "git tag -s providers-google/10.1.0rc1" in out["section_1_tag_commands"]
+    assert out["section_1_tag_commands"].count("git push ") == 1
+    assert '--ref "providers/2026-12-21"' in out["section_2_build_command"]
+
+
+def test_wave_uses_identifier_for_atr_and_records_component_rc_tags() -> None:
+    data = loaded(version="2026-12-21", backend="atr")
+    data["metadata"].update(
+        wave_tag="providers/2026-12-21",
+        release_components=[
+            {
+                "name": "amazon",
+                "version": "9.0.0",
+                "rc_number": "rc2",
+                "rc_tag": "providers-amazon/9.0.0rc2",
+            }
+        ],
+    )
+    wave = render.RcCut.from_load(data, upstream="apache/airflow", project="airflow")
+    staging = render.step3(wave)
+    assert staging["staging_commands"][:2] == [
+        "atr release start airflow 2026-12-21",
+        "atr release commit airflow 2026-12-21",
+    ]
+    comment = render.step4(wave)["comment"]
+    assert "Release candidate `providers/2026-12-21`" in comment
+    assert "`amazon 9.0.0`" in comment
+    assert "releases/tag/providers-amazon/9.0.0rc2" in comment
+
+
+def test_wave_rejects_incomplete_or_duplicate_component_tags() -> None:
+    data = loaded(version="2026-12-21")
+    data["metadata"].update(
+        wave_tag="providers/2026-12-21",
+        release_components=[{"name": "amazon", "version": "9.0.0", "rc_number": "rc1"}],
+    )
+    with pytest.raises(render.RenderError, match="missing rc_tag"):
+        render.RcCut.from_load(data, upstream="apache/airflow", project="airflow")
+
+    data["metadata"]["release_components"] = [
+        {
+            "name": "amazon",
+            "version": "9.0.0",
+            "rc_number": "rc1",
+            "rc_tag": "providers/2026-12-21",
+        }
+    ]
+    with pytest.raises(render.RenderError, match="must be unique"):
+        render.RcCut.from_load(data, upstream="apache/airflow", project="airflow")
+
+
+def _wave_with(component: dict[str, str], *, wave_tag: str = "providers/2026-12-21") -> dict[str, Any]:
+    data = loaded(version="2026-12-21")
+    data["metadata"].update(wave_tag=wave_tag, release_components=[component])
+    return data
+
+
+def test_wave_rejects_duplicate_component_names() -> None:
+    component = {
+        "name": "amazon",
+        "version": "9.0.0",
+        "rc_number": "rc1",
+        "rc_tag": "providers-amazon/9.0.0rc1",
+    }
+    data = _wave_with(component)
+    data["metadata"]["release_components"].append(component | {"rc_tag": "providers-amazon/9.0.0rc2"})
+    with pytest.raises(render.RenderError, match="component names must be unique"):
+        render.RcCut.from_load(data, upstream="apache/airflow", project="airflow")
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "fragment"),
+    [
+        ("rc_number", "banana", "invalid rc_number"),
+        ("version", "9.0 beta", "invalid version"),
+        ("rc_tag", "providers/../amazon", "invalid git tag ref"),
+    ],
+)
+def test_wave_rejects_invalid_component_identity(field: str, value: str, fragment: str) -> None:
+    component = {
+        "name": "amazon",
+        "version": "9.0.0",
+        "rc_number": "rc1",
+        "rc_tag": "providers-amazon/9.0.0rc1",
+    }
+    component[field] = value
+    with pytest.raises(render.RenderError, match=fragment):
+        render.RcCut.from_load(_wave_with(component), upstream="apache/airflow", project="airflow")
+
+
+def test_wave_rejects_invalid_wave_tag() -> None:
+    component = {
+        "name": "amazon",
+        "version": "9.0.0",
+        "rc_number": "rc1",
+        "rc_tag": "providers-amazon/9.0.0rc1",
+    }
+    with pytest.raises(render.RenderError, match="wave_tag has invalid git tag ref"):
+        render.RcCut.from_load(
+            _wave_with(component, wave_tag="providers/@{bad"),
+            upstream="apache/airflow",
+            project="airflow",
+        )
+
+
 def test_step4_comment_records_the_reproducibility_record() -> None:
     printed = (
         "wrote apache-foo-1.0.0-source.tar.gz\ncommit 1890a13d\nSOURCE_DATE_EPOCH 1758326400\nsha512 "

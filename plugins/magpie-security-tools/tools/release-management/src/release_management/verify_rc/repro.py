@@ -147,11 +147,14 @@ def recipe(
                 lines.append(project_build)
         for e in entries:
             name = e["name"]
-            if e.get("build") != "source":
+            shared_build = e.get("build") == "source"
+            if not shared_build:
                 lines.append(f"( cd {clone} && {e.get('build_command') or '<build_command>'} )")
             if e.get("staging") == "registry-staging":
+                target = "image produced by the project build" if shared_build else "local rebuild"
                 lines.append(
-                    f"# {name}: pull the staged image by digest and compare it with the local rebuild; say which digest was pulled"
+                    f"# {name}: pull the staged image by digest and compare it with the {target}. "
+                    "Record the digest you pulled."
                 )
             elif e["reproducibility"] == "documented-divergence":
                 lines.append(
