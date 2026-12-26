@@ -242,6 +242,23 @@ def test_roster_parsing_skips_comments_and_todo() -> None:
     assert [(m.handle, m.areas) for m in roster.parse_reviewer_roster(text)] == [("alice", ["src/a/"])]
 
 
+def test_roster_areas_line_may_carry_a_trailing_comment() -> None:
+    text = """## Roster
+
+- handle: alice                 # GitHub handle
+  areas:                        # list of areas / path prefixes / labels
+    - component:scheduler
+    - src/scheduler/
+  max_reviews: 3                # default: 5
+- handle: bob
+  areas: [component:ui, docs/]  # see [the docs]
+"""
+    assert [(m.handle, m.areas, m.max_reviews) for m in roster.parse_reviewer_roster(text)] == [
+        ("alice", ["component:scheduler", "src/scheduler/"], 3),
+        ("bob", ["component:ui", "docs/"], 5),
+    ]
+
+
 def test_release_trains_rotations_are_read() -> None:
     text = "## Known release-manager rotations\n\n- providers — @ana, @ben\n- `core`: @cy\n"
     found = {m.handle: m.areas for m in roster.parse_release_trains(text)}
