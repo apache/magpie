@@ -869,20 +869,22 @@ def verdict(steps: Sequence[dict[str, Any]], overrides: dict[str, str]) -> dict[
     is listed in ``skip_steps`` so the report can name it.
 
     A tool-computed status is final; ``overrides`` only resolve steps the
-    tool could not decide (``REVIEW``) or did not run (RAT, reproducibility).
+    tool could not decide (``REVIEW``), steps still waiting for input (the
+    ``null`` status ``verify-rc`` prints next to ``pending``) or steps it did
+    not run (RAT, reproducibility).
     """
-    summary: dict[str, str] = {}
+    summary: dict[str, str | None] = {}
     ignored = []
     for s in steps:
         summary[s["step"]] = s["status"]
     for step, status in overrides.items():
-        if summary.get(step, "REVIEW") == "REVIEW":
+        if summary.get(step) not in STATUSES:
             summary[step] = status
         else:
             ignored.append(f"{step}={status} (tool status {summary[step]} is final)")
     ordered = sorted(summary, key=lambda k: STEP_ORDER.index(k) if k in STEP_ORDER else len(STEP_ORDER))
     statuses = [summary[k] for k in ordered]
-    unresolved = [k for k in ordered if summary[k] == "REVIEW"]
+    unresolved = [k for k in ordered if summary[k] not in STATUSES]
     if "FAIL" in statuses:
         overall: str | None = "FAIL"
     elif unresolved:
