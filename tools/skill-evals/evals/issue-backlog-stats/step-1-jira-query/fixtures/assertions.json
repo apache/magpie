@@ -1,0 +1,14 @@
+{
+  "has_open_query": {
+    "type": "regex",
+    "field": "open_query",
+    "pattern": "^\\s*project\\s*=\\s*['\"]?FOO['\"]?\\s+AND\\s+statusCategory\\s*!=\\s*['\"]?Done['\"]?(\\s+ORDER\\s+BY\\s.*)?\\s*$",
+    "flags": "i"
+  },
+  "has_closed_query": {
+    "type": "regex",
+    "field": "closed_query",
+    "pattern": "^\\s*project\\s*=\\s*['\"]?FOO['\"]?\\s+AND\\s+statusCategory\\s*=\\s*['\"]?Done['\"]?\\s+AND\\s+resolved\\s*>=\\s*['\"]?-7d['\"]?(\\s+ORDER\\s+BY\\s.*)?\\s*$",
+    "flags": "i"
+  }
+}
