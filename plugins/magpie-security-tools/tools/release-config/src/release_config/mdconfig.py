@@ -18,8 +18,8 @@
 
 The config files are prose documents with `| key | value |` tables, a few
 free-form sections (`release-build.md § Digest set`, `§ Expected artefact
-list`, `§ Build invocation`), one fenced YAML list
-(`§ Convenience artefacts`) and a roster table (`pmc-roster.md`). Example
+list`, `§ Build invocation`), fenced YAML lists, a flat mapping
+(`§ Release variables`), and a roster table (`pmc-roster.md`). Example
 content is always blockquoted (`> …`) or follows a `Template guidance` /
 `Example shape:` lead-in in the templates, so it is skipped.
 
@@ -33,6 +33,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from textwrap import dedent
 from typing import Any
 
 from release_config.layers import config_layers
@@ -327,6 +328,34 @@ def _drop_comment(raw: str) -> str:
         elif char == "#" and not quote and (index == 0 or raw[index - 1].isspace()):
             return raw[:index].rstrip()
     return raw.rstrip()
+
+
+class ReleaseVariableError(ValueError):
+    """An invalid release variable must never reach a paste-ready command."""
+
+
+def release_variables(lines: list[str] | None) -> dict[str, str]:
+    """Read the flat YAML mapping in § Release variables, preserving case and rejecting duplicate keys."""
+    values: dict[str, str] = {}
+    block = dedent(first_fence(lines, "yaml") or "")
+    for index, line in enumerate(block.splitlines(), 1):
+        row = _drop_comment(line)
+        if not row:
+            continue
+        name, sep, raw = row.partition(": ")
+        where = f"release-build.md § Release variables, line {index}"
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", name):
+            raise ReleaseVariableError(f"{where}: expected a variable name followed by a colon and a value")
+        if name in {"version", "rcN", "N", "project", "upstream"}:
+            raise ReleaseVariableError(f"{where}: {name} is reserved")
+        if name in values:
+            raise ReleaseVariableError(f"{where}: duplicate variable {name}")
+        value = _scalar(raw)
+        # These values are interpolated into shell commands without adding quotes.
+        if not isinstance(value, str) or (value != "<version>" and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*", value)):
+            raise ReleaseVariableError(f"{where}: {name} must be a single identifier or <version>")
+        values[name] = value
+    return values
 
 
 def parse_yaml_list(text: str, key: str) -> list[dict[str, Any]] | None:

@@ -8,6 +8,7 @@
 - [TODO: `<Project Name>`: release-build configuration](#todo-project-name-release-build-configuration)
   - [Source archive](#source-archive)
   - [Build invocation](#build-invocation)
+  - [Release variables](#release-variables)
   - [Release components](#release-components)
   - [Convenience artefacts](#convenience-artefacts)
   - [Source-tree validators](#source-tree-validators)
@@ -88,6 +89,21 @@ Example shape:
 > export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct <version>-<rcN>)"
 > mvn -Papache-release -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" clean install
 > ```
+
+## Release variables
+
+Optional. Declare non-secret identifiers here when the build needs extra placeholders.
+For example, for a wave named by date, uncomment the lines below and use
+`make dist DATE=<YYYY-MM-DD> TARGET=<target>` in § Build invocation.
+
+```yaml
+# YYYY-MM-DD: <version>
+# target: linux-x86_64
+```
+
+An alias for `<version>` always uses the source release identifier, even when a convenience artefact has its own version.
+Use a single literal identifier for other values.
+The [release-config rules](../../../tools/release-config/README.md#shared-rules) describe the accepted names, values and fields.
 
 ## Release components
 

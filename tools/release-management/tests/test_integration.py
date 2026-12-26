@@ -818,3 +818,70 @@ def test_missing_or_shared_ipmc_roster_blocks_only_podlings(tmp_path):
     _podling_project(tmp_path, project_stage="top-level")
     top = _run(tmp_path, *args)
     assert top["ok"] and not top["values"].get("podling"), top
+
+
+def test_release_variables_in_build_rebuild_and_staging(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    build = (
+        BUILD.replace("`git-archive` | default", "`custom` | default")
+        .replace(
+            "Empty — the source archive comes from `git-archive`.",
+            "```bash\nmake src DATE=<YYYY-MM-DD> TARGET=<target> < input > output\n```",
+        )
+        .replace(
+            "None — a source-only project.",
+            """```yaml
+convenience_artefacts:
+  - name: foo-<target>-<version>.zip
+    version: 2.0.0
+    build_command: make bin DATE=<YYYY-MM-DD> V=<version>
+    reproducibility: documented-divergence
+    verification_command: check <target>
+    staging: registry-staging
+    stage_command: stage <target> <rcN>
+    publish_channel: other
+    publish_command: publish <target> <version>
+```""",
+        )
+        + """
+## Release variables
+
+```yaml
+YYYY-MM-DD: <version>
+target: linux-x86_64
+```
+"""
+    )
+    _project(tmp_path)
+    build_path = tmp_path / ".apache-magpie-overrides" / "release-build.md"
+    build_path.write_text(build)
+
+    cut = render.RcCut.from_load(_run(tmp_path, "load", "rc-cut", "2026-12-21", "rc1"))
+    source = "make src DATE=2026-12-21 TARGET=linux-x86_64 < input > output"
+    for step in (render.step2(cut), render.step2b(cut)):
+        assert source in step["text"]
+        assert "make bin DATE=2026-12-21 V=2.0.0" in step["text"]
+    assert "check linux-x86_64" in render.step2b(cut)["text"]
+    assert render.step3(cut, asf_id="rm")["registry_staging_commands"] == ["stage linux-x86_64 rc1"]
+    verify = _run(tmp_path, "load", "verify-rc", "2026-12-21-rc1")
+    recipe = _invoke(capsys, "verify-rc", "repro", "--load", _save(tmp_path / "verify.json", verify))[
+        "paste_recipe"
+    ]
+    assert source in recipe
+    assert "make bin DATE=2026-12-21" in recipe
+    promoted = _run(
+        tmp_path,
+        "load",
+        "promote",
+        "2026-12-21-rc1",
+        "--verify-binary",
+        "foo-linux-x86_64-2.0.0.zip=identical",
+    )
+    assert (
+        promoted["metadata"]["convenience"]["publish"][0]["publish_command"] == "publish linux-x86_64 2.0.0"
+    )
+
+    build_path.write_text(build.replace("DATE=<YYYY-MM-DD>", "DATE=<typo>"))
+    with pytest.raises(render.RenderError, match="unresolved placeholder <typo>"):
+        render.step2(render.RcCut.from_load(_run(tmp_path, "load", "rc-cut", "2026-12-21", "rc1")))

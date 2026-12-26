@@ -17,12 +17,13 @@
 """The loaded release configuration: raw values, defaults, derived values."""
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from release_config import mdconfig as md
+from release_config import versions
 
 RMC = "release-management-config.md"
 BUILD = "release-build.md"
@@ -56,6 +57,7 @@ class BuildConfig:
     sections: dict[str, bool] = field(default_factory=dict)
     build_command: str | None = None
     build_command_declared: bool = False
+    release_variables: dict[str, str] = field(default_factory=dict)
     expected_artefacts: list[dict[str, str]] = field(default_factory=list)
     digest_set: list[str] = field(default_factory=list)
     convenience_artefacts: list[dict[str, Any]] = field(default_factory=list)
@@ -86,11 +88,39 @@ class BuildConfig:
     def reproducibility_binaries(self) -> str:
         return str(self.value("reproducibility_binaries", "off"))
 
+    def for_release(self, version: str | None) -> BuildConfig:
+        """Resolve declared tokens before the renderer applies each artefact's own version."""
+        if not self.release_variables or not version:
+            return self
+        if not versions.SOURCE_VERSION.fullmatch(version) or not versions.is_source_version(version):
+            raise md.ReleaseVariableError("release-build.md § Release variables requires a valid source version")
+        values = {name: version if value == "<version>" else value for name, value in self.release_variables.items()}
+
+        def expand(text: str) -> str:
+            return re.sub(r"<([A-Za-z_][A-Za-z0-9_.-]*)>", lambda m: values.get(m[1], m[0]), text)
+
+        fields = {"name", "build_command", "verification_command", "stage_command", "publish_command"}
+        table = self.table.copy()
+        if isinstance(prefix := table.get("source_archive_prefix"), str):
+            table["source_archive_prefix"] = expand(prefix)
+        return replace(
+            self,
+            table=table,
+            build_command=expand(self.build_command) if self.build_command else None,
+            expected_artefacts=[a | {"name": expand(a["name"])} for a in self.expected_artefacts],
+            optional_artefacts=[expand(name) for name in self.optional_artefacts],
+            convenience_artefacts=[
+                {key: expand(value) if key in fields and isinstance(value, str) else value for key, value in entry.items()}
+                for entry in self.convenience_artefacts
+            ],
+        )
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "found": self.found,
             "sections": self.sections,
             "build_command": self.build_command,
+            **({"release_variables": self.release_variables} if self.release_variables else {}),
             "expected_artefacts": self.expected_artefacts,
             "digest_set": self.digest_set,
             "source_archive_method": self.source_archive_method,
@@ -255,6 +285,8 @@ def load_build(text: str | None) -> BuildConfig:
     }
     sections = {key: md.section_lines(text, title) for key, title in names.items()}
     build.sections = {key: lines is not None for key, lines in sections.items()}
+
+    build.release_variables = md.release_variables(md.section_lines(text, "Release variables"))
 
     # build_command: a table key, else the section's first unquoted fence.
     if "build_command" in build.table:
