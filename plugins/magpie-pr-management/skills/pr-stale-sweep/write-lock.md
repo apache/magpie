@@ -15,8 +15,13 @@ contributors distrust the bot. So before the first write of the write step,
 take the skill's write lock:
 
 ```bash
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock acquire pr-stale-sweep --repo <upstream> --note "<selector or pool summary>"
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock acquire pr-stale-sweep --repo <upstream> --note "<selector or pool summary>"
 ```
+
+The lock runs inside the sandbox, which cannot read `~/.claude/magpie/`, so it
+starts from the readable copy the `magpie-vetted-ops` plugin keeps. In a
+framework checkout or a pinned snapshot, name that tree's own `tools/skill-lock`
+after `--from` instead, here and in the release below.
 
 - Exit `0` (`status: acquired`): proceed. Keep the `token` from the JSON
   result for the release below. Then, **just before each write, re-read
@@ -36,7 +41,7 @@ Release it after the recap, and **also on the stop-and-surface path** when
 a post fails, so a failed run never leaves the lock held for its lease:
 
 ```bash
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock release pr-stale-sweep --repo <upstream> --token <token>
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock release pr-stale-sweep --repo <upstream> --token <token>
 ```
 
 The lock is scoped to this skill and `<upstream>` only; other skills and

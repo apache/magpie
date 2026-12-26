@@ -658,8 +658,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/cve-tool-vulnogram/oauth-api/README.md": "tools/cve-tool-vulnogram/oauth-api/README.md",
             # The write lock every posting batch skill takes. It ships here, not
             # in magpie-security-tools, because this plugin is on every install;
-            # the hook links ~/.claude/magpie/skill-lock and skills run it with
-            # `uvx --from` (the plugin cache is read-only).
+            # the hook copies it to ~/.cache, where the sandboxed skills can read it.
             "tools/skill-lock/src/skill_lock": "tools/skill-lock/src/skill_lock",
             "tools/skill-lock/pyproject.toml": "tools/skill-lock/pyproject.toml",
             "tools/skill-lock/README.md": "tools/skill-lock/README.md",

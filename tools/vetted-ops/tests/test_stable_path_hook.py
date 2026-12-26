@@ -49,12 +49,14 @@ def _launcher_env() -> dict[str, str]:
 
 
 def _plugin(tmp_path: Path, version: str) -> Path:
-    """A read-only plugin root carrying tools/vetted-ops, as the plugin cache does."""
+    """A read-only plugin root carrying tools/vetted-ops and tools/skill-lock, as the plugin cache does."""
     root = tmp_path / f"plugin-{version}"
     (root / ".claude-plugin").mkdir(parents=True)
     (root / ".claude-plugin" / "plugin.json").write_text(f'{{\n  "version": "{version}"\n}}\n')
     (root / "tools" / "vetted-ops").mkdir(parents=True)
     (root / "tools" / "vetted-ops" / "pyproject.toml").write_text('[project]\nname = "vetted-ops"\n')
+    (root / "tools" / "skill-lock").mkdir()
+    (root / "tools" / "skill-lock" / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
     for path in sorted(root.rglob("*"), reverse=True):
         path.chmod(path.stat().st_mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
     return root
@@ -100,6 +102,18 @@ def test_a_readable_copy_for_the_checks_follows_upgrades(tmp_path: Path) -> None
     _run(home, _plugin(tmp_path, "2.0"))
     assert os.readlink(base / "current") == str(base / "2.0")
     assert (base / "2.0" / ".complete").is_file()
+
+
+def test_a_readable_copy_of_the_write_lock_follows_upgrades(tmp_path: Path) -> None:
+    """Skills take the write lock sandboxed, where ~/.claude/magpie is read-denied."""
+    home = tmp_path / "home"
+    home.mkdir()
+    lock = home / ".cache" / "apache-magpie" / "vetted-ops" / "current" / "skill-lock"
+    for version in ("1.0", "2.0"):
+        _run(home, _plugin(tmp_path, version))
+        assert f'version = "{version}"' in (lock / "pyproject.toml").read_text()
+        assert os.access(lock, os.W_OK)
+        assert not lock.is_symlink()
 
 
 def test_the_protected_uv_cache_follows_upgrades(tmp_path: Path) -> None:
