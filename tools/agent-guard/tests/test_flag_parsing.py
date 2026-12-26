@@ -96,7 +96,8 @@ def test_attached_title_and_body_read_as_separate_ones():
     canonical = ["gh", "pr", "create", "-t", "TITLE", "-b", "BODY"]
     variant = ["gh", "pr", "create", "-tTITLE", "-bBODY"]
     read = [
-        agent_guard.gh_body_text(argv, include_title=True, read_files=False) for argv in (canonical, variant)
+        agent_guard.gh_body_text(argv, include_title=True, read_files=False, cwd=None)
+        for argv in (canonical, variant)
     ]
     assert read == ["BODY\nTITLE", "BODY\nTITLE"]
 

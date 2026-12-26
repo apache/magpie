@@ -412,7 +412,10 @@ See `docs/adapters/harnesses/junie.md`.
   naming `git` or `gh` is refused, as is a line whose quoting cannot be
   parsed when it names `git` or `gh` (after removing quotes and
   backslashes, so `g'i't` counts) or holds `$`, a backtick, a glob or
-  brace character or a backslash-newline, and so is a command that
+  brace character or a backslash-newline (a `$'…'` escape outside those
+  the guard decodes, `\a \b \e \E \f \n \r \t \v \\ \' \" \?`, `\xHH`
+  and an octal `\nnn`, or one decoding to NUL or to bytes that are not
+  UTF-8, is quoting that cannot be parsed), and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes
@@ -484,6 +487,73 @@ See `docs/adapters/harnesses/junie.md`.
   The `gh-jq-env` guard denies a `gh` call whose `--jq` / `-q` filter uses
   `env` or `$ENV`, or is built by the shell; only `MAGPIE_GUARD_OFF` turns
   it off.
+  Every segment of a line carries its own context, not the line's:
+  the directory it runs in, following a plain `cd` to a directory that exists, `env -C` and `git -C`,
+  a `cd` inside an `&&` chain for the commands the chain still joins
+  (a newline after `&&`, `||` or `|` continues the chain or pipeline),
+  with subshells and substitutions starting where their parent is and leaving it there
+  and a heredoc body a shell reads starting where that shell runs;
+  unknown, never known but wrong, wherever the shell may disagree
+  (a `cd` that may not run or may fail, including one followed by `||`, to a missing directory,
+  or after an earlier command that may have removed its directory, beyond its own `&&` chain,
+  a piped or backgrounded `cd`, everything after a backgrounded and-or list that holds a `cd`
+  (zsh runs its first command in the shell itself),
+  one in a group or control structure,
+  a dynamic or directory-stack operand, `CDPATH`, `pushd` / `popd` / zsh's `chdir`,
+  a `..` after a symlink or a non-directory, which `chdir()` and a physical `cd` take physically,
+  for `git -C` any `..` in a repository-redirected command,
+  for `env -C` any `..` after an earlier command that may have changed the environment,
+  everything from a command whose words zsh may run as a command
+  (a sole `}` after its first word, or a word other than a redirection after the `]]`
+  closing the `[[ … ]]` it starts with: zsh's short `if [[ … ]] { … }` / `if [[ … ]] cmd`),
+  anything after `eval`, `source`, `.`, `alias`, a function definition
+  (the `function` keyword, or a word followed by `(` and `)` with only blanks, newlines or line continuations between),
+  a write to zsh's function table (an assignment to `functions` or `dis_functions`, `functions`, `unfunction`,
+  or, deny by default, any command but `[[`, `git`, `gh` and the other allow-listed ones
+  with an argument holding `functions` anywhere, after an option letter too, or a `$` or backtick,
+  or, as written, a glob or brace character outside quotes and not backslash-escaped,
+  a `~` outside quotes at its start or after a `=` or `:`, or zsh's `=` at its start),
+  zsh's `autoload` and `zmodload`, a zsh precommand modifier,
+  `trap`, `shopt`, `enable`, `exec`, `setopt`, `unsetopt`, `emulate`, `disable`,
+  or a `set` that may make `cd` physical (`set -P`, zsh's `set -w` or `chase_links`),
+  or a builtin zsh reads an argument of as arithmetic, where a name may assign through its value
+  (the counts of `shift`, `return`, `break`, `continue`, `exit` unless literal numbers,
+  a `printf` / `print -f` format with a numeric conversion or an expansion,
+  `[[`'s arithmetic comparisons, and those of a `test` or `[` holding `-t`, on anything but literal numbers,
+  a `test` or `[` holding `-v`, whose operand may be an array subscript,
+  an integer, float or subscripted declaration, `let`, `integer`, `float`),
+  and, deny by default, everything from the first command whose command word or a wrapper in front of it
+  is not a plain word as written (letters, digits and `_ . / + : @ % , -`, or `[` / `[[`;
+  no quote, backslash, expansion, substitution, brace, glob or `~`, so `$x`, `${X:-cd}`, `{cd,}`, `'!'` count),
+  or whose words hold an expansion other than a plain parameter (`$name`, `${name}`, `${#name}`, a special one)
+  or a command substitution (zsh's `$~name` and `${(e)…}`, and `${x:=v}`, count),
+  or arithmetic other than digits, `+ - * / %` and parentheses (zsh's `$a[x]` subscripts too),
+  and from the first command of a subshell, group, loop, `if` or `case`
+  whose redirection, here-string or heredoc holds such an expansion or a command or process substitution,
+  and from a command whose unquoted heredoc body holds a command substitution,
+  everything from the first command that may run a function the inherited environment exports
+  (its command word, a wrapper or the command the wrapper runs, in a `-c` or `eval` string too),
+  the whole line under an exported `command_not_found_handle` or an inherited `SHELLOPTS` holding `keyword`,
+  and all of a shell `-c` string a startup file may run before, that is repository-redirected,
+  or that holds, as written, a `$` or backtick that is not inside single quotes or a `$'…'` string and not backslash-escaped,
+  a glob or brace character (`*`, `?`, `[`, `{`) outside quotes and not backslash-escaped,
+  a `~` outside quotes at the start of a word or after a `=` or `:`, or zsh's `=` at the start of a word,
+  as does an `eval` argument,
+  as every command that makes the rest of its line unknown also makes it);
+  and a `repository_redirected` flag, set when the inherited environment
+  names a repository-selecting variable (`GH_REPO`, `GIT_DIR`, …),
+  exports a `command_not_found_handle` or holds `keyword` in `SHELLOPTS`,
+  the segment or an earlier one may run an exported function,
+  the segment sets its own environment, runs behind `xargs`,
+  or is a `git` with `--git-dir`, `--work-tree`, `--namespace`, `--bare`, `-c` or `--config-env`,
+  or an earlier segment is not on the allow-list of commands that change neither the environment nor the repository's configuration.
+  `GuardContext` exposes both as `cwd` and `repository_redirected`;
+  a guard that widens what it allows from where a command runs does not widen when the directory is unknown,
+  so the commit-attribution convention falls back to the default there,
+  and `security-language` reads no tracker from the checkout there, or where the command is repository-redirected;
+  relative files a command names are read from its directory and are unreadable where it is unknown;
+  `empty-rebase`, which only refuses, reads the directory the line starts in there;
+  a contributed guard that raises while the directory is unknown refuses the command, naming the exception.
   Capability: `substrate:action-guard`.
 - `tools/permission-audit/` — audits and atomically edits Claude Code's
   `permissions.allow[]` entries in `.claude/settings.json` and

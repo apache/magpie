@@ -348,6 +348,9 @@ same directory; the behaviour is unchanged.
   awaiting approval. It checks the upstream from the policy for a vetted
   `pr-add-label` write and blocks when it cannot establish the target or
   CI state.
+  A `gh pr edit` without `--repo` resolves the default repository in the directory the command runs in,
+  and blocks when that directory is unknown or the command is repository-redirected;
+  a `pr-add-label` whose directory is unknown blocks too.
   It reads every `--add-label` value of a `gh pr edit` (repeated flags,
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
@@ -359,6 +362,12 @@ same directory; the behaviour is unchanged.
   which refuses guarded labels; when it is not installed or wired, or refuses a label as guarded,
   the same call runs through `vetted-op`, which prompts (`interaction-loop.md`, #3156).
   The mark-ready guard reads a `vetted-op-label` call as it reads a `vetted-op` one.
+- **The mention guard reads the author only where `gh` would.**
+  The operator's-own-PR exemption of `guards/mention.py` needs the PR author.
+  Without `--repo` or a PR URL, `gh` resolves the number in the default repository of the directory the command runs in,
+  so the author counts as unverifiable, and the mentions are refused,
+  when that directory is unknown or the command is repository-redirected.
+  A relative `--body-file` is read from that directory, and is uninspectable where it is unknown.
 - **Triage removes the ready label through `pr-remove-label`.**
   The vetted write precedes the note for `comment` and the conversion for `draft`.
   In `strip-ready-label` it follows the audit note.
