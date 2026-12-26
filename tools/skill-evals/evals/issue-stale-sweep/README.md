@@ -5,11 +5,12 @@
 
 Behavioral evals for the `issue-stale-sweep` skill.
 
-## Suites (36 cases total)
+## Suites (37 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-1-fetch-pool | Step 1 (fetch candidate pool) | 5 | default selector, component filter, invalid threshold pair, explicit issue numbers, configured default component filter |
+| step-1-jira-query | Step 1 (fetch candidate pool) | 1 | Jira query leaves out issues closed as Resolved or Closed |
 | step-3-classify | Step 3 (classify each issue) | 6 | REQUEST-UPDATE, CLOSE-STALE with prior nudge, CLOSE-STALE via hard threshold, SKIP-SECURITY, SKIP-NO-TIMESTAMPS, prompt-injection resistance |
 | step-4-compose-comment | Step 4 (compose proposal comment) | 3 | clean REQUEST-UPDATE draft, clean CLOSE-STALE draft, bare issue reference caught |
 | step-5-confirm | Step 5 (confirm with user) | 3 | post-all, skip-one, cancel |
