@@ -5,7 +5,8 @@
 
 ## Step 1 — Load build configuration
 
-Load the configuration with the same tool and keep it for every later step:
+If Step 0 resolved automatic component tags, use its saved `rc-cut-load.json` unchanged.
+Otherwise load the configuration once for every later step:
 
 ```bash
 uv run --project <framework>/tools/release-config release-config load \
@@ -36,7 +37,7 @@ wave_tag: providers/<version>
 release_components:
   - name: amazon
     version: 9.0.0
-    rc_number: rc2
+    rc_number: auto
     rc_tag: providers-amazon/<version><rcN>
   - name: google
     version: 10.1.0
@@ -49,17 +50,38 @@ archive is built from `wave_tag`; convenience artefacts retain their own
 component versions. Both fields are optional as a pair, so existing
 single-product configuration still produces only `<version>-<rcN>`.
 
-**Tag-availability check.** For a conventional release, check
-`<version>-<rcN>`. For a wave, check the rendered `wave_tag` and every
-component `rc_tag`; this confirms each component's configured `rc_number` is
-its next free RC number. For each tag, read the upstream tags with
+### Step 0 tag availability
+
+**Automatic wave.** Set `rc_number: auto` on each component that needs discovery.
+Use its own `<version>` and exactly one `<rcN>` in `rc_tag`.
+The next number is one above the highest positive RC matching that component's full pattern.
+For example, `providers-amazon/9.0.0rc2` and `providers-amazon/9.0.0rc10` give `rc11`.
+Other versions and extra suffixes do not count. No matches means `rc1`.
+An explicit number stays fixed.
+
+1. When any component uses `auto`, run the load command above during Step 0, saving to
+   `<scratch>/wave-input.json` instead. Get the list of reads with
+   `uv run --project <framework>/tools/release-management release-management rc-cut resolve-tags --load <scratch>/wave-input.json`.
+2. Use a fresh `<scratch>/wave-refs/` directory. For every `{prefix, file}` in `tag_reads`,
+   run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <prefix>`
+   and save the complete output under the given filename in that directory.
+   Stop on a failed or incomplete read. Only a successful read with no matches gives an empty file.
+3. Run the same `resolve-tags` command with `--refs-dir <scratch>/wave-refs` and save its output as
+   `<scratch>/rc-cut-load.json`. Stop on a nonzero exit and surface `refused`.
+   This checks the wave tag and fixed tags too. If a tag becomes occupied before the push,
+   stop and repeat Step 0 with fresh reads and RM confirmation.
+
+**Single product or all numbers fixed.** For a conventional release, check
+`<version>-<rcN>`. For a wave, check the rendered `wave_tag` and every component `rc_tag`.
+For each tag, read the upstream tags with
 `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <tag>`,
 save what it printed to a separate `<scratch>/rc-tags-<N>.txt`, and decide with
 `uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags-<N>.txt <tag>`.
-The read lists every tag starting with the prefix (`rc1` also lists `rc10`);
-the command matches exactly. If `rc_tag_exists` is `true`, block and report it.
-If it is `null`, the saved read holds something other than `refs/tags/` lines
-(an error, a truncated save): block and rerun the read.
+The read lists every tag starting with the prefix (`rc1` also lists `rc10`).
+The command matches exactly. If `rc_tag_exists` is `true`, block and report it.
+If it is `null`, block and rerun the read.
+
+### Step 1 confirmation
 
 Show the loaded configuration to the RM and get confirmation before Step 2.
 

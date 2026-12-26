@@ -69,6 +69,21 @@ def test_rc_cut_wave_uses_component_rc_numbers_without_a_global_rc(project, pref
     assert result["values"]["release_components"][0]["rc_tag"] == "providers-amazon/9.0.0rc2"
 
 
+def test_wave_auto_keeps_the_component_version_until_the_tag_read(project, preflight, load):
+    root = project(build=WAVE_BUILD.replace("rc_number: rc2", "rc_number: auto"))
+    check = preflight(root, "rc-cut", "2026-12-21")
+    assert check["ok"], check
+    components = load(root, "rc-cut", "2026-12-21")["metadata"]["release_components"]
+    assert check["values"]["release_components"] == components
+    assert components == [{"name": "amazon", "version": "9.0.0", "rc_number": "auto", "rc_tag": "providers-amazon/9.0.0<rcN>"}]
+
+
+@pytest.mark.parametrize("pattern", ["fixed/<version>rc1", "demo/<rcN>", "demo/<version><rcN><rcN>", "demo/<version>/<unknown>/<rcN>"])
+def test_wave_auto_needs_an_unambiguous_tag_template(project, preflight, pattern):
+    build = WAVE_BUILD.replace("rc_number: rc2", "rc_number: auto").replace("providers-amazon/<version><rcN>", pattern)
+    blocked_on(preflight(project(build=build), "rc-cut", "2026-12-21"), "rc_tag")
+
+
 def test_rc_cut_wave_rejects_duplicate_component_names(project, preflight):
     build = WAVE_BUILD.replace(
         "    rc_tag: providers-amazon/<version><rcN>",

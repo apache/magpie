@@ -18,7 +18,7 @@ when_to_use: |
   dist/dev". Run after the prep PR merged; skip if that RC tag exists.
 argument-hint: "<version> [rc<N>]"
 capability: capability:resolve
-surface_hash: sha256:0478493d6304c0d0
+surface_hash: sha256:2c3b31028e2c7267
 license: Apache-2.0
 ---
 
@@ -234,7 +234,7 @@ The full list, with every key read, is in [`prerequisites.md`](prerequisites.md)
 | Selector | Resolves to |
 |---|---|
 | `<version>` (positional, required) | Release version string: a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0`, `2.11.0-incubating`) |
-| `rc<N>` (positional) | RC suffix `rcN` with N ≥ 1 (e.g. `rc1`; `rc0` is rejected). Required for a single-product release; omit for a configured wave, whose components each declare their own next free RC number. |
+| `rc<N>` (positional) | RC suffix `rcN` with N ≥ 1 (e.g. `rc1`; `rc0` is rejected). Required for a single-product release; omit for a configured wave, whose components use `auto` or an explicit RC. |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 | `--release-branch <branch>` | Override release branch (default from `release_branch_base` in config) |
 | `--remote <name>` | Override the git remote name pointing at the upstream repo (default from `git_upstream_remote` in config, else `origin`) |
@@ -275,9 +275,9 @@ Then check what the tool cannot see:
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
 3. **Every tag is free.** Check the conventional `<version>-<rcN>` tag, or the
    wave and component tags, with the complete tag-availability procedure in
-   [`build-configuration.md`](build-configuration.md#step-1--load-build-configuration).
-   For a wave, this confirms each configured `rc_number` is its next free RC
-   number.
+   [`build-configuration.md`](build-configuration.md#step-0-tag-availability).
+   For waves with `rc_number: auto`, run `rc-cut resolve-tags` there before
+   proceeding. Block on a failed read or refusal. Keep the resolved load for Steps 1–4.
 
 If any check fails (and is not overridable), stop and surface what is missing with the exact key name or API path that failed.
 

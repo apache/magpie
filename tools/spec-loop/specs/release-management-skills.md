@@ -312,7 +312,13 @@ to the adopter's distribution backend (default `svn import` to
   archive` (`source_archive_method`, format, prefix,
   `export_ignore_reviewed`) and `§ Reproducibility checks`.
 - Current HEAD of the configured release branch.
-- The RC number (from the trigger).
+- The RC number from the trigger for a single product. A wave may omit
+  it and declare a wave tag and per-component versions and RC tags.
+  For `rc_number: auto`, Step 0 uses saved upstream tag reads to select
+  one above the highest exact match per component version, starting
+  at `rc1`. Explicit numbers stay fixed. Missing or invalid reads,
+  occupied fixed tags and duplicate resolved tags block the release.
+  The RM confirms one resolved load for tagging and recording.
 
 **Outputs.**
 
