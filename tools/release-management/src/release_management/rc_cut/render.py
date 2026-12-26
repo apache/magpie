@@ -179,6 +179,10 @@ class RcCut:
             missing = [key for key, value in component.items() if not value]
             if missing:
                 raise RenderError(f"release_components entry {index + 1} is missing {', '.join(missing)}")
+            if component["rc_number"] == "auto":
+                raise RenderError(
+                    "run rc-cut resolve-tags with --refs-dir before rendering a wave with auto RCs"
+                )
             for key, value in component.items():
                 _reject_unresolved(value, field=f"release_components[{index}].{key}")
             if not _valid_component_version(component["version"]):
@@ -296,6 +300,90 @@ class RcCut:
     def entry_mode(self, entry: dict[str, Any]) -> str:
         """An entry's reproducibility mode: its own, else `reproducibility_binaries`, else `off`."""
         return str(entry.get("reproducibility") or self.meta.get("reproducibility_binaries") or "off")
+
+
+def _parse_tags(refs: str, prefix: str) -> set[str]:
+    """A successful empty read is evidence. A missing file or a different prefix is not."""
+    tags: set[str] = set()
+    for line in refs.split("\n"):
+        if not line:
+            continue
+        tag = line.removeprefix("refs/tags/")
+        if tag == line or not tag.startswith(prefix) or not _valid_git_tag(tag):
+            raise RenderError(f"expected refs/tags/ lines for {prefix!r}, rerun the tags read")
+        tags.add(tag)
+    return tags
+
+
+def _next_rc(pattern: str, tags: set[str]) -> str:
+    """Advance past the highest exact match, even if an older number is missing."""
+    before, after = pattern.split("<rcN>")
+    matcher = re.compile(re.escape(before) + r"rc([1-9][0-9]*)" + re.escape(after))
+    highest = 0
+    for tag in tags:
+        if match := matcher.fullmatch(tag):
+            try:
+                highest = max(highest, int(match[1]))
+            except ValueError as exc:
+                raise RenderError("RC number in upstream tag is too large") from exc
+    return f"rc{highest + 1}"
+
+
+def tag_reads(loaded: dict[str, Any]) -> list[dict[str, str]]:
+    """Plan one vetted read per distinct wave or component prefix."""
+    meta = loaded.get("metadata") if isinstance(loaded, dict) else None
+    if not isinstance(meta, dict) or not meta.get("wave_tag") or not meta.get("release_components"):
+        raise RenderError("resolve-tags requires a wave_tag and release_components")
+    wave = meta["wave_tag"]
+    components = meta["release_components"]
+    if not isinstance(wave, str) or not _valid_git_tag(wave) or not isinstance(components, list):
+        raise RenderError("invalid wave_tag or release_components")
+    prefixes = [wave]
+    for entry in components:
+        if not isinstance(entry, dict) or not isinstance(entry.get("rc_tag"), str):
+            raise RenderError("each release component needs an rc_tag")
+        tag = entry["rc_tag"]
+        if entry.get("rc_number") == "auto":
+            if tag.count("<rcN>") != 1 or not _valid_git_tag(tag.replace("<rcN>", "rc1")):
+                raise RenderError("auto requires a valid rc_tag with exactly one <rcN>")
+            prefixes.append(tag.partition("<rcN>")[0] + "rc")
+        else:
+            if not _valid_git_tag(tag):
+                raise RenderError(f"invalid component tag {tag!r}")
+            prefixes.append(tag)
+
+    # Prefixes must be accepted by vetted-ops' ref parameter for the tags read.
+    for prefix in prefixes:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,200}", prefix):
+            raise RenderError(f"unsupported tags read prefix {prefix!r}")
+    return [{"prefix": prefix, "file": f"{i}.txt"} for i, prefix in enumerate(dict.fromkeys(prefixes))]
+
+
+def resolve_tags(loaded: dict[str, Any], refs: dict[str, str]) -> dict[str, Any]:
+    """Freeze a wave's RC numbers from the complete set of successful upstream reads."""
+    existing: set[str] = set()
+    for read in tag_reads(loaded):
+        prefix = read["prefix"]
+        if prefix not in refs:
+            raise RenderError(f"missing tags read for {prefix!r}")
+        existing.update(_parse_tags(refs[prefix], prefix))
+
+    meta = loaded["metadata"]
+    components = meta["release_components"]
+    resolved = []
+    for entry in components:
+        if entry.get("rc_number") == "auto":
+            pattern = entry["rc_tag"]
+            rc = _next_rc(pattern, existing)
+            entry = entry | {"rc_number": rc, "rc_tag": pattern.replace("<rcN>", rc)}
+        resolved.append(entry)
+    result = loaded | {"metadata": meta | {"release_components": resolved}}
+    # Recheck the complete set after substitution, including collisions with fixed tags.
+    cut = RcCut.from_load(result)
+    for tag in cut.release_tags:
+        if tag in existing:
+            raise RenderError(f"upstream tag {tag!r} already exists")
+    return result
 
 
 def tag_exists(refs: str, tag: str) -> bool | None:

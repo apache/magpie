@@ -486,6 +486,94 @@ def _wave_with(component: dict[str, str], *, wave_tag: str = "providers/2026-12-
     return data
 
 
+def _auto_wave() -> dict[str, Any]:
+    return _wave_with({"name": "core", "version": "1.2", "rc_number": "auto", "rc_tag": "core/1.2-<rcN>"})
+
+
+def test_wave_reads_are_scoped_to_each_pattern() -> None:
+    data = _auto_wave()
+    data["metadata"]["release_components"].append(
+        {"name": "extras", "version": "1.2", "rc_number": "auto", "rc_tag": "core/1.2-<rcN>-extras"}
+    )
+    assert len(render.tag_reads(data)) == 2
+    refs = {
+        "providers/2026-12-21": "refs/tags/providers/2026-12-21-preview\n",
+        "core/1.2-rc": (
+            "refs/tags/core/1.2-rc1\nrefs/tags/core/1.2-rc1\nrefs/tags/core/1.2-rc08\n"
+            "refs/tags/core/1.2-rc7-extras\nrefs/tags/core/1.2-rc99-extras-dev\n"
+        ),
+    }
+    resolved = render.resolve_tags(data, refs)
+    assert render.RcCut.from_load(resolved).release_tags == [
+        "providers/2026-12-21",
+        "core/1.2-rc2",
+        "core/1.2-rc8-extras",
+    ]
+    assert data["metadata"]["release_components"][0]["rc_number"] == "auto"
+
+
+@pytest.mark.parametrize(
+    ("contents", "error"),
+    [
+        (None, "1.txt"),
+        ("gh: request failed", "refs/tags/"),
+        ("refs/tags/core/1.3-rc1", "core/1.2-rc"),
+        ("refs/tags/core/1.2-rc2\nerror", "refs/tags/"),
+    ],
+)
+def test_cli_wave_rejects_missing_or_bad_reads(
+    tmp_path: Path, capsys, contents: str | None, error: str
+) -> None:
+    src = tmp_path / "input.json"
+    src.write_text(json.dumps(_auto_wave()), encoding="utf-8")
+    (tmp_path / "0.txt").touch()
+    if contents is not None:
+        (tmp_path / "1.txt").write_text(contents, encoding="utf-8")
+    assert main(["rc-cut", "resolve-tags", "--load", str(src), "--refs-dir", str(tmp_path)]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert not out["ok"] and error in out["refused"] and "metadata" not in out
+
+
+@pytest.mark.parametrize(
+    ("wave_refs", "manual_refs", "manual_tag", "error"),
+    [
+        ("refs/tags/providers/2026-12-21", "", "cli/1.2-rc1", "already exists"),
+        ("", "refs/tags/cli/1.2-rc1", "cli/1.2-rc1", "already exists"),
+        ("", "", "core/1.2-rc1", "must be unique"),
+    ],
+)
+def test_wave_never_renumbers_a_fixed_tag(
+    wave_refs: str, manual_refs: str, manual_tag: str, error: str
+) -> None:
+    data = _auto_wave()
+    data["metadata"]["release_components"].append(
+        {"name": "cli", "version": "1.2", "rc_number": "rc1", "rc_tag": manual_tag}
+    )
+    refs = {"providers/2026-12-21": wave_refs, "core/1.2-rc": "", manual_tag: manual_refs}
+    with pytest.raises(render.RenderError, match=error):
+        render.resolve_tags(data, refs)
+
+
+def test_wave_requires_every_read_and_supported_prefixes() -> None:
+    data = _auto_wave()
+    with pytest.raises(render.RenderError, match="missing tags read"):
+        render.resolve_tags(data, {"providers/2026-12-21": ""})
+    data["metadata"]["wave_tag"] = "providers/#preview"
+    with pytest.raises(render.RenderError, match="unsupported tags read prefix"):
+        render.tag_reads(data)
+
+
+def test_wave_cannot_render_auto_or_discover_a_fixed_pattern() -> None:
+    data = _auto_wave()
+    with pytest.raises(render.RenderError, match="resolve-tags"):
+        render.RcCut.from_load(data)
+    data["metadata"]["release_components"][0]["rc_tag"] = "core/1.2-rc1"
+    with pytest.raises(render.RenderError, match="exactly one"):
+        render.tag_reads(data)
+    with pytest.raises(render.RenderError, match="wave_tag"):
+        render.tag_reads(loaded())
+
+
 def test_wave_rejects_duplicate_component_names() -> None:
     component = {
         "name": "amazon",

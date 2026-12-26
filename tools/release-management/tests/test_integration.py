@@ -98,6 +98,79 @@ def _rmc(values: dict[str, Any]) -> str:
     return "# Release management\n\n| Key | Value |\n|---|---|\n" + "\n".join(rows) + "\n"
 
 
+def test_discover_wave_tags_from_config_through_step_4(tmp_path: Path, capsys) -> None:
+    config = tmp_path / ".apache-magpie-overrides"
+    config.mkdir()
+    (config / "release-management-config.md").write_text(_rmc(RMC), encoding="utf-8")
+    build = BUILD.replace(
+        "| `export_ignore_reviewed`", "| `wave_tag` | `wave/<version>` | |\n| `export_ignore_reviewed`"
+    )
+    build += """
+## Release components
+
+```yaml
+release_components:
+  - name: core
+    version: 1.2.0
+    rc_number: auto
+    rc_tag: core/<version><rcN>
+  - name: docs
+    version: 2.0.0
+    rc_number: auto
+    rc_tag: docs/<version>-<rcN>-src
+  - name: cli
+    version: 3.0.0
+    rc_number: rc2
+    rc_tag: cli/<version>-<rcN>
+```
+"""
+    (config / "release-build.md").write_text(build, encoding="utf-8")
+    args = [
+        "--project-root",
+        str(tmp_path),
+        "--user-config",
+        str(tmp_path / "none"),
+        "--skill",
+        "rc-cut",
+        "2026-12-21",
+    ]
+    assert release_config_cli.run(["preflight", *args])["ok"]
+    raw = release_config_cli.run(["load", *args])
+    src = tmp_path / "input.json"
+    src.write_text(json.dumps(raw), encoding="utf-8")
+    command = ["rc-cut", "resolve-tags", "--load", str(src)]
+    assert main(command) == 0
+    reads = json.loads(capsys.readouterr().out)["tag_reads"]
+    assert [read["prefix"] for read in reads] == [
+        "wave/2026-12-21",
+        "core/1.2.0rc",
+        "docs/2.0.0-rc",
+        "cli/3.0.0-rc2",
+    ]
+    for read, refs in zip(
+        reads,
+        [
+            "",
+            "refs/tags/core/1.2.0rc10\nrefs/tags/core/1.2.0rc2\nrefs/tags/core/1.2.0rc21-test\n",
+            "refs/tags/docs/2.0.0-rc7\n",
+            "refs/tags/cli/3.0.0-rc20\n",
+        ],
+        strict=True,
+    ):
+        (tmp_path / read["file"]).write_text(refs, encoding="utf-8")
+    assert main([*command, "--refs-dir", str(tmp_path)]) == 0
+    resolved = json.loads(capsys.readouterr().out)
+    wave = render.RcCut.from_load(resolved, upstream="apache/foo", project="foo")
+    tags = ["wave/2026-12-21", "core/1.2.0rc11", "docs/2.0.0-rc1-src", "cli/3.0.0-rc2"]
+    assert render.step2(wave)["release_tags"] == tags
+    comment = render.step4(wave)["comment"]
+    for tag in tags[1:]:
+        assert f"releases/tag/{tag}" in comment
+    assert raw["metadata"]["release_components"][0]["rc_number"] == "auto"
+    with pytest.raises(render.RenderError):
+        render.RcCut.from_load(raw)
+
+
 def test_rc_cut_renders_from_a_real_load(tmp_path: Path) -> None:
     config = tmp_path / ".apache-magpie-overrides"
     config.mkdir()

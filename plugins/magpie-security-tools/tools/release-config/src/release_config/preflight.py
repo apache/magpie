@@ -278,12 +278,18 @@ def _release_components(result: Result, cfg: Loaded, wave: str | None) -> list[d
         names.append(name)
         if not _valid_component_version(component_version):
             result.block(f"release component {name!r} has invalid version {component_version!r}")
-        if not versions.RC.fullmatch(component_rc):
-            result.block(f"release component {name!r} has invalid rc_number {component_rc!r}")
-        tag = _render(template, component_version, component_rc)
-        if not isinstance(tag, str) or not _valid_git_tag(tag):
-            result.block(f"release component {name!r} has invalid git tag ref {tag!r}")
-            tag = str(tag)
+        if component_rc == "auto":
+            # Keep the RC slot until rc-cut has the upstream tag reads.
+            tag = template.replace("<version>", component_version)
+            if "<version>" not in template or tag.count("<rcN>") != 1 or not _valid_git_tag(tag.replace("<rcN>", "rc1")):
+                result.block(f"release component {name!r} needs a valid rc_tag with <version> and exactly one <rcN> for auto")
+        else:
+            if not versions.RC.fullmatch(component_rc):
+                result.block(f"release component {name!r} has invalid rc_number {component_rc!r}")
+            tag = _render(template, component_version, component_rc)
+            if not isinstance(tag, str) or not _valid_git_tag(tag):
+                result.block(f"release component {name!r} has invalid git tag ref {tag!r}")
+                tag = str(tag)
         resolved.append(
             {
                 "name": name,
