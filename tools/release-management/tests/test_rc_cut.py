@@ -114,7 +114,91 @@ def test_step2_case_1_svnpubsub_sha512() -> None:
     assert (
         'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "2.12.0-rc1")"' in out["section_2_build_command"]
     )
-    assert out["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    assert '  -m "Release 2.12.0 RC1" \\' in out["section_1_tag_commands"].splitlines()
+
+
+@pytest.mark.parametrize("branch", [None, "", "release/../main", "v{X}-{Y}-stable", "<branch>"])
+def test_step2_requires_a_concrete_release_branch(branch: str | None) -> None:
+    c = cut()
+    c.meta["release_branch"] = branch
+    with pytest.raises(render.RenderError, match="--release-branch"):
+        render.step2(c)
+
+
+@pytest.mark.parametrize("remote", ["--all", "<upstream>", "origin\n"])
+def test_step2_rejects_invalid_upstream_remote(remote: str) -> None:
+    with pytest.raises(render.RenderError, match="git_upstream_remote"):
+        render.step2(cut(remote=remote))
+
+
+@pytest.mark.parametrize(
+    "scenario", ["match", "missing", "suffix", "different", "atr-failure", "sign-failure"]
+)
+def test_step2_checks_the_live_release_tip_before_signing(tmp_path: Path, scenario: str) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ],
+            cwd=tmp_path,
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+
+    git("init", "-b", "main")
+    git("commit", "--allow-empty", "-m", "first")
+    git("remote", "add", "apache", ".")
+    branch = "release/2.12"
+    if scenario == "suffix":
+        git("branch", f"other/refs/heads/{branch}")
+    elif scenario != "missing":
+        git("branch", branch)
+    if scenario == "different":
+        git("commit", "--allow-empty", "-m", "local change")
+    c = cut(remote="apache", signing_mode="ci-automated" if scenario == "atr-failure" else "rm-key")
+    c.meta["release_branch"] = branch
+    commands = render.step2(c)["section_1_tag_commands"]
+    # Read real refs. Record signing and pushing without touching keys or publishing tags.
+    shell = r"""
+atr() { return 1; }
+git() {
+    case "$1" in
+        tag) echo "$*"; [ "$scenario" != sign-failure ] ;;
+        push) echo "$*" ;;
+        *) command git "$@" ;;
+    esac
+}
+"""
+    result = subprocess.run(
+        ["sh", "-c", f"scenario={scenario}\n" + shell + commands],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+    )
+    if scenario == "match":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == [
+            f"tag -s 2.12.0-rc1 -m Release 2.12.0 RC1 {git('rev-parse', 'HEAD')}",
+            "push apache 2.12.0-rc1",
+        ]
+    else:
+        assert result.returncode != 0
+        if scenario == "sign-failure":
+            assert result.stdout.startswith("tag ") and "push " not in result.stdout
+        else:
+            assert not result.stdout
+        if scenario in {"missing", "different", "suffix"}:
+            assert f"refs/heads/{branch}" in result.stderr
 
 
 def test_step2_case_2_sha512_and_sha256() -> None:
@@ -430,6 +514,7 @@ def test_date_named_wave_tags_each_component_and_builds_source_from_wave_tag() -
     assert "git tag -s providers/2026-12-21" in out["section_1_tag_commands"]
     assert "git tag -s providers-amazon/9.0.0rc2" in out["section_1_tag_commands"]
     assert "git tag -s providers-google/10.1.0rc1" in out["section_1_tag_commands"]
+    assert out["section_1_tag_commands"].count('  "$rc_commit" || exit 1') == len(wave.release_tags)
     assert out["section_1_tag_commands"].count("git push ") == 1
     assert '--ref "providers/2026-12-21"' in out["section_2_build_command"]
 
@@ -950,7 +1035,7 @@ def test_atr_project_changes_every_atr_command_and_nothing_else() -> None:
     assert out["atr_project_check"] == "atr release list airflow-providers"
     assert all("airflow-providers 2.12.0" in command for command in commands)
     assert "airflow 2.12.0" not in "\n".join(commands)
-    assert render.step2(c)["section_1_tag_commands"].splitlines()[1] == '  -m "Release 2.12.0 RC1" \\'
+    assert '  -m "Release 2.12.0 RC1" \\' in render.step2(c)["section_1_tag_commands"].splitlines()
     ci_cut = cut(signing_mode="ci-automated", vote_backend="atr", config=config)
     assert render.step2(ci_cut)["atr_project_check"] == "atr release list airflow-providers"
     ci = render.step2c(ci_cut)["trigger_commands"]

@@ -60,23 +60,23 @@ def _valid_component_version(value: str) -> bool:
     )
 
 
-def _valid_git_tag(tag: str) -> bool:
-    """Apply git-check-ref-format's tag-ref rules without invoking Git."""
+def _valid_git_ref_name(name: str) -> bool:
+    """Apply git-check-ref-format's ref rules without invoking Git."""
     if (
-        not tag
-        or tag.startswith(("/", "-"))
-        or tag.endswith(("/", "."))
-        or "//" in tag
-        or ".." in tag
-        or "@{" in tag
-        or "\\" in tag
-        or "<" in tag
-        or ">" in tag
-        or any(char.isspace() or char in "~^:?*[" for char in tag)
-        or _has_control(tag)
+        not name
+        or name.startswith(("/", "-"))
+        or name.endswith(("/", "."))
+        or "//" in name
+        or ".." in name
+        or "@{" in name
+        or "\\" in name
+        or "<" in name
+        or ">" in name
+        or any(char.isspace() or char in "~^:?*[" for char in name)
+        or _has_control(name)
     ):
         return False
-    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in tag.split("/"))
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in name.split("/"))
 
 
 def _reject_unresolved(rendered: str, *, field: str) -> str:
@@ -189,7 +189,7 @@ class RcCut:
                 raise RenderError(
                     f"release component {component['name']!r} has invalid rc_number {component['rc_number']!r}"
                 )
-            if not _valid_git_tag(component["rc_tag"]):
+            if not _valid_git_ref_name(component["rc_tag"]):
                 raise RenderError(
                     f"release component {component['name']!r} has invalid git tag ref {component['rc_tag']!r}"
                 )
@@ -206,7 +206,7 @@ class RcCut:
     def release_tags(self) -> list[str]:
         """Every tag Step 0 must check and Step 2 must create."""
         tags = [self.tag, *(entry["rc_tag"] for entry in self.components)]
-        if not _valid_git_tag(self.tag):
+        if not _valid_git_ref_name(self.tag):
             raise RenderError(f"wave_tag has invalid git tag ref {self.tag!r}")
         if len(tags) != len(set(tags)):
             raise RenderError("wave_tag and component rc_tag values must be unique")
@@ -393,11 +393,31 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
     return lines[:-1]
 
 
-def step2(cut: RcCut) -> dict[str, Any]:
-    """Step 2: tag, build, sign and checksum commands."""
-    # The CI release workflow always uploads to ATR, whatever the backends say.
-    atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
-    tag_lines: list[str] = []
+def _tag_commands(cut: RcCut, atr_project_check: str) -> str:
+    """Check the live branch tip in the RM's shell and pin every tag to that commit."""
+    branch = cut.meta.get("release_branch")
+    if not isinstance(branch, str) or not _valid_git_ref_name(branch) or re.search(r"\{[XYZ]\}", branch):
+        raise RenderError(
+            "set release_branch_base or pass --release-branch to resolve a valid release branch"
+        )
+    if cut.remote.startswith("-") or _has_control(cut.remote) or "<" in cut.remote or ">" in cut.remote:
+        raise RenderError("set git_upstream_remote to a concrete Git remote")
+    tag_lines = ["# Run this block as a unit. Stop before building if it fails.", "("]
+    if atr_project_check:
+        tag_lines.append(f"{atr_project_check} || exit 1")
+    # ls-remote patterns can also match the tail of a longer ref. Match the full record.
+    tag_lines += [
+        f"release_ref={w('refs/heads/' + branch)}",
+        "rc_commit=$(git rev-parse --verify 'HEAD^{commit}') || exit 1",
+        f'upstream_tip=$(git ls-remote --exit-code --refs -- {w(cut.remote)} "$release_ref") || {{',
+        '  echo "Cannot read $release_ref from the upstream remote" >&2',
+        "  exit 1",
+        "}",
+        """if [ "$upstream_tip" != "$(printf '%s\\t%s' "$rc_commit" "$release_ref")" ]; then""",
+        '  echo "HEAD does not match the upstream tip of $release_ref" >&2',
+        "  exit 1",
+        "fi",
+    ]
     for tag in cut.release_tags:
         component = next((entry for entry in cut.components if entry["rc_tag"] == tag), None)
         message = (
@@ -410,17 +430,18 @@ def step2(cut: RcCut) -> dict[str, Any]:
         tag_lines += [
             f"git tag -s {w(tag)} \\",
             f"  -m {dq(message)} \\",
-            "  HEAD",
+            '  "$rc_commit" || exit 1',
         ]
     tag_lines.append(f"git push {w(cut.remote)} " + " ".join(w(tag) for tag in cut.release_tags))
-    if atr_project_check:
-        tag_lines = [
-            "# Confirm the ATR project exists first. Stop here and stage nothing if this fails.",
-            atr_project_check,
-            "",
-            *tag_lines,
-        ]
-    tag_cmds = "\n".join(tag_lines)
+    tag_lines.append(")")
+    return "\n".join(tag_lines)
+
+
+def step2(cut: RcCut) -> dict[str, Any]:
+    """Step 2: tag, build, sign and checksum commands."""
+    # The CI release workflow always uploads to ATR, whatever the backends say.
+    atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
+    tag_cmds = _tag_commands(cut, atr_project_check)
     build = "\n".join([*_source_block(cut), "", *_convenience_blocks(cut)])
     warnings = []
     fmt = str(cut.meta.get("source_archive_format") or "tar.gz")
