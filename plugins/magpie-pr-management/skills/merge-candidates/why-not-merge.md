@@ -3,20 +3,20 @@
 
 ## Why the skill does not merge (Agentic Autonomous)
 
-The framework's [`docs/labels-and-capabilities.md`](../../../../docs/labels-and-capabilities.md)
-defines `mode:Autonomous` as *"narrowly-scoped auto-merge (off until
-Triage/Mentoring/Drafting run 2 quarters)"*. A per-PR-confirmed merge of a
-trivial PR is precisely narrowly-scoped auto-merge — it is Agentic Autonomous,
-not a loophole around it. The framework chose to hold Agentic Autonomous back
-until the Triage, Mentoring, and Drafting modes have demonstrated two quarters of
-safe operation. This skill respects that decision: it ships the **Triage-mode
-identification half** (sweep the queue, classify, propose for human action —
-`capability:triage`) and stops at the boundary. The merge stays a manual
-maintainer action.
+[Agentic Autonomous](../../../../docs/modes.md#agentic-autonomous) is off.
+This skill operates in **Agentic Triage** (`capability:triage`). It finds
+and classifies candidates and proposes them to a maintainer. When `enable_approve`
+is set, it can submit an [`APPROVE` review](actions/approve.md) only after
+the maintainer confirms that individual PR by index.
+The maintainer performs the merge.
 
-When the governance gate lifts, a merge action belongs in a **separate,
-explicitly Mode-D-labelled change** (its own skill or a gated sub-action) with
-its own safety protocol — live gate re-verification immediately before merge,
-head-SHA optimistic lock, branch-protection respect (no `--admin`, no force),
-per-PR confirmation, never batch, and session-history logging. That change is
-out of scope here and must not be smuggled in under `capability:triage`.
+Even when Agentic Autonomous is enabled, a maintainer must confirm every
+merge. [RFC-AI-0004, Principle 1](../../../../docs/rfcs/RFC-AI-0004.md#agentic-autonomous-autonomous-analysis-confirmed-merges)
+allows one confirmation for similar changes reviewed together, provided
+each change is listed and the maintainer can remove any of them.
+
+A merge action would require a **separate `mode:Autonomous` change** with
+its own safety protocol, including a live check of the gates immediately
+before merge, a head-SHA optimistic lock, respect for branch protection
+(no `--admin`, no force), and a record of who confirmed each merge in the
+session history.

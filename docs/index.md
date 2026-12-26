@@ -46,7 +46,7 @@ Five **modes** describe what the agent can do, from low-risk to high:
 | **Agentic Mentoring** | Help contributors with conventions, point to examples | Experimental |
 | **Agentic Drafting** | Write a code fix or a PR for you to review | Stable (security) |
 | **Agentic Pairing** | Self-review your own code before submitting | Experimental |
-| **Agentic Autonomous** | Merge trivial changes without human review | Off (deliberately) |
+| **Agentic Autonomous** | Propose routine changes for merge, with each merge confirmed by a maintainer | Off (deliberately) |
 
 Each project picks the modes that fit. You can run just Agentic Triage and nothing else.
 
