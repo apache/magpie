@@ -23,7 +23,7 @@ import shlex
 import subprocess
 import sys
 
-from .. import ALLOW_EXIT, evaluate, find_program
+from .. import ALLOW_EXIT, DENY_EXIT, emit, evaluate, find_program, writable
 
 # Read-only commands the Copilot adapter answers ``allow`` for, so they never
 # prompt (PRINCIPLES.md §1, "Avoiding prompt fatigue"). Matching is on parsed
@@ -446,8 +446,9 @@ def _copilot_command(event: dict[str, object]) -> tuple[str, str | None] | None:
     return args["command"], cwd if isinstance(cwd, str) else None
 
 
-def _copilot_emit(decision: str, reason: str) -> None:
-    json.dump(
+def _copilot_emit(decision: str, reason: str) -> bool:
+    reason = writable(reason)
+    text = json.dumps(
         {
             "permissionDecision": decision,
             "permissionDecisionReason": reason,
@@ -457,9 +458,8 @@ def _copilot_emit(decision: str, reason: str) -> None:
                 "permissionDecisionReason": reason,
             },
         },
-        sys.stdout,
     )
-    sys.stdout.write("\n")
+    return emit("stdout", text + "\n")
 
 
 def copilot_main() -> int:
@@ -484,7 +484,7 @@ def copilot_main() -> int:
     verdict = evaluate(command, cwd, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
-        _copilot_emit("deny", reason)
-    elif copilot_read_only(command, cwd):
+        return ALLOW_EXIT if _copilot_emit("deny", reason) else DENY_EXIT
+    if copilot_read_only(command, cwd):
         _copilot_emit("allow", "magpie: read-only command")
     return ALLOW_EXIT

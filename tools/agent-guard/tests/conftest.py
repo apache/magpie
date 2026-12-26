@@ -27,6 +27,13 @@ candidate wins, what authorises a `--policy-from` directory, what is refused.
 So, on such a platform only, the reader is replaced by a stand-in with the same
 contract minus the race-freedom — a symlink on the path or a non-regular file
 is refused, a missing file is `None`. On POSIX this file changes nothing.
+
+Every test also starts without the inherited variables the guards read as the
+shell's own (see `split_segments`): a developer's exported function,
+`SHELLOPTS`, `CDPATH` or `GH_REPO` would otherwise change what a line runs.
+It also starts without the variables that move `gh`'s configuration
+(`XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, ...), which the public-surface guard
+reads as removing trust; CI runners set `XDG_CONFIG_HOME`.
 """
 
 from __future__ import annotations
@@ -44,7 +51,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_guard import policy_source
+from agent_guard import REPOSITORY_SELECTING_ENV_VARS, policy_source
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LAUNCHER = REPO_ROOT / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
@@ -86,6 +93,24 @@ def stand_in_reader(module):
 def policy_reader_stand_in():
     """`stand_in_reader`, or ``None`` where the real descriptor walk runs."""
     return None if DESCRIPTOR_WALK else stand_in_reader
+
+
+@pytest.fixture(autouse=True)
+def _shell_environment(monkeypatch):
+    """Clear what bash would take from the environment the hook inherits."""
+    for name in (
+        *REPOSITORY_SELECTING_ENV_VARS,
+        "CDPATH",
+        "BASH_ENV",
+        "ENV",
+        "SHELLOPTS",
+        "GH_CONFIG_DIR",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "XDG_CONFIG_HOME",
+        *(name for name in os.environ if name.startswith("BASH_FUNC_")),
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)

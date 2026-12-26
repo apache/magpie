@@ -85,6 +85,8 @@ reads = [
   "docs/**/*.md",
   "plugins/*/skills/**/*.md",
   "plugins/magpie-setup/templates/*.md",
+  "tools/agent-guard/src/agent_guard/forbidden_terms.py",
+  "tools/agent-guard/tests/public-surface-corpus.json",
   "tools/agent-isolation/shipped-hashes.json",
   "skills/**/*.md",
   "tools/*/README.md",
