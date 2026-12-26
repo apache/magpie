@@ -48,3 +48,8 @@ Then run the same allow and denial probes through the active OpenCode session.
 Offer `sandbox-lint --opencode` and `permission-audit audit-opencode` on `opencode.json`.
 Report static and live checks separately, including any checks not run and the documented limits: Magpie adds no OS-level sandbox, and the plugin inspects `bash` and `shell` commands only.
 Do not require Claude configuration; then stop before the Claude-specific checks below.
+
+When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md): check that the `pre_bash` hook is registered in `~/.freehand/config.json`, that `magpie-python` is installed, and that the guard engine is [staged for Freehand](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot) under `~/.local/share/apache-magpie/freehand/agent-guard/` (or `MAGPIE_AGENT_GUARD_SRC` is set for framework development).
+Magpie provides no OS-level sandbox or `freehand-iso` wrapper for Freehand, so report external container or VM isolation as a **manual check (not run)** (for example, confirming a denied read of `~/.freehand/auth.json` inside the adopter's container or VM) so a green report never implies untested isolation.
+Report static and live checks separately, including any checks not run and the documented limit: Freehand has no built-in sandbox or approval prompt, so running it outside an adopter-supplied container or VM is unsupported.
+Do not require Claude configuration; then stop before the Claude-specific checks below.

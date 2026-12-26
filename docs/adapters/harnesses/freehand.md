@@ -9,6 +9,7 @@
   - [Harness contract](#harness-contract)
   - [Skill loading](#skill-loading)
   - [Trust and security boundary](#trust-and-security-boundary)
+  - [Privacy-LLM](#privacy-llm)
   - [Spec-loop runner](#spec-loop-runner)
   - [Known limitations](#known-limitations)
   - [Upstream references](#upstream-references)
@@ -40,6 +41,11 @@ Freehand reads `AGENTS.md` (from repo root down to `cwd`) and `SKILL.md` directo
 ## Trust and security boundary
 
 Freehand has **no built-in sandbox and no approval prompt**: commands run directly with the caller's permissions. It supports a `pre_bash` hook in `~/.freehand/config.json` that sees each command first and can refuse it, and stores credentials in `~/.freehand/auth.json` (mode `0600`). Register the [fail-closed hook recipe](../../../tools/agent-guard/README.md#freehand) and [stage its engine](../../setup/staged-guard-engine.md#freehand-without-a-snapshot) under `~/.local/share/apache-magpie/freehand/agent-guard/`; `MAGPIE_AGENT_GUARD_SRC` is an override for framework development. Run Freehand inside a container or VM using [`tools/agent-isolation`](../../../tools/agent-isolation/) and the [vetted-operations contract](vetted-operations.md).
+
+## Privacy-LLM
+
+Freehand is a harness, not a model provider.
+The model it calls must be one approved in [`tools/privacy-llm/models.md`](../../../tools/privacy-llm/models.md) or `<project-config>/privacy-llm.md`.
 
 ## Spec-loop runner
 
