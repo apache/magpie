@@ -18,6 +18,8 @@
 """Lifecycle and dispatch through a local fixture. No credentials or external services."""
 
 import argparse
+import dataclasses
+import http.client
 import json
 import os
 import socket
@@ -33,7 +35,7 @@ from urllib.request import HTTPRedirectHandler, Request
 import pytest
 
 from vetted_ops import agent_identity as identity
-from vetted_ops import cli, identity_cli, identity_http, ops
+from vetted_ops import cli, git_ops, identity_cli, identity_http, ops
 
 AUDIENCE = "https://internal.example:443"
 OP = "osv-get-vuln"
@@ -194,7 +196,7 @@ def test_refuse_ambiguous_audience_before_contacting_adapter(monkeypatch, url):
         identity_http.attach(Request(url), OP)
 
 
-@pytest.mark.parametrize("error", ["http", "url", "timeout", None])
+@pytest.mark.parametrize("error", ["http", "url", "timeout", "protocol", "read", None])
 def test_echoed_assertion_is_not_returned_to_the_agent(monkeypatch, capsys, error):
     monkeypatch.setenv(identity.INSTANCE, "session-1")
     monkeypatch.setattr(identity_http.time, "time", lambda: 1000)
@@ -202,6 +204,12 @@ def test_echoed_assertion_is_not_returned_to_the_agent(monkeypatch, capsys, erro
 
     def echo(req, timeout):
         token = req.get_header("X-magpie-identity")
+        if error == "protocol":
+            raise http.client.BadStatusLine(token)
+        if error == "read":
+            response = BytesIO()
+            monkeypatch.setattr(response, "read", Mock(side_effect=ConnectionResetError(token)))
+            return response
         if error == "url":
             raise cli.urllib.error.URLError(token)
         if error == "timeout":
@@ -215,3 +223,57 @@ def test_echoed_assertion_is_not_returned_to_the_agent(monkeypatch, capsys, erro
     assert cli._run_http({"url": AUDIENCE}, operation=OP, body=None, sink=sink) == cli.EXIT_COMMAND
     assert not sink
     assert "fixture.assertion" not in str(capsys.readouterr())
+
+
+@pytest.mark.parametrize("operation", ["body-field-get", "wiki-page-get"])
+def test_identity_refusal_stops_preview_before_remote_read(monkeypatch, operation):
+    monkeypatch.setenv(identity.INSTANCE, "session-1")
+    exchange = Mock(side_effect=identity.IdentityError)
+    monkeypatch.setattr(identity, "_exchange", exchange)
+    op = ops.resolve(operation)
+    if op.backend == "wiki":
+        command = cli.wiki.WikiPlan(operation, "owner/repo")
+    else:
+        command = cli.procedures.Plan(operation, "owner/repo", Mock())
+    monkeypatch.setattr(cli, "_run_wiki", Mock(side_effect=AssertionError("read wiki")))
+    monkeypatch.setattr(cli, "_run_procedure", Mock(side_effect=AssertionError("read tracker")))
+    args = argparse.Namespace(dry_run=True, save=None)
+    assert cli._dispatch(op, command, {}, None, args, Mock()) == cli.EXIT_POLICY
+    exchange.assert_called_once_with(
+        event="dispatch", instance_id="session-1", operation=operation, audience=None
+    )
+
+
+def test_translated_preview_only_prints(monkeypatch):
+    monkeypatch.setenv(identity.INSTANCE, "session-1")
+    monkeypatch.setattr(identity, "_endpoint", lambda: pytest.fail("contacted adapter"))
+    op = ops.resolve("body-field-get")
+    call = cli.tracker_backends.BackendCall(["uv", "run", "example"], op.name)
+    args = argparse.Namespace(dry_run=True, save=None)
+    assert cli._dispatch(op, call, {}, None, args, Mock()) == cli.EXIT_OK
+
+
+@pytest.mark.parametrize(("operation", "dry_run"), [("git-push-branch", False), ("git-push-pr-head", True)])
+def test_git_binds_before_running_an_approved_operation(monkeypatch, operation, dry_run):
+    monkeypatch.setenv(identity.INSTANCE, "session-1")
+    op = git_ops.OPS[operation]
+    run = Mock(return_value="ok")
+    monkeypatch.setitem(git_ops.OPS, operation, dataclasses.replace(op, run=run))
+    config = Mock()
+    config.ops_for.return_value = {operation}
+    monkeypatch.setattr(git_ops, "load", lambda **kwargs: config)
+    monkeypatch.setattr(git_ops, "git_policy", lambda cfg: Mock())
+    exchange = Mock(side_effect=identity.IdentityError)
+    monkeypatch.setattr(identity, "_exchange", exchange)
+    argv = ["--caller", "fixture", operation, *["example" for _ in op.params]]
+    if dry_run:
+        argv.insert(0, "--dry-run")
+    assert git_ops.main(argv, git=Mock()) == git_ops.EXIT_POLICY
+    exchange.assert_called_once_with(
+        event="dispatch", instance_id="session-1", operation=operation, audience=None
+    )
+    run.assert_not_called()
+    exchange.side_effect = None
+    exchange.return_value = REPLY
+    assert git_ops.main(argv, git=Mock()) == git_ops.EXIT_OK
+    run.assert_called_once()

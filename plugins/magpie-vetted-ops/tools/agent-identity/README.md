@@ -88,8 +88,11 @@ Echo the instance ID with its principal. The adapter receives no prompt, body, p
 {"ok":true,"principal_id":"p42","instance_id":"s2"}
 ```
 
-- **Dispatch** runs after catalogue validation, including for individual batch entries.
-  Dry runs skip the hook. Subprocess operations send a null audience and get no credential.
+- **Dispatch** runs after catalogue validation, including for Git, cloud and individual batch entries.
+  Previews that only print a command skip the hook. Procedure and wiki previews still read remote
+  state, and approved Git previews can query the forge, so those bind the instance before execution.
+  A refused batch entry stops before sending a request and can resume at that entry.
+  Subprocess operations send a null audience and get no credential.
   Only a native HTTPS read can receive an optional `credential` object.
   The adapter must limit this to explicitly approved internal services and bind the assertion to the
   person, instance, exact HTTPS origin including port, operation and expiry.

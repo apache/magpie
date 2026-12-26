@@ -54,6 +54,7 @@ cannot verify TLS) while its writes keep their confirmation.
 
 import argparse
 import functools
+import http.client
 import json
 import os
 import re
@@ -639,12 +640,7 @@ def main(
         # discovered, approved one. A translated tracker call only prints.
         # The approval is the one `load` decided for the bytes this config was
         # parsed from; the policy file is never read a second time.
-        if (
-            args.dry_run
-            and op.backend in ("procedure", "wiki")
-            and not isinstance(command, tracker_backends.BackendCall)
-            and not config.approved
-        ):
+        if args.dry_run and _preview_reads(op, command) and not config.approved:
             if args.config is not None:
                 raise ConfigError(
                     f"--config is not accepted for a dry run of {op.name!r}, which still runs its reads; "
@@ -803,6 +799,11 @@ def _approval_status(args: argparse.Namespace, prog: str) -> int:
     return EXIT_OK
 
 
+def _preview_reads(op: ops_mod.Op, command: object) -> bool:
+    """Only native procedure and wiki previews run reads under the approved policy."""
+    return op.backend in ("procedure", "wiki") and not isinstance(command, tracker_backends.BackendCall)
+
+
 def _dispatch(
     op: ops_mod.Op,
     command: object,
@@ -812,19 +813,20 @@ def _dispatch(
     config: Config,
 ) -> int:
     """Run a validated operation and return the dispatcher's exit code."""
-    if not args.dry_run and op.backend != "http-read":
+    # A batch hands each entry its own retry state. A refusal here precedes every request.
+    retry: transient.Retry | None = getattr(args, "retry", None)
+    executes = not args.dry_run or _preview_reads(op, command)
+    if executes and op.backend != "http-read":
         try:
             agent_identity.bind("dispatch", op.name)
         except agent_identity.IdentityError:
+            if retry is not None:
+                retry.not_sent = True
             print("vetted-op: identity adapter refused dispatch", file=sys.stderr)
             return EXIT_POLICY
 
     if isinstance(command, tracker_backends.BackendCall):
         return _run_backend(command, body, dry_run=args.dry_run, save=args.save, config=config)
-
-    # A batch hands each entry a `transient.Retry`: its gh calls are retried when
-    # they fail before a request left this machine, and never otherwise.
-    retry: transient.Retry | None = getattr(args, "retry", None)
 
     if op.backend == "procedure":
         if not isinstance(command, procedures.Plan):
@@ -1159,6 +1161,12 @@ def _run_http(
     except TimeoutError as exc:
         detail = "" if assertion else f": {exc}"
         print(f"vetted-op: http request timed out{detail}", file=sys.stderr)
+        return EXIT_COMMAND
+    except http.client.HTTPException, OSError:
+        # A malformed status line or response header can contain a reflected assertion.
+        if not assertion:
+            raise
+        print("vetted-op: HTTP response failed", file=sys.stderr)
         return EXIT_COMMAND
 
 
