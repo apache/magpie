@@ -336,7 +336,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
-                           "git-delete-fork-branch"]
+                           "git-delete-fork-branch",
+                           # Step 1c: the release plan on the private tracker's
+                           # wiki, read first, then created or updated (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
@@ -1487,6 +1490,7 @@ What differs from the report pages:
   With neither option, `release-plan-put` keeps its original create-or-update behaviour.
 - On a non-GitHub tracker all three refuse by name (use the `upstream-issue` backend there, or leave `release_plans` unset).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+  `release-prepare` creates and updates a plan from its `plan` step; `security-issue-sync` only adds trackers to a plan that exists.
 
 ## Release plans in a public planning issue
 

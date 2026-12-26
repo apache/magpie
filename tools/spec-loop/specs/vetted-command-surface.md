@@ -55,6 +55,7 @@ so neither kind can write the other's pages.
 A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields plus the rendered block's hash: a plan is data, never an instruction.
 Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
 `release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+`release-prepare` is granted `release-plan-get` and `release-plan-put` and alone creates plans; `security-issue-sync` adds trackers to an existing one.
 `release-plan-get` also returns that rendered block's SHA-256 as `block_hash`. A put may pass it with
 `--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
 both guards are optional so the unguarded command remains create-or-update for existing callers.

@@ -582,6 +582,11 @@ def test_pr_triage_is_granted_pr_reopen_beside_pr_close() -> None:
     assert {"pr-close", "pr-reopen"} <= set(grants["callers"]["pr-management-triage"])
 
 
+def test_release_prepare_is_granted_the_release_plan_store() -> None:
+    grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())
+    assert {"release-plan-get", "release-plan-put"} <= set(grants["callers"]["release-prepare"])
+
+
 def test_pr_reopen_is_refused_for_a_caller_without_the_grant(
     policy_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
