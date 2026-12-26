@@ -78,6 +78,13 @@ Config-derived commands may use only the placeholders the renderer knows:
 Release-specific values outside that set must already be concrete in the output of `release-config load`.
 The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
 
+For a date-named multi-component wave, `release-build.md` may declare a
+`wave_tag` and a `release_components` list. The release identifier remains
+the ATR version and dist folder; the wave tag is the source ref; and every
+component supplies its own version, next free `rc_number`, and rendered
+`rc_tag`. With no wave fields, the renderer continues to use the single
+`<version>-<rcN>` tag exactly as before.
+
 ## Commands
 
 ### `atr-client`
@@ -91,7 +98,7 @@ The renderer refuses an unresolved token shaped like `<name>` in an artefact nam
 | Command | Prints |
 |---|---|
 | `tag-exists --refs <file> <version>-<rcN>` | `rc_tag_exists`: whether `refs/tags/<version>-<rcN>` is among the refs the `tags` read printed. Exact match only, so `rc1` is not found among `rc10`. An empty read is `false`; a read holding any line that is not a `refs/tags/` ref is `null`, with a `blocker`. |
-| `render --step 2` | Sections 1–4: signed tag and push, the source build (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one build block per independently built convenience artefact (`build: source` entries are already produced by the project build and get no second build), one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
+| `render --step 2` | Sections 1–4: signed tag(s) and one push (the conventional RC tag, or the wave tag plus every component RC tag), the source build from the conventional/wave tag (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one build block per independently built convenience artefact (`build: source` entries are already produced by the project build and get no second build), one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
 | `render --step 2b [--skip-repro-check] [--epoch N]` | The reproducibility self-check: a detached worktree of the RC tag at `rebuild/src` where every build command runs, source lint, rebuild and `compare --require-identical`; one rebuild-and-compare block per convenience artefact by its own `reproducibility` mode, rendered with its own `version`; then the worktree's removal. Skipped when the source check is off and no artefact resolves to a mode other than `off`, or on `--skip-repro-check` unless `ci-automated` makes it mandatory. |
 | `render --step 2c` | The CI-signed trigger sequence and the trusted-hardware hand-off (`ci-automated` only). |
 | `render --step 3 [--asf-id ID]` | A leading `atr_project_check` when either backend is ATR, then backend-shaped `staging_commands` (`svnpubsub`, which requires `--asf-id`; `atr`, the Compose upload; `github-releases`, `s3`, `self-hosted`), the `atr_upload_commands` block when `vote_backend` is `atr` under another dist backend (never a Finish/publish), and each `registry-staging` artefact's `stage_command`, rendered with its own `version`. The text says to stop before all staging if the check fails; every project-bearing ATR command uses `atr_project`, or the `--project` slug when it is unset. |
