@@ -29,8 +29,11 @@ the tag check (`git rev-parse "<rc-tag>^{commit}"`, `git tag -v`), `repro-archiv
 the rebuild (`repro-archive build` at the tag with the recorded epoch, prefix and format, or the adopter's `build_command` under `source_archive_method: custom`,
 run inside the clone and copied from `<build-output>` — the directory the build writes the source artefact to, which the voter fills in — to `rebuilt/` so the comparison reads it),
 `repro-archive compare --json` (`--require-identical` under automated signing),
-and one rebuild-and-compare per convenience artefact by its own `reproducibility` mode
+and a comparison for each rebuilt convenience artefact by its own `reproducibility` mode
 (`release-build.md § Convenience artefacts`, project-specific: a registry-staged image is pulled by digest — say which digest was pulled).
+Checked entries with `build: source` share one project `build_command` at the tag and recorded epoch.
+The recipe reuses the custom source rebuild when it runs and otherwise includes the project command once.
+A missing project command or an unresolved placeholder in it stops recipe generation.
 Run it on the voter's own machine, save each JSON, and re-run the command with the results:
 
 ```bash

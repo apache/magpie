@@ -31,7 +31,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from release_management.shell import dq, w
-from release_management.validation import configured_slug
+from release_management.validation import configured_slug, reject_unresolved
 
 PROHIBITED_DIGESTS = frozenset({"md5", "sha1"})
 ALLOWED_DIGESTS = frozenset({"sha512", "sha256"})
@@ -41,7 +41,6 @@ DIGEST_TOOLS = {"sha512": "sha512sum", "sha256": "sha256sum"}
 STOP_ON = ["differs", "DIFFERS"]
 REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
-_UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
 _RC_NUMBER = re.compile(r"rc[1-9][0-9]*")
 
 
@@ -80,11 +79,7 @@ def _valid_git_tag(tag: str) -> bool:
 
 
 def _reject_unresolved(rendered: str, *, field: str) -> str:
-    """Refuse any `<...>` placeholder left in a rendered command."""
-    match = _UNRESOLVED_PLACEHOLDER.search(rendered)
-    if match:
-        raise RenderError(f"unresolved placeholder {match.group(0)} in {field}")
-    return rendered
+    return reject_unresolved(rendered, field=field, error=RenderError)
 
 
 def default_framework() -> str | None:

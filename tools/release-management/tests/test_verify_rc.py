@@ -1157,6 +1157,78 @@ def test_custom_source_rebuild_lands_where_compare_reads_it() -> None:
     assert build < copy < cmp_line and "mkdir -p rebuilt" in lines[build:copy]
 
 
+@pytest.mark.parametrize(
+    ("method", "source_check"),
+    [("git-archive", "on"), ("custom", "on"), ("custom", "off")],
+)
+def test_build_source_rebuilds_once_and_compares_each_output(method: str, source_check: str) -> None:
+    v = vrc(
+        source_archive_method=method,
+        reproducibility_source=source_check,
+        build_command="make dist TAG=<version>-<rcN>",
+        reproducibility_binaries="byte-identical",
+        convenience=[
+            {"name": "foo-<version>.whl", "build": "source"},
+            {"name": "docs.zip", "build_command": "make docs"},
+            {"name": "foo.tar.gz", "build": "source"},
+        ],
+    )
+    recipe = run_repro(v, clone="/src/foo", staged_dir="rc")["paste_recipe"]
+    build = "( cd /src/foo && make dist TAG=1.0.0-rc1 )"
+    assert "<build_command>" not in recipe
+    assert recipe.count(build) == 1
+    assert recipe.index('checkout "1.0.0-rc1"') < recipe.index(build)
+    assert recipe.index("export SOURCE_DATE_EPOCH=") < recipe.index(build)
+    assert ("compare --json" in recipe) == (source_check == "on")
+    for name in ("foo-1.0.0.whl", "foo.tar.gz"):
+        assert recipe.index(build) < recipe.index(f'cmp "rc/{name}"')
+    assert recipe.index("( cd /src/foo && make docs )") < recipe.index('cmp "rc/docs.zip"')
+
+
+@pytest.mark.parametrize(
+    ("command", "error"),
+    [(None, "build: source but no project build_command"), ("make <date>", "unresolved placeholder <date>")],
+)
+def test_build_source_needs_a_resolved_project_command(command: str | None, error: str) -> None:
+    v = vrc(
+        build_command=command,
+        convenience=[{"name": "foo.whl", "build": "source", "reproducibility": "byte-identical"}],
+    )
+    with pytest.raises(VerifyError, match=error):
+        run_repro(v)
+
+
+def test_registry_image_uses_the_shared_build_and_requires_a_digest_comparison() -> None:
+    image = "registry.example.org/apache/foo:1.0.0-rc1"
+    v = vrc(
+        reproducibility_source="off",
+        build_command="make image",
+        convenience=[
+            {
+                "name": image,
+                "kind": "container-image",
+                "build": "source",
+                "staging": "registry-staging",
+                "reproducibility": "byte-identical",
+            }
+        ],
+    )
+    out = run_repro(v, clone="/src/foo")
+    recipe = out["paste_recipe"]
+    build = "( cd /src/foo && make image )"
+    assert recipe.count(build) == 1
+    assert recipe.index(build) < recipe.index(f"{image}: pull the staged image by digest")
+    assert "image produced by the project build" in recipe
+    assert "<build_command>" not in recipe and "cmp " not in recipe
+    assert out["status"] is None and out["pending"] == [f"--binary {image}=…"]
+    assert run_repro(v, binary_results=[f"{image}=differs"])["status"] == "FAIL"
+
+
+def test_build_source_off_needs_no_project_command() -> None:
+    v = vrc(convenience=[{"name": "foo.whl", "build": "source", "reproducibility": "off"}])
+    assert "foo.whl" not in run_repro(v)["paste_recipe"]
+
+
 def test_pending_until_every_result_is_in() -> None:
     v = vrc(convenience=[{"name": "foo-<version>.whl", "reproducibility": "byte-identical"}])
     out = run_repro(v, compare=compare("identical"))

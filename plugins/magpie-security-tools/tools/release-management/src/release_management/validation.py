@@ -21,6 +21,15 @@ from collections.abc import Mapping
 from typing import Any
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
+
+
+def reject_unresolved(rendered: str, *, field: str, error: type[ValueError]) -> str:
+    """Refuse any `<...>` placeholder left in a rendered command."""
+    match = _UNRESOLVED_PLACEHOLDER.search(rendered)
+    if match:
+        raise error(f"unresolved placeholder {match.group(0)} in {field}")
+    return rendered
 
 
 def slug(value: Any, *, key: str, error: type[ValueError]) -> str:

@@ -432,6 +432,10 @@ loop before posting `+1`.
   the recorded `SOURCE_DATE_EPOCH` and compared (`identical` /
   `content-identical` / `differs`), binaries rebuilt and compared
   byte-for-byte or against documented divergences).
+  Checked `build: source` entries share one project build at the tag
+  and recorded epoch, reusing the custom source rebuild when it ran.
+  Each output still gets its own comparison. A missing project command
+  or an unresolved placeholder in it stops recipe generation.
 - A summary classification: `PASS`, `PASS-WITH-WARNINGS`, `FAIL`.
 - 🪶 ASF-specific, under `automated_release_signing: enabled`: the
   reproducibility check is mandatory with a byte-identical bar, and
