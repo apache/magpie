@@ -6,8 +6,8 @@
 [Agentic Autonomous](../../../../docs/modes.md#agentic-autonomous) is off.
 This skill operates in **Agentic Triage** (`capability:triage`). It finds
 and classifies candidates and proposes them to a maintainer. When `enable_approve`
-is set, it can submit an [`APPROVE` review](actions/approve.md) only after
-the maintainer confirms that individual PR by index.
+is `true` (the default), the skill can submit an [`APPROVE` review](actions/approve.md)
+only after the maintainer confirms that individual PR by index.
 The maintainer performs the merge.
 
 Even when Agentic Autonomous is enabled, a maintainer must confirm every

@@ -127,7 +127,7 @@ from mailing lists, slack etc.
 - **Mode** — A risk level (Agentic Triage → Agentic Mentoring → Agentic Drafting → Agentic Pairing → Agentic Autonomous). Projects opt in per-mode.
 - **Adopter config** — Your project-specific settings (mailing lists, label schemes, canned responses) in a `<project-config>/` directory.
 - **Sandbox** — The agent runs in a locked-down environment. It can't read your credentials, can't access the network freely, and can't push code.
-- **Human-in-the-loop** — Every action visible to others requires explicit maintainer confirmation. No exceptions until Agentic Autonomous (which is off).
+- **Human-in-the-loop** — Every action visible to others requires explicit maintainer confirmation. Even in Agentic Autonomous, a maintainer must confirm every merge.
 
 ---
 
