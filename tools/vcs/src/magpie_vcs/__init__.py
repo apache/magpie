@@ -20,8 +20,8 @@
 This module extracts the abstraction documented in
 ``tools/github/source-control.md`` into runnable code: one abstract
 :class:`VCSBackend` interface listing the operations the dev-loop skills
-need, and complete Git, Mercurial, Fossil, and Subversion backends. Further
-VCS bridges (Jujutsu #603, Perforce #605) plug in as new backends.
+need, and complete Git, Mercurial, Fossil, Subversion, and Jujutsu
+backends. Further VCS bridges (Perforce #605) plug in as new backends.
 
 A skill calls the abstract operation (``magpie-vcs diff``) instead of a raw
 ``git`` command; the active backend is detected from the working copy (or
@@ -50,6 +50,7 @@ from magpie_vcs import publication
 __all__ = [
     "BACKENDS",
     "GitBackend",
+    "JujutsuBackend",
     "MercurialBackend",
     "SubversionBackend",
     "VCSBackend",
@@ -193,10 +194,10 @@ class VCSBackend(ABC):
     def changed_paths(self) -> list[tuple[str, str]]:
         """``(item, path)`` per changed path, ``item`` in svn's ``wc-status`` vocabulary.
 
-        Only the centralized backend needs it (its commit takes every change,
-        so a proposal must list them); the others raise.
+        Backends whose commit records every working-copy change implement it
+        so a proposal can list them; the others raise.
         """
-        raise VCSError(f"{self.name}: changed-paths listing is only implemented for svn")
+        raise VCSError(f"{self.name}: changed-paths listing is not implemented")
 
 
 def _run(
@@ -652,6 +653,234 @@ class FossilBackend(VCSBackend):
         return _run(["fossil", "cat", path, "-r", rev], self.root)
 
 
+_JJ_LOG_TEMPLATE = (
+    r'change_id.short() ++ "\t" ++ author.name() ++ "\t" ++ author.email() ++ "\t" ++ '
+    r'committer.timestamp() ++ "\t" ++ description.first_line() ++ "\n"'
+)
+_JJ_TIMESTAMP_OFFSET = re.compile(r" ([+-]\d{2}:\d{2})$")
+
+
+def _parse_jj_timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(_JJ_TIMESTAMP_OFFSET.sub(r"\1", value.strip()))
+    except ValueError as exc:
+        raise VCSError(f"jj log: could not parse commit timestamp {value!r}") from exc
+    return parsed.astimezone() if parsed.tzinfo is None else parsed
+
+
+class JujutsuBackend(VCSBackend):
+    """Jujutsu (jj) binding of the source-control capability."""
+
+    name = "jj"
+    distributed = True
+
+    @classmethod
+    @override
+    def detect(cls, start: Path) -> Path | None:
+        for d in (start, *start.parents):
+            if (d / ".jj").exists():
+                return d
+        return None
+
+    @classmethod
+    @override
+    def is_available(cls) -> bool:
+        try:
+            subprocess.run(["jj", "--version"], capture_output=True, check=True)
+        except OSError, subprocess.CalledProcessError:
+            return False
+        return True
+
+    def _local_bookmarks(self, rev: str) -> list[str]:
+        template = r'local_bookmarks.map(|b| b.name() ++ "\n").join("")'
+        return _run(["jj", "log", "--no-graph", "-r", rev, "-T", template], self.root).splitlines()
+
+    @property
+    def _stage_file(self) -> Path:
+        # Jujutsu has no staging area, and stage and commit are separate CLI calls.
+        return self.root / ".jj" / "magpie-staged.json"
+
+    def _change_id(self) -> str:
+        return _run(["jj", "log", "--no-graph", "-r", "@", "-T", "change_id"], self.root)
+
+    def _staged(self) -> list[str]:
+        """The paths staged for the current working-copy change."""
+        if not self._stage_file.exists():
+            return []
+        staged = json.loads(self._stage_file.read_text())
+        # A list left from another change (after a `switch` or a plain `jj commit`) is stale.
+        return staged["paths"] if staged["change"] == self._change_id() else []
+
+    def _relative(self, path: str) -> str:
+        relative = os.path.relpath(self.root / path, self.root)
+        if relative.split(os.sep)[0] == os.pardir:
+            raise VCSError(f"jj: {path} is outside the repository")
+        return relative
+
+    def _filesets(self, paths: Sequence[str]) -> list[str]:
+        """Quote the paths, so that fileset characters stay literal."""
+        return [f"root:{json.dumps(self._relative(path), ensure_ascii=False)}" for path in paths]
+
+    @override
+    def status(self) -> str:
+        return _run(["jj", "diff", "--summary"], self.root)
+
+    @override
+    def current_branch(self) -> str:
+        for rev in ("@", "@-"):
+            names = self._local_bookmarks(rev)
+            if len(names) > 1:
+                raise VCSError(
+                    f"current_branch: cannot tell which bookmark was selected because {rev} has "
+                    f"multiple bookmarks: {', '.join(sorted(names))}"
+                )
+            if names:
+                return names[0]
+        return ""
+
+    @override
+    def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
+        # The cached diff is what commit records: the staged paths, or the
+        # whole working-copy change when nothing was staged.
+        args = ["jj", "diff", "--git"]
+        staged = self._filesets(self._staged()) if cached else []
+        wanted = self._filesets(paths)
+        if base:
+            args.extend(["--from", base])
+        if staged and wanted:
+            args.extend(["--", f"({' | '.join(staged)}) & ({' | '.join(wanted)})"])
+        elif staged or wanted:
+            args.extend(["--", *staged, *wanted])
+        return _run(args, self.root)
+
+    @override
+    def log(
+        self,
+        max_count: int | None = None,
+        grep: str | None = None,
+        author: str | None = None,
+        since: str | None = None,
+        paths: Sequence[str] = (),
+    ) -> str:
+        if max_count is not None and max_count <= 0:
+            return ""
+        try:
+            grep_re = re.compile(grep) if grep else None
+            author_re = re.compile(author) if author else None
+        except re.error as exc:
+            raise VCSError(f"jj log: invalid pattern: {exc}") from exc
+        since_dt: datetime | None = None
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise VCSError(f"jj log --since needs an ISO 8601 date, got {since!r}") from exc
+            if since_dt.tzinfo is None:
+                since_dt = since_dt.astimezone()
+        args = ["jj", "log", "--no-graph", "-r", "::@- ~ root()", "-T", _JJ_LOG_TEMPLATE]
+        if paths:
+            args.extend(["--", *self._filesets(paths)])
+        lines: list[str] = []
+        for raw in _run(args, self.root).splitlines():
+            fields = raw.split("\t", 4)
+            if len(fields) != 5:
+                continue
+            change_id, name, email, stamp_text, subject = fields
+            if grep_re and not grep_re.search(subject):
+                continue
+            if author_re and not author_re.search(f"{name} <{email}>"):
+                continue
+            if since_dt is not None and _parse_jj_timestamp(stamp_text) < since_dt:
+                continue
+            lines.append(f"{change_id} {subject}".rstrip())
+            if max_count is not None and len(lines) >= max_count:
+                break
+        return "".join(f"{line}\n" for line in lines)
+
+    @override
+    def create_branch(self, name: str) -> None:
+        # Captured so the empty-working-copy notice does not reach stderr.
+        _run(["jj", "bookmark", "create", "-r", "@", "--", name], self.root)
+
+    @override
+    def switch(self, ref: str) -> None:
+        _run(["jj", "new", "--", ref], self.root, capture=False)
+
+    @override
+    def stage(self, paths: Sequence[str]) -> None:
+        if not paths:
+            raise VCSError("stage: refusing to stage nothing")
+        staged = sorted({*self._staged(), *map(self._relative, paths)})
+        self._stage_file.write_text(json.dumps({"change": self._change_id(), "paths": staged}))
+
+    @override
+    def changed_paths(self) -> list[tuple[str, str]]:
+        # `--summary` abbreviates a rename (`dir/{old => new}`); the template prints full paths.
+        template = r'self.status() ++ "\t" ++ json(self.source().path()) ++ "\t" ++ json(self.path()) ++ "\n"'
+        changes: list[tuple[str, str]] = []
+        for line in _run(["jj", "diff", "-T", template], self.root).splitlines():
+            status, source, target = line.split("\t")
+            if status in ("renamed", "removed"):
+                changes.append(("deleted", json.loads(source)))
+            if status != "removed":
+                changes.append(("modified" if status == "modified" else "added", json.loads(target)))
+        return changes
+
+    @override
+    def commit(self, message: str) -> None:
+        advance: list[str] = []
+        if not self._local_bookmarks("@"):
+            parents = self._local_bookmarks("@-")
+            if len(parents) > 1:
+                raise VCSError(
+                    "commit: cannot tell which bookmark was selected because the parent commit has "
+                    f"multiple bookmarks: {', '.join(sorted(parents))}"
+                )
+            advance = parents
+        args = ["jj", "commit", "-m", message]
+        if staged := self._staged():
+            if not self.diff(cached=True):
+                raise VCSError(f"commit: no changes in the staged paths: {', '.join(staged)}")
+            args.extend(["--", *self._filesets(staged)])
+        _run(args, self.root, capture=False)
+        self._stage_file.unlink(missing_ok=True)
+        for name in advance:
+            _run(["jj", "bookmark", "set", name, "-r", "@-"], self.root)
+
+    @override
+    def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
+        args = ["jj", "git", "fetch"]
+        if remote:
+            args.extend(["--remote", remote])
+        if ref:
+            args.extend(["--branch", ref])
+        _run(args, self.root, capture=False)
+
+    @override
+    def update(self) -> None:
+        _run(["jj", "git", "fetch"], self.root, capture=False)
+        _run(["jj", "rebase", "-d", "trunk()"], self.root, capture=False)
+
+    @classmethod
+    @override
+    def checkout(cls, url: str, dest: Path) -> None:
+        _require_new_dest(dest)
+        _run(["jj", "git", "clone", "--", url, str(dest)], dest.parent, capture=False)
+
+    @override
+    def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
+        _run(["jj", "git", "push", "--remote", remote, "--bookmark", ref], self.root, capture=False)
+
+    @override
+    def reset_worktree(self) -> None:
+        _run(["jj", "restore"], self.root, capture=False)
+        self._stage_file.unlink(missing_ok=True)
+
+    @override
+    def cat(self, rev: str, path: str) -> str:
+        return _run(["jj", "file", "show", "-r", rev, "--", *self._filesets([path])], self.root)
+
+
 def _split_layout(base: str, parts: Sequence[str]) -> tuple[str, str, str] | None:
     """Split the path ``parts`` below ``base`` at the line of work.
 
@@ -976,7 +1205,10 @@ class SubversionBackend(VCSBackend):
 
 
 # Registry, in detection-priority order. New VCS bridges register here.
+# Jujutsu precedes Git: a colocated jj/Git repository carries both .jj and
+# .git at the same root, and detection keeps the first match on a tie.
 BACKENDS: tuple[type[VCSBackend], ...] = (
+    JujutsuBackend,
     GitBackend,
     MercurialBackend,
     FossilBackend,
@@ -1147,7 +1379,7 @@ def probe(start: Path) -> dict[str, object]:
     Read-only and offline: it reads working-copy metadata (``svn info``, ``.svn/wc.db``,
     git config, ``.git/svn/.metadata``, HEAD's message) and never runs a command that
     reaches a server. ``kind`` is ``svn-working-copy``, ``git-svn-clone``, ``git-svn-mirror``,
-    another backend's name (``git``, ``hg``, ``fossil``) or ``none``; ``proposal`` holds the
+    another backend's name (``git``, ``hg``, ``fossil``, ``jj``) or ``none``; ``proposal`` holds the
     ``project.md`` values a Subversion-hosted project would declare, else ``None``.
     """
     notes: list[str] = []

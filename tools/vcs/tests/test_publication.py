@@ -44,9 +44,12 @@ svn_required = pytest.mark.skipif(
     [
         ("git", True, None, "pull-request"),
         ("git", True, "github", "pull-request"),
+        ("jj", True, "jujutsu", "pull-request"),
+        ("jj", True, "jj", "pull-request"),
         ("svn", False, "asf-svn", "patch-then-commit"),
         ("svn", False, "Subversion", "patch-then-commit"),
         (None, None, "svn", "patch-then-commit"),
+        (None, None, "jujutsu", "pull-request"),
         (None, None, "github", "pull-request"),
     ],
 )
