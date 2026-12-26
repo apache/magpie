@@ -283,13 +283,17 @@ adopter-facing page.
   starts eight hooks at once).
   It writes only through directories that are real directories owned by the
   user (or absent), each of them and every parent below `$HOME`, and checks
-  that again right after each `mkdir -p` and right before each `ln` and `mv`;
+  that again right after each `mkdir -p` and right before each `ln`;
   otherwise it leaves the path untouched and reports it on stderr and as a
   `systemMessage`, naming the directory that failed. A symbolic link on the
   way is accepted only when its exact path is listed in
   `MAGPIE_TRUSTED_SYMLINK_DIRS` and it leads to a directory the user owns,
   and never at or under `~/.claude`: project settings can set the variable
   as well, and the stable link there is what runs outside the sandbox.
+  The copy is made from inside the framework directory by a short Python program,
+  which creates every file and directory new, follows no symbolic link there,
+  and renames the finished copy onto the version's name.
+  Without the launcher in `~/.local/bin` the hook copies nothing and says so in its `systemMessage`.
   The plugin also ships `organizations/*/organization.md`, which the hook
   copies into that tree, and `release_config` looks for organization manifests
   under `~/.cache/apache-magpie/framework/current` too, so a project
@@ -321,6 +325,11 @@ adopter-facing page.
   `~/.claude/magpie/adversarial-review` into the plugin cache
   so permission rules and sandbox exclusions never name a versioned plugin-cache glob.
   The hooks share `tools/plugin-links.sh` with security-tools (#3144).
+  Like magpie-setup's hooks, all of them start with the fixed `/bin/bash -p`
+  (on NixOS, which has none, the system profile's bash) and set a fixed system `PATH`.
+  They start the launcher as `~/.local/bin/magpie-python`,
+  which then finds uv only in the system directories, `~/.local/bin`, `~/.cargo/bin`,
+  Homebrew, Linuxbrew, MacPorts and the Nix profile, never through the session's `PATH`.
   Each link advances under a per-link lock, including `skill-lock`, `security-tools`
   and the sandbox copies at `vetted-ops/current` and `framework/current`.
   An older session keeps a newer working target, comparing numeric release components

@@ -21,7 +21,6 @@ import os
 import shutil
 import stat
 import subprocess
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -29,23 +28,35 @@ import pytest
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "link-stable-path.sh"
 LAUNCHER = Path(__file__).resolve().parents[3] / "plugins" / "magpie-setup" / "launcher" / "magpie-python"
 
+BASH = "/bin/bash" if os.access("/bin/bash", os.X_OK) else shutil.which("bash") or "bash"
+
 
 @functools.cache
-def _launcher_env() -> dict[str, str]:
-    """PATH and uv's Python directory for ``magpie-python``, as an installed machine has them.
-
-    The Python directory is resolved before a test moves ``HOME``, so uv still
-    finds the installed Python 3.14.
-    """
+def _uv_and_python_dir() -> tuple[str, str]:
+    """uv, and its Python directory resolved before a test moves ``HOME``."""
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not installed")
     python_dir = subprocess.run(
-        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+        [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    bin_dir = Path(tempfile.mkdtemp(prefix="launcher-bin-"))
-    (bin_dir / "magpie-python").symlink_to(LAUNCHER)
-    return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "UV_PYTHON_INSTALL_DIR": python_dir}
+    return uv, python_dir
+
+
+def _env(home: Path, root: Path) -> dict[str, str]:
+    """The hook's environment on an installed machine: uv and the launcher in ``~/.local/bin``."""
+    uv, python_dir = _uv_and_python_dir()
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, source in (("uv", uv), ("magpie-python", LAUNCHER)):
+        if not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(source)
+    return {
+        **os.environ,
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_ROOT": str(root),
+        "UV_PYTHON_INSTALL_DIR": python_dir,
+    }
 
 
 def _plugin(tmp_path: Path, version: str) -> Path:
@@ -61,8 +72,7 @@ def _plugin(tmp_path: Path, version: str) -> Path:
 
 
 def _run(home: Path, root: Path) -> None:
-    env = {**os.environ, **_launcher_env(), "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
-    subprocess.run(["bash", str(HOOK)], env=env, input="", check=True, text=True)
+    subprocess.run([BASH, "-p", str(HOOK)], env=_env(home, root), input="", check=True, text=True)
 
 
 def test_without_the_launcher_nothing_is_published_and_the_fix_is_printed(tmp_path: Path) -> None:
@@ -70,7 +80,9 @@ def test_without_the_launcher_nothing_is_published_and_the_fix_is_printed(tmp_pa
     home.mkdir()
     root = _plugin(tmp_path, "1.0.0")
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(root)}
-    done = subprocess.run(["bash", str(HOOK)], env=env, input="", capture_output=True, text=True, check=False)
+    done = subprocess.run(
+        [BASH, "-p", str(HOOK)], env=env, input="", capture_output=True, text=True, check=False
+    )
     assert done.returncode == 2
     assert "magpie-python) is not installed" in done.stderr
     assert "uv python install 3.14" in done.stderr
@@ -266,3 +278,22 @@ def test_a_link_to_an_older_plugin_version_is_moved(tmp_path: Path) -> None:
     new = _plugin(tmp_path / "cache", "2.0")
     _run(home, new)
     assert os.readlink(home / ".claude" / "magpie" / "vetted-ops") == str(new / "tools" / "vetted-ops")
+
+
+def test_programs_on_the_session_path_are_never_run(tmp_path: Path) -> None:
+    """The hook takes its helpers and the launcher from fixed places, whatever PATH holds."""
+    home = tmp_path / "home"
+    marker = tmp_path / "ran"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    names = "awk bash cat chmod cp dirname find head id ln magpie-python mkdir mktemp mv"
+    for name in f"{names} readlink realpath rm sed sleep touch uv".split():
+        (bin_dir / name).write_text(f'#!/bin/sh\necho {name} >> "{marker}"\nexit 1\n')
+        (bin_dir / name).chmod(0o755)
+    for version in ("1.0", "2.0"):  # the second start also compares versions
+        env = _env(home, _plugin(tmp_path, version))
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+        subprocess.run([BASH, "-p", str(HOOK)], env=env, input="", check=True, text=True)
+    assert not marker.exists(), marker.read_text()
+    base = home / ".cache" / "apache-magpie" / "vetted-ops"
+    assert os.readlink(base / "current") == str(base / "2.0")

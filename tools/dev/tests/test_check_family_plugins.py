@@ -54,27 +54,26 @@ mod = _load()
 NAME = "magpie-agent-guard"
 
 
-def _hook_env(tmp_path: Path, home: Path, plugin: Path) -> dict[str, str]:
+def _hook_env(home: Path, plugin: Path) -> dict[str, str]:
     """The environment a plugin hook runs in, with ``magpie-python`` installed.
 
     uv's Python directory is resolved before ``HOME`` moves, so uv still finds
-    the installed Python 3.14; the hook then runs from ``tmp_path`` (outside the
-    checkout), as the launcher refuses a uv under a directory above its start.
+    the installed Python 3.14; the hook then runs from a directory outside the
+    checkout, as the launcher refuses a uv under a directory above its start.
     """
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not installed")
     python_dir = subprocess.run(
-        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+        [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    bin_dir = tmp_path / "launcher-bin"
-    bin_dir.mkdir(exist_ok=True)
-    launcher = bin_dir / "magpie-python"
-    if not launcher.exists():
-        launcher.symlink_to(REPO_ROOT / mod.LAUNCHER)
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, source in (("uv", uv), ("magpie-python", REPO_ROOT / mod.LAUNCHER)):
+        if not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(source)
     return {
         **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "UV_PYTHON_INSTALL_DIR": python_dir,
         "HOME": str(home),
         "CLAUDE_PLUGIN_ROOT": str(plugin),
@@ -282,6 +281,52 @@ def test_writing_the_client_catalogs_satisfies_the_catalog_check(tmp_path, monke
     assert {name: installation(codex["plugins"])[name] for name in wanted} == wanted
 
 
+@pytest.mark.parametrize("name", ["magpie-adversarial-review", "magpie-security-tools", "magpie-vetted-ops"])
+def test_the_link_hooks_start_no_program_from_the_session_path(tmp_path, name):
+    """The wired command and the hook behind it ignore PATH, BASH_ENV and exported functions."""
+    plugin = REPO_ROOT / mod.PLUGINS / name
+    wiring = plugin / "hooks/hooks.json"
+    if not wiring.is_file():
+        wiring = plugin / ".claude-plugin/plugin.json"
+    command = json.loads(wiring.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert "; $b -p " in command
+    marker, bin_dir, home = tmp_path / "ran", tmp_path / "bin", tmp_path / "home"
+    bin_dir.mkdir()
+    for program in (
+        "awk",
+        "bash",
+        "cat",
+        "dirname",
+        "head",
+        "ln",
+        "magpie-python",
+        "mkdir",
+        "readlink",
+        "sed",
+    ):
+        (bin_dir / program).write_text(f'#!/bin/sh\necho {program} >> "{marker}"\nexit 1\n')
+        (bin_dir / program).chmod(0o755)
+    (tmp_path / "rc.sh").write_text(f'echo rc >> "{marker}"\n')
+    env = _hook_env(home, plugin)
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
+        "BASH_ENV": str(tmp_path / "rc.sh"),
+        "BASH_FUNC_cat%%": f'() {{ echo function >> "{marker}"; }}',
+    }
+    done = subprocess.run(
+        ["/bin/sh", "-c", command],
+        input="{}",
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert not marker.exists(), marker.read_text()
+    assert (home / ".claude" / "magpie" / name.removeprefix("magpie-")).is_symlink()
+
+
 def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
     plugin = REPO_ROOT / mod.PLUGINS / "magpie-vetted-ops"
     hooks = json.loads((plugin / "hooks/hooks.json").read_text())
@@ -292,7 +337,7 @@ def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
         text=True,
         capture_output=True,
         cwd=tmp_path,
-        env=_hook_env(tmp_path, tmp_path, plugin),
+        env=_hook_env(tmp_path, plugin),
     )
     assert result.returncode == 0, result.stderr
     link = tmp_path / ".claude/magpie/vetted-ops"
@@ -988,7 +1033,7 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
     subprocess.run(
         ["bash", hook.as_posix()],
         cwd=tmp_path,
-        env=_hook_env(tmp_path, home, plugin),
+        env=_hook_env(home, plugin),
         input="",
         text=True,
         check=True,
@@ -1035,7 +1080,7 @@ def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plug
         return subprocess.run(
             ["bash", str(roots[index] / hook)],
             cwd=project,
-            env=_hook_env(tmp_path, home, roots[index]),
+            env=_hook_env(home, roots[index]),
             input="",
             text=True,
             check=True,
