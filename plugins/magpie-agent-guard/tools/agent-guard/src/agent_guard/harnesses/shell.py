@@ -21,7 +21,7 @@ import shlex
 import subprocess
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, USAGE_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, USAGE_EXIT, emit, evaluate
 
 # Cap on ``--exec`` self-re-entry. A wrapper named e.g. ``git`` placed earlier on
 # ``$PATH`` that calls ``--exec git`` will have ``os.execvp`` re-resolve the bare
@@ -65,7 +65,7 @@ def check_main(argv: list[str]) -> int:
         sys.stderr.write(f"agent-guard --check: guard engine error, allowing: {exc}\n")
         return ALLOW_EXIT
     if reason:
-        sys.stdout.write(reason + "\n")
+        emit("stdout", reason + "\n")
         return DENY_EXIT
     return ALLOW_EXIT
 
@@ -187,7 +187,7 @@ def exec_main(argv: list[str]) -> int:
         sys.stderr.write(f"agent-guard --exec: guard engine error, allowing: {exc}\n")
         reason = None
     if reason:
-        sys.stderr.write(f"agent-guard: {reason}\n")
+        emit("stderr", f"agent-guard: {reason}\n")
         return DENY_EXIT
     # Backstop against a same-named PATH wrapper re-resolving into agent-guard.
     depth = 0

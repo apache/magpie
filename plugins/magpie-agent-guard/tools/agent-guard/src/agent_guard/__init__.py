@@ -98,6 +98,7 @@ own directory and they take effect as soon as the framework is installed —
 nothing collects, copies, or syncs them.
 """
 
+import contextlib
 import functools
 import importlib.util
 import json
@@ -105,8 +106,12 @@ import os
 import re
 import shlex
 import shutil
+import signal
+import string
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -180,6 +185,14 @@ _FENCED_RE = re.compile(r"```.*?```", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 
 GUARD_TIMEOUT = 10  # seconds for any subprocess (gh / git) a guard shells out to.
+
+# GuardContext.private_destination: the manifest it reads, the framework
+# repository it never treats as private, and the seconds all of its git and
+# GitHub lookups for one dispatched command may take together. It stays below
+# the smallest hook timeout a shipped adapter sets (Copilot CLI's 10 s).
+PROJECT_MANIFEST = "project.md"
+FRAMEWORK_REPO = "apache/magpie"
+PRIVATE_DESTINATION_BUDGET = 4.0
 
 # Commit attribution (docs/setup/commit-attribution.md): one small TOML file
 # per layer, the project's committed and the contributor's gitignored.
@@ -507,6 +520,18 @@ class Segment:
         self.env_cleared = False
         #: Variable names removed from inherited env by ``env -u NAME``.
         self.unset_env: set[str] = set()
+        #: Directories ``env -C`` / ``--chdir`` moves to before running the command.
+        self.chdir: list[str] = []
+        #: The directory the command starts in, after any ``cd`` earlier on the
+        #: line and ``env -C``; None when unknown (see :func:`split_segments`).
+        self.cwd: str | None = None
+        #: The directory the whole line starts in, for the guards that only
+        #: refuse and so may read it where ``cwd`` is unknown.
+        self.line_cwd: str | None = None
+        #: True when the inherited environment, an earlier segment of the line
+        #: or this segment's own environment may point ``git`` / ``gh`` at
+        #: another repository than its directory and arguments say.
+        self.repository_redirected = False
         #: Effective ``SSH_AUTH_SOCK`` state established by prior commands in
         #: the same shell (``"cleared"``, ``"set"``, or ``None`` for inherited).
         self.ssh_auth_sock_state: str | None = None
@@ -517,12 +542,23 @@ class Segment:
         #: exclusions match a command line by its start, so a wrapped excluded
         #: command runs sandboxed even when the command itself is spelled right.
         self.wrapped = False
+        #: True when a wrapper that adds arguments of its own (``xargs``) was
+        #: looked through: they may name another repository (``--repo``).
+        self.appends_args = False
         #: True when a wrapper could not be parsed; `dispatch` refuses the line.
         self.unparsed = False
         #: True when the line (or a shell `-c` string in it) could not be
         #: tokenised and names a guarded head; `dispatch` refuses the line.
         self.untokenised = False
         self.parse_head: str | None = None
+        #: Every word the shell may look up as a command: each wrapper the
+        #: unwrapping looked through, and the command it runs. Any of them
+        #: may be a function.
+        self.command_words: list[str] = []
+        #: The index of each of ``command_words`` in the tokens the segment
+        #: was made from.
+        self.command_word_positions: list[int] = []
+        self._token_count = len(tokens)
         argv = self._take_assignments(tokens)
         for _ in range(_UNWRAP_LIMIT):
             before = argv
@@ -606,6 +642,9 @@ class Segment:
             if steps > _UNWRAP_LIMIT:
                 self.unparsed = True
                 return argv
+            self.command_words.append(argv[0])
+            # each step keeps a tail of the tokens
+            self.command_word_positions.append(self._token_count - len(argv))
             head = os.path.basename(argv[0])
             if head == "env":
                 inner = self._env_inner(argv[1:])
@@ -649,6 +688,7 @@ class Segment:
                 if not inner:
                     return argv  # `nice` alone, `timeout --help`: no command is named
                 self.wrapped = True
+                self.appends_args = self.appends_args or head == "xargs"
                 argv = inner
             else:
                 return argv
@@ -681,6 +721,8 @@ class Segment:
                     if name == "unset":
                         self.unset_env.add(val)
                         self.env.pop(val, None)
+                    else:
+                        self.chdir.append(val)
                     continue
                 return None
             if tok.startswith("-") and tok != "-":
@@ -703,6 +745,8 @@ class Segment:
                         if ch == "u":
                             self.unset_env.add(val)
                             self.env.pop(val, None)
+                        else:
+                            self.chdir.append(val)
                         break
                     return None
                 continue
@@ -938,17 +982,76 @@ _RESERVED_WORDS = frozenset(
     {"!", "{", "}", "if", "then", "else", "elif", "fi", "while", "until", "do", "done"}
     | {"case", "esac", "for", "select", "function"}
 )
+# The reserved words that open an `if` or a loop, and those that close one,
+# with the words each closes (see `_Command.compound_head`).
+_COMPOUND_OPEN_WORDS = frozenset({"if", "for", "while", "until", "select"})
+_COMPOUND_CLOSE_WORDS = {"fi": ("if",), "done": ("for", "while", "until", "select")}
 # Nesting of substitutions, subshells and groups the lexer follows; a deeper
 # command line is not tokenised (and is refused when it names a guarded head).
 _LEX_DEPTH = 32
 
 
+class _Scope:
+    """The shell a command runs in: the line's own, or a child one (a subshell,
+    a substitution, a heredoc body a shell reads). A child starts in the state
+    its ``parent`` is in when it opens. For a heredoc body, read after its
+    line, the ``anchor`` command (the one the body feeds) decides: the
+    substitutions of an unquoted body are expanded by the shell the anchor
+    commands a body the anchor ``reads`` as
+    commands runs where the anchor itself does (after its ``env -C``).
+
+    ``pending`` is the operator the parent read last when the child opened,
+    and whether it was read inside a group or ``case`` body: after a
+    subshell or group, which carries none itself, it reaches the parent only
+    with the parent's next simple command, which the child may precede
+    (``(a); (b)``, ``(a); echo $(b)``)."""
+
+    __slots__ = ("anchor", "parent", "pending", "reads")
+
+    def __init__(
+        self,
+        parent: _Scope | None = None,
+        anchor: _Command | None = None,
+        reads: bool = False,
+        pending: tuple[str, bool] = ("", False),
+    ) -> None:
+        self.parent = parent
+        self.anchor = anchor
+        self.reads = reads
+        self.pending = pending
+
+
 class _Command:
     """One simple command as :class:`_Lexer` reads it: its words, and the
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
-    ``Segment.raw``)."""
+    ``Segment.raw``).
 
-    __slots__ = ("bodies", "next_sep", "sep", "sources", "tokens", "top_level")
+    ``sep`` / ``next_sep`` are the operators around a command of the line's
+    own shell; ``op_before`` / ``op_after`` are the same for a command of any
+    shell, inside its own subshell or substitution. ``in_compound`` is set
+    inside a ``{ … }`` group or a ``case`` body, which the shell may run
+    conditionally or in a subshell of its own; ``op_before_in_compound``
+    when ``op_before`` was read there (not for the first command of a group,
+    whose ``op_before`` precedes the group's ``{``)."""
+
+    __slots__ = (
+        "bodies",
+        "compound_head",
+        "defines_function",
+        "expands",
+        "in_compound",
+        "next_sep",
+        "op_after",
+        "op_before",
+        "op_before_in_compound",
+        "reads_body",
+        "scope",
+        "sep",
+        "sources",
+        "substituted",
+        "tokens",
+        "top_level",
+    )
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
@@ -958,6 +1061,31 @@ class _Command:
         self.top_level: bool = False
         self.sep: str = ""
         self.next_sep: str = ""
+        self.op_before: str = ""
+        self.op_before_in_compound: bool = False
+        self.op_after: str = ""
+        self.scope: _Scope | None = None
+        self.in_compound: bool = False
+        #: ``name() …``: the command defines a function rather than running one.
+        self.defines_function: bool = False
+        #: A heredoc body of this command is read as commands (run, or expanded).
+        self.reads_body: bool = False
+        #: The shell may run code or assign in its own shell while it expands
+        #: this command's words, before the command runs (see
+        #: :meth:`_Lexer._dollar`, :func:`_plain_arithmetic`).
+        self.expands: bool = False
+        #: The first command of the compound command (a subshell, group, loop,
+        #: ``if`` or ``case``) whose redirections and heredocs this command
+        #: carries (``( … ) > …``, ``done <<E``): the shell expands them before
+        #: that command runs, so an ``expands`` here marks it too, as does a
+        #: ``substituted``.
+        self.compound_head: _Command | None = None
+        #: A substitution the shell runs before this command is read after it:
+        #: one in its unquoted heredoc body, or in the redirections, here-string
+        #: or heredoc of the compound command it heads. Whatever that
+        #: substitution changes (a symlink, the repository's configuration),
+        #: this command and the ones after it see.
+        self.substituted: bool = False
 
 
 class _Lexer:
@@ -978,20 +1106,55 @@ class _Lexer:
     or a command that is not a bare ``cat`` / ``tee``), which is read as
     commands too. Raises ValueError on input it cannot read like bash."""
 
-    def __init__(self, text: str, run_bodies: bool, heredocs: bool = True) -> None:
+    def __init__(
+        self, text: str, run_bodies: bool, heredocs: bool = True, scope: _Scope | None = None
+    ) -> None:
         self.text = text
         self.n = len(text)
         self.run_bodies = run_bodies
         self.heredocs = heredocs
         self.commands: list[_Command] = []
+        #: The shell the commands being read run in.
+        self.scope = scope or _Scope()
+        #: The operator before the command being read, for a child shell
+        #: opening in it (see ``_Scope.pending``).
+        self.pending: tuple[str, bool] = ("", False)
+        #: An expansion that may run code or assign was read since the last
+        #: command was taken: the next one taken is marked ``expands``. That
+        #: command runs no later than the one the expansion belongs to.
+        self.expands = False
+        #: A substitution whose commands were read since the last command
+        #: was taken: in a compound's redirection or here-string, it marks
+        #: the compound's head (see ``_Command.substituted``).
+        self.substituted = False
 
     def run(self, depth: int = 0) -> list[_Command]:
         self.parse(0, None, depth)
+        if self.expands and self.commands:
+            self.commands[-1].expands = True
+        # a compound's head comes before the command carrying its redirections
+        for cmd in reversed(self.commands):
+            if cmd.compound_head is not None:
+                cmd.compound_head.expands = cmd.compound_head.expands or cmd.expands
+                cmd.compound_head.substituted = cmd.compound_head.substituted or cmd.substituted
         return self.commands
 
-    def _sub(self, text: str, depth: int, heredocs: bool = True) -> None:
-        """Read ``text`` as a command line of its own, at ``depth``."""
-        self.commands.extend(_Lexer(text, self.run_bodies, heredocs).run(depth))
+    def _sub(self, text: str, depth: int, heredocs: bool = True, anchor: _Command | None = None) -> None:
+        """Read ``text`` as a command line of its own, at ``depth``, in a child shell."""
+        lexer = _Lexer(
+            text, self.run_bodies, heredocs, _Scope(self.scope, anchor, anchor is not None, self.pending)
+        )
+        self.commands.extend(lexer.run(depth))
+
+    def _subshell(self, i: int, depth: int) -> int:
+        """Read the commands of a ``( … )`` / ``$( … )`` from ``text[i]``, in a
+        child shell; return the index after its ``)``."""
+        outer, pending = self.scope, self.pending
+        self.scope = _Scope(outer, pending=pending)
+        try:
+            return self.parse(i, ")", depth + 1)
+        finally:
+            self.scope, self.pending = outer, pending
 
     def parse(self, i: int, closer: str | None, depth: int) -> int:
         """Read commands from ``text[i]`` to the end, or past the ``)`` that
@@ -1007,12 +1170,36 @@ class _Lexer:
         pending: list[tuple[str, bool, bool, _Command]] = []
         last_top: _Command | None = None
         next_sep = ""
+        # The same, for every command this call reads, and the open `{ … }` groups.
+        last: _Command | None = None
+        op_before = ""
+        op_before_in_compound = False
+        # nothing was read since a `|`, `&&` or `||`: a newline continues its list
+        continued = False
+        groups = 0
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
         # list, where in `cur.tokens` the patterns start. The subject and the
         # patterns are words, not a command: they are dropped at the
         # pattern list's `)`. Their substitutions are read as commands as always.
         cases: list[list] = []
+        # The compound commands open in this call, innermost last: the word
+        # that opened each, and the index in `self.commands` of its first
+        # command. `closed` is that index for the compound that just closed,
+        # until the command carrying its redirections is taken.
+        start = len(self.commands)
+        opened: list[tuple[str, int]] = []
+        closed: int | None = None
+
+        def close(openers: tuple[str, ...]) -> None:
+            nonlocal closed
+            while opened:
+                opener, index = opened.pop()
+                if opener in openers:
+                    closed = index
+                    return
+            # no opener matches: the earliest command this call read
+            closed = start
 
         def add(piece: str) -> None:
             nonlocal word, word_start
@@ -1021,23 +1208,46 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep
+            nonlocal cur, last_top, next_sep, last, op_before, op_before_in_compound, continued, closed
             if cur.tokens or cur.bodies:
+                if closed is not None and closed < len(self.commands):
+                    cur.compound_head = self.commands[closed]
+                    cur.substituted = cur.substituted or self.substituted
+                closed = None
+                self.substituted = False
+                continued = False
                 is_top = depth == 0 and closer is None and not cases
                 cur.top_level = is_top
                 cur.sep = next_sep if is_top else ""
                 if is_top:
                     last_top = cur
                     next_sep = ""
+                cur.scope = self.scope
+                cur.in_compound = groups > 0 or bool(cases)
+                cur.op_before = op_before
+                cur.op_before_in_compound = op_before_in_compound
+                cur.expands = cur.expands or self.expands
+                self.expands = False
+                op_before = ""
+                last = cur
                 self.commands.append(cur)
                 cur = _Command()
+            if sep_after:
+                if last is not None and not last.op_after:
+                    last.op_after = sep_after
+                if not (sep_after == "\n" and continued):
+                    op_before = sep_after
+                    op_before_in_compound = groups > 0 or bool(cases)
+                    continued = sep_after in _CONTINUED_OPS
             if sep_after and depth == 0 and closer is None and not cases:
                 if last_top is not None and not last_top.next_sep:
                     last_top.next_sep = sep_after
                 next_sep = sep_after
+            if sep_after:
+                closed = None
 
         def end_word() -> None:
-            nonlocal word
+            nonlocal word, groups
             if word is None:
                 return
             tok, source = "".join(word), text[word_start:i]
@@ -1045,9 +1255,13 @@ class _Lexer:
             if source == "{" and _group_opens(cur.tokens):
                 # a group in command position (`{ git push; }`, `function f {`)
                 flush()
+                groups += 1
+                opened.append(("{", len(self.commands)))
                 return
             if source == "}" and not cur.tokens:
                 # a group's closer, right after a control operator or newline
+                groups = max(groups - 1, 0)
+                close(("{",))
                 return
             if source == "case" and closer is not None:
                 # a `case` pattern's `)` would close this construct early
@@ -1069,8 +1283,14 @@ class _Lexer:
                     del cur.tokens[:]
                     del cur.sources[:]
                 cases.pop()
+                close(("case",))
             elif source == "case" and state != "pattern" and in_command_position:
                 cases.append(["subject", 0])
+                opened.append(("case", len(self.commands)))
+            elif in_command_position and state != "pattern" and source in _COMPOUND_OPEN_WORDS:
+                opened.append((source, len(self.commands)))
+            elif in_command_position and state != "pattern" and source in _COMPOUND_CLOSE_WORDS:
+                close(_COMPOUND_CLOSE_WORDS[source])
             cur.tokens.append(tok)
             cur.sources.append(source)
 
@@ -1155,15 +1375,18 @@ class _Lexer:
             if c == '"' or text.startswith('$"', i):
                 add("")
                 assert word is not None
+                self.pending = (op_before, op_before_in_compound)
                 i = self._double(i + (2 if c == "$" else 1), word, depth)
                 continue
             if c == "$" or c == "`" or (c in "<>" and text.startswith("(", i + 1)):
                 start = i
-                end = self._expansion(i, depth)
+                self.pending = (op_before, op_before_in_compound)
+                end = self._expansion_marking(i, depth)
                 if end > start:
                     add(text[start:end])
                     i = end
                     continue
+                self._dollar(i)
             if c == "<" and (glob := _ZSH_NUMERIC_GLOB_RE.match(text, i)):
                 # bash's two redirections end the word before them, zsh's
                 # glob continues it: the word ends as in bash, and the glob
@@ -1270,13 +1493,33 @@ class _Lexer:
                 # `(a) …`: the optional `(` before a pattern list
                 i += 1
                 continue
+            if c == "(" and word is None and text.startswith("(", i + 1):
+                # `(( … ))`, or a subshell opening with one: arithmetic may
+                # assign, to a name its text or a variable's value names
+                try:
+                    end = _closing(text, i + 2, "(", ")", 2)
+                    plain = _plain_arithmetic(text[i + 2 : end - 2])
+                except ValueError:
+                    plain = False
+                self.expands = self.expands or not plain
             if c == "(":
-                if word is not None and not text.startswith(")", i + 1) and not "".join(word).endswith("="):
+                assigns = word is not None and "".join(word).endswith("=")
+                # `()`, `( )`: after a word, a function definition
+                empty = _EMPTY_PARENS_RE.match(text, i + 1) is not None
+                if word is not None and not empty and not assigns:
                     # mid-word `(` (`g(i)t`): a syntax error in bash, a glob
                     # group in zsh; `name()` and `arr=(…)` aside
                     raise ValueError("`(` inside a word")
+                if empty and not assigns and (word is not None or cur.tokens):
+                    # `name()`, `name ()` (as `declare -f` prints it), zsh's
+                    # `a b () …` defining both
+                    cur.defines_function = True
                 end_command()
-                i = self.parse(i + 1, ")", depth + 1)
+                self.pending = (op_before, op_before_in_compound)
+                continued = False
+                first = len(self.commands)
+                i = self._subshell(i + 1, depth)
+                closed = first
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -1300,23 +1543,46 @@ class _Lexer:
         text = self.text
         if text.startswith("$((", i):
             end = _closing(text, i + 3, "(", ")", 2)
+            self.expands = self.expands or not _plain_arithmetic(text[i + 3 : end - 2])
             self._sub(text[i + 3 : end - 2], depth + 1, heredocs=False)
             return end
         if text.startswith("$[", i):
             end = _closing(text, i + 2, "[", "]", 1)
+            self.expands = self.expands or not _plain_arithmetic(text[i + 2 : end - 1])
             self._sub(text[i + 2 : end - 1], depth + 1, heredocs=False)
             return end
         if text.startswith("${", i):
             end = _closing(text, i + 2, "{", "}", 1)
+            self.expands = self.expands or not _PLAIN_PARAMETER_RE.fullmatch(text[i + 2 : end - 1])
             self._sub(text[i + 2 : end - 1], depth + 1, heredocs=False)
             return end
         if text.startswith(("$(", "<(", ">("), i):
-            return self.parse(i + 2, ")", depth + 1)
+            return self._subshell(i + 2, depth)
         if text[i] == "`":
             end = _backtick_end(text, i + 1)
             self._sub(_unescape_backticks(text[i + 1 : end]), depth + 1)
             return end + 1
         return i
+
+    def _expansion_marking(self, i: int, depth: int) -> int:
+        """:meth:`_expansion`, noting in ``substituted`` that it read commands."""
+        read = len(self.commands)
+        end = self._expansion(i, depth)
+        if len(self.commands) > read:
+            self.substituted = True
+        return end
+
+    def _dollar(self, i: int) -> None:
+        """Read a ``$`` at ``text[i]`` that opens no substitution: a plain
+        ``$name``, ``$1``, ``$?`` or a literal ``$`` expands without running
+        anything; any other form (zsh's ``$~name``, whose glob qualifiers
+        run code, ``$=name``, ``$^name``, ``$+name``, and its ``$name[…]``
+        subscript, which is arithmetic) marks the command."""
+        text = self.text
+        if text[i] != "$":
+            return
+        if text[i + 1 : i + 2] not in _PLAIN_DOLLAR_NEXT or _DOLLAR_SUBSCRIPT_RE.match(text, i + 1):
+            self.expands = True
 
     def _double(self, i: int, word: list[str], depth: int) -> int:
         """Read a double-quoted string from ``text[i]`` into ``word``; return
@@ -1334,10 +1600,11 @@ class _Lexer:
                 continue
             if c in "$`":
                 start = i
-                i = self._expansion(i, depth)
+                i = self._expansion_marking(i, depth)
                 if i > start:
                     word.append(text[start:i])
                     continue
+                self._dollar(i)
             word.append(c)
             i += 1
         raise ValueError("no closing quotation")
@@ -1357,16 +1624,20 @@ class _Lexer:
                 lines.append(line)
             body = "\n".join(lines)
             target.bodies.append(body)
+            read = len(self.commands)
             if not quoted:
-                self._body_substitutions(body, depth)
+                self._body_substitutions(body, depth, target)
             if _guarded_word(body) and (self.run_bodies or not _is_sink_command(target)):
-                self._sub(body, depth + 1)
+                self._sub(body, depth + 1, anchor=target)
+            if len(self.commands) > read:
+                target.reads_body = True
         return i
 
-    def _body_substitutions(self, body: str, depth: int) -> None:
+    def _body_substitutions(self, body: str, depth: int, target: _Command) -> None:
         """Read the substitutions bash expands in a heredoc body whose
-        delimiter is unquoted; quotes there are plain text."""
-        lexer = _Lexer(body, self.run_bodies)
+        delimiter is unquoted; quotes there are plain text. They run when
+        ``target`` does, in shells of their own."""
+        lexer = _Lexer(body, self.run_bodies, scope=_Scope(self.scope, target))
         i = 0
         while i < len(body):
             if body[i] == "\\":
@@ -1378,10 +1649,15 @@ class _Lexer:
                     i = end
                     continue
             i += 1
+        # the body is expanded before ``target`` runs, its substitutions
+        # too, though they are read after it
+        target.expands = target.expands or lexer.expands or any(c.expands for c in lexer.commands)
+        target.substituted = target.substituted or bool(lexer.commands)
         self.commands.extend(lexer.commands)
 
 
-# bash's `$'…'` escapes that stand for one fixed character.
+# The `$'…'` escapes that stand for one fixed character in bash 3.2, bash 5
+# and zsh alike.
 _ANSI_C_SIMPLE = {
     "a": "\a",
     "b": "\b",
@@ -1397,12 +1673,9 @@ _ANSI_C_SIMPLE = {
     '"': '"',
     "?": "?",
 }
-# `\nnn` (octal), `\xHH`, `\uHHHH` and `\UHHHHHHHH`: digits the escape takes.
-_ANSI_C_NUMERIC = {
-    "x": (re.compile(r"[0-9A-Fa-f]{1,2}"), 16),
-    "u": (re.compile(r"[0-9A-Fa-f]{1,4}"), 16),
-    "U": (re.compile(r"[0-9A-Fa-f]{1,8}"), 16),
-}
+# `\xHH` and `\nnn` (octal): the digits each escape takes in all three
+# shells, which keep the low byte of an octal value above `\377`.
+_ANSI_C_HEX = re.compile(r"[0-9A-Fa-f]{1,2}")
 _ANSI_C_OCTAL = re.compile(r"[0-7]{1,3}")
 
 
@@ -1432,47 +1705,49 @@ def _group_opens(tokens: list[str]) -> bool:
 
 
 def _ansi_c_string(text: str, i: int) -> tuple[str, int]:
-    """Decode the ``$'…'`` string whose text starts at ``text[i]`` as bash
-    does; return it and the index after its closing quote. Raises ValueError
-    on ``\\c`` (a control character, which also ends the string's value in
-    some bash versions), on an escape decoding to NUL (bash truncates the word
-    there) and on an unclosed string."""
-    out: list[str] = []
+    """Decode the ``$'…'`` string whose text starts at ``text[i]``; return it
+    and the index after its closing quote. The escapes are read as bytes,
+    which bash 3.2, bash 5 and zsh all produce alike, and the result is
+    decoded as UTF-8. Raises ValueError on bytes that are not UTF-8: no
+    ``str`` holds them as the shell does, and a string split across two
+    ``$'…'`` words would decode apart. Raises it too on an escape outside
+    those it decodes: those in ``_ANSI_C_SIMPLE``, ``\\xHH`` and an octal
+    ``\\nnn`` (``\\u``, ``\\x{…}``, ``\\c``, ``\\M-``, ``\\;`` all count, the
+    shells read them differently), on an escape decoding to NUL (bash
+    truncates the word there) and on an unclosed string."""
+    out = bytearray()
     n = len(text)
     while i < n:
         c = text[i]
         if c == "'":
-            decoded = "".join(out)
-            if "\x00" in decoded:
+            if 0 in out:
                 raise ValueError("a NUL in a $'…' string")
-            return decoded, i + 1
+            try:
+                return out.decode("utf-8"), i + 1
+            except UnicodeDecodeError:
+                raise ValueError("a $'…' string whose bytes are not UTF-8") from None
         if c != "\\":
-            out.append(c)
+            try:
+                out += c.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("a $'…' string holding a lone surrogate") from None
             i += 1
             continue
         if i + 1 >= n:
             break
         esc = text[i + 1]
         if esc in _ANSI_C_SIMPLE:
-            out.append(_ANSI_C_SIMPLE[esc])
+            out += _ANSI_C_SIMPLE[esc].encode()
             i += 2
-        elif esc in _ANSI_C_NUMERIC:
-            pattern, base = _ANSI_C_NUMERIC[esc]
-            m = pattern.match(text, i + 2)
-            if m is None:
-                out.append("\\" + esc)
-                i += 2
-            else:
-                out.append(chr(int(m.group(), base)))
-                i = m.end()
-        elif m := _ANSI_C_OCTAL.match(text, i + 1):
-            out.append(chr(int(m.group(), 8) & 0xFF))
-            i = m.end()
-        elif esc == "c":
-            raise ValueError("`\\c` in a $'…' string")
+            continue
+        if esc == "x":
+            m, base = _ANSI_C_HEX.match(text, i + 2), 16
         else:
-            out.append("\\" + esc)
-            i += 2
+            m, base = _ANSI_C_OCTAL.match(text, i + 1), 8
+        if m is None:
+            raise ValueError("a $'…' escape outside those the guard decodes")
+        out.append(int(m.group(), base) & 0xFF)
+        i = m.end()
     raise ValueError("no closing quotation")
 
 
@@ -1528,6 +1803,30 @@ def _is_sink_command(cmd: _Command) -> bool:
 
 _CTRL_OPEN_WORDS = frozenset({"if", "for", "while", "until", "select", "case", "{"})
 _CTRL_CLOSE_WORDS = frozenset({"fi", "done", "esac", "}"})
+
+
+def _zsh_reads_a_command_in_its_words(cmd: _Command) -> bool:
+    """Whether zsh may run a command among ``cmd``'s words, where bash reads
+    arguments or refuses the line: a sole ``}`` after its first word, which
+    closes a group anywhere in zsh (``{ true } always { cd .. }``), or a word
+    other than a redirection after the ``]]`` closing the ``[[ … ]]`` it
+    starts with, which zsh runs as the body of a short ``if``, ``elif``,
+    ``while`` or ``until`` (``if [[ -d x ]] { cd x }``, ``if [[ -d x ]] cd x``)."""
+    tokens, sources = cmd.tokens, cmd.sources
+    start = 0
+    while start < len(tokens) and tokens[start] in _RESERVED_WORDS:
+        start += 1
+    if "}" in sources[start + 1 :]:
+        return True
+    if start >= len(sources) or sources[start] != "[[" or "]]" not in sources[start + 1 :]:
+        return False
+    i = sources.index("]]", start + 1) + 1
+    while i < len(tokens):
+        m = _REDIRECTION_RE.fullmatch(tokens[i])
+        if m is None:
+            return True
+        i += 1 if m.group("target") else 2
+    return False
 
 
 def _ssh_env_mutation(tokens: list[str]) -> str | None:
@@ -1768,17 +2067,649 @@ def _unconditional_docker_buildkit_states(
     return states
 
 
+#: Environment variables that choose which repository ``git`` or ``gh`` acts
+#: on. Inherited by the hook, any of them may point a bare command at another
+#: repository than its directory says.
+REPOSITORY_SELECTING_ENV_VARS = frozenset(
+    {
+        "GH_REPO",
+        "GH_HOST",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+    }
+)
+# Commands that change neither the shell's environment nor the repository's
+# configuration for the commands after them. An allow-list, failing closed: the
+# shell has too many ways to change its environment (`export`, `declare`, an
+# assignment, `eval`, `source`, a function or alias, `read`, `shopt` …) for a
+# deny-list to stay complete. `cd` is followed by the directory tracking; `git`
+# and `gh` count only with a subcommand that reads.
+_ENVIRONMENT_PRESERVING_COMMANDS = frozenset(
+    {"git", "gh", "echo", "test", "[", "true", "false", ":", "pwd", "ls", "cat", "cd"}
+)
+_REPOSITORY_PRESERVING_GIT_SUBCOMMANDS = frozenset({"add", "status", "diff", "log", "show"})
+_READ_ONLY_GH_VERBS = frozenset({"view", "list", "status", "diff"})
+# Commands that may move the shell to a directory the tracking does not follow:
+# the directory stack, and zsh's `chdir` (a `cd` there, not a command in bash).
+_DIRECTORY_CHANGING_COMMANDS = frozenset({"pushd", "popd", "chdir"})
+# Commands after which no directory on the line is known: they run code the
+# tracking does not read, which may move the shell, redefine `cd` or make it
+# follow physical paths (`eval set -P`, `source x.sh`, an alias), and zsh's
+# precommand modifiers (`noglob`, `nocorrect`, `-`, `repeat N`) run any of
+# these in this shell (`noglob setopt chaselinks`). A function definition
+# untracks too (see `_LineContext.step`), as does zsh's `autoload`, which
+# defines one from a file on `fpath`, and its `zmodload`, which loads builtins.
+_CODE_RUNNING_COMMANDS = frozenset(
+    {"eval", "source", ".", "alias", "noglob", "nocorrect", "-", "repeat", "autoload", "zmodload"}
+)
+# Commands after which no directory on the line is known: they change how a
+# later command or `cd` runs (a `trap … DEBUG` running before each command,
+# `shopt -s autocd`, `enable -n cd`, zsh's `setopt` / `unsetopt` / `emulate`
+# and `disable cd`, `exec` redirections), or, for `set`, may make `cd` follow
+# physical paths (`set -P`, `set -o physical`, zsh's `set -w`, `set -o chase_links`).
+_DIRECTORY_UNTRACKING_COMMANDS = _CODE_RUNNING_COMMANDS | frozenset(
+    {"trap", "shopt", "enable", "exec", "setopt", "unsetopt", "emulate", "disable"}
+)
+_SET_PHYSICAL_RE = re.compile(r"^[-+][A-Za-z]*[Pw]|^physical$|[$`]")
+# The rest of a `(` that, after a word, makes a function definition (see
+# `_Lexer`): blanks, newlines and line continuations, then `)`.
+_EMPTY_PARENS_RE = re.compile(r"(?:[ \t\n]|\\\n)*\)")
+# A command word the shell runs as written: no quoting, expansion, brace,
+# glob or `~` / `=` expansion may make it another command (`$x`, `${X:-cd}`,
+# `$(echo cd)`, `{cd,}`, `'!'`, `c\d`). `[` alone is the `test` command,
+# and `[[` a reserved word. A leading `~/` (the vetted-ops launcher,
+# `~/.claude/magpie/vetted-ops/launcher/vetted-op`) expands to a path under
+# `$HOME`, like `./x` and `/usr/bin/env`. A word with a `/` is never a
+# builtin, but bash and zsh both run a function of that name: one can only
+# come from a definition or a write to zsh's function table earlier in the
+# line, which untracks the rest of it, since bash refuses to import an
+# exported one whose name holds a `/`. `~user`, `~+`, `~-` and zsh's named
+# directories stay refused.
+_PLAIN_COMMAND_WORD_RE = re.compile(r"\[\[?|(?:~/)?[A-Za-z0-9_./+:@%,-]+")
+# The text of a `${…}` that only reads a parameter: `${name}`, `${1}`,
+# `${#name}`, `${?}`. Any other form may assign (`${x:=v}`, zsh's
+# `${x::=v}`) or run code (zsh's `${(e)…}`, `${~x}` glob qualifiers).
+_PLAIN_PARAMETER_RE = re.compile(r"#?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)|[@*#?$!-]")
+# What may follow a `$` that opens no substitution for the expansion to stay
+# a plain one: a parameter name or special parameter, or a character that
+# leaves the `$` literal.
+_PLAIN_DOLLAR_NEXT = frozenset(
+    ["", *string.ascii_letters, *string.digits, *"_@*#?$!-", *" \t\n;&|()<>/.,:%]}\"'\\"]
+)
+# A `$name[`, `$#name[`: zsh reads the subscript as arithmetic.
+_DOLLAR_SUBSCRIPT_RE = re.compile(r"#?[A-Za-z_][A-Za-z0-9_]*\[")
+# Arithmetic that assigns nothing: numbers and operators only. A name may
+# assign, through `=`, `++`, `--` or its value (`x='y=1'; (( x ))`).
+_PLAIN_ARITHMETIC_RE = re.compile(r"[0-9 \t\n+*/%()-]*")
+
+
+def _plain_arithmetic(text: str) -> bool:
+    """Whether the arithmetic ``text`` assigns nothing (see ``_PLAIN_ARITHMETIC_RE``)."""
+    return bool(_PLAIN_ARITHMETIC_RE.fullmatch(text))
+
+
+# zsh's function table, which defines a function as a function definition
+# does: an assignment to it (`functions[cd]=…`, `functions+=( … )`) is no
+# plain command word. Too many zsh builtins write a variable an argument
+# names (`set -A`, `typeset`, `read`, `printf -v`, `print -v`, `zstyle -s`,
+# `zformat -f` …) for a list of them to stay complete: deny by default, any
+# command off ``_ENVIRONMENT_PRESERVING_COMMANDS`` but `[[` counts when an argument
+# holds `functions` (`dis_functions` too) anywhere, an option letter before it
+# included (`-v'functions[cd]'`), or, as written, an expansion that may build
+# the name (`"${x}[cd]"`, `{fun,}ctions'[cd]'`, `f*s\[cd\]`, see
+# `_expands_as_written`). `functions` and `unfunction` change it themselves
+# (`functions -c`).
+_FUNCTION_TABLE_NAME = "functions"
+_FUNCTION_TABLE_COMMANDS = frozenset({"functions", "unfunction"})
+# The characters that start a glob or a brace expansion outside quotes.
+_GLOB_CHARS = frozenset("*?[{")
+# zsh evaluates some builtins' arguments as arithmetic, where a name may
+# assign through its value (`x='functions[cd]=…'; shift x`), as running every
+# zsh builtin on such a name shows: the counts of `shift`, `return`, `break`,
+# `continue` and `exit`, `printf`'s (and `print -f`'s) numeric conversions,
+# `test -t` and `[[`'s arithmetic comparisons, `test -v`, which evaluates an
+# array subscript (in bash 4.2 and later too), and a declaration with an
+# integer or float attribute or a subscript. Only literal numbers keep the
+# line tracked there; `let`, `integer` and `float` always untrack.
+_ARITHMETIC_COUNT_COMMANDS = frozenset({"shift", "return", "break", "continue", "exit", "logout", "bye"})
+_ARITHMETIC_TEST_OPERATORS = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-t"})
+_TEST_SYNTAX_WORDS = frozenset({"[", "]", "[[", "]]", "!", "(", ")", "&&", "||", "-a", "-o"})
+_DECLARATION_COMMANDS = frozenset({"typeset", "declare", "local", "private", "readonly", "export"})
+_NUMBER_RE = re.compile(r"[0-9]+")
+# A `printf` format with a conversion that reads its argument as a number.
+_NUMERIC_FORMAT_RE = re.compile(r"%[^%a-zA-Z]*[diouxXeEfgGaAc]|%[^%a-zA-Z]*\*")
+# zsh option names ignore case and underscores: `CHASE_LINKS`, `nochasedots`.
+_ZSH_PHYSICAL_OPTION_RE = re.compile(r"^(?:no)?chase(?:links|dots)$")
+# Operators that run the command before them in a subshell of its own.
+_SUBSHELL_OPS = frozenset({"|", "|&", "&"})
+# Operators that end an and-or list (the unit `&&` / `||` chain over).
+_LIST_END_OPS = frozenset({";", "\n", "&"})
+# Operators a newline after does not end the list of.
+_CONTINUED_OPS = frozenset({"|", "|&", "&&", "||"})
+# `git` options before the subcommand that choose another repository, work
+# tree, ref namespace or configuration than the directory says.
+_GIT_REPOSITORY_OPTIONS = ("--git-dir", "--work-tree", "--namespace", "--config-env", "--bare")
+# An output redirection, an expansion or a substitution: it can write or assign
+# something before a later command runs.
+_SIDE_EFFECT_RE = re.compile(r"[>`$]|<\(")
+# A path the shell may expand into something else than its text.
+_DYNAMIC_PATH_RE = re.compile(r"^~|[$`*?\[{]")
+# The `cd` operands bash does not look up in CDPATH.
+_CDPATH_EXEMPT_RE = re.compile(r"/|\.\.?(?:/|$)")
+
+
+def _resolve_dir(base: str | None, path: str, *, changed: bool = False) -> str | None:
+    """``path`` taken from ``base``, as ``cd`` would take it; None when either is unknown.
+
+    A ``..`` is taken as a ``cd`` takes it by default, dropping the component
+    before it, only where that component is a directory and not a symlink now:
+    a ``chdir()`` (``env -C``, ``git -C``) and a physical ``cd`` (``set -P``, an
+    inherited ``SHELLOPTS``, zsh's ``chaselinks`` restored from a snapshot)
+    take the parent of the symlink's target instead. ``changed`` (an earlier
+    command may have replaced a directory with a symlink) makes a ``..``
+    unknown; a ``chdir()`` passes it."""
+    if not path or _DYNAMIC_PATH_RE.search(path):
+        return None
+    if os.path.isabs(path):
+        joined = path
+    elif base is None or not os.path.isabs(base):
+        return None
+    else:
+        joined = os.path.join(base, path)
+    parts: list[str] = []
+    for part in joined.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts:
+                current = "/" + "/".join(parts)
+                if changed or os.path.islink(current) or not os.path.isdir(current):
+                    return None
+                parts.pop()
+            continue
+        parts.append(part)
+    # POSIX leaves a leading `//` to the implementation: bash keeps it in
+    # `$PWD`, zsh drops it
+    if joined.startswith("//") and not joined.startswith("///"):
+        return None
+    return "/" + "/".join(parts)
+
+
+def _cd_lands(path: str | None) -> str | None:
+    """``path`` when a ``cd`` to it can succeed now, else None: a ``cd`` that
+    fails leaves its shell where it was, and the commands after it on a
+    ``;`` run there."""
+    if path is None or not os.path.isdir(path) or not os.access(path, os.X_OK):
+        return None
+    return path
+
+
+def _expand_home(path: str) -> str:
+    """``~`` and ``~/…`` taken from the inherited ``HOME``, as the shell would;
+    anything else (``~user``, no ``HOME``) is left for :func:`_resolve_dir` to refuse."""
+    home = os.environ.get("HOME", "")
+    if home and os.path.isabs(home) and (path == "~" or path.startswith("~/")):
+        return home + path[1:]
+    return path
+
+
+def _redirects_itself(seg: Segment) -> bool:
+    """Whether ``seg`` itself may act on another repository than its directory
+    and arguments say: ``xargs`` adds arguments the guards cannot see (a
+    ``--repo``), and a ``git`` option before the subcommand may choose the
+    repository, work tree or configuration (``--git-dir``, ``--work-tree``,
+    ``--namespace``, ``-c`` …)."""
+    if seg.appends_args:
+        return True
+    if not seg.argv or seg.argv[0] != "git":
+        return False
+    idx = git_subcommand_index(seg.argv)
+    for tok in seg.argv[1 : len(seg.argv) if idx is None else idx]:
+        if tok == "-c" or (tok.startswith("-c") and not tok.startswith("--")):
+            return True
+        if any(tok == opt or tok.startswith(opt + "=") for opt in _GIT_REPOSITORY_OPTIONS):
+            return True
+    return False
+
+
+def _untracks_directories(seg: Segment) -> bool:
+    """Whether no directory is known after ``seg`` (see
+    ``_DIRECTORY_UNTRACKING_COMMANDS``)."""
+    head = seg.argv[0] if seg.argv else ""
+    if head in _DIRECTORY_UNTRACKING_COMMANDS:
+        return True
+    return head == "set" and any(
+        _SET_PHYSICAL_RE.search(tok) or _ZSH_PHYSICAL_OPTION_RE.match(tok.replace("_", "").lower())
+        for tok in seg.argv[1:]
+    )
+
+
+def _literal_command_words(cmd: _Command, reserved: list[str], seg: Segment) -> bool:
+    """Whether every word of ``seg`` the shell looks up as a command (see
+    ``Segment.command_words``) is written as a plain word, which the shell
+    runs as it reads (see ``_PLAIN_COMMAND_WORD_RE``)."""
+    for word, pos in zip(seg.command_words, seg.command_word_positions, strict=True):
+        index = len(reserved) + pos
+        if not 0 <= index < len(cmd.tokens) or cmd.tokens[index] != word:
+            return False
+        if not _PLAIN_COMMAND_WORD_RE.fullmatch(cmd.sources[index]):
+            return False
+    return True
+
+
+def _printf_format(argv: list[str]) -> str | None:
+    """The format of a ``printf`` or ``print -f`` call, or None when it has none."""
+    args = argv[1:]
+    if argv[0] == "printf":
+        while args and args[0].startswith("-") and args[0] != "-":
+            option = args.pop(0)
+            if option == "--":
+                break
+            if option == "-v" and args:
+                args.pop(0)
+        return args[0] if args else None
+    while args and args[0].startswith("-") and args[0] not in ("-", "--"):
+        option = args.pop(0)
+        if "f" in option:
+            return option[option.index("f") + 1 :] or (args[0] if args else None)
+    return None
+
+
+def _evaluates_arithmetic(seg: Segment) -> bool:
+    """Whether zsh may evaluate an argument of ``seg`` as arithmetic
+    naming a variable (see ``_ARITHMETIC_COUNT_COMMANDS``)."""
+    if not seg.argv:
+        return False
+    head, args = seg.argv[0], seg.argv[1:]
+    if head in ("let", "integer", "float"):
+        return True
+    if head in _ARITHMETIC_COUNT_COMMANDS:
+        return not all(_NUMBER_RE.fullmatch(arg) or arg == "--" for arg in args)
+    if head in ("test", "[") and "-v" in args:
+        # `-v` evaluates an array subscript in its operand (`a[x=1]`), in
+        # bash 4.2 and later and in zsh
+        return True
+    if head == "[[" or (head in ("test", "[") and "-t" in args):
+        # `test` and `[` compare integers without arithmetic; only their
+        # `-t` reads its operand as arithmetic
+        return not _ARITHMETIC_TEST_OPERATORS.isdisjoint(args) and not all(
+            _NUMBER_RE.fullmatch(arg) or arg in _ARITHMETIC_TEST_OPERATORS or arg in _TEST_SYNTAX_WORDS
+            for arg in args
+        )
+    if head in ("printf", "print"):
+        fmt = _printf_format(seg.argv)
+        return fmt is not None and bool(_NUMERIC_FORMAT_RE.search(fmt) or "$" in fmt or "`" in fmt)
+    if head in _DECLARATION_COMMANDS:
+        return any((arg[:1] in ("-", "+") and any(ch in arg for ch in "iEF")) or "[" in arg for arg in args)
+    return False
+
+
+def _writes_function_table(seg: Segment, cmd: _Command, reserved: list[str]) -> bool:
+    """Whether ``seg`` (``cmd``'s segment, after the ``reserved`` words) may
+    write zsh's function table (see ``_FUNCTION_TABLE_NAME``)."""
+    if any(_FUNCTION_TABLE_NAME in name for name in seg.env):
+        return True
+    head = seg.argv[0] if seg.argv else ""
+    if head in _FUNCTION_TABLE_COMMANDS:
+        return True
+    # the words after the command word, as written (see `Segment.command_word_positions`)
+    if not seg.command_word_positions:
+        # assignments alone (`functions[cd]=…` is in `env`)
+        return False
+    first_argument = len(reserved) + seg.command_word_positions[-1] + 1
+    # `[[` assigns only through arithmetic (see `_evaluates_arithmetic`)
+    # and to its own match variables
+    return (
+        head not in _ENVIRONMENT_PRESERVING_COMMANDS
+        and head != "[["
+        and (
+            any(_FUNCTION_TABLE_NAME in tok or "$" in tok or "`" in tok for tok in seg.argv[1:])
+            or any(_expands_as_written(source) for source in cmd.sources[first_argument:])
+        )
+    )
+
+
+def _sets_own_context(seg: Segment) -> bool:
+    """Whether ``seg`` runs with an environment of its own (an assignment, an
+    ``env`` that clears or unsets): any variable may choose the repository,
+    host, account or binary. The guards' own overrides do not count."""
+    return seg.env_cleared or bool(seg.unset_env) or any(not name.startswith("MAGPIE_") for name in seg.env)
+
+
+def _may_redirect_later(seg: Segment, cmd: _Command) -> bool:
+    """Whether ``seg`` may change which repository a later ``git`` / ``gh``
+    command on the line acts on, without a ``cd`` (see
+    ``_ENVIRONMENT_PRESERVING_COMMANDS``)."""
+    if seg.env or seg.env_cleared or seg.unset_env or seg.wrapped or seg.unparsed:
+        return True
+    if cmd.reads_body or cmd.defines_function or any(_SIDE_EFFECT_RE.search(tok) for tok in cmd.tokens):
+        return True
+    argv = seg.argv
+    if not argv:
+        return False
+    head = argv[0]
+    if head not in _ENVIRONMENT_PRESERVING_COMMANDS:
+        return True
+    if head == "gh":
+        sub = gh_subcommand(argv)
+        return sub is None or sub[1] not in _READ_ONLY_GH_VERBS
+    if head == "git":
+        # `git diff --output=.git/config` writes a file
+        return (
+            len(argv) < 2
+            or argv[1] not in _REPOSITORY_PRESERVING_GIT_SUBCOMMANDS
+            or any(tok.startswith("--output") or tok == "-o" for tok in argv[2:])
+        )
+    if head == "cd":
+        return len(argv) != 2 or argv[1].startswith("-")
+    return False
+
+
+class _ShellState:
+    """What the tracking knows of one shell as a line runs in it: its
+    directory (None when unknown), the control structures open in it, whether
+    a ``|`` / ``&`` has been read in the current list, and where it is in the
+    current and-or list
+    (the commands an ``&&`` / ``||`` chain joins).
+
+    ``provisional`` marks a directory a ``cd`` inside an ``&&`` chain moved
+    to: the commands the chain still joins run only if that ``cd`` did, so
+    they run there, but the commands after the chain may run without it."""
+
+    __slots__ = ("and_list", "control", "cwd", "list_cwd", "list_moved", "mid_list", "piped", "provisional")
+
+    def __init__(self, cwd: str | None) -> None:
+        self.cwd = cwd
+        self.control = 0
+        self.piped = False
+        #: The directory the current and-or list started in.
+        self.list_cwd = cwd
+        #: A command of the current and-or list has been read.
+        self.mid_list = False
+        #: Every operator of the current and-or list so far is `&&` (or `|`).
+        self.and_list = True
+        #: A command of the current and-or list may have moved this shell.
+        self.list_moved = False
+        self.provisional = False
+
+    def apply_op(self, op: str) -> None:
+        """Read the operator ``op`` after a command of this shell. Reading the
+        same operator twice changes nothing."""
+        if op in _SUBSHELL_OPS:
+            self.piped = True
+        if op in _LIST_END_OPS:
+            if op == "&":
+                # bash runs the whole and-or list in the background, in a
+                # subshell; zsh runs the first command of a longer one in
+                # this shell (`cd x && true & …` runs `…` in x)
+                self.cwd = None if self.mid_list and self.list_moved else self.list_cwd
+            elif self.provisional:
+                self.cwd = None
+            # a pipeline ends with its list: what follows runs in this shell
+            self.piped = False
+            self.provisional = False
+            self.mid_list = False
+            self.and_list = True
+            self.list_moved = False
+            self.list_cwd = self.cwd
+            return
+        self.mid_list = True
+        if op == "||":
+            # what follows runs when something before it failed, a `cd` too
+            self.and_list = False
+            if self.provisional:
+                self.cwd = None
+                self.provisional = False
+
+
+def _exported_functions() -> frozenset[str]:
+    """The names of the functions bash imports from the environment:
+    ``BASH_FUNC_<name>%%``, or ``BASH_FUNC_<name>()`` as older patched bashes
+    export them."""
+    names = set()
+    for key in os.environ:
+        if key.startswith("BASH_FUNC_"):
+            name = key[len("BASH_FUNC_") :]
+            names.add(name[:-2] if name.endswith(("%%", "()")) else name)
+    return frozenset(names)
+
+
+class _LineContext:
+    """Follows a line command by command, the way the shell runs it, to give
+    each segment its directory and its ``repository_redirected`` flag.
+
+    A plain ``cd <dir>`` to a directory that exists moves its shell; a
+    subshell, a substitution and a shell's heredoc body start where their
+    parent was (a body: where the command reading it runs) and leave it
+    there. A ``cd`` inside an ``&&`` chain moves the commands the chain still
+    joins, which run only if it did. The directory becomes unknown wherever
+    the shell may disagree with the tracking, never known but wrong: a
+    ``cd`` that may not run (after an ``||``, or after the end of the ``&&``
+    chain it is in), one that may fail (to a directory that does not exist
+    now, or with an ``||`` after it; past its ``&&`` chain, any after a
+    command that may have removed its directory), one in a pipeline or the
+    background (it runs in a subshell), everything after a backgrounded
+    and-or list of more than one command that moved the shell (zsh runs its
+    first command in the shell itself), a ``cd`` in a group, ``case`` or
+    control structure, with an option, a dynamic or directory-stack operand,
+    an environment of its own, a wrapper or a zsh precommand modifier, a
+    relative ``cd`` CDPATH may redirect, ``pushd`` / ``popd`` / ``chdir``, a
+    ``..`` that may follow a symlink (see :func:`_resolve_dir`), everything
+    from a command whose words zsh may run as a command (see
+    :func:`_zsh_reads_a_command_in_its_words`), and
+    everything after a command that runs code the tracking does not read or
+    changes how ``cd`` runs (``eval``, ``source``, ``.``, ``alias``, a
+    function definition or a write to zsh's function table, a zsh precommand
+    modifier, see ``_DIRECTORY_UNTRACKING_COMMANDS``). Deny by default,
+    everything from the first command whose command words (a wrapper or the
+    command it runs) are not all plain words (see
+    ``_PLAIN_COMMAND_WORD_RE``), or that may run a function the inherited
+    environment exports (``BASH_FUNC_…``), or whose words hold an expansion
+    other than a plain parameter or a substitution, or arithmetic that may
+    assign (see ``_Command.expands``), and on a line whose inherited
+    environment exports a ``command_not_found_handle`` or sets ``keyword``
+    in ``SHELLOPTS``. Everything that untracks goes through
+    :meth:`_untrack`, so an untracked line is a redirected one. A
+    physical ``cd`` (an inherited ``SHELLOPTS`` with ``physical``) lands in
+    the same directory as the tracked one: no tracked ``..`` follows a
+    symlink (see :func:`_resolve_dir`).
+    """
+
+    def __init__(self, cwd: str | None, changed: bool) -> None:
+        self.root_cwd = cwd
+        #: An earlier segment (or the line a `-c` string runs from) may have
+        #: changed the shell's environment or the repository's configuration.
+        self.changed = changed
+        #: The functions bash imports from the environment (`BASH_FUNC_cd%%`).
+        self.exported = _exported_functions()
+        # bash runs an exported `command_not_found_handle` for any command it
+        # does not find, and applies an exported `SHELLOPTS`, whose `keyword`
+        # makes any `NAME=value` argument an assignment (`gh pr view GH_REPO=a/b`)
+        everywhere = "command_not_found_handle" in self.exported or "keyword" in os.environ.get(
+            "SHELLOPTS", ""
+        ).split(":")
+        self.inherited = everywhere or any(os.environ.get(name) for name in REPOSITORY_SELECTING_ENV_VARS)
+        #: A command that changes how later commands and `cd`s run was read.
+        #: A `-c` string whose line may have changed the environment may run
+        #: a startup file first, or a function the line defined and exported
+        #: (`cd() { …; }; export -f cd`). Only :meth:`_untrack` sets it, with
+        #: ``changed``: an untracked line is a redirected one.
+        self.untracked = False
+        if changed or everywhere:
+            self._untrack(None)
+        self.states: dict[_Scope | None, _ShellState] = {}
+        #: The directory of each command's shell when it starts (where an
+        #: unquoted heredoc body is expanded), and where the command itself
+        #: runs (where a heredoc body it reads as commands runs).
+        self.before: dict[_Command, str | None] = {}
+        self.reader: dict[_Command, str | None] = {}
+
+    def _state(self, scope: _Scope | None) -> _ShellState:
+        state = self.states.get(scope)
+        if state is None:
+            if scope is None or scope.parent is None:
+                cwd = self.root_cwd
+            elif scope.anchor is not None:
+                cwd = (self.reader if scope.reads else self.before).get(scope.anchor)
+            else:
+                parent = self._state(scope.parent)
+                op, in_compound = scope.pending
+                if op and not in_compound and not parent.control:
+                    # the operator after a subshell or group before this
+                    # one, which the parent has not read yet
+                    parent.apply_op(op)
+                cwd = parent.cwd
+            state = self.states[scope] = _ShellState(cwd)
+        return state
+
+    def _untrack(self, state: _ShellState | None) -> None:
+        """Know no directory from here on, and take the line as redirected:
+        what untracks may have changed the environment too."""
+        self.untracked = self.changed = True
+        if state is not None:
+            state.cwd = state.list_cwd = None
+            state.list_moved = True
+
+    def step(self, cmd: _Command, reserved: list[str], seg: Segment | None) -> None:
+        """Give ``seg`` (``cmd``'s segment, None for reserved words alone) its
+        context, then apply ``cmd`` to the state of its shell."""
+        state = self._state(cmd.scope)
+        if _zsh_reads_a_command_in_its_words(cmd):
+            # a command the tracking reads as words may move zsh's shell
+            self._untrack(state)
+        if cmd.expands or (
+            seg is not None
+            and (
+                not self.exported.isdisjoint(seg.command_words)
+                or not _literal_command_words(cmd, reserved, seg)
+            )
+        ):
+            # Expanding the command's words may run code in this shell, and a
+            # command word that is not plain or an exported function may be
+            # any command: either may move the shell, export anything or
+            # redefine `cd` before or as the command runs.
+            self._untrack(state)
+        if self.untracked:
+            state.cwd = state.list_cwd = None
+        if cmd.op_before and not cmd.op_before_in_compound and not state.control:
+            # the operator before the command: after a subshell or group,
+            # which carries none itself, it is read here (or when a child
+            # shell opens before it, see `_state`)
+            state.apply_op(cmd.op_before)
+        self.before[cmd] = state.cwd
+        self.reader[cmd] = None
+        if cmd.substituted:
+            # a substitution read after the command ran before it, where the
+            # command starts (see `_Command.substituted`)
+            self._untrack(state)
+        if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
+            state.control += 1
+        if seg is not None:
+            seg.cwd = state.cwd
+            for path in seg.chdir:
+                # `env` itself may be a function by now
+                seg.cwd = (
+                    None if self.untracked else _cd_lands(_resolve_dir(seg.cwd, path, changed=self.changed))
+                )
+            seg.repository_redirected = (
+                self.inherited
+                or self.changed
+                or _sets_own_context(seg)
+                or cmd.reads_body
+                or _redirects_itself(seg)
+            )
+            if seg.argv and not seg.argv[0].startswith("<<") and not _is_sink_command(cmd):
+                # A body fed to a compound command (`( … ) <<EOF`) or to a
+                # `cat` piping it on is read by a command the tracking does
+                # not place: unknown.
+                self.reader[cmd] = seg.cwd
+            self._move(state, cmd, reserved, seg)
+            if _may_redirect_later(seg, cmd):
+                self.changed = True
+            if (
+                _untracks_directories(seg)
+                or _writes_function_table(seg, cmd, reserved)
+                or _evaluates_arithmetic(seg)
+            ):
+                self._untrack(state)
+        if cmd.defines_function or "function" in reserved:
+            # a function may redefine `cd` (`cd() { builtin cd /; }`)
+            self._untrack(state)
+        for tok in reserved:
+            if tok in _CTRL_CLOSE_WORDS and state.control > 0:
+                state.control -= 1
+        if cmd.op_after in _SUBSHELL_OPS:
+            state.piped = True
+        if cmd.op_after and not cmd.in_compound and not state.control:
+            # an operator inside a group or control structure neither ends nor
+            # chains the list the structure is part of
+            state.apply_op(cmd.op_after)
+
+    def _move(self, state: _ShellState, cmd: _Command, reserved: list[str], seg: Segment) -> None:
+        head = seg.argv[0] if seg.argv else ""
+        if head in _DIRECTORY_CHANGING_COMMANDS or _untracks_directories(seg):
+            state.cwd = None
+            state.list_moved = True
+            return
+        if head != "cd":
+            return
+        state.list_moved = True
+        target = seg.argv[1] if len(seg.argv) == 2 else ""
+        if not self.changed:
+            # nothing earlier on the line can have changed HOME
+            target = _expand_home(target)
+        searched = not _CDPATH_EXEMPT_RE.match(target)
+        if (
+            not target
+            # an option, or zsh's directory stack (`cd -1`, `cd +0`)
+            or target.startswith(("-", "+"))
+            or reserved
+            or state.control
+            or cmd.in_compound
+            or seg.wrapped
+            or seg.chdir
+            or _sets_own_context(seg)
+            or (state.mid_list and not state.and_list)
+            or state.piped
+            or cmd.op_after in _SUBSHELL_OPS
+            or cmd.op_after == "||"
+            or (searched and (self.changed or bool(os.environ.get("CDPATH"))))
+        ):
+            state.cwd = None
+            state.provisional = False
+            return
+        state.cwd = _cd_lands(_resolve_dir(state.cwd, target))
+        if state.cwd is not None and (state.mid_list or self.changed):
+            # An earlier command may have removed or renamed the directory
+            # since the hook looked (`rm -rf ./b; cd ./b`): the `cd` may fail,
+            # so it moves only what its `&&` chain still joins.
+            state.provisional = True
+
+
 def split_segments(
     command: str,
     _depth: int = 0,
     _bodies_stripped: bool = False,
     _initial_ssh_state: str | None = None,
     _initial_buildkit_state: str | None = None,
+    *,
+    cwd: str | None = None,
+    _redirected: bool = False,
 ) -> list[Segment]:
     """Split ``command`` into simple-command segments, as bash separates them
     (see :class:`_Lexer`): on newlines and control operators, spaced or not,
     and into subshells, groups and substitutions. A leading reserved word
-    (``if``, ``then``, ``{``, ``!`` …) is dropped from its segment. A shell
+    (``if``, ``then``, ``{``, ``!`` …), unquoted, is dropped from its segment. A shell
     ``-c <string>`` segment is followed by the segments of its string (see
     :func:`_shell_segments`).
 
@@ -1788,7 +2719,13 @@ def split_segments(
     empty line. The segment is marked ``untokenised``, which ``dispatch``
     refuses, when the line names git or gh, runs a cloud CLI or a gateway Docker command,
     or holds an expansion or line continuation that could
-    build one, since the guards cannot see what such a line runs."""
+    build one, since the guards cannot see what such a line runs.
+
+    Each segment carries its own context (see :class:`_LineContext`):
+    ``cwd``, the directory it starts in when the line starts in ``cwd``
+    (None when unknown), ``line_cwd`` (``cwd`` itself), and
+    ``repository_redirected``. ``_redirected`` carries the latter into the
+    segments of a shell ``-c`` string, which then follow no ``cd``."""
     try:
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
@@ -1804,20 +2741,31 @@ def split_segments(
                 _bodies_stripped=True,
                 _initial_ssh_state=_initial_ssh_state,
                 _initial_buildkit_state=_initial_buildkit_state,
+                cwd=cwd,
+                _redirected=_redirected,
             )
         seg = Segment([], command, command)
         seg.parse_head = _guarded_word(command)
         seg.untokenised = bool(seg.parse_head or _EXPANSION_RE.search(command))
+        seg.repository_redirected = True
+        seg.line_cwd = cwd
         return [seg]
     segments: list[Segment] = []
     ssh_states = _unconditional_ssh_sock_states(commands, initial=_initial_ssh_state)
     buildkit_states = _unconditional_docker_buildkit_states(commands, initial=_initial_buildkit_state)
+    context = _LineContext(cwd, _redirected)
     for cmd, ssh_state, buildkit_state in zip(commands, ssh_states, buildkit_states, strict=True):
         start = 0
-        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+        # a quoted or escaped word (`'!'`, `\{`) is no reserved word
+        while (
+            start < len(cmd.tokens)
+            and cmd.tokens[start] in _RESERVED_WORDS
+            and cmd.sources[start] == cmd.tokens[start]
+        ):
             start += 1
-        tokens = cmd.tokens[start:]
+        reserved, tokens = cmd.tokens[:start], cmd.tokens[start:]
         if not tokens:
+            context.step(cmd, reserved, None)
             continue
         raw = shlex.join(tokens)
         if cmd.bodies:
@@ -1839,7 +2787,9 @@ def split_segments(
                 seg.unparsed = True
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
-        segments.extend(_shell_segments(seg, _depth))
+        seg.line_cwd = cwd
+        context.step(cmd, reserved, seg)
+        segments.extend(_shell_segments(seg, _depth, tokens, cmd.sources[start:]))
     return segments
 
 
@@ -1918,13 +2868,15 @@ def _eval_has_option(argv: list[str]) -> bool:
     return _eval_call(argv)[1]
 
 
-def _shell_script(argv: list[str]) -> str | None:
+def _shell_script(argv: list[str]) -> tuple[str, int, int] | None:
     """The ``<string>`` of ``bash|sh|zsh [options] -c <string> …``, or of
-    ``eval <args>…`` (its arguments joined by spaces, as bash joins them), or
-    None when ``argv`` is not such a call (a script, an interactive shell)."""
+    ``eval <args>…`` (its arguments joined by spaces, as bash joins them),
+    with the slice of ``argv`` it is made of; None when ``argv`` is not such
+    a call (a script, an interactive shell)."""
     args = _eval_args(argv)
     if args is not None:
-        return " ".join(args) or None
+        script = " ".join(args)
+        return (script, len(argv) - len(args), len(argv)) if script else None
     if not argv or argv[0] not in _SHELLS:
         return None
     args = argv[1:]
@@ -1962,11 +2914,90 @@ def _shell_script(argv: list[str]) -> str | None:
         break
     if not run_string or not args:
         return None
-    return args[0]
+    return args[0], len(argv) - len(args), len(argv) - len(args) + 1
 
 
-def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
-    """``seg``, followed by the segments of its shell ``-c`` string if it has one.
+def _shell_reads_startup_files(seg: Segment) -> bool:
+    """Whether the shell ``seg`` starts may run a startup file before its
+    ``-c`` string, which may ``cd`` or export anything: zsh always reads
+    ``~/.zshenv``, a login or interactive shell (``-l``, ``-i``, ``--login``,
+    ``--rcfile``) its profile or rc file, and bash a ``BASH_ENV`` (``ENV``
+    for the shells that read it)."""
+    if _eval_args(seg.argv) is not None:
+        return False
+    if seg.argv[0] == "zsh":
+        return True
+    if any((seg.env.get(name) if name in seg.env else os.environ.get(name)) for name in ("BASH_ENV", "ENV")):
+        return True
+    args = seg.argv[1:]
+    while args:
+        tok = args.pop(0)
+        if tok == "--" or tok[:1] not in ("-", "+") or len(tok) < 2:
+            break
+        if tok.startswith("--"):
+            name = tok[2:].split("=", 1)[0]
+            if name in ("login", "interactive", *_SHELL_LONG_VALUE):
+                return True
+            continue
+        letters = tok[1:]
+        if "l" in letters or "i" in letters:
+            return True
+        del args[: sum(ch in _SHELL_VALUE_FLAGS for ch in letters)]
+    return False
+
+
+def _expands_as_written(source: str) -> bool:
+    """Whether the word ``source``, as written, holds an expansion the shell
+    replaces with a value only known when it runs: a ``$`` or a backtick that
+    is not inside single quotes or a ``$'…'`` string and not backslash-escaped,
+    a glob or brace character (``*``, ``?``, ``[``, ``{``) outside any quotes
+    and not backslash-escaped, or an unquoted ``~`` at the start of the word
+    or after a ``=`` or ``:`` (zsh's ``=cmd`` too, at the start)."""
+    i, n = 0, len(source)
+    double = False
+    if source[:1] in ("~", "="):
+        return True
+    while i < n:
+        c = source[i]
+        if c == "\\":
+            i += 2
+        elif not double and (c in _GLOB_CHARS or (c in "=:" and source.startswith("~", i + 1))):
+            return True
+        elif c in "$`":
+            if double or not source.startswith("$'", i):
+                return True
+            i += 2
+            while i < n and source[i] != "'":
+                i += 2 if source[i] == "\\" else 1
+            i += 1
+        elif c == '"':
+            double = not double
+            i += 1
+        elif c == "'" and not double:
+            end = source.find("'", i + 1)
+            i = n if end < 0 else end + 1
+        else:
+            i += 1
+    return False
+
+
+def _script_expands(argv: list[str], first: int, end: int, tokens: list[str], sources: list[str]) -> bool:
+    """Whether the words ``argv[first:end]`` of a ``-c`` or ``eval`` string
+    hold an expansion as written (see :func:`_expands_as_written`),
+    ``tokens`` and ``sources`` being the segment's words before and after
+    quote removal. Where ``argv`` is no longer a tail of ``tokens`` (a package
+    runner's ``-c`` rewritten to ``sh -c``), every word counts."""
+    offset = len(tokens) - len(argv)
+    picked = sources
+    if offset >= 0 and tokens[offset + 1 :] == argv[1:]:
+        picked = sources[offset + first : offset + end]
+    return any(_expands_as_written(source) for source in picked)
+
+
+def _shell_segments(seg: Segment, depth: int, tokens: list[str], sources: list[str]) -> list[Segment]:
+    """``seg``, followed by the segments of its shell ``-c`` string if it has
+    one. ``tokens`` and ``sources`` are ``seg``'s words before unwrapping,
+    after and before quote removal.
 
     The string's segments inherit ``seg``'s inline assignments (the shell
     exports them to what it runs) and count as wrapped. Past ``_SHELL_DEPTH``
@@ -1976,9 +3007,10 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
     if _eval_has_option(seg.argv):
         seg.unparsed = True
         return [seg]
-    script = _shell_script(seg.argv)
-    if script is None:
+    found = _shell_script(seg.argv)
+    if found is None:
         return [seg]
+    script, first, end = found
     if depth >= _SHELL_DEPTH:
         if _guarded_word(script):
             seg.unparsed = True
@@ -1997,11 +3029,25 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         child_buildkit_state = "buildkit"
     else:
         child_buildkit_state = seg.docker_buildkit_state
+    # The string starts where the shell does, and follows its own `cd`s,
+    # unless something may run before it or change how its `cd` runs: a
+    # startup file, one an earlier segment or the segment's own environment
+    # may name (`export BASH_ENV=…`), or a function the line defined and may
+    # have exported (`cd() { …; }; export -f cd`, see `_LineContext`), or
+    # an expansion in the string as written, whose value, known only when the
+    # shell runs, is read as code (`eval "echo $x; gh …"`).
+    unknown = (
+        _shell_reads_startup_files(seg)
+        or seg.repository_redirected
+        or _script_expands(seg.argv, first, end, tokens, sources)
+    )
     inner = split_segments(
         script,
         depth + 1,
         _initial_ssh_state=child_ssh_state,
         _initial_buildkit_state=child_buildkit_state,
+        cwd=None if unknown else seg.cwd,
+        _redirected=unknown,
     )
     for sub in inner:
         inherited_env = dict(seg.env)
@@ -2016,6 +3062,7 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
                 inherited_env.pop("DOCKER_BUILDKIT", None)
         sub.env = {**inherited_env, **sub.env}
         sub.wrapped = True
+        sub.line_cwd = seg.line_cwd
     return [seg, *inner]
 
 
@@ -2418,9 +3465,19 @@ def _ungroup_gh_shorts(argv: list[str]) -> list[str]:
     return out
 
 
-def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool) -> str:
+def _command_file(path: str, cwd: str | None) -> Path | None:
+    """The file a command running in ``cwd`` opens as ``path``: a relative
+    path is taken from ``cwd``, and is None (unreadable) when ``cwd`` is
+    unknown, never from the hook's own directory."""
+    if os.path.isabs(path):
+        return Path(path)
+    return None if cwd is None else Path(cwd) / path
+
+
+def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool, cwd: str | None) -> str:
     """Concatenate the inline ``--body`` (and optionally ``--title``) plus, when
-    ``read_files`` is set, the contents of any ``--body-file``."""
+    ``read_files`` is set, the contents of any ``--body-file``, read from
+    ``cwd``, the directory the command runs in (see :func:`_command_file`)."""
     argv = _ungroup_gh_shorts(argv)
     parts: list[str] = []
     body = _opt_value(argv, "-b", "--body")
@@ -2433,8 +3490,11 @@ def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool) -> s
     if read_files:
         path = _opt_value(argv, "-F", "--body-file")
         if path and path != "-":
+            target = _command_file(path, cwd)
             try:
-                with open(path, encoding="utf-8", errors="replace") as fh:
+                if target is None:
+                    raise OSError(path)
+                with open(target, encoding="utf-8", errors="replace") as fh:
                     parts.append(fh.read())
             except OSError:
                 parts.append("\x00UNREADABLE_BODY_FILE\x00")
@@ -2517,13 +3577,38 @@ def find_program(name: str, cwd: str | None = None) -> str | None:
     return None
 
 
-def _run(args: list[str], cwd: str | None = None) -> str | None:
+def _kill_process_group(child: subprocess.Popen[str]) -> None:
+    """Kill ``child`` and, on POSIX, the process group it leads.
+
+    A child started with ``start_new_session`` leads its own group, so a
+    wrapper script that runs the real tool without ``exec`` loses that
+    grandchild too. A child not yet reaped keeps its pid, so the group id
+    cannot name another process; a child that leads no group is only
+    killed itself.
+    """
+    if child.returncode is None and sys.platform != "win32":
+        with contextlib.suppress(OSError):
+            os.killpg(child.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        child.kill()
+
+
+def _run(
+    args: list[str],
+    cwd: str | None = None,
+    timeout: float = GUARD_TIMEOUT,
+    spawn: Callable[[list[str], str | None, dict[str, str] | None], subprocess.Popen[str]] | None = None,
+) -> str | None:
     """Run a subprocess, returning stripped stdout, or None on any failure.
 
     The program is found with :func:`find_program`.
 
     A `git` command runs with `_GIT_SAFE_CONFIG` and `_GIT_SAFE_ENV`, so no
-    program named in the repository's own config runs."""
+    program named in the repository's own config runs. A child still running
+    after ``timeout`` seconds is killed. With ``spawn``, a stand-in for
+    ``subprocess.Popen``, the child is started through it, so whoever owns
+    ``spawn`` can kill the child as well, and a timeout kills the process
+    group the child leads with it."""
     env = None
     if args[:1] == ["git"]:
         args = ["git", *_GIT_SAFE_CONFIG, *args[1:]]
@@ -2532,20 +3617,30 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
     if program is None:
         return None
     try:
-        result = subprocess.run(
-            [program, *args[1:]],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=GUARD_TIMEOUT,
-            check=False,
-        )
+        if spawn is None:
+            result = subprocess.run(
+                [program, *args[1:]],
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            returncode, stdout = result.returncode, result.stdout
+        else:
+            with spawn([program, *args[1:]], cwd, env) as child:
+                try:
+                    stdout, _ = child.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    _kill_process_group(child)
+                    raise
+                returncode = child.returncode
     except OSError, subprocess.SubprocessError:
         return None
-    if result.returncode != 0:
+    if returncode != 0:
         return None
-    return result.stdout.strip()
+    return stdout.strip()
 
 
 def _positional_target(argv: list[str], sub_index: int) -> str | None:
@@ -2831,6 +3926,23 @@ def _git_start_dir(
     return base
 
 
+def _command_dir(seg: Segment) -> str | None:
+    """The directory ``seg`` acts in: its own (see :func:`split_segments`), moved
+    by a ``git [-C <dir>]…`` before the subcommand; None when unknown."""
+    cwd = seg.cwd
+    idx = git_subcommand_index(seg.argv)
+    i = 1
+    while idx is not None and i < idx:
+        if seg.argv[i] == "-C" and i + 1 < idx:
+            # `chdir()` takes a `..` after a symlink physically, and an
+            # earlier command may have replaced a directory with one
+            cwd = _resolve_dir(cwd, seg.argv[i + 1], changed=seg.repository_redirected)
+            i += 2
+            continue
+        i += 1
+    return cwd
+
+
 def _commit_repo_root(
     argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
 ) -> Path | None:
@@ -2851,7 +3963,8 @@ def _commit_message_file_text(
     way git resolves it, against the ``-C``-adjusted start directory. A file
     that is missing or unreadable now yields nothing: git itself would fail on
     it, and one written earlier in the same command line does not exist yet
-    when the hook runs — a known limit of any pre-execution check.
+    when the hook runs — a known limit of any pre-execution check. So is a
+    relative path where the directory the commit runs in is unknown.
     """
     # `-sF msg`: git reads the value-less flags before the `F` one by one.
     words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in argv[sub_index + 1 :]]
@@ -2860,6 +3973,8 @@ def _commit_message_file_text(
         return ""
     target = Path(path)
     if not target.is_absolute():
+        if cwd is None:
+            return ""
         target = _git_start_dir(argv, sub_index, cwd, redirections) / target
     try:
         with open(target, encoding="utf-8", errors="replace") as fh:
@@ -2877,7 +3992,11 @@ def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
         return None
     if seg.override("MAGPIE_ALLOW_COAUTHOR"):
         return None
-    convention = resolve_commit_attribution(_commit_repo_root(seg.argv, idx, cwd, seg.redirections))
+    # The convention can only widen what is allowed: with the directory
+    # unknown, the default stands.
+    convention = resolve_commit_attribution(
+        _commit_repo_root(seg.argv, idx, cwd, seg.redirections) if cwd is not None else None
+    )
     if convention == "co-authored-by":
         return None
     return (
@@ -3002,8 +4121,13 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
         return None
     # Read the refs in the repository the push runs in: `git -C <worktree> push`
     # from the main checkout pushes the worktree's HEAD, not the checkout's.
-    if cwd is not None or "-C" in seg.argv[1:idx]:
-        cwd = str(_git_start_dir(seg.argv, idx, cwd, seg.redirections))
+    # The guard only refuses, so with that directory unknown it reads the one
+    # the line starts in (``seg.line_cwd``), as it did before it followed `cd`.
+    if cwd is None:
+        cwd = seg.line_cwd
+    if cwd is None:
+        return None
+    cwd = str(_git_start_dir(seg.argv, idx, cwd, seg.redirections))
 
     # Resolve the source ref being pushed: last `src[:dst]` positional, else HEAD.
     positionals = [t.removeprefix("+") for t in refspecs]
@@ -3029,7 +4153,8 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
             f"over its merge-base with {default_ref}. Pushing an empty branch to a PR head "
             "auto-closes the PR and revokes maintainer write access. Verify the rebase "
             "result is non-empty first. Pushing from another checkout? Name it with "
-            "`git -C <dir> push`: the guard does not follow a `cd` earlier on the line. "
+            "`git -C <dir> push`: the guard follows only a plain `cd` earlier on the line, "
+            "and reads the directory the line starts in where it cannot follow one. "
             "Override: MAGPIE_ALLOW_EMPTY_PUSH=1."
         )
     return None
@@ -4535,6 +5660,109 @@ GUARD_DIRS_ENV = "MAGPIE_GUARD_DIRS"
 # --------------------------------------------------------------------------- #
 
 
+def _config_cell(text: str | None, key: str) -> str | None:
+    """The value cell of the `` | `key` | value | `` row of a config text, or None."""
+    for line in (text or "").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 2 and cells[0] == f"`{key}`":
+            return cells[1]
+    return None
+
+
+def _config_slugs(cell: str | None) -> set[str]:
+    """The ``owner/name`` slugs of a cell that holds nothing else (backticked or
+    not, comma or whitespace separated), lowercased; a TODO note, an ``e.g.``
+    example or a placeholder declares nothing."""
+    tokens = [t for t in re.split(r"[\s,]+", (cell or "").replace("`", " ")) if t]
+    # Matched before lowercasing: some non-ASCII letters lowercase to ASCII.
+    if tokens and all(_REPO_SLUG.fullmatch(t) for t in tokens):
+        return {t.lower() for t in tokens}
+    return set()
+
+
+def _github_config_args(repo: str, filename: str) -> list[str]:
+    """The ``gh`` call reading ``.apache-magpie-overrides/<filename>`` on ``repo``'s default branch."""
+    return [
+        "gh",
+        "api",
+        f"repos/{repo}/contents/{OVERRIDES_DIR}/{filename}",
+        "-H",
+        "Accept: application/vnd.github.raw",
+    ]
+
+
+def _public_side(repo: str, upstreams: set[str], tracker: str, *, forks: bool = True) -> bool:
+    """The framework repository, an upstream, or (with ``forks``) a fork of one:
+    the same name under another owner, except under the tracker's own owner."""
+    if repo == FRAMEWORK_REPO or repo in upstreams:
+        return True
+    owner, name = repo.split("/", 1)
+    if not forks or owner == tracker.split("/", 1)[0]:
+        return False
+    return any(name == up.split("/", 1)[1] for up in upstreams)
+
+
+class _PrivateLookups:
+    """What :meth:`GuardContext.private_destination` shares across one dispatched command.
+
+    One deadline, set by the first lookup, bounds every lookup of every
+    segment and guard together; each answer, ``False`` included, each HEAD
+    manifest read and each GitHub manifest fetch, failed ones included, is
+    kept, so nothing is asked twice. Every ``git`` / ``gh`` child of a lookup
+    is started through :meth:`spawn`, so :meth:`expire` can kill it from the
+    thread that stopped waiting once its start has completed.
+    """
+
+    def __init__(self) -> None:
+        self.deadline: float | None = None
+        self.answers: dict[tuple[str | None, str], bool] = {}
+        self.heads: dict[str | None, str | None] = {}
+        self.manifests: dict[str, str | None] = {}
+        self._lock = threading.Lock()
+        self._children: list[subprocess.Popen[str]] = []
+        self._expired = False
+
+    def remaining(self) -> float:
+        if self.deadline is None:
+            self.deadline = time.monotonic() + PRIVATE_DESTINATION_BUDGET
+        return max(0.0, self.deadline - time.monotonic())
+
+    def spawn(self, args: list[str], cwd: str | None, env: dict[str, str] | None) -> subprocess.Popen[str]:
+        """``subprocess.Popen`` for a lookup, refused once :meth:`expire` has run.
+
+        The child starts outside the lock, so a slow start never holds up
+        :meth:`expire`; a child whose start began before it and completes
+        after it is killed here, which needs the hook process to still be running. A child
+        still starting when the hook exits, as when its ``exec`` stalls on a
+        hung mount, can outlive the hook.
+        """
+        with self._lock:
+            if self._expired:
+                raise OSError("the private-destination deadline has passed")
+        child = subprocess.Popen(
+            args,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=sys.platform != "win32",
+        )
+        with self._lock:
+            if not self._expired:
+                self._children.append(child)
+                return child
+        _kill_process_group(child)
+        raise OSError("the private-destination deadline has passed")
+
+    def expire(self) -> None:
+        """Kill every lookup child whose start has completed, with its process group, and refuse new starts."""
+        with self._lock:
+            self._expired = True
+            for child in self._children:
+                _kill_process_group(child)
+
+
 class GuardContext:
     """The API passed to every **contributed** guard — ``guard(ctx) -> str | None``.
 
@@ -4544,12 +5772,26 @@ class GuardContext:
     ``["git:commit"]``). Returning a string denies the command with that reason;
     returning ``None`` allows it. Everything the guard needs is on ``ctx`` — it
     never imports ``agent_guard`` — so guards stay decoupled from the engine.
+
+    The context is the segment's own, not the line's: ``cwd`` is the
+    directory this command runs in, after any ``cd`` earlier on the line,
+    ``env -C`` and ``git -C``, or None when the guards cannot know it (see
+    :func:`split_segments`); ``repository_redirected`` is True when the
+    inherited environment, an earlier segment or the segment's own
+    environment may point ``git`` / ``gh`` at another repository. A guard
+    that lets a command through because of where it runs (its checkout, its
+    default repository) must not do so when ``cwd`` is None or
+    ``repository_redirected`` is set. :meth:`run` runs in ``cwd``, or in the
+    hook's own directory when ``cwd`` is None.
     """
 
-    def __init__(self, seg: Segment, cwd: str | None) -> None:
+    def __init__(self, seg: Segment, lookups: _PrivateLookups | None = None) -> None:
         self.seg = seg
-        self.cwd = cwd
+        self.cwd = _command_dir(seg)
+        self.repository_redirected = seg.repository_redirected
         self._policy: dict[str, object] | None = None
+        # Shared by every context of one dispatched command.
+        self._lookups = lookups if lookups is not None else _PrivateLookups()
 
     @property
     def argv(self) -> list[str]:
@@ -4586,9 +5828,9 @@ class GuardContext:
         repository* reads the target here rather than from the checkout, and
         gets the same policy the dispatcher would pick, including the
         ``--policy-from`` authorisation. ``None`` when this is not a
-        ``vetted-op`` launch.
+        ``vetted-op`` launch, or when the directory it runs in is unknown.
         """
-        if self._policy is None:
+        if self._policy is None and self.cwd is not None:
             self._policy = vetted_policy(self.argv, self.cwd)
         return self._policy
 
@@ -4638,7 +5880,7 @@ class GuardContext:
         return _opt_values(self.argv, short, long)
 
     def gh_body(self, *, include_title: bool = False, read_files: bool = True) -> str:
-        return gh_body_text(self.argv, include_title=include_title, read_files=read_files)
+        return gh_body_text(self.argv, include_title=include_title, read_files=read_files, cwd=self.cwd)
 
     def mentions(self, text: str) -> list[str]:
         return find_mentions(text)
@@ -4657,23 +5899,140 @@ class GuardContext:
         repo = self.target_repo()
         if repo is None:
             return None
-        return self.run(
-            [
-                "gh",
-                "api",
-                f"repos/{repo}/contents/{OVERRIDES_DIR}/{filename}",
-                "-H",
-                "Accept: application/vnd.github.raw",
-            ]
-        )
+        return self._github_config_text(repo, filename)
+
+    def _github_config_text(self, repo: str, filename: str) -> str | None:
+        """``.apache-magpie-overrides/<filename>`` on ``repo``'s default branch, on GitHub, or None."""
+        return self.run(_github_config_args(repo, filename))
 
     def _committed_row(self, filename: str, key: str) -> str | None:
-        text = self._committed_config_text(filename)
-        for line in (text or "").splitlines():
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 2 and cells[0] == f"`{key}`":
-                return cells[1]
-        return None
+        return _config_cell(self._committed_config_text(filename), key)
+
+    def private_destination(self, repo: str) -> bool:
+        """Whether ``repo`` is the adopter's private tracker, or a private repository that tracker lists.
+
+        The one way a guard widens a rule for a private destination. A value
+        that narrows a check comes only from what the agent cannot write:
+
+        - the tracker is the single ``tracker_repo`` of the project manifest
+          committed at HEAD of the checkout at ``self.cwd``, the directory the
+          command runs in (``git show``, never the working tree); with no such
+          manifest, an unknown directory or a ``repository_redirected``
+          command there is no tracker;
+        - the tracker's own manifest, as GitHub serves it from its default
+          branch, names itself ``tracker_repo``; its ``upstream_repo`` adds to
+          the local one, and only its ``private_repos`` lists other
+          repositories. ``repo``'s own manifest is never read, so a repository
+          cannot name itself the tracker or list itself;
+        - ``repo`` is not the framework repository, an ``upstream_repo``, or a
+          fork of one (same name under another owner) unless it sits under the
+          tracker's owner;
+        - GitHub reports ``repo``'s ``visibility`` as ``private`` (not
+          ``internal``);
+        - every manifest cell used is wholly a list of ``owner/name`` slugs.
+
+        It judges only the repository it is given. The caller establishes
+        that ``repo`` is exactly where the command acts: one explicit
+        repository, no ``GH_HOST`` / ``GH_REPO`` / ``GH_CONFIG_DIR`` in the
+        hook's environment, and nothing earlier on the line that moves the
+        command to another checkout or host.
+
+        Every lookup of one dispatched command, across its segments and
+        guards, runs before one deadline ``PRIVATE_DESTINATION_BUDGET``
+        seconds after the first, in a daemon thread. The calling thread stops
+        waiting at the deadline and itself kills every ``git`` / ``gh`` child
+        whose start has completed by then, on POSIX with the process group it
+        leads, so neither that child nor a process it started in that group
+        outlives the hook. Once the hook stops waiting, no lookup begins to
+        start another child. A child whose start was already under way then
+        and completes later is killed by the lookup that started it while the
+        hook process still runs; one still starting when the hook exits can
+        outlive the hook. The budget stays below the smallest hook timeout a shipped
+        adapter sets, so these lookups alone
+        never reach a hook timeout, which some harnesses treat as allow. Any
+        error, timeout or missing data answers False. Each answer, each HEAD
+        manifest read and each GitHub manifest fetch, failed ones included, is
+        kept for the rest of the command.
+        """
+        if not isinstance(repo, str) or not _REPO_SLUG.fullmatch(repo):
+            return False
+        # Lowercased only after the ASCII match: some non-ASCII letters
+        # (the Kelvin sign) lowercase to ASCII.
+        repo = repo.lower()
+        if repo == FRAMEWORK_REPO:
+            return False
+        if self.cwd is None or self.repository_redirected:
+            return False
+        lookups = self._lookups
+        key = (self.cwd, repo)
+        if key not in lookups.answers:
+            lookups.answers[key] = self._bounded_private_destination(repo)
+        return lookups.answers[key]
+
+    def _bounded_private_destination(self, repo: str) -> bool:
+        remaining = self._lookups.remaining()
+        if remaining <= 0:
+            return False
+        answer: list[bool] = []
+
+        def _lookup() -> None:
+            try:
+                answer.append(self._private_destination(repo) is True)
+            except Exception:
+                answer.append(False)
+
+        try:
+            worker = threading.Thread(target=_lookup, daemon=True)
+            worker.start()
+            worker.join(remaining)
+            if worker.is_alive():
+                # Killed here, not by the worker's own timer, which can fire
+                # only after this thread has returned and the hook has exited.
+                self._lookups.expire()
+                return False
+        except Exception:
+            self._lookups.expire()
+            return False
+        return bool(answer) and answer[0] is True
+
+    def _lookup_run(self, args: list[str]) -> str | None:
+        """``self.run`` for :meth:`private_destination`, killed at the command's deadline."""
+        remaining = self._lookups.remaining()
+        if remaining <= 0:
+            return None
+        return _run(args, cwd=self.cwd, timeout=min(GUARD_TIMEOUT, remaining), spawn=self._lookups.spawn)
+
+    def _private_destination(self, repo: str) -> bool:
+        heads = self._lookups.heads
+        if self.cwd not in heads:
+            heads[self.cwd] = self._lookup_run(["git", "show", f"HEAD:{OVERRIDES_DIR}/{PROJECT_MANIFEST}"])
+        local = heads[self.cwd]
+        if local is None:
+            return False
+        trackers = _config_slugs(_config_cell(local, "tracker_repo"))
+        if len(trackers) != 1:
+            return False
+        tracker = next(iter(trackers))
+        upstreams = _config_slugs(_config_cell(local, "upstream_repo"))
+        manifests = self._lookups.manifests
+        if tracker not in manifests:
+            manifests[tracker] = self._lookup_run(_github_config_args(tracker, PROJECT_MANIFEST))
+        text = manifests[tracker]
+        if text is None:
+            return False
+        if _config_slugs(_config_cell(text, "tracker_repo")) != {tracker}:
+            return False
+        upstreams |= _config_slugs(_config_cell(text, "upstream_repo"))
+        if repo == tracker:
+            allowed = not _public_side(repo, upstreams, tracker, forks=False)
+        else:
+            allowed = repo in _config_slugs(_config_cell(text, "private_repos")) and not _public_side(
+                repo, upstreams, tracker
+            )
+        if not allowed:
+            return False
+        visibility = self._lookup_run(["gh", "api", f"repos/{repo}", "--jq", ".visibility"])
+        return (visibility or "").strip() == "private"
 
     def committed_config_value(self, filename: str, key: str) -> str | None:
         """The first backticked value of a `` | `key` | value | `` row of the config on the target repository's default branch."""
@@ -4690,8 +6049,11 @@ class GuardContext:
         path = self.opt("--input", "--input")
         if not path or path == "-":
             return None
+        target = _command_file(path, self.cwd)
+        if target is None:
+            return None
         try:
-            return json.loads(Path(path).read_text(encoding="utf-8"))
+            return json.loads(target.read_text(encoding="utf-8"))
         except OSError, ValueError:
             return None
 
@@ -4810,18 +6172,22 @@ class GuardContext:
                 if value == "@-":
                     readable = False
                     continue
+                target = _command_file(value[1:], self.cwd)
                 try:
-                    texts.append(Path(value[1:]).read_text(encoding="utf-8", errors="replace"))
+                    if target is None:
+                        raise OSError(value)
+                    texts.append(target.read_text(encoding="utf-8", errors="replace"))
                 except OSError:
                     readable = False
             else:
                 texts.append(value)
         for path in inputs:
-            if path == "-":
+            target = _command_file(path, self.cwd) if path != "-" else None
+            if target is None:
                 readable = False
                 continue
             try:
-                texts.extend(_json_strings(json.loads(Path(path).read_text(encoding="utf-8"))))
+                texts.extend(_json_strings(json.loads(target.read_text(encoding="utf-8"))))
             except OSError, ValueError:
                 readable = False
         return texts, readable
@@ -5097,19 +6463,30 @@ def dispatch(
     absolute vetted-ops roots the harness's own hook rewrites the stable ``~``
     path to, passed by its adapter (see guard_vetted_ops_spelling); a launch
     from one of them is let through as if it were spelled with ``~``.
+
+    ``cwd`` is the directory the line starts in (the hook's own when None);
+    every guard sees the directory of its own segment (see
+    :func:`split_segments`).
     """
     if not command:
         return None
+    if cwd is None:
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            cwd = None
     contributed: list[tuple[Callable[[GuardContext], str | None], set[str] | None]] | None = None
-    segments = split_segments(command)
+    lookups = _PrivateLookups()
+    segments = split_segments(command, cwd=cwd)
     for seg in segments:
         if seg.untokenised and not seg.override():
             word = seg.parse_head
             subject = f"names `{word}`" if word else "contains a possible command expansion"
             return (
                 f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
-                "(an unbalanced quote, a trailing backslash, or a redirection bash and zsh read "
-                "differently). Simplify the quoting so the "
+                "(an unbalanced quote, a trailing backslash, a `$'…'` escape the guard does "
+                "not decode or that decodes to bytes that are not UTF-8, or a redirection bash and "
+                "zsh read differently). Simplify the quoting so the "
                 "guards can see what runs."
             )
         if seg.unparsed and not seg.override():
@@ -5148,9 +6525,11 @@ def dispatch(
         if seg.argv and seg.argv[0] in ("uv", "uvx", "vetted-op"):
             # `command_kinds` still tags the label operations a contributed
             # guard enforces, so those reach it like their `gh` form.
-            reason = guard_vetted_ops_spelling(seg, cwd, extra_vetted_read_roots) or guard_vetted_ops_caller(
-                seg, transcript_path
-            )
+            # The checkout test only ever refuses: with the segment's directory
+            # unknown it asks about the one the line starts in.
+            reason = guard_vetted_ops_spelling(
+                seg, seg.cwd if seg.cwd is not None else cwd, extra_vetted_read_roots
+            ) or guard_vetted_ops_caller(seg, transcript_path)
             if reason:
                 return reason
         kinds = command_kinds(seg)
@@ -5159,14 +6538,14 @@ def dispatch(
         # Docker has only the gateway-specific rule. Skip universal git
         # checks and contributed guard discovery on ordinary Docker calls.
         if kinds & _DOCKER_HEADS:
-            reason = guard_buildx_security(seg, cwd)
+            reason = guard_buildx_security(seg, seg.cwd)
             if reason:
                 return reason
             continue
         # Bundled guards (trusted, in-process; each self-filters its command).
         for builtin in BUILTIN_GUARDS:
             try:
-                reason = builtin(seg, cwd)
+                reason = builtin(seg, seg.cwd)
             except Exception:
                 continue
             if reason:
@@ -5174,13 +6553,25 @@ def dispatch(
         # Contributed guards, discovered lazily once per command.
         if contributed is None:
             contributed = discover_guards()
-        ctx = GuardContext(seg, cwd)
+        ctx = GuardContext(seg, lookups)
         for fn, triggers in contributed:
             if triggers is not None and not (triggers & kinds):
                 continue
             try:
                 reason = fn(ctx)
-            except Exception:
+            except Exception as exc:
+                if ctx.cwd is None:
+                    # A guard written for a known directory (`Path(ctx.cwd)`)
+                    # fails here: letting the command through would skip it.
+                    # One that fails on a known directory is skipped, as before.
+                    name = getattr(fn, "__module__", "").removeprefix("_agentguard_") or "contributed"
+                    return (
+                        f"agent-guard[{name}]: this guard failed ({type(exc).__name__}) on a "
+                        "command whose directory is unknown (a `cd` earlier on the line the "
+                        "guards do not follow), so it could not check it. Run the command from "
+                        "its directory on a line of its own, or name the repository "
+                        "(`--repo`, `git -C <dir>`)."
+                    )
                 continue
             if reason:
                 return reason
@@ -5239,6 +6630,20 @@ class Verdict(NamedTuple):
     reason: str
 
 
+def writable(text: str) -> str:
+    """``text`` with every lone surrogate spelled as its ``\\udcff`` escape.
+
+    A reason quoting the event's command or a path can carry one from a JSON
+    ``\\udcff`` escape; no encoder takes it and a strict JSON reader refuses
+    it, so every reason an adapter writes goes through here."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _verdict(decision: Literal["deny", "ask"], reason: str) -> Verdict:
+    """A :class:`Verdict` whose reason every adapter can write (see :func:`writable`)."""
+    return Verdict(decision, writable(reason))
+
+
 def evaluate(
     command: str,
     cwd: str | None = None,
@@ -5267,7 +6672,7 @@ def evaluate(
         raise ValueError("`sandbox` only serves a hook that can ask; pass it with can_ask=True")
     reason = dispatch(command, cwd, transcript_path, extra_vetted_read_roots=extra_vetted_read_roots)
     if reason:
-        return Verdict("deny", reason)
+        return _verdict("deny", reason)
     ask = vetted_ops_ask(command, extra_roots=extra_vetted_read_roots)
     if not ask:
         if sandbox is None:
@@ -5276,10 +6681,10 @@ def evaluate(
             git_ask = vetted_git_ask(command, cwd, sandbox)
         except Exception:
             git_ask = None  # an advisory check: never break the shell
-        return Verdict("ask", git_ask) if git_ask else None
+        return _verdict("ask", git_ask) if git_ask else None
     if can_ask:
-        return Verdict("ask", ask)
-    return Verdict(
+        return _verdict("ask", ask)
+    return _verdict(
         "deny",
         ask.replace("Confirm only if", "This harness cannot ask, so it is refused; run it only if")
         + " Override: MAGPIE_ALLOW_VETTED_PATH=1.",
@@ -5298,6 +6703,26 @@ DENY_EXIT = 2
 # distinct from DENY_EXIT so a wrapper testing ``$? -eq 2`` for a *policy* deny
 # never mistakes a misinvocation for a block. Matches sysexits ``EX_USAGE``.
 USAGE_EXIT = 64
+
+
+def emit(stream: Literal["stdout", "stderr"], text: str) -> bool:
+    """Write ``text`` to ``sys.stdout`` or ``sys.stderr`` and flush it; False
+    when the stream refused it. A character the stream's encoding lacks is
+    written as a backslash escape. A stream that fails (a closed pipe) is
+    dropped from ``sys``, so the flush at exit cannot fail again and replace the
+    exit code the adapter returns: an adapter returns its deny exit whenever
+    a deny it writes does not get out."""
+    try:
+        out = getattr(sys, stream)
+        reconfigure = getattr(out, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
+        out.write(text)
+        out.flush()
+    except Exception:
+        setattr(sys, stream, None)
+        return False
+    return True
 
 
 # The adapters (one module per harness, plus the hook schema two of them
