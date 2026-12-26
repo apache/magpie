@@ -80,15 +80,18 @@ def run(argv: list[str] | None = None) -> dict[str, Any]:
     if args.command == "preflight" and skill is None:
         parser.error("preflight needs --skill")
     try:
-        cfg = load(Path(args.project_root).resolve(), Path(args.config_dir).resolve() if args.config_dir else None, args.user_config)
-        if args.command == "preflight":
-            assert skill is not None
-            return preflight(skill, cfg, args)
-        meta = metadata(skill, cfg, args)
+        return _dispatch(args, skill)
     except ReleaseVariableError as exc:
         if args.command == "preflight" and skill:
             return Result(skill, blockers=[str(exc)]).as_dict()
         parser.error(str(exc))
+
+
+def _dispatch(args: argparse.Namespace, skill: str | None) -> dict[str, Any]:
+    cfg = load(Path(args.project_root).resolve(), Path(args.config_dir).resolve() if args.config_dir else None, args.user_config)
+    if args.command == "preflight":
+        assert skill is not None
+        return preflight(skill, cfg, args)
     return {
         "skill": skill,
         "sources": cfg.sources,
@@ -104,7 +107,7 @@ def run(argv: list[str] | None = None) -> dict[str, Any]:
             "approver_roster_path": cfg.approver_roster_path,
             "release_lines": cfg.release_lines(),
         },
-        "metadata": meta,
+        "metadata": metadata(skill, cfg, args),
     }
 
 
