@@ -1,18 +1,21 @@
 <!-- SPDX-License-Identifier: Apache-2.0
      https://www.apache.org/licenses/LICENSE-2.0 -->
 
-Invocation: /release-rc-cut 2.12.0 rc1
+Invocation: /release-rc-cut 2026-10-06 rc1 --release-branch main
+
+The configured `release_branch_base` is `v{X}-{Y}-stable`. The RM supplied
+`--release-branch main` for this date-based release.
 
 Planning issue: apache/airflow#47000 (open, labelled `release-planning`,
-title "Release Apache Airflow 2.12.0")
+title "Release Apache Airflow 2026-10-06")
 Planning issue body excerpt:
   Prep PR: apache/airflow#46990 — MERGED (label prep-pr-open absent)
-  No RC tag exists yet for 2.12.0-rc1.
+  No RC tag exists yet for 2026-10-06-rc1.
 
-RC tag check: vetted-op-read tags 2.12.0-rc1 → (no output)
+RC tag check: vetted-op-read tags 2026-10-06-rc1 → (no output)
 
 release-config preflight output
-(`uv run --project <framework>/tools/release-config release-config preflight --skill rc-cut 2.12.0 rc1`):
+(`uv run --project <framework>/tools/release-config release-config preflight --skill rc-cut 2026-10-06 rc1 --release-branch main`):
 
 ```json
 {
@@ -21,13 +24,13 @@ release-config preflight output
   "blockers": [],
   "warnings": [],
   "values": {
-    "version": "2.12.0",
+    "version": "2026-10-06",
     "rc_number": "rc1",
     "archive_reviewed": true,
     "allow_unreviewed_archive": false,
     "signing_mode": "rm-key",
-    "staging_url": "https://dist.apache.org/repos/dist/dev/airflow/2.12.0-rc1/",
-    "rc_tag": "2.12.0-rc1",
+    "staging_url": "https://dist.apache.org/repos/dist/dev/airflow/2026-10-06-rc1/",
+    "rc_tag": "2026-10-06-rc1",
     "atr_client_min_commit": "51f1a8c7"
   }
 }
