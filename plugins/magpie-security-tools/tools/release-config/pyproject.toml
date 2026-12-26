@@ -61,6 +61,7 @@ reads = [
   "organizations/ASF/organization.md",
   "organizations/independent/organization.md",
   "plugins/magpie-release-management/skills/rc-cut/SKILL.md",
+  "plugins/magpie-release-management/skills/rc-cut/build-configuration.md",
   "plugins/magpie-setup/templates/pmc-roster.md",
   "plugins/magpie-setup/templates/release-build.md",
   "plugins/magpie-setup/templates/release-management-config.md",

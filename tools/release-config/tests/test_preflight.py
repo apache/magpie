@@ -874,9 +874,12 @@ def test_release_branch_template_blocks_calver_without_override(project, preflig
 
 def test_rc_cut_forwards_release_branch_for_calendar_version(project, preflight, load):
     root = Path(__file__).resolve().parents[3]
-    skill = (root / "plugins/magpie-release-management/skills/rc-cut/SKILL.md").read_text(encoding="utf-8")
-    command = skill.partition("--skill rc-cut")[2].partition("```")[0]
-    assert "[--release-branch <branch>]" in command
+    skill = root / "plugins/magpie-release-management/skills/rc-cut"
+    for filename, action in (("SKILL.md", "preflight"), ("build-configuration.md", "load")):
+        text = (skill / filename).read_text(encoding="utf-8")
+        command = text.partition(f"tools/release-config release-config {action}")[2].partition("```")[0]
+        assert "--skill rc-cut" in command, filename
+        assert "[--release-branch <branch>]" in command, filename
 
     repo = project({"release_branch_base": "v{X}-{Y}-stable"})
     args = ("rc-cut", "2026-10-06", "rc1", "--release-branch", "main")
