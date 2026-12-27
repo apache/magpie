@@ -17,6 +17,7 @@
 
 The cloud checks of the repo-health family read AWS, Google Cloud and Azure settings through `vetted-op-cloud`, never through a direct `aws`, `gcloud` or `az` call.
 This page is the login guide for each provider: the one-time setup an administrator does, the login a maintainer runs in their own terminal, and what the dispatcher refuses.
+The `hardening-audit` skill's [guided setup](../../plugins/magpie-repo-health/skills/hardening-audit/cloud-setup.md#guided-setup) hands you the steps of this page when a project first names a cloud provider.
 The dispatcher itself is described in [Cloud reads through `vetted-op-cloud`](../../tools/vetted-ops/README.md#cloud-reads-through-vetted-op-cloud).
 
 ## The dedicated configuration folders

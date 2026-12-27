@@ -272,6 +272,12 @@ The file checks read the local checkout through `repo-hardening-check-files` ([t
 `workflow-security-audit --hardening-json` supplies the zizmor workflow evidence.
 `repo-hardening-report` combines the results with opt-outs and priorities, prints the summary and the requests grouped by recipient, and records the run in `repo-health-state.json` ([tool](../../tools/repo-hardening/README.md#results-summary-and-state)).
 The shared pre-flight suggests the next audit when the interval or the hardening fingerprint calls for one, and the optional CI template runs the file checks and zizmor weekly without opening anything.
+The cloud step ([tool](../../tools/repo-hardening/README.md#cloud-audit-step)) runs after the API checks.
+When the configuration does not say whether CI uses a cloud, the audit asks once which providers it logs in to, quoting the cloud login steps it found in the workflows, and a recorded `none` that a workflow contradicts leaves the cloud rows UNKNOWN.
+For a provider the maintainer names and the configuration lacks, the guided setup drafts its configuration block and the vetted-ops `[cloud.<provider>]` table with the grants the audit needs, then hands over numbered steps for the policy edit, `vetted-op-approve` and the login ([login guide](cloud-login.md)).
+The audit never edits the vetted-ops policy, never approves it and never logs in; its only configuration write is the `cloud` and `cloud_answered` keys of `repo-health-config.md`, after the maintainer confirms the diff, and it never commits.
+The reads then run in rounds per provider and scope: `repo-hardening-cloud plan` lists the reads still needed from what is saved, the maintainer confirms one `vetted-op-cloud batch` call per round, and `repo-hardening-cloud evaluate` turns the saved reads into rows for the combined report.
+Anything the reads and the workflows do not establish is UNKNOWN.
 Read-only: it changes no file, setting or configuration, and reads, prints and sets no secret value.
 
 The audit-logging measures check that cloud administrative, secret and key operations are recorded into storage CI cannot change (H-CL-13 to H-CL-15),
@@ -284,11 +290,11 @@ a confirmation in the personal layer is listed as not applied.
 
 Known limits of the cloud audit-logging reads:
 
-- The audit does not run the cloud adapters yet: no command passes their results to `repo-hardening-report`, so H-CL-01 to H-CL-08 and H-CL-13 to H-CL-15 show as UNKNOWN, checked outside the repository, wherever no file or API check covers them, and the UNKNOWN naming a central owner appears only once that path exists.
+- A step the audit cannot establish stays UNKNOWN, never PASS or GAP: a read that was refused or never ran, a round limit reached, and an identity, environment or timeout a workflow names with an expression.
 - Azure Key Vaults cannot be named in the configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
 - An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
 - The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
-- Bucket policies on the log bucket are not read, so a policy that lets an identity delete or overwrite logs is not found.
+- On AWS the audit reads the bucket policy of the trail's log bucket only, not of the buckets it publishes to: a statement that lets a CI identity delete objects, change the bucket policy or change the lifecycle rules is a GAP, no policy adds no grant, and an unreadable one is UNKNOWN.
 - On Google Cloud the CI-permission checks map a fixed list of predefined roles to the permissions that can disable the logging.
   A custom role is UNKNOWN, and other predefined roles that hold those permissions, such as folder-level IAM roles, are not recognised yet.
 - On Azure the role-assignment read includes assignments inherited from management groups, so a CI role assigned above the subscription counts; the CI-permission checks still map only a fixed list of built-in roles, and a custom role is UNKNOWN.

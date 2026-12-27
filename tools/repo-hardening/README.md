@@ -21,6 +21,7 @@
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
+  - [Cloud audit step](#cloud-audit-step)
   - [Cloud drafts](#cloud-drafts)
   - [Publish drafts](#publish-drafts)
 
@@ -283,7 +284,7 @@ Grants in the IAM policies of other resources than the project's service account
 It discovers GitHub Actions OIDC roles, normalises trust conditions, managed and inline policy versions, access-key metadata, role session and last-use facts, and S3 versioning, lifecycle and Object Lock configuration.
 IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name to IAM user names.
 Without a mapping, that identity's credential result is `Unknown` rather than a false empty result.
-Wiring this input from adopter configuration is a later task.
+The audit fills it from `cloud.aws.iam_users` in `repo-health-config.md`.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
 Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
 Only enabled lifecycle rules contribute retention and owner hints.
@@ -294,8 +295,10 @@ The adapter refuses to treat an AWS response marked `IsTruncated` as complete be
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
-Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
-An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
+The adapter reads the policy of the trail's log bucket through `aws-s3api-get-bucket-policy`, and only that bucket: the policies of the buckets a project publishes to are not read.
+A statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` on the log bucket is a GAP, `NoSuchBucketPolicy` adds no grant, and an unreadable or unparsable policy is `Unknown`.
+IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
+An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
 
 ### Azure adapter
 
@@ -473,6 +476,23 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
   These texts name no ASF system; a test checks every change text and rendered request.
 
 The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
+
+## Cloud audit step
+
+`repo-hardening-cloud` is the audit's cloud step ([`cloud_audit.py`](src/repo_hardening/cloud_audit.py)).
+It runs the AWS adapter over a replay runner that serves reads saved earlier, and has three subcommands:
+
+- `plan --provider <p> --scope <id> --config <file> --saved-dir <dir> --repo <owner/name> --out <file>` writes the reads the adapter still needs, as a plan for `vetted-op-cloud batch`.
+  Exit 0 means the plan is complete, 10 means reads are needed, and 11 means the plan did not converge: the round limit was reached, or a round answered none of the reads asked for.
+- `evaluate --selection <file> --config <file> --saved-dir <dir> --repo <owner/name> [--project-root <dir>] --out <file>` runs the adapter and `evaluate_cloud` over the saved reads of every configured provider and scope and writes the result records with `source: cloud`.
+  It exits 12 with `needs: cloud-answer` and writes nothing while the configuration does not say whether CI uses a cloud.
+  Under `cloud: none`, the cloud rows read `nothing to check: no cloud provider`, unless a workflow logs in to a cloud, which makes them UNKNOWN.
+  A login to a provider the configuration does not list is printed under `notes` and leaves the configured providers' rows alone.
+- `suggest --provider <p> --config <file> [--project-root <dir>]` prints a draft `config_block`, the vetted-ops `policy_table`, the `grant` the audit needs and the `missing` keys, from the workflows' login steps.
+  It writes nothing: the operator edits the vetted-ops policy.
+
+A read that was never saved, or that failed, is `Unknown` with its reason; the identities, environments and timeouts that a workflow names with an expression stay unknown.
+`repo-health-config hardening` reports `cloud_state` (`unanswered`, `none` or `providers`) and warns when a configured provider differs from the vetted-ops policy (`--vetted-ops-policy`).
 
 ## Cloud drafts
 
