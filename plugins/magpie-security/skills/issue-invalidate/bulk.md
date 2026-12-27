@@ -71,7 +71,7 @@ The result is also each remaining tracker's Step 1 state: Step 1 reads its field
 
 ## Step 6 — bulk apply
 
-Read `approval.private_tracker_writes` from `uvx --from ~/.claude/magpie/vetted-ops vetted-op-read policy`.
+Read `approval.private_tracker_writes` from `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy`.
 When it is `batch` or `none` and two or more trackers are confirmed, run the tracker writes as two checked batches ([vetted-ops → Batches of private-tracker writes](../../../../tools/vetted-ops/README.md#batches-of-private-tracker-writes)), not one call each:
 
 1. **Create the reporter drafts first (6f).** Drafts are not tracker writes and never ride in a batch.
