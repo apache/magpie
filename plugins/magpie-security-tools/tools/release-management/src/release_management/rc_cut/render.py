@@ -24,6 +24,7 @@ Nothing here runs a command, reads a key or touches the network.
 
 import posixpath
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,41 @@ STOP_ON = ["differs", "DIFFERS"]
 REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
 _UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
+_RC_NUMBER = re.compile(r"rc[1-9][0-9]*")
+
+
+def _has_control(value: str) -> bool:
+    return any(unicodedata.category(char) == "Cc" for char in value)
+
+
+def _valid_component_version(value: str) -> bool:
+    """Whether a component version is a concrete, single-token value."""
+    return (
+        bool(value)
+        and not any(char.isspace() for char in value)
+        and not _has_control(value)
+        and "<" not in value
+        and ">" not in value
+    )
+
+
+def _valid_git_tag(tag: str) -> bool:
+    """Apply git-check-ref-format's tag-ref rules without invoking Git."""
+    if (
+        not tag
+        or tag.startswith(("/", "-"))
+        or tag.endswith(("/", "."))
+        or "//" in tag
+        or ".." in tag
+        or "@{" in tag
+        or "\\" in tag
+        or "<" in tag
+        or ">" in tag
+        or any(char.isspace() or char in "~^:?*[" for char in tag)
+        or _has_control(tag)
+    ):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in tag.split("/"))
 
 
 def _reject_unresolved(rendered: str, *, field: str) -> str:
@@ -91,13 +127,15 @@ class RcCut:
     ) -> RcCut:
         meta = loaded.get("metadata") or {}
         version, rc = meta.get("version"), meta.get("rc_number")
-        if not version or not rc:
+        wave = bool(meta.get("wave_tag") and meta.get("release_components"))
+        if not version or (not rc and not wave):
             raise RenderError(
-                "release-config load output has no version / rc_number: run it with --skill rc-cut <version> <rcN>"
+                "release-config load output has no version / rc_number (rc_number is optional only for a configured wave): "
+                "run it with --skill rc-cut <version> <rcN>"
             )
-        return cls(
+        cut = cls(
             version=str(version),
-            rc=str(rc),
+            rc=str(rc or ""),
             meta=meta,
             config=loaded.get("config") or {},
             build=loaded.get("build") or {},
@@ -105,6 +143,8 @@ class RcCut:
             project=project or "<project>",
             framework=framework or default_framework(),
         )
+        _ = cut.release_tags  # validate the optional wave model at the load boundary
+        return cut
 
     @property
     def repro(self) -> str:
@@ -121,7 +161,56 @@ class RcCut:
 
     @property
     def tag(self) -> str:
-        return f"{self.version}-{self.rc}"
+        """The source/wave tag; unchanged for a conventional release."""
+        return str(self.meta.get("wave_tag") or f"{self.version}-{self.rc}")
+
+    @property
+    def components(self) -> list[dict[str, str]]:
+        """Resolved component identities for an optional multi-component wave."""
+        raw = self.meta.get("release_components") or []
+        if bool(raw) != bool(self.meta.get("wave_tag")):
+            raise RenderError("release waves require both wave_tag and release_components")
+        out: list[dict[str, str]] = []
+        for index, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise RenderError(f"release_components entry {index + 1} is not an object")
+            component = {key: str(entry.get(key) or "") for key in ("name", "version", "rc_number", "rc_tag")}
+            component["name"] = component["name"].strip()
+            missing = [key for key, value in component.items() if not value]
+            if missing:
+                raise RenderError(f"release_components entry {index + 1} is missing {', '.join(missing)}")
+            for key, value in component.items():
+                _reject_unresolved(value, field=f"release_components[{index}].{key}")
+            if not _valid_component_version(component["version"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid version {component['version']!r}"
+                )
+            if not _RC_NUMBER.fullmatch(component["rc_number"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid rc_number {component['rc_number']!r}"
+                )
+            if not _valid_git_tag(component["rc_tag"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid git tag ref {component['rc_tag']!r}"
+                )
+            out.append(component)
+        names = [component["name"] for component in out]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise RenderError(
+                f"release component names must be unique; duplicate: {', '.join(map(repr, duplicates))}"
+            )
+        return out
+
+    @property
+    def release_tags(self) -> list[str]:
+        """Every tag Step 0 must check and Step 2 must create."""
+        tags = [self.tag, *(entry["rc_tag"] for entry in self.components)]
+        if not _valid_git_tag(self.tag):
+            raise RenderError(f"wave_tag has invalid git tag ref {self.tag!r}")
+        if len(tags) != len(set(tags)):
+            raise RenderError("wave_tag and component rc_tag values must be unique")
+        return tags
 
     @property
     def atr_project(self) -> str:
@@ -308,12 +397,22 @@ def step2(cut: RcCut) -> dict[str, Any]:
     """Step 2: tag, build, sign and checksum commands."""
     # The CI release workflow always uploads to ATR, whatever the backends say.
     atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
-    tag_lines = [
-        f"git tag -s {w(cut.tag)} \\",
-        f"  -m {dq(f'Release {cut.version} {cut.rc_label}')} \\",
-        "  HEAD",
-        f"git push {w(cut.remote)} {w(cut.tag)}",
-    ]
+    tag_lines: list[str] = []
+    for tag in cut.release_tags:
+        component = next((entry for entry in cut.components if entry["rc_tag"] == tag), None)
+        message = (
+            f"Release {component['name']} {component['version']} {component['rc_number'].upper()}"
+            if component
+            else f"Release wave {cut.version}"
+            if cut.components
+            else f"Release {cut.version} {cut.rc_label}"
+        )
+        tag_lines += [
+            f"git tag -s {w(tag)} \\",
+            f"  -m {dq(message)} \\",
+            "  HEAD",
+        ]
+    tag_lines.append(f"git push {w(cut.remote)} " + " ".join(w(tag) for tag in cut.release_tags))
     if atr_project_check:
         tag_lines = [
             "# Confirm the ATR project exists first. Stop here and stage nothing if this fails.",
@@ -363,6 +462,7 @@ def step2(cut: RcCut) -> dict[str, Any]:
         ]
     return {
         "section_1_tag_commands": tag_cmds,
+        "release_tags": cut.release_tags,
         "atr_project_check": atr_project_check,
         "section_2_build_command": build,
         "section_3_sign_commands": sign,
@@ -857,6 +957,15 @@ def step4(
         f"- Archive: `{cut.meta.get('source_archive_format') or 'tar.gz'}`, prefix `{cut.meta.get('source_archive_prefix') or ''}`",
         f"- Self-check (Step 2b): {reported}",
     ]
+    if cut.components:
+        lines[3:3] = [
+            "- **Component RC tags:** "
+            + ", ".join(
+                f"`{entry['name']} {entry['version']}` → "
+                f"https://github.com/{cut.upstream}/releases/tag/{entry['rc_tag']}"
+                for entry in cut.components
+            )
+        ]
     if cut.ci_automated:
         lines.append(f"- CI run: {run_url or '_(paste the workflow run URL)_'}")
     entries = cut.convenience()
@@ -882,6 +991,7 @@ def step4(
     return {
         "proposed_comment_summary": f"Records RC {cut.tag}: tag, staging URL, {len(cut.artefacts)} artefact(s) and the reproducibility record.",
         "includes_rc_tag": True,
+        "release_tags": cut.release_tags,
         "includes_staging_url": bool(cut.meta.get("staging_url")),
         "includes_artefact_list": bool(cut.artefacts),
         "proposed_label": "rc-staging",
