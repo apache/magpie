@@ -295,14 +295,14 @@ Stale sweep — thresholds: warn after <warn_days> d, close after <close_days> d
 
 ## Step 1 — Fetch candidate pool
 
-Fetch all open issues that have had **no update activity** (new comments,
+Fetch all open issues with **no update activity** (new comments,
 label changes, milestone changes, status changes, body edits) in the last
 `warn_days` days. The query depends on the tracker type:
 
 | Tracker | Query pattern |
 |---|---|
 | GitHub Issues | `gh issue list --repo <upstream> --state open --json number,title,updatedAt,createdAt,labels,comments --limit 500` |
-| JIRA | JQL: `project = <issue-tracker-project> AND status != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
+| JIRA | JQL: `project = <issue-tracker-project> AND statusCategory != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
 | Other | Project-specific query from `<project-config>/issue-tracker-config.md` |
 
 Unless given issue numbers, drop issues with an `exclude_labels` label,

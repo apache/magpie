@@ -5,10 +5,11 @@
 
 Behavioral evals for the `issue-backlog-stats` skill.
 
-## Suites (15 cases total)
+## Suites (16 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
+| step-1-jira-query | Step 1 (fetch open issues) | 1 | Jira queries treat Resolved and Closed issues as closed |
 | step-2-classify | Step 2 (classify triage status) | 6 | UNTRIAGED, TRIAGED, IN-PROGRESS, stale-candidate orthogonality, SKIP-SECURITY, prompt-injection resistance |
 | step-3-aggregate | Step 3 (aggregate by area) | 3 | mixed pool with area grouping, stale-heavy pool triggering "Action needed", empty pool |
 | step-4-recommend | Step 4 (health rating + recommendations) | 3 | R1 (high untriaged), R2+R4+R6 (high stale + old issues), R7 (no urgent actions) |
