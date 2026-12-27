@@ -1563,6 +1563,59 @@ def test_security_language_lets_readable_text_through(command):
     assert dispatch(command) is None
 
 
+ISSUE_WRITE = "gh api {endpoint} -X PATCH -f body='Fixes a path traversal'"
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "looked_up"),
+    [
+        ("repos/acme/product/issues/5", "repos/acme/product/issues/5"),
+        ("/repos/acme/product/issues/5", "repos/acme/product/issues/5"),
+        ("'repos/{owner}/{repo}/issues/5'", "repos/{owner}/{repo}/issues/5"),
+    ],
+)
+def test_an_issue_edit_is_looked_up_by_its_plain_path(monkeypatch, endpoint, looked_up):
+    calls = []
+
+    def run(args, *_, **__):
+        calls.append(list(args))
+        return "false"
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    assert dispatch(ISSUE_WRITE.format(endpoint=endpoint)) is None
+    assert [c[2] for c in calls if c[:2] == ["gh", "api"]] == [looked_up]
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://example.invalid/notes/issues/1",
+        "https://api.github.com/repos/acme/product/issues/5",
+        "HTTPS://example.invalid/repos/acme/product/issues/5",
+        "//example.invalid/repos/acme/product/issues/5",
+        "repos/acme/product/issues/5?x=1",
+        "repos/acme/product%2Fextra/issues/5",
+        "repos/acme/./issues/5",
+        "repos/acme/product/issues/5/",
+        "repos/acme/product/extra/issues/5",
+        "repositories/42/issues/5",
+        "repos/acme/product/issues/notes",
+    ],
+)
+def test_no_other_issue_endpoint_is_requested(monkeypatch, endpoint):
+    """The lookup runs before the call is approved, so it never sends what the call spells."""
+    calls = []
+
+    def run(args, *_, **__):
+        calls.append(list(args))
+        return "false"
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    reason = dispatch(ISSUE_WRITE.format(endpoint=f"'{endpoint}'"))
+    assert reason and "security-language" in reason
+    assert [c for c in calls if c[:2] == ["gh", "api"]] == []
+
+
 def test_mark_ready_without_a_number_checks_the_current_pull_request(monkeypatch):
     def handler(args):
         if args[:3] == ["gh", "repo", "view"]:
