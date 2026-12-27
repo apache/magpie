@@ -46,7 +46,7 @@ Five **modes** describe what the agent can do, from low-risk to high:
 | **Agentic Mentoring** | Help contributors with conventions, point to examples | Experimental |
 | **Agentic Drafting** | Write a code fix or a PR for you to review | Stable (security) |
 | **Agentic Pairing** | Self-review your own code before submitting | Experimental |
-| **Agentic Autonomous** | Merge trivial changes without human review | Off (deliberately) |
+| **Agentic Autonomous** | Propose routine changes for merge, with each merge confirmed by a maintainer | Off (deliberately) |
 
 Each project picks the modes that fit. You can run just Agentic Triage and nothing else.
 
@@ -127,7 +127,7 @@ from mailing lists, slack etc.
 - **Mode** — A risk level (Agentic Triage → Agentic Mentoring → Agentic Drafting → Agentic Pairing → Agentic Autonomous). Projects opt in per-mode.
 - **Adopter config** — Your project-specific settings (mailing lists, label schemes, canned responses) in a `<project-config>/` directory.
 - **Sandbox** — The agent runs in a locked-down environment. It can't read your credentials, can't access the network freely, and can't push code.
-- **Human-in-the-loop** — Every action visible to others requires explicit maintainer confirmation. No exceptions until Agentic Autonomous (which is off).
+- **Human-in-the-loop** — Every action visible to others requires explicit maintainer confirmation. Even in Agentic Autonomous, a maintainer must confirm every merge.
 
 ---
 
