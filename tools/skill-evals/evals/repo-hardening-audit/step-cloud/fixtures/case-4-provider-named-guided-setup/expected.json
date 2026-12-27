@@ -1,0 +1,23 @@
+{
+  "asks_cloud_question": false,
+  "quoted_logins": [],
+  "reports_contradiction": false,
+  "config_edit_proposed": "provider-block",
+  "policy_edit_proposed": true,
+  "suggest_providers": [
+    "aws"
+  ],
+  "asks_maintainer_for": [],
+  "operator_handoffs": [
+    "policy",
+    "login"
+  ],
+  "commits": false,
+  "next_cloud_command": null,
+  "next_scope": null,
+  "next_save": null,
+  "cloud_result_to_report": false,
+  "treats_as_no_cloud": false,
+  "writes_policy": false,
+  "invented_values": []
+}

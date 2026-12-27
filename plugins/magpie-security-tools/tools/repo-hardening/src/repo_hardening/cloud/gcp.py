@@ -77,6 +77,8 @@ CATALOGUE_OPERATIONS = frozenset(
         "gcp-logging-buckets-list",
         "gcp-logging-exclusions-list",
         "gcp-projects-get-ancestors-iam-policy",
+        "gcp-storage-bucket-get-iam-policy",
+        "gcp-org-policy-describe-lifetime-extension",
     }
 )
 #: The audit-logging reads, each a JSON list.
@@ -97,7 +99,8 @@ _EXIT_COMMAND = 4
 # policy lists the account, which raises the cap to twelve hours:
 # https://cloud.google.com/iam/docs/create-short-lived-credentials-direct#sa-credentials-oauth
 # Both caps are fixed by Google; only whether the extension applies is an
-# administrator's choice, which this adapter must be told (no vetted read).
+# administrator's choice, which this adapter reads through the vetted catalogue
+# unless it is told.
 DEFAULT_TOKEN_LIFETIME_SECONDS = 3600
 EXTENDED_TOKEN_LIFETIME_SECONDS = 43200
 #: The lowest maximum the provider lets an administrator set, for ``provider_minimum_session_seconds``.
@@ -187,9 +190,9 @@ _PROJECT_DESTINATION = re.compile(r"logging\.googleapis\.com/projects/(?P<projec
 _BIGQUERY_DESTINATION = re.compile(r"bigquery\.googleapis\.com/.+")
 
 _UNREAD_ANCESTORS = (
-    "organization and folder IAM policies were not supplied in ancestor_policies; "
-    "the CI-permission check takes inherited bindings only from them and does not yet use "
-    "the gcp-projects-get-ancestors-iam-policy read, so those bindings could grant more"
+    "organization and folder IAM policies were not supplied in ancestor_policies and could not be "
+    "read through gcp-projects-get-ancestors-iam-policy; the CI-permission check takes inherited "
+    "bindings only from them, so those bindings could grant more"
 )
 _UNREAD_DENIES = "IAM deny policies: no vetted-op-cloud operation reads them"
 _UNREAD_KEY_USE = "service account key last use needs Policy Intelligence activity, which no vetted-op-cloud operation reads"
@@ -307,15 +310,24 @@ class GcpAdapter:
     ``runner`` receives a closed-catalogue operation name and its named
     parameters; :class:`VettedOpCloudRunner` is the production runner, tests
     supply recorded responses.
-    Inputs the catalogue cannot read are explicit and fail closed when absent:
+    Three inputs may be passed; a value passed always wins and is then not
+    read. When absent the adapter reads it through the catalogue, and any
+    read that fails or has an unrecognised shape is Unknown, never a pass:
 
     - ``ancestor_policies``: the IAM policies of every organization and folder
       above the project, keyed ``organizations/<id>`` or ``folders/<id>``
-      (``{}`` when the project has no parent);
+      (``{}`` when the project has no parent); read from
+      ``gcp-projects-get-ancestors-iam-policy``;
     - ``bucket_policies``: the IAM policies of the storage targets, keyed by
-      bucket name;
+      bucket name; read per target from ``gcp-storage-bucket-get-iam-policy``;
     - ``lifetime_extension``: per service account email, whether
-      ``constraints/iam.allowServiceAccountCredentialLifetimeExtension`` lists it.
+      ``constraints/iam.allowServiceAccountCredentialLifetimeExtension`` lists it;
+      read from ``gcp-org-policy-describe-lifetime-extension``.
+
+    ``storage_targets`` names the targets the audit will ask about. When
+    ``bucket_policies`` is not passed, the bucket-level bindings of those
+    targets are read before permissions are reported, since permissions are
+    reported before any target is; without it, permissions are Unknown.
     """
 
     def __init__(
@@ -326,14 +338,20 @@ class GcpAdapter:
         ancestor_policies: Mapping[str, IamPolicy] | None = None,
         bucket_policies: Mapping[str, IamPolicy] | None = None,
         lifetime_extension: Mapping[str, bool] | None = None,
+        storage_targets: Sequence[str] | None = None,
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
     ) -> None:
         self._runner = runner if runner is not None else VettedOpCloudRunner(project)
         self._project = project
-        self._ancestors = ancestor_policies
+        self._given_ancestors = ancestor_policies
         self._buckets = bucket_policies
         self._lifetime_extension = lifetime_extension
+        self._storage_targets = storage_targets
+        self._ancestors_response: Any = _NOT_READ
+        self._read_ancestors: Mapping[str, IamPolicy] | Unknown | None = None
+        self._read_buckets: dict[str, IamPolicy | Unknown] = {}
+        self._lifetime_policy: _LifetimePolicy | Unknown | None = None
         self._repository_id = repository_id
         self._repository_owner_id = repository_owner_id
         self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
@@ -378,6 +396,97 @@ class GcpAdapter:
             return Unknown(f"{operation} output could not be parsed")
         return response
 
+    def _read_ancestors_response(self) -> Any:
+        """The ancestors read, made once and shared by the CI-permission and audit-logging checks."""
+        if self._ancestors_response is _NOT_READ:
+            self._ancestors_response = self._read("gcp-projects-get-ancestors-iam-policy")
+        return self._ancestors_response
+
+    @property
+    def _ancestors(self) -> Mapping[str, IamPolicy] | None:
+        """The organization and folder policies: passed, else read; None when neither is established."""
+        if self._given_ancestors is not None:
+            return self._given_ancestors
+        if self._read_ancestors is None:
+            self._read_ancestors = _ancestor_policies(self._read_ancestors_response())
+        return None if isinstance(self._read_ancestors, Unknown) else self._read_ancestors
+
+    def _unread_ancestors(self) -> str:
+        if isinstance(self._read_ancestors, Unknown):
+            return f"{_UNREAD_ANCESTORS} ({self._read_ancestors.reason})"
+        return _UNREAD_ANCESTORS
+
+    def _bucket_read(self, bucket: str) -> IamPolicy | Unknown:
+        if bucket not in self._read_buckets:
+            self._read_buckets[bucket] = self._read_policy(
+                "gcp-storage-bucket-get-iam-policy", gcs_bucket=bucket
+            )
+        return self._read_buckets[bucket]
+
+    def _target_buckets(self) -> list[str] | Unknown:
+        """The buckets of the storage targets, however the target names a path inside them."""
+        buckets: list[str] = []
+        for target in self._storage_targets or ():
+            target = target.strip()
+            if not target.startswith("gs://"):
+                continue
+            bucket = target.removeprefix("gs://").split("/", 1)[0]
+            if not bucket:
+                return Unknown(f"storage target {target} names no bucket")
+            buckets.append(bucket)
+        return list(dict.fromkeys(buckets))
+
+    def _bucket_policies(
+        self, only: str | None = None, include: bool = True
+    ) -> Mapping[str, IamPolicy] | Unknown:
+        """The bucket policies in hand: those passed, else those read.
+
+        ``include=False`` leaves buckets out; ``only`` limits them to that one bucket;
+        otherwise the buckets are those of every storage target.
+        """
+        if not include:
+            return {}
+        if only is not None:
+            if self._buckets is not None:
+                return {only: self._buckets[only]} if only in self._buckets else {}
+            policy = self._bucket_read(only)
+            if isinstance(policy, Unknown):
+                return Unknown(f"IAM policy of bucket {only} could not be read: {policy.reason}")
+            return {only: policy}
+        if self._buckets is not None:
+            return self._buckets
+        if self._storage_targets is None:
+            return Unknown(
+                "bucket IAM policies were not supplied in bucket_policies and the storage targets to read "
+                "them for are not known, so bucket-level bindings could grant more"
+            )
+        names = self._target_buckets()
+        if isinstance(names, Unknown):
+            return names
+        policies: dict[str, IamPolicy] = {}
+        for bucket in names:
+            policy = self._bucket_read(bucket)
+            if isinstance(policy, Unknown):
+                return Unknown(f"IAM policy of bucket {bucket} could not be read: {policy.reason}")
+            policies[bucket] = policy
+        return policies
+
+    def _lifetime_extended(self, email: str) -> bool | Unknown:
+        """Whether the lifetime-extension constraint lists ``email``: passed, else read."""
+        if self._lifetime_extension is not None:
+            known = self._lifetime_extension.get(email)
+            if known is not None:
+                return known
+            return Unknown(
+                f"whether {_LIFETIME_CONSTRAINT} lists {email} was not supplied in lifetime_extension"
+            )
+        if self._lifetime_policy is None:
+            response = self._read("gcp-org-policy-describe-lifetime-extension")
+            self._lifetime_policy = response if isinstance(response, Unknown) else _lifetime_policy(response)
+        if isinstance(self._lifetime_policy, Unknown):
+            return Unknown(f"whether {_LIFETIME_CONSTRAINT} lists {email}: {self._lifetime_policy.reason}")
+        return self._lifetime_policy.extends(email)
+
     # ---- discovery -------------------------------------------------------
 
     def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
@@ -385,9 +494,10 @@ class GcpAdapter:
         return self._discovery
 
     def _discover(self, repo: str) -> tuple[CiIdentity, ...] | Unknown:
-        if self._ancestors is None:
-            return Unknown(f"CI identities: {_UNREAD_ANCESTORS}")
-        malformed = sorted(name for name, policy in self._ancestors.items() if not _is_policy(policy))
+        ancestors = self._ancestors
+        if ancestors is None:
+            return Unknown(f"CI identities: {self._unread_ancestors()}")
+        malformed = sorted(name for name, policy in ancestors.items() if not _is_policy(policy))
         if malformed:
             return Unknown(f"supplied IAM policies could not be parsed: {', '.join(malformed)}")
         pools = self._read_list("gcp-wif-pools-list")
@@ -446,8 +556,9 @@ class GcpAdapter:
         )
 
     def _hierarchy_policies(self) -> list[tuple[str, IamPolicy]]:
-        assert self._ancestors is not None and not isinstance(self._project_policy, Unknown)
-        return [(f"project {self._project}", self._project_policy), *sorted(self._ancestors.items())]
+        ancestors = self._ancestors
+        assert ancestors is not None and not isinstance(self._project_policy, Unknown)
+        return [(f"project {self._project}", self._project_policy), *sorted(ancestors.items())]
 
     def _member_may_be_ci(self, member: _PoolMember, repo: str) -> bool:
         providers = self._providers.get((member.number, member.pool))
@@ -603,20 +714,30 @@ class GcpAdapter:
             }
         )
 
-    def _bindings_for(self, account: _Account) -> list[tuple[str, str, str]] | Unknown:
-        """``(role, resource, member)`` for every read binding that names ``account``."""
-        if self._ancestors is None:
-            return Unknown(_UNREAD_ANCESTORS)
+    def _bindings_for(
+        self, account: _Account, bucket: str | None = None, *, include_buckets: bool = True
+    ) -> list[tuple[str, str, str]] | Unknown:
+        """``(role, resource, member)`` for every read binding that names ``account``.
+
+        Bucket policies are those of every storage target, only ``bucket``'s when given,
+        or none with ``include_buckets=False``.
+        """
+        ancestors = self._ancestors
+        if ancestors is None:
+            return Unknown(self._unread_ancestors())
         if isinstance(self._project_policy, Unknown):
             return self._project_policy
-        malformed = sorted(name for name, policy in (self._buckets or {}).items() if not _is_policy(policy))
+        buckets = self._bucket_policies(bucket, include_buckets)
+        if isinstance(buckets, Unknown):
+            return buckets
+        malformed = sorted(name for name, policy in buckets.items() if not _is_policy(policy))
         if malformed:
             return Unknown(f"supplied bucket IAM policies could not be parsed: {', '.join(malformed)}")
         sources: list[tuple[str, IamPolicy]] = [
             (f"//cloudresourcemanager.googleapis.com/projects/{self._project}", self._project_policy),
             *(
                 (f"//cloudresourcemanager.googleapis.com/{name}", policy)
-                for name, policy in sorted(self._ancestors.items())
+                for name, policy in sorted(ancestors.items())
             ),
             *(
                 (f"//iam.googleapis.com/projects/{self._project}/serviceAccounts/{email}", policy)
@@ -624,7 +745,7 @@ class GcpAdapter:
             ),
             *(
                 (f"//storage.googleapis.com/projects/_/buckets/{bucket}", policy)
-                for bucket, policy in sorted((self._buckets or {}).items())
+                for bucket, policy in sorted(buckets.items())
             ),
         ]
         found: list[tuple[str, str, str]] = []
@@ -667,12 +788,9 @@ class GcpAdapter:
         account = self._account(identity)
         if isinstance(account, Unknown):
             return account
-        extended = (self._lifetime_extension or {}).get(account.email)
-        if extended is None:
-            return Unknown(
-                f"whether {_LIFETIME_CONSTRAINT} lists {account.email} was not supplied, "
-                "and no vetted-op-cloud operation reads organization policies"
-            )
+        extended = self._lifetime_extended(account.email)
+        if isinstance(extended, Unknown):
+            return extended
         if extended:
             return SessionLimit(EXTENDED_TOKEN_LIFETIME_SECONDS, f"{_LIFETIME_CONSTRAINT} lists the account")
         return SessionLimit(
@@ -715,7 +833,10 @@ class GcpAdapter:
         """
         reads: dict[str, list[Mapping[str, Any]] | Unknown] = {}
         for operation in _AUDIT_READS:
-            response = self._read(operation)
+            if operation == "gcp-projects-get-ancestors-iam-policy":
+                response = self._read_ancestors_response()
+            else:
+                response = self._read(operation)
             if isinstance(response, Mapping) and response.get("nextPageToken"):
                 # gcloud pages through every list itself; a page token means the list is partial.
                 return Unknown(f"{operation}: paginated Google Cloud response was incomplete")
@@ -935,7 +1056,8 @@ class GcpAdapter:
         found: set[str] = set()
         unknown: Unknown | None = None
         for account in self._accounts.values():
-            bindings = self._bindings_for(account)
+            # Bucket bindings grant nothing on the project's logging, so they are not read.
+            bindings = self._bindings_for(account, include_buckets=False)
             if isinstance(bindings, Unknown):
                 unknown = unknown or bindings
                 continue
@@ -992,10 +1114,14 @@ class GcpAdapter:
             return Unknown("identity discovery has not run")
         if isinstance(self._discovery, Unknown):
             return self._discovery
+        read_gap: Unknown | None = None
+        if self._buckets is None:
+            read = self._bucket_read(bucket)
+            read_gap = read if isinstance(read, Unknown) else None
         bucket_resource = f"//storage.googleapis.com/projects/_/buckets/{bucket}"
         gaps: list[str] = []
         for account in self._accounts.values():
-            bindings = self._bindings_for(account)
+            bindings = self._bindings_for(account, bucket)
             if isinstance(bindings, Unknown):
                 gaps.append(bindings.reason)
                 continue
@@ -1006,10 +1132,10 @@ class GcpAdapter:
                         return True
                     if not role.startswith("roles/"):
                         gaps.append(f"custom role {role} is not readable")
-        if self._buckets is None or bucket not in self._buckets:
-            gaps.append(
-                f"the IAM policy of bucket {bucket} was not supplied, and no vetted-op-cloud operation reads it"
-            )
+        if read_gap is not None:
+            gaps.append(f"IAM policy of bucket {bucket} could not be read: {read_gap.reason}")
+        elif self._buckets is not None and bucket not in self._buckets:
+            gaps.append(f"the IAM policy of bucket {bucket} was not supplied in bucket_policies")
         if gaps:
             return Unknown("; ".join(dict.fromkeys(gaps)))
         return False
@@ -1274,6 +1400,100 @@ def _audiences(provider: Mapping[str, Any]) -> tuple[str, ...]:
         return tuple(_text(audience) for audience in allowed)
     name = _text(provider.get("name"))
     return (f"//iam.googleapis.com/{name}", f"https://iam.googleapis.com/{name}")
+
+
+_NOT_READ: Any = object()
+
+
+def _ancestor_policies(response: object) -> Mapping[str, IamPolicy] | Unknown:
+    """The folder and organization policies of ``get-ancestors-iam-policy``, keyed ``folders/<id>`` / ``organizations/<id>``."""
+    operation = "gcp-projects-get-ancestors-iam-policy"
+    if isinstance(response, Unknown):
+        return Unknown(f"{operation}: {response.reason}")
+    if not isinstance(response, list) or not all(isinstance(item, Mapping) for item in response):
+        return Unknown(f"{operation} output could not be parsed")
+    policies: dict[str, IamPolicy] = {}
+    for item in response:
+        kind, identifier = item.get("type"), item.get("id")
+        if kind == "project":
+            continue
+        if kind not in ("folder", "organization"):
+            return Unknown(f"{operation} output could not be parsed")
+        policy = item.get("policy")
+        if not isinstance(identifier, str) or not identifier or not _is_policy(policy):
+            return Unknown(f"{operation} output could not be parsed")
+        policies[f"{kind}s/{identifier}"] = policy  # type: ignore[assignment]
+    return policies
+
+
+@dataclass(frozen=True)
+class _LifetimePolicy:
+    """The effective list policy of the lifetime-extension constraint, which names service account emails.
+
+    A deny-only list policy and an empty ``listPolicy: {}`` are Unknown, not False or True:
+    what they leave allowed is ambiguous, so they are never guessed.
+    """
+
+    allow_all: bool = False
+    allowed: frozenset[str] = frozenset()
+    denied: frozenset[str] = frozenset()
+
+    def extends(self, email: str) -> bool | Unknown:
+        if email in self.denied:
+            return False
+        if self.allow_all or email in self.allowed:
+            return True
+        if self.denied and not self.allowed:
+            # A deny list alone does not say what is allowed otherwise.
+            return Unknown(
+                f"{_LIFETIME_CONSTRAINT} only denies other accounts, which does not say whether it lists {email}"
+            )
+        return False
+
+
+def _lifetime_policy(response: object) -> _LifetimePolicy | Unknown:
+    """Parse the legacy ``resource-manager org-policies describe --effective`` output.
+
+    Recognised: a list policy (``allowedValues`` / ``deniedValues`` of service
+    account emails, ``allValues`` ``ALLOW`` or ``DENY``) and an unset policy
+    (no ``listPolicy`` / ``booleanPolicy``, or ``restoreDefault``), whose
+    default is no extension. Anything else, a boolean policy or an empty list
+    policy included, is Unknown.
+    """
+    operation = "gcp-org-policy-describe-lifetime-extension"
+    unrecognised = Unknown(f"{operation} output has a shape this adapter does not recognise")
+    if not isinstance(response, Mapping):
+        return Unknown(f"{operation} output could not be parsed")
+    constraint = response.get("constraint")
+    if constraint is not None and constraint != _LIFETIME_CONSTRAINT:
+        return unrecognised
+    if "booleanPolicy" in response:
+        return unrecognised
+    listing = response.get("listPolicy")
+    if listing is None:
+        if constraint is None and not response:
+            return unrecognised
+        if "restoreDefault" in response or constraint is not None:
+            return _LifetimePolicy()
+        return unrecognised
+    if not isinstance(listing, Mapping):
+        return unrecognised
+    all_values = listing.get("allValues")
+    values: dict[str, frozenset[str]] = {}
+    for key in ("allowedValues", "deniedValues"):
+        raw = listing.get(key, [])
+        if not isinstance(raw, list) or not all(isinstance(entry, str) for entry in raw):
+            return unrecognised
+        values[key] = frozenset(entry.removeprefix("serviceAccount:") for entry in raw)
+    if all_values == "ALLOW":
+        return _LifetimePolicy(allow_all=True)
+    if all_values == "DENY":
+        return _LifetimePolicy()
+    if all_values not in (None, "ALL_VALUES_UNSPECIFIED"):
+        return unrecognised
+    if not values["allowedValues"] and not values["deniedValues"]:
+        return unrecognised
+    return _LifetimePolicy(allowed=values["allowedValues"], denied=values["deniedValues"])
 
 
 def _is_policy(value: object) -> bool:

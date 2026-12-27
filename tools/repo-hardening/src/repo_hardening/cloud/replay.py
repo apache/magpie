@@ -26,7 +26,14 @@ A success entry is ``{"op", "params", "ok": true, "output"}``; a failure entry
 is ``{"op", "params", "ok": false, "exit", "code", "stderr"}``. The
 :class:`ReplayRunner` hands an adapter the saved output, raises the provider's
 own failure for a saved failure, and records a read no round holds, so the next
-round can read it. Such a read is Unknown, reading ``not read: <op>``.
+round can read it. Such a read is Unknown, reading ``not read: <op>``, or
+``not read: the read plan did not converge (<op>)`` once the loop has stopped.
+
+Given a :class:`~repo_hardening.cloud.read_policy.ReadPolicy`, the runner
+first asks whether the vetted-ops policy would refuse the read: a refused read
+is never recorded as missing, so it is never planned, and it raises the
+provider's not-read error with the policy's reason, which the adapter turns
+into ``Unknown(<reason>)``.
 """
 
 from __future__ import annotations
@@ -39,11 +46,14 @@ from typing import Any
 
 from . import aws, gcp
 from . import azure as _azure
+from .read_policy import ReadPolicy
 
 #: The version of the saved-round format this module reads.
 SAVED_VERSION = 1
 #: The reason prefix of a read the saved rounds do not hold.
 NOT_READ = "not read"
+#: What a read still missing reads once the plan loop stopped without it.
+NOT_CONVERGED = "the read plan did not converge"
 
 type _Key = tuple[str, tuple[tuple[str, str], ...]]
 
@@ -143,11 +153,17 @@ class ReplayRunner:
     Call it as ``runner(op, params)`` for the AWS and Google Cloud adapters, and
     pass :meth:`azure` to the Azure adapter. ``missing`` lists each read no
     round holds, once, in first-seen order: the next round's plan.
+
+    With ``policy``, a read the vetted-ops policy refuses is not missing: it
+    raises the provider's not-read error naming the policy line. With
+    ``converged=False``, a read still missing says the plan did not converge.
     """
 
     saved: SavedReads
     provider: str
     missing: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    policy: ReadPolicy | None = None
+    converged: bool = True
 
     def __post_init__(self) -> None:
         if self.provider not in _CLASSIFIERS:
@@ -156,12 +172,18 @@ class ReplayRunner:
             raise ValueError(f"saved reads are for {self.saved.provider!r}, not {self.provider!r}")
 
     def __call__(self, op: str, params: Mapping[str, str]) -> Any:
+        if self.policy is not None:
+            reason = self.policy.refusal(op, params, self.saved.scope)
+            if reason is not None:
+                raise self._unread(reason)
         read = self.saved.get(op, params)
         if read is None:
             entry = (op, dict(params))
             if entry not in self.missing:
                 self.missing.append(entry)
-            raise self._not_read(op)
+            raise self._unread(
+                f"{NOT_READ}: {op}" if self.converged else f"{NOT_READ}: {NOT_CONVERGED} ({op})"
+            )
         if read.ok:
             return read.output
         raise _CLASSIFIERS[self.provider](read.exit, read.code, read.stderr)
@@ -180,8 +202,7 @@ class ReplayRunner:
 
         return run
 
-    def _not_read(self, op: str) -> Exception:
-        message = f"{NOT_READ}: {op}"
+    def _unread(self, message: str) -> Exception:
         if self.provider == "aws":
             return aws.NotRead(message)
         if self.provider == "gcp":
