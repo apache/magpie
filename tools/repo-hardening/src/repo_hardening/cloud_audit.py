@@ -590,7 +590,6 @@ _GCP_POOL = re.compile(
     r"projects/([^/]+)/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+", re.ASCII
 )
 _GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII)
-_AZURE_BLOB = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
 #: A Key Vault resource ID, as the vetted-ops policy's `[cloud.azure] key_vaults` accepts it.
 _AZURE_KEY_VAULT = re.compile(
     r"/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
