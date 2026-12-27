@@ -2218,13 +2218,13 @@ Four passes, in this order:
      trust decision in Codex.
 
    Follow the [Codex guard and vetted-operation install contract](https://magpie.apache.org/docs/adapters/harnesses/codex/#install) as well.
-   Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the checkout's engine.
+   Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the [copy the operator staged last](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#the-framework-checkout).
    Ask the operator to review the definition in `/hooks`; do not grant hook trust on their behalf.
    For marketplace installs use the `magpie-agent-guard` and `magpie-vetted-ops` plugins instead of adding a duplicate project hook.
    Vetted-operation native rules are rendered per machine from the installed stable path and reviewed before installation in user scope — only where the sandbox is configured; without it, skip them and let every vetted operation keep its prompt.
 
    For a marketplace-owned guard, omit the project hook and use `sandbox-lint --codex <repo-root>/.codex --guard-from-plugin`; verify plugin registration and trust separately in `/hooks`.
-   For a snapshot install, lint confirms that the hook loads the staged copy and that the copy for the snapshot's version exists; for the framework checkout, that the checkout's engine exists.
+   For a snapshot install, lint confirms that the hook loads the staged copy and that the copy for the snapshot's version exists; for the framework checkout, only that the hook loads the staged copy.
 
    Validate the merged result with `sandbox-lint --codex
    <repo-root>/.codex`. Both files are committed adopter

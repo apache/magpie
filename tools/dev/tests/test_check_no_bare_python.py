@@ -156,7 +156,8 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     ).stdout.split()
     assert listed, "no hook checks for the launcher"
     for name in listed:
-        for line in (REPO_ROOT / name).read_text(encoding="utf-8").splitlines():
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        for line in text.splitlines():
             if not LAUNCHER_CHECK.search(line) or "tests/" in name:
                 continue
             assert "uv python install 3.14" in line, f"{name}: {line[:120]}"
@@ -164,11 +165,13 @@ def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
             assert "/magpie-setup:upgrade" not in line, f"{name}: {line[:120]}"
             # Codex, Copilot CLI and Antigravity do not block on a non-zero exit;
             # their hooks block with a JSON deny decision instead (the snapshot
-            # template's `deny()` on the same line), which carries the same message.
+            # template's `deny()` on the same line, or above it in the multi-line
+            # Codex command), which carries the same message.
             blocks = (
                 "exit 2" in line
                 or '\\"permissionDecision\\":\\"deny\\"' in line
                 or '\\"decision\\": \\"deny\\"' in line
+                or ("|| deny '" in line and '"permissionDecision":"deny"' in text)
             )
             assert blocks, f"{name}: {line[:120]}"
 
