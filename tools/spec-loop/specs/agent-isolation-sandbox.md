@@ -388,11 +388,18 @@ See `docs/adapters/harnesses/junie.md`.
   `env` (its GNU / BSD options, clustered short flags and `NAME=value`
   assignments, which still count as inline overrides), `command -p`,
   `exec`, `nohup`, `time`, `nice`, `timeout`, `xargs`, `stdbuf`, `setsid`
-  and `builtin` (each with its documented options, #2719), until none is left, so `env git commit …` reaches the same guards as
+  and `builtin` (each with its documented options, #2719), `coproc`, zsh's
+  precommand modifiers and `repeat`, and launchers such as `sudo`, `flock`
+  and `caffeinate`, until none is left, so `env git commit …` reaches the same guards as
   `git commit …`; `command -v` is a lookup and is left alone.
   `git -c alias.<name>=<value> <name>` is checked as the command the alias
   expands to unless `<name>` is a built-in git command, and an alias from
-  `--config-env` is refused; `gh` and `git` value-taking flags are stepped
+  `--config-env` is refused; an alias from the `git` or `gh` configuration is
+  looked up and checked the same way, and refused when the line itself sets
+  that configuration; a `git` / `gh` subcommand the shell or `xargs` builds is
+  refused, and so is the use of a name the line gives to either; the commands
+  `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c` and a project runner
+  start are checked; text naming `git` / `gh` that is piped into a shell is refused; `gh` and `git` value-taking flags are stepped
   over as the tools do, and a repeated `--body` / `--title` is read at its
   last occurrence, as `gh` does (#2719). A segment
   nested past a generous depth limit, carrying an undocumented `env`
@@ -444,6 +451,9 @@ See `docs/adapters/harnesses/junie.md`.
   overrides are honoured inline or from the hook's environment;
   `MAGPIE_GUARD_OFF` is read from the hook's environment only, never
   from the command line.
+  `evaluate()` refuses a command it has not decided on after 25 seconds,
+  below the hooks' own 30-second timeout. In Claude Code the hook covers the
+  `Bash`, `Monitor` and `PowerShell` tools.
   Beyond the bundled `guards.d`, skill-owned guards are discovered in
   place, with no collection step: every `$MAGPIE_GUARD_DIRS` entry, then
   every `plugins/*/skills/*/guards` and `skills/*/guards` of the framework

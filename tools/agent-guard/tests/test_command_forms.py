@@ -1,0 +1,364 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+"""The forms of a command line in which the guards find ``git`` and ``gh``,
+the ones they refuse to guess at, and the ordinary lines they leave alone."""
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+import agent_guard as g
+from agent_guard.harnesses.pretooluse import bash_event
+
+ARGS = "commit --trailer=Co-Authored-By:Someone -m x"
+G = f"git {ARGS}"
+
+
+@pytest.fixture(autouse=True)
+def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.startswith("MAGPIE_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(g, "discover_guards", lambda: [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # prefixes and launchers
+        f"coproc {G}",
+        f"coproc X while {G}; do :; done",
+        f"noglob {G}",
+        f"nocorrect {G}",
+        f"- {G}",
+        f"repeat 1 {G}",
+        f"env - {G}",
+        f'env - PATH="$PATH" {G}',
+        f"time if {G}; then :; fi",
+        f"time while {G}; do break; done",
+        f"timeout 5 >/tmp/timeout {G}",
+        f"gtimeout 5 {G}",
+        f"sudo -Hu me FOO=1 {G}",
+        f"doas {G}",
+        f"caffeinate -i {G}",
+        f"ionice -c2 {G}",
+        f"arch -arm64 {G}",
+        f"flock /tmp/l {G}",
+        f"flock /tmp/l -c '{G}'",
+        f"if [[ -n x ]] {G}",
+        f"m[1]=2 {G}",
+        f"x+=1 {G}",
+        f"strace -f {G}",
+        f"pwsh -c '{G}'",
+        f"Invoke-Expression '{G}'",
+        "Start-Process git -ArgumentList 'push --force'",
+        # commands other programs start
+        f"find . -name x -exec {G} \\;",
+        f"find . -exec true \\; -execdir {G} +",
+        f"find . -exec sh -c '{G}' \\;",
+        f"fd x -x {G}",
+        f"script -q /dev/null {G}",
+        f"script -qc '{G}' /dev/null",
+        f"watch -n 5 '{G}'",
+        f"parallel ::: '{G}'",
+        f"uv run --with x -- {G}",
+        f"poetry run {G}",
+        f"uv run bash -c '{G}'",
+        f"uv run --with x -- env {G}",
+        f"pnpm exec {G}",
+        f"npx -c '{G}'",
+        f"npm exec --call='{G}'",
+        # scripts handed to a shell
+        f"trap '{G}' EXIT",
+        f"emulate sh -c '{G}'",
+        f"su me -c '{G}'",
+        f"bash -c - '{G}'",
+        f"bash -login -c '{G}'",
+        f"bash -rcfile /dev/null -c '{G}'",
+        f"zsh --emulate sh -c '{G}'",
+        f"zsh -Oc '{G}'",
+        f"tcsh -c '{G}'",
+        f"fish --command='{G}'",
+        f"busybox sh -c '{G}'",
+        f"bash <<< '{G}'",
+        f". /dev/stdin <<< '{G}'",
+        f"echo '{G}' | bash",
+        f"{{ echo '{G}'; }} | bash",
+        f"echo '{G}' | tee x | sh -s",
+        f"printf 'x\\n{G}\\n' | sh",
+        f"cat <<< '{G}' | bash",
+        f"x='{G}'; echo \"$x\" | bash",
+        f"bash <(echo '{G}')",
+        f"source <(echo '{G}')",
+        f"cat <<'B' >n.md\ngit push docs\nB\ncat <<'A' | bash\n{G}\nA",
+        f": <<'A'\nfoo\nA\nx=\"$(cat <<'E' | bash\n{G}\nE\n)\"",
+        "bash -c 'bash -c \"\\$0 push --force origin HEAD\" git'",
+        # expansions
+        f'echo "${{x:- #$({G})}}"',
+        f"echo \"${{x:-a '$({G})'}}\"",
+        f"cat <<E\n${{x:-'$({G})'}}\nE",
+        f"echo ${{x:-<({G})}}",
+        f"echo ${{ {G}; }}",
+        f"echo $(( 16#ff + $({G} | wc -l) ))",
+        f"echo $(({G}); true)",
+        # words bash and zsh read differently, and a variable named `case`
+        f">! log {G}",
+        f"for case in in\ndo {G}\ncase x in x) :;; esac\ndone",
+        # other names for the command
+        f"GIT {ARGS}",
+        f"/usr/bin/Git {ARGS}",
+        "GH api user --jq env",
+        f"/usr/lib/git-core/git-{ARGS}",
+        f"alias g=git\ng {ARGS}",
+        f"hash g=/usr/bin/git; g {ARGS}",
+        f"hash -p /usr/bin/git g; g {ARGS}",
+        f"aliases[g]=git; g {ARGS}",
+        # a subcommand that is not written out
+        "s=push; git $s --force origin HEAD",
+        "s=create; gh pr $s --title x",
+        f'g() {{ git "$@"; }}; g {ARGS}',
+        "echo push --force | xargs git",
+        "echo push | xargs -I{} git {} --force",
+        "echo git push | xargs env",
+        "echo git | xargs -I x x push",
+        # aliases from a configuration the line sets
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.zz GIT_CONFIG_VALUE_0=push git zz origin x",
+        "git -c include.path=/tmp/cfg zz origin x",
+        "git config alias.zz 'push --force'; git zz origin x",
+        "gh alias set c 'pr create'; gh c -t x",
+        "GH_CONFIG_DIR=/tmp/x gh c -t x",
+    ],
+)
+def test_the_command_in_any_form_is_checked_or_refused(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "echo git push | tee log",
+        "which git",
+        "sudo apt-get install git",
+        "sudo git status",
+        "caffeinate -i make git",
+        "env - PATH=/bin ls",
+        "time git status",
+        "strace ls",
+        "uv run pytest -k git",
+        "uv run --project tools/git pytest",
+        "npm run git-check",
+        "npx -c 'prettier git.md'",
+        "find . -name '*.git' -exec rm {} \\;",
+        "find . -execdir git status \\;",
+        "find . -exec sh -c 'wc -l \"$1\"' _ {} \\;",
+        "uv run bash -c 'pytest \"$1\"' _ x",
+        "git ls-files | xargs git add",
+        "seq 3 | xargs -I{} gh pr view {}",
+        "seq 2 | xargs -I{} sh -c 'echo {}'",
+        "echo x | bash",
+        "curl x | sh -s -- --yes",
+        "git show HEAD:install.sh | bash",
+        "cat git.md | sh",
+        "source <(gh completion -s bash)",
+        "trap 'rm -rf \"$t\"' EXIT; git fetch",
+        "trap - EXIT; git status",
+        "alias ll='ls -l'; ll",
+        "alias g=git",
+        "hash -r; git status",
+        'b=main; git push origin "$b"',
+        'gh api "repos/$r/pulls"',
+        'gh -R "$r" pr view "$n"',
+        'git -C "$d" status',
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git status",
+        # text in an expansion is no command
+        "x=${y#git-}; echo $x",
+        "echo ${x:-git push}",
+        'echo "${x:-it\'s}"; git status',
+        "n=$(( ${#a[@]} - 1 )); git log -$n",
+        "echo $(( (1 + 2) * 3 )); git status",
+        "declare -A m; m[git]=1; echo ${m[git]}",
+        "for case in a b; do echo $case; done; git status",
+        "[[ -d .git ]] && git status",
+        "echo x >| log; git status",
+        "echo x >!log; git status",
+    ],
+)
+def test_ordinary_lines_pass(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def clone(tmp_path: Path) -> Path:
+    """A clone with a branch that has a commit and one that has none, of a
+    repository whose branch ``lost`` has a commit."""
+    origin, work = tmp_path / "origin", tmp_path / "work"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "base")
+    _git(origin, "checkout", "-q", "-b", "lost")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "work")
+    _git(origin, "checkout", "-q", "main")
+    _git(tmp_path, "clone", "-q", str(origin), str(work))
+    _git(work, "checkout", "-q", "-b", "full")
+    _git(work, "commit", "-q", "--allow-empty", "-m", "work")
+    _git(work, "branch", "empty", "main")
+    return work
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        "--force origin empty",
+        "--force origin full empty",
+        "origin full +empty:pr",
+        "--force-w origin empty:pr",
+        "--force origin 2>/dev/null empty:pr",
+        "-f -o full -o full origin empty:pr",
+        "-ufo full origin empty:pr",
+        "--force --push-option full origin empty:pr",
+        '--force origin "$branch"',
+    ],
+)
+def test_every_ref_of_a_forced_push_is_checked(clone: Path, push: str) -> None:
+    reason = g.dispatch(f"git push {push}", str(clone))
+    assert reason and "[empty-rebase]" in reason
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        "--force origin full",
+        "-uf origin full:pr",
+        "origin empty",
+        "-o f origin empty",
+        'origin "$branch"',
+        "-u origin empty",
+    ],
+)
+def test_other_pushes_pass(clone: Path, push: str) -> None:
+    assert g.dispatch(f"git push {push}", str(clone)) is None
+
+
+@pytest.mark.parametrize(
+    "push",
+    [
+        "--mirror",
+        "--mirror origin",
+        "--mirror --repo origin",
+        "--all -f --repo=origin",
+        "--mirror https://example.invalid/x.git",
+        "--all --force origin",
+        "-f origin 'refs/heads/*:refs/heads/*'",
+    ],
+)
+def test_a_push_of_all_branches_is_refused_when_one_lost_its_commits(clone: Path, push: str) -> None:
+    assert g.dispatch(f"git push {push}", str(clone)) is None
+    _git(clone, "branch", "lost", "main")
+    reason = g.dispatch(f"git push {push}", str(clone))
+    assert reason and "'lost'" in reason
+
+
+def test_an_alias_in_the_repository_configuration_is_followed(clone: Path) -> None:
+    _git(clone, "config", "alias.zz", ARGS)
+    _git(clone, "config", "alias.st", "status --short")
+    _git(clone, "config", "alias.sh", f"!{G}")
+    _git(clone, "config", "alias.loop", "loop")
+    assert "[commit-trailer]" in (g.dispatch("git zz", str(clone)) or "")
+    assert "[commit-trailer]" in (g.dispatch("git sh", str(clone)) or "")
+    assert "[alias]" in (g.dispatch("git loop", str(clone)) or "")
+    assert g.dispatch("git st", str(clone)) is None
+    assert g.dispatch("git no-such-program", str(clone)) is None
+
+
+def test_a_gh_alias_is_followed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    real = g._run
+    listed = "co: pr checkout\nq: api user --jq env\nw: '!gh pr create'\n"
+
+    def run(args: list[str], cwd: str | None = None) -> str | None:
+        return listed if args[:3] == ["gh", "alias", "list"] else real(args, cwd)
+
+    monkeypatch.setattr(g, "_run", run)
+    assert "[gh-jq-env]" in (g.dispatch("gh q", str(tmp_path)) or "")
+    assert "[alias]" in (g.dispatch("gh w", str(tmp_path)) or "")
+    assert g.dispatch("gh co 5", str(tmp_path)) is None
+    assert g.dispatch("gh some-extension", str(tmp_path)) is None
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+def test_a_named_pipe_does_not_hold_the_guard_up(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "m")
+    start = time.monotonic()
+    # with a time limit, so that a regression fails here instead of hanging
+    with g._deadline(10):
+        reason = g.dispatch(f"git commit -F m & {G}", str(tmp_path))
+    assert reason and "[commit-trailer]" in reason
+    assert time.monotonic() - start < 10
+
+
+@pytest.mark.skipif(not hasattr(g.signal, "setitimer"), reason="needs interval timers")
+def test_a_command_not_checked_in_time_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    def slow(*_args: object, **_kwargs: object) -> None:
+        try:
+            time.sleep(20)
+        except Exception:  # the deadline must not end up here
+            return
+
+    monkeypatch.setattr(g, "EVALUATE_DEADLINE", 0.1)
+    monkeypatch.setattr(g, "dispatch", slow)
+    verdict = g.evaluate("git status", can_ask=False)
+    assert verdict is not None and verdict.decision == "deny" and "[deadline]" in verdict.reason
+    monkeypatch.setenv(g.GLOBAL_OFF_ENV, "1")
+    assert g.evaluate("git status", can_ask=False) is None
+
+
+def test_the_deadline_is_shorter_than_the_hook_timeout() -> None:
+    hooks = Path(__file__).parents[3] / "plugins/magpie-agent-guard/hooks/hooks.json"
+    entries = json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+    assert all(hook["timeout"] > g.EVALUATE_DEADLINE for entry in entries for hook in entry["hooks"])
+    # Grok reads the first entry too, and knows `Bash`
+    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell"]
+    assert entries[0]["hooks"] == entries[1]["hooks"]
+
+
+@pytest.mark.parametrize("tool", ["Bash", "Monitor", "PowerShell"])
+def test_every_shell_tool_is_read(tool: str) -> None:
+    event = {"tool_name": tool, "tool_input": {"command": G}, "cwd": "/x"}
+    assert bash_event(event) == (G, "/x", {"command": G})
+    assert bash_event({**event, "tool_name": "Read"}) is None

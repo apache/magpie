@@ -98,7 +98,9 @@ export const AgentGuardPlugin = async ({ worktree } = {}) => {
       if (input?.tool !== "bash") return;
       const command = shellCommand(output?.args?.command);
       if (command === null) return;
-      guard(command, worktree ?? process.cwd());
+      const base = worktree ?? process.cwd();
+      const workdir = output.args.workdir;
+      guard(command, typeof workdir === "string" && workdir ? resolve(base, workdir) : base);
     },
   };
 };
