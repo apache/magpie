@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Walk an adopter through the first-time install of the secure agent
   setup (sandbox, approval and clean-environment layers) for Claude
-  Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI, Kiro CLI, OpenCode or Grok. Interactive throughout; never runs sudo,
+  Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI, Kiro CLI, OpenCode, Grok or Freehand. Interactive throughout; never runs sudo,
   edits a shell rc, or overwrites settings on its own.
 when_to_use: >-
   When the user wants the secure setup installed for the first time, or
