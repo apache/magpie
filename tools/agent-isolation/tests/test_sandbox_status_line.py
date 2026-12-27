@@ -151,7 +151,7 @@ def _fake_gh(tmp_path: Path, pr: str | None = None) -> Path:
 # uv's Python directory, resolved before a test moves HOME, so the launcher
 # still finds the installed Python 3.14.
 UV_PYTHON_DIR = subprocess.run(
-    ["uv", "python", "dir", "--no-config"], capture_output=True, text=True, check=False
+    ["uv", "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=False
 ).stdout.strip()
 
 
