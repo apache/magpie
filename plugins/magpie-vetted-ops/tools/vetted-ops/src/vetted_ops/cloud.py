@@ -152,6 +152,12 @@ _AZ_DIAGNOSTIC_RESOURCE = re.compile(
     r"|Microsoft\.Storage/storageAccounts/([a-z0-9]{3,24})(?:/blobServices/default)?)",
     re.IGNORECASE,
 )
+#: The Key Vault branch of `_AZ_DIAGNOSTIC_RESOURCE` alone, for the policy's ``key_vaults`` entries.
+_AZ_KEY_VAULT = re.compile(
+    rf"/subscriptions/{_GUID}/resourceGroups/{_AZ_RESOURCE_GROUP}/providers/"
+    r"Microsoft\.KeyVault/vaults/[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]",
+    re.IGNORECASE,
+)
 
 #: Parameter name -> the pattern its value must match in full.
 PARAMS: dict[str, re.Pattern[str]] = {
@@ -180,6 +186,7 @@ PARAMS: dict[str, re.Pattern[str]] = {
     "identity": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,127}"),
     "app_id": re.compile(_GUID),
     "assignee": re.compile(_GUID),
+    "client_id": re.compile(_GUID),
     "storage_account": re.compile(r"[a-z0-9]{3,24}"),
     # A blob container: 3 to 63 lowercase letters, digits and single hyphens.
     "container": re.compile(r"[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}"),
@@ -607,6 +614,21 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ("az", "monitor", "diagnostic-settings", "subscription", "list", *_AZ_SUB),
     ),
     CloudOp(
+        "az-ad-app-show",
+        "azure",
+        "an app registration's object ID, application ID and display name",
+        ("az", "ad", "app", "show", "--id", "{client_id}"),
+        ("client_id",),
+        keep_only=frozenset({"id", "appId", "displayName"}),
+    ),
+    CloudOp(
+        "az-identity-show",
+        "azure",
+        "a user-assigned managed identity: its client ID, principal ID and tenant",
+        ("az", "identity", "show", "--name", "{identity}", "--resource-group", "{resource_group}", *_AZ_SUB),
+        ("identity", "resource_group"),
+    ),
+    CloudOp(
         "az-storage-account-show",
         "azure",
         "a storage account's properties, account-level immutability (immutableStorageWithVersioning) included",
@@ -692,6 +714,8 @@ class Scope:
     values: Mapping[str, str]
     #: The storage targets the policy lists for this provider; empty refuses every storage operation.
     storage: frozenset[str] = frozenset()
+    #: The Key Vault resource IDs (lower-cased) the policy lists; empty refuses every vault read.
+    key_vaults: frozenset[str] = frozenset()
     #: ``https_proxy`` and ``ca_bundle`` from the policy, when it sets them.
     network: Mapping[str, str] = field(default_factory=dict)
     #: ``[cloud.<provider>] cli``: the CLI's absolute path, used instead of the ``PATH`` lookup.
@@ -724,7 +748,7 @@ def _strings(raw: dict[str, object], key: str, pattern: re.Pattern[str], where: 
 _KNOWN_KEYS = {
     "aws": {"accounts", "region", "buckets", "cli"},
     "gcp": {"projects", "impersonate", "buckets", "cli"},
-    "azure": {"subscriptions", "tenant", "storage_accounts", "cli"},
+    "azure": {"subscriptions", "tenant", "storage_accounts", "key_vaults", "cli"},
 }
 #: Keys of ``[cloud]`` itself, beside the provider tables.
 NETWORK_KEYS = ("https_proxy", "ca_bundle")
@@ -774,6 +798,7 @@ def cloud_policy(raw: object) -> dict[str, dict[str, object]]:
         tenant = "00000000-0000-0000-0000-000000000000"
         subscriptions = ["00000000-0000-0000-0000-000000000000"]
         storage_accounts = ["exampledocs"]
+        key_vaults = ["/subscriptions/<subscription>/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/example"]
     """
     if raw is None:
         return {}
@@ -834,6 +859,9 @@ def cloud_policy(raw: object) -> dict[str, dict[str, object]]:
                 except CloudError as exc:
                     raise ConfigError(f"{where}.{key}: {exc}") from None
         result[provider]["storage"] = sorted(set(storage))
+        if provider == "azure" and "key_vaults" in section:
+            vaults = _strings(section, "key_vaults", _AZ_KEY_VAULT, where)
+            result[provider]["key_vaults"] = sorted({vault.lower() for vault in vaults})
         if "cli" in section:
             cli = _string(section, "cli", _ABS_PATH, where)
             if ".." in cli.split("/"):
@@ -862,12 +890,15 @@ def select_scope(policy: dict[str, dict[str, object]], provider: str, requested:
     storage = section.get("storage", [])
     network = policy.get("network", {})
     cli = section.get("cli")
+    key_vaults = section.get("key_vaults", [])
     assert isinstance(storage, list)
+    assert isinstance(key_vaults, list)
     return Scope(
         provider,
         scope_id,
         dict(scopes[scope_id]),
         storage=frozenset(storage),
+        key_vaults=frozenset(key_vaults),
         network={k: str(v) for k, v in network.items()},
         cli=str(cli) if cli is not None else None,
     )
@@ -922,10 +953,18 @@ def build_argv(op: CloudOp, params: Mapping[str, str], scope: Scope) -> list[str
         match = _AZ_DIAGNOSTIC_RESOURCE.fullmatch(params["resource"])
         if match is None:
             raise CloudError("parameter 'resource' is not a Key Vault or storage account resource ID")
-        subscription, _vault, storage_account = match.groups()
+        subscription, vault, storage_account = match.groups()
         if subscription.lower() != scope.values["subscription"].lower():
             raise CloudError(
                 f"parameter 'resource' names subscription {subscription}, not the selected {scope.scope_id}"
+            )
+        if vault is not None and params["resource"].lower() not in scope.key_vaults:
+            if not scope.key_vaults:
+                raise CloudError(
+                    "the policy lists no Key Vaults ([cloud.azure] key_vaults), so Key Vault reads are refused"
+                )
+            raise CloudError(
+                f"parameter 'resource': {params['resource']!r} is not listed in [cloud.azure] key_vaults"
             )
         if storage_account is not None:
             # A storage account must be a listed storage target, like the `storage_account` parameter.
