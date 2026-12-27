@@ -104,6 +104,12 @@ component supplies its own version, next free `rc_number`, and rendered
 | `render --step 3 [--asf-id ID]` | A leading `atr_project_check` when either backend is ATR, then backend-shaped `staging_commands` (`svnpubsub`, which requires `--asf-id`; `atr`, the Compose upload; `github-releases`, `s3`, `self-hosted`), the `atr_upload_commands` block when `vote_backend` is `atr` under another dist backend (never a Finish/publish), and each `registry-staging` artefact's `stage_command`, rendered with its own `version`. The text says to stop before all staging if the check fails; every project-bearing ATR command uses `atr_project`, or the `--project` slug when it is unset. |
 | `render --step 4 [--record F] [--self-check S] [--convenience-outcome NAME=RESULT …] [--run-url U] [--allow-unreviewed-archive [WHY]]` | The planning-issue comment: RC id, tag and staging URLs, artefacts, the reproducibility record parsed from what `repro-archive build` printed (first occurrence of each key; `sha512` only as 128 hex digits), convenience artefacts with their own outcome (`skipped` when their reproducibility is `off`, else `unreported`, unless given), the override line and the `rc-staging` label. `record_missing` names what the release manager has not pasted back yet, including `self_check` under `ci-automated`. |
 
+Run the entire Step 2 tag block in the release checkout. It compares local `HEAD` with
+the live tip of `metadata.release_branch` on `git_upstream_remote` (default `origin`).
+Set `release_branch_base` or pass `--release-branch` to `release-config load`.
+An unreadable or mismatched branch stops the block before signing. All tags in a wave
+use the same verified commit. If the block fails, stop before building.
+
 Custom builds print a reproducibility record after building: the tagged commit, epoch, SHA-512 checksum, and archive and repository SWHIDs.
 Rebuild blocks preserve shell comments and heredocs and stop if the checkout cannot be entered.
 The Step 2b contract reports effective per-artefact modes and uses `mixed` when active binary modes differ.
