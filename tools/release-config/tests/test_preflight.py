@@ -16,6 +16,8 @@
 # under the License.
 """One pass case and one case per blocker for every skill's Step 0 rules."""
 
+from pathlib import Path
+
 import pytest
 
 from conftest import BUILD_SOURCE_ONLY, WAVE_BUILD
@@ -868,6 +870,22 @@ def test_release_branch_template_blocks_calver_without_override(project, preflig
     root = project({"release_branch_base": "v{X}-{Y}-stable"})
     blocked_on(preflight(root, "prepare", "2026-10-06"), "could not resolve {X}/{Y}")
     blocked_on(preflight(root, "rc-cut", "2026-10-06", "rc1"), "could not resolve {X}/{Y}")
+
+
+def test_rc_cut_forwards_release_branch_for_calendar_version(project, preflight, load):
+    root = Path(__file__).resolve().parents[3]
+    skill = root / "plugins/magpie-release-management/skills/rc-cut"
+    for filename, action in (("SKILL.md", "preflight"), ("build-configuration.md", "load")):
+        text = (skill / filename).read_text(encoding="utf-8")
+        command = text.partition(f"tools/release-config release-config {action}")[2].partition("```")[0]
+        assert "--skill rc-cut" in command, filename
+        assert "[--release-branch <branch>]" in command, filename
+
+    repo = project({"release_branch_base": "v{X}-{Y}-stable"})
+    args = ("rc-cut", "2026-10-06", "rc1", "--release-branch", "main")
+    result = preflight(repo, *args)
+    assert result["ok"], result
+    assert load(repo, *args)["metadata"]["release_branch"] == "main"
 
 
 def test_prepare_automated_signing_asf(project, preflight):
