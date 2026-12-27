@@ -37,7 +37,7 @@ no tracker reference in the reporter draft, an existing draft is surfaced, the r
 
 ## Steps not covered
 
-Steps 0, 1, 5c (project-board archive) and 6a–6g (apply loop) are procedural shell-command steps; their deterministic parts (`hard-stops`, `selector`, `consensus`, `board`, `apply-plan`) are pytest-tested in the same file.
+Steps 0, 1, 5c (project-board archive) and 6a–6g (apply loop) are procedural shell-command steps; their deterministic parts (`hard-stops`, `selector`, `consensus`, `board`, `apply-plan`, `batch-plan`) are pytest-tested in the same file.
 
 ## Run history
 
