@@ -489,6 +489,12 @@ URL formats and self-check: [Linking tracker issues and PRs](docs/editorial-guid
 
 On GitHub, refer to maintainers and security-team members by `@handle` and flag bare names to the user; roster and caveats: [Mentioning project maintainers and security-team members](docs/editorial-guidelines.md#mentioning-project-maintainers-and-security-team-members).
 
+### Asking the user to run something
+
+When a step is the user's to run, explain how to run it, never only name the command:
+where to run it, the full command line, what they will see, and how to check that it worked.
+Details: [Asking the user to run something](docs/editorial-guidelines.md#asking-the-user-to-run-something).
+
 ## Reusable skills
 
 Reusable, agent-friendly task definitions live in the family plugins,

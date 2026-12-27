@@ -95,6 +95,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_FULL_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
@@ -315,6 +316,11 @@ def version(value: str) -> str:
 
 def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
+
+
+def full_commit(value: str) -> str:
+    """A commit's full hash, never an abbreviation."""
+    return _check(_FULL_COMMIT, value, "full commit hash")
 
 
 def sha256(value: str) -> str:
@@ -621,6 +627,50 @@ def _prune_saved(dir_fd: int, *, keep: str, max_age_days: int) -> None:
             continue
 
 
+def _open_save_target(name: str, workspace: Path) -> tuple[Path, int]:
+    """The checked workspace and a descriptor for its marked ``saved/`` directory; see `save_output`."""
+    _check(_SAVE_NAME, name, "save name")
+    root = checked_workspace(workspace)
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            dir_fd = os.open(SAVED_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+        except OSError as exc:
+            raise ParamError(
+                f"{SAVED_DIR!r} under the workspace {str(root)!r} is unusable ({exc.strerror}); create it, "
+                f"with an empty {SAVE_MARKER} file inside, to allow --save there"
+            ) from None
+    finally:
+        os.close(root_fd)
+    try:
+        st = os.fstat(dir_fd)
+        if st.st_uid != os.getuid() or st.st_mode & 0o022:
+            raise ParamError(f"{SAVED_DIR!r} under the workspace must be yours and closed to group and world")
+        try:
+            marker = os.stat(SAVE_MARKER, dir_fd=dir_fd, follow_symlinks=False)
+        except OSError:
+            raise ParamError(
+                f"{SAVED_DIR!r} under the workspace {str(root)!r} holds no {SAVE_MARKER} file — --save writes "
+                f"only into a directory marked for it"
+            ) from None
+        if not stat_mod.S_ISREG(marker.st_mode) or marker.st_uid != os.getuid():
+            raise ParamError(f"{SAVE_MARKER} must be a regular file you own")
+    except BaseException:
+        os.close(dir_fd)
+        raise
+    return root, dir_fd
+
+
+def check_save_target(name: str, *, workspace: Path) -> None:
+    """Refuse, as `save_output` would, unless ``name`` could be saved under the workspace; writes nothing.
+
+    For a caller that must know a save will be accepted before it does work
+    whose result it saves; `save_output` still checks everything again.
+    """
+    _root, dir_fd = _open_save_target(name, workspace)
+    os.close(dir_fd)
+
+
 def save_output(
     name: str, data: bytes, *, workspace: Path, retention_days: int = DEFAULT_SAVED_RETENTION_DAYS
 ) -> Path:
@@ -653,32 +703,8 @@ def save_output(
     After the write, saved reads older than ``retention_days`` are pruned from
     the same directory (`_prune_saved`).
     """
-    _check(_SAVE_NAME, name, "save name")
-    root = checked_workspace(workspace)
-    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    root, dir_fd = _open_save_target(name, workspace)
     try:
-        try:
-            dir_fd = os.open(SAVED_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
-        except OSError as exc:
-            raise ParamError(
-                f"{SAVED_DIR!r} under the workspace {str(root)!r} is unusable ({exc.strerror}); create it, "
-                f"with an empty {SAVE_MARKER} file inside, to allow --save there"
-            ) from None
-    finally:
-        os.close(root_fd)
-    try:
-        st = os.fstat(dir_fd)
-        if st.st_uid != os.getuid() or st.st_mode & 0o022:
-            raise ParamError(f"{SAVED_DIR!r} under the workspace must be yours and closed to group and world")
-        try:
-            marker = os.stat(SAVE_MARKER, dir_fd=dir_fd, follow_symlinks=False)
-        except OSError:
-            raise ParamError(
-                f"{SAVED_DIR!r} under the workspace {str(root)!r} holds no {SAVE_MARKER} file — --save writes "
-                f"only into a directory marked for it"
-            ) from None
-        if not stat_mod.S_ISREG(marker.st_mode) or marker.st_uid != os.getuid():
-            raise ParamError(f"{SAVE_MARKER} must be a regular file you own")
         temp = f".{name}.{os.getpid()}.tmp"
         try:
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
@@ -2553,20 +2579,27 @@ _register(
 _register(
     Op(
         name="pr-review-approve",
-        params=("number", "body"),
+        params=("number", "head_sha", "body"),
+        validators={"head_sha": full_commit},
         writes=True,
-        summary="Submit an approving review on an upstream PR from a body file.",
+        summary="Submit an approving review of one commit of an upstream PR from a body file.",
         body_files=("body",),
-        build=lambda cfg, number, body: [
+        # The reviews endpoint, because `gh pr review` cannot name the commit
+        # and approves whatever the head is by then.
+        build=lambda cfg, number, head_sha, body: [
             "gh",
-            "pr",
-            "review",
-            number,
-            "--repo",
-            _upstream(cfg),
-            "--approve",
-            "--body-file",
-            body,
+            "api",
+            "--method",
+            "POST",
+            f"repos/{_upstream(cfg)}/pulls/{number}/reviews",
+            "-f",
+            "event=APPROVE",
+            "-f",
+            f"commit_id={head_sha}",
+            "-F",
+            f"body=@{body}",
+            "--jq",
+            ".html_url",
         ],
     )
 )

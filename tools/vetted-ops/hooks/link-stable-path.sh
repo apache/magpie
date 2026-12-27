@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 #
@@ -16,7 +16,14 @@
 # Runs every session, so a marketplace upgrade moves the link without anyone
 # re-pointing it. It only ever replaces a symlink; a real file or directory at
 # the path is left alone and reported.
+#
+# The hook runs outside the sandbox, so the session environment does not choose
+# what runs: the plugin starts it with a fixed bash in privileged mode, and its
+# helpers come from the fixed system PATH below (the last entry is NixOS's
+# system profile). `run_launcher` in plugin-links.sh starts the Python launcher.
 set -euo pipefail
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
 
 # Drain any event JSON delivered on stdin (unused).
 cat >/dev/null 2>&1 || true
@@ -120,7 +127,7 @@ if [ -n "$cache_ready" ]; then
         # Swap the link in one step, so a launch never finds `current` missing
         # (uv would create a real directory there). `ln -sfn` unlinks first, so it
         # is only the fallback for when the launcher cannot start.
-        magpie-python -I -c '
+        run_launcher -I -c '
 import os, sys
 target, link = sys.argv[1], sys.argv[2]
 tmp = f"{link}.tmp.{os.getpid()}"
@@ -183,8 +190,8 @@ if [ ! -e "$target" ]; then
     # rename(2), never `mv`: it does not follow a symlink planted at the name, and it
     # refuses anything already there instead of moving the copy into it. Python
     # starts through the launcher, which only runs an interpreter the sandbox cannot write.
-    command -v magpie-python >/dev/null 2>&1 || { printf 'magpie-vetted-ops: not copying, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then start a new session:\n    uv python install 3.14\n    install -m 0755 %s ~/.local/bin/magpie-python\n' "$root/launcher/magpie-python" >&2; exit 2; }
-    if magpie-python -I -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$staging" "$target" 2>/dev/null; then
+    [ -x "$launcher" ] || { printf 'magpie-vetted-ops: not copying, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then start a new session:\n    uv python install 3.14\n    install -m 0755 %s ~/.local/bin/magpie-python\n' "$root/launcher/magpie-python" >&2; exit 2; }
+    if run_launcher -I -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$staging" "$target" 2>/dev/null; then
       staging=""
     else
       echo "magpie-vetted-ops: could not publish $base_real/$target; not linking it" >&2

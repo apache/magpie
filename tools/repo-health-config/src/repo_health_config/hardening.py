@@ -28,6 +28,7 @@ counts only from the committed copy.
 """
 
 import re
+import tomllib
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
@@ -89,6 +90,7 @@ TOP_KEYS = (
     "target_level",
     "review_policy",
     "cloud",
+    "cloud_answered",
     "publish",
     "confirm",
     "github_enterprise",
@@ -166,6 +168,8 @@ class AwsConfig:
     sso_profile: str | None = None
     identities: list[str] = field(default_factory=list)
     storage: list[str] = field(default_factory=list)
+    #: CI identity -> the IAM user names it may be confused with (for the long-lived-key check).
+    iam_users: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -186,15 +190,25 @@ class AzureConfig:
 
 @dataclass
 class CloudConfig:
-    """`None` for a provider means it is not configured: its checks become questions."""
+    """`None` for a provider means it is not configured: its checks become questions.
+
+    `state` is `unanswered` (nobody has said whether CI uses a cloud), `none`
+    (`cloud: none`: it does not) or `providers` (an AWS, Google Cloud or Azure
+    provider is configured).  `answered` is the day the answer was recorded.
+    """
 
     iac: IacConfig | None = None
     aws: AwsConfig | None = None
     gcp: GcpConfig | None = None
     azure: AzureConfig | None = None
+    state: str = "unanswered"
+    answered: date | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {name: (vars(value).copy() if value is not None else None) for name, value in vars(self).items()}
+        return {
+            name: (vars(value).copy() if value is not None else None)
+            for name, value in (("iac", self.iac), ("aws", self.aws), ("gcp", self.gcp), ("azure", self.azure))
+        }
 
 
 @dataclass
@@ -231,6 +245,11 @@ class HardeningConfig:
     #: `user` or `organization`; `None` when not recorded.
     owner_type: str | None = None
 
+    @property
+    def cloud_answered(self) -> date | None:
+        """The day the `cloud` answer was recorded (`cloud_answered` in the block)."""
+        return self.cloud.answered
+
     def expired_opt_outs(self, today: date) -> list[str]:
         """IDs of the opt-outs whose `until` is before `today`, sorted; those measures count as gaps again."""
         return sorted(measure for measure, entry in self.opt_out.items() if entry.expired(today))
@@ -248,6 +267,8 @@ class HardeningConfig:
             "target_level": self.target_level,
             "review_policy": self.review_policy,
             "cloud": self.cloud.as_dict(),
+            "cloud_state": self.cloud.state,
+            "cloud_answered": self.cloud.answered.isoformat() if self.cloud.answered else None,
             "publish": vars(self.publish).copy() if self.publish is not None else None,
             "confirm": {measure: entry.as_dict() for measure, entry in sorted(self.confirm.items())},
             "github_enterprise": self.github_enterprise,
@@ -509,8 +530,22 @@ def _validate_iac(check: _Checker, raw: Any) -> IacConfig | None:
     return IacConfig(tool, repository, access, workload, environments)
 
 
+def _validate_iam_users(check: _Checker, raw: Any) -> dict[str, list[str]]:
+    entries = check.mapping(raw, "cloud.aws.iam_users", None)
+    if not entries:
+        return {}
+    found: dict[str, list[str]] = {}
+    for identity, users in entries.items():
+        path = f"cloud.aws.iam_users.{identity}"
+        if not isinstance(users, list) or not all(isinstance(user, str) and user.strip() for user in users):
+            check.error(path, f"must be a list of IAM user names, got {_kind(users)}")
+            continue
+        found[str(identity)] = [user.strip() for user in users]
+    return found
+
+
 def _validate_aws(check: _Checker, raw: Any) -> AwsConfig | None:
-    fields = check.mapping(raw, "cloud.aws", ("accounts", "sso_profile", "identities", "storage"))
+    fields = check.mapping(raw, "cloud.aws", ("accounts", "sso_profile", "identities", "storage", "iam_users"))
     if raw is None or fields is None:
         return None
     pattern, shape = _STORAGE["aws"]
@@ -519,6 +554,7 @@ def _validate_aws(check: _Checker, raw: Any) -> AwsConfig | None:
         sso_profile=check.text(fields.get("sso_profile"), "cloud.aws.sso_profile"),
         identities=check.texts(fields.get("identities"), "cloud.aws.identities"),
         storage=check.texts(fields.get("storage"), "cloud.aws.storage", pattern=pattern, shape=shape),
+        iam_users=_validate_iam_users(check, fields.get("iam_users")),
     )
 
 
@@ -548,16 +584,27 @@ def _validate_azure(check: _Checker, raw: Any) -> AzureConfig | None:
     )
 
 
-def _validate_cloud(check: _Checker, raw: Any) -> CloudConfig:
+def _validate_cloud(check: _Checker, raw: Any, answered_raw: Any = None) -> CloudConfig:
+    valid, answered = _date(check, answered_raw, "cloud_answered")
+    answered = answered if valid else None
+    if isinstance(raw, str) and raw.strip() == "none":
+        return CloudConfig(state="none", answered=answered)
+    if isinstance(raw, str):
+        check.error("cloud", f"must be 'none' or a mapping of providers, got {_kind(raw)}")
+        return CloudConfig(answered=answered)
     fields = check.mapping(raw, "cloud", ("iac", "aws", "gcp", "azure"))
     if not fields:
-        return CloudConfig()
-    return CloudConfig(
+        return CloudConfig(answered=answered)
+    cloud = CloudConfig(
         iac=_validate_iac(check, fields.get("iac")),
         aws=_validate_aws(check, fields.get("aws")),
         gcp=_validate_gcp(check, fields.get("gcp")),
         azure=_validate_azure(check, fields.get("azure")),
+        answered=answered,
     )
+    if cloud.aws or cloud.gcp or cloud.azure:
+        cloud.state = "providers"
+    return cloud
 
 
 def _validate_publish(check: _Checker, raw: Any) -> PublishConfig | None:
@@ -631,7 +678,7 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
         if config.target_level is None:
             check.error("target_level", f"must be a priority level: 1 to 5 or {', '.join(LEVELS)}, got {_kind(target)}")
     config.review_policy = check.choice(fields.get("review_policy"), "review_policy", REVIEW_POLICIES)
-    config.cloud = _validate_cloud(check, fields.get("cloud"))
+    config.cloud = _validate_cloud(check, fields.get("cloud"), fields.get("cloud_answered"))
     config.publish = _validate_publish(check, fields.get("publish"))
     config.confirm = _validate_confirm(check, fields.get("confirm"))
     enterprise = fields.get("github_enterprise")
@@ -641,6 +688,99 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
         config.github_enterprise = enterprise
     config.owner_type = check.choice(fields.get("owner_type"), "owner_type", OWNER_TYPES)
     return config, check.errors
+
+
+def _bucket_name(url: str) -> str:
+    """The bucket or storage-account name in a storage URL (`s3://b/p`, `gs://b`, `https://acct.blob...`)."""
+    rest = url.split("://", 1)[-1]
+    host = rest.split("/", 1)[0]
+    return host.split(".", 1)[0] if url.startswith("http") else host
+
+
+def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
+    """One warning per key where the project's `cloud` block and the vetted-ops policy at `policy_path` differ.
+
+    Only configured providers are compared; a provider the policy has no
+    table for is one warning.  The policy shape is `cloud_policy`'s in
+    vetted-ops: `[cloud.aws.accounts]` maps account ID -> SSO profile, and
+    `buckets` / `storage_accounts` hold bare names.
+    """
+    configured = {"aws": cloud.aws, "gcp": cloud.gcp, "azure": cloud.azure}
+    if not any(configured.values()):
+        return []
+    name = policy_path.name
+    try:
+        policy = tomllib.loads(policy_path.read_text(encoding="utf-8")).get("cloud", {})
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [f"{name}: cannot be read to compare with {CONFIG_FILE}: {exc}"]
+    if not isinstance(policy, dict):
+        return [f"{name}: cloud must be a table; the audit cannot compare it with {CONFIG_FILE}"]
+    warnings: list[str] = []
+
+    def differ(provider: str, key: str, ours: set[str], theirs: set[str]) -> None:
+        if ours != theirs:
+            warnings.append(
+                f"{CONFIG_FILE} cloud.{provider}.{key} ({', '.join(sorted(ours))}) differs from "
+                f"{name} [cloud.{provider}] ({', '.join(sorted(theirs)) or 'unset'}); bring the two files in step"
+            )
+
+    def names_of(table: dict[str, Any], provider: str, key: str) -> set[str] | None:
+        """The policy's list of strings at `key`; `None` (after one warning) when it is not one."""
+        value = table.get(key, [])
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return set(value)
+        warnings.append(f"{name} [cloud.{provider}] {key} must be a list of strings; the audit cannot compare it with {CONFIG_FILE}")
+        return None
+
+    def compare(table: dict[str, Any], provider: str, key: str, ours: set[str]) -> None:
+        theirs = names_of(table, provider, key)
+        if theirs is not None:
+            differ(provider, "storage" if key in ("buckets", "storage_accounts") else key, ours, theirs)
+
+    def single(table: dict[str, Any], provider: str, key: str, ours: str) -> None:
+        value = table.get(key)
+        if value is not None and not isinstance(value, str):
+            warnings.append(f"{name} [cloud.{provider}] {key} must be a string; the audit cannot compare it with {CONFIG_FILE}")
+            return
+        differ(provider, key, {ours}, {value} if value else set())
+
+    for provider, config in configured.items():
+        if config is None:
+            continue
+        table = policy.get(provider)
+        if table is None:
+            warnings.append(f"{CONFIG_FILE} configures cloud.{provider} but {name} has no [cloud.{provider}] table; the audit cannot read it")
+            continue
+        if not isinstance(table, dict):
+            warnings.append(f"{name} cloud.{provider} must be a table; the audit cannot compare it with {CONFIG_FILE}")
+            continue
+        names = {_bucket_name(url) for url in config.storage}
+        if isinstance(config, AwsConfig):
+            raw_accounts = table.get("accounts", {})
+            if isinstance(raw_accounts, dict):
+                if config.accounts:
+                    differ("aws", "accounts", set(config.accounts), set(raw_accounts))
+                if config.sso_profile and config.sso_profile not in {str(v) for v in raw_accounts.values()}:
+                    differ("aws", "sso_profile", {config.sso_profile}, {str(v) for v in raw_accounts.values()})
+            else:
+                warnings.append(f"{name} [cloud.aws] accounts must be a table of account ID to profile; the audit cannot compare it with {CONFIG_FILE}")
+            if names:
+                compare(table, "aws", "buckets", names)
+        elif isinstance(config, GcpConfig):
+            if config.projects:
+                compare(table, "gcp", "projects", set(config.projects))
+            if config.impersonate:
+                single(table, "gcp", "impersonate", config.impersonate)
+            if names:
+                compare(table, "gcp", "buckets", names)
+        else:
+            if config.subscriptions:
+                compare(table, "azure", "subscriptions", set(config.subscriptions))
+            if config.tenant:
+                single(table, "azure", "tenant", config.tenant)
+            if names:
+                compare(table, "azure", "storage_accounts", names)
+    return warnings
 
 
 def contact_warnings(config: HardeningConfig, source: str) -> list[str]:

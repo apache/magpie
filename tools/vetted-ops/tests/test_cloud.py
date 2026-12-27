@@ -973,6 +973,18 @@ def test_storage_reads_are_refused_without_a_listed_target(name: str) -> None:
         cloud.build_argv(op, {p: SAMPLE[p] for p in op.params}, scope)
 
 
+def test_bucket_policy_read_builds() -> None:
+    op = cloud.OPS["aws-s3api-get-bucket-policy"]
+    argv = cloud.build_argv(op, {"bucket": "example-docs-live"}, _scope(op))
+    assert argv[-6:] == ["s3api", "get-bucket-policy", "--bucket", "example-docs-live", "--output", "json"]
+
+
+def test_bucket_policy_read_refuses_an_unlisted_bucket() -> None:
+    op = cloud.OPS["aws-s3api-get-bucket-policy"]
+    with pytest.raises(cloud.CloudError, match="is not listed"):
+        cloud.build_argv(op, {"bucket": "someone-elses-bucket"}, _scope(op))
+
+
 @pytest.mark.parametrize(
     "table",
     [

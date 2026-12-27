@@ -91,7 +91,8 @@ Echo the instance ID with its principal. The adapter receives no prompt, body, p
 - **Dispatch** runs after catalogue validation, including for Git, cloud and individual batch entries.
   Previews that only print a command skip the hook. Procedure and wiki previews still read remote
   state, and approved Git previews can query the forge, so those bind the instance before execution.
-  A refused batch entry stops before sending a request and can resume at that entry.
+  A resumable batch stops at a refused entry. Cloud plans check every read before
+  opening the provider session, so a refusal stops the whole plan.
   Subprocess operations send a null audience and get no credential.
   Only a native HTTPS read can receive an optional `credential` object.
   The adapter must limit this to explicitly approved internal services and bind the assertion to the

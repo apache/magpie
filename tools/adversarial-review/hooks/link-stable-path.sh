@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # SPDX-License-Identifier: Apache-2.0
 # https://www.apache.org/licenses/LICENSE-2.0
 #
@@ -14,7 +14,14 @@
 # Runs every session, so a marketplace upgrade moves the link without anyone
 # re-pointing it. It only ever replaces a symlink; a real file or directory at
 # the path is left alone and reported.
+#
+# The hook runs outside the sandbox, so the session environment does not choose
+# what runs: the plugin starts it with a fixed bash in privileged mode, and its
+# helpers come from the fixed system PATH below (the last entry is NixOS's
+# system profile).
 set -euo pipefail
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
 
 # Drain any event JSON delivered on stdin (unused).
 cat >/dev/null 2>&1 || true

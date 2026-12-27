@@ -42,15 +42,42 @@ from .conftest import build_mock_response
 
 
 def test_load_config_default(monkeypatch):
+    """Without a token, the default instance is gitlab.com."""
     monkeypatch.delenv("GITLAB_INSTANCE_URL", raising=False)
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("CI_JOB_TOKEN", raising=False)
+    monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
+    cfg = load_config()
+    assert cfg.instance_url == "https://gitlab.com"
+    assert cfg.token is None
+    assert cfg.auth_scheme == ""
+
+
+def test_load_config_gitlab_token_with_gitlab_com(monkeypatch):
     monkeypatch.delenv("CI_JOB_TOKEN", raising=False)
     monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
     monkeypatch.setenv("GITLAB_TOKEN", "token")
+    monkeypatch.setenv("GITLAB_INSTANCE_URL", "https://gitlab.com")
     cfg = load_config()
     assert cfg.instance_url == "https://gitlab.com"
     assert cfg.token == "token"
     assert cfg.token_type == "bearer"
     assert cfg.auth_scheme == ""
+
+
+@pytest.mark.parametrize("token", ["oauth-test456", "glpat-test123"])
+@pytest.mark.parametrize("in_ci", [False, True])
+def test_load_config_gitlab_token_needs_an_instance(monkeypatch, token, in_ci):
+    """GITLAB_TOKEN has no default host, in a CI job either."""
+    for name in ("GITLAB_INSTANCE_URL", "GITLAB_AUTH_SCHEME", "CI_JOB_TOKEN", "CI_SERVER_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GITLAB_TOKEN", token)
+    if in_ci:
+        monkeypatch.setenv("CI_JOB_TOKEN", "ci-job-tok-456")
+        monkeypatch.setenv("CI_SERVER_URL", "https://gitlab.example.com")
+    with pytest.raises(GitLabError, match="set GITLAB_INSTANCE_URL") as error:
+        load_config()
+    assert token not in str(error.value)
 
 
 def test_load_config_ci_job_token(monkeypatch):
@@ -116,8 +143,8 @@ def test_load_config_ci_server_url_needs_https(monkeypatch):
 
 
 def test_load_config_gitlab_token_takes_precedence(monkeypatch):
-    """GITLAB_TOKEN wins when both are set."""
-    monkeypatch.delenv("GITLAB_INSTANCE_URL", raising=False)
+    """GITLAB_TOKEN wins when both are set, with the instance GITLAB_INSTANCE_URL names."""
+    monkeypatch.setenv("GITLAB_INSTANCE_URL", "https://gitlab.com")
     monkeypatch.delenv("GITLAB_AUTH_SCHEME", raising=False)
     monkeypatch.setenv("GITLAB_TOKEN", "pat-wins")
     monkeypatch.setenv("CI_JOB_TOKEN", "ci-loses")

@@ -19,7 +19,7 @@ Suites are currently implemented for:
 - **pairing-self-review** — 20 cases across 2 steps (step-2-classify-findings, step-3-compose-report)
 - **security-issue-import** — 52 cases across 12 steps (pointer-routing, pointer-routing-propose and pointer-routing-apply among them); Steps 0, 6 and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-triage** — 38 cases across 11 suites (2, 2 bulk dispatch, 2.5, 2.6, 3, 3 release check, 3 current-code check, 4, 6, item-failure-budget); Steps 1, 5 and 7 and the Step 6 bare-name scrub are decided and pytest-tested in `tools/security-management`
-- **security-issue-deduplicate** — 5 cases across 2 steps (3, the merge inputs); Steps 1, 2, 3 (the merged body), 4, 5 and 6 are decided and pytest-tested in `tools/security-management`
+- **security-issue-deduplicate** — 6 cases across 2 steps (3, the merge inputs); Steps 1, 2, 3 (the merged body), 4, 5 and 6 are decided and pytest-tested in `tools/security-management`
 - **security-cve-allocate** — 12 cases across 3 steps (1, the release check; 4, the reporter draft); Steps 1 (the blockers), 2, 3, 4 (proposal and rollup), 5 and 7 are decided and pytest-tested in `tools/security-management`
 - **security-issue-sync**: 123 cases across 18 steps (bulk dispatch, bulk chain, 1d, 1f, 1f defense-in-depth, 2a, 2b, 2c, 4 release-plan write, 5b judged gates, handoff-delegate, pointer-routing, pointer-routing-apply, pointer-routing-gather, pointer-routing-skill, D0 dashboard ASF-only gate, D4 dashboard proposals); bulk selection and pre-flight, the buckets, Steps 3 and 6, the Guardrails check, the security CC, the drafting backend, the GHSA tier and the Step 5b flow are decided and pytest-tested in `tools/security-management`
 - **security-issue-fix** — 48 cases across 11 steps (2, 3, 4 hand-off, 5b, 5d, 5g, 7, Subversion steps 8 and 9, 10 on a defense-in-depth tracker, and pointer-routing); the flow choice, 5a, 5c, 5e, 5f, 6 and 11 are decided and pytest-tested in `tools/security-management`
@@ -43,7 +43,7 @@ Suites are currently implemented for:
 - **optimize-skill** — 12 cases across 2 steps (step-diagnose, pointer-routing)
 - **optimize-agents-md** — 7 cases across 1 step (step-diagnose)
 - **prepare-for-agents** — 8 cases across 2 steps (step-plan, step-families)
-- **agents-md** — 23 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt
+- **agents-md** — 24 cases across 2 suites (rules, pointer-routing); the repository's own `AGENTS.md` as the system prompt
 - **committer-onboarding** — 29 cases across 4 steps (step-0-validate-vote, step-1-icla-comms, step-3-checklist, step-4-completion-summary)
 - **contributor-identity-map** — 6 cases across 1 step (step-2-grade-confirm)
 - **ci-runner-audit** — 6 cases across 2 steps (step-scope-selection, step-reporting)

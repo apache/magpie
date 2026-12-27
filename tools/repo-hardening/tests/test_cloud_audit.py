@@ -1,0 +1,500 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""``repo-hardening-cloud plan`` and ``evaluate`` over saved read rounds."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from repo_hardening import cloud_audit, results
+from repo_hardening.cloud.contract import DECIDABLE_MEASURES
+
+AWS_FIXTURES = Path(__file__).parent / "cloud" / "fixtures" / "aws"
+WORKFLOWS = Path(__file__).parent / "fixtures" / "cloud_workflows"
+ACCOUNT = "123456789012"
+OTHER_ACCOUNT = "210987654321"
+REPO = "acme/widget"
+PROFILE = "self-admin"
+LISTING_READS = {"aws-iam-list-oidc-providers", "aws-iam-list-roles", "aws-cloudtrail-describe-trails"}
+
+type _Key = tuple[str, tuple[tuple[str, str], ...]]
+
+
+def _write(path: Path, document: Any) -> Path:
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+def _aws(*accounts: str) -> dict[str, Any]:
+    return {
+        "accounts": list(accounts),
+        "sso_profile": "audit",
+        "identities": [],
+        "storage": ["s3://acme-widget-live"],
+        "iam_users": {"publish": ["publish"]},
+    }
+
+
+def _config(
+    tmp_path: Path,
+    state: str = "providers",
+    aws: dict[str, Any] | None = None,
+    answered: str | None = "2026-12-01",
+) -> Path:
+    cloud = {"iac": None, "aws": aws, "gcp": None, "azure": None}
+    config = {"cloud": cloud, "cloud_state": state, "cloud_answered": answered}
+    return _write(tmp_path / "config.json", {"ok": True, "config": config, "errors": [], "warnings": []})
+
+
+def _selection(tmp_path: Path) -> Path:
+    measures = [{"id": "H-WF-04"}, *({"id": measure} for measure in DECIDABLE_MEASURES)]
+    return _write(tmp_path / "selection.json", {"profile": PROFILE, "measures": measures})
+
+
+def _saved(tmp_path: Path) -> Path:
+    saved = tmp_path / "saved"
+    saved.mkdir(parents=True, exist_ok=True)
+    return saved
+
+
+def _project(tmp_path: Path, *workflows: str) -> Path:
+    root = tmp_path / "project"
+    folder = root / ".github" / "workflows"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in workflows:
+        shutil.copy(WORKFLOWS / f"{name}.yml", folder / f"{name}.yml")
+    return root
+
+
+def _responses(scenario: str = "pinned_trust") -> dict[_Key, dict[str, Any]]:
+    responses: dict[_Key, dict[str, Any]] = {}
+    for name in ("_baseline", scenario):
+        document = json.loads((AWS_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+        for response in document["responses"]:
+            responses[response["operation"], tuple(sorted(response["params"].items()))] = response
+    return responses
+
+
+def _entry(op: str, params: dict[str, str], response: dict[str, Any]) -> dict[str, Any]:
+    if error := response.get("error"):
+        stderr = f"An error occurred ({error['code']}) when calling the operation: {error['message']}"
+        return {"op": op, "params": params, "ok": False, "exit": 4, "code": error["code"], "stderr": stderr}
+    return {"op": op, "params": params, "ok": True, "output": response["result"]}
+
+
+def _answer(
+    plan: Path, saved: Path, name: str, responses: dict[_Key, dict[str, Any]], *, limit: int | None = None
+) -> None:
+    """Save the reads of *plan* from the recorded responses, as ``vetted-op-cloud batch`` would."""
+    document = json.loads(plan.read_text(encoding="utf-8"))
+    reads = document["reads"][:limit]
+    entries = [
+        _entry(read["op"], read["params"], responses[read["op"], tuple(sorted(read["params"].items()))])
+        for read in reads
+    ]
+    _write(
+        saved / name,
+        {"version": 1, "provider": document["provider"], "scope": document["scope"], "reads": entries},
+    )
+
+
+def _plan(tmp_path: Path, config: Path, scope: str = ACCOUNT) -> tuple[dict[str, Any], int, Path]:
+    out = tmp_path / f"plan-{scope}.json"
+    argv = [
+        "plan", "--provider", "aws", "--scope", scope, "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+    ]  # fmt: skip
+    summary, code = cloud_audit.run(argv)
+    return summary, code, out
+
+
+def _converge(tmp_path: Path, config: Path, scope: str, scenario: str) -> int:
+    responses = _responses(scenario)
+    for _ in range(cloud_audit.MAX_ROUNDS + 1):
+        summary, code, plan = _plan(tmp_path, config, scope)
+        if code != cloud_audit.EXIT_READS_NEEDED:
+            return code
+        _answer(plan, _saved(tmp_path), summary["save"], responses)
+    raise AssertionError("the plan never stopped")
+
+
+def _evaluate(tmp_path: Path, config: Path, project: Path | None = None) -> tuple[dict[str, Any], int, Path]:
+    out = tmp_path / "cloud-result.json"
+    argv = [
+        "evaluate", "--selection", str(_selection(tmp_path)), "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO,
+        "--project-root", str(project or _project(tmp_path)), "--out", str(out),
+    ]  # fmt: skip
+    summary, code = cloud_audit.run(argv)
+    return summary, code, out
+
+
+def _rows(out: Path) -> dict[str, dict[str, Any]]:
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert document["schema"] == 1
+    assert document["profile"] == PROFILE
+    assert document["source"] == "cloud"
+    return {row["id"]: row for row in document["results"]}
+
+
+# --- plan -------------------------------------------------------------------------
+
+
+def test_round_files_are_this_provider_and_scope_in_round_order(tmp_path):
+    saved = _saved(tmp_path)
+    for name in (
+        f"cloud-aws-{ACCOUNT}-r10.json",
+        f"cloud-aws-{ACCOUNT}-r2.json",
+        f"cloud-aws-{ACCOUNT}-r1.json",
+        f"cloud-aws-{OTHER_ACCOUNT}-r1.json",
+        f"cloud-gcp-{ACCOUNT}-r1.json",
+        f"cloud-aws-{ACCOUNT}-rx.json",
+        "other.json",
+    ):
+        (saved / name).write_text("{}", encoding="utf-8")
+    names = [path.name for path in cloud_audit.round_files(saved, "aws", ACCOUNT)]
+    assert names == [
+        f"cloud-aws-{ACCOUNT}-r1.json",
+        f"cloud-aws-{ACCOUNT}-r2.json",
+        f"cloud-aws-{ACCOUNT}-r10.json",
+    ]
+
+
+def test_first_round_plans_the_listing_reads(tmp_path):
+    summary, code, plan = _plan(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)))
+    assert code == cloud_audit.EXIT_READS_NEEDED == 10
+    assert summary["complete"] is False
+    assert summary["round"] == 1
+    assert summary["save"] == f"cloud-aws-{ACCOUNT}-r1.json"
+    document = json.loads(plan.read_text(encoding="utf-8"))
+    assert set(document) == {"version", "provider", "scope", "reads"}
+    assert document["version"] == 1
+    assert document["provider"] == "aws"
+    assert document["scope"] == ACCOUNT
+    ops = {read["op"] for read in document["reads"]}
+    assert LISTING_READS <= ops
+    assert summary["reads"] == len(document["reads"])
+    for read in document["reads"]:
+        assert set(read) == {"op", "params"}
+
+
+def test_rounds_converge(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    assert _converge(tmp_path, config, ACCOUNT, "pinned_trust") == 0
+    summary, code, plan = _plan(tmp_path, config)
+    assert code == 0
+    assert summary["complete"] is True
+    assert summary["reads"] == 0
+    rounds = cloud_audit.round_files(_saved(tmp_path), "aws", ACCOUNT)
+    assert 1 < len(rounds) <= cloud_audit.MAX_ROUNDS
+    assert summary["round"] == len(rounds) + 1
+    assert not plan.exists()
+
+
+def test_a_round_that_adds_nothing_is_the_last(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    summary, code, _ = _plan(tmp_path, config)
+    assert code == 10
+    # The batch ran, but its file holds none of the reads the plan asked for.
+    _write(
+        _saved(tmp_path) / summary["save"], {"version": 1, "provider": "aws", "scope": ACCOUNT, "reads": []}
+    )
+    summary, code, plan = _plan(tmp_path, config)
+    assert code == cloud_audit.EXIT_NOT_CONVERGED == 11
+    assert summary["converged"] is False
+    assert summary["complete"] is False
+    assert summary["reads"] > 0
+    assert not plan.exists()
+
+
+def test_a_round_that_answers_some_reads_goes_on(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    summary, _, plan = _plan(tmp_path, config)
+    _answer(plan, _saved(tmp_path), summary["save"], _responses(), limit=1)
+    summary, code, _ = _plan(tmp_path, config)
+    assert code == 10
+    assert summary["round"] == 2
+
+
+def test_round_limit_reports_not_converged(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    responses = _responses()
+    for _ in range(cloud_audit.MAX_ROUNDS):
+        summary, code, plan = _plan(tmp_path, config)
+        assert code == 10
+        _answer(plan, _saved(tmp_path), summary["save"], responses, limit=1)
+    summary, code, _ = _plan(tmp_path, config)
+    assert code == 11
+    assert summary["converged"] is False
+    assert summary["round"] == cloud_audit.MAX_ROUNDS + 1
+
+    summary, code, out = _evaluate(tmp_path, config)
+    assert code == 0
+    rows = _rows(out)
+    # Six rounds of one read each never reach the trail or the bucket reads.
+    assert rows["H-CL-13"]["status"] == "UNKNOWN"
+    assert "not read: aws-cloudtrail-describe-trails" in rows["H-CL-13"]["evidence"]
+    assert rows["H-CL-06"]["status"] == "UNKNOWN"
+    assert "not read: aws-s3api-get-bucket-versioning" in rows["H-CL-06"]["evidence"]
+
+
+def test_plan_refuses_a_scope_the_configuration_does_not_list(tmp_path):
+    summary, code, _ = _plan(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)), scope=OTHER_ACCOUNT)
+    assert code == 1
+    assert OTHER_ACCOUNT in summary["error"]
+
+
+@pytest.mark.parametrize("scope", ["acme_prod", "../x"])
+def test_plan_refuses_a_scope_batch_would_refuse(tmp_path, scope):
+    # Even when the configuration lists it: batch accepts only [A-Za-z0-9][A-Za-z0-9-]{0,63}.
+    config = _config(tmp_path, aws=_aws(ACCOUNT, scope))
+    out = tmp_path / "plan.json"
+    argv = [
+        "plan", "--provider", "aws", "--scope", scope, "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+    ]  # fmt: skip
+    summary, code = cloud_audit.run(argv)
+    assert code == 1
+    assert "is not an account, project or subscription ID" in summary["error"]
+    assert not out.exists()
+
+
+def test_a_stale_plan_is_removed_even_when_planning_fails(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    summary, code, plan = _plan(tmp_path, config)
+    assert code == 10
+    assert plan.exists()
+    (_saved(tmp_path) / summary["save"]).write_text("not json", encoding="utf-8")
+    summary, code, plan = _plan(tmp_path, config)
+    assert code == 1
+    assert "cannot read the saved round" in summary["error"]
+    assert not plan.exists()
+
+
+def test_the_written_plan_is_one_batch_accepts(tmp_path):
+    cloud_batch = pytest.importorskip("vetted_ops.cloud_batch")
+    _, code, plan = _plan(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)))
+    assert code == 10
+    loaded = cloud_batch.load_plan(plan)
+    assert (loaded.provider, loaded.scope) == ("aws", ACCOUNT)
+    assert LISTING_READS <= {op for op, _ in loaded.reads}
+
+
+# --- evaluate ---------------------------------------------------------------------
+
+
+def test_evaluate_writes_one_row_per_selected_cloud_measure(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    assert _converge(tmp_path, config, ACCOUNT, "pinned_trust") == 0
+    summary, code, out = _evaluate(tmp_path, config)
+    assert code == 0
+    assert summary["ok"] is True
+    rows = _rows(out)
+    assert set(rows) == set(DECIDABLE_MEASURES)
+    for row in rows.values():
+        assert row["status"] in results.CHECK_STATUSES
+        assert ACCOUNT in row["evidence"]
+        assert "not read: " not in row["evidence"]
+
+
+def test_two_scopes_merge_worst_first(tmp_path):
+    single: dict[str, dict[str, dict[str, Any]]] = {}
+    for scope, scenario in ((ACCOUNT, "pinned_trust"), (OTHER_ACCOUNT, "unpinned_trust")):
+        folder = tmp_path / scope
+        folder.mkdir()
+        config = _config(folder, aws=_aws(scope))
+        assert _converge(folder, config, scope, scenario) == 0
+        _, code, out = _evaluate(folder, config)
+        assert code == 0
+        single[scope] = _rows(out)
+    both = tmp_path / "both"
+    saved = _saved(both)
+    for scope in (ACCOUNT, OTHER_ACCOUNT):
+        for path in cloud_audit.round_files(_saved(tmp_path / scope), "aws", scope):
+            shutil.copy(path, saved / path.name)
+    _, code, out = _evaluate(both, _config(both, aws=_aws(ACCOUNT, OTHER_ACCOUNT)))
+    assert code == 0
+    merged = _rows(out)
+    severity = {"PASS": 0, "UNKNOWN": 1, "GAP": 2}
+    for measure, row in merged.items():
+        first, second = single[ACCOUNT][measure], single[OTHER_ACCOUNT][measure]
+        worst = max(first["status"], second["status"], key=severity.__getitem__)
+        assert row["status"] == worst, measure
+        for scope, scoped in ((ACCOUNT, first), (OTHER_ACCOUNT, second)):
+            if scoped["status"] == worst:
+                assert scope in row["evidence"], measure
+    assert merged["H-CL-02"]["status"] == "GAP"
+    assert single[ACCOUNT]["H-CL-02"]["status"] == "PASS"
+    assert OTHER_ACCOUNT in merged["H-CL-02"]["evidence"]
+
+
+def test_a_provider_without_scopes_is_unknown(tmp_path):
+    _, code, out = _evaluate(tmp_path, _config(tmp_path, aws=_aws()))
+    assert code == 0
+    rows = _rows(out)
+    assert {row["status"] for row in rows.values()} == {"UNKNOWN"}
+
+
+def test_a_scope_with_no_rounds_is_unknown(tmp_path):
+    _, code, out = _evaluate(tmp_path, _config(tmp_path, aws=_aws(ACCOUNT)))
+    assert code == 0
+    rows = _rows(out)
+    assert set(rows) == set(DECIDABLE_MEASURES)
+    for row in rows.values():
+        assert row["status"] == "UNKNOWN", row
+        assert ACCOUNT in row["evidence"]
+
+
+def test_a_measure_selected_twice_has_one_row(tmp_path):
+    selection = _write(
+        tmp_path / "selection.json",
+        {"profile": PROFILE, "measures": [{"id": "H-CL-01"}, {"id": "H-CL-13"}, {"id": "H-CL-01"}]},
+    )
+    out = tmp_path / "cloud-result.json"
+    argv = [
+        "evaluate", "--selection", str(selection), "--config", str(_config(tmp_path, state="none")),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO,
+        "--project-root", str(_project(tmp_path)), "--out", str(out),
+    ]  # fmt: skip
+    _, code = cloud_audit.run(argv)
+    assert code == 0
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert [row["id"] for row in document["results"]] == ["H-CL-01", "H-CL-13"]
+
+
+def test_none_is_nothing_to_check(tmp_path):
+    _, code, out = _evaluate(tmp_path, _config(tmp_path, state="none"))
+    assert code == 0
+    rows = _rows(out)
+    assert set(rows) == set(DECIDABLE_MEASURES)
+    for row in rows.values():
+        assert row["status"] == "PASS"
+        assert row["evidence"] == "nothing to check: no cloud provider (answered 2026-12-01)"
+
+
+def test_none_contradicted_is_unknown(tmp_path):
+    project = _project(tmp_path, "aws")
+    summary, code, out = _evaluate(tmp_path, _config(tmp_path, state="none"), project)
+    assert code == 0
+    rows = _rows(out)
+    for row in rows.values():
+        assert row["status"] == "UNKNOWN"
+        assert "the configuration says no cloud, but .github/workflows/aws.yml:" in row["evidence"]
+        assert "logs in to aws" in row["evidence"]
+        assert row["confirm"]
+    assert summary["notes"] == [rows["H-CL-01"]["evidence"]]
+
+
+def test_an_unlisted_provider_login_is_a_note_and_leaves_the_rows_alone(tmp_path):
+    config = _config(tmp_path, aws=_aws(ACCOUNT))
+    assert _converge(tmp_path, config, ACCOUNT, "pinned_trust") == 0
+    _, code, out = _evaluate(tmp_path, config, _project(tmp_path))
+    assert code == 0
+    without = _rows(out)
+    gcp_project = _project(tmp_path / "with-gcp", "gcp")
+    summary, code, out = _evaluate(tmp_path, config, gcp_project)
+    assert code == 0
+    assert _rows(out) == without
+    [note] = summary["notes"]
+    assert note.startswith(".github/workflows/gcp.yml:")
+    assert note.endswith("logs in to gcp, which the configuration does not list")
+    assert all("gcp" not in row["evidence"] for row in _rows(out).values())
+
+
+def test_unanswered_needs_an_answer(tmp_path):
+    summary, code, out = _evaluate(tmp_path, _config(tmp_path, state="unanswered", answered=None))
+    assert code == cloud_audit.EXIT_NEEDS_ANSWER == 12
+    assert summary["needs"] == "cloud-answer"
+    assert not out.exists()
+
+
+def test_main_prints_json_and_returns_the_exit_code(tmp_path, capsys):
+    config = _config(tmp_path, state="unanswered", answered=None)
+    argv = [
+        "evaluate", "--selection", str(_selection(tmp_path)), "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(tmp_path / "out.json"),
+    ]  # fmt: skip
+    assert cloud_audit.main(argv) == 12
+    assert json.loads(capsys.readouterr().out)["needs"] == "cloud-answer"
+
+
+# --- the report -------------------------------------------------------------------
+
+
+@pytest.fixture
+def git_project(tmp_path: Path) -> Path:
+    root = _project(tmp_path)
+    (root / ".git").mkdir()
+    return root
+
+
+def test_the_report_reads_a_cloud_result_file(tmp_path, git_project):
+    config = _config(tmp_path, state="none")
+    _, code, out = _evaluate(tmp_path, config, git_project)
+    assert code == 0
+    markdown, summary, code = results.run(
+        [
+            "--selection", str(_selection(tmp_path)),
+            "--results", str(out),
+            "--config", str(config),
+            "--project-root", str(git_project),
+            "--today", "2026-12-23",
+        ]
+    )  # fmt: skip
+    assert code == 0, summary
+    assert markdown
+    rows = {row["id"]: row for row in summary["results"]}
+    assert rows["H-CL-01"]["status"] == "PASS"
+    assert rows["H-CL-01"]["source"] == "cloud"
+
+
+SCOPES = {
+    "aws": ("accounts", ACCOUNT),
+    "gcp": ("projects", "acme-widget"),
+    "azure": ("subscriptions", "00000000-0000-0000-0000-000000000000"),
+}
+
+
+@pytest.mark.parametrize("provider", sorted(SCOPES))
+def test_every_provider_plans_a_first_round_for_its_scope(tmp_path, provider):
+    key, scope = SCOPES[provider]
+    block = {
+        key: [scope],
+        "identities": ["11111111-2222-3333-4444-555555555555"] if provider == "azure" else [],
+    }
+    cloud = {"iac": None, "aws": None, "gcp": None, "azure": None, provider: {**block, "storage": []}}
+    config = _write(
+        tmp_path / "config.json",
+        {"ok": True, "config": {"cloud": cloud, "cloud_state": "providers", "cloud_answered": None}},
+    )
+    out = tmp_path / "plan.json"
+    argv = [
+        "plan", "--provider", provider, "--scope", scope, "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+    ]  # fmt: skip
+    summary, code = cloud_audit.run(argv)
+    assert code == 10, summary
+    assert summary["save"] == f"cloud-{provider}-{scope}-r1.json"
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert (document["provider"], document["scope"]) == (provider, scope)
+    assert document["reads"]
