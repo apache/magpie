@@ -62,6 +62,7 @@ ALLOWED_OPERATIONS = frozenset(
         "aws-s3api-get-bucket-versioning",
         "aws-s3api-get-bucket-lifecycle-configuration",
         "aws-s3api-get-object-lock-configuration",
+        "aws-s3api-get-bucket-policy",
         "aws-cloudtrail-describe-trails",
         "aws-cloudtrail-get-trail-status",
         "aws-cloudtrail-get-event-selectors",
@@ -1341,7 +1342,11 @@ def test_aws_wildcard_bucket_grant_lists_log_bucket_actions() -> None:
         version="v3",
     )["PolicyVersion"]["Document"]
     document["Statement"][1] = {"Effect": "Allow", "Action": "s3:*", "Resource": "arn:aws:s3:::acme-audit-*"}
-    assert _audit_logging(runner).ci_disabling_permissions == ("s3:Delete*", "s3:PutBucket*")
+    assert _audit_logging(runner).ci_disabling_permissions == (
+        "s3:Delete*",
+        "s3:PutBucket*",
+        "s3:PutLifecycleConfiguration",
+    )
 
 
 def test_aws_unreadable_ci_permissions_are_unknown() -> None:
@@ -1614,6 +1619,9 @@ def test_separate_data_trail_destination_must_also_be_immutable() -> None:
     runner.responses[_key("aws-s3api-get-bucket-versioning", {"bucket": "acme-data-logs"})] = {
         "result": {"Status": "Enabled"}
     }
+    runner.responses[_key("aws-s3api-get-bucket-policy", {"bucket": "acme-data-logs"})] = {
+        "error": {"code": "NoSuchBucketPolicy", "message": "The bucket policy does not exist"}
+    }
     logging = _audit_logging(runner)
     assert logging.publishing_writes_logged is True
     assert logging.management_all_regions is True
@@ -1627,3 +1635,305 @@ def test_audit_logging_needs_the_selected_account() -> None:
     adapter = _adapter(RecordedRunner(), account_id="123456789012")
     adapter.discover_ci_identities("acme/widget")
     assert adapter.get_audit_logging(PUBLISHING) == load_scenario("pinned_trust").snapshot.audit_logging
+
+
+# ---- bucket policies of the log and publishing buckets (H-CL-15) ----------------
+
+ROLE_ARN = "arn:aws:iam::123456789012:role/github/publish"
+
+
+def _bucket_policy(*statements: dict[str, Any]) -> dict[str, Any]:
+    return {"result": {"Policy": json.dumps({"Version": "2012-10-17", "Statement": list(statements)})}}
+
+
+def _grant(
+    action: Any, principal: Any = None, bucket: str = "acme-audit-logs", **extra: Any
+) -> dict[str, Any]:
+    return {
+        "Effect": "Allow",
+        "Principal": {"AWS": ROLE_ARN} if principal is None else principal,
+        "Action": action,
+        "Resource": [f"arn:aws:s3:::{bucket}", f"arn:aws:s3:::{bucket}/*"],
+        **extra,
+    }
+
+
+def _with_bucket_policy(bucket: str, response: dict[str, Any]) -> RecordedRunner:
+    runner = RecordedRunner()
+    runner.responses[_key("aws-s3api-get-bucket-policy", {"bucket": bucket})] = response
+    return runner
+
+
+def _replayed_policy_logging(replay: Any) -> Any:
+    """Audit logging with the bucket-policy reads replayed and every other read recorded."""
+    recorded = RecordedRunner()
+
+    def runner(operation: str, params: Mapping[str, str]) -> object:
+        if operation == "aws-s3api-get-bucket-policy":
+            return replay(operation, params)
+        return recorded(operation, params)
+
+    adapter = aws_module.AwsAdapter(runner, iam_users_by_identity={"publish": ("publish",)})
+    adapter.discover_ci_identities("acme/widget")
+    return adapter.get_audit_logging(PUBLISHING)
+
+
+def test_replayed_no_such_bucket_policy_is_no_extra_grant(tmp_path: Path) -> None:
+    from repo_hardening.cloud.replay import ReplayRunner, SavedReads
+
+    # The batch saved the code before redaction cut the stderr.
+    reads = [
+        {
+            "op": "aws-s3api-get-bucket-policy",
+            "params": {"bucket": bucket},
+            "ok": False,
+            "exit": 254,
+            "code": "NoSuchBucketPolicy",
+            "stderr": "An error occurred ([redacted]\n",
+        }
+        for bucket in ("acme-audit-logs",)
+    ]
+    path = tmp_path / "cloud-aws-123456789012-r1.json"
+    path.write_text(
+        json.dumps({"version": 1, "provider": "aws", "scope": "123456789012", "reads": reads}),
+        encoding="utf-8",
+    )
+    replay = ReplayRunner(SavedReads.load([path], "aws", "123456789012"), "aws")
+    logging = _replayed_policy_logging(replay)
+    assert logging.ci_disabling_permissions == ()
+    assert logging == load_scenario("pinned_trust").snapshot.audit_logging
+    assert replay.missing == []
+
+
+@pytest.mark.parametrize(
+    ("bucket", "statement", "listed"),
+    [
+        ("acme-audit-logs", _grant("s3:DeleteObject"), "s3:DeleteObject"),
+        ("acme-audit-logs", _grant("s3:PutBucketPolicy"), "s3:PutBucketPolicy"),
+        (
+            "acme-audit-logs",
+            _grant(["s3:GetObject", "s3:PutLifecycleConfiguration"]),
+            "s3:PutLifecycleConfiguration",
+        ),
+        ("acme-audit-logs", _grant("s3:*"), "s3:DeleteObject"),
+        ("acme-audit-logs", _grant("*"), "s3:PutBucketPolicy"),
+        ("acme-audit-logs", _grant("s3:Delete*"), "s3:DeleteObject"),
+        ("acme-audit-logs", _grant("s3:Put*"), "s3:PutLifecycleConfiguration"),
+        ("acme-audit-logs", _grant("s3:DeleteObject", "*"), "s3:DeleteObject"),
+        ("acme-audit-logs", _grant("s3:DeleteObject", {"AWS": "*"}), "s3:DeleteObject"),
+        ("acme-audit-logs", _grant("s3:DeleteObject", {"AWS": ["AROAXAMPLEPUBLISH"]}), "s3:DeleteObject"),
+        (
+            "acme-audit-logs",
+            _grant("s3:DeleteObject", {"AWS": "arn:aws:sts::123456789012:assumed-role/publish/gha-run"}),
+            "s3:DeleteObject",
+        ),
+        # A condition may narrow the grant, but the audit cannot tell when it holds.
+        (
+            "acme-audit-logs",
+            _grant("s3:DeleteObject", Condition={"StringEquals": {"aws:SourceVpc": "vpc-1"}}),
+            "s3:DeleteObject",
+        ),
+        (
+            "acme-audit-logs",
+            {
+                "Effect": "Allow",
+                "Principal": "*",
+                "Action": "s3:DeleteObject",
+                "Resource": "arn:aws:s3:::acme-audit-logs/AWSLogs/*",
+            },
+            "s3:DeleteObject",
+        ),
+    ],
+)
+def test_bucket_policy_granting_delete_to_ci_is_a_gap(
+    bucket: str, statement: dict[str, Any], listed: str
+) -> None:
+    runner = _with_bucket_policy(bucket, _bucket_policy(statement))
+    permissions = _audit_logging(runner).ci_disabling_permissions
+    assert isinstance(permissions, tuple)
+    assert any(permission.startswith(listed) and bucket in permission for permission in permissions)
+    assert _audit_statuses(_with_bucket_policy(bucket, _bucket_policy(statement)))["H-CL-15"] == "GAP"
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        # Another principal, a read-only grant, or a grant on another bucket.
+        _grant("s3:DeleteObject", {"AWS": "arn:aws:iam::123456789012:role/auditor"}),
+        _grant("s3:DeleteObject", {"Service": "cloudtrail.amazonaws.com"}),
+        # The account principal delegates to identity policies, which are judged separately.
+        _grant("s3:DeleteObject", {"AWS": "123456789012"}),
+        _grant("s3:DeleteObject", {"AWS": "arn:aws:iam::123456789012:root"}),
+        _grant(["s3:GetObject", "s3:PutObject"]),
+        _grant("s3:DeleteObject", bucket="acme-other"),
+        # A Deny never grants.
+        {**_grant("s3:DeleteObject"), "Effect": "Deny"},
+    ],
+)
+def test_bucket_policy_without_a_ci_grant_adds_nothing(statement: dict[str, Any]) -> None:
+    runner = _with_bucket_policy("acme-audit-logs", _bucket_policy(statement))
+    assert _audit_logging(runner).ci_disabling_permissions == ()
+
+
+def test_unconditional_deny_cancels_a_bucket_policy_grant() -> None:
+    deny = {**_grant("s3:DeleteObject", "*"), "Effect": "Deny"}
+    runner = _with_bucket_policy("acme-audit-logs", _bucket_policy(_grant("s3:DeleteObject"), deny))
+    assert _audit_logging(runner).ci_disabling_permissions == ()
+    # A conditional Deny may not apply: the grant stands.
+    conditional = {**deny, "Condition": {"Bool": {"aws:SecureTransport": "false"}}}
+    runner = _with_bucket_policy("acme-audit-logs", _bucket_policy(_grant("s3:DeleteObject"), conditional))
+    assert _audit_logging(runner).ci_disabling_permissions != ()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"error": {"code": "AccessDenied", "message": "Access Denied"}},
+        {"error": {"code": "Throttling", "message": "Rate exceeded"}},
+        {"result": {"Policy": "{not json"}},
+        {"result": {}},
+    ],
+)
+def test_unreadable_bucket_policy_is_unknown(response: dict[str, Any]) -> None:
+    runner = _with_bucket_policy("acme-audit-logs", response)
+    permissions = _audit_logging(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert "acme-audit-logs" in permissions.reason
+    assert _audit_statuses(_with_bucket_policy("acme-audit-logs", response))["H-CL-15"] == "UNKNOWN"
+
+
+def test_unread_bucket_policy_is_unknown_naming_the_read(tmp_path: Path) -> None:
+    from repo_hardening.cloud.replay import NOT_READ, ReplayRunner, SavedReads
+
+    path = tmp_path / "cloud-aws-123456789012-r1.json"
+    path.write_text(json.dumps({"version": 1, "provider": "aws", "scope": "123456789012", "reads": []}))
+    replay = ReplayRunner(SavedReads.load([path], "aws", "123456789012"), "aws")
+    permissions = _replayed_policy_logging(replay).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert f"{NOT_READ}: aws-s3api-get-bucket-policy" in permissions.reason
+    assert ("aws-s3api-get-bucket-policy", {"bucket": "acme-audit-logs"}) in replay.missing
+
+
+def test_a_listed_permission_outweighs_an_unreadable_one() -> None:
+    unread = Unknown("the bucket policy of acme-audit-logs permission denied")
+    assert aws_module._merge_permissions((), ("s3:DeleteObject on acme-audit-logs (bucket policy)",)) == (
+        "s3:DeleteObject on acme-audit-logs (bucket policy)",
+    )
+    assert aws_module._merge_permissions(("s3:Delete*",), unread) == ("s3:Delete*",)
+    assert aws_module._merge_permissions((), unread) == unread
+    assert aws_module._merge_permissions((), ()) == ()
+
+
+def test_publishing_bucket_policy_is_not_judged_or_read() -> None:
+    # CI deploys to the publishing bucket and may legitimately delete objects there.
+    runner = _with_bucket_policy(
+        "acme-widget-live", _bucket_policy(_grant("s3:DeleteObject", bucket="acme-widget-live"))
+    )
+    assert _audit_logging(runner).ci_disabling_permissions == ()
+    assert ("aws-s3api-get-bucket-policy", {"bucket": "acme-widget-live"}) not in runner.calls
+    assert ("aws-s3api-get-bucket-policy", {"bucket": "acme-audit-logs"}) in runner.calls
+    runner = _with_bucket_policy(
+        "acme-widget-live", _bucket_policy(_grant("s3:DeleteObject", bucket="acme-widget-live"))
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "PASS"
+
+
+def test_identity_policy_lifecycle_grant_on_the_log_bucket_fails_hcl15() -> None:
+    runner = RecordedRunner()
+    document = _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]
+    document["Statement"].append(
+        {
+            "Effect": "Allow",
+            "Action": "s3:PutLifecycleConfiguration",
+            "Resource": "arn:aws:s3:::acme-audit-logs",
+        }
+    )
+    assert _audit_logging(runner).ci_disabling_permissions == ("s3:PutLifecycleConfiguration",)
+    runner = RecordedRunner()
+    _response(
+        runner,
+        "aws-iam-get-policy-version",
+        policy_arn="arn:aws:iam::123456789012:policy/widget-publish",
+        version="v3",
+    )["PolicyVersion"]["Document"]["Statement"].append(
+        {
+            "Effect": "Allow",
+            "Action": "s3:PutLifecycleConfiguration",
+            "Resource": "arn:aws:s3:::acme-audit-logs",
+        }
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def _replayed_null(tmp_path: Path, op: str) -> aws_module.AwsAdapter:
+    """An adapter whose ``op`` read replays a saved ``output: null``; every other read is recorded."""
+    from repo_hardening.cloud.replay import ReplayRunner, SavedReads
+
+    path = tmp_path / "cloud-aws-123456789012-r1.json"
+    reads = [{"op": op, "params": {}, "ok": True, "output": None}]
+    path.write_text(json.dumps({"version": 1, "provider": "aws", "scope": "123456789012", "reads": reads}))
+    replay = ReplayRunner(SavedReads.load([path], "aws", "123456789012"), "aws")
+    recorded = RecordedRunner()
+
+    def runner(operation: str, params: Mapping[str, str]) -> object:
+        if operation == op:
+            return replay(operation, params)
+        return recorded(operation, params)
+
+    return aws_module.AwsAdapter(runner, iam_users_by_identity={"publish": ("publish",)})
+
+
+def test_replayed_null_role_list_is_unknown_naming_the_read(tmp_path: Path) -> None:
+    adapter = _replayed_null(tmp_path, "aws-iam-list-roles")
+    assert adapter.discover_ci_identities("acme/widget") == Unknown(
+        "aws-iam-list-roles returned no JSON object"
+    )
+
+
+def test_replayed_null_trail_list_is_unknown_naming_the_read(tmp_path: Path) -> None:
+    adapter = _replayed_null(tmp_path, "aws-cloudtrail-describe-trails")
+    adapter.discover_ci_identities("acme/widget")
+    logging = adapter.get_audit_logging(PUBLISHING)
+    assert isinstance(logging, Unknown)
+    assert "aws-cloudtrail-describe-trails returned no JSON object" in logging.reason
+
+
+def _not_principal(effect: str) -> dict[str, Any]:
+    statement = {**_grant("s3:DeleteObject"), "Effect": effect, "NotPrincipal": {"AWS": ROLE_ARN}}
+    del statement["Principal"]
+    return statement
+
+
+def test_allow_with_not_principal_covers_the_ci_identity() -> None:
+    # AWS matches NotPrincipal against the session ARN, so naming the role excludes nothing.
+    runner = _with_bucket_policy("acme-audit-logs", _bucket_policy(_not_principal("Allow")))
+    assert _audit_logging(runner).ci_disabling_permissions == (
+        "s3:DeleteObject on acme-audit-logs (bucket policy)",
+    )
+
+
+def test_deny_with_not_principal_never_cancels_a_grant() -> None:
+    other = {**_not_principal("Deny"), "NotPrincipal": {"AWS": "arn:aws:iam::123456789012:role/auditor"}}
+    runner = _with_bucket_policy("acme-audit-logs", _bucket_policy(_grant("s3:DeleteObject"), other))
+    assert _audit_logging(runner).ci_disabling_permissions == (
+        "s3:DeleteObject on acme-audit-logs (bucket policy)",
+    )
+
+
+def test_session_principal_uses_the_role_partition() -> None:
+    gov_arn = "arn:aws-us-gov:iam::123456789012:role/github/publish"
+    session = "arn:aws-us-gov:sts::123456789012:assumed-role/publish/gha-run"
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-roles")["Roles"][0]["Arn"] = gov_arn
+    adapter = _adapter(runner)
+    discovered = adapter.discover_ci_identities("acme/widget")
+    assert isinstance(discovered, tuple)
+    (identity,) = discovered
+    principals = adapter._ci_principals(identity)
+    assert principals.named_by(session)
+    assert not principals.named_by("arn:aws:sts::123456789012:assumed-role/publish/gha-run")

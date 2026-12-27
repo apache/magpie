@@ -1,0 +1,475 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+"""Plan the cloud reads of a hardening audit in rounds, then evaluate them.
+
+Python cannot run a cloud CLI in the audit's sandbox, so the cloud step is a
+loop the skill drives, once per configured provider and scope (an AWS account,
+a Google Cloud project, an Azure subscription):
+
+1. ``repo-hardening-cloud plan --provider <p> --scope <id> ... --out <plan.json>``
+   replays every saved round of that provider and scope into the adapter. Each
+   read no round holds is written to the plan, in the schema
+   ``vetted-op-cloud batch`` reads. It prints
+   ``{"complete", "round", "save", "reads"}`` and exits ``0`` when nothing is
+   missing, ``10`` when the plan needs running, and ``11`` (``"converged":
+   false``) when the loop must stop with reads still missing: after
+   :data:`MAX_ROUNDS` rounds, or when the newest round answered none of the
+   reads the plan before it asked for.
+2. The skill runs ``vetted-op-cloud --scope <id> batch <plan.json> --save <save>``,
+   which writes ``<workspace>/saved/cloud-<p>-<id>-r<n>.json``, and plans again.
+3. ``repo-hardening-cloud evaluate ...`` replays every provider and scope once
+   more, evaluates H-CL-01..08 and H-CL-13..15, merges a measure's rows across
+   scopes worst first (any GAP, else any UNKNOWN, else PASS), and writes a
+   result file with ``source: cloud`` for ``repo-hardening-report``. A read
+   still missing is UNKNOWN reading ``not read: <op>``. When nobody has said
+   whether CI uses a cloud it writes nothing and exits ``12`` with
+   ``{"needs": "cloud-answer"}``: the skill asks first. A workflow login that
+   contradicts the configuration is printed under ``notes``; under ``cloud:
+   none`` it also makes every cloud row UNKNOWN, while a login to a provider
+   the configuration does not list leaves the configured providers' rows alone.
+
+:func:`main` is the ``repo-hardening-cloud`` command.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from repo_hardening import results
+from repo_hardening.cloud.aws import AwsAdapter
+from repo_hardening.cloud.azure import AzureAdapter, AzureIdentitySpec
+from repo_hardening.cloud.contract import (
+    DECIDABLE_MEASURES,
+    CloudAdapter,
+    CloudSnapshot,
+    Unknown,
+    collect_snapshot,
+    evaluate_cloud,
+)
+from repo_hardening.cloud.gcp import GcpAdapter
+from repo_hardening.cloud.replay import ReplayRunner, SavedReads
+from repo_hardening.cloud_workflows import CloudLogin, cloud_logins, contradiction, evaluation_parameters
+from repo_hardening.repo_files import Repo
+
+SOURCE = "cloud"
+#: Rounds of reads after which a plan that still misses reads stops.
+MAX_ROUNDS = 6
+#: The most reads one plan holds (``vetted-op-cloud batch`` refuses a larger one).
+MAX_PLAN_READS = 500
+#: The plan format ``vetted-op-cloud batch`` reads.
+PLAN_VERSION = 1
+
+#: Exit code when the plan holds reads the skill must run.
+EXIT_READS_NEEDED = 10
+#: Exit code when the loop stops with reads still missing.
+EXIT_NOT_CONVERGED = 11
+#: Exit code when nobody has said whether CI uses a cloud.
+EXIT_NEEDS_ANSWER = 12
+
+PROVIDERS = ("aws", "gcp", "azure")
+#: The configuration key listing each provider's scopes.
+SCOPE_KEYS = {"aws": "accounts", "gcp": "projects", "azure": "subscriptions"}
+
+_SEVERITY = {"PASS": 0, "UNKNOWN": 1, "GAP": 2}
+#: A scope ``vetted-op-cloud batch`` accepts in a plan (its ``_SCOPE_ID``).
+SCOPE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+
+type _Read = tuple[str, dict[str, str]]
+
+
+class CloudAuditError(Exception):
+    """An input is missing or not of the documented shape."""
+
+
+# Rounds
+# --------------------------------------------------------------------------
+
+
+def _round_pattern(provider: str, scope: str) -> re.Pattern[str]:
+    return re.compile(rf"cloud-{re.escape(provider)}-{re.escape(scope)}-r([1-9][0-9]*)\.json")
+
+
+def round_files(saved_dir: Path, provider: str, scope: str) -> list[Path]:
+    """The saved rounds ``cloud-<provider>-<scope>-r<n>.json`` in *saved_dir*, sorted by ``n``.
+
+    Links and anything but a regular file are left out.
+    """
+    if not saved_dir.is_dir():
+        return []
+    pattern = _round_pattern(provider, scope)
+    found: list[tuple[int, Path]] = []
+    for path in saved_dir.iterdir():
+        match = pattern.fullmatch(path.name)
+        if match is None or path.is_symlink() or not path.is_file():
+            continue
+        found.append((int(match.group(1)), path))
+    return [path for _, path in sorted(found)]
+
+
+def _round_number(path: Path, provider: str, scope: str) -> int:
+    match = _round_pattern(provider, scope).fullmatch(path.name)
+    if match is None:  # pragma: no cover - round_files only returns matching names
+        raise ValueError(f"{path.name} is not a round file")
+    return int(match.group(1))
+
+
+def save_name(provider: str, scope: str, round_number: int) -> str:
+    """The name the batch of round *round_number* saves under."""
+    return f"cloud-{provider}-{scope}-r{round_number}.json"
+
+
+# Configuration
+# --------------------------------------------------------------------------
+
+
+def _cloud(config: Mapping[str, Any]) -> Mapping[str, Any]:
+    cloud = config.get("cloud")
+    return cloud if isinstance(cloud, Mapping) else {}
+
+
+def _block(config: Mapping[str, Any], provider: str) -> Mapping[str, Any] | None:
+    block = _cloud(config).get(provider)
+    return block if isinstance(block, Mapping) else None
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list | tuple):
+        return ()
+    return tuple(item.strip() for item in value if isinstance(item, str) and item.strip())
+
+
+def configured_providers(config: Mapping[str, Any]) -> list[str]:
+    """The providers the configuration has a block for, in :data:`PROVIDERS` order."""
+    return [provider for provider in PROVIDERS if _block(config, provider) is not None]
+
+
+def scopes(config: Mapping[str, Any], provider: str) -> tuple[str, ...]:
+    """The accounts, projects or subscriptions configured for *provider*."""
+    block = _block(config, provider)
+    return _strings(block.get(SCOPE_KEYS[provider])) if block is not None else ()
+
+
+def _azure_identities(block: Mapping[str, Any], scope: str) -> tuple[AzureIdentitySpec, ...]:
+    # A plain string names an Entra app registration by its client ID.
+    return tuple(
+        AzureIdentitySpec(id=identity, display_name=identity, scope=f"/subscriptions/{scope}")
+        for identity in _strings(block.get("identities"))
+    )
+
+
+def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: ReplayRunner) -> CloudAdapter:
+    """The provider's adapter for one scope, answering from *runner*'s saved reads."""
+    block = _block(config, provider) or {}
+    if provider == "aws":
+        users = block.get("iam_users")
+        iam_users = (
+            {str(identity): _strings(names) for identity, names in users.items()}
+            if isinstance(users, Mapping)
+            else {}
+        )
+        return AwsAdapter(runner, iam_users_by_identity=iam_users, account_id=scope)
+    if provider == "gcp":
+        return GcpAdapter(scope, runner=runner)
+    if provider == "azure":
+        return AzureAdapter(
+            scope=scope,
+            runner=runner.azure(),
+            key_vaults=_strings(block.get("key_vaults")),
+            identities=_azure_identities(block, scope),
+        )
+    raise ValueError(f"no adapter for cloud provider {provider!r}")
+
+
+def _replay(
+    provider: str, scope: str, config: Mapping[str, Any], paths: Sequence[Path], repo: str
+) -> tuple[CloudSnapshot, ReplayRunner]:
+    """The snapshot of one scope over the saved rounds *paths*, and the runner that recorded what is missing."""
+    runner = ReplayRunner(SavedReads.load(paths, provider, scope), provider)
+    adapter = build_adapter(provider, scope, config, runner)
+    storage = _strings((_block(config, provider) or {}).get("storage"))
+    return collect_snapshot(adapter, repo, storage), runner
+
+
+# plan
+# --------------------------------------------------------------------------
+
+
+def _answered_any(
+    paths: Sequence[Path], provider: str, scope: str, config: Mapping[str, Any], repo: str
+) -> bool:
+    """Whether the newest round holds any read the plan before it asked for."""
+    _, previous = _replay(provider, scope, config, paths[:-1], repo)
+    asked = previous.missing[:MAX_PLAN_READS]
+    if not asked:
+        return True
+    newest = SavedReads.load(paths[-1:], provider, scope)
+    return any(newest.get(op, params) is not None for op, params in asked)
+
+
+def _remove_stale(out: Path) -> None:
+    # A plan left by an earlier round must not be run again.
+    if out.is_file() and not out.is_symlink():
+        try:
+            out.unlink()
+        except OSError as exc:
+            raise CloudAuditError(f"cannot remove the earlier plan {out}: {exc}") from None
+
+
+def plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Plan the next round of reads for one provider and scope.
+
+    An earlier plan at ``--out`` is removed first, so whatever the exit, only
+    a plan this run wrote (exit 10) is left there.
+    """
+    _remove_stale(args.out)
+    config = results.load_config(args.config)
+    provider, scope = args.provider, args.scope
+    if config.get("cloud_state") != "providers" or provider not in configured_providers(config):
+        raise CloudAuditError(f"the configuration lists no {provider} provider")
+    if not SCOPE_ID.fullmatch(scope):
+        raise CloudAuditError(
+            f"{provider} scope {scope!r} is not an account, project or subscription ID "
+            "(letters, digits and hyphens, starting with a letter or digit, at most 64)"
+        )
+    if scope not in scopes(config, provider):
+        raise CloudAuditError(f"{provider} scope {scope!r} is not in cloud.{provider}.{SCOPE_KEYS[provider]}")
+    if not args.saved_dir.is_dir():
+        raise CloudAuditError(f"--saved-dir {args.saved_dir} is not a directory")
+    paths = round_files(args.saved_dir, provider, scope)
+    done = _round_number(paths[-1], provider, scope) if paths else 0
+    _, runner = _replay(provider, scope, config, paths, args.repo)
+    missing = runner.missing
+    summary: dict[str, Any] = {
+        "complete": not missing,
+        "round": done + 1,
+        "save": save_name(provider, scope, done + 1),
+        "reads": len(missing[:MAX_PLAN_READS]),
+    }
+    if not missing:
+        return summary, 0
+    if done >= MAX_ROUNDS or (paths and not _answered_any(paths, provider, scope, config, args.repo)):
+        return {
+            **summary,
+            "converged": False,
+            "hint": "evaluate now: every read still missing is UNKNOWN (not read: <op>)",
+        }, EXIT_NOT_CONVERGED
+    document = {
+        "version": PLAN_VERSION,
+        "provider": provider,
+        "scope": scope,
+        "reads": [{"op": op, "params": params} for op, params in missing[:MAX_PLAN_READS]],
+    }
+    args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {**summary, "plan": str(args.out)}, EXIT_READS_NEEDED
+
+
+# evaluate
+# --------------------------------------------------------------------------
+
+
+def _row(measure: str, status: str, evidence: str, confirm: str = "") -> dict[str, str]:
+    row = {"id": measure, "status": status, "evidence": evidence}
+    if status == "UNKNOWN":
+        row["confirm"] = confirm or "check this measure by hand"
+    return row
+
+
+def merge(
+    measures: Sequence[str], findings: Sequence[tuple[str, Sequence[dict[str, str]]]]
+) -> list[dict[str, str]]:
+    """One row per measure: any GAP is a GAP, else any UNKNOWN is UNKNOWN, else PASS.
+
+    *findings* pairs a label (the provider and scope) with that scope's rows;
+    the evidence of the merged row names the label of each row of its status.
+    """
+    merged: list[dict[str, str]] = []
+    for measure in measures:
+        rows = [(label, row) for label, scoped in findings for row in scoped if row["id"] == measure]
+        if not rows:
+            merged.append(_row(measure, "UNKNOWN", "no cloud scope was evaluated"))
+            continue
+        worst = max((row["status"] for _, row in rows), key=_SEVERITY.__getitem__)
+        chosen = [(label, row) for label, row in rows if row["status"] == worst]
+        evidence = "; ".join(
+            f"{label}: {row['evidence']}" if label else row["evidence"] for label, row in chosen
+        )
+        confirm = "; ".join(dict.fromkeys(row.get("confirm", "") for _, row in chosen if row.get("confirm")))
+        merged.append(_row(measure, worst, evidence, confirm))
+    return merged
+
+
+def _scope_findings(
+    provider: str,
+    scope: str,
+    config: Mapping[str, Any],
+    args: argparse.Namespace,
+    logins: Sequence[CloudLogin],
+) -> list[dict[str, str]]:
+    snapshot, _ = _replay(provider, scope, config, round_files(args.saved_dir, provider, scope), args.repo)
+    identities = [] if isinstance(snapshot.identities, Unknown) else [r.identity for r in snapshot.identities]
+    return evaluate_cloud(snapshot, evaluation_parameters(logins, identities, args.repo))
+
+
+def _uniform(measures: Sequence[str], status: str, evidence: str, confirm: str = "") -> list[dict[str, str]]:
+    return [_row(measure, status, evidence, confirm) for measure in measures]
+
+
+_CORRECT_CONFIG = (
+    "set cloud in repo-health-config.md to the providers CI logs in to (or remove the login steps), and rerun"
+)
+
+
+def evaluate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Evaluate every configured provider and scope and write the cloud result file."""
+    config = results.load_config(args.config)
+    state = config.get("cloud_state")
+    if state not in ("none", "providers"):
+        return {
+            "ok": False,
+            "needs": "cloud-answer",
+            "hint": "ask which cloud providers CI uses (or none), record the answer, and run again",
+        }, EXIT_NEEDS_ANSWER
+    selection = results.load_selection(args.selection)
+    # One row per measure, even when the selection lists a measure twice.
+    measures = list(
+        dict.fromkeys(str(m["id"]) for m in selection["measures"] if str(m["id"]) in DECIDABLE_MEASURES)
+    )
+    logins = cloud_logins(Repo(args.project_root))
+    providers = configured_providers(config) if state == "providers" else []
+    lines = contradiction(state, providers, logins)
+    findings: list[tuple[str, Sequence[dict[str, str]]]] = []
+    if state == "none":
+        if lines:
+            findings.append(("", _uniform(measures, "UNKNOWN", "; ".join(lines), _CORRECT_CONFIG)))
+        else:
+            answered = config.get("cloud_answered")
+            when = f" (answered {answered})" if answered else ""
+            findings.append(
+                ("", _uniform(measures, "PASS", f"{results.NOTHING_TO_CHECK}no cloud provider{when}"))
+            )
+    else:
+        if not args.saved_dir.is_dir():
+            raise CloudAuditError(f"--saved-dir {args.saved_dir} is not a directory")
+        for provider in providers:
+            provider_scopes = scopes(config, provider)
+            if not provider_scopes:
+                key = f"cloud.{provider}.{SCOPE_KEYS[provider]}"
+                findings.append(
+                    (
+                        provider,
+                        _uniform(measures, "UNKNOWN", f"{key} is empty", f"list them in {key} and rerun"),
+                    )
+                )
+            for scope in provider_scopes:
+                findings.append(
+                    (f"{provider} {scope}", _scope_findings(provider, scope, config, args, logins))
+                )
+        # A login to a provider the configuration does not list is a note for the
+        # summary (`notes`); it leaves the configured providers' rows alone.
+    rows = merge(measures, findings)
+    document = {
+        "schema": results.RESULT_SCHEMA,
+        "profile": selection["profile"],
+        "source": SOURCE,
+        "results": rows,
+    }
+    args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    return {
+        "ok": True,
+        "profile": selection["profile"],
+        "source": SOURCE,
+        "counts": counts,
+        # The workflow logins that contradict the configuration, for the summary.
+        "notes": lines,
+        "out": str(args.out),
+    }, 0
+
+
+# Command
+# --------------------------------------------------------------------------
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="repo-hardening-cloud",
+        description="Plan the cloud reads of a hardening audit in rounds, then evaluate the saved reads.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    planner = commands.add_parser("plan", help="write the next round of reads for one provider and scope")
+    planner.add_argument("--provider", required=True, choices=PROVIDERS)
+    planner.add_argument("--scope", required=True, help="the account, project or subscription ID")
+    planner.add_argument(
+        "--config", type=Path, required=True, help="saved output of `repo-health-config hardening`"
+    )
+    planner.add_argument(
+        "--saved-dir", type=Path, required=True, help="the vetted-ops workspace's saved/ directory"
+    )
+    planner.add_argument("--repo", required=True, help="the repository, owner/name")
+    planner.add_argument(
+        "--out", type=Path, required=True, help="where to write the plan for vetted-op-cloud batch"
+    )
+
+    evaluator = commands.add_parser("evaluate", help="evaluate the saved reads of every provider and scope")
+    evaluator.add_argument(
+        "--selection", type=Path, required=True, help="the --out file of repo-hardening-select"
+    )
+    evaluator.add_argument(
+        "--config", type=Path, required=True, help="saved output of `repo-health-config hardening`"
+    )
+    evaluator.add_argument(
+        "--saved-dir", type=Path, required=True, help="the vetted-ops workspace's saved/ directory"
+    )
+    evaluator.add_argument("--repo", required=True, help="the repository, owner/name")
+    evaluator.add_argument(
+        "--project-root", type=Path, default=Path(), help="checkout whose workflows are read (default: cwd)"
+    )
+    evaluator.add_argument(
+        "--out", type=Path, required=True, help="write the result records to this JSON file"
+    )
+    return parser
+
+
+def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
+    """The document printed by :func:`main`, and the exit code."""
+    args = _parser().parse_args(argv)
+    try:
+        return (plan if args.command == "plan" else evaluate)(args)
+    except (results.InputError, CloudAuditError, ValueError) as exc:
+        return {"ok": False, "error": str(exc)}, 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for ``repo-hardening-cloud``: one JSON document on stdout."""
+    summary, code = run(argv)
+    json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")
+    return code
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
