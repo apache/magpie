@@ -67,6 +67,11 @@ def plan(v: VerifyRc, *, skip_repro: bool) -> dict[str, Any]:
     }
 
 
+def _rebuild_command(clone: str, command: str) -> str:
+    """Keep comments and heredocs intact and never build outside the checkout."""
+    return f"(\ncd {dq(clone)} || exit\n{command}\n)"
+
+
 def _project_build(v: VerifyRc, clone: str, shared: dict[str, Any] | None) -> str:
     command = v.meta.get("build_command")
     if not isinstance(command, str) or not command.strip():
@@ -77,7 +82,7 @@ def _project_build(v: VerifyRc, clone: str, shared: dict[str, Any] | None) -> st
         raise VerifyError("no project build_command for the custom source archive")
     rendered = command.replace("<version>", v.version).replace("<rcN>", v.rc)
     reject_unresolved(rendered, field="source build_command", error=VerifyError)
-    return f"( cd {clone} && {rendered} )"
+    return _rebuild_command(clone, rendered)
 
 
 def _source_recipe(v: VerifyRc, *, clone: str, mandatory: bool, custom_build: str | None) -> list[str]:
@@ -149,7 +154,7 @@ def recipe(
             name = e["name"]
             shared_build = e.get("build") == "source"
             if not shared_build:
-                lines.append(f"( cd {clone} && {e.get('build_command') or '<build_command>'} )")
+                lines.append(_rebuild_command(clone, e.get("build_command") or "<build_command>"))
             if e.get("staging") == "registry-staging":
                 target = "image produced by the project build" if shared_build else "local rebuild"
                 lines.append(
