@@ -642,3 +642,104 @@ def test_apply_plan_refuses_a_malformed_cve_id(capsys, tmp_path):
         run(capsys, tmp_path, "apply-plan", {**base, "cve_id": "CVE-1; x", "retract_cve": "CVE-2025-2222"})[0]
         == 2
     )
+
+
+# --- Step 5: batch-plan ------------------------------------------------------
+
+WS = "/ws/vetted"
+
+
+def merge_of(keep: Any, drop: Any, items: Any = (1, 2, 3, 4, 5), **extra: Any) -> dict[str, Any]:
+    return {"keep": {"number": keep}, "drop": {"number": drop}, "items": list(items), **extra}
+
+
+def batch_plan(capsys, tmp_path, merges: Any, **extra: Any) -> tuple[int, dict[str, Any]]:
+    return run(
+        capsys, tmp_path, "batch-plan", {"approval": "batch", "workspace": WS, "merges": merges, **extra}
+    )
+
+
+def test_batch_plan_orders_the_writes_of_several_merges(capsys, tmp_path):
+    first = merge_of(42, 57, (1, 2, 3, 4, 5, 6), material=[f"{WS}/evidence-57.md"])
+    first["keep"]["legacy_comments"] = [{"comment_id": 5, "action": "Sync"}]
+    code, out = batch_plan(capsys, tmp_path, [first, merge_of(10, 11), merge_of(42, 58, (1, 2, 3, 4, 5, 6))])
+    assert code == 0, out
+    assert out["mode"] == "batch"
+    assert [(op["op"], *op["params"]) for op in out["manifest"]["ops"]] == [
+        ("issue-edit-body", "42", f"{WS}/dedupe-42-body.md"),
+        ("issue-comment", "42", f"{WS}/evidence-57.md"),
+        ("rollup-fold", "42", "5", "Sync"),
+        ("rollup-append", "42", "Merge (kept) (from #57)", f"{WS}/dedupe-57-kept.md"),
+        ("rollup-append", "57", "Merge (dropped) (into #42)", f"{WS}/dedupe-57-dropped.md"),
+        ("issue-add-label", "57", "duplicate"),
+        ("issue-close", "57", "not planned"),
+        ("rollup-append", "42", "Merge (kept) (from #58)", f"{WS}/dedupe-58-kept.md"),
+        ("rollup-append", "58", "Merge (dropped) (into #42)", f"{WS}/dedupe-58-dropped.md"),
+        ("issue-add-label", "58", "duplicate"),
+        ("issue-close", "58", "not planned"),
+        ("issue-edit-body", "10", f"{WS}/dedupe-10-body.md"),
+        ("rollup-append", "10", "Merge (kept) (from #11)", f"{WS}/dedupe-11-kept.md"),
+        ("rollup-append", "11", "Merge (dropped) (into #10)", f"{WS}/dedupe-11-dropped.md"),
+        ("issue-add-label", "11", "duplicate"),
+        ("issue-close", "11", "not planned"),
+    ]
+    assert out["closes"] == ["57", "58", "11"]
+    assert out["stays_open"] == ["42", "10"]
+    assert out["after"] == [{"item": 6, "keep": "42"}]
+    assert len(out["files"]) == len(set(out["files"])) == 9
+    assert out["check"].endswith(f"--caller security-issue-deduplicate batch-check {WS}/batch-dedupe.json")
+    assert " vetted-op-tracker-batch --caller security-issue-deduplicate --expect <digest> " in out["run"]
+
+
+def test_batch_plan_follows_the_policy(capsys, tmp_path):
+    code, out = batch_plan(capsys, tmp_path, [merge_of(42, 57)], approval="none")
+    assert code == 0 and " vetted-op-tracker-batch-unprompted " in out["run"]
+    code, out = batch_plan(capsys, tmp_path, [merge_of(42, 57)], approval="each")
+    assert code == 0 and out["mode"] == "single" and "manifest" not in out
+
+
+def test_batch_plan_runs_only_the_confirmed_items(capsys, tmp_path):
+    code, out = batch_plan(capsys, tmp_path, [merge_of(42, 57, (1, 3))])
+    assert code == 0, out
+    assert [op["op"] for op in out["manifest"]["ops"]] == ["issue-edit-body", "rollup-append"]
+    assert out["closes"] == [] and out["after"] == []
+
+
+def test_batch_plan_leaves_the_cve_steps_out(capsys, tmp_path):
+    code, out = batch_plan(capsys, tmp_path, [merge_of(42, 57, (6, 7))])
+    assert code == 0, out
+    assert out["mode"] == "none" and "manifest" not in out
+    assert out["after"] == [{"item": 6, "keep": "42"}, {"item": 7, "keep": "42", "drop": "57"}]
+
+
+def test_batch_plan_takes_backend_ids(capsys, tmp_path):
+    code, out = batch_plan(capsys, tmp_path, [merge_of("SEC-0012", "SEC-0014", (1, 5))])
+    assert code == 0, out
+    assert out["manifest"]["ops"][-1] == {"op": "issue-close", "params": ["SEC-0014", "not planned"]}
+
+
+@pytest.mark.parametrize(
+    ("merges", "extra", "why"),
+    [
+        ([], {}, "must be a list"),
+        ([merge_of(42, 57)], {"approval": "sometimes"}, "is not one of"),
+        ([merge_of(42, 57)], {"workspace": "ws"}, "empty or relative"),
+        ([merge_of(42, 57, blockers=["CWE conflict"])], {}, "open blocker"),
+        ([merge_of(42, 42)], {}, "both the kept and the dropped"),
+        ([merge_of(42, 57), merge_of(43, 57)], {}, "dropped twice"),
+        ([merge_of(42, 57), merge_of(57, 58)], {}, "kept by one merge and dropped by another"),
+        ([merge_of(42, 57), merge_of(42, 58, (2, 3))], {}, "confirmed for some merges only"),
+        ([merge_of(True, 57)], {}, "not a tracker number"),
+        ([merge_of(42, "57 --repo x/y")], {}, "not a tracker number"),
+        ([merge_of(42, 57, [])], {}, "needs its confirmed items"),
+        ([merge_of(42, 57, [8])], {}, "needs its confirmed items"),
+        ([merge_of(42, 57, material=["/etc/hosts"])], {}, "not a file in the workspace"),
+        ([merge_of(42, 57, material=[f"{WS}/../x.md"])], {}, "not a file in the workspace"),
+        ([merge_of(42, 57, material=[f"{WS}/a.md", f"{WS}/a.md"])], {}, "used twice"),
+        ([merge_of(n, n + 1000) for n in range(1, 42)], {}, "exceed one batch"),
+    ],
+)
+def test_batch_plan_refuses(capsys, tmp_path, merges, extra, why):
+    code, out = batch_plan(capsys, tmp_path, merges, **extra)
+    assert code == 2
+    assert why in out["refused"]
