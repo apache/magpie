@@ -19,7 +19,7 @@
 """Summarise GitHub Actions run and job TSVs for the workflow-optimization skill.
 
 Runs TSV columns: name, event, conclusion, created_at, run_started_at, updated_at.
-Jobs TSV columns: name, created_at, started_at, completed_at.
+Jobs TSV columns: name, created_at, started_at, completed_at, conclusion.
 Both are what the `gh api ... --jq '...|@tsv'` calls in SKILL.md Step 1 print.
 """
 
@@ -83,7 +83,11 @@ def summarize_runs(rows: list[list[str]]) -> str:
 def summarize_jobs(rows: list[list[str]]) -> str:
     out = ["job  run-time  queue-time"]
     run_times = []
-    for name, created, started, completed in rows:
+    for name, created, started, completed, conclusion in rows:
+        # A skipped job never gets a runner, but the API still gives it start and end times.
+        if conclusion == "skipped":
+            out.append(f"  {name}: skipped")
+            continue
         c, s, d = _parse(created), _parse(started), _parse(completed)
         if not (c and s and d):
             out.append(f"  {name}: incomplete timestamps")
@@ -113,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no such file: {args.path}", file=sys.stderr)
         return 2
     if args.jobs:
-        print(summarize_jobs(_rows(args.path, 4)))
+        print(summarize_jobs(_rows(args.path, 5)))
     else:
         print(summarize_runs(_rows(args.path, 6)))
     return 0
