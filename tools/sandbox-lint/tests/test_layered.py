@@ -312,7 +312,7 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
         # exclusion check reports them separately as off the protected cache.
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
         "npm --version",
         "pipx list",
     ],

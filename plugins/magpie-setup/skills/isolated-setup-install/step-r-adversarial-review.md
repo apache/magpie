@@ -12,11 +12,14 @@ runs outside it, through one exclusion. It names `~/.claude/magpie/adversarial-r
 a link the plugin's `SessionStart` hook points at the installed version every
 session, never a `*` where the version sits: that would also match `uv`
 options spliced in at that position, and run them outside the sandbox.
+The entry names the tool's launcher, which runs uv on a cache under
+`~/.local/share/apache-magpie/adversarial-review/` that sandboxed commands cannot write.
+Never exclude the tool started with `uvx`: that form uses `~/.cache/uv`, which they can.
 
 ```jsonc
 "sandbox": {
   "excludedCommands": [
-    "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *"
+    "~/.claude/magpie/adversarial-review/launcher/adversarial-review *"
   ]
 },
 "permissions": {
@@ -24,7 +27,9 @@ options spliced in at that position, and run them outside the sandbox.
     // the tool runs unsandboxed, so the code it runs must not be editable
     // by the agent that calls it
     "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
-    "Edit(~/.claude/magpie/**)"
+    "Edit(~/.claude/magpie/**)",
+    // the uv cache the launcher runs it from
+    "Edit(~/.local/share/apache-magpie/**)"
   ]
 }
 ```

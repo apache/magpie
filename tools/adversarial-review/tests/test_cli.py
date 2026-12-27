@@ -677,3 +677,15 @@ def test_a_git_failure_is_not_read_as_no_work_tree(stub_bin, tmp_path, capsys, e
     )
     assert code == 2
     assert "cannot tell whether --repo-dir" in capsys.readouterr().err
+
+
+def test_the_launchers_uv_cache_is_not_handed_to_reviewers(monkeypatch):
+    seen = {}
+
+    def fake_detect(env, me):
+        seen.update(env)
+        return []
+
+    monkeypatch.setattr("adversarial_review.cli.detect", fake_detect)
+    assert main(["detect"], env={"UV_CACHE_DIR": "/protected", "KEEP": "1"}) == 0
+    assert seen == {"KEEP": "1"}
