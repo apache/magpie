@@ -44,5 +44,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-27 | `7a5c4576` (fix/workflow-optimization-skipped-jobs) | `gpt-6.2-sol` | 1 | `step-2-classify/case-6-skipped-required-gate` failed 1 of 1 | codex-eval pipes the prompt to codex exec -s read-only; #3479 |
+| 2026-12-27 | `e3d87b29` (fix/workflow-optimization-skipped-jobs) | `gpt-6.2-sol` | 1 | `step-2-classify/case-1-setup-failure-and-push-main` failed 1 of 1; `step-2-classify/case-2-tiny-jobs-required-checks` failed 1 of 1; `step-2-classify/case-5-non-asf-repository` failed 1 of 1; `step-2-classify/case-6-skipped-required-gate` failed 1 of 1; `step-2-classify/case-7-skipped-jobs-not-short` failed 1 of 1 | codex-eval pipes the prompt to codex exec -s read-only; #3479 |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 2 | `step-2-classify/case-6-skipped-required-gate` failed 1 of 2 |  |
 | 2026-11-15 | `1087814b` (fix/failing-eval-cases) | `opus[1m]` | 8 | `step-2-classify/case-3-short-jobs-no-self-hosted` failed 1 of 8 |  |
