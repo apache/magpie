@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Check the secure agent setup against its checklist and report done,
   missing or partial for each item, with the evidence — paths, command
-  output, versions. Covers Claude Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI, Kiro CLI, OpenCode and Grok.
+  output, versions. Covers Claude Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI, Kiro CLI, OpenCode, Grok and Freehand.
   Read-only.
 when_to_use: >-
   When the user asks whether their secure setup is complete, or right
