@@ -721,6 +721,7 @@ See `docs/adapters/harnesses/junie.md`.
   proxy with those arguments explicitly, as `proxy.Proxy(input_args=…)`
   plus `sleep_loop()`, rather than letting proxy.py parse the process
   argv (#1774). Capability: `substrate:sandbox`.
+  The allowlist check reads the whole host name: brackets hold an IPv6 literal and only a numeric port may follow, and any other text refuses the connection (#3345).
 - `.claude/settings.json` — the committed floor: the `sandbox` block
   (filesystem allow/deny, the core network `allowedDomains`, the vetted-ops
   `excludedCommands`) and `permissions` (every `deny` / `ask`, the
@@ -752,6 +753,8 @@ See `docs/adapters/harnesses/junie.md`.
   Before matching, each path drops later empty and `.` segments and folds
   a leading run of slashes, so `~/./.ssh` or `~//.ssh` is caught (#2406),
   and an entry with a `..` segment is refused rather than resolved (#2421).
+  An absolute path under the home directory counts as its `~/` form, and an `allowRead` or `allowWrite` pattern that matches a credential path (`~/*`, `~/.s?h`) is refused.
+  It also refuses an allow rule for every `gh` command (`Bash(gh *)`), `disableAllHooks`, and `sandbox.enableWeakerNestedSandbox` (#3348).
   Because that server runs outside the sandbox, it accepts a
   caller-supplied `credentials_path` only as a `.json` file directly in
   `~/.config/apache-magpie/` or in the directory of
