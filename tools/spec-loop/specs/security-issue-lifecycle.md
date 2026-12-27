@@ -571,7 +571,8 @@ publication, with a human gate and an audit-log entry at every step.
   `gh pr create` / `gh pr edit`, not a replacement: it covers a subset of
   the list and never sees the commit message, branch name, or
   newsfragment (#1444).
-  It refuses a title or body it cannot read: standard input, or `--fill`.
+  It reads a `gh api` call that creates or edits a pull request the same way.
+  It refuses a title or body it cannot read: standard input, a file it cannot open, or `--fill`.
 - **Subversion projects fix through a private patch, then a gated
   commit.** `security-issue-fix` picks its flow with
   `magpie-vcs fix-flow --declared <Tools enabled → Source control>`:
