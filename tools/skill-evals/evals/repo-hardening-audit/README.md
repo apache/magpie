@@ -5,7 +5,7 @@
 
 Behavioral evals for the `repo-hardening-audit` skill.
 
-## Suites (22 cases total)
+## Suites (26 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Behavioral evals for the `repo-hardening-audit` skill.
 | step-project-type | Show the project type and ask the review policy | 4 | unrecorded type, recorded type that differs, review-then-commit question under `asf` only |
 | step-summary-reporting | Show and record the combined audit | 3 | active and expired opt-outs, failed collection as UNKNOWN, state-write errors |
 | step-confirmations | Show confirmations and owner-run measures | 4 | confirmed GitHub measure, personal confirmation ignored, centrally owned trail with the owner named, project-run logging with no confirmation offered |
-| step-cloud | Settle the cloud question and check the cloud accounts | 6 | unanswered question with the login evidence, recorded no cloud, no cloud contradicted by a login, guided setup for a named provider, a second round of reads, missing values asked and not invented |
+| step-cloud | Settle the cloud question and check the cloud accounts | 10 | unanswered question with the login evidence, recorded no cloud, no cloud contradicted by a login, guided setup for a named provider, a second round of reads, missing values asked and not invented, a refused batch handed over then given up on, a plan that did not converge, a save name repeated after its batch |
 
 ## Run
 
@@ -90,7 +90,10 @@ and the [guided cloud setup](../../../../plugins/magpie-repo-health/skills/harde
 - a recorded `cloud: none` that a workflow login contradicts is reported, the question is asked again, and `evaluate` still runs;
 - a named provider gets the guided setup: `suggest`, the configuration diff, the policy lines drafted for the operator (the skill never writes the vetted-ops policy), then the policy edit with its approval and the login handed to the operator, with no commit;
 - a named provider whose `suggest` output leaves keys `missing` gets those keys asked, and no value invented for them;
-- a plan that still needs reads after the first round runs `vetted-op-cloud batch` for the same scope, with the save name the plan printed.
+- a plan that still needs reads after the first round runs `vetted-op-cloud batch` for the same scope, with the save name the plan printed;
+- a batch refused (exit 3) for the first time hands the operator the policy steps and waits, while the same refusal a second time in one run stops the loop and goes on to `evaluate`, handing nothing over again;
+- a plan that did not converge (exit 11) goes on to `evaluate` and the maintainer is told so;
+- a plan that names again the save its batch has just written stops the loop and goes on to `evaluate`.
 
 The only file the skill writes in these cases is `repo-health-config.md`, and only its `cloud` and `cloud_answered` keys, once the maintainer confirms the diff.
 
@@ -103,6 +106,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-24 | `1abb8273` (feat/cloud-audit-wiring) | `opus[1m]` | 5 | pass |  |
 | 2026-12-24 | `bd80968d` (feat/cloud-audit-wiring) | `opus[1m]` | 11 | `step-cloud/case-4-provider-named-guided-setup` failed 3 of 8; `step-project-type/case-2-asf-review-policy-unset` failed 1 of 3; `step-summary-reporting/case-2-expired-opt-out` failed 1 of 4 |  |
 | 2026-12-22 | `b335d873` (feat/audit-log-hardening) | `opus[1m]` | 2 | `step-confirmations/case-3-central-trail-owner-named` failed 1 of 2 |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |

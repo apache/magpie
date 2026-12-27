@@ -259,7 +259,7 @@ repo_health:
     review_policy: null
 
     # Whether CI reaches a cloud, and which, checked read-only through single sign-on.
-    # Three states: leave `cloud` out and the audit asks once whether the project
+    # Leave `cloud` out and the audit asks once whether the project
     # uses a cloud; `cloud: none` records that it does not (and `cloud_answered`
     # the day you said so); a mapping of providers records the ones it does.
     # A provider left out is not checked; its measures are asked as questions.

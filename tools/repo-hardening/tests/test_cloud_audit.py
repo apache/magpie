@@ -118,32 +118,36 @@ def _answer(
     )
 
 
-def _plan(tmp_path: Path, config: Path, scope: str = ACCOUNT) -> tuple[dict[str, Any], int, Path]:
+def _plan(
+    tmp_path: Path, config: Path, scope: str = ACCOUNT, extra: tuple[str, ...] = ()
+) -> tuple[dict[str, Any], int, Path]:
     out = tmp_path / f"plan-{scope}.json"
     argv = [
         "plan", "--provider", "aws", "--scope", scope, "--config", str(config),
-        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out), *extra,
     ]  # fmt: skip
     summary, code = cloud_audit.run(argv)
     return summary, code, out
 
 
-def _converge(tmp_path: Path, config: Path, scope: str, scenario: str) -> int:
+def _converge(tmp_path: Path, config: Path, scope: str, scenario: str, extra: tuple[str, ...] = ()) -> int:
     responses = _responses(scenario)
     for _ in range(cloud_audit.MAX_ROUNDS + 1):
-        summary, code, plan = _plan(tmp_path, config, scope)
+        summary, code, plan = _plan(tmp_path, config, scope, extra)
         if code != cloud_audit.EXIT_READS_NEEDED:
             return code
         _answer(plan, _saved(tmp_path), summary["save"], responses)
     raise AssertionError("the plan never stopped")
 
 
-def _evaluate(tmp_path: Path, config: Path, project: Path | None = None) -> tuple[dict[str, Any], int, Path]:
+def _evaluate(
+    tmp_path: Path, config: Path, project: Path | None = None, extra: tuple[str, ...] = ()
+) -> tuple[dict[str, Any], int, Path]:
     out = tmp_path / "cloud-result.json"
     argv = [
         "evaluate", "--selection", str(_selection(tmp_path)), "--config", str(config),
         "--saved-dir", str(_saved(tmp_path)), "--repo", REPO,
-        "--project-root", str(project or _project(tmp_path)), "--out", str(out),
+        "--project-root", str(project or _project(tmp_path)), "--out", str(out), *extra,
     ]  # fmt: skip
     summary, code = cloud_audit.run(argv)
     return summary, code, out
@@ -253,9 +257,15 @@ def test_round_limit_reports_not_converged(tmp_path):
     rows = _rows(out)
     # Six rounds of one read each never reach the trail or the bucket reads.
     assert rows["H-CL-13"]["status"] == "UNKNOWN"
-    assert "not read: aws-cloudtrail-describe-trails" in rows["H-CL-13"]["evidence"]
+    assert (
+        "not read: the read plan did not converge (aws-cloudtrail-describe-trails)"
+        in rows["H-CL-13"]["evidence"]
+    )
     assert rows["H-CL-06"]["status"] == "UNKNOWN"
-    assert "not read: aws-s3api-get-bucket-versioning" in rows["H-CL-06"]["evidence"]
+    assert (
+        "not read: the read plan did not converge (aws-s3api-get-bucket-versioning)"
+        in rows["H-CL-06"]["evidence"]
+    )
 
 
 def test_plan_refuses_a_scope_the_configuration_does_not_list(tmp_path):

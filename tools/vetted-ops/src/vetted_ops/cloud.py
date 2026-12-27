@@ -798,7 +798,9 @@ def cloud_policy(raw: object) -> dict[str, dict[str, object]]:
         tenant = "00000000-0000-0000-0000-000000000000"
         subscriptions = ["00000000-0000-0000-0000-000000000000"]
         storage_accounts = ["exampledocs"]
-        key_vaults = ["/subscriptions/<subscription>/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/example"]
+        key_vaults = [
+          "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/example",
+        ]
     """
     if raw is None:
         return {}

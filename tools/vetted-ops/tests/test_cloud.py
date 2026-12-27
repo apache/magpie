@@ -1111,6 +1111,16 @@ def test_vault_resource_must_match_a_listed_id_exactly(resource: str, accepted: 
         cloud.build_argv(op, params, _scope(op))
 
 
+def test_the_cloud_policy_docstring_example_is_a_valid_policy() -> None:
+    import tomllib
+
+    doc = cloud.cloud_policy.__doc__ or ""
+    example = doc.split("::", 1)[1].split('"""', 1)[0]
+    lines = [line.strip() for line in example.splitlines() if line.strip()]
+    policy = cloud.cloud_policy(tomllib.loads("\n".join(lines))["cloud"])
+    assert policy["azure"]["key_vaults"]
+
+
 def test_no_key_vaults_refuses_vault_reads() -> None:
     op = cloud.OPS["az-monitor-diagnostic-settings-list"]
     table = {"azure": {"tenant": TENANT, "subscriptions": [SUB], "storage_accounts": ["exampledocs"]}}

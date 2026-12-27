@@ -2144,6 +2144,7 @@ A plan names operations and their parameters exactly as single calls take them, 
   It is saved with its exit status, the provider's error code, and its redacted error output.
   The error code is read from the raw error output before redaction cuts it: for AWS the `X` of `An error occurred (X)`, for Google Cloud the status word gcloud prints (`PERMISSION_DENIED`, `NOT_FOUND`) or a `status` or `reason` field, for Azure the `Code` of `ERROR: (Code)`.
   A read that exits 0 with output that is not JSON is saved as a failure with exit `0`, no code, and the dispatcher's own message.
+  When any failure shows an expired or missing login (an error code such as `ExpiredToken` or `UNAUTHENTICATED`, or the CLI's own "log in again" text), stderr ends with the same `log in again in your own terminal: <login command>` line a single call prints.
 
 The saved file:
 

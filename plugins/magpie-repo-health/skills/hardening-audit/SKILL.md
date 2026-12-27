@@ -210,6 +210,7 @@ uv run --project <framework>/tools/repo-health-config repo-health-config hardeni
 When `ok` is false, show the `errors` (each names the file and key) and stop: the maintainer fixes `repo-health-config.md` first.
 Show the `warnings` in one line each.
 Keep `config.management_model` for Step 2 and `config.cloud_state` for Step 2b.
+Record the run's start once, `date -u +%Y-%m-%dT%H:%M:%SZ`, in `<scratch>/run-start` as `<start>` for Step 5b.
 
 ## Step 2 — Select the profile and the measures
 
@@ -301,10 +302,12 @@ Under `providers`, for each provider and each of its scopes (`accounts`, `projec
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-cloud plan \
   --provider <p> --scope <id> --config <scratch>/hardening-config.json \
-  --saved-dir <workspace>/saved --repo <upstream> --out <scratch>/cloud-<p>-<id>-plan.json
+  --saved-dir <workspace>/saved --repo <upstream> --out <scratch>/cloud-<p>-<id>-plan.json \
+  --vetted-ops-policy <policy> --not-before <start>
 ```
 
-The batch runs as its own bare command line, exactly so (`<save>` as `plan` printed it), which the maintainer confirms; never read the saved files:
+`<policy>` is always `.apache-magpie-overrides/tools/vetted-ops/config.toml`, read only; without that file the tool finds the policy where vetted-ops does ([why](cloud-setup.md#the-cloud-commands)).
+The batch runs as its own bare command line, exactly so (`<save>` as `plan` printed it), which the maintainer confirms after seeing `plan`'s `operations`; never read the saved files:
 
 ```bash
 ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit --scope <id> batch <scratch>/cloud-<p>-<id>-plan.json --save <save>
@@ -315,7 +318,8 @@ Then, under `providers` or `none`, evaluate, keep `<scratch>/cloud.json` for Ste
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-cloud evaluate \
   --selection <scratch>/hardening-selection.json --config <scratch>/hardening-config.json \
-  --saved-dir <workspace>/saved --repo <upstream> --project-root . --out <scratch>/cloud.json
+  --saved-dir <workspace>/saved --repo <upstream> --project-root . --out <scratch>/cloud.json \
+  --vetted-ops-policy <policy> --not-before <start>
 ```
 
 ## Step 6 — Combine, show and record

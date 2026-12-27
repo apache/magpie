@@ -486,19 +486,32 @@ The command writes nothing to GitHub and sends nothing: the skill runs each writ
 ## Cloud audit step
 
 `repo-hardening-cloud` is the audit's cloud step ([`cloud_audit.py`](src/repo_hardening/cloud_audit.py)).
-It runs the AWS adapter over a replay runner that serves reads saved earlier, and has three subcommands:
+It runs the AWS, Google Cloud and Azure adapters over a replay runner that serves reads saved earlier.
+Its subcommands:
 
-- `plan --provider <p> --scope <id> --config <file> --saved-dir <dir> --repo <owner/name> --out <file>` writes the reads the adapter still needs, as a plan for `vetted-op-cloud batch`.
+- `plan --provider <p> --scope <id> --config <file> --saved-dir <dir> --repo <owner/name> --out <file> [--vetted-ops-policy <file>] [--not-before <time>]` writes the reads the adapter still needs, as a plan for `vetted-op-cloud batch`.
   Exit 0 means the plan is complete, 10 means reads are needed, and 11 means the plan did not converge: the round limit was reached, or a round answered none of the reads asked for.
-- `evaluate --selection <file> --config <file> --saved-dir <dir> --repo <owner/name> [--project-root <dir>] --out <file>` runs the adapter and `evaluate_cloud` over the saved reads of every configured provider and scope and writes the result records with `source: cloud`.
+  Its summary counts the plan's reads per operation under `operations`, so the maintainer sees what the batch will read before confirming it.
+- `evaluate --selection <file> --config <file> --saved-dir <dir> --repo <owner/name> [--project-root <dir>] --out <file> [--vetted-ops-policy <file>] [--not-before <time>]` runs the adapter and `evaluate_cloud` over the saved reads of every configured provider and scope and writes the result records with `source: cloud`.
   It exits 12 with `needs: cloud-answer` and writes nothing while the configuration does not say whether CI uses a cloud.
+  A read still missing when the plan loop stopped (`plan` exit 11) reads `not read: the read plan did not converge (<op>)`; one the loop has not reached yet reads `not read: <op>`.
   Under `cloud: none`, the cloud rows read `nothing to check: no cloud provider`, unless a workflow logs in to a cloud, which makes them UNKNOWN.
   A login to a provider the configuration does not list is printed under `notes` and leaves the configured providers' rows alone.
 - `suggest --provider <p> --config <file> [--project-root <dir>]` prints a draft `config_block`, the vetted-ops `policy_table`, the `grant` the audit needs and the `missing` keys, from the workflows' login steps.
   It writes nothing: the operator edits the vetted-ops policy.
 
 A read that was never saved, or that failed, is `Unknown` with its reason; the identities, environments and timeouts that a workflow names with an expression stay unknown.
-`repo-health-config hardening` reports `cloud_state` (`unanswered`, `none` or `providers`) and warns when a configured provider differs from the vetted-ops policy (`--vetted-ops-policy`).
+
+Both `plan` and `evaluate` take two optional bounds; without them they behave as before.
+
+- `--vetted-ops-policy <file>` reads the vetted-ops policy, read only, and plans no read it would refuse: an operation not granted to `repo-hardening-audit`, a scope it does not list, or a storage target or Key Vault outside `[cloud.<p>] buckets`, `storage_accounts` or `key_vaults`.
+  Such a read is `Unknown` naming the policy line, as `<op> <target>: not listed in [cloud.<p>] <key>` or `<op>: not granted to repo-hardening-audit in [callers]`, so one target found at run time (a trail's log bucket, a diagnostic setting's storage account) no longer refuses the whole batch.
+  A named file that does not exist is looked for where vetted-ops looks (the committed `.apache-magpie-overrides/tools/vetted-ops/config.toml` under the working directory, then the personal layer); with no policy anywhere nothing is filtered and `warnings` says so, while a file that exists but cannot be read or parsed is an error.
+  Both summaries list under `warnings` each catalogue read of the provider the caller is not granted.
+- `--not-before <time>`, an ISO 8601 time with a UTC offset (the audit run's start), ignores the saved rounds last written before it, so the rounds of an earlier run never count as this run's reads.
+  A time more than five minutes ahead of the clock is refused, since it would ignore every round of this run.
+
+`repo-health-config hardening` reports `cloud_state` (`unanswered`, `none` or `providers`) and warns when a configured provider differs from the vetted-ops policy (`--vetted-ops-policy`); for storage targets and Key Vaults it warns only about one the configuration lists and the policy lacks, since the policy may list more, such as the trail's log bucket.
 
 ## Cloud drafts
 

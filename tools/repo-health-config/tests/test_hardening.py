@@ -691,6 +691,21 @@ def test_policy_drift_warns_on_a_differing_bucket(tmp_path: Path) -> None:
     assert "other-bucket" in warnings[0] and "repo-health-config.md" in warnings[0] and "policy.toml" in warnings[0]
 
 
+def test_policy_drift_is_silent_when_the_policy_lists_more_storage(tmp_path: Path) -> None:
+    # The trail's log bucket goes in the policy only: the audit reads it, the project does not publish to it.
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
+    policy = POLICY.replace('["example-docs-live"]', '["example-docs-live", "example-audit-logs"]')
+    assert _drift(tmp_path, yaml, policy) == []
+    azure = 'cloud:\n  azure:\n    storage: ["https://acmelive.blob.core.windows.net/x"]\n'
+    assert _drift(tmp_path, azure, '[cloud.azure]\nstorage_accounts = ["acmelive", "acmelogs"]\n') == []
+
+
+def test_policy_drift_names_only_the_storage_the_policy_lacks(tmp_path: Path) -> None:
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live", "s3://other-bucket"]\n'
+    [warning] = _drift(tmp_path, yaml)
+    assert "other-bucket" in warning and "example-docs-live" not in warning.split("lacks", 1)[-1]
+
+
 def test_policy_drift_is_silent_when_in_step(tmp_path: Path) -> None:
     yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
     assert _drift(tmp_path, yaml) == []
@@ -763,4 +778,6 @@ def test_policy_drift_compares_key_vaults_ignoring_case(tmp_path: Path) -> None:
     assert len(warnings) == 1 and "cloud.azure.key_vaults" in warnings[0] and "unset" in warnings[0]
     other = _VAULT.replace("Acme-Widget-KV", "other-kv").lower()
     assert len(_drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{other}"]\n')) == 1
+    # A vault the policy lists and the configuration does not is harmless: no warning.
+    assert _drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{_VAULT.lower()}", "{other}"]\n') == []
     assert len(_drift(tmp_path, yaml, '[cloud.azure]\nkey_vaults = "x"\n')) == 1

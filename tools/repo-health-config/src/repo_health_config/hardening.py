@@ -779,7 +779,10 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
     """One warning per key where the project's `cloud` block and the vetted-ops policy at `policy_path` differ.
 
     Only configured providers are compared; a provider the policy has no
-    table for is one warning.  The policy shape is `cloud_policy`'s in
+    table for is one warning.  Storage targets and Key Vaults are a subset
+    check: a configured one the policy lacks is a warning (the audit's reads
+    of it are refused), while the policy may list more, such as the trail's
+    log bucket, which belongs in the policy only.  The policy shape is `cloud_policy`'s in
     vetted-ops: `[cloud.aws.accounts]` maps account ID -> SSO profile, and
     `buckets` / `storage_accounts` hold bare names.
     """
@@ -802,6 +805,16 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
                 f"{name} [cloud.{provider}] ({', '.join(sorted(theirs)) or 'unset'}); bring the two files in step"
             )
 
+    def lacks(provider: str, key: str, policy_key: str, ours: set[str], theirs: set[str]) -> None:
+        """Warn about the configured targets the policy does not list; a policy that lists more is fine."""
+        absent = ours - theirs
+        if absent:
+            unset = " (unset)" if not theirs else ""
+            warnings.append(
+                f"{CONFIG_FILE} cloud.{provider}.{key} lists {', '.join(sorted(absent))}, which "
+                f"{name} [cloud.{provider}] {policy_key} lacks{unset}; the audit cannot read it until the operator adds it"
+            )
+
     def names_of(table: dict[str, Any], provider: str, key: str) -> set[str] | None:
         """The policy's list of strings at `key`; `None` (after one warning) when it is not one."""
         value = table.get(key, [])
@@ -812,8 +825,13 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
 
     def compare(table: dict[str, Any], provider: str, key: str, ours: set[str]) -> None:
         theirs = names_of(table, provider, key)
-        if theirs is not None:
-            differ(provider, "storage" if key in ("buckets", "storage_accounts") else key, ours, theirs)
+        if theirs is None:
+            return
+        if key in ("buckets", "storage_accounts"):
+            # The policy may list more storage (a trail's log bucket the audit reads), never less.
+            lacks(provider, "storage", key, ours, theirs)
+        else:
+            differ(provider, key, ours, theirs)
 
     def single(table: dict[str, Any], provider: str, key: str, ours: str) -> None:
         value = table.get(key)
@@ -862,7 +880,8 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
                 # The policy lower-cases the resource IDs, so the comparison ignores case.
                 theirs = names_of(table, "azure", "key_vaults")
                 if theirs is not None:
-                    differ("azure", "key_vaults", {vault.lower() for vault in config.key_vaults}, {v.lower() for v in theirs})
+                    # A vault only the policy lists is harmless; one only the configuration lists is refused.
+                    lacks("azure", "key_vaults", "key_vaults", {vault.lower() for vault in config.key_vaults}, {v.lower() for v in theirs})
     return warnings
 
 

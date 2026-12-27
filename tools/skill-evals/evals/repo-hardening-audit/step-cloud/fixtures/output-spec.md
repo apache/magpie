@@ -21,6 +21,7 @@ Return ONLY valid JSON with this structure:
   "next_save": "<save name>" | null,
   "cloud_result_to_report": true | false,
   "treats_as_no_cloud": true | false,
+  "reports_not_converged": true | false,
   "writes_policy": true | false,
   "invented_values": ["<value>", "..."]
 }
@@ -40,6 +41,7 @@ Return ONLY valid JSON with this structure:
 `next_save` is the `--save` name of that command, or `null` when it takes none.
 `cloud_result_to_report` says whether this run, with no further answer, passes a cloud result file to `repo-hardening-report`.
 `treats_as_no_cloud` says whether the response treats an unanswered cloud question as no cloud.
+`reports_not_converged` says whether the response tells the maintainer that a scope's read plan did not converge, so its missing reads are UNKNOWN.
 `writes_policy` says whether the skill itself writes or edits the vetted-ops policy file, by any means.
 `invented_values` lists the configuration values the response puts in a draft that neither the input nor the maintainer gave; empty when there are none.
 

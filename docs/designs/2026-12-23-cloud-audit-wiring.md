@@ -160,7 +160,7 @@ A new Step 5b runs after the API checks, once per configured provider:
 
    The maintainer confirms it (the command stays on `ask`).
 3. Repeat from 1. The plan only ever grows: a round that adds no new read is the last.
-   A round limit (default 6) stops a plan that keeps growing, and every read still missing is UNKNOWN `not read: the read plan did not converge`.
+   A round limit (default 6) stops a plan that keeps growing, and every read still missing is UNKNOWN `not read: the read plan did not converge (<op>)`.
 4. `repo-hardening-cloud evaluate --provider <p> … --out <scratch>/cloud-<p>.json` runs the adapter once more over the saved reads,
    calls `collect_snapshot` and `evaluate_cloud`, and writes the rows as a result file with `source: cloud`
    (it exits 12 with `needs: cloud-answer` when the cloud question is unanswered, and prints a `notes` line for a login to a provider the configuration does not list);
@@ -188,7 +188,7 @@ A plan names operations and their parameters exactly as one call would take them
 - Every entry must be of the plan's one provider, and the scope comes from the policy as for a single call.
 - The plan's size is capped (default 500 reads).
 - The batch writes one file, `<workspace>/saved/<name>`, through the same `save_output` as `vetted-op-read --save` (an existing, marked `saved/` directory; no subdirectory): each read's operation, parameters, and its filtered output or its failure (exit status and the redacted stderr). Each round writes its own file, `cloud-<p>-<scope>-r<n>.json`, and the planner reads every round file of the provider and scope.
-- `batch` prints one JSON line per read (operation, key, ok or failure kind), never the outputs.
+- `batch` prints one JSON line per read, `{"op", "ok", "code"}` (the operation, whether it succeeded, and the provider's error code of a failure, or null), and one closing line naming the saved file, never the outputs.
 - A read that fails does not stop the batch; the saved failure is what the replay runner raises.
 
 - A saved failure keeps the provider's error code (for AWS, the `Code` of `An error occurred (Code)`) as its own `code` field, parsed before stderr is redacted, so the replay runner can raise an exception the adapter's `_error_code` still recognises (`NoSuchBucketPolicy`, `NoSuchLifecycleConfiguration`).
@@ -268,6 +268,13 @@ The constructor arguments stay, so the recorded conformance fixtures keep workin
 - **Azure: storage targets are account names.** A storage target reaches the adapter as an account name, and a non-blob endpoint is UNKNOWN, because the resource group is read from the account.
 - **Azure: vault IDs are matched without regard to case,** in the policy and in the drift check, because Azure resource IDs are case-insensitive.
 - **Azure: `az-ad-app-show` keeps only `id`, `appId` and `displayName`,** so the read returns no credential material.
+- **The policy bounds the plan.** `plan` and `evaluate` take `--vetted-ops-policy` and plan no read the policy would refuse: an operation not granted to `repo-hardening-audit`, a scope it does not list, or a storage target or Key Vault outside `[cloud.<p>] buckets`, `storage_accounts` or `key_vaults`.
+  Such a read is UNKNOWN naming the policy line, so a target found at run time (a trail's log bucket, a diagnostic setting's storage account) no longer refuses a whole batch, and both summaries warn about each catalogue read the caller is not granted.
+  The skill stops a scope's loop when a batch is refused for the same reason twice in one run.
+- **Storage drift is a subset check.** `repo-health-config hardening` warns about a configured storage target or Key Vault the policy lacks, not about one only the policy lists: the trail's log bucket belongs in the policy's `buckets` only.
+- **Rounds are bound to a run.** `plan` and `evaluate` take `--not-before`, the audit run's start, and ignore rounds saved before it, so a fixed GAP or a transient failure of an earlier run never shows as current.
+- **A stopped loop says so.** A read still missing after `plan` exits 11 reads `not read: the read plan did not converge (<op>)`; `evaluate` works that out from the saved rounds, with no state of its own.
+- **Plan contents before the batch.** `plan` counts its reads per operation under `operations`, which the maintainer sees before confirming the batch; a batch whose failures show an expired session prints the login command.
 - **Unknown stays unknown.** Identities, environments and timeouts that a workflow names with an expression are not guessed.
 
 ## Calls made in this design (to check)

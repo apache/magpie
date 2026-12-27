@@ -276,7 +276,9 @@ The cloud step ([tool](../../tools/repo-hardening/README.md#cloud-audit-step)) r
 When the configuration does not say whether CI uses a cloud, the audit asks once which providers it logs in to, quoting the cloud login steps it found in the workflows, and a recorded `none` that a workflow contradicts leaves the cloud rows UNKNOWN.
 For a provider the maintainer names and the configuration lacks, the guided setup drafts its configuration block and the vetted-ops `[cloud.<provider>]` table with the grants the audit needs, then hands over numbered steps for the policy edit, `vetted-op-approve` and the login ([login guide](cloud-login.md)).
 The audit never edits the vetted-ops policy, never approves it and never logs in; its only configuration write is the `cloud` and `cloud_answered` keys of `repo-health-config.md`, after the maintainer confirms the diff, and it never commits.
-The reads then run in rounds per provider and scope: `repo-hardening-cloud plan` lists the reads still needed from what is saved, the maintainer confirms one `vetted-op-cloud batch` call per round, and `repo-hardening-cloud evaluate` turns the saved reads into rows for the combined report.
+The reads then run in rounds per provider and scope: `repo-hardening-cloud plan` lists the reads still needed from what this run has saved, counted per operation, the maintainer confirms one `vetted-op-cloud batch` call per round, and `repo-hardening-cloud evaluate` turns the saved reads into rows for the combined report.
+The plan holds no read the vetted-ops policy would refuse; such a read is UNKNOWN naming the policy line, so one unlisted log bucket or storage account never refuses a whole round.
+Rounds saved by an earlier audit run do not count.
 Anything the reads and the workflows do not establish is UNKNOWN.
 Read-only: it changes no file, setting or configuration, and reads, prints and sets no secret value.
 
@@ -290,10 +292,11 @@ a confirmation in the personal layer is listed as not applied.
 
 Known limits of the cloud audit-logging reads:
 
-- A step the audit cannot establish stays UNKNOWN, never PASS or GAP: a read that was refused or never ran, a round limit reached, and an identity, environment or timeout a workflow names with an expression.
+- A step the audit cannot establish stays UNKNOWN, never PASS or GAP: a read that was refused or never ran, a read plan that did not converge, and an identity, environment or timeout a workflow names with an expression.
 - A Key Vault not listed in `cloud.azure.key_vaults` (and in the policy's `[cloud.azure] key_vaults`) is not read, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN for it.
 - An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
-- The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
+- The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN naming that policy line.
+  The log storage goes in the policy only, not in the configuration's `storage`, which lists the publishing targets.
 - On AWS the audit reads the bucket policy of the trail's log bucket only, not of the buckets it publishes to: a statement that lets a CI identity delete objects, change the bucket policy or change the lifecycle rules is a GAP, no policy adds no grant, and an unreadable one is UNKNOWN.
 - On Google Cloud the audit reads the organization and folder IAM policies, each log or storage bucket's IAM policy and the service account credential lifetime constraint itself.
   The lifetime read needs the impersonated service account to be able to read organization policy (`orgpolicy.policy.get`); without it, or for a constraint shape the audit does not recognise (including the v2 `spec.rules` form), the lifetime is UNKNOWN.
@@ -436,7 +439,7 @@ repo_health:
     # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
     review_policy: null
     # Whether CI reaches a cloud, and which, checked read-only through single sign-on.
-    # Three states: leave `cloud` out and the audit asks once whether the project
+    # Leave `cloud` out and the audit asks once whether the project
     # uses a cloud; `cloud: none` records that it does not (and `cloud_answered`
     # the day you said so); a mapping of providers records the ones it does.
     # Example:
