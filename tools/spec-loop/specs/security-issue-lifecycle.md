@@ -413,6 +413,7 @@ publication, with a human gate and an audit-log entry at every step.
   entry point only. Gmail drafts and public comments stay one confirmation
   each, and the batch entry point refuses them by name.
   `security-issue-triage` Step 6 posts two or more confirmed proposals as one manifest from `<sm> post-plan` (`batch-post.md`), and `security-issue-import` posts its rejections-ledger records and cross-thread comments as one manifest from `<sm> comment-plan`; with one item, or under `each`, both return the single calls (#2825, #2826).
+  `security-issue-invalidate` bulk mode runs two manifests from `<sm> batch-plan` when two or more trackers are confirmed: every rollup entry first, then each tracker's closing comment, labels, close and board archive; the reporter drafts are created before them, one by one (#3073).
   `post-plan` takes only positive issue numbers; `comment-plan` also takes Jira and local-files tracker IDs and refuses a body file outside the workspace, a `..` path or a file listed twice; a batch is capped at 200 entries, and a stopped batch is read back before resuming with its resume command, so nothing posts twice.
   `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, and the CVE JSON and any retraction after the batch.
   GitHub advisory receipts and fold-ins stay single calls.
