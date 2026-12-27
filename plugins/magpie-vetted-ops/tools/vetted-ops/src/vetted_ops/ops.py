@@ -95,6 +95,7 @@ _VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,100}$")
 
 #: A full or short git commit hash.
 _COMMIT_HASH = re.compile(r"^[0-9a-f]{7,64}$")
+_FULL_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: A mailing-list archive thread id (lists.apache.org).
@@ -315,6 +316,11 @@ def version(value: str) -> str:
 
 def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
+
+
+def full_commit(value: str) -> str:
+    """A commit's full hash, never an abbreviation."""
+    return _check(_FULL_COMMIT, value, "full commit hash")
 
 
 def sha256(value: str) -> str:
@@ -2573,20 +2579,27 @@ _register(
 _register(
     Op(
         name="pr-review-approve",
-        params=("number", "body"),
+        params=("number", "head_sha", "body"),
+        validators={"head_sha": full_commit},
         writes=True,
-        summary="Submit an approving review on an upstream PR from a body file.",
+        summary="Submit an approving review of one commit of an upstream PR from a body file.",
         body_files=("body",),
-        build=lambda cfg, number, body: [
+        # The reviews endpoint, because `gh pr review` cannot name the commit
+        # and approves whatever the head is by then.
+        build=lambda cfg, number, head_sha, body: [
             "gh",
-            "pr",
-            "review",
-            number,
-            "--repo",
-            _upstream(cfg),
-            "--approve",
-            "--body-file",
-            body,
+            "api",
+            "--method",
+            "POST",
+            f"repos/{_upstream(cfg)}/pulls/{number}/reviews",
+            "-f",
+            "event=APPROVE",
+            "-f",
+            f"commit_id={head_sha}",
+            "-F",
+            f"body=@{body}",
+            "--jq",
+            ".html_url",
         ],
     )
 )
