@@ -127,7 +127,8 @@ for the complete rule.
 - [**`staged-guard-engine.md`**](staged-guard-engine.md) — on a
   pinned-snapshot install, the read-only agent-guard engine copy you stage
   per version under `~/.local/share/apache-magpie/`, the command that stages
-  it, and when the hook blocks without it.
+  it, and when the hook blocks without it. The framework checkout's Codex and
+  Copilot CLI hooks need one too.
 - [**`sandbox-troubleshooting.md`**](sandbox-troubleshooting.md) —
   catalog of known sandbox-shaped failure modes (SSH agent /
   Yubikey unreachable, test port-bind blocked, docker/podman

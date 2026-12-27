@@ -254,24 +254,45 @@ def test_malformed_hook_registration_reports_violation(hooks: dict[str, Any]) ->
 
 
 def test_missing_registered_engine_is_a_failure(tmp_path: Path) -> None:
-    config = {
-        **SAFE_CONFIG,
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "Bash",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": 'python3 "$(git rev-parse --show-toplevel)/tools/agent-guard/src/agent_guard/__init__.py" --codex',
-                        }
-                    ],
-                }
-            ]
-        },
-    }
-    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    config = _launched(f'python3 "{tmp_path}/gone/agent_guard/__init__.py" --codex')
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project")
     assert any("engine is missing" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'python3 "$(git rev-parse --show-toplevel)/tools/agent-guard/src/agent_guard/__init__.py" --codex',
+        'PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+        "PYTHONPATH=tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+        "PYTHONPATH={repo}/tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+        "PYTHONPATH={repo}/elsewhere/../tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+    ],
+)
+def test_an_engine_in_the_project_tree_is_flagged(command: str, tmp_path: Path) -> None:
+    engine = tmp_path / "tools/agent-guard/src/agent_guard/__init__.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("# checkout engine\n")
+    config = _launched(command.replace("{repo}", str(tmp_path)))
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    assert any("must not load agent-guard from the project tree" in e for e in errors)
+
+
+@pytest.mark.parametrize("stage", [False, True])
+def test_checkout_registration_loads_the_staged_engine(
+    stage: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check reads the committed profile only, so it gives one answer on every machine and in CI."""
+    import tomllib
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if stage:
+        _stage(home, "1.2.3")
+    config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text())
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=REPO_ROOT) == []
+    (group,) = config["hooks"]["PreToolUse"]
+    assert "agent-guard/$version/tools/agent-guard/src" in group["hooks"][0]["command"]
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -458,7 +479,7 @@ def test_absolute_user_scope_engine_is_accepted(tmp_path: Path) -> None:
             ]
         },
     }
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project") == []
 
 
 def test_unrecognized_path_does_not_claim_engine_is_missing(tmp_path: Path) -> None:
@@ -474,18 +495,12 @@ def _launched(command: str) -> dict[str, Any]:
     }
 
 
-def test_launcher_form_with_no_engine_is_reported_missing(tmp_path: Path) -> None:
-    config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex')
-    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
-    assert any("engine is missing" in e for e in errors)
-
-
 def test_launcher_form_with_an_absolute_engine_source_is_accepted(tmp_path: Path) -> None:
     source = tmp_path / "installed-guard" / "src"
     (source / "agent_guard").mkdir(parents=True)
     (source / "agent_guard" / "__init__.py").write_text("# installed engine\n")
     config = _launched(f"PYTHONPATH={source} exec magpie-python -m agent_guard --codex")
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project") == []
 
 
 def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path) -> None:

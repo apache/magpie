@@ -35,13 +35,14 @@ HOOKS = [
     ("plugins/magpie-setup/templates/kiro-agent-guard-hook.json", "command"),
     (".github/hooks/magpie.json", "bash"),
 ]
+#: The checkout's Copilot hook denies on stdout and exits 0; test_staged_engine.py covers its answers.
+(COPILOT_HOOK,) = [hook for hook in HOOKS if "magpie.json" in hook[0]]
 #: Hooks whose harness blocks on exit 2. Antigravity treats every non-zero exit
 #: as a failure it logs and ignores, so its hook denies on stdout and exits 0.
-EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0]]
+#: Each harness here runs the command on any other non-zero exit, so the hook
+#: itself turns an engine failure into a block.
+EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0] and hook != COPILOT_HOOK]
 (ANTIGRAVITY_HOOK,) = [hook for hook in HOOKS if "antigravity" in hook[0]]
-#: Exit-2 hooks whose harness runs the command on any other non-zero exit, so the hook
-#: itself turns an engine failure into a block. Copilot blocks a crashed hook on its own.
-FAIL_CLOSED_HOOKS = [hook for hook in EXIT_2_HOOKS if "magpie.json" not in hook[0]]
 (KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
 #: The engine path the shipped Antigravity hook checks and runs: the installed plugin.
 ANTIGRAVITY_ENGINE = "${HOME}/.gemini/config/plugins/magpie/tools/agent-guard/src"
@@ -64,15 +65,12 @@ def _command(path: str, key: str) -> str:
 @pytest.mark.parametrize(("path", "key"), HOOKS)
 def test_hook_starts_the_guard_through_the_launcher(path: str, key: str) -> None:
     command = _command(path, key)
-    # Only the Copilot hook execs the guard, since Copilot blocks a crashed hook itself.
-    # The Antigravity hook and the fail-closed hooks must keep control after the engine
-    # exits, to turn a failure into a deny or a block.
+    # No hook execs the guard: each keeps control after the engine exits, to turn a
+    # failure into a deny or a block.
     assert '"$HOME/.local/bin/magpie-python" -m agent_guard' in command
     assert "command -v magpie-python" not in command
-    assert ('exec "$HOME/.local/bin/magpie-python"' in command) == (
-        (path, key) not in [*FAIL_CLOSED_HOOKS, ANTIGRAVITY_HOOK]
-    )
-    if (path, key) in FAIL_CLOSED_HOOKS:
+    assert 'exec "$HOME/.local/bin/magpie-python"' not in command
+    if (path, key) in EXIT_2_HOOKS:
         assert "case $rc in 0|2) exit $rc;; esac" in command
     assert "python3" not in command
     # The retired engine-file form; the Antigravity hook only tests that the file exists.
@@ -223,6 +221,11 @@ def test_hook_never_starts_a_launcher_found_on_path(path: str, key: str, tmp_pat
     other = bin_dir / "magpie-python"
     other.write_text(f'#!/bin/sh\ntouch "{tmp_path}/ran"\nexit 0\n')
     other.chmod(0o755)
+    # The Copilot hook looks for its staged engine before the launcher.
+    staged = tmp_path / ".local/share/apache-magpie/copilot/agent-guard"
+    (staged / "1.2.3/tools/agent-guard/src/agent_guard").mkdir(parents=True)
+    (staged / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").write_text("")
+    (staged / "current").write_text("1.2.3\n")
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "HOME": str(tmp_path),
@@ -446,7 +449,7 @@ def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
 
 
 def test_fail_closed_hooks_are_the_plugin_and_the_grok_and_kiro_templates() -> None:
-    assert [path for path, _ in FAIL_CLOSED_HOOKS] == [
+    assert [path for path, _ in EXIT_2_HOOKS] == [
         "plugins/magpie-agent-guard/hooks/hooks.json",
         "plugins/magpie-setup/templates/grok-agent-guard-hook.json",
         "plugins/magpie-setup/templates/kiro-agent-guard-hook.json",
@@ -495,7 +498,7 @@ def _run_hook(
 
 @POSIX_SH
 @pytest.mark.parametrize("code", [0, 2])
-@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+@pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_passes_the_engine_decision_through(path: str, key: str, code: int, tmp_path: Path) -> None:
     result = _run_hook(path, key, _engine_stub(tmp_path, code))
     assert result.returncode == code
@@ -508,7 +511,7 @@ def test_hook_passes_the_engine_decision_through(path: str, key: str, code: int,
 
 @POSIX_SH
 @pytest.mark.parametrize("code", [1, 3, 126, 127, 137])
-@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+@pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_blocks_when_the_engine_fails(path: str, key: str, code: int, tmp_path: Path) -> None:
     result = _run_hook(path, key, _engine_stub(tmp_path, code))
     assert result.returncode == 2
@@ -516,7 +519,7 @@ def test_hook_blocks_when_the_engine_fails(path: str, key: str, code: int, tmp_p
 
 
 @POSIX_SH
-@pytest.mark.parametrize(("path", "key"), FAIL_CLOSED_HOOKS)
+@pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_blocks_when_the_engine_cannot_import(
     path: str,
     key: str,

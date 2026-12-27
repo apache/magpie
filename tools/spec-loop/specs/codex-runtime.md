@@ -100,11 +100,12 @@ tool adapters, and uses its own sandbox, rules, and approvals.
     engine, whose `vetted-ops-caller` rule reads the `<skill>` instruction
     message Codex injects for an explicitly selected skill; implicit skill
     selection is not detected. The framework checkout's registration starts
-    `tools/agent-guard/src` from the git root as
-    `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, and blocks with
-    exit 2 (reason on stderr) when it is not inside a git checkout or when the
-    engine exits non-zero, because Codex runs the command after a hook exit of
-    1. The plugin hook runs the engine without `--codex`; an event carrying
+    the user-staged read-only copy that
+    `~/.local/share/apache-magpie/codex/agent-guard/current` names, whatever its
+    version, as `PYTHONPATH=<source> magpie-python -m agent_guard --codex`, never
+    the checkout's `tools/agent-guard/src`, and answers with a JSON deny when no
+    copy is staged or when the engine exits non-zero, because Codex runs the
+    command after a hook exit of 1. The plugin hook runs the engine without `--codex`; an event carrying
     both `turn_id` and `model` is answered like `--codex`, never with `ask`,
     which Codex does not support. A snapshot
     install registers the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
@@ -116,14 +117,13 @@ tool adapters, and uses its own sandbox, rules, and approvals.
     answers every command with a JSON deny (Codex does not block on a bare
     non-zero exit), never falling back to the snapshot's engine; it finds the
     project root by walking up to `.apache-magpie/`, without git. With no
-    `magpie-python` installed the hook blocks with exit 2 and prints the two
+    `magpie-python` installed both hooks answer with a JSON deny that holds the
     install commands (#2488). The plugin-owned engine is preferred for routine adopters.
 11. Project trust and /hooks definition trust are independent operator decisions.
-    Hook errors can fail open (the plugin route does), interactive write_stdin input is not rechecked,
-    and editing a workspace-owned engine does not renew definition trust.
-12. Static lint checks the project engine's existence (on a snapshot install,
-    that the hook loads the staged copy and that the copy of the snapshot's
-    version is staged), accepts absolute
+    Hook errors can fail open (the plugin route does), and interactive write_stdin input is not rechecked.
+12. Static lint checks that the hook loads the staged copy (on a snapshot install,
+    also that the copy of the snapshot's version is staged), rejects an engine
+    in the project tree, accepts absolute
     user-scope paths and the `magpie-python -m agent_guard` launcher form
     beside the older engine-path form (#2488), and offers --guard-from-plugin
     for separately verified plugin registration and trust without a
@@ -186,8 +186,8 @@ codex execpolicy check --pretty \
   <!-- gap-closes-when: none (narrative) -->
 - Codex exec-policy is an evolving interface.
   <!-- gap-closes-when: none (narrative) -->
-- Static registration does not prove live hook trust. Workspace-owned engines
-  remain mutable, and the profile supplies no home-directory read denylist.
+- Static registration does not prove live hook trust, and the profile
+  supplies no home-directory read denylist.
   <!-- gap-closes-when: none (narrative) -->
 - The container-gateway hook and optional eval/adversarial-review prefixes do
   not have native Codex wiring in this profile.
