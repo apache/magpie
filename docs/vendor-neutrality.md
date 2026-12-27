@@ -660,7 +660,7 @@ Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 75.
 | `skill-reconciler-diff` | framework-dev | any | ✅ agnostic |
 | `skill-token-count` | framework-dev, analytics | any | ✅ agnostic |
 | `spec-inventory` | framework-dev, analytics | any | ✅ agnostic |
-| `spec-loop` | framework-dev | Antigravity, Claude Code, Codex, Cursor, Goose, Grok, Kiro, OpenCode, Pi | ✅ portable |
+| `spec-loop` | framework-dev | Antigravity, Claude Code, Codex, Cursor, Freehand, Goose, Grok, Kiro, OpenCode, Pi | ✅ portable |
 | `spec-status-index` | framework-dev, analytics | any | ✅ agnostic |
 | `spec-validator` | framework-dev | any | ✅ agnostic |
 | `symlink-lint` | framework-dev | any | ✅ agnostic |
@@ -674,7 +674,7 @@ Harness → substrate tools it supports:
 - **Codex** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **Copilot** (1): `agent-guard`
 - **Cursor** (2): `sandbox-lint`, `spec-loop`
-- **Freehand** (1): `agent-guard`
+- **Freehand** (2): `agent-guard`, `spec-loop`
 - **Goose** (2): `agent-guard`, `spec-loop`
 - **Grok** (3): `agent-guard`, `sandbox-lint`, `spec-loop`
 - **Junie** (1): `agent-guard`
