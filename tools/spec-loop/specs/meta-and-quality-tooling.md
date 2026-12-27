@@ -168,6 +168,9 @@ trustworthy as it grows.
   starts it or follows a space or tab (`C# tooling` is kept), and a quoted
   value keeps its quotes and loses only a comment after its closing quote
   (#2344).
+  A field is read from its own line only: a key with an empty value is left
+  out instead of taking the next line, so an empty `title:` falls back to the
+  file name and an empty `status:` leaves the spec out of the index.
 - `tools/spec-inventory/` — deterministic `uv` tool that summarizes
   specs, skills, and tools into a compact routing inventory for spec-loop
   prompts.
