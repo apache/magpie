@@ -48,6 +48,16 @@ case $entry in
     ;;
 esac
 
+# What the shared code below needs: the name its messages use, the directory of
+# the cache under ~/.local/share/apache-magpie, and the development override.
+tool=vetted-op
+cache_tool=vetted-ops
+cache_override_name=MAGPIE_VETTED_OPS_UV_CACHE
+cache_override=${MAGPIE_VETTED_OPS_UV_CACHE:-}
+
+# --- BEGIN shared launcher code ---
+# tools/dev/check-family-plugins.py --fix copies this section into the launchers of
+# adversarial-review and cve-tool. Change it here, in tools/vetted-ops/launcher/vetted-op.
 case $0 in
   */*) here=${0%/*}/ ;;
   *) here=. ;;
@@ -58,7 +68,7 @@ project=$(pwd -P) || exit 2
 
 home=${HOME:-}
 if [ -z "$home" ]; then
-  echo "vetted-op: HOME is not set" >&2
+  echo "$tool: HOME is not set" >&2
   exit 2
 fi
 if ! home_real=$( { CDPATH= cd -- "$home" && pwd -P; } 2>/dev/null ); then
@@ -141,28 +151,28 @@ EOF
   return 1
 }
 
-protected="$home/.local/share/apache-magpie/vetted-ops/uv-cache/current"
-cache=${MAGPIE_VETTED_OPS_UV_CACHE:-$protected}
+protected="$home/.local/share/apache-magpie/$cache_tool/uv-cache/current"
+cache=${cache_override:-$protected}
 
 # Resolve the cache path once, without creating anything.
 if ! cache_real=$( { CDPATH= cd -- "$cache" && pwd -P; } 2>/dev/null ); then
   cache_real=
 fi
 
-if [ -n "${MAGPIE_VETTED_OPS_UV_CACHE:-}" ]; then
+if [ -n "$cache_override" ]; then
   if [ -z "$cache_real" ]; then
-    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE does not name a directory: $cache" >&2
+    echo "$tool: $cache_override_name does not name a directory: $cache" >&2
     exit 2
   fi
   # The override is a development escape hatch. Refuse a path a sandboxed
   # command can write: the project, uv's cache under home, and temporary
   # directories.
   if in_project "$cache_real"; then
-    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside the project: $cache_real" >&2
+    echo "$tool: $cache_override_name cannot be inside the project: $cache_real" >&2
     exit 2
   fi
   if sandbox_writable "$cache_real"; then
-    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
+    echo "$tool: $cache_override_name cannot be inside a sandbox-writable directory: $cache_real" >&2
     exit 2
   fi
 fi
@@ -172,19 +182,29 @@ if [ -z "$cache_real" ] || [ ! -d "$cache_real" ] || [ ! -w "$cache_real" ]; the
   # whether or not it exists, so a mkdir would change nothing: say where the
   # command ran instead.
   if [ -n "${SANDBOX_RUNTIME:-}" ]; then
-    echo "vetted-op: this command ran inside the sandbox, which cannot reach the protected uv cache: $cache" >&2
+    echo "$tool: this command ran inside the sandbox, which cannot reach the protected uv cache: $cache" >&2
     echo "Creating the directory does not help. Run the command on a line of its own, spelled as the skill gives it, so its sandbox exclusion applies." >&2
+    echo "If it already is, the settings may still name an older form of it: run /magpie-setup:upgrade, which shows the lines to replace." >&2
     exit 2
   fi
-  echo "vetted-op: the protected uv cache is missing or not writable: $cache" >&2
+  echo "$tool: the protected uv cache is missing or not writable: $cache" >&2
   echo "Create it in your own terminal, then retry:" >&2
   echo "    mkdir -p \"$protected\"" >&2
   exit 2
 fi
 
+# The default path can lead elsewhere through a link on the way. The code uv
+# starts comes from this directory, so it must be the user's own, and nowhere a
+# sandboxed command can write.
+if [ ! -O "$cache_real" ] || sandbox_writable "$cache_real"; then
+  echo "$tool: the protected uv cache leads to a directory that is not yours or that a sandboxed command can write: $cache_real" >&2
+  echo "Replace the link on the way to $cache with a directory of your own, then retry." >&2
+  exit 2
+fi
+
 uv=$(command -v uv 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
-  echo "vetted-op: Magpie runs on uv, which is not on PATH." >&2
+  echo "$tool: Magpie runs on uv, which is not on PATH." >&2
   echo "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
   exit 2
 fi
@@ -213,16 +233,16 @@ export PATH
 uv_link=$uv
 uv=$(realpath "$uv_link" 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
-  echo "vetted-op: could not resolve the uv on PATH" >&2
+  echo "$tool: could not resolve the uv on PATH" >&2
   exit 2
 fi
 if in_project "$uv"; then
-  echo "vetted-op: the uv on PATH is inside the project, which the agent can write: $uv" >&2
+  echo "$tool: the uv on PATH is inside the project, which the agent can write: $uv" >&2
   echo "Put a uv installed outside the project first on PATH, then retry." >&2
   exit 2
 fi
 if sandbox_writable "$uv"; then
-  echo "vetted-op: the uv on PATH is inside a sandbox-writable directory: $uv" >&2
+  echo "$tool: the uv on PATH is inside a sandbox-writable directory: $uv" >&2
   echo "Put a uv installed outside the project and the sandbox-writable roots first on PATH, then retry." >&2
   exit 2
 fi
@@ -234,7 +254,7 @@ case $uv in
   *)
     uv=$(command -v uv 2>/dev/null) || uv=
     if [ -z "$uv" ] || [ "$(realpath "$uv")" != "$(realpath "$uv_link")" ]; then
-      echo "vetted-op: the uv on PATH is a link inside the project or a sandbox-writable directory: $uv_link" >&2
+      echo "$tool: the uv on PATH is a link inside the project or a sandbox-writable directory: $uv_link" >&2
       echo "Put a uv installed outside the project and the sandbox-writable roots first on PATH, then retry." >&2
       exit 2
     fi
@@ -244,7 +264,8 @@ esac
 export UV_CACHE_DIR="$cache_real"
 # None of these may choose the code or the environment uv and Python load here.
 unset PYTHONHOME PYTHONPATH PYTHONPYCACHEPREFIX PYTHONUSERBASE \
-  UV_ENV_FILE UV_PROJECT UV_PROJECT_ENVIRONMENT UV_WORKING_DIR UV_WORKING_DIRECTORY VIRTUAL_ENV
+  UV_ENV_FILE UV_NO_CACHE UV_PROJECT UV_PROJECT_ENVIRONMENT UV_WORKING_DIR UV_WORKING_DIRECTORY VIRTUAL_ENV
+# --- END shared launcher code ---
 
 # The read dispatchers and the helpers run from a wheel, as they did with
 # `uvx --from`; the write dispatchers use the project environment, as they did

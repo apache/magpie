@@ -77,19 +77,6 @@ base="$HOME/.cache/apache-magpie/vetted-ops"
 target="$base/$version"
 current="$base/current"
 
-# real_dir <path>: create it if missing; fail unless it is a real directory the user owns.
-real_dir() {
-  local dir=$1 owner
-  [ -L "$dir" ] && return 1
-  # A concurrent session may win mkdir. Check the resulting directory either way.
-  [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null || true
-  [ ! -L "$dir" ] && [ -d "$dir" ] || return 1
-  # Not `stat`: GNU `stat -f` reports the file system, BSD `stat -c` does not exist.
-  # POSIX `find -user` takes a numeric uid on both, and never follows the link
-  # checked against above (no -L, no -H).
-  owner="$(find "$dir" -maxdepth 0 -user "$(id -u)" -print 2>/dev/null)"
-  [ -n "$owner" ]
-}
 # The copy is staged under ~/.local/state, which no sandbox write rule covers and
 # which sits on the same file system as ~/.cache, so publishing is one rename.
 stage_root="$HOME/.local/state/apache-magpie"
@@ -98,56 +85,8 @@ for dir in "$HOME/.cache" "$HOME/.cache/apache-magpie" "$base" \
   real_dir "$dir" || { echo "magpie-vetted-ops: $dir is not a plain directory you own; not copying" >&2; exit 0; }
 done
 
-# The launcher runs uv with UV_CACHE_DIR pointed here, so a sandboxed command
-# cannot influence the environment an outside-sandbox dispatcher starts. Keep
-# one directory per plugin version and point `current` at the newest. A real
-# directory at `current` is the operator's manual cache and is left alone.
-uv_cache="$HOME/.local/share/apache-magpie/vetted-ops/uv-cache"
-cache_ready=1
-for dir in "$HOME/.local/share" "$HOME/.local/share/apache-magpie" \
-  "$HOME/.local/share/apache-magpie/vetted-ops" "$uv_cache"; do
-  real_dir "$dir" || cache_ready=
-done
-if [ -n "$cache_ready" ]; then
-  cache_version="$uv_cache/$version"
-  if [ ! -e "$cache_version" ] && [ ! -L "$cache_version" ]; then
-    mkdir -m 700 "$cache_version" 2>/dev/null || true
-  fi
-  if [ -d "$cache_version" ] && [ ! -L "$cache_version" ]; then
-    current_cache="$uv_cache/current"
-    if [ ! -e "$current_cache" ] || [ -L "$current_cache" ]; then
-      cache_versions=
-      for cache_dir in "$uv_cache"/*; do
-        [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ] || continue
-        cache_name=${cache_dir##*/}
-        case "$cache_name" in
-          current | .*) continue ;;
-        esac
-        cache_versions="$cache_versions$cache_name"$'\n'
-      done
-      newest_cache=$(printf '%s' "$cache_versions" | newest_version 2>/dev/null || true)
-      if [ -n "$newest_cache" ]; then
-        # Swap the link in one step, so a launch never finds `current` missing
-        # (uv would create a real directory there). `ln -sfn` unlinks first, so it
-        # is only the fallback for when the launcher cannot start.
-        run_launcher -I -c '
-import os, sys
-target, link = sys.argv[1], sys.argv[2]
-tmp = f"{link}.tmp.{os.getpid()}"
-try:
-    os.symlink(target, tmp)
-    os.replace(tmp, link)
-except OSError:
-    try:
-        os.unlink(tmp)
-    except OSError:
-        pass
-' "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null \
-          || ln -sfn "$uv_cache/$newest_cache" "$current_cache" 2>/dev/null || true
-      fi
-    fi
-  fi
-fi
+# The launcher runs uv with UV_CACHE_DIR pointed here.
+publish_uv_cache vetted-ops "$version"
 
 # Expected from the home directory, which the sandbox cannot replace, never from $base itself.
 base_real="$(cd "$HOME" && pwd -P)/.cache/apache-magpie/vetted-ops"

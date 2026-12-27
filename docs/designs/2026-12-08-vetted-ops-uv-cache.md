@@ -11,6 +11,7 @@
   - [Why the wrapper, not only the child processes](#why-the-wrapper-not-only-the-child-processes)
   - [Upgrades without a broken window](#upgrades-without-a-broken-window)
   - [Sandbox rules](#sandbox-rules)
+  - [Other tools outside the sandbox](#other-tools-outside-the-sandbox)
   - [Tests](#tests)
   - [Alternatives](#alternatives)
   - [Risks](#risks)
@@ -101,6 +102,22 @@ A deny is enough: the sandbox does not need to read the cache.
 
 The launcher's own path is under `~/.claude/magpie/vetted-ops/`, which is also `Edit`-denied.
 The cache stays outside that directory so an upgrade can replace it without touching the launcher.
+
+## Other tools outside the sandbox
+
+`adversarial-review` and `cve-tool` also run outside the sandbox, so each has a launcher of its own, with its own cache:
+
+- `~/.claude/magpie/adversarial-review/launcher/adversarial-review`
+- `~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool`
+
+The part that finds the cache, checks it and picks `uv` is one text, kept in `tools/vetted-ops/launcher/vetted-op`;
+`tools/dev/check-family-plugins.py --fix` copies it into the other two and the check reports a copy that differs.
+A launcher has to be complete in its own directory, because an install may copy a single tool.
+Neither has a cache override: only the vetted-ops launcher needs one for development.
+
+Every launcher also checks where the cache path leads: it must be a directory the operator owns, outside the places a sandboxed command can write.
+`adversarial-review` drops `UV_CACHE_DIR` before it starts a reviewer, so another program's `uv` never writes to that cache.
+`sandbox-lint` reports an exclusion that starts any of these tools through `uvx`, and agent-guard refuses such a launch.
 
 ## Tests
 

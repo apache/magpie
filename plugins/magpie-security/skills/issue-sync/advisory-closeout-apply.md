@@ -71,7 +71,7 @@ Part of the Step 4 apply loop in [`apply-and-push.md`](apply-and-push.md), which
   Propose it then, never before:
 
   ```bash
-  uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool publish --cve-id <CVE-YYYY-NNNNN> --pmc <pmc> --allow-state review-ready --allow-state publish-ready
+  ~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool publish --cve-id <CVE-YYYY-NNNNN> --pmc <pmc> --allow-state review-ready --allow-state publish-ready
   ```
 
   Every `cve-tool` record command in this file takes `--pmc <pmc>`, with `<pmc>` the project's `cna_private_owner` from `<project-config>/project.md`,

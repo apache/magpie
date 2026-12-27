@@ -16,8 +16,8 @@
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
-      "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
-      "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *",
+      "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+      "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *",
       "~/.claude/scripts/magpie-run-evals.sh *"
     ],
     "filesystem": {
@@ -213,7 +213,7 @@
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-grant add *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",
-      "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",
+      "Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *)",
       "Bash(gh api -X*)",
       "Bash(gh api * -X*)",
       "Bash(gh api --method*)",

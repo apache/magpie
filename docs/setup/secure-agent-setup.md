@@ -566,6 +566,8 @@ The full block below is the two merged, annotated.
     // tools/ (never the writable ~/.cache/apache-magpie/framework copy). It
     // allocates, pushes and publishes CVE records, so every call keeps its
     // `ask` below, reads included (sandbox-lint enforces the pairing).
+    // Both start through a launcher of their own, like the vetted-ops one,
+    // each on its own cache under ~/.local/share/apache-magpie.
     "excludedCommands": [
       "gh *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read *",
@@ -576,8 +578,8 @@ The full block below is the two merged, annotated.
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *",
       "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *",
-      "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
-      "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
+      "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+      "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"
     ],
     // The `lychee` link-check hook runs in OFFLINE mode (`offline =
     // true` in `.lychee.toml`): it validates only local cross-file and
@@ -836,7 +838,7 @@ The full block below is the two merged, annotated.
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",  // the tracker rollup / body-field procedures: excluded from the sandbox above, so never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",  // checked batches of private-tracker writes: one prompt per batch, never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",  // runs only a policy set to private_tracker_writes = "none"; the one batch rule an adopter on `none` may move to `allow`
-      "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
+      "Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *)",  // cve-tool: excluded from the sandbox above, and it changes CVE records, so every call asks
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",  // push / worktree moves outside the sandbox: never `allow`
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       // gh WRITE subcommands, listed one by one. Claude Code evaluates deny,
@@ -1197,7 +1199,7 @@ Two places used to break that rule:
   It also skips any interpreter, and refuses a `uv`, whose real path lies where a sandboxed agent can write (the launch directory and the directories above it, temporary directories, `~/.cache`), the same rule as `agent-iso.sh`'s trusted `python3`: a `python3.14` planted early on `PATH` is passed over, and when it is the only one, the launcher stops and asks for `uv python install 3.14`.
 - **`~/.cache/uv/`** is the cache `uvx` runs from: `uvx --from <path> <cmd>` executes the unpacked package straight out of `archive-v0/`.
   Sandboxed uv needs a writable cache, and Claude Code has no environment that applies only inside the sandbox, so the split goes through a file the sandbox cannot read.
-  The vetted-ops launcher does not depend on that split: it sets `UV_CACHE_DIR` to its own protected cache, `~/.local/share/apache-magpie/vetted-ops/uv-cache/current`, and refuses to run without it.
+  The launchers of vetted-ops, adversarial-review and `cve-tool` do not depend on that split: each sets `UV_CACHE_DIR` to its own protected cache, `~/.local/share/apache-magpie/<tool>/uv-cache/current`, and refuses to run without it.
 
 The user-level uv config gives the host its own cache, and `Read(~/.config/uv/uv.toml)` hides it from the sandbox:
 
@@ -4773,14 +4775,13 @@ never delete it:
 14. **Adversarial-review exclusion**, if the
     `magpie-adversarial-review` plugin is installed (n/a otherwise).
     `sandbox.excludedCommands` contains
-    `"uvx --from ~/.claude/magpie/adversarial-review adversarial-review *"`,
+    `"~/.claude/magpie/adversarial-review/launcher/adversarial-review *"`,
     `permissions.deny` contains
     `Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)`,
     and **no** `permissions.allow` entry covers the tool. A missing
     exclusion is ⚠ (every reviewer reports `unavailable` from inside
-    the sandbox); the older `magpie-adversarial-review/*/tools/adversarial-review`
-    exclusion is ✗ (its `*` also matches options spliced in where the version
-    sits); a missing deny is ✗ (the exclusion runs that code
+    the sandbox); an exclusion that starts the tool with `uvx` is ✗ (it runs on
+    `~/.cache/uv`, which a sandboxed command can change); a missing deny is ✗ (the exclusion runs that code
     unsandboxed); a broken `~/.claude/magpie/adversarial-review` link is ⚠
     (reviews stay sandboxed), and a real file or directory there, or a link
     outside the plugin cache, is ✗ (the exclusion would run it unsandboxed); an `allow` is ✗ (each run sends the change to other
@@ -4839,13 +4840,14 @@ never delete it:
     the sandbox can read the config).
 19. **cve-tool exclusion**, if the `magpie-security-tools` plugin is
     installed (n/a otherwise). `sandbox.excludedCommands` contains
-    `"uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"`,
+    `"~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"`,
     `permissions.ask` contains the same command as a `Bash(…)` rule,
     `permissions.deny` contains
     `Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)`,
     and **no** `permissions.allow` entry covers `cve-tool`. A missing
     exclusion is ⚠ (session-backed calls stay sandboxed and fail); a
-    missing `ask` or deny, an `allow`, or an exclusion naming the writable
+    missing `ask` or deny, an `allow`, an exclusion that starts it with `uvx`
+    (it runs on `~/.cache/uv`, which a sandboxed command can change), or one naming the writable
     `~/.cache/apache-magpie/framework/` copy is ✗ (unprompted or editable
     code changing CVE records outside the sandbox).
 ```

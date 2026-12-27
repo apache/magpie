@@ -606,7 +606,7 @@ interviewed). A plain run mentions it in the recap instead.
    exclusion matches:
 
    ```bash
-   uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect
+   ~/.claude/magpie/adversarial-review/launcher/adversarial-review detect
    ```
 
    The plugin points `~/.claude/magpie/adversarial-review` at its installed version

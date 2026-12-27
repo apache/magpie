@@ -1659,7 +1659,13 @@ PLUGIN_CACHE_REVIEW = (
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read pr-view 1",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker status",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op x",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review detect",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool --tool vulnogram check --pmc x",
+        # Without the plugin the skills run a checkout's cve-tool inside the sandbox.
+        "uv run --project tools/cve-tool cve-tool which",
+        "uv run --project ~/.cache/apache-magpie/framework/current/tools/cve-tool cve-tool which",
+        "cve-tool which",
+        "~/.claude/plugins/cache/x/1.0/tools/adversarial-review/launcher/adversarial-review detect",
         # Not a dispatcher launch: tests, builds and other tools stay untouched.
         "uv run --project tools/vetted-ops pytest -k vetted-op-read",
         "uv run --directory tools/vetted-ops --group dev pytest",
@@ -1684,6 +1690,16 @@ def test_vetted_ops_spelling_allows(command):
         "uv run --project ./tools/vetted-ops vetted-op-tracker status",
         "uv run --project plugins/magpie-vetted-ops/tools/vetted-ops vetted-op x",
         "uvx --from /home/alice/.claude/magpie/adversarial-review adversarial-review detect",
+        # A tool with a launcher is not started with uv from the stable path.
+        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect",
+        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool which",
+        "uvx --from=~/.claude/magpie/security-tools/cve-tool cve-tool which",
+        "uvx --from tools/adversarial-review adversarial-review detect",
+        "/Users/alice/.claude/magpie/adversarial-review/launcher/adversarial-review detect",
+        "/home/alice/.claude/magpie/security-tools/cve-tool/launcher/cve-tool which",
+        "tools/adversarial-review/launcher/adversarial-review detect",
+        "tools/cve-tool/launcher/cve-tool which",
+        "env ~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool which",
         # The right base for the wrong dispatcher is still the wrong base.
         "uvx --from ~/.claude/magpie/vetted-ops adversarial-review detect",
         "cd /repo && uv run --project /Users/alice/.claude/magpie/vetted-ops vetted-op-read x",
@@ -2042,9 +2058,9 @@ def test_an_env_assignment_still_overrides():
 def test_vetted_ops_spelling_refuses_a_quoted_tilde(base):
     reason = agent_guard.dispatch(f"{base} vetted-op-read pr-view 1")
     assert reason and "quoted or escaped" in reason
-    # The same for the uv-launched tools that keep their uvx form.
-    review = base.replace("vetted-ops/launcher/vetted-op", "adversarial-review")
-    reason = agent_guard.dispatch(f"uvx --from {review} adversarial-review detect")
+    # The same for the launchers of the other tools.
+    review = base.replace("vetted-ops/launcher/vetted-op", "adversarial-review/launcher/adversarial-review")
+    reason = agent_guard.dispatch(f"{review} detect")
     assert reason and "quoted or escaped" in reason
 
 
@@ -2104,7 +2120,7 @@ def test_the_eval_wrapper_override():
 def test_vetted_ops_spelling_refuses_the_equals_form_with_a_tilde():
     # `--project=~/…` is not an assignment: the shell leaves the `~` alone.
     reason = agent_guard.dispatch("uvx --from=~/.claude/magpie/adversarial-review adversarial-review x")
-    assert reason and "quoted or escaped" in reason
+    assert reason and "through the launcher" in reason
     reason = agent_guard.dispatch("uv run --project=~/.claude/magpie/vetted-ops vetted-op-read x")
     assert reason and "through the launcher" in reason
 
@@ -2416,8 +2432,8 @@ READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller x
         f"{READ}; echo done",
         f"echo $({READ})",
         "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller x rollup-append 1 A f.md && echo ok",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target branch 2>&1 | tail -5",
-        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool fetch --cve-id X --state-only | cat",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review run --target branch 2>&1 | tail -5",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool fetch --cve-id X --state-only | cat",
         "~/.claude/scripts/magpie-run-evals.sh suite && echo ok",
     ],
 )
@@ -2431,7 +2447,7 @@ def test_chained_exclusion_denies(command):
     "command",
     [
         READ,
-        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool fetch --cve-id X --state-only",
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool fetch --cve-id X --state-only",
         "~/.claude/scripts/magpie-run-evals.sh suite",
         # Not excluded launches: chaining them is fine.
         "cd tools/vetted-ops && uv run pytest -q | tail -3",

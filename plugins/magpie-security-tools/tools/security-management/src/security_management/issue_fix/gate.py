@@ -55,7 +55,7 @@ NO_CVE_STEPS = (
     "the CVE JSON regeneration",
     "the release-manager advisory hand-off",
 )
-REVIEW = "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run"
+REVIEW = "~/.claude/magpie/adversarial-review/launcher/adversarial-review run"
 _VERSION = re.compile(r"\b(\d+)\.(\d+)(?:\.(\d+))?\b")
 
 

@@ -105,7 +105,7 @@ The agent runs the reviewers itself, at Step 5 of
    exclusion matches:
 
    ```bash
-   uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --reviewers <list> --target pr:<N> --repo <upstream> --project-root <repo-root> --repo-dir <export-dir>
+   ~/.claude/magpie/adversarial-review/launcher/adversarial-review run --reviewers <list> --target pr:<N> --repo <upstream> --project-root <repo-root> --repo-dir <export-dir>
    ```
 
    The plugin points `~/.claude/magpie/adversarial-review` at its installed version
