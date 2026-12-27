@@ -998,8 +998,7 @@ prepare ──> open-pr ──> dispatch-checks   PR, with its checks started
   to the new version with every skill at its current surface hash, except
   the declined ones listed in
   [`reconciled-stamp-excluded.txt`](tools/dev/reconciled-stamp-excluded.txt). It commits the result
-  onto a branch. The commit is made through GitHub's
-  `createCommitOnBranch` API by
+  onto a branch. The commit is made through GitHub's API by
   [`gh-signed-commit.py`](tools/dev/gh-signed-commit.py) rather than
   `git commit`, so it comes back signed by GitHub and shows as
   **Verified** with no key material anywhere in CI. Whoever pressed the

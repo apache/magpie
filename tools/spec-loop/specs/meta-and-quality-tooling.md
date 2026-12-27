@@ -611,7 +611,8 @@ trustworthy as it grows.
   once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
   `backport-commit.yml`, also run by hand from the Actions tab,
   cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
-  through `gh-signed-commit.py` (copied out of the tree before the pick), and opens the backport PR
+  through `gh-signed-commit.py` (copied out of the tree before the pick; it keeps file modes and symlinks,
+  and fails when the commit's tree is not the picked one), and opens the backport PR
   in the milestone of the version the target releases next (its `project.version` without `.dev`,
   checked after setting since GitHub drops a milestone it may not set; a missing one only warns),
   or comments the manual commands on the merged PR when the pick conflicts.
