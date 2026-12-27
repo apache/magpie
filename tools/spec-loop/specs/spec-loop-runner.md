@@ -20,7 +20,7 @@ acceptance:
   - Open PRs and local work-item branches are passed into plan/build prompts
     as in-flight work so the loop does not duplicate already-built items.
   - The headless-agent harness contract is explicit for Claude Code, Codex,
-    Cursor, Antigravity CLI, OpenCode, Kiro, Grok Build, Pi, and Goose.
+    Cursor, Antigravity CLI, Freehand, OpenCode, Kiro, Grok Build, Pi, and Goose.
   - The update marker `tools/spec-loop/.last-sync` is owned by the runner,
     not by the prompt.
   - >-
@@ -153,6 +153,7 @@ sandbox, and stop without pushing or opening a PR.
 | Codex | stdin to `codex exec -` | `--cd "$ROOT"` | `--dangerously-bypass-approvals-and-sandbox` | `--model` | `--json` for stream JSON | external sandbox and exec policy |
 | Cursor | positional prompt to `cursor agent --print` or `cursor-agent --print` | `--workspace "$ROOT"` | `--force --trust` | `--model` | `--output-format` | external sandbox and Cursor policy |
 | Antigravity CLI | `-p "<prompt>"` to `agy` | launched from repo root | none — never `--dangerously-skip-permissions`; headless keeps `request-review` | `--model` | `--output-format` | user-scope terminal sandbox, permission rules and the agent-guard `--antigravity` hook; headless actions needing approval are soft-denied (exit `0`, listed in `denied_actions`) |
+| Freehand | `-p "<prompt>"` to `freehand` | launched from repo root | none — Freehand has no sandbox and no approval prompt | `--model` | `--json` for `json`/`stream-json` | user-scope `pre_bash` hook (`agent-guard --freehand`) in `~/.freehand/config.json` plus external OS/container isolation (`tools/agent-isolation`) |
 | OpenCode | positional prompt to `opencode run` | launched from repo root | `--auto` | `--model` | `--format json` for stream JSON | external sandbox and OpenCode policy |
 | Pi | `-p "<prompt>"` to `pi` | launched from repo root | none — Pi has no approval flag; the user-scope Magpie extension refuses every asked command when there is no UI | `--model` |
 | Goose | `run --no-session -t "<prompt>"` to `goose` | launched from repo root | none — a non-interactive run cannot answer approve-mode prompts, and outside approve mode the Magpie hook blocks what would need approval | `--model` | `--output-format json` | the Magpie plugin hook (guard, deny rules); the whole process in sandbox-runtime when started through `agent-iso goose` |
@@ -179,6 +180,7 @@ harness CLI, re-check `--help` and update this table and
 | Kiro | `--effort` | [Kiro CLI effort docs](https://kiro.dev/docs/cli/chat/effort/) (`low\|medium\|high\|xhigh\|max`) | `low` | `medium` | `max` |
 | Cursor | (none — omitted silently) | `cursor agent --help` (no effort/thinking-level flag) | — | — | — |
 | Antigravity CLI | `--effort` | `agy --help` 1.3.6 (`low\|medium\|high\|xhigh\|max`) | `low` | `medium` | `max` |
+| Freehand | `--effort` | `microsoft/FreeHand` `docs/usage.md` & `docs/config.md` (0.1.x, `low\|medium\|high\|xhigh\|max`) | `low` | `medium` | `max` |
 | Pi | `--thinking` | `pi --help` 1.4.0 (`off\|minimal\|low\|medium\|high\|xhigh\|max`, clamped to the model) | `low` | `medium` | `max` |
 | Grok Build | `--reasoning-effort` | `grok 1.0.50 --help` (`--effort` alias also accepted) | `low` | `medium` | `high` |
 
@@ -209,7 +211,7 @@ in the same change.
    branch context.
 4. Update prompts receive incremental-scope guidance from `.last-sync`
    when present, but the runner remains the only writer of `.last-sync`.
-5. Claude Code, Codex, Cursor, Antigravity CLI, OpenCode, Kiro, Grok Build, Pi, and Goose are
+5. Claude Code, Codex, Cursor, Antigravity CLI, Freehand, OpenCode, Kiro, Grok Build, Pi, and Goose are
    documented in the headless harness matrix and implemented by the runner.
 6. Operator docs and prompts agree on branch naming: build uses bare
    `<slug>` branches; update uses `sync-specs-<timestamp>` branches.
@@ -236,7 +238,7 @@ bash tools/spec-loop/tests/test_runner_fixtures.sh
 
 ## Known gaps
 
-- Cursor, Antigravity CLI, OpenCode, Kiro, Pi, and Goose rely on external policy/config plus
+- Cursor, Antigravity CLI, Freehand, OpenCode, Kiro, Pi, and Goose rely on external policy/config plus
   the OS sandbox for push/PR denial. Claude Code and Grok Build additionally
   receive per-invocation hard-deny rules from the runner (`lib.sh`:
   `--deny "Bash(git push:*)"` / `--deny "Bash(gh:*)"` for Grok Build,

@@ -413,6 +413,24 @@ spec_loop_launch_agent() {
             ${model_args[@]+"${model_args[@]}"} \
             ${agy_effort_args[@]+"${agy_effort_args[@]}"} \
             -p "$(cat "$prompt_file")" &
+    elif [ "$harness" = "freehand" ]; then
+        # Microsoft Freehand headless: `-p "<prompt>"`, `--json` emits one JSON
+        # event per line on stdout. Effort is `--effort` (low|medium|high|xhigh|max).
+        local fh_format_args=()
+        case "$output_format" in
+            json|stream-json) fh_format_args=(--json) ;;
+        esac
+        local fh_effort_args=()
+        case "$effort" in
+            low)    fh_effort_args=(--effort low) ;;
+            medium) fh_effort_args=(--effort medium) ;;
+            high)   fh_effort_args=(--effort max) ;;
+        esac
+        "$agent" \
+            ${model_args[@]+"${model_args[@]}"} \
+            ${fh_format_args[@]+"${fh_format_args[@]}"} \
+            ${fh_effort_args[@]+"${fh_effort_args[@]}"} \
+            -p "$(cat "$prompt_file")" &
     elif [ "$harness" = "pi" ]; then
         # Pi headless: `-p <prompt>`, text output by default, JSONL events with
         # `--mode json`. Pi itself never prompts; Magpie's user-scope Pi
