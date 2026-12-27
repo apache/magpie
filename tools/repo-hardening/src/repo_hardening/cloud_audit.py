@@ -43,6 +43,13 @@ a Google Cloud project, an Azure subscription):
    none`` it also makes every cloud row UNKNOWN, while a login to a provider
    the configuration does not list leaves the configured providers' rows alone.
 
+``repo-hardening-cloud suggest --provider <p> --config <file> --project-root <dir>`` is the
+guided setup's helper: from the workflow logins it prints
+``{"config_block", "policy_table", "grant", "missing"}``, the provider's block for
+``repo-health-config.md``, the vetted-ops policy's ``[cloud.<p>]`` table (TOML, a value
+the workflows cannot show marked by a comment), the catalogue reads to grant, and the
+keys the maintainer must supply. Read-only.
+
 :func:`main` is the ``repo-hardening-cloud`` command.
 """
 
@@ -57,6 +64,7 @@ from pathlib import Path
 from typing import Any
 
 from repo_hardening import results
+from repo_hardening.cloud import aws, azure, gcp
 from repo_hardening.cloud.aws import AwsAdapter
 from repo_hardening.cloud.azure import AzureAdapter, AzureIdentitySpec
 from repo_hardening.cloud.contract import (
@@ -409,6 +417,228 @@ def evaluate(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     }, 0
 
 
+# suggest
+# --------------------------------------------------------------------------
+
+# A value copied from a workflow is data: it must match the format the
+# configuration validator and the vetted-ops policy accept, else it is `missing`.
+_ROLE_ARN = re.compile(r"arn:aws[a-z-]*:iam::(\d{12}):role/(?:[\w+=,.@-]+/)*([\w+=,.@-]{1,64})", re.ASCII)
+_REGION = re.compile(r"[a-z]{2}(?:-[a-z]+)+-\d", re.ASCII)
+_PROFILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", re.ASCII)
+_S3_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", re.ASCII)
+_GCS_BUCKET = re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]", re.ASCII)
+_GCP_PROJECT = r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+_GCP_PROJECT_ID = re.compile(_GCP_PROJECT, re.ASCII)
+_GCP_SA = re.compile(rf"[a-z][a-z0-9-]{{0,29}}@({_GCP_PROJECT})\.iam\.gserviceaccount\.com", re.ASCII)
+_GCP_POOL = re.compile(
+    r"projects/([^/]+)/locations/global/workloadIdentityPools/[^/]+/providers/[^/]+", re.ASCII
+)
+_GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII)
+_AZURE_BLOB = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
+
+_CATALOGUES = {
+    "aws": aws.CATALOGUE_OPERATIONS,
+    "gcp": gcp.CATALOGUE_OPERATIONS,
+    "azure": azure.CATALOGUE_OPERATIONS,
+}
+
+type _Suggested = tuple[dict[str, Any], list[str], list[str]]
+
+
+def _unique(values: Sequence[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+def toml_string(value: str) -> str:
+    """*value* as a TOML basic string: ``\\`` and ``"`` escaped, a control character refused."""
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        raise CloudAuditError(f"a control character cannot go in the policy table: {value!r}")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _toml_list(values: Sequence[str]) -> str:
+    return "[" + ", ".join(toml_string(value) for value in values) + "]"
+
+
+def _marker(key: str, why: str) -> str:
+    return f"# {key} = SUPPLY THIS: {why}"
+
+
+def _literals(logins: Sequence[CloudLogin], key: str, pattern: re.Pattern[str]) -> list[str]:
+    """The distinct literal values of input *key* across the logins that match *pattern*."""
+    return _unique([v for login in logins if (v := login.inputs.get(key)) and pattern.fullmatch(v)])
+
+
+def _all_named(logins: Sequence[CloudLogin], key: str, pattern: re.Pattern[str]) -> bool:
+    """Whether every login names input *key* with a literal that matches *pattern*."""
+    return bool(logins) and all(
+        (v := login.inputs.get(key)) is not None and pattern.fullmatch(v) for login in logins
+    )
+
+
+def _stored(existing: Mapping[str, Any], scheme: str, pattern: re.Pattern[str]) -> list[str]:
+    """The bucket names in the configured ``storage`` targets that start with *scheme*."""
+    names = [
+        target.removeprefix(scheme).split("/", 1)[0]
+        for target in _strings(existing.get("storage"))
+        if target.startswith(scheme)
+    ]
+    return _unique([name for name in names if pattern.fullmatch(name)])
+
+
+def _suggest_aws(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) -> _Suggested:
+    block: dict[str, Any] = {}
+    missing: list[str] = []
+    arns = [m for login in logins if (m := _ROLE_ARN.fullmatch(login.inputs.get("role-to-assume") or ""))]
+    accounts = _unique([m.group(1) for m in arns])
+    identities = _unique([m.group(2) for m in arns])
+    if accounts:
+        block["accounts"] = accounts
+    else:
+        missing.append("accounts")
+    if identities:
+        block["identities"] = identities
+    # Some logins name their role and others do not: the block lists the named ones (a partial
+    # list) and `identities` stays missing, so the maintainer completes it.
+    if len(arns) < len(logins) or not identities:
+        missing.append("identities")
+    regions = _literals(logins, "aws-region", _REGION)
+    profile = existing.get("sso_profile")
+    if not (isinstance(profile, str) and _PROFILE.fullmatch(profile)):
+        profile = None
+        missing.append("sso_profile")
+    buckets = _stored(existing, "s3://", _S3_BUCKET)
+    missing.append("iam_users")
+    lines = ["[cloud.aws]"]
+    if len(regions) == 1:
+        lines.append(f"region = {toml_string(regions[0])}")
+    lines.append(
+        f"buckets = {_toml_list(buckets)}"
+        if buckets
+        else _marker("buckets", "the publishing and log bucket names")
+    )
+    lines.append("[cloud.aws.accounts]")
+    for account in accounts:
+        if profile:
+            lines.append(f"{toml_string(account)} = {toml_string(profile)}")
+        else:
+            lines.append(
+                f'# {toml_string(account)} = "SUPPLY THE SSO PROFILE NAME HERE, then remove the leading #"'
+            )
+    if not accounts:
+        lines.append(_marker('"<account ID>"', "the account ID and its SSO profile name"))
+    return block, lines, missing
+
+
+def _suggest_gcp(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) -> _Suggested:
+    block: dict[str, Any] = {}
+    missing: list[str] = []
+    emails = _literals(logins, "service_account", _GCP_SA)
+    pools = [_GCP_POOL.fullmatch(p) for p in _literals(logins, "workload_identity_provider", _GCP_POOL)]
+    # A pool path names its project by ID or by number; only an ID is a project ID.
+    projects = _unique([m.group(1) for m in pools if m and _GCP_PROJECT_ID.fullmatch(m.group(1))])
+    # A project read only from a service account's email is a guess (the account may live
+    # elsewhere): it is a hint in the placeholder comment, never a value.
+    hint = _unique([m.group(1) for e in emails if (m := _GCP_SA.fullmatch(e))])
+    if projects:
+        block["projects"] = projects
+    else:
+        missing.append("projects")
+    if emails:
+        block["identities"] = emails
+    if not _all_named(logins, "service_account", _GCP_SA):
+        missing.append("identities")
+    impersonate = existing.get("impersonate")
+    if not (isinstance(impersonate, str) and _GCP_SA.fullmatch(impersonate)):
+        impersonate = None
+        missing.append("impersonate")
+    buckets = _stored(existing, "gs://", _GCS_BUCKET)
+    lines = ["[cloud.gcp]"]
+    guess = f"; the service account's email names {', '.join(hint)}" if hint else ""
+    lines.append(
+        f"projects = {_toml_list(projects)}" if projects else _marker("projects", f"the project IDs{guess}")
+    )
+    lines.append(
+        f"impersonate = {toml_string(impersonate)}"
+        if impersonate
+        else _marker("impersonate", "the audit service account's email")
+    )
+    lines.append(
+        f"buckets = {_toml_list(buckets)}" if buckets else _marker("buckets", "the publishing bucket names")
+    )
+    return block, lines, missing
+
+
+def _suggest_azure(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) -> _Suggested:
+    block: dict[str, Any] = {}
+    missing: list[str] = []
+    subscriptions = _literals(logins, "subscription-id", _GUID)
+    tenants = _literals(logins, "tenant-id", _GUID)
+    clients = _literals(logins, "client-id", _GUID)
+    if subscriptions:
+        block["subscriptions"] = subscriptions
+    else:
+        missing.append("subscriptions")
+    if len(tenants) == 1:
+        block["tenant"] = tenants[0]
+    else:
+        missing.append("tenant")
+    if clients:
+        block["identities"] = clients
+    if not _all_named(logins, "client-id", _GUID):
+        missing.append("identities")
+    missing.append("key_vaults")
+    accounts = _unique(
+        [m.group(1) for target in _strings(existing.get("storage")) if (m := _AZURE_BLOB.fullmatch(target))]
+    )
+    lines = ["[cloud.azure]"]
+    lines.append(
+        f"subscriptions = {_toml_list(subscriptions)}"
+        if subscriptions
+        else _marker("subscriptions", "the subscription IDs")
+    )
+    lines.append(
+        f"tenant = {toml_string(tenants[0])}"
+        if len(tenants) == 1
+        else _marker("tenant", "the Entra tenant ID")
+    )
+    lines.append(
+        f"storage_accounts = {_toml_list(accounts)}"
+        if accounts
+        else _marker("storage_accounts", "the storage account names")
+    )
+    lines.append(_marker("key_vaults", "the Key Vault names, once the policy accepts them"))
+    return block, lines, missing
+
+
+_SUGGESTERS = {"aws": _suggest_aws, "gcp": _suggest_gcp, "azure": _suggest_azure}
+
+
+def suggest(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    """Suggest one provider's configuration block and policy table from the workflows' logins.
+
+    Read-only. A value the workflows cannot show (an SSO profile, bucket names,
+    a ``${{ … }}`` expression, a value of the wrong format) is listed under
+    ``missing`` as ``cloud.<provider>.<key>`` and marked in the policy table by
+    a comment, never invented. The configuration is read for what the
+    maintainer has already given (the SSO profile, the impersonated service
+    account, the storage targets): those fill the policy table and are not missing.
+    """
+    config = results.load_config(args.config)
+    provider = args.provider
+    existing = _block(config, provider) or {}
+    logins = [login for login in cloud_logins(Repo(args.project_root)) if login.provider == provider]
+    block, lines, missing = _SUGGESTERS[provider](logins, existing)
+    if not _strings(existing.get("storage")):
+        missing.append("storage")
+    return {
+        "config_block": block,
+        "policy_table": "\n".join(lines) + "\n",
+        "grant": sorted(_CATALOGUES[provider]),
+        "missing": [f"cloud.{provider}.{key}" for key in _unique(missing)],
+    }, 0
+
+
 # Command
 # --------------------------------------------------------------------------
 
@@ -451,6 +681,17 @@ def _parser() -> argparse.ArgumentParser:
     evaluator.add_argument(
         "--out", type=Path, required=True, help="write the result records to this JSON file"
     )
+
+    suggester = commands.add_parser(
+        "suggest", help="suggest a provider's configuration and policy table from the workflow logins"
+    )
+    suggester.add_argument("--provider", required=True, choices=PROVIDERS)
+    suggester.add_argument(
+        "--config", type=Path, required=True, help="saved output of `repo-health-config hardening`"
+    )
+    suggester.add_argument(
+        "--project-root", type=Path, default=Path(), help="checkout whose workflows are read (default: cwd)"
+    )
     return parser
 
 
@@ -458,7 +699,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     """The document printed by :func:`main`, and the exit code."""
     args = _parser().parse_args(argv)
     try:
-        return (plan if args.command == "plan" else evaluate)(args)
+        return {"plan": plan, "evaluate": evaluate, "suggest": suggest}[args.command](args)
     except (results.InputError, CloudAuditError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}, 1
 

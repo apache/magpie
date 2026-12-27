@@ -498,3 +498,222 @@ def test_every_provider_plans_a_first_round_for_its_scope(tmp_path, provider):
     document = json.loads(out.read_text(encoding="utf-8"))
     assert (document["provider"], document["scope"]) == (provider, scope)
     assert document["reads"]
+
+
+# --- suggest ----------------------------------------------------------------------
+
+AWS_WORKFLOW = """\
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/release/ci-release
+          aws-region: eu-west-1
+"""
+
+
+def _workflow_project(tmp_path: Path, text: str) -> Path:
+    root = tmp_path / "project"
+    folder = root / ".github" / "workflows"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "ci.yml").write_text(text, encoding="utf-8")
+    return root
+
+
+def _suggest(tmp_path: Path, provider: str, text: str) -> tuple[dict[str, Any], int]:
+    root = _workflow_project(tmp_path, text)
+    config = _config(tmp_path, state="unanswered", answered=None)
+    return cloud_audit.run(
+        ["suggest", "--provider", provider, "--config", str(config), "--project-root", str(root)]
+    )
+
+
+def test_suggest_aws_from_role_arn(tmp_path):
+    import tomllib
+
+    summary, code = _suggest(tmp_path, "aws", AWS_WORKFLOW)
+    assert code == 0
+    assert summary["config_block"] == {"accounts": ["123456789012"], "identities": ["ci-release"]}
+    policy = tomllib.loads(summary["policy_table"])
+    assert policy["cloud"]["aws"]["region"] == "eu-west-1"
+    assert policy["cloud"]["aws"]["accounts"] == {}
+    assert "SSO PROFILE" in summary["policy_table"]
+    assert "cloud.aws.sso_profile" in summary["missing"]
+    assert "cloud.aws.storage" in summary["missing"]
+    assert "cloud.aws.iam_users" in summary["missing"]
+    assert summary["grant"] == sorted(cloud_audit.aws.CATALOGUE_OPERATIONS)
+
+
+def test_suggest_leaves_secret_expressions_missing(tmp_path):
+    import tomllib
+
+    text = """\
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: 22222222-2222-2222-2222-222222222222
+"""
+    summary, code = _suggest(tmp_path, "azure", text)
+    assert code == 0
+    assert summary["config_block"] == {"subscriptions": ["22222222-2222-2222-2222-222222222222"]}
+    assert "cloud.azure.identities" in summary["missing"]
+    assert "cloud.azure.tenant" in summary["missing"]
+    assert "secrets" not in json.dumps(summary["config_block"])
+    policy = tomllib.loads(summary["policy_table"])
+    assert "tenant" not in policy["cloud"]["azure"]
+    assert policy["cloud"]["azure"]["subscriptions"] == ["22222222-2222-2222-2222-222222222222"]
+
+
+def test_suggest_gcp_and_azure_literals(tmp_path):
+    import tomllib
+
+    gcp = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/my-project-123/locations/global/workloadIdentityPools/p/providers/g
+          service_account: ci@my-project-123.iam.gserviceaccount.com
+"""
+    summary, _ = _suggest(tmp_path, "gcp", gcp)
+    assert summary["config_block"] == {
+        "projects": ["my-project-123"],
+        "identities": ["ci@my-project-123.iam.gserviceaccount.com"],
+    }
+    assert "cloud.gcp.impersonate" in summary["missing"]
+    assert tomllib.loads(summary["policy_table"])["cloud"]["gcp"]["projects"] == ["my-project-123"]
+    assert summary["grant"] == sorted(cloud_audit.gcp.CATALOGUE_OPERATIONS)
+
+    azure = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: 11111111-2222-3333-4444-555555555555
+          tenant-id: 33333333-2222-3333-4444-555555555555
+          subscription-id: 22222222-2222-3333-4444-555555555555
+"""
+    summary, _ = _suggest(tmp_path, "azure", azure)
+    assert summary["config_block"] == {
+        "subscriptions": ["22222222-2222-3333-4444-555555555555"],
+        "tenant": "33333333-2222-3333-4444-555555555555",
+        "identities": ["11111111-2222-3333-4444-555555555555"],
+    }
+    assert tomllib.loads(summary["policy_table"])["cloud"]["azure"]["tenant"].startswith("33333333")
+
+
+def test_suggest_gcp_project_number_is_missing_not_a_project(tmp_path):
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/123456789/locations/global/workloadIdentityPools/p/providers/g
+"""
+    summary, _ = _suggest(tmp_path, "gcp", text)
+    assert "projects" not in summary["config_block"]
+    assert "cloud.gcp.projects" in summary["missing"]
+
+
+def test_suggest_treats_workflow_values_as_data(tmp_path):
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "arn:aws:iam::12345:role/x\\"]\\n[evil]"
+          aws-region: "us-east-1\\"\\n[evil]"
+"""
+    summary, _ = _suggest(tmp_path, "aws", text)
+    assert summary["config_block"] == {}
+    assert "[evil]" not in summary["policy_table"]
+    assert "cloud.aws.accounts" in summary["missing"]
+    assert "cloud.aws.identities" in summary["missing"]
+
+
+def test_suggest_policy_table_always_parses(tmp_path):
+    import tomllib
+
+    for provider in cloud_audit.PROVIDERS:
+        summary, code = _suggest(tmp_path, provider, "on: push\njobs: {}\n")
+        assert code == 0
+        tomllib.loads(summary["policy_table"])
+        assert summary["missing"]
+
+
+def test_suggest_refuses_a_missing_config(tmp_path):
+    root = _workflow_project(tmp_path, AWS_WORKFLOW)
+    summary, code = cloud_audit.run(
+        ["suggest", "--provider", "aws", "--config", str(tmp_path / "nope.json"), "--project-root", str(root)]
+    )
+    assert code == 1
+    assert summary["ok"] is False
+
+
+def test_suggest_accepts_ascii_digits_only(tmp_path):
+    arabic = "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u0660\u0661\u0662"
+    text = AWS_WORKFLOW.replace("123456789012", arabic)
+    summary, _ = _suggest(tmp_path, "aws", text)
+    assert "accounts" not in summary["config_block"]
+    assert "cloud.aws.accounts" in summary["missing"]
+    assert arabic not in summary["policy_table"]
+
+
+def test_toml_string_escapes_and_refuses_control_characters():
+    import tomllib
+
+    for value in ("plain", 'a"b', "a\\b", 'x" = "y', "ünï"):
+        assert tomllib.loads(f"k = {cloud_audit.toml_string(value)}")["k"] == value
+    for value in ("a\nb", "a\x00b", "a\x7fb", "a\tb"):
+        with pytest.raises(cloud_audit.CloudAuditError):
+            cloud_audit.toml_string(value)
+
+
+def test_suggest_gcp_project_from_a_service_account_email_alone_is_a_hint(tmp_path):
+    import tomllib
+
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          service_account: ci@my-project-123.iam.gserviceaccount.com
+"""
+    summary, _ = _suggest(tmp_path, "gcp", text)
+    assert "projects" not in summary["config_block"]
+    assert "cloud.gcp.projects" in summary["missing"]
+    assert "projects" not in tomllib.loads(summary["policy_table"])["cloud"]["gcp"]
+    assert "my-project-123" in summary["policy_table"]
+
+
+def test_cloud_logins_differing_only_in_inputs_are_equal_and_hash_equal():
+    from repo_hardening.cloud_workflows import CloudLogin
+
+    one = CloudLogin("aws", "a.yml:1", None, None, None, inputs={"role-to-assume": "x"})
+    two = CloudLogin("aws", "a.yml:1", None, None, None, inputs={"role-to-assume": "y"})
+    assert one == two
+    assert hash(one) == hash(two)

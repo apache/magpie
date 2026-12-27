@@ -91,6 +91,32 @@ def classify_failure(exit: int, code: str | None, stderr: str) -> Exception:
     return AwsReadError(message or f"vetted-op-cloud exited {exit}", code=code)
 
 
+#: Every catalogue read (``vetted-op-cloud`` operation) this adapter calls; the audit's
+#: guided setup grants these in the vetted-ops policy. The bucket-policy read is for the
+#: trail's log bucket only.
+CATALOGUE_OPERATIONS = frozenset(
+    {
+        "aws-iam-list-oidc-providers",
+        "aws-iam-get-oidc-provider",
+        "aws-iam-list-roles",
+        "aws-iam-get-role",
+        "aws-iam-list-attached-role-policies",
+        "aws-iam-list-role-policies",
+        "aws-iam-get-role-policy",
+        "aws-iam-get-policy",
+        "aws-iam-get-policy-version",
+        "aws-iam-list-access-keys",
+        "aws-iam-get-access-key-last-used",
+        "aws-s3api-get-bucket-versioning",
+        "aws-s3api-get-bucket-lifecycle-configuration",
+        "aws-s3api-get-object-lock-configuration",
+        "aws-s3api-get-bucket-policy",
+        "aws-cloudtrail-describe-trails",
+        "aws-cloudtrail-get-trail-status",
+        "aws-cloudtrail-get-event-selectors",
+    }
+)
+
 _PERMISSION_CODES = frozenset(
     {
         "accessdenied",

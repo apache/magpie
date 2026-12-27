@@ -25,8 +25,8 @@ evaluator cannot discover.  Read-only.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 from repo_hardening.cloud.contract import CiIdentity, EvaluationParameters, Unknown
@@ -64,6 +64,17 @@ class CloudLogin:
     timeout_minutes: int | None
     #: Why the job timeout cannot be read (an expression, or no job), else ``None``.
     timeout_unknown: str | None = None
+    #: The login action's other inputs the guided setup copies (:data:`SUGGEST_INPUTS`): the
+    #: literal text, or ``None`` for an expression, an empty value or an absent input.
+    inputs: Mapping[str, str | None] = field(default_factory=dict, compare=False, hash=False)
+
+
+#: The inputs of each login action the guided setup copies, by provider.
+SUGGEST_INPUTS = {
+    "aws": ("role-to-assume", "aws-region"),
+    "gcp": ("workload_identity_provider", "service_account"),
+    "azure": ("client-id", "tenant-id", "subscription-id"),
+}
 
 
 def _text(value: Any) -> str | None:
@@ -123,6 +134,7 @@ def cloud_logins(repo: Repo) -> list[CloudLogin]:
                 environment=_environment(job),
                 timeout_minutes=timeout,
                 timeout_unknown=timeout_unknown,
+                inputs={key: _text(with_of(step).get(key)) for key in SUGGEST_INPUTS[provider]},
             )
         )
     return logins
