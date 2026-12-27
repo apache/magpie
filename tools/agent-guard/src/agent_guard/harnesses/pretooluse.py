@@ -22,10 +22,13 @@ import json
 import sys
 from typing import Any
 
+#: The tools that run a shell command and give it as ``command``.
+SHELL_TOOLS = frozenset({"Bash", "Monitor", "PowerShell"})
+
 
 def bash_event(event: object) -> tuple[str, str | None, dict[str, Any]] | None:
-    """The command, cwd and tool input of a ``Bash`` event, or None."""
-    if not isinstance(event, dict) or event.get("tool_name") != "Bash":
+    """The command, cwd and tool input of a shell tool's event, or None."""
+    if not isinstance(event, dict) or event.get("tool_name") not in SHELL_TOOLS:
         return None
     tool_input = event.get("tool_input")
     if not isinstance(tool_input, dict):
