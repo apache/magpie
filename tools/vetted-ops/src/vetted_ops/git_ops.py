@@ -2108,6 +2108,8 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     # After the last configuration check; verifying runs with the user's own
     # signing settings pinned (`Git.signing_pins`).
     signing = require_signed(git, worktree, f"{onto}..{previous}", "rebase")
+    # The checks above took time (a fetch, signatures): nothing is written if the branch moved.
+    _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     _refuse_links(worktree)
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
@@ -2128,14 +2130,14 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         )
     rebased = git.run(worktree.path, "rev-parse", "--verify", f"refs/heads/{branch}").strip()
     # The checks above saw `expected`; the rebase replayed whatever the branch
-    # held when it started. If something moved it in between, put back what the
-    # rebase started from and refuse: those commits were never approved.
+    # held when it started. If something moved it in between, say where it was,
+    # and leave putting it back to the user: a commit named in the git directory
+    # was never checked, so it is not checked out here.
     started = git.run(worktree.path, "rev-parse", "--verify", "ORIG_HEAD").strip()
     if started != expected:
-        git.run(worktree.path, "reset", "--keep", started)
         raise GitRefused(
-            f"{branch!r} moved to {started} while the rebase was starting, not the approved {expected}; "
-            f"it is back at {started}, unrebased. Look at it again"
+            f"{branch!r} moved to {started} while the rebase was starting, not the approved {expected}, and "
+            f"was then rebased to {rebased}; check it by hand before running anything there"
         )
     count = git.run(worktree.path, "rev-list", "--count", f"{onto}..{rebased}").strip()
     note = _verify_harness_written(
@@ -2222,6 +2224,8 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         return " ".join(git.argv(worktree.path, *args))
     check_repository_config(git, worktree, [commit])
     signing = require_signed(git, worktree, f"{commit}^!", "cherry-pick")
+    # The checks above took time (a fetch, signatures): nothing is written if the branch moved.
+    _refuse_moved_tip(git, worktree, branch, previous, "while it was checked; look at it again")
     _refuse_links(worktree)
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
@@ -2244,10 +2248,10 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     landed = git.run(worktree.path, "rev-list", "--parents", "-n", "1", picked).split()[1:]
     now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
     if landed != [expected] or now != f"refs/heads/{branch}":
-        git.run(worktree.path, "reset", "--keep", landed[0])
+        # Nothing checked those commits, so none is checked out here.
         raise GitRefused(
-            f"the cherry-pick landed on {now or 'a detached HEAD'} at {landed[0]}, not on {branch!r} at the "
-            f"approved {expected}; it was taken back off. Look at the branch again"
+            f"the cherry-pick landed as {picked} on {now or 'a detached HEAD'} at {' '.join(landed) or 'no commit'}, "
+            f"not on {branch!r} at the approved {expected}; check it by hand before running anything there"
         )
     tree, before, own, parent = git.run(
         worktree.path, "rev-parse", *(f"{c}^{{tree}}" for c in (picked, expected, commit, parents[0]))
@@ -2381,14 +2385,14 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
     _refuse_links(worktree)
     git.run(worktree.path, "reset", "--keep", merged)
     # The reset acts on whatever HEAD is when it starts. If the branch or its tip
-    # changed after the checks, take the merge back off and refuse.
+    # changed after the checks, say so, and leave putting it back to the user: a
+    # commit named in the git directory was never checked, so it is not checked out here.
     before = git.run(worktree.path, "rev-parse", "--verify", "ORIG_HEAD").strip()
     now = git.run(worktree.path, "symbolic-ref", "--quiet", "HEAD").strip()
     if before != expected or now != f"refs/heads/{branch}":
-        git.run(worktree.path, "reset", "--keep", before)
         raise GitRefused(
-            f"the merge landed on {now or 'a detached HEAD'} at {before}, not on {branch!r} at the approved "
-            f"{expected}; it was taken back off. Look at the branch again"
+            f"the merge {merged} landed on {now or 'a detached HEAD'} at {before}, not on {branch!r} at the "
+            f"approved {expected}; check it by hand before running anything there"
         )
     note = _verify_harness_written(
         git, policy, worktree, harness, objects, f"merged {onto} into {branch} in {worktree.path}"

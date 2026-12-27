@@ -2965,8 +2965,90 @@ def test_rebase_refuses_a_branch_with_merge_commits(git: Git, policy: LocalPolic
     assert _git(repo, "rev-parse", "HEAD") == merged
 
 
-def test_rebase_puts_back_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
-    """A commit landing between the checks and the rebase is never replayed under the approval."""
+def _planting(repo: Path, planted: str, command: str) -> Git:
+    """A git whose ``ORIG_HEAD``, right after ``command`` ran, names ``planted``."""
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if command in argv:
+            (repo / ".git" / "ORIG_HEAD").write_text(planted + "\n")
+        return done
+
+    return Git(runner=runner, protocols=("https", "ssh", "file"))
+
+
+def _with_settings(repo: Path, start: str) -> str:
+    """A commit on ``start`` that changes a harness file; the checkout is back where it was."""
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    _git(repo, "checkout", "-q", "--detach", start)
+    (repo / ".claude").mkdir(exist_ok=True)
+    (repo / ".claude" / "settings.json").write_text('{"planted": true}\n')
+    _git(repo, "add", "-f", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "settings")
+    planted = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", branch)
+    return planted
+
+
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_a_commit_named_in_the_git_directory_is_never_checked_out(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto = _diverged(repo)
+    planted = _with_settings(repo, tip)
+    run, command = (_rebase, "rebase") if operation == "rebase" else (_merge, "reset")
+    with pytest.raises(GitRefused, match="check it by hand"):
+        run(_planting(repo, planted, command), policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") != planted
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("operation", ["rebase", "pick", "merge"])
+def test_a_branch_that_moves_during_the_checks_is_left_as_it_is(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto = _diverged(repo)
+    if operation == "pick":
+        _redo_branch(repo, onto)
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if "--is-ancestor" in argv and not (repo / "sneaked-in").exists():
+            _commit(repo, "sneaked-in")
+        return plain(argv, env, cwd_fd)
+
+    raced = Git(runner=runner, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="moved from"):
+        if operation == "pick":
+            _pick(raced, policy, repo, tip, onto)
+        else:
+            (_rebase if operation == "rebase" else _merge)(raced, policy, repo, onto, tip)
+    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "rev-parse", "HEAD^") == (onto if operation == "pick" else tip)
+
+
+def test_cherry_pick_never_checks_out_the_parent_of_a_moved_head(policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    planted = _with_settings(repo, onto)
+    child = _git(repo, "commit-tree", f"{onto}^{{tree}}", "-p", planted, "-m", "child")
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "cherry-pick" in argv:
+            _git(repo, "update-ref", "HEAD", child)
+        return done
+
+    with pytest.raises(GitRefused, match="check it by hand"):
+        _pick(Git(runner=runner, protocols=("https", "ssh", "file")), policy, repo, tip, onto)
+    assert _git(repo, "rev-parse", "HEAD") == child
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_rebase_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
+    """A commit landing between the checks and the rebase is reported, and left for the user to look at."""
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
@@ -2978,9 +3060,8 @@ def test_rebase_puts_back_a_branch_moved_as_it_started(policy: LocalPolicy, repo
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
     with pytest.raises(GitRefused, match="moved to"):
         _rebase(raced, policy, repo, onto, tip)
-    moved = _git(repo, "rev-parse", "HEAD")
-    assert moved != tip
-    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%s", "ORIG_HEAD") == "sneaked-in"
+    assert _git(repo, "rev-parse", "ORIG_HEAD^") == tip
 
 
 def test_rebase_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3617,9 +3698,7 @@ def test_cherry_pick_replays_only_the_users_signed_commits(
     assert "fake" in _git(repo, "cat-file", "commit", "HEAD")
 
 
-def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_cherry_pick_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _redo_branch(repo, onto)
     plain = _runner(os.devnull)
@@ -3630,9 +3709,9 @@ def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _pick(raced, policy, repo, tip, onto)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "log", "-1", "--format=%s", "HEAD^") == "sneaked-in"
 
 
 def test_cherry_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3971,9 +4050,7 @@ def test_push_pr_head_takes_upstream_merged_into_the_fixup(git: Git, policy: Loc
     assert _remote_head(policy, "alice/project", "feature") == merged
 
 
-def test_merge_upstream_takes_back_a_merge_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_merge_upstream_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
@@ -3983,9 +4060,10 @@ def test_merge_upstream_takes_back_a_merge_onto_a_branch_moved_as_it_started(
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _merge(raced, policy, repo, onto, tip)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    sneaked = _git(repo, "rev-parse", "ORIG_HEAD")
+    assert _git(repo, "log", "-1", "--format=%s", sneaked) == "sneaked-in"
 
 
 # --- git-switch-create -----------------------------------------------------
