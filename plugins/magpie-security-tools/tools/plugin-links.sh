@@ -3,7 +3,16 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 #
 # Shared by the three SessionStart hooks. They run before a Python launcher
-# is necessarily available, including on macOS without GNU sort.
+# is necessarily available, including on macOS without GNU sort. Each hook sets
+# its fixed PATH before it sources this file.
+
+# The launcher is started from the path it is installed at. It looks uv up on
+# PATH, so it also gets the places uv is installed to, after the system's own.
+launcher="$HOME/.local/bin/magpie-python"
+run_launcher() {
+  PATH="$PATH:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.cargo/bin:$HOME/.nix-profile/bin" \
+    "$launcher" "$@"
+}
 
 plugin_version() {
   local manifest="$1/.claude-plugin/plugin.json"
@@ -72,7 +81,7 @@ version_was_removed() {
   local registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   local root="${CLAUDE_PLUGIN_ROOT:-}" result
   [ -n "$root" ] && [ -f "$registry" ] || return 2
-  result=$(magpie-python -I -S -c '
+  result=$(run_launcher -I -S -c '
 import json, sys
 registry, root, previous = sys.argv[1:]
 with open(registry, encoding="utf-8") as stream:
