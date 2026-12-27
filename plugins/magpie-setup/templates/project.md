@@ -150,7 +150,7 @@ A skill that runs [`magpie-vcs`](../../../tools/vcs/README.md) passes `vcs_backe
 `/magpie-setup config` and `adopt` detect a Subversion-hosted project with `magpie-vcs probe` and propose these values; a Git project gets `git`.
 
 ```yaml
-vcs_backend: TODO         # git | svn | hg | fossil; unset means git
+vcs_backend: TODO         # git | svn | hg | fossil | jj; unset means git
 
 # Subversion only (vcs_backend: svn).
 svn_url: TODO             # project base URL, above trunk/branches/tags, e.g. https://svn.apache.org/repos/asf/foo

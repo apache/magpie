@@ -151,6 +151,27 @@ jobs:
               ;;
             *) echo "No member of this batch needs Subversion or Fossil." ;;
           esac
+      # Jujutsu is not in the Ubuntu archive. The release tarball is pinned by
+      # version and SHA-256 (the digest GitHub reports for the asset).
+      - name: Install Jujutsu for the VCS backend tests (pinned prebuilt release)
+        env:
+          MEMBER_PATHS: ${{ matrix.batch.paths }}
+          JJ_VERSION: "0.48.0"
+          JJ_SHA256: "8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e"
+        run: |
+          case " ${MEMBER_PATHS} " in
+            *" tools/vcs "*)
+              dir="$RUNNER_TEMP/jj"
+              mkdir -p "$dir/bin"
+              curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o "$dir/jj.tar.gz" \
+                "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+              echo "${JJ_SHA256}  $dir/jj.tar.gz" | sha256sum --check --strict
+              tar -xzf "$dir/jj.tar.gz" -C "$dir/bin" ./jj
+              echo "$dir/bin" >> "$GITHUB_PATH"
+              "$dir/bin/jj" --version
+              ;;
+            *) echo "No member of this batch needs Jujutsu." ;;
+          esac
       # uv brings its own Python and reads each project's
       # `pyproject.toml` + the workspace `uv.lock`. Minimum uv
       # version is enforced by the root `pyproject.toml`'s

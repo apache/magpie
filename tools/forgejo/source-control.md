@@ -91,7 +91,7 @@ backend:
   [`tools/asf-svn/`](../asf-svn/) packages the full ASF SVN surface
   (source control + `dist.apache.org` release distribution +
   authorization) for ASF projects
-- Jujutsu (jj) — apache/magpie#603
+- Jujutsu (jj) — apache/magpie#603 (generic VCS binding; [`tools/vcs/`](../vcs/))
 - Fossil — [`tools/fossil/`](../fossil/)
 - Perforce / Helix Core — apache/magpie#605
 
