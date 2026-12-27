@@ -232,7 +232,7 @@ Walk each:
 
 If the adopter uses the `vetted-ops` dispatcher (a `.apache-magpie-overrides/tools/vetted-ops/config.toml` or a personal-layer `tools/vetted-ops/config.toml` exists, or `.claude/settings.json` carries a `vetted-op` rule), check the five things in [`vetted-ops-drift.md`](vetted-ops-drift.md).
 
-**When the `magpie-adversarial-review` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md); the `gmail-plaintext` MCP: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
+**When the `magpie-adversarial-review` or `magpie-security-tools` plugin is installed**, its sandbox exclusion can carry the same must-fix: [`adversarial-review-drift.md`](adversarial-review-drift.md); the `gmail-plaintext` MCP: [`gmail-mcp-drift.md`](gmail-mcp-drift.md).
 
 ## When the pre-flight proposes this skill
 

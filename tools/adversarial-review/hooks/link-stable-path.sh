@@ -35,6 +35,8 @@ target="$root/tools/adversarial-review"
 source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
 version="$(plugin_version "$root")"
 [ -n "$version" ] || version="unversioned"
+# The launcher runs uv with UV_CACHE_DIR pointed here.
+publish_uv_cache adversarial-review "$version"
 link_dir="$HOME/.claude/magpie"
 link="$link_dir/adversarial-review"
 

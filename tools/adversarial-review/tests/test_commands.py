@@ -30,7 +30,7 @@ SHIPPED = Path(__file__).resolve().parents[1] / "commands" / "adversarial-review
 
 
 def _invocation_line(content: str) -> str:
-    return next(line.strip() for line in content.splitlines() if line.strip().startswith("uvx --from "))
+    return next(line.strip() for line in content.splitlines() if "/launcher/adversarial-review run" in line)
 
 
 def test_harness_set():
@@ -42,7 +42,7 @@ def test_claude_command_runs_the_tool_from_the_stable_path():
     assert path == "commands/adversarial-review.md"
     assert content.startswith("---\n# SPDX-License-Identifier: Apache-2.0\n")
     assert "$ARGUMENTS" in content
-    assert f"uvx --from {STABLE_PATH} adversarial-review run" in content
+    assert f"{STABLE_PATH}/launcher/adversarial-review run" in content
     assert "<version>" not in content
     assert "unquoted and with a literal `~`" in content
 
@@ -92,7 +92,7 @@ def test_copilot_has_no_command_file_only_the_invocation():
     path, content = render("copilot")
     assert path == ""
     assert content.startswith(
-        f"uvx --from {PLUGIN_DIR}/<version>/tools/adversarial-review adversarial-review run"
+        f"{PLUGIN_DIR}/<version>/tools/adversarial-review/launcher/adversarial-review run"
     )
 
 
@@ -102,7 +102,7 @@ def test_no_command_bakes_in_a_version_or_quotes_the_path():
     for harness in HARNESSES:
         line = _invocation_line(render(harness)[1])
         if harness == "claude":
-            assert line.startswith(f"uvx --from {STABLE_PATH} adversarial-review run")
+            assert line.startswith(f"{STABLE_PATH}/launcher/adversarial-review run")
         else:
             assert "/<version>/" in line
         assert '"' not in line.split(" adversarial-review run")[0]
@@ -127,7 +127,7 @@ def test_the_sandbox_exclusion_has_no_wildcard_before_the_tool_name():
     """A `*` where the plugin version sits also matches spaces, so it would let a
     command with extra uv options spliced in there run outside the sandbox."""
     pattern = _exclusion_pattern()
-    assert pattern.startswith(f"uvx --from {STABLE_PATH} adversarial-review ")
+    assert pattern.startswith(f"{STABLE_PATH}/launcher/adversarial-review ")
     assert "*" not in pattern[:-1]
     spliced = f"uvx --from {STABLE_PATH} --with evil --from /tmp/x adversarial-review run --target branch"
     assert not fnmatch.fnmatchcase(spliced, pattern)

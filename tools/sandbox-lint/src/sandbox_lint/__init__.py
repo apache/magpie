@@ -162,7 +162,19 @@ VETTED_OPS_BASE = "~/.claude/magpie/vetted-ops"
 VETTED_OPS_LAUNCHER = f"{VETTED_OPS_BASE}/launcher/vetted-op"
 # The old direct-uv spellings of a vetted-ops launch, for the stale-form finding.
 VETTED_OPS_UV_RUNNERS = (("uv", "run", "--project"), ("uvx", "--from"), ("uv", "tool", "run", "--from"))
-# The protected cache the launcher runs uv on: the sandbox must not write it.
+# The other tools that run outside the sandbox, each with a launcher of its own.
+ADVERSARIAL_REVIEW_BASE = "~/.claude/magpie/adversarial-review"
+ADVERSARIAL_REVIEW_EXCLUSION = f"{ADVERSARIAL_REVIEW_BASE}/launcher/adversarial-review *"
+CVE_TOOL_BASE = "~/.claude/magpie/security-tools/cve-tool"
+CVE_TOOL_LAUNCHER = f"{CVE_TOOL_BASE}/launcher/cve-tool"
+CVE_TOOL_EXCLUSION = f"{CVE_TOOL_LAUNCHER} *"
+# The stable directory of each tool that has a launcher -> the exclusion to use.
+LAUNCHER_FORMS = {
+    VETTED_OPS_BASE: f"{VETTED_OPS_LAUNCHER} <entry-point> *",
+    ADVERSARIAL_REVIEW_BASE: ADVERSARIAL_REVIEW_EXCLUSION,
+    CVE_TOOL_BASE: CVE_TOOL_EXCLUSION,
+}
+# The protected cache a launcher runs uv on: the sandbox must not write it.
 VETTED_OPS_UV_CACHE_DENY = "Edit(~/.local/share/apache-magpie/**)"
 REQUIRED_VETTED_OP_READ_ALLOW = (f"Bash({VETTED_OPS_LAUNCHER} vetted-op-read *)",)
 # The label dispatcher adds or removes one upstream label and refuses every
@@ -243,10 +255,8 @@ REQUIRED_VETTED_OPS_DENY = (
 # operation, so every call asks: the exclusion is accepted only with an `ask`
 # rule matching each sample below, no `allow` rule matching any, and the
 # plugin cache the link points into denied to the agent's edits.
-CVE_TOOL_BASE = "~/.claude/magpie/security-tools/cve-tool"
-CVE_TOOL_EXCLUSION = f"uvx --from {CVE_TOOL_BASE} cve-tool *"
 CVE_TOOL_SAMPLE_COMMANDS = tuple(
-    f"uvx --from {CVE_TOOL_BASE} cve-tool {tail}"
+    f"{CVE_TOOL_LAUNCHER} {tail}"
     for tail in (
         "allocate --title sandbox-lint",
         "push --cve-id CVE-2000-0001 --json-file record.json",
@@ -500,7 +510,7 @@ EXCLUDED_COMMAND_ALLOWLIST = frozenset(
         *VETTED_OP_CLOUD_EXCLUSIONS,
         *VETTED_OP_GRANT_EXCLUSIONS,
         f"{VETTED_OPS_LAUNCHER} vetted-op *",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
+        ADVERSARIAL_REVIEW_EXCLUSION,
         CVE_TOOL_EXCLUSION,
         "~/.claude/scripts/magpie-run-evals.sh *",
     }
@@ -658,9 +668,9 @@ def _read_project_exclusions(project_root: Path | None) -> tuple[frozenset[str],
     return frozenset(s for s in (line.strip() for line in lines) if s and not s.startswith("#")), None
 
 
-def _is_direct_uv_vetted_ops_launch(command: str) -> bool:
-    """Whether ``command`` starts a vetted-ops dispatcher with ``uv``/``uvx``
-    pinned to the stable path, instead of through the launcher.
+def _direct_uv_launch(command: str) -> str | None:
+    """The launcher exclusion to use when ``command`` starts a tool that has a
+    launcher with ``uv``/``uvx`` pinned to its stable path instead, or None.
 
     Either base spelling counts: the literal ``~`` and a resolved absolute home.
     """
@@ -668,8 +678,11 @@ def _is_direct_uv_vetted_ops_launch(command: str) -> bool:
     for runner in VETTED_OPS_UV_RUNNERS:
         n = len(runner)
         if tuple(words[:n]) == runner and len(words) > n:
-            return words[n].rstrip("/").endswith("/.claude/magpie/vetted-ops")
-    return False
+            path = words[n].rstrip("/")
+            for base, form in LAUNCHER_FORMS.items():
+                if path.endswith(base.removeprefix("~")):
+                    return form
+    return None
 
 
 def _is_allowed_exclusion(entry: str, allowed: frozenset[str]) -> bool:
@@ -1162,11 +1175,11 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         errors.append(project_exclusions_error)
     allowed_exclusions = EXCLUDED_COMMAND_ALLOWLIST | project_exclusions
     for entry in sandbox.get("excludedCommands", []) or []:
-        if isinstance(entry, str) and _is_direct_uv_vetted_ops_launch(entry):
+        if isinstance(entry, str) and (launcher_form := _direct_uv_launch(entry)):
             errors.append(
-                f"sandbox.excludedCommands: {entry!r} starts vetted-ops through uv directly, which "
+                f"sandbox.excludedCommands: {entry!r} starts its tool through uv directly, which "
                 "runs it from the sandbox-writable ~/.cache/uv; exclude the launcher form "
-                f"'{VETTED_OPS_LAUNCHER} <entry-point> *' instead (docs/designs/2026-12-08-vetted-ops-uv-cache.md)"
+                f"{launcher_form!r} instead (docs/designs/2026-12-08-vetted-ops-uv-cache.md)"
             )
         elif isinstance(entry, str) and not _is_allowed_exclusion(entry, allowed_exclusions):
             errors.append(
@@ -1376,6 +1389,11 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
         errors.extend(_vetted_op_read_rules(perms, ask, deny, excluded))
         errors.extend(_vetted_op_writes_prompt(perms, ask, excluded))
         errors.extend(_cve_tool_prompts(perms, ask, deny, excluded))
+        errors.extend(
+            _launcher_cache_errors(
+                [r for r in [*(perms.get("allow", []) or []), *ask, *excluded] if isinstance(r, str)], deny
+            )
+        )
         if "Bash(gh *)" in ask:
             errors.append(
                 "permissions.ask: must not contain 'Bash(gh *)' (ask beats allow "
@@ -1511,16 +1529,21 @@ def _vetted_op_read_rules(
                 f"permissions.deny: must contain {required!r} "
                 "(tamper protection for the vetted-ops catalogue, fixed path and policy)"
             )
-    if (
-        any("/launcher/vetted-op" in c for c in [*bash_rules, *excluded])
-        and VETTED_OPS_UV_CACHE_DENY not in deny
-    ):
-        errors.append(
-            f"permissions.deny: must contain {VETTED_OPS_UV_CACHE_DENY!r} where the vetted-ops launcher is "
-            "configured (the launcher runs uv on the protected cache under it; a cache the sandbox can "
-            "write lets a sandboxed command change what the dispatcher runs outside it)"
-        )
     return errors
+
+
+def _launcher_cache_errors(rules: list[str], deny: set[str]) -> list[str]:
+    """Any launcher in the rules needs its uv cache out of the sandbox's reach."""
+    launchers = [base for base in LAUNCHER_FORMS if any(f"{base}/launcher/" in rule for rule in rules)]
+    if not launchers or VETTED_OPS_UV_CACHE_DENY in deny:
+        return []
+    return [
+        (
+            f"permissions.deny: must contain {VETTED_OPS_UV_CACHE_DENY!r} where a launcher is configured "
+            f"({', '.join(launchers)}): it runs uv on the protected cache under that directory, and a cache "
+            "the sandbox can write lets a sandboxed command change what runs outside it"
+        )
+    ]
 
 
 def _vetted_op_writes_prompt(perms: dict[str, Any], ask: set[str], excluded: list[str]) -> list[str]:

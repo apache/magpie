@@ -172,7 +172,7 @@ def test_tracker_link_per_backend() -> None:
 def test_cve_tool_command_quotes_each_raw_argument() -> None:
     command = cve_tool.command({}, "push", "--cve-id", "CVE-2026-1", "--json-file", "/s/my file.json")
     assert command == (
-        "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool push --cve-id CVE-2026-1 --json-file '/s/my file.json'"
+        "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool push --cve-id CVE-2026-1 --json-file '/s/my file.json'"
     )
 
 
