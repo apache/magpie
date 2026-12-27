@@ -439,6 +439,35 @@ def test_a_submodules_own_config_is_not_followed(repo: Path, home: Path, program
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("variable", ["clean", "process"])
+def test_a_filter_with_an_empty_name_ends_the_check(
+    repo: Path, home: Path, program: tuple[str, Path], variable: str
+) -> None:
+    script, marker = program
+    attribute(repo, "* filter=")
+    git(repo, "config", f"filter..{variable}", script)
+    touch(repo / "skills" / "demo" / "SKILL.md")
+    grow(repo)
+    assert findings(repo) == []
+    assert not marker.exists()
+
+
+def test_a_filter_with_an_empty_name_in_the_users_own_config_is_switched_off(
+    repo: Path, home: Path, program: tuple[str, Path]
+) -> None:
+    script, marker = program
+    (home / ".gitconfig").write_text(f'[filter ""]\n\tclean = {script}\n\trequired = true\n')
+    attribute(repo, "*.bin filter=")
+    (repo / "data.bin").write_text("data")
+    git(repo, "add", "data.bin")
+    git(repo, "commit", "-q", "-m", "data")
+    marker.unlink(missing_ok=True)
+    touch(repo / "data.bin")
+    grow(repo)
+    assert [f["path"] for f in codes(repo)] == ["AGENTS.md"]
+    assert not marker.exists()
+
+
 def test_the_environment_names_no_program_or_other_repository(
     repo: Path, home: Path, tmp_path: Path, program: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

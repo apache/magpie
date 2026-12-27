@@ -106,15 +106,15 @@ _GIT_PINS = (
 #: The scopes the tree itself sets, as `git config --show-scope` names them; a
 #: file one of them includes has the scope of the file that includes it.
 _TREE_SCOPES = frozenset({"local", "worktree"})
-_FILTER_KEY = re.compile(r"filter\.(.+)\.(?:clean|smudge|process|required)", re.I | re.S)
+_FILTER_KEY = re.compile(r"filter\.(.*)\.(?:clean|smudge|process|required)", re.I | re.S)
 #: Keys that end the check when the tree sets them: a filter driver, a remote
 #: git fetches missing objects from (a partial clone), and the programs a fetch
 #: runs that no pin switches off.  Keys the pins and options already cover
 #: (`core.hooksPath`, `diff.<name>.textconv`, `credential.helper`, ...) are
-#: common in ordinary repositories and do not.
+#: common in ordinary repositories and do not.  A name may be empty (`[filter ""]`).
 _TREE_KEY_ENDS_CHECK = re.compile(
-    r"filter\..+\.(?:clean|smudge|process)"
-    r"|extensions\.partialclone|remote\..+\.(?:promisor|partialclonefilter|uploadpack|receivepack)"
+    r"filter\..*\.(?:clean|smudge|process)"
+    r"|extensions\.partialclone|remote\..*\.(?:promisor|partialclonefilter|uploadpack|receivepack)"
     r"|core\.(?:gitproxy|alternaterefscommand)",
     re.I | re.S,
 )
