@@ -291,7 +291,7 @@ a confirmation in the personal layer is listed as not applied.
 Known limits of the cloud audit-logging reads:
 
 - A step the audit cannot establish stays UNKNOWN, never PASS or GAP: a read that was refused or never ran, a round limit reached, and an identity, environment or timeout a workflow names with an expression.
-- Azure Key Vaults cannot be named in the configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
+- A Key Vault not listed in `cloud.azure.key_vaults` (and in the policy's `[cloud.azure] key_vaults`) is not read, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN for it.
 - An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
 - The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
 - On AWS the audit reads the bucket policy of the trail's log bucket only, not of the buckets it publishes to: a statement that lets a CI identity delete objects, change the bucket policy or change the lifecycle rules is a GAP, no policy adds no grant, and an unreadable one is UNKNOWN.
@@ -459,8 +459,12 @@ repo_health:
     #     azure:
     #       subscriptions: ["00000000-0000-0000-0000-000000000000"]
     #       tenant: "00000000-0000-0000-0000-000000000000"
-    #       identities: []
+    #       identities:                       # a client ID, or a mapping read through the catalogue
+    #         - {client_id: "00000000-0000-0000-0000-000000000000", kind: app}
+    #         - {name: "ci-identity", kind: managed-identity, resource_group: "rg-ci"}
     #       storage: ["https://exampledocs.blob.core.windows.net/live"]
+    #       key_vaults:                       # resource IDs, also in the policy's [cloud.azure] key_vaults
+    #         - "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/example-kv"
 
     # Or, when CI reaches no cloud (the day you answered, YYYY-MM-DD):
     # cloud: none

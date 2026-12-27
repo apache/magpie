@@ -33,7 +33,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
 ## Where it lives
 
 - Design: [`docs/designs/2026-12-12-repo-hardening.md`](../../../docs/designs/2026-12-12-repo-hardening.md); the task list is the umbrella issue [apache/magpie#2885](https://github.com/apache/magpie/issues/2885).
-- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks, the AWS cloud step and the combined report have shipped; the Google Cloud and Azure adapters are not wired into the cloud step yet) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
+- Skills: `plugins/magpie-repo-health/skills/hardening-audit/` (`repo-hardening-audit`: configuration, selection, file checks, API checks, the cloud step for AWS, Google Cloud and Azure and the combined report have shipped) and `plugins/magpie-repo-health/skills/hardening-apply/` (`repo-hardening-apply`: the file changes, settings step, cloud configuration templates under `templates/cloud/` and cloud draft recipes under `recipes/cloud/` have shipped).
 - Catalogue, selection and checks: `tools/repo-hardening/` (`catalogue.toml`, its validator, `repo-hardening-select`, `repo-hardening-check-files` (#2934), `repo-hardening-check-api` (#2933), `repo-hardening-report` (#2935) and `repo-hardening-apply-settings` (#2943), with `templates/infra-ticket.tmpl` and `templates/admin-request.tmpl`).
   `yaml_subset.py` is the single standard-library reader for workflow, Dependabot, hook and `.asf.yaml` files (#2938).
 - File recipes: `tools/repo-hardening/src/repo_hardening/apply_files.py` (`repo-hardening-apply-files`), tested against the fixture repositories under `tools/repo-hardening/tests/fixtures/repos/`.
@@ -135,7 +135,7 @@ Once the family is adopted, the shared preflight suggests the audit on a schedul
   The contract evaluates H-CL-01 through H-CL-08 from normalized records; H-CL-09 through H-CL-12 are checked from the infrastructure code by `repo-hardening-check-files`, H-CL-11 finding a GAP for a root module with no remote state backend and leaving the backend's locking, versioning, encryption and identity access to confirm (#3036).
   It also evaluates the audit-logging measures H-CL-13 to H-CL-15 from an audit-logging record each adapter builds from the trail, sink, diagnostic-setting and log-storage reads (CloudTrail on AWS, log sinks, buckets, exclusions and the inherited audit configuration on Google Cloud, diagnostic settings and storage immutability on Azure).
   Logging run from another account, project or subscription is UNKNOWN naming that owner, confirmable; a permission of an in-scope CI identity that can disable, narrow or redirect the logging is still a GAP; each log class needs one intact, locked copy.
-  The audit reads only the log storage the vetted-ops policy lists (`[cloud.aws] buckets`, `[cloud.azure] storage_accounts`); Azure Key Vaults come from an adapter `key_vaults` argument that no project configuration sets yet.
+  The audit reads only the log storage the vetted-ops policy lists (`[cloud.aws] buckets`, `[cloud.azure] storage_accounts`); Azure Key Vaults come from `cloud.azure.key_vaults` in the project configuration (full resource IDs, also listed in the policy's `[cloud.azure] key_vaults`).
   When normalized records cannot establish a gap, a measure is UNKNOWN with the fact to confirm; a definite gap in readable data takes precedence over that uncertainty.
   H-CL-02 resolves and compares expected numeric IDs only for subjects carrying those claims; a numeric-only customized subject without an expected repository ID is UNKNOWN, while absent, unreadable or invalid expected IDs do not affect default `repo:` subjects.
   H-CL-03 and H-CL-04 compare normalized action text case-insensitively.
@@ -236,11 +236,7 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 
 ## Known gaps
 
-- **The audit runs only the AWS adapter.**
-  `repo-hardening-cloud` reads and evaluates AWS; the Google Cloud adapter reads its ancestor and bucket policies and credential lifetime itself through the catalogue, but the Azure adapter has shipped without being wired into it, and its inputs (identity details and storage resource groups) are not yet read or configured, so a run on Azure has no checked answer for them.
-  <!-- gap-closes-when: none (narrative) -->
 - **Limits of the cloud audit-logging reads.**
-  Azure Key Vaults cannot be named in the project configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
   An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
   On AWS only the trail's log bucket policy is read, not the policies of the buckets a project publishes to.
   <!-- gap-closes-when: none (narrative) -->

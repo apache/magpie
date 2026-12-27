@@ -286,8 +286,12 @@ repo_health:
     #     azure:
     #       subscriptions: ["00000000-0000-0000-0000-000000000000"]
     #       tenant: "00000000-0000-0000-0000-000000000000"
-    #       identities: []
+    #       identities:                       # a client ID, or a mapping read through the catalogue
+    #         - {client_id: "00000000-0000-0000-0000-000000000000", kind: app}
+    #         - {name: "ci-identity", kind: managed-identity, resource_group: "rg-ci"}
     #       storage: ["https://exampledocs.blob.core.windows.net/live"]
+    #       key_vaults:                       # resource IDs, also in the policy's [cloud.azure] key_vaults
+    #         - "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/example-kv"
 
     # Or, when CI reaches no cloud (the day you answered, YYYY-MM-DD):
     # cloud: none

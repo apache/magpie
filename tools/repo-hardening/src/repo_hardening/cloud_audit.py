@@ -178,12 +178,34 @@ def scopes(config: Mapping[str, Any], provider: str) -> tuple[str, ...]:
     return _strings(block.get(SCOPE_KEYS[provider])) if block is not None else ()
 
 
-def _azure_identities(block: Mapping[str, Any], scope: str) -> tuple[AzureIdentitySpec, ...]:
-    # A plain string names an Entra app registration by its client ID.
-    return tuple(
-        AzureIdentitySpec(id=identity, display_name=identity, scope=f"/subscriptions/{scope}")
-        for identity in _strings(block.get("identities"))
-    )
+def _azure_identities(
+    block: Mapping[str, Any], scope: str
+) -> tuple[AzureIdentitySpec | Mapping[str, str], ...]:
+    """The configured identities: a plain string names an Entra app registration by its client ID.
+
+    A mapping entry (`client_id` / `name`) goes to the adapter as it is: the
+    adapter resolves it with a catalogue read, so the plan asks for that read.
+    """
+    raw = block.get("identities")
+    found: list[AzureIdentitySpec | Mapping[str, str]] = []
+    for item in raw if isinstance(raw, list | tuple) else ():
+        if isinstance(item, str) and item.strip():
+            found.append(
+                AzureIdentitySpec(id=item.strip(), display_name=item.strip(), scope=f"/subscriptions/{scope}")
+            )
+        elif isinstance(item, Mapping):
+            found.append({str(key): str(value) for key, value in item.items()})
+    return tuple(found)
+
+
+def _storage_targets(provider: str, block: Mapping[str, Any]) -> tuple[str, ...]:
+    """The configured storage targets; an Azure URL is the storage account's name, which the reads take."""
+    targets = _strings(block.get("storage"))
+    if provider != "azure":
+        return targets
+    # A target that is no blob URL stays as it is: the adapter reports it Unknown before any read.
+    accounts = (account if isinstance(account := azure.storage_account_of(t), str) else t for t in targets)
+    return tuple(dict.fromkeys(accounts))
 
 
 def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: ReplayRunner) -> CloudAdapter:
@@ -215,7 +237,7 @@ def _replay(
     """The snapshot of one scope over the saved rounds *paths*, and the runner that recorded what is missing."""
     runner = ReplayRunner(SavedReads.load(paths, provider, scope), provider)
     adapter = build_adapter(provider, scope, config, runner)
-    storage = _strings((_block(config, provider) or {}).get("storage"))
+    storage = _storage_targets(provider, _block(config, provider) or {})
     return collect_snapshot(adapter, repo, storage), runner
 
 
@@ -435,6 +457,13 @@ _GCP_POOL = re.compile(
 )
 _GUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII)
 _AZURE_BLOB = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
+#: A Key Vault resource ID, as the vetted-ops policy's `[cloud.azure] key_vaults` accepts it.
+_AZURE_KEY_VAULT = re.compile(
+    r"/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+    r"/resourceGroups/[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]/providers/"
+    r"Microsoft\.KeyVault/vaults/[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]",
+    re.ASCII | re.IGNORECASE,
+)
 
 _CATALOGUES = {
     "aws": aws.CATALOGUE_OPERATIONS,
@@ -587,9 +616,18 @@ def _suggest_azure(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) ->
         block["identities"] = clients
     if not _all_named(logins, "client-id", _GUID):
         missing.append("identities")
-    missing.append("key_vaults")
+    # The policy stores the resource IDs lower-cased.
+    vaults = _unique(
+        [v.lower() for v in _strings(existing.get("key_vaults")) if _AZURE_KEY_VAULT.fullmatch(v)]
+    )
+    if not vaults:
+        missing.append("key_vaults")
     accounts = _unique(
-        [m.group(1) for target in _strings(existing.get("storage")) if (m := _AZURE_BLOB.fullmatch(target))]
+        [
+            account
+            for target in _strings(existing.get("storage"))
+            if "://" in target and isinstance(account := azure.storage_account_of(target), str)
+        ]
     )
     lines = ["[cloud.azure]"]
     lines.append(
@@ -607,7 +645,14 @@ def _suggest_azure(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) ->
         if accounts
         else _marker("storage_accounts", "the storage account names")
     )
-    lines.append(_marker("key_vaults", "the Key Vault names, once the policy accepts them"))
+    lines.append(
+        f"key_vaults = {_toml_list(vaults)}"
+        if vaults
+        else _marker(
+            "key_vaults",
+            "the Key Vault resource IDs, /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<name>",
+        )
+    )
     return block, lines, missing
 
 

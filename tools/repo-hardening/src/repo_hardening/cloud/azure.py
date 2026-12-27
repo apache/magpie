@@ -57,12 +57,16 @@ CATALOGUE_OPERATIONS = frozenset(
         "az-monitor-diagnostic-settings-list",
         "az-storage-account-show",
         "az-storage-container-immutability-policy-show",
+        "az-ad-app-show",
+        "az-identity-show",
     }
 )
 
 _SUBSCRIPTION_SETTINGS = "az-monitor-diagnostic-settings-subscription-list"
 _RESOURCE_SETTINGS = "az-monitor-diagnostic-settings-list"
 _ACCOUNT_SHOW = "az-storage-account-show"
+_APP_SHOW = "az-ad-app-show"
+_IDENTITY_SHOW = "az-identity-show"
 _CONTAINER_POLICY = "az-storage-container-immutability-policy-show"
 
 # Every activity-log category; H-CL-13 needs each one sent to a storage account.
@@ -302,6 +306,25 @@ def _is_known_read_only_role(role_name: str) -> bool:
     return any(lowered == suffix or lowered.endswith(f" {suffix}") for suffix in _READ_ONLY_SUFFIXES)
 
 
+_BLOB_URL = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
+
+
+def storage_account_of(target: str) -> str | Unknown:
+    """The storage account a target names: a bare name, or the account of a `https://<account>.blob.core.windows.net` URL.
+
+    The URL's scheme and host are matched ignoring case; any other URL is Unknown.
+    """
+    target = target.strip()
+    if "://" not in target:
+        return target
+    scheme, rest = target.split("://", 1)
+    host, slash, path = rest.partition("/")
+    match = _BLOB_URL.fullmatch(f"{scheme.lower()}://{host.lower()}{slash}{path}")
+    if match is None:
+        return Unknown(f"{target} is not a <account>.blob.core.windows.net URL")
+    return match.group(1)
+
+
 @dataclass(frozen=True)
 class AzureIdentitySpec:
     """Known Azure identity metadata passed into :class:`AzureAdapter`."""
@@ -320,7 +343,7 @@ class AzureAdapter:
     def __init__(
         self,
         *,
-        identities: Sequence[AzureIdentitySpec] = (),
+        identities: Sequence[AzureIdentitySpec | Mapping[str, str]] = (),
         storage_resource_groups: Mapping[str, str] | None = None,
         scope: str | None = None,
         runner: AzureRunner | None = None,
@@ -328,8 +351,11 @@ class AzureAdapter:
         repository_owner_id: str | None = None,
         key_vaults: Sequence[str] = (),
     ) -> None:
-        self._identities = {spec.id: spec for spec in identities}
-        self._storage_rgs = dict(storage_resource_groups or {})
+        # A spec is used as passed; a mapping entry (`client_id` / `name`) is resolved by a read on first use.
+        self._entries = tuple(identities)
+        self._resolved: tuple[dict[str, AzureIdentitySpec], list[Unknown]] | None = None
+        # `None` means the groups are not passed: each is read from the storage account.
+        self._storage_rgs = None if storage_resource_groups is None else dict(storage_resource_groups)
         self._scope = scope
         self._runner = runner or default_azure_runner
         self._repository_id = repository_id
@@ -338,6 +364,84 @@ class AzureAdapter:
         self._key_vaults = tuple(vault.strip() for vault in key_vaults if vault.strip())
         self._discovered: tuple[CiIdentity, ...] | Unknown | None = None
         self._audit_reads: dict[tuple[str, tuple[tuple[str, str], ...]], Any] = {}
+
+    @property
+    def _identities(self) -> dict[str, AzureIdentitySpec]:
+        return self._resolve()[0]
+
+    def _resolve(self) -> tuple[dict[str, AzureIdentitySpec], list[Unknown]]:
+        if self._resolved is None:
+            specs: dict[str, AzureIdentitySpec] = {}
+            failures: list[Unknown] = []
+            for entry in self._entries:
+                spec = entry if isinstance(entry, AzureIdentitySpec) else self._spec_from_entry(entry)
+                if isinstance(spec, Unknown):
+                    failures.append(spec)
+                else:
+                    specs[spec.id] = spec
+            self._resolved = (specs, failures)
+        return self._resolved
+
+    def _spec_from_entry(self, entry: Mapping[str, str]) -> AzureIdentitySpec | Unknown:
+        """The identity a configured `client_id` or `name` entry names, from a catalogue read; never a guessed ID."""
+        if not self._scope or not self._scope.strip():
+            return Unknown("no subscription is selected to resolve the configured Azure identities")
+        subscription = f"/subscriptions/{self._scope.strip().strip('/').removeprefix('subscriptions/')}"
+        kind = entry.get("kind")
+        if kind == "app" and entry.get("client_id"):
+            client_id = str(entry["client_id"])
+            raw = self._call(_APP_SHOW, {"client_id": client_id})
+            if isinstance(raw, Unknown):
+                return Unknown(f"{_APP_SHOW} {client_id}: {raw.reason}")
+            app_id = raw.get("appId") if isinstance(raw, Mapping) else None
+            if not isinstance(app_id, str) or app_id.lower() != client_id.lower():
+                return Unknown(
+                    f"{_APP_SHOW} {client_id}: output could not be parsed or names another application"
+                )
+            name = raw.get("displayName")
+            # `az role assignment list --assignee` takes the application ID, so the app object ID is not needed.
+            return AzureIdentitySpec(
+                id=app_id,
+                display_name=name if isinstance(name, str) and name else app_id,
+                scope=subscription,
+                kind="app",
+                assignee=app_id,
+            )
+        if kind == "managed-identity" and entry.get("name") and entry.get("resource_group"):
+            name, group = str(entry["name"]), str(entry["resource_group"])
+            raw = self._call(_IDENTITY_SHOW, {"identity": name, "resource_group": group})
+            if isinstance(raw, Unknown):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: {raw.reason}")
+            if not isinstance(raw, Mapping):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: output could not be parsed")
+            resource_id, principal = raw.get("id"), raw.get("principalId")
+            if not (
+                isinstance(resource_id, str) and resource_id and isinstance(principal, str) and principal
+            ):
+                return Unknown(f"{_IDENTITY_SHOW} {name}: output has no resource ID or principal ID")
+            return AzureIdentitySpec(
+                id=resource_id,
+                display_name=name,
+                scope=f"{subscription}/resourceGroups/{group}",
+                kind="managed-identity",
+                resource_group=group,
+                assignee=principal,
+            )
+        return Unknown(
+            f"the configured Azure identity {dict(entry)!r} is neither an app (client_id) nor a managed identity (name, resource_group)"
+        )
+
+    def _storage_group(self, target: str) -> str | Unknown:
+        """The resource group of storage account *target*: the passed one, else the account's own `resourceGroup`."""
+        if self._storage_rgs is not None:
+            return self._storage_rgs.get(target, "")
+        raw = self._audit_read(_ACCOUNT_SHOW, storage_account=target)
+        if isinstance(raw, AzureCommandError):
+            return Unknown(f"{_ACCOUNT_SHOW} {target}: {raw}")
+        group = raw.get("resourceGroup") if isinstance(raw, Mapping) else None
+        if not isinstance(group, str) or not group:
+            return Unknown(f"{_ACCOUNT_SHOW} {target}: output has no resourceGroup")
+        return group
 
     def _call(self, op: str, params: Mapping[str, str]) -> Any | Unknown:
         if op not in CATALOGUE_OPERATIONS:
@@ -380,8 +484,11 @@ class AzureAdapter:
         return result
 
     def _discover(self, repo: str) -> tuple[CiIdentity, ...] | Unknown:
+        specs, failures = self._resolve()
+        if failures:
+            return failures[0] if len(failures) == 1 else Unknown("; ".join(f.reason for f in failures))
         discovered: list[CiIdentity] = []
-        for spec in self._identities.values():
+        for spec in specs.values():
             creds = self._federated_credentials(spec)
             if isinstance(creds, Unknown):
                 return creds
@@ -531,7 +638,13 @@ class AzureAdapter:
         )
 
     def get_storage_protection(self, target: str) -> MaybeUnknown[StorageProtection]:
-        resource_group = self._storage_rgs.get(target, "")
+        account = storage_account_of(target)
+        if isinstance(account, Unknown):
+            return account
+        target = account
+        resource_group = self._storage_group(target)
+        if isinstance(resource_group, Unknown):
+            return resource_group
         if not resource_group:
             return NOT_CONFIGURED
         raw = self._call(
@@ -717,7 +830,13 @@ class AzureAdapter:
         return self._settings(_RESOURCE_SETTINGS, resource=resource)
 
     def _blob_service(self, target: str, subscription: str | Unknown) -> str | Unknown:
-        resource_group = self._storage_rgs.get(target, "")
+        account = storage_account_of(target)
+        if isinstance(account, Unknown):
+            return account
+        target = account
+        resource_group = self._storage_group(target)
+        if isinstance(resource_group, Unknown):
+            return resource_group
         if not resource_group:
             return Unknown(f"publishing target {target!r} has no storage resource group configured")
         if isinstance(subscription, Unknown):
