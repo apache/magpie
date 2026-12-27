@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -136,6 +136,17 @@
 # keep correct.
 
 set -u
+# Commands come from the system and package-manager directories only,
+# whatever PATH the session has. One that is not there drops its segment.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
+
+# The launcher is started from the path it is installed at. It looks uv up on
+# PATH, so it also gets the places uv is installed to, after the system's own.
+run_launcher() {
+    PATH="$PATH:$HOME/.local/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.cargo/bin:$HOME/.nix-profile/bin" \
+        "$HOME/.local/bin/magpie-python" "$@"
+}
 
 # For every git below: a partial clone fetches no missing object (the empty
 # protocol list says the same to a git that does not know the first variable),
@@ -155,7 +166,7 @@ input=$(cat)
 # write, and starts `-c` with -P, so a json.py planted in the session's
 # directory is never imported. Without it, this degrades to silence like any
 # other missing input.
-parsed=$(printf '%s' "$input" | magpie-python -c 'import json,sys
+parsed=$(printf '%s' "$input" | run_launcher -c 'import json,sys
 try:
     d = json.load(sys.stdin)
 except Exception:
@@ -479,7 +490,7 @@ default_mode=""
 # One Python start walks every candidate, in order: the launcher costs more
 # per start than python3 did, and the walk can read seven files. The same
 # walk reports the first `permissions.defaultMode` it meets (section 5b).
-v=$(magpie-python -c 'import json,sys
+v=$(run_launcher -c 'import json,sys
 en = au = dm = ""
 for f in sys.argv[1:]:
     try:
