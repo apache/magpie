@@ -424,7 +424,7 @@ def test_write_dispatcher_ask_rule_does_not_catch_the_read_dispatcher(baseline: 
     assert not [e for e in errors if "vetted-op-read" in e], errors
 
 
-CVE_TOOL = "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
+CVE_TOOL = "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"
 
 
 def test_baseline_excludes_and_asks_cve_tool(baseline: dict[str, Any]) -> None:
@@ -450,7 +450,7 @@ def test_excluded_cve_tool_without_ask_is_an_invariant_error(baseline: dict[str,
 @pytest.mark.parametrize("operation", ["fetch", "push", "publish", "check", "--tool vulnogram"])
 def test_allowed_cve_tool_is_an_invariant_error(baseline: dict[str, Any], operation: str) -> None:
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool {operation} *)"
+    rule = f"Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool {operation} *)"
     weakened["permissions"]["allow"].append(rule)
     errors = check_invariants(weakened)
     assert any("permissions.allow" in e and rule in e for e in errors), errors
@@ -462,7 +462,7 @@ def test_per_operation_cve_tool_asks_do_not_cover_the_exclusion(baseline: dict[s
     weakened = copy.deepcopy(baseline)
     weakened["permissions"]["ask"].remove(f"Bash({CVE_TOOL})")
     weakened["permissions"]["ask"] += [
-        f"Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool {op} *)"
+        f"Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool {op} *)"
         for op in ("allocate", "push", "publish", "fetch", "check", "setup", "which")
     ]
     errors = check_invariants(weakened)
@@ -634,7 +634,7 @@ def test_mid_entry_wildcard_in_excluded_commands_is_an_invariant_error(
 
 def test_adversarial_review_exclusion_names_the_stable_path(baseline: dict[str, Any]) -> None:
     entries = [e for e in baseline["sandbox"]["excludedCommands"] if "adversarial-review" in e]
-    assert entries == ["uvx --from ~/.claude/magpie/adversarial-review adversarial-review *"]
+    assert entries == ["~/.claude/magpie/adversarial-review/launcher/adversarial-review *"]
 
 
 def test_catch_all_gh_ask_rule_is_an_invariant_error(baseline: dict[str, Any]) -> None:
@@ -1991,3 +1991,37 @@ def test_switches_that_drop_a_whole_control_are_errors(baseline: dict[str, Any])
     errors = check_invariants(settings)
     assert any(e.startswith("disableAllHooks") for e in errors)
     assert any(e.startswith("sandbox.enableWeakerNestedSandbox") for e in errors)
+
+
+@pytest.mark.parametrize(
+    ("entry", "launcher"),
+    [
+        (
+            "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
+            "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+        ),
+        ("uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *", CVE_TOOL),
+        ("uv tool run --from /home/u/.claude/magpie/security-tools/cve-tool cve-tool *", CVE_TOOL),
+    ],
+)
+def test_a_direct_uv_exclusion_names_its_launcher(
+    baseline: dict[str, Any], entry: str, launcher: str
+) -> None:
+    weakened = copy.deepcopy(baseline)
+    weakened["sandbox"]["excludedCommands"].append(entry)
+    errors = check_invariants(weakened)
+    assert any(repr(entry) in e and repr(launcher) in e and "~/.cache/uv" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("tool", ["vetted-ops", "adversarial-review", "security-tools/cve-tool"])
+def test_each_launcher_needs_the_uv_cache_deny(baseline: dict[str, Any], tool: str) -> None:
+    weakened = copy.deepcopy(baseline)
+    for rules in (weakened["permissions"]["allow"], weakened["permissions"]["ask"]):
+        rules[:] = [r for r in rules if "/launcher/" not in r]
+    excluded = weakened["sandbox"]["excludedCommands"]
+    excluded[:] = [r for r in excluded if "/launcher/" not in r or f"/{tool}/launcher/" in r]
+    rule = "Edit(~/.local/share/apache-magpie/**)"
+    assert not [e for e in check_invariants(weakened) if rule in e]
+    weakened["permissions"]["deny"].remove(rule)
+    [error] = [e for e in check_invariants(weakened) if rule in e and "launcher is configured" in e]
+    assert f"~/.claude/magpie/{tool}" in error

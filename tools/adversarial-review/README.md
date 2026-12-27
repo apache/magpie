@@ -44,9 +44,9 @@ The package itself is stdlib-only.
 Always as one line, so the one sandbox exclusion matches:
 
 ```text
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --base origin/main --title "<PR title>" --body-file <body.md>
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target pr:123 --repo owner/name
+~/.claude/magpie/adversarial-review/launcher/adversarial-review detect
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --base origin/main --title "<PR title>" --body-file <body.md>
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --target pr:123 --repo owner/name
 ```
 
 Spell the path exactly so, with the literal `~`: the agent-guard [`vetted-ops-spelling`](../agent-guard/README.md#guards) guard refuses an expanded home path or a checkout path.
@@ -144,5 +144,5 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 ## Sandbox
 
 The reviewer CLIs need network access and their own credentials (`~/.codex`, `~/.copilot`, `~/.gemini/antigravity-cli`, `~/.pi/agent`, `~/.grok`, `~/.config/goose`, `~/.claude`), which the reference sandbox denies.
-The single-line `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …` form is what the sandbox exclusion names; `setup` installs it.
+The single-line `~/.claude/magpie/adversarial-review/launcher/adversarial-review …` form is what the sandbox exclusion names; `setup` installs it.
 The tool writes nothing to the repository: the brief and the schema live in a temporary directory that is removed afterwards.

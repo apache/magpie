@@ -382,7 +382,7 @@ def test_a_subagent_reads_its_parent_session(skills, tmp_path):
 
 def test_other_launches_are_not_checked(skills, tmp_path):
     t = write(tmp_path / "s.jsonl", skill_call("cve-allocate"))
-    review = "uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect --caller x"
+    review = "~/.claude/magpie/adversarial-review/launcher/adversarial-review detect --caller x"
     assert agent_guard.dispatch(review, transcript_path=t) is None
     assert agent_guard.dispatch("gh issue view 1", transcript_path=t) is None
 

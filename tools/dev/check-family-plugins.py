@@ -381,6 +381,15 @@ PLUGIN_LINKS = "tools/plugin-links.sh"
 # there it is the one of the system profile.
 _LINK_HOOK_BASH = "b=/bin/bash; [ -x $b ] || b=/run/current-system/sw/bin/bash; $b -p"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
+# The launchers of the tools that run outside the sandbox. Each has to work as a
+# single file, in whatever directory the tool was copied to, so the code they
+# share is copied into the others from the first one rather than sourced.
+VETTED_OPS_LAUNCHER = "tools/vetted-ops/launcher/vetted-op"
+ADVERSARIAL_REVIEW_LAUNCHER = "tools/adversarial-review/launcher/adversarial-review"
+CVE_TOOL_LAUNCHER = "tools/cve-tool/launcher/cve-tool"
+SHARED_LAUNCHERS = (ADVERSARIAL_REVIEW_LAUNCHER, CVE_TOOL_LAUNCHER)
+_LAUNCHER_BEGIN = "# --- BEGIN shared launcher code ---\n"
+_LAUNCHER_END = "# --- END shared launcher code ---\n"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
 # Adversarial review runs other models' CLIs outside the sandbox (they need
@@ -516,8 +525,43 @@ USER_SCOPE_SCRIPTS = (
 CONTAINER_GATEWAY_PACKAGE = "tools/container-gateway/src/container_gateway"
 
 
+def _launcher_parts(path: str) -> tuple[str, str, str]:
+    """A launcher's text before, inside and after its shared section."""
+    text = Path(path).read_text(encoding="utf-8")
+    if text.count(_LAUNCHER_BEGIN) != 1 or text.count(_LAUNCHER_END) != 1:
+        raise ValueError(f"{path}: needs one pair of 'shared launcher code' markers")
+    before, _, rest = text.partition(_LAUNCHER_BEGIN)
+    shared, _, after = rest.partition(_LAUNCHER_END)
+    return before, shared, after
+
+
+def sync_launchers(*, write: bool) -> list[str]:
+    """Copy the shared section of the vetted-op launcher into the others, or report drift."""
+    errors: list[str] = []
+    try:
+        shared = _launcher_parts(VETTED_OPS_LAUNCHER)[1]
+        for path in SHARED_LAUNCHERS:
+            before, have, after = _launcher_parts(path)
+            if have == shared:
+                continue
+            if write:
+                Path(path).write_text(
+                    before + _LAUNCHER_BEGIN + shared + _LAUNCHER_END + after, encoding="utf-8"
+                )
+            else:
+                errors.append(f"{path}: its shared section differs from {VETTED_OPS_LAUNCHER} (run --fix)")
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+    return errors
+
+
 def _security_tool_copies() -> dict[str, str]:
-    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK, PLUGIN_LINKS: PLUGIN_LINKS}
+    copies = {
+        SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK,
+        PLUGIN_LINKS: PLUGIN_LINKS,
+        # A directory, so the copy keeps the launcher's mode.
+        "tools/cve-tool/launcher": "tools/cve-tool/launcher",
+    }
     for tool, package in SECURITY_TOOLS.items():
         for part in (f"src/{package}", "pyproject.toml", "README.md"):
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
@@ -684,7 +728,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         # The entry points skills invoke, and the hook that keeps the fixed paths
         # permission rules name (~/.claude/magpie/vetted-ops, ~/.claude/magpie/skill-lock)
         # on this version.
-        "must_resolve": (VETTED_OPS_ENTRY, SKILL_LOCK_ENTRY, VETTED_OPS_LINK_HOOK),
+        "must_resolve": (VETTED_OPS_ENTRY, SKILL_LOCK_ENTRY, VETTED_OPS_LINK_HOOK, VETTED_OPS_LAUNCHER),
         "hook_config": {
             "description": "Apache Magpie vetted operations",
             "hooks": {
@@ -715,6 +759,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         "must_resolve": (
             "tools/security-management/src/security_management/cli.py",
             SECURITY_TOOLS_LINK_HOOK,
+            CVE_TOOL_LAUNCHER,
         ),
         "hook_config": {
             "description": "Apache Magpie security tools",
@@ -753,6 +798,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             ADVERSARIAL_REVIEW_ENTRY,
             "commands/adversarial-review.md",
             ADVERSARIAL_REVIEW_LINK_HOOK,
+            ADVERSARIAL_REVIEW_LAUNCHER,
         ),
         "hooks": {
             "SessionStart": [
@@ -1120,6 +1166,8 @@ def check_substrate(name: str, shared: dict) -> list[str]:
                 else "the tool's entry point names it, so every call would fail to start"
             )
             errors.append(f"{name}: {pdir / rel} does not resolve — {consequence}")
+        elif rel in (VETTED_OPS_LAUNCHER, *SHARED_LAUNCHERS) and not os.access(pdir / rel, os.X_OK):
+            errors.append(f"{name}: {pdir / rel} is not executable, so the command skills run cannot start")
     return errors
 
 
@@ -1879,6 +1927,7 @@ def check(fam: dict[str, set[str]]) -> list[str]:
     shared, meta_errs = root_metadata()
     errors += meta_errs
     errors += check_icons(fam)
+    errors += sync_launchers(write=False)
 
     # 0) Every ecosystem manifest mirrors pyproject.toml's version.
     version, verr = pyproject_version()
@@ -2089,6 +2138,11 @@ def unowned_entries(pdir: Path) -> list[str]:
 def fix(fam: dict[str, set[str]]) -> int:
     if copy_errs := family_copy_source_errors():
         for e in copy_errs:
+            print(f"  - {e}", file=sys.stderr)
+        return 1
+
+    if launcher_errs := sync_launchers(write=True):
+        for e in launcher_errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
 

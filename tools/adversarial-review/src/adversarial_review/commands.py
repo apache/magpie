@@ -24,7 +24,7 @@ invocation and present the report. The reviewer list is never written into a
 command; the tool reads the configured one, and skips the harness's own model.
 
 Claude Code's invocation is always spelled
-`uvx --from ~/.claude/magpie/adversarial-review …`, unquoted and with a literal
+`~/.claude/magpie/adversarial-review/launcher/adversarial-review …`, unquoted and with a literal
 `~`: that is the exact form the sandbox exclusion names, and a quoted or
 expanded path would silently stay sandboxed, where the reviewer CLIs cannot read
 their credentials. The path is a link the plugin's SessionStart hook points at
@@ -37,6 +37,8 @@ bakes a version in, so a plugin upgrade leaves every command valid.
 HARNESSES = ("claude", "codex", "antigravity", "pi", "goose", "copilot")
 PLUGIN_DIR = "~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review"
 STABLE_PATH = "~/.claude/magpie/adversarial-review"
+# Starts the tool with uv on a cache a sandboxed command cannot write.
+LAUNCHER = "launcher/adversarial-review"
 DESCRIPTION = "Adversarial review of this change by other models (Apache Magpie)"
 _FRONTMATTER = (
     "---\n"
@@ -76,11 +78,11 @@ _OTHER_VERSION = (
 
 
 def _invocation(plugin_dir: str) -> str:
-    return f"uvx --from {plugin_dir}/<version>/tools/adversarial-review adversarial-review run"
+    return f"{plugin_dir}/<version>/tools/adversarial-review/{LAUNCHER} run"
 
 
 def _stable_invocation() -> str:
-    return f"uvx --from {STABLE_PATH} adversarial-review run"
+    return f"{STABLE_PATH}/{LAUNCHER} run"
 
 
 def render(harness: str, plugin_dir: str = PLUGIN_DIR) -> tuple[str, str]:

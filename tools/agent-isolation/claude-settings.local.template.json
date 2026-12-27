@@ -3,8 +3,8 @@
   "sandbox": {
     "excludedCommands": [
       "gh *",
-      "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
-      "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *",
+      "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+      "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *",
       "~/.claude/scripts/magpie-run-evals.sh *"
     ],
     "filesystem": {

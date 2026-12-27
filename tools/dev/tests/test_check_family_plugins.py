@@ -1550,3 +1550,31 @@ def test_materialize_family_plugins_cli(tmp_path, monkeypatch, capsys):
 
     with pytest.raises(SystemExit):
         mod.main(["--fix", "--materialize-dir", str(out)])
+
+
+def test_the_launchers_share_one_section_and_drift_is_repaired(tmp_path, monkeypatch):
+    for path in (mod.VETTED_OPS_LAUNCHER, *mod.SHARED_LAUNCHERS):
+        (tmp_path / path).parent.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / path, tmp_path / path)
+    monkeypatch.chdir(tmp_path)
+    assert mod.sync_launchers(write=False) == []
+    changed = tmp_path / mod.SHARED_LAUNCHERS[0]
+    good = changed.read_text(encoding="utf-8")
+    changed.write_text(good.replace('export UV_CACHE_DIR="$cache_real"\n', ""), encoding="utf-8")
+    [error] = mod.sync_launchers(write=False)
+    assert mod.SHARED_LAUNCHERS[0] in error and "--fix" in error
+    assert mod.sync_launchers(write=True) == []
+    assert changed.read_text(encoding="utf-8") == good
+    assert os.access(changed, os.X_OK)
+    changed.write_text("#!/bin/sh\n", encoding="utf-8")
+    [error] = mod.sync_launchers(write=True)
+    assert "markers" in error
+
+
+def test_the_packaged_launchers_are_executable():
+    for plugin, path in (
+        ("magpie-vetted-ops", mod.VETTED_OPS_LAUNCHER),
+        ("magpie-adversarial-review", mod.SHARED_LAUNCHERS[0]),
+        ("magpie-security-tools", mod.SHARED_LAUNCHERS[1]),
+    ):
+        assert os.access(REPO_ROOT / "plugins" / plugin / path, os.X_OK), path

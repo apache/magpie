@@ -220,7 +220,7 @@ before the PR is created, through one shared block.
   limit is not set by the tool.
 - **One invocation spelling.** In Claude Code every generated command, the
   shared block and code review's copy invoke
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`,
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`,
   unquoted with a literal `~`, the only form the sandbox exclusion matches
   (#1578).
   That path is a fixed link the plugin's `SessionStart` hook
@@ -270,7 +270,7 @@ before the PR is created, through one shared block.
   command without opening a PR.
 - **Standalone resolution.** Like `tools/vetted-ops`, the project declares no
   workspace `dev` group, because it runs as
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`, where
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`, where
   the workspace root does not exist.
 
 ## Out of scope

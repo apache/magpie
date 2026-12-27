@@ -43,9 +43,9 @@
 #
 # It also keeps ~/.claude/magpie/security-tools pointing at the plugin's own
 # tools/ in the plugin cache. That is the fixed path the secure setup excludes
-# `cve-tool` from the sandbox on (`uvx --from
-# ~/.claude/magpie/security-tools/cve-tool cve-tool …`), since cve-tool needs
-# the CVE tool's session under ~/.config/apache-magpie. It names the whole
+# `cve-tool` from the sandbox on
+# (`~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool …`), since cve-tool
+# needs the CVE tool's session under ~/.config/apache-magpie. It names the whole
 # tools/ directory because cve-tool's dependencies are sibling tools found by
 # relative path. Unlike the writable copy above, the plugin cache and
 # ~/.claude/magpie are denied to the agent's edits, so the code that runs
@@ -173,6 +173,8 @@ unsafe_parent() {
 source "$(dirname "${BASH_SOURCE[0]}")/../../plugin-links.sh"
 version="$(plugin_version "$root")"
 [ -n "$version" ] || version="unversioned"
+# cve-tool's launcher runs uv with UV_CACHE_DIR pointed here.
+[ ! -d "$root/tools/cve-tool/launcher" ] || publish_uv_cache cve-tool "$version"
 stable_dir="$HOME/.claude/magpie"
 stable="$stable_dir/security-tools"
 if unsafe_parent "$stable_dir"; then
