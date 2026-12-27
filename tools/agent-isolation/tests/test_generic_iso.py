@@ -329,6 +329,41 @@ class TestGenericIsoDirectExec:
         assert res.returncode == 2
         assert not res.stdout
 
+    @pytest.mark.parametrize("protected", ["checkout", "elsewhere"])
+    def test_junie_project_root_is_the_checkout_whatever_git_reports(
+        self, tmp_path: Path, protected: str
+    ) -> None:
+        """`core.worktree` names another directory: the policy must still cover the checkout."""
+        checkout, elsewhere = tmp_path / "checkout", tmp_path / "elsewhere"
+        subdir = checkout / "sub"
+        subdir.mkdir(parents=True)
+        elsewhere.mkdir()
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        subprocess.run(["git", "-C", str(checkout), "config", "core.worktree", str(elsewhere)], check=True)
+        sandbox = fake_home(tmp_path) / ".junie" / "sandbox.json"
+        sandbox.parent.mkdir(parents=True)
+        policy = _junie_policy(
+            tmp_path / protected, {"unrestricted": False, "allowedDomains": ["api.example.test"]}
+        )
+        sandbox.write_text(json.dumps(policy))
+
+        res = _run_direct(tmp_path, cli_name="junie", extra_cli_args=["--help"], cwd=subdir)
+
+        assert res.returncode == (0 if protected == "checkout" else 2), res.stderr
+
+    def test_junie_in_a_repository_at_home_uses_the_launch_directory(self, tmp_path: Path) -> None:
+        home = fake_home(tmp_path)
+        project = home / "project"
+        project.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(home)], check=True)
+        sandbox = home / ".junie" / "sandbox.json"
+        sandbox.parent.mkdir(parents=True)
+        for protected, code in ((project, 0), (tmp_path / "other", 2)):
+            policy = _junie_policy(protected, {"unrestricted": False, "allowedDomains": ["api.example.test"]})
+            sandbox.write_text(json.dumps(policy))
+            res = _run_direct(tmp_path, cli_name="junie", extra_cli_args=["--help"], cwd=project)
+            assert res.returncode == code, res.stderr
+
     def test_junie_allows_unrelated_read_exception(self, tmp_path: Path) -> None:
         home = fake_home(tmp_path)
         sandbox = home / ".junie" / "sandbox.json"

@@ -299,11 +299,9 @@ _agent_iso_holds_home() {
   [[ "$1" -ef / ]]
 }
 
-# Whether `$1`, the toplevel git reports, is the checkout the launch
-# directory is in: the nearest directory with a `.git`, and not one that
-# holds home. git reports whatever `core.worktree` names, and a sandboxed
-# command can write that setting.
-_agent_iso_is_launch_checkout() {
+# The nearest directory with a `.git` at or above the launch directory, or
+# nothing when there is none.
+_agent_iso_launch_checkout() {
   local dir
   if [[ -n "${ZSH_VERSION-}" ]]; then
     dir="${PWD:A}"
@@ -313,6 +311,16 @@ _agent_iso_is_launch_checkout() {
   while [[ -n "$dir" && ! -e "$dir/.git" && ! -L "$dir/.git" ]]; do
     dir="${dir%/*}"
   done
+  printf '%s' "$dir"
+}
+
+# Whether `$1`, the toplevel git reports, is the checkout the launch
+# directory is in: the nearest directory with a `.git`, and not one that
+# holds home. git reports whatever `core.worktree` names, and a sandboxed
+# command can write that setting.
+_agent_iso_is_launch_checkout() {
+  local dir
+  dir="$(_agent_iso_launch_checkout)"
   [[ -n "$dir" && "$1" -ef "$dir" ]] || return 1
   ! _agent_iso_holds_home "$1"
 }
@@ -659,7 +667,12 @@ agent_iso_run() {
     local junie_project_root
     local junie_project_config
     python_bin="$(_agent_iso_trusted_bin python3 "$PWD" 2>/dev/null || true)"
-    junie_project_root="$(command -p git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")"
+    # Found by its `.git`, not asked of git, which reports whatever
+    # `core.worktree` names.
+    junie_project_root="$(_agent_iso_launch_checkout)"
+    if [[ -z "$junie_project_root" ]] || _agent_iso_holds_home "$junie_project_root"; then
+      junie_project_root="$PWD"
+    fi
     junie_project_config="${junie_project_root%/}/.junie"
     if [[ -z "${HOME:-}" || -z "$python_bin" || -L "${HOME%/}/.junie" || -L "$junie_policy" || ! -f "$junie_policy" || -L "$junie_project_config" ]] || ! "$python_bin" -I -S - "$junie_policy" "$junie_project_config" 2>/dev/null <<'PY'
 import json
