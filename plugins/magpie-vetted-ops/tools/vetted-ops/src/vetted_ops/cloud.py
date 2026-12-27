@@ -467,6 +467,13 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ("gcs_bucket",),
     ),
     CloudOp(
+        "gcp-storage-bucket-get-iam-policy",
+        "gcp",
+        "a bucket's IAM bindings, conditions included",
+        ("gcloud", "storage", "buckets", "get-iam-policy", "gs://{gcs_bucket}", *_GCP_SCOPE),
+        ("gcs_bucket",),
+    ),
+    CloudOp(
         "gcp-logging-sinks-list",
         "gcp",
         "log sinks of the project: destination, filter, exclusions, writer identity",
@@ -494,6 +501,20 @@ _CATALOGUE: tuple[CloudOp, ...] = (
             "get-ancestors-iam-policy",
             "{@project}",
             "--impersonate-service-account={@impersonate}",
+        ),
+    ),
+    CloudOp(
+        "gcp-org-policy-describe-lifetime-extension",
+        "gcp",
+        "the effective value of the service account credential lifetime extension constraint",
+        (
+            "gcloud",
+            "resource-manager",
+            "org-policies",
+            "describe",
+            "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
+            "--effective",
+            *_GCP_SCOPE,
         ),
     ),
     # ---- Azure -----------------------------------------------------------

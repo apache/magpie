@@ -934,6 +934,7 @@ def test_service_account_of_the_scope_project_is_accepted() -> None:
     [
         ("aws-s3api-get-bucket-versioning", "bucket", "someone-elses-bucket"),
         ("gcp-storage-bucket-describe", "gcs_bucket", "someone-elses-bucket"),
+        ("gcp-storage-bucket-get-iam-policy", "gcs_bucket", "someone-elses-bucket"),
         ("az-storage-blob-service-properties-show", "storage_account", "otheraccount"),
         ("az-storage-account-show", "storage_account", "otheraccount"),
         ("az-storage-container-immutability-policy-show", "storage_account", "otheraccount"),
@@ -956,6 +957,7 @@ def test_unlisted_storage_target_is_refused(name: str, param: str, value: str) -
     [
         "aws-s3api-get-object-lock-configuration",
         "gcp-storage-bucket-describe",
+        "gcp-storage-bucket-get-iam-policy",
         "az-storage-blob-service-properties-show",
         "az-storage-account-show",
         "az-storage-container-immutability-policy-show",
@@ -983,6 +985,40 @@ def test_bucket_policy_read_refuses_an_unlisted_bucket() -> None:
     op = cloud.OPS["aws-s3api-get-bucket-policy"]
     with pytest.raises(cloud.CloudError, match="is not listed"):
         cloud.build_argv(op, {"bucket": "someone-elses-bucket"}, _scope(op))
+
+
+def test_gcs_bucket_iam_read_builds() -> None:
+    op = cloud.OPS["gcp-storage-bucket-get-iam-policy"]
+    argv = cloud.build_argv(op, {"gcs_bucket": "example-docs-live"}, _scope(op))
+    assert argv[-5:] == [
+        "get-iam-policy",
+        "gs://example-docs-live",
+        f"--project={PROJECT}",
+        f"--impersonate-service-account={SA}",
+        "--format=json",
+    ]
+
+
+def test_gcs_bucket_iam_read_refuses_an_unlisted_bucket() -> None:
+    op = cloud.OPS["gcp-storage-bucket-get-iam-policy"]
+    with pytest.raises(cloud.CloudError, match="is not listed"):
+        cloud.build_argv(op, {"gcs_bucket": "someone-elses-bucket"}, _scope(op))
+
+
+def test_lifetime_constraint_is_fixed() -> None:
+    op = cloud.OPS["gcp-org-policy-describe-lifetime-extension"]
+    assert op.params == ()
+    argv = cloud.build_argv(op, {}, _scope(op))
+    assert argv[-8:] == [
+        "resource-manager",
+        "org-policies",
+        "describe",
+        "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
+        "--effective",
+        f"--project={PROJECT}",
+        f"--impersonate-service-account={SA}",
+        "--format=json",
+    ]
 
 
 @pytest.mark.parametrize(
