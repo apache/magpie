@@ -375,6 +375,7 @@ def _api_target(endpoint):
     if endpoint is None:
         return "pull"
     path = urllib.parse.unquote(endpoint.split("?", 1)[0].split("#", 1)[0])
+    path = re.sub(r"^https?://[^/]+/+(?:api/v3/+)?", "", path, flags=re.IGNORECASE)
     parts = [part for part in path.lower().split("/") if part]
     if not parts or ".." in parts:
         return "pull"
@@ -383,7 +384,11 @@ def _api_target(endpoint):
     collection = parts[-2] if len(parts) > 1 else ""
     if "pulls" in (parts[-1], collection) or any(c in collection for c in "$`"):
         return "pull"
-    if len(parts) == 1 and any(c in parts[0] for c in "$`"):
+    # A last part the shell completes can be `pulls` where the collection stands
+    # (`repos/o/r/$KIND`), or hold the rest of the path after it.
+    if any(c in parts[-1] for c in "$`") and (
+        len(parts) == 1 or (parts[0] in ("repos", "repositories") and len(parts) <= 4)
+    ):
         return "pull"
     return "issue" if collection == "issues" else None
 
