@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/tools/vetted-ops/hooks/link-stable-path.sh\"",
+            "command": "b=/bin/bash; [ -x $b ] || b=/run/current-system/sw/bin/bash; $b -p \"${CLAUDE_PLUGIN_ROOT}/tools/vetted-ops/hooks/link-stable-path.sh\"",
             "timeout": 10
           }
         ]
