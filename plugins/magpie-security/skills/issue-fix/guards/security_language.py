@@ -154,6 +154,11 @@ UNREADABLE = "\x00UNREADABLE_BODY_FILE\x00"
 _PR_MUTATION_RE = re.compile(r"\b(?:create|update|revert)PullRequest\b")
 # `--fill` and its variants, or `-f` alone or grouped with other switches.
 _FILL_RE = re.compile(r"--fill(-first|-verbose)?(=true)?|-[dew]*f[dew]*")
+
+# One issue's path, as `gh api` takes it; `gh` fills in `{owner}` and `{repo}`.
+_ISSUE_PATH_RE = re.compile(
+    r"/?repos/(\{owner\}|[A-Za-z0-9-]+)/(\{repo\}|[A-Za-z0-9._-]+)/issues/([1-9][0-9]*)"
+)
 _MANIFESTS = {}
 # Seconds all GitHub lookups of one command may take together.
 LOOKUP_BUDGET = 4.0
@@ -393,6 +398,18 @@ def _api_target(endpoint):
     return "issue" if collection == "issues" else None
 
 
+def _is_issue(ctx, endpoint):
+    """Whether GitHub says the issue at ``endpoint`` is no pull request. This runs
+    before the call is approved, so only a plain relative path of one issue is
+    looked up, never the endpoint as the call spells it."""
+    named = _ISSUE_PATH_RE.fullmatch(endpoint or "")
+    if named is None or {".", ".."} & set(named.groups()):
+        return False
+    owner, name, number = named.groups()
+    lookup = ["gh", "api", f"repos/{owner}/{name}/issues/{number}", "--jq", ".pull_request != null"]
+    return ctx.run(lookup) == "false"
+
+
 def _check_api(ctx):
     """The refusal for a `gh api` call that writes a pull request's text, or None."""
     read_endpoint = getattr(ctx, "gh_api_endpoint", None)
@@ -411,7 +428,7 @@ def _check_api(ctx):
     hits = sorted({hit for text in texts for hit in _hits(text)})
     if readable and not hits:
         return None
-    if target == "issue" and ctx.run(["gh", "api", endpoint, "--jq", ".pull_request != null"]) == "false":
+    if target == "issue" and _is_issue(ctx, endpoint):
         return None
     if ctx.override("MAGPIE_ALLOW_SECURITY_LANG"):
         return None
