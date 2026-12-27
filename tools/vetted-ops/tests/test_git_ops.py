@@ -2831,6 +2831,55 @@ def test_rebase_conflict_is_aborted_and_named(git: Git, policy: LocalPolicy, rep
     assert not (repo / ".git" / "rebase-merge").exists()
 
 
+@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
+@pytest.mark.parametrize("planted_in", ["git directory", "branch", "branch while undoing"])
+def test_a_conflict_never_checks_out_another_commit(
+    policy: LocalPolicy, repo: Path, operation: str, planted_in: str
+) -> None:
+    """Undoing goes back to the checked commit, whatever the git directory or the branch names by then."""
+    tip, onto = _diverged(repo, conflict=True)
+    _git(repo, "checkout", "-q", "-b", "other", "main")
+    planted = _commit(repo, "planted")
+    _git(repo, "checkout", "-q", "topic")
+    start = tip
+    if operation == "cherry-pick":
+        _redo_branch(repo, onto)
+        start = onto
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    plain = _runner(os.devnull)
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if planted_in == "branch while undoing":
+            if "--quit" in argv:
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+        elif operation in argv and done.returncode != 0:
+            if planted_in == "branch":
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+            else:
+                for name in ("rebase-merge/orig-head", "ORIG_HEAD"):
+                    if (repo / ".git" / name).exists():
+                        (repo / ".git" / name).write_text(planted + "\n")
+        return done
+
+    raced = Git(runner=racing, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "rebase":
+            _rebase(raced, policy, repo, onto, tip)
+        else:
+            _pick(raced, policy, repo, tip, onto)
+    assert not (repo / "planted").exists()
+    if planted_in != "git directory":
+        assert _git(repo, "rev-parse", f"refs/heads/{branch}") == planted
+        assert f"{branch} moved to {planted}" in caught.value.stderr
+        assert "by hand before running anything there" in caught.value.stderr
+    else:
+        assert f"still at {start}" in caught.value.stderr
+        assert _git(repo, "rev-parse", "HEAD") == start
+        assert _git(repo, "symbolic-ref", "HEAD") == f"refs/heads/{branch}"
+        assert _git(repo, "status", "--porcelain") == ""
+
+
 def test_rebase_refuses_a_branch_that_moved(git: Git, policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _commit(repo, "later")

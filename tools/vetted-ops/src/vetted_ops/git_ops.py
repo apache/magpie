@@ -2025,6 +2025,41 @@ def _require_on_base(
         raise GitRefused(f"{refusal}; the repository's history has been tampered with")
 
 
+def _undo_stopped(git: Git, worktree: Worktree, branch: str, tip: str, command: str) -> str:
+    """End a ``command`` that stopped on a conflict and go back to ``tip``; return what to tell the user.
+
+    ``--abort`` would check out the commit named in the git directory, or the
+    one the branch is at by then, and nothing checked those: this goes back to
+    ``tip``, which was checked. It does so on a detached HEAD, so a branch that
+    has moved stays where it is.
+    """
+    where = str(worktree.path)
+
+    def moved() -> str | None:
+        ref = git._call(worktree.path, "rev-parse", "--verify", f"refs/heads/{branch}")[1].stdout or ""
+        return None if ref.strip() == tip else ref.strip() or "no commit"
+
+    if at := moved():
+        return (
+            f"{branch} moved to {at}, so the {command} was not undone; {where!r} is mid-{command}, check it "
+            "by hand before running anything there"
+        )
+    for args in (
+        [command, "--quit"],
+        ["update-ref", "--no-deref", "HEAD", tip],
+        ["reset", "--hard", tip],
+        ["symbolic-ref", "HEAD", f"refs/heads/{branch}"],
+    ):
+        if git._call(worktree.path, *args)[1].returncode != 0:
+            return f"`git {' '.join(args)}` failed too; check {where!r} by hand before running anything there"
+    if at := moved():
+        return (
+            f"the {command} was aborted, but {branch} moved to {at} meanwhile; the files are those of {tip}, "
+            "check the branch by hand before running anything there"
+        )
+    return f"the {command} was aborted and {branch} is still at {tip}"
+
+
 def _conflicting_paths(git: Git, worktree: Worktree) -> list[str]:
     """The unmerged paths, from the index alone: comparing the working tree would enter a submodule."""
     records = (git._call(worktree.path, "ls-files", "--unmerged", "-z")[1].stdout or "").split("\0")
@@ -2114,13 +2149,8 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         paths = _conflicting_paths(git, worktree)
-        aborted = git._call(worktree.path, "rebase", "--abort")[1].returncode == 0
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = (
-            f"the rebase was aborted and {branch} is still at {previous}"
-            if aborted
-            else f"`git rebase --abort` failed too; {str(worktree.path)!r} is mid-rebase"
-        )
+        state = _undo_stopped(git, worktree, branch, previous, "rebase")
         raise GitFailed(
             argv,
             completed.returncode,
@@ -2230,13 +2260,8 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     argv, completed = git._call(worktree.path, *signing, *args)
     if completed.returncode != 0:
         paths = _conflicting_paths(git, worktree)
-        aborted = git._call(worktree.path, "cherry-pick", "--abort")[1].returncode == 0
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = (
-            f"the cherry-pick was aborted and {branch} is still at {previous}"
-            if aborted
-            else f"`git cherry-pick --abort` failed too; {str(worktree.path)!r} is mid-cherry-pick"
-        )
+        state = _undo_stopped(git, worktree, branch, previous, "cherry-pick")
         raise GitFailed(
             argv,
             completed.returncode,
