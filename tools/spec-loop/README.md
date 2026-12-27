@@ -26,6 +26,12 @@ picks its run convention:
   or `cursor-agent --print --force --trust --workspace … "<prompt>"`.
 - `antigravity` — `agy -p "<prompt>" --output-format …`, with `--effort`
   when `SPEC_LOOP_EFFORT` is set and never `--dangerously-skip-permissions`.
+- `freehand` — `freehand -p "<prompt>"`, with `--json` for the JSON output
+  formats and `--effort` when `SPEC_LOOP_EFFORT` is set. Freehand has no
+  built-in sandbox or approval prompt and the runner adds no `git push` / `gh`
+  deny; safety relies on the user-scope `pre_bash` hook (`agent-guard --freehand`)
+  in `~/.freehand/config.json` plus external OS/container isolation
+  ([Freehand runner notes](../../docs/adapters/harnesses/freehand.md#spec-loop-runner)).
 - `pi` — `pi -p "<prompt>"`, with `--mode json` for the JSON output formats
   and `--thinking` when `SPEC_LOOP_EFFORT` is set. Selected only by the exact
   agent name `pi`.
@@ -210,7 +216,7 @@ several checkouts of the same repository.
   (default `claude`; `codex`, `cursor`, `agy`, `pi`, `goose`, `opencode`, `kiro-cli`,
   and `grok` are first-class harnesses).
 - `SPEC_LOOP_HARNESS` — override the invocation convention when the CLI
-  name does not imply it (`claude`, `codex`, `cursor`, `antigravity`, `pi`,
+  name does not imply it (`claude`, `codex`, `cursor`, `antigravity`, `freehand`, `pi`,
   `goose`, `opencode`, `kiro`, or `grok`).
 - `SPEC_LOOP_MODEL` — model passed to the agent CLI. Defaults to `sonnet`
   for Claude; Codex/Cursor/Antigravity/Pi/Goose/OpenCode/Grok use their configured default
