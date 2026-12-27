@@ -157,7 +157,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label` and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. A `gh pr edit` without a number is checked on the current branch's pull request, the one `gh` edits. Fails closed when the target repository, the pull request or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). Text the guard cannot read is refused: a body from standard input (`--body-file -`), or a title or body `--fill` takes from the commit messages. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open, or a title or body `--fill` takes from the commit messages. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -751,8 +751,9 @@ A `.bat` or `.cmd` target is refused when an argument contains a character `cmd.
 
 Both modes use the same `evaluate()` core as the Claude Code and OpenCode
 adapters, so the guard decisions are identical regardless of which path you use.
-Both are **fail-open**: a guard glitch never hard-blocks the user (and `--exec`
+Both are **fail-open**: an error in the engine never hard-blocks the user (and `--exec`
 bounds any accidental wrapper recursion instead of looping forever).
+A [contributed guard](#contributing-guards) that raises refuses the command instead.
 
 Run the engine as `PYTHONPATH=<src> magpie-python -m agent_guard --check …` (or `--exec …`),
 where `<src>` is `tools/agent-guard/src` inside the framework checkout,
@@ -792,7 +793,8 @@ names.) A guard file is **import-free** — it defines:
   with its `upstream_repo` — the repository a `pr-add-label` or `pr-comment` write reaches,
   which the command line never names; found and authorised as the dispatcher
   finds it, so a `--policy-from` directory is checked against the operator's own
-  checkout list before anything in it is read), `ctx.opt(short, long)` (first value),
+  checkout list before anything in it is read), `ctx.words` (`argv` without the shell's redirections),
+  `ctx.gh_api_endpoint()`, `ctx.opt(short, long)` (last value),
   `ctx.opts(short, long)` (every value of a repeated flag), `ctx.gh_body(...)`,
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
@@ -806,6 +808,13 @@ names.) A guard file is **import-free** — it defines:
   Edit the vetted-ops file; `tools/dev/sync-policy-source.py` (and its
   pre-commit hook) carries it across.
 
+A relative path in `ctx.gh_body(...)`, `ctx.gh_input_json()` and `ctx.gh_api_posted_text()`
+is read from the directory the command runs in, following a `cd` earlier on the line and `env -C`.
+Where a `cd` may or may not have happened, the file must be readable in each possible directory.
+A file that cannot be read is reported as unreadable, never as empty text.
+
+A guard that raises refuses the command (`agent-guard[guard-error]`), naming the guard and the exception:
+its rule could not be checked.
 A guard file that fails to import is skipped (a broken contribution never breaks
 the shell). See `guards.d/no_verify_commit.py` for the template, and
 `skills/pr-management-triage/guards/` for real examples.

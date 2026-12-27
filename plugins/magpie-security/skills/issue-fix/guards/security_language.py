@@ -20,6 +20,9 @@
 Deterministically blocks a CVE id or security-fix language in the title or body
 of a PUBLIC `gh pr create` / `gh pr edit` — per the ASF process, the security
 nature of a fix must not appear in public content before the CVE is announced.
+A `gh api` call that creates or edits a pull request is read the same way: its
+fields, the files they name, its `--input` and a GraphQL mutation. Text that
+cannot be read (standard input, a file that cannot be opened) is refused.
 
 A pull request on a *private destination* is let through: the project's
 security tracker (`tracker_repo`) or another repository the tracker lists in
@@ -67,6 +70,7 @@ import os
 import re
 import shlex
 import threading
+import urllib.parse
 
 TRIGGERS = ["gh"]
 
@@ -144,6 +148,10 @@ _PR_FLAGS = {
 }
 # Names `gh` reads the body from standard input under.
 _STDIN_PATHS = ("-", "/dev/stdin", "/dev/fd/0")
+# What `ctx.gh_body` puts in place of a body file it cannot read.
+UNREADABLE = "\x00UNREADABLE_BODY_FILE\x00"
+# The GraphQL mutations that write a pull request's title or body.
+_PR_MUTATION_RE = re.compile(r"\b(?:create|update|revert)PullRequest\b")
 # `--fill` and its variants, or `-f` alone or grouped with other switches.
 _FILL_RE = re.compile(r"--fill(-first|-verbose)?(=true)?|-[dew]*f[dew]*")
 _MANIFESTS = {}
@@ -347,33 +355,96 @@ def _unseen_text(ctx):
         return None
     if ctx.opt("-t", "--title") and (ctx.opt("-b", "--body") or ctx.opt("-F", "--body-file")):
         return None  # gh prefers both over the commit messages
-    words = ctx.argv[: ctx.argv.index("--")] if "--" in ctx.argv else ctx.argv
-    if any(_FILL_RE.fullmatch(word) for word in words):
+    # A `--` is not the end of the options where it is itself a value (`-H --`).
+    if any(_FILL_RE.fullmatch(word) for word in getattr(ctx, "words", ctx.argv)):
         return "a title or body `--fill` takes from the commit messages"
     return None
 
 
+def _hits(text):
+    """The CVE id and the security-fix wording in ``text``."""
+    cve = CVE_RE.search(text)
+    lowered = text.lower()
+    return ([cve.group(0)] if cve else []) + [kw for kw in SECURITY_KEYWORDS if kw in lowered]
+
+
+def _api_target(endpoint):
+    """What a `gh api` endpoint may write: ``pull``, ``issue`` (GitHub edits a
+    pull request there too), ``graphql``, or None for anything else. An endpoint
+    that cannot be read may be a pull request's."""
+    if endpoint is None:
+        return "pull"
+    path = urllib.parse.unquote(endpoint.split("?", 1)[0].split("#", 1)[0])
+    parts = [part for part in path.lower().split("/") if part]
+    if not parts or ".." in parts:
+        return "pull"
+    if parts[-1] == "graphql":
+        return "graphql"
+    collection = parts[-2] if len(parts) > 1 else ""
+    if "pulls" in (parts[-1], collection) or any(c in collection for c in "$`"):
+        return "pull"
+    if len(parts) == 1 and any(c in parts[0] for c in "$`"):
+        return "pull"
+    return "issue" if collection == "issues" else None
+
+
+def _check_api(ctx):
+    """The refusal for a `gh api` call that writes a pull request's text, or None."""
+    read_endpoint = getattr(ctx, "gh_api_endpoint", None)
+    if read_endpoint is None:
+        return None  # an engine from before 0.9.0
+    posted = ctx.gh_api_posted_text()
+    if posted is None:
+        return None
+    texts, readable = posted
+    endpoint = read_endpoint()
+    target = _api_target(endpoint)
+    if target is None:
+        return None
+    if target == "graphql" and readable and not any(_PR_MUTATION_RE.search(text) for text in texts):
+        return None
+    hits = sorted({hit for text in texts for hit in _hits(text)})
+    if readable and not hits:
+        return None
+    if target == "issue" and ctx.run(["gh", "api", endpoint, "--jq", ".pull_request != null"]) == "false":
+        return None
+    if ctx.override("MAGPIE_ALLOW_SECURITY_LANG"):
+        return None
+    if not readable:
+        return (
+            "agent-guard[security-language]: this `gh api` call may write a pull request's title or "
+            "body, and part of its text cannot be read (standard input, or a file that cannot be "
+            "opened), so it cannot be checked for a CVE id or security-fix language. Pass the text "
+            "in a readable file by its absolute path. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
+        )
+    return (
+        "agent-guard[security-language]: this `gh api` call may write a public pull request's title "
+        f"or body, and its text contains security-fix language {hits}. Per the ASF process, the "
+        "security nature of a fix must not appear in public content before the CVE is announced — "
+        "neutralise the wording. If disclosure is already public, override with "
+        "MAGPIE_ALLOW_SECURITY_LANG=1. For a private repository, use a plain `gh pr create|edit "
+        "--repo <owner/name>`."
+    )
+
+
 def guard(ctx):
+    if (ctx.gh_subcommand() or ("", ""))[0] == "api":
+        return _check_api(ctx)
     if ctx.gh_subcommand() not in (("pr", "create"), ("pr", "edit")):
         return None
     if ctx.override("MAGPIE_ALLOW_SECURITY_LANG"):
         return None
+    text = ctx.gh_body(include_title=True, read_files=True)
     unseen = _unseen_text(ctx)
+    if not unseen and UNREADABLE in text:
+        unseen = "a body file that cannot be read"
     if unseen and not _exempt(ctx):
         return (
             f"agent-guard[security-language]: this pull request has {unseen}, so it cannot be "
-            "checked for a CVE id or security-fix language. Write the text to a file and pass "
-            "`--title` and `--body-file <path>`. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
+            "checked for a CVE id or security-fix language. Write the text to a file first, in a "
+            "command of its own, and pass `--title` and `--body-file <absolute path>`. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
         )
-    text = ctx.gh_body(include_title=True, read_files=True)
-    if not text:
-        return None
-    lowered = text.lower()
-    hits = []
-    cve = CVE_RE.search(text)
-    if cve:
-        hits.append(cve.group(0))
-    hits.extend(kw for kw in SECURITY_KEYWORDS if kw in lowered)
+    hits = _hits(text)
     if hits and _exempt(ctx):
         return None
     if hits:

@@ -452,6 +452,11 @@ See `docs/adapters/harnesses/junie.md`.
   and there is no framework tree, the `skills/*/guards` of the family
   plugins cached beside `magpie-agent-guard`, each at the engine's own
   version, else its most recently installed one (#1762).
+  A contributed guard that raises refuses the command and is named in the refusal;
+  a guard file that cannot be imported is skipped.
+  The option readers on `GuardContext` leave the shell's redirections out,
+  step over the values of other options,
+  and read a relative file from the directory the command runs in, following a `cd` earlier on the line.
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
   template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
   `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488), always the one

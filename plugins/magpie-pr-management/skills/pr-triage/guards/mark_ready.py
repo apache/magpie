@@ -47,8 +47,8 @@ TRIGGERS = ["gh", "vetted-op:pr-add-label"]
 def _policy(ctx):
     """The policy the write reads, with an unreadable one reported, never raised.
 
-    The dispatcher skips a contributed guard that raises, which would let the
-    write through — the one outcome rule 1b must not have here. A resolution
+    The dispatcher refuses a command whose guard raises, but can only name the
+    guard; an engine from before 0.9.0 skips the guard instead. A resolution
     failure is turned into the ``error`` the deny reason quotes.
     """
     try:

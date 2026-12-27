@@ -100,6 +100,7 @@ nothing collects, copies, or syncs them.
 
 import functools
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -513,6 +514,12 @@ class Segment:
         #: Effective ``DOCKER_BUILDKIT`` state established by prior commands in
         #: the same shell (``"classic"``, ``"buildkit"``, or ``None`` for inherited).
         self.docker_buildkit_state: str | None = None
+        #: The directories the command may start in, relative to the one the
+        #: line starts in, after any ``cd`` before it on the line; None when
+        #: that is not known (see :func:`_command_dirs`).
+        self.dirs: tuple[str, ...] | None = ("",)
+        #: The directories ``env -C`` moves to before running the command.
+        self.chdir: list[str] = []
         #: True when an `env` / `command` wrapper was looked through. Sandbox
         #: exclusions match a command line by its start, so a wrapped excluded
         #: command runs sandboxed even when the command itself is spelled right.
@@ -681,6 +688,8 @@ class Segment:
                     if name == "unset":
                         self.unset_env.add(val)
                         self.env.pop(val, None)
+                    else:
+                        self.chdir.append(val)
                     continue
                 return None
             if tok.startswith("-") and tok != "-":
@@ -703,11 +712,34 @@ class Segment:
                         if ch == "u":
                             self.unset_env.add(val)
                             self.env.pop(val, None)
+                        else:
+                            self.chdir.append(val)
                         break
                     return None
                 continue
             break
         return self._take_assignments(args)
+
+    def directories(self, cwd: str | None) -> list[str] | None:
+        """The directories the command may start in, for a line run from
+        ``cwd``; None when they are not known or one does not exist yet."""
+        if self.dirs is None:
+            return None
+        found: list[str] = []
+        for start in self.dirs:
+            here = os.path.join(cwd or os.getcwd(), start) if start else (cwd or os.getcwd())
+            for move in self.chdir:
+                target = _literal_path(move)
+                if target is None:
+                    return None
+                here = os.path.join(here, target)
+            if start or self.chdir:
+                here = os.path.normpath(here)
+                if not os.path.isdir(here):
+                    return None
+            if here not in found:
+                found.append(here)
+        return found
 
     @property
     def redirected(self) -> bool:
@@ -948,7 +980,7 @@ class _Command:
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
     ``Segment.raw``)."""
 
-    __slots__ = ("bodies", "next_sep", "sep", "sources", "tokens", "top_level")
+    __slots__ = ("after", "before", "bodies", "next_sep", "scope", "sep", "sources", "tokens", "top_level")
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
@@ -958,6 +990,14 @@ class _Command:
         self.top_level: bool = False
         self.sep: str = ""
         self.next_sep: str = ""
+        #: The subshells and substitutions the command is in, outermost first,
+        #: and the operators before and after it there.
+        self.scope: tuple[int, ...] = ()
+        self.before: str = ""
+        self.after: str = ""
+
+
+_SCOPE_IDS = itertools.count(1)
 
 
 class _Lexer:
@@ -978,11 +1018,14 @@ class _Lexer:
     or a command that is not a bare ``cat`` / ``tee``), which is read as
     commands too. Raises ValueError on input it cannot read like bash."""
 
-    def __init__(self, text: str, run_bodies: bool, heredocs: bool = True) -> None:
+    def __init__(
+        self, text: str, run_bodies: bool, heredocs: bool = True, scope: tuple[int, ...] = ()
+    ) -> None:
         self.text = text
         self.n = len(text)
         self.run_bodies = run_bodies
         self.heredocs = heredocs
+        self.scope = scope
         self.commands: list[_Command] = []
 
     def run(self, depth: int = 0) -> list[_Command]:
@@ -991,7 +1034,11 @@ class _Lexer:
 
     def _sub(self, text: str, depth: int, heredocs: bool = True) -> None:
         """Read ``text`` as a command line of its own, at ``depth``."""
-        self.commands.extend(_Lexer(text, self.run_bodies, heredocs).run(depth))
+        self.commands.extend(_Lexer(text, self.run_bodies, heredocs, self._inner_scope()).run(depth))
+
+    def _inner_scope(self) -> tuple[int, ...]:
+        """The scope of a subshell or substitution opened here."""
+        return (*self.scope, next(_SCOPE_IDS))
 
     def parse(self, i: int, closer: str | None, depth: int) -> int:
         """Read commands from ``text[i]`` to the end, or past the ``)`` that
@@ -1007,6 +1054,11 @@ class _Lexer:
         pending: list[tuple[str, bool, bool, _Command]] = []
         last_top: _Command | None = None
         next_sep = ""
+        outer_scope = self.scope
+        if closer is not None:
+            self.scope = self._inner_scope()
+        last: _Command | None = None
+        joined = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
         # list, where in `cur.tokens` the patterns start. The subject and the
@@ -1021,8 +1073,10 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep
+            nonlocal cur, last_top, next_sep, last, joined
             if cur.tokens or cur.bodies:
+                cur.scope, cur.before = self.scope, joined
+                last, joined = cur, ""
                 is_top = depth == 0 and closer is None and not cases
                 cur.top_level = is_top
                 cur.sep = next_sep if is_top else ""
@@ -1031,6 +1085,10 @@ class _Lexer:
                     next_sep = ""
                 self.commands.append(cur)
                 cur = _Command()
+            if sep_after:
+                if last is not None and not last.after:
+                    last.after = sep_after
+                joined = sep_after
             if sep_after and depth == 0 and closer is None and not cases:
                 if last_top is not None and not last_top.next_sep:
                     last_top.next_sep = sep_after
@@ -1106,6 +1164,7 @@ class _Lexer:
                 if closer == ")":
                     if pending:
                         raise ValueError("heredoc left open in a substitution")
+                    self.scope = outer_scope
                     return i + 1
                 # a `case` pattern (`a) git push;;`): the command follows it
                 i += 1
@@ -1193,13 +1252,13 @@ class _Lexer:
             # a `<` a line continuation joins to the `<` before it lengthens
             # that operator (`<\<newline><<-` is `<<<` and `-`), read a
             # character at a time below
-            joined = (
+            continued = (
                 c == "<"
                 and word is not None
                 and text[word_start:i].replace("\\\n", "").endswith("<")
                 and _REDIRECTION_PREFIX_RE.fullmatch(text[word_start:i].replace("\\\n", "")) is not None
             )
-            if self.heredocs and not joined and text.startswith("<<", i) and not text.startswith("<<<", i):
+            if self.heredocs and not continued and text.startswith("<<", i) and not text.startswith("<<<", i):
                 end_word()
                 j = i + 2
                 strip_tabs = text.startswith("-", j)
@@ -1216,7 +1275,7 @@ class _Lexer:
                 cur.sources.append(cur.tokens[-1])
                 pending.append((delim, strip_tabs, quoted, cur))
                 continue
-            if not joined and text.startswith("<<<", i):
+            if not continued and text.startswith("<<<", i):
                 operator_ends_word()
                 add("<<<")
                 i += 3
@@ -1366,7 +1425,7 @@ class _Lexer:
     def _body_substitutions(self, body: str, depth: int) -> None:
         """Read the substitutions bash expands in a heredoc body whose
         delimiter is unquoted; quotes there are plain text."""
-        lexer = _Lexer(body, self.run_bodies)
+        lexer = _Lexer(body, self.run_bodies, scope=self.scope)
         i = 0
         while i < len(body):
             if body[i] == "\\":
@@ -1768,12 +1827,113 @@ def _unconditional_docker_buildkit_states(
     return states
 
 
+def _literal_path(word: str) -> str | None:
+    """``word`` as the path the shell passes on, with a leading ``~/`` expanded,
+    or None when an expansion, a glob or another user's home builds it."""
+    if word == "~" or word.startswith("~/"):
+        word = os.path.expanduser(word)
+    if word.startswith("~") or re.search(r"[$`*?\[{]", word):
+        return None
+    return word
+
+
+def _moved(dirs: tuple[str, ...] | None, moves: list[str]) -> tuple[str, ...] | None:
+    """``dirs`` after a change to each of ``moves`` in turn; None when unknown."""
+    for move in moves:
+        target = _literal_path(move)
+        if dirs is None or target is None:
+            return None
+        dirs = tuple(dict.fromkeys(os.path.join(start, target) for start in dirs))
+    return dirs
+
+
+def _cd_target(tokens: list[str]) -> list[str] | None:
+    """What a ``cd`` / ``pushd`` changes to, as :func:`_moved` takes it: ``[]``
+    for any other command, None for a change that cannot be read (``cd -``,
+    ``popd``)."""
+    seg = Segment(tokens, "")
+    if seg.argv[:1] == ["popd"]:
+        return None
+    if seg.argv[:1] == ["eval"] and re.search(r"\b(?:cd|pushd|popd)\b", " ".join(seg.argv)):
+        return None
+    if seg.argv[:1] not in (["cd"], ["pushd"]):
+        return []
+    args = _drop_redirections(seg.argv[1:])
+    while args and re.fullmatch(r"-[LPe@]+", args[0]):
+        _drop_redirections(args := args[1:])
+    if args[:1] == ["--"]:
+        _drop_redirections(args := args[1:])
+    if not args:
+        return ["~"] if seg.argv[0] == "cd" else None
+    return None if args[0].startswith(("-", "+")) else [args[0]]
+
+
+def _command_dirs(
+    commands: list[_Command], initial: tuple[str, ...] | None = ("",)
+) -> list[tuple[str, ...] | None]:
+    """The directories each command may start in, relative to the line's own.
+
+    Follows ``cd`` and ``pushd`` within the shell that runs them: a change made
+    in a subshell, a substitution or a pipeline stays there. A change that may
+    not happen (behind ``||``, in an ``if`` or a loop, in an ``&&`` chain the
+    command is not part of) leaves both directories possible. None when a
+    change cannot be read."""
+
+    def union(*sets: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        merged: dict[str, None] = {}
+        for one in sets:
+            if one is None:
+                return None
+            merged.update(dict.fromkeys(one))
+        return tuple(merged)
+
+    # per shell: where it is, where it is if the current `&&` chain stopped, and
+    # where it was before a `cd` the next command is the `||` of
+    here: dict[tuple[int, ...], tuple[str, ...] | None] = {(): initial}
+    stopped: dict[tuple[int, ...], tuple[str, ...] | None] = {}
+    failed: dict[tuple[int, ...], tuple[str, ...] | None] = {}
+    depth: dict[tuple[int, ...], int] = {}
+    out: list[tuple[str, ...] | None] = []
+    for cmd in commands:
+        scope = cmd.scope
+        if scope not in here:
+            outer = scope[:-1]
+            while outer not in here:
+                outer = outer[:-1]
+            here[scope] = here[outer]
+        start = 0
+        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
+            start += 1
+        reserved = cmd.tokens[:start]
+        depth[scope] = depth.get(scope, 0) + sum(tok in _CTRL_OPEN_WORDS and tok != "{" for tok in reserved)
+        if cmd.before != "&&" and scope in stopped:
+            here[scope] = union(here[scope], stopped.pop(scope))
+        before = failed.pop(scope, None) if cmd.before == "||" else here[scope]
+        failed.pop(scope, None)
+        out.append(before if before is not None else here[scope])
+        moves = _cd_target(cmd.tokens[start:]) if start < len(cmd.tokens) else []
+        if moves != []:
+            old = here[scope]
+            new = None if moves is None else _moved(old, moves)
+            if cmd.after in ("|", "|&", "&"):
+                new = old
+            elif cmd.before in ("|", "|&", "||") or depth[scope]:
+                new = union(old, new)
+            elif cmd.before == "&&":
+                stopped[scope] = union(old, stopped.get(scope, old))
+            here[scope] = new
+            failed[scope] = old
+        depth[scope] = max(0, depth[scope] - sum(tok in _CTRL_CLOSE_WORDS and tok != "}" for tok in reserved))
+    return out
+
+
 def split_segments(
     command: str,
     _depth: int = 0,
     _bodies_stripped: bool = False,
     _initial_ssh_state: str | None = None,
     _initial_buildkit_state: str | None = None,
+    _initial_dirs: tuple[str, ...] | None = ("",),
 ) -> list[Segment]:
     """Split ``command`` into simple-command segments, as bash separates them
     (see :class:`_Lexer`): on newlines and control operators, spaced or not,
@@ -1804,6 +1964,7 @@ def split_segments(
                 _bodies_stripped=True,
                 _initial_ssh_state=_initial_ssh_state,
                 _initial_buildkit_state=_initial_buildkit_state,
+                _initial_dirs=_initial_dirs,
             )
         seg = Segment([], command, command)
         seg.parse_head = _guarded_word(command)
@@ -1812,7 +1973,10 @@ def split_segments(
     segments: list[Segment] = []
     ssh_states = _unconditional_ssh_sock_states(commands, initial=_initial_ssh_state)
     buildkit_states = _unconditional_docker_buildkit_states(commands, initial=_initial_buildkit_state)
-    for cmd, ssh_state, buildkit_state in zip(commands, ssh_states, buildkit_states, strict=True):
+    command_dirs = _command_dirs(commands, _initial_dirs)
+    for cmd, ssh_state, buildkit_state, dirs in zip(
+        commands, ssh_states, buildkit_states, command_dirs, strict=True
+    ):
         start = 0
         while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
             start += 1
@@ -1839,6 +2003,7 @@ def split_segments(
                 seg.unparsed = True
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
+        seg.dirs = dirs
         segments.extend(_shell_segments(seg, _depth))
     return segments
 
@@ -2002,6 +2167,7 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         depth + 1,
         _initial_ssh_state=child_ssh_state,
         _initial_buildkit_state=child_buildkit_state,
+        _initial_dirs=_moved(seg.dirs, seg.chdir),
     )
     for sub in inner:
         inherited_env = dict(seg.env)
@@ -2041,20 +2207,29 @@ _LONG_VALUE_OPTIONS = frozenset(
         "--add-project",
         "--add-reviewer",
         "--assignee",
+        "--attach",
         "--author-email",
         "--base",
         "--body",
         "--body-file",
+        "--cache",
+        "--field",
         "--file",
         "--head",
+        "--header",
         "--hostname",
+        "--input",
         "--jq",
         "--json",
         "--label",
         "--match-head-commit",
         "--message",
+        "--method",
         "--milestone",
+        "--preview",
         "--project",
+        "--raw-field",
+        "--recover",
         "--remove-assignee",
         "--remove-label",
         "--remove-project",
@@ -2068,6 +2243,45 @@ _LONG_VALUE_OPTIONS = frozenset(
 )
 
 
+#: The one-letter options of a ``gh`` subcommand that take a value, besides
+#: ``-R``. The same letter can stand alone elsewhere: ``-a`` is ``--approve``
+#: for ``pr review`` and ``--assignee`` for ``pr create``.
+_GH_VALUE_SHORTS = {
+    ("issue", "comment"): "bF",
+    ("issue", "create"): "abFlmpTt",
+    ("issue", "edit"): "bFmt",
+    ("pr", "comment"): "bF",
+    ("pr", "create"): "aBbFHlmprTt",
+    ("pr", "edit"): "BbFmt",
+    ("pr", "merge"): "AbFt",
+    ("pr", "review"): "bF",
+}
+_GH_API_VALUE_SHORTS = "fFHpqtX"
+#: Those of ``git commit``.
+_GIT_COMMIT_VALUE_SHORTS = "CcFmt"
+
+
+def _gh_value_shorts(argv: list[str]) -> str:
+    """The one-letter options that take a value in the ``gh`` call ``argv``."""
+    sub = gh_subcommand(argv)
+    if sub is None:
+        return ""
+    if sub[0] == "api":
+        return _GH_API_VALUE_SHORTS
+    return _GH_VALUE_SHORTS.get(sub, "bFt") + "R"
+
+
+def _short_takes_next(tok: str, value_shorts: str) -> bool:
+    """Whether ``tok`` is a word of one-letter options whose last one takes the
+    next word as its value (``-b``, ``-db``); ``-bTEXT`` holds its own."""
+    if len(tok) < 2 or tok[0] != "-" or tok[1] == "-":
+        return False
+    for pos, ch in enumerate(tok[1:], start=1):
+        if ch in value_shorts:
+            return pos == len(tok) - 1
+    return False
+
+
 def _attached_short(tok: str, short: str) -> str | None:
     """The value of ``short`` written in the same word (``-bTEXT``, ``-b=TEXT``),
     or None when ``tok`` is not that spelling."""
@@ -2078,15 +2292,16 @@ def _attached_short(tok: str, short: str) -> str | None:
     return tok[3:] if tok[2] == "=" else tok[2:]
 
 
-def _opt_value(argv: list[str], short: str, long: str) -> str | None:
+def _opt_value(argv: list[str], short: str, long: str, value_shorts: str = "") -> str | None:
     """The value of a ``-x``/``--xxx`` option as ``gh`` and ``git`` read it, or None.
 
     When the option is given more than once the last occurrence wins, as it
     does for both tools. Each value is read in the spelling the tools accept:
     a separate word, ``--xxx=value``, ``-x=value`` and ``-xvalue``. A separate
     value is never read again as an option (``--body --body`` sets the body to
-    ``--body``), and nor is the value of another known long option. Options
-    stop at ``--``.
+    ``--body``), and nor is the value of another known long option or of one
+    of the one-letter options in ``value_shorts``. Options stop at a ``--``
+    that is no value itself.
     """
     value: str | None = None
     i = 0
@@ -2103,7 +2318,7 @@ def _opt_value(argv: list[str], short: str, long: str) -> str | None:
             value = tok[len(long) + 1 :]
         elif (attached := _attached_short(tok, short)) is not None:
             value = attached
-        elif tok in _LONG_VALUE_OPTIONS:
+        elif tok in _LONG_VALUE_OPTIONS or _short_takes_next(tok, value_shorts):
             i += 2
             continue
         i += 1
@@ -2401,6 +2616,7 @@ def _ungroup_gh_shorts(argv: list[str]) -> list[str]:
     bools = _GH_BOOL_SHORTS.get(gh_subcommand(argv) or ("", ""), "")
     if not bools:
         return argv
+    value_shorts = _gh_value_shorts(argv)
     out: list[str] = []
     is_value = False
     for n, tok in enumerate(argv):
@@ -2414,30 +2630,62 @@ def _ungroup_gh_shorts(argv: list[str]) -> list[str]:
             out.append(tok[:2])
             tok = f"-{tok[2:]}"
         out.append(tok)
-        is_value = tok in _LONG_VALUE_OPTIONS or (len(tok) == 2 and tok[0] == "-" and tok[1] in "btFR")
+        is_value = tok in _LONG_VALUE_OPTIONS or _short_takes_next(tok, value_shorts)
     return out
 
 
-def gh_body_text(argv: list[str], *, include_title: bool, read_files: bool) -> str:
+#: Stands in the text of a posted body for a file that could not be read.
+UNREADABLE_BODY = "\x00UNREADABLE_BODY_FILE\x00"
+
+
+def _posted_file_text(path: str, dirs: list[str] | None) -> str | None:
+    """The text of the file ``path`` a command posts, or None when it cannot be read.
+
+    A relative path is read in every directory of ``dirs`` the command may
+    start in (see :meth:`Segment.directories`), all of which must hold it. Only
+    a regular file is opened: standard input under any name (``-``,
+    ``/dev/stdin``, ``/dev/fd/0``) and a pipe hold text the hook cannot see."""
+    target = _literal_path(path) if path.startswith("~") else path
+    if not target or target == "-" or target.startswith(("/dev/", "/proc/")):
+        return None
+    if os.path.isabs(target):
+        dirs = [""]
+    if not dirs:
+        return None
+    texts: list[str] = []
+    for directory in dirs:
+        try:
+            full = os.path.join(directory, target)
+            if not os.path.isfile(full):
+                return None
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                texts.append(fh.read())
+        except OSError, ValueError:
+            return None
+    return "\n".join(texts)
+
+
+def gh_body_text(
+    argv: list[str], *, include_title: bool, read_files: bool, dirs: list[str] | None = None
+) -> str:
     """Concatenate the inline ``--body`` (and optionally ``--title``) plus, when
-    ``read_files`` is set, the contents of any ``--body-file``."""
+    ``read_files`` is set, the contents of any ``--body-file``, a relative one
+    taken from ``dirs``. A file that cannot be read adds ``UNREADABLE_BODY``."""
+    value_shorts = _gh_value_shorts(argv)
     argv = _ungroup_gh_shorts(argv)
     parts: list[str] = []
-    body = _opt_value(argv, "-b", "--body")
+    body = _opt_value(argv, "-b", "--body", value_shorts)
     if body:
         parts.append(body)
     if include_title:
-        title = _opt_value(argv, "-t", "--title")
+        title = _opt_value(argv, "-t", "--title", value_shorts)
         if title:
             parts.append(title)
     if read_files:
-        path = _opt_value(argv, "-F", "--body-file")
-        if path and path != "-":
-            try:
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    parts.append(fh.read())
-            except OSError:
-                parts.append("\x00UNREADABLE_BODY_FILE\x00")
+        path = _opt_value(argv, "-F", "--body-file", value_shorts)
+        if path:
+            text = _posted_file_text(path, dirs)
+            parts.append(UNREADABLE_BODY if text is None else text)
     return "\n".join(parts)
 
 
@@ -2571,7 +2819,7 @@ def _positional_target(argv: list[str], sub_index: int) -> str | None:
 
 
 def _repo_flag(argv: list[str]) -> list[str]:
-    repo = _opt_value(argv, "-R", "--repo")
+    repo = _opt_value(argv, "-R", "--repo", _gh_value_shorts(argv))
     return ["--repo", repo] if repo else []
 
 
@@ -2854,8 +3102,9 @@ def _commit_message_file_text(
     when the hook runs — a known limit of any pre-execution check.
     """
     # `-sF msg`: git reads the value-less flags before the `F` one by one.
-    words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in argv[sub_index + 1 :]]
-    path = _opt_value(words, "-F", "--file")
+    given = [argv[k] for k in _argument_indices(argv, redirections) if k > sub_index]
+    words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in given]
+    path = _opt_value(words, "-F", "--file", _GIT_COMMIT_VALUE_SHORTS)
     if not path or path == "-":
         return ""
     target = Path(path)
@@ -2864,7 +3113,7 @@ def _commit_message_file_text(
     try:
         with open(target, encoding="utf-8", errors="replace") as fh:
             return fh.read(COMMIT_MESSAGE_FILE_MAX)
-    except OSError:
+    except OSError, ValueError:
         return ""
 
 
@@ -4542,7 +4791,7 @@ class GuardContext:
     ``guards.d`` directory that defines a module-level ``guard(ctx)`` (and an
     optional ``TRIGGERS`` list of command families, e.g. ``["gh"]`` /
     ``["git:commit"]``). Returning a string denies the command with that reason;
-    returning ``None`` allows it. Everything the guard needs is on ``ctx`` — it
+    returning ``None`` allows it, and a guard that raises refuses it. Everything the guard needs is on ``ctx`` — it
     never imports ``agent_guard`` — so guards stay decoupled from the engine.
     """
 
@@ -4554,6 +4803,11 @@ class GuardContext:
     @property
     def argv(self) -> list[str]:
         return self.seg.argv
+
+    @property
+    def words(self) -> list[str]:
+        """``argv`` as the command receives it: without the shell's redirections."""
+        return [self.argv[k] for k in _argument_indices(self.argv, self.seg.redirections)]
 
     @property
     def raw(self) -> str:
@@ -4631,14 +4885,21 @@ class GuardContext:
         return self.argv[idx] if idx is not None else None
 
     def opt(self, short: str, long: str) -> str | None:
-        return _opt_value(_ungroup_gh_shorts(self.argv), short, long)
+        return _opt_value(_ungroup_gh_shorts(self.words), short, long, _gh_value_shorts(self.words))
 
     def opts(self, short: str, long: str) -> list[str]:
-        """Every value of a repeatable flag; :meth:`opt` returns only the first."""
-        return _opt_values(self.argv, short, long)
+        """Every value of a repeatable flag; :meth:`opt` returns only the last."""
+        return _opt_values(self.words, short, long)
 
     def gh_body(self, *, include_title: bool = False, read_files: bool = True) -> str:
-        return gh_body_text(self.argv, include_title=include_title, read_files=read_files)
+        """The text a ``gh`` command posts; ``UNREADABLE_BODY`` stands in it for a
+        body file that cannot be read."""
+        return gh_body_text(
+            self.words,
+            include_title=include_title,
+            read_files=read_files,
+            dirs=self.seg.directories(self.cwd),
+        )
 
     def mentions(self, text: str) -> list[str]:
         return find_mentions(text)
@@ -4688,11 +4949,10 @@ class GuardContext:
     def gh_input_json(self) -> object | None:
         """The JSON payload of ``gh api --input <file>``, or None."""
         path = self.opt("--input", "--input")
-        if not path or path == "-":
-            return None
+        text = _posted_file_text(path, self.seg.directories(self.cwd)) if path else None
         try:
-            return json.loads(Path(path).read_text(encoding="utf-8"))
-        except OSError, ValueError:
+            return json.loads(text) if text is not None else None
+        except ValueError:
             return None
 
     def target_repo(self) -> str | None:
@@ -4714,15 +4974,19 @@ class GuardContext:
             upstream = (self.vetted_policy() or {}).get("upstream_repo")
             return upstream if isinstance(upstream, str) else None
         sub = self.gh_subcommand()
-        if sub is not None and sub[0] == "api" and "api" in self.argv:
-            endpoint = _gh_api_endpoint(self.argv[self.argv.index("api") + 1 :]) or ""
-            path = endpoint.split("?", 1)[0].split("#", 1)[0]
+        words = self.words
+        if sub is not None and sub[0] == "api" and "api" in words:
+            path = (self.gh_api_endpoint() or "").split("?", 1)[0].split("#", 1)[0]
             if any(c in path for c in "%{}\\") or any(seg in (".", "..") for seg in path.split("/")):
                 return None
             m = re.fullmatch(r"/?repos/([^/]+/[^/]+)(?:/.*)?", path)
             found = {m.group(1).lower()} if m else set()
         else:
-            parsed = _gh_target_args(self.argv[self.argv.index(sub[1]) + 1 :]) if sub is not None else None
+            parsed = (
+                _gh_target_args(words[words.index(sub[1]) + 1 :])
+                if sub is not None and sub[1] in words
+                else None
+            )
             if parsed is None:
                 return None
             repos, positionals = parsed
@@ -4746,6 +5010,15 @@ class GuardContext:
         repo = self.target_repo()
         return repo.split("/", 1)[0] if repo else None
 
+    def gh_api_endpoint(self) -> str | None:
+        """The endpoint of a ``gh api`` call as written, or None when this is not
+        one or its arguments cannot be told apart for certain."""
+        words = self.words
+        sub = self.gh_subcommand()
+        if sub is None or sub[0] != "api" or "api" not in words:
+            return None
+        return _gh_api_endpoint(words[words.index("api") + 1 :])
+
     def gh_api_posted_text(self) -> tuple[list[str], bool] | None:
         """Every value a non-``GET`` ``gh api`` call would send, and whether all of it was readable.
 
@@ -4759,17 +5032,20 @@ class GuardContext:
         inspected, so it comes back as not readable.
         """
         sub = self.gh_subcommand()
-        if sub is None or sub[0] != "api" or "api" not in self.argv:
+        words = self.words
+        if sub is None or sub[0] != "api" or "api" not in words:
             return None
-        idx = self.argv.index("api")
+        idx = words.index("api")
         method: str | None = None
         raw_fields: list[str] = []
         typed_fields: list[str] = []
         inputs: list[str] = []
-        tokens = self.argv[idx + 1 :]
+        tokens = words[idx + 1 :]
         k = 0
         while k < len(tokens):
             tok = tokens[k]
+            while len(tok) > 2 and tok.startswith("-i"):
+                tok = f"-{tok[2:]}"  # `-if k=v` is `-i -f k=v`
             value: str | None = None
             for flags, sink in (
                 (("-X", "--method"), "method"),
@@ -4797,44 +5073,49 @@ class GuardContext:
                     else:
                         inputs.append(value)
                     break
+            else:
+                if tok in _GH_API_VALUE_FLAGS:
+                    k += 1  # the value of another option is not one itself
             k += 1
         if method is None:
             method = "POST" if (raw_fields or typed_fields or inputs) else "GET"
         if method == "GET":
             return None
+        dirs = self.seg.directories(self.cwd)
         texts: list[str] = [v.partition("=")[2] for v in raw_fields]
         readable = True
         for field in typed_fields:
             value = field.partition("=")[2]
             if value.startswith("@"):
-                if value == "@-":
+                text = _posted_file_text(value[1:], dirs)
+                if text is None:
                     readable = False
-                    continue
-                try:
-                    texts.append(Path(value[1:]).read_text(encoding="utf-8", errors="replace"))
-                except OSError:
-                    readable = False
+                else:
+                    texts.append(text)
             else:
                 texts.append(value)
         for path in inputs:
-            if path == "-":
-                readable = False
-                continue
+            text = _posted_file_text(path, dirs)
             try:
-                texts.extend(_json_strings(json.loads(Path(path).read_text(encoding="utf-8"))))
-            except OSError, ValueError:
+                payload = json.loads(text) if text is not None else None
+            except ValueError:
+                payload = None
+            if payload is None:
                 readable = False
+            else:
+                texts.extend(_json_strings(payload))
         return texts, readable
 
     def positional_after(self, sub_token: str) -> str | None:
+        words = self.words
         try:
-            idx = self.argv.index(sub_token)
+            idx = words.index(sub_token)
         except ValueError:
             return None
-        return _positional_target(self.argv, idx)
+        return _positional_target(words, idx)
 
     def repo_flag(self) -> list[str]:
-        return _repo_flag(self.argv)
+        return _repo_flag(self.words)
 
     def run(self, args: list[str]) -> str | None:
         return _run(args, cwd=self.cwd)
@@ -5083,6 +5364,11 @@ def discover_guards() -> list[tuple[Callable[[GuardContext], str | None], set[st
 # --------------------------------------------------------------------------- #
 
 
+def _guard_name(fn: Callable[[GuardContext], str | None]) -> str:
+    """The file name of a contributed guard, without its extension."""
+    return getattr(fn, "__module__", "unknown").removeprefix("_agentguard_")
+
+
 def dispatch(
     command: str,
     cwd: str | None = None,
@@ -5180,8 +5466,17 @@ def dispatch(
                 continue
             try:
                 reason = fn(ctx)
-            except Exception:
-                continue
+            except Exception as exc:
+                # what the guard would have said is unknown, so the command waits
+                if seg.override():
+                    continue
+                return (
+                    f"agent-guard[guard-error]: the contributed guard `{_guard_name(fn)}` raised "
+                    f"{exc.__class__.__name__} on this command, so its rule could not be checked. "
+                    "Nothing was run: report it to whoever ships that guard. "
+                    f"{GLOBAL_OFF_ENV}=1, set where the harness is started, turns every guard off "
+                    "until it is fixed."
+                )
             if reason:
                 return reason
     return guard_chained_exclusion(segments)
