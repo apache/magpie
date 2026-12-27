@@ -617,7 +617,18 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                                 "timeout": 30,
                             }
                         ],
-                    }
+                    },
+                    # Claude Code's other shell tools; apart, since Grok reads this file too
+                    {
+                        "matcher": "Monitor|PowerShell",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": AGENT_GUARD_HOOK_COMMAND,
+                                "timeout": 30,
+                            }
+                        ],
+                    },
                 ]
             },
         },
