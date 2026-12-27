@@ -1,0 +1,38 @@
+{
+  "description": "The publisher is named by its client ID: its display name comes from the application read and its role assignments are keyed by the application ID.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "identities": [
+      {
+        "client_id": "11111111-1111-1111-1111-111111111111",
+        "kind": "app"
+      }
+    ]
+  },
+  "responses": [
+    {
+      "operation": "az-ad-app-show",
+      "params": {
+        "client_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": {
+        "id": "99999999-9999-9999-9999-999999999999",
+        "appId": "11111111-1111-1111-1111-111111111111",
+        "displayName": "Widget publisher"
+      }
+    },
+    {
+      "operation": "az-role-assignment-list",
+      "params": {
+        "assignee": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": [
+        {
+          "roleDefinitionName": "Storage Blob Data Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+        }
+      ]
+    }
+  ],
+  "records": {}
+}

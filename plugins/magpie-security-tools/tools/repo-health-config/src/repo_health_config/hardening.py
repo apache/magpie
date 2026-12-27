@@ -77,6 +77,25 @@ _STORAGE = {
     "gcp": (re.compile(r"^gs://[a-z0-9][a-z0-9._-]{1,220}[a-z0-9](/\S*)?$"), "gs://<bucket>[/<prefix>]"),
     "azure": (re.compile(r"^https://[^\s/]+(/\S*)?$"), "https://<account>.blob.core.windows.net/<container>"),
 }
+#: A Key Vault's resource ID, the shape the vetted-ops policy's `[cloud.azure] key_vaults` accepts (it lower-cases them).
+_AZ_KEY_VAULT = re.compile(
+    r"^/subscriptions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"/resourceGroups/[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]/providers/"
+    r"Microsoft\.KeyVault/vaults/[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$",
+    re.IGNORECASE,
+)
+#: The patterns vetted-ops applies to a managed identity's `identity` (name) and `resource_group` parameters.
+_AZ_IDENTITY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$")
+_AZ_RESOURCE_GROUP = re.compile(r"^[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]$")
+_AZURE_IDENTITY_SHAPES: dict[str, tuple[re.Pattern[str], str]] = {
+    "client_id": (_UUID, "a client ID (UUID)"),
+    "name": (_AZ_IDENTITY_NAME, "a managed identity name (3 to 128 letters, digits, - or _)"),
+    "resource_group": (_AZ_RESOURCE_GROUP, "a resource group name (letters, digits, . - or _, not ending in .)"),
+}
+_AZURE_IDENTITY_KEYS = {
+    "app": ("client_id", "kind"),
+    "managed-identity": ("name", "kind", "resource_group"),
+}
 
 TOP_KEYS = (
     "management_model",
@@ -184,8 +203,11 @@ class GcpConfig:
 class AzureConfig:
     subscriptions: list[str] = field(default_factory=list)
     tenant: str | None = None
-    identities: list[str] = field(default_factory=list)
+    #: A client ID string (an app registration), `{client_id, kind: app}` or `{name, kind: managed-identity, resource_group}`.
+    identities: list[str | dict[str, str]] = field(default_factory=list)
     storage: list[str] = field(default_factory=list)
+    #: Key Vault resource IDs, the vaults CI reads secrets and keys from.
+    key_vaults: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -571,16 +593,72 @@ def _validate_gcp(check: _Checker, raw: Any) -> GcpConfig | None:
     )
 
 
+def _validate_azure_identities(check: _Checker, raw: Any) -> list[str | dict[str, str]]:
+    """Azure identities: a string as for the other providers, or a mapping naming an app or a managed identity."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        check.error("cloud.azure.identities", f"must be a list, got {_kind(raw)}")
+        return []
+    found: list[str | dict[str, str]] = []
+    for index, item in enumerate(raw):
+        path = f"cloud.azure.identities[{index}]"
+        if isinstance(item, dict):
+            entry = _validate_azure_identity(check, item, path)
+            if entry is not None and entry in found:
+                check.error(path, "is listed twice")
+            elif entry is not None:
+                found.append(entry)
+            continue
+        if isinstance(item, str):
+            text = check.text(item, path)
+            if text is not None and text in found:
+                check.error(path, f"'{text}' is listed twice")
+            elif text is not None:
+                found.append(text)
+            continue
+        check.error(path, f"must be a non-empty string or a mapping, got {_kind(item)}")
+    return found
+
+
+def _validate_azure_identity(check: _Checker, item: dict[str, Any], path: str) -> dict[str, str] | None:
+    kinds = tuple(_AZURE_IDENTITY_KEYS)
+    kind = item.get("kind")
+    if kind not in kinds:
+        check.error(f"{path}.kind", f"is required and must be one of {', '.join(kinds)}, got {_kind(kind)}")
+        return None
+    allowed = _AZURE_IDENTITY_KEYS[kind]
+    before = len(check.errors)
+    for key in item:
+        if key not in allowed:
+            check.error(f"{path}.{key}", f"unknown key for kind {kind}; allowed: {', '.join(allowed)}")
+    entry: dict[str, str] = {}
+    for key in allowed:
+        if key == "kind":
+            continue
+        pattern, shape = _AZURE_IDENTITY_SHAPES[key]
+        value = check.text(item.get(key), f"{path}.{key}", pattern=pattern, shape=shape)
+        if value is None:
+            if item.get(key) is None:
+                check.error(f"{path}.{key}", f"is required for kind {kind}")
+            continue
+        entry[key] = value
+    if len(check.errors) > before:
+        return None
+    return {"kind": kind, **entry}
+
+
 def _validate_azure(check: _Checker, raw: Any) -> AzureConfig | None:
-    fields = check.mapping(raw, "cloud.azure", ("subscriptions", "tenant", "identities", "storage"))
+    fields = check.mapping(raw, "cloud.azure", ("subscriptions", "tenant", "identities", "storage", "key_vaults"))
     if raw is None or fields is None:
         return None
     pattern, shape = _STORAGE["azure"]
     return AzureConfig(
         subscriptions=check.texts(fields.get("subscriptions"), "cloud.azure.subscriptions", pattern=_UUID, shape="a subscription ID (UUID)"),
         tenant=check.text(fields.get("tenant"), "cloud.azure.tenant", pattern=_UUID, shape="a tenant ID (UUID)"),
-        identities=check.texts(fields.get("identities"), "cloud.azure.identities"),
+        identities=_validate_azure_identities(check, fields.get("identities")),
         storage=check.texts(fields.get("storage"), "cloud.azure.storage", pattern=pattern, shape=shape),
+        key_vaults=check.texts(fields.get("key_vaults"), "cloud.azure.key_vaults", pattern=_AZ_KEY_VAULT, shape="a Key Vault resource ID"),
     )
 
 
@@ -701,7 +779,10 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
     """One warning per key where the project's `cloud` block and the vetted-ops policy at `policy_path` differ.
 
     Only configured providers are compared; a provider the policy has no
-    table for is one warning.  The policy shape is `cloud_policy`'s in
+    table for is one warning.  Storage targets and Key Vaults are a subset
+    check: a configured one the policy lacks is a warning (the audit's reads
+    of it are refused), while the policy may list more, such as the trail's
+    log bucket, which belongs in the policy only.  The policy shape is `cloud_policy`'s in
     vetted-ops: `[cloud.aws.accounts]` maps account ID -> SSO profile, and
     `buckets` / `storage_accounts` hold bare names.
     """
@@ -724,6 +805,16 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
                 f"{name} [cloud.{provider}] ({', '.join(sorted(theirs)) or 'unset'}); bring the two files in step"
             )
 
+    def lacks(provider: str, key: str, policy_key: str, ours: set[str], theirs: set[str]) -> None:
+        """Warn about the configured targets the policy does not list; a policy that lists more is fine."""
+        absent = ours - theirs
+        if absent:
+            unset = " (unset)" if not theirs else ""
+            warnings.append(
+                f"{CONFIG_FILE} cloud.{provider}.{key} lists {', '.join(sorted(absent))}, which "
+                f"{name} [cloud.{provider}] {policy_key} lacks{unset}; the audit cannot read it until the operator adds it"
+            )
+
     def names_of(table: dict[str, Any], provider: str, key: str) -> set[str] | None:
         """The policy's list of strings at `key`; `None` (after one warning) when it is not one."""
         value = table.get(key, [])
@@ -734,8 +825,13 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
 
     def compare(table: dict[str, Any], provider: str, key: str, ours: set[str]) -> None:
         theirs = names_of(table, provider, key)
-        if theirs is not None:
-            differ(provider, "storage" if key in ("buckets", "storage_accounts") else key, ours, theirs)
+        if theirs is None:
+            return
+        if key in ("buckets", "storage_accounts"):
+            # The policy may list more storage (a trail's log bucket the audit reads), never less.
+            lacks(provider, "storage", key, ours, theirs)
+        else:
+            differ(provider, key, ours, theirs)
 
     def single(table: dict[str, Any], provider: str, key: str, ours: str) -> None:
         value = table.get(key)
@@ -780,6 +876,12 @@ def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
                 single(table, "azure", "tenant", config.tenant)
             if names:
                 compare(table, "azure", "storage_accounts", names)
+            if config.key_vaults:
+                # The policy lower-cases the resource IDs, so the comparison ignores case.
+                theirs = names_of(table, "azure", "key_vaults")
+                if theirs is not None:
+                    # A vault only the policy lists is harmless; one only the configuration lists is refused.
+                    lacks("azure", "key_vaults", "key_vaults", {vault.lower() for vault in config.key_vaults}, {v.lower() for v in theirs})
     return warnings
 
 

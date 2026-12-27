@@ -38,7 +38,9 @@ target is checked too, and the session is confirmed once.
 The reads then run in order; a failed read does not stop the others. Their
 filtered outputs go to ``<workspace>/saved/<name>`` through `ops.save_output`
 and are never printed: stdout carries one line per read (operation, ok, error
-code) and one closing line naming the file.
+code) and one closing line naming the file. When a failure shows an expired
+or missing login (`session_expired`), stderr names the login command, as a
+single call's failure does.
 """
 
 import json
@@ -206,6 +208,49 @@ def _plain_code(code: str) -> bool:
     return not (cloud._LONG_RUN.search(code) and any(ch.isdigit() for ch in code))
 
 
+#: Provider error codes that mean the login session has expired or is missing.
+_SESSION_CODES: Mapping[str, frozenset[str]] = {
+    "aws": frozenset(
+        {
+            "ExpiredToken",
+            "ExpiredTokenException",
+            "InvalidClientTokenId",
+            "UnrecognizedClientException",
+            "TokenRefreshRequired",
+        }
+    ),
+    "gcp": frozenset({"UNAUTHENTICATED"}),
+    "azure": frozenset({"ExpiredAuthenticationToken", "InvalidAuthenticationTokenTenant"}),
+}
+#: What each CLI prints when its login has expired or is missing, for an error without a code.
+_SESSION_TEXT: Mapping[str, re.Pattern[str]] = {
+    "aws": re.compile(
+        r"token has expired|sso session .{0,80}expired|unable to locate credentials|error loading sso token",
+        re.IGNORECASE,
+    ),
+    "gcp": re.compile(
+        r"reauthentication|gcloud auth login|invalid_grant|refreshing your current auth tokens", re.IGNORECASE
+    ),
+    "azure": re.compile(
+        r"az login|AADSTS(?:70043|700082|50173|50078|50076)\b|refresh token has expired"
+        r"|interactive authentication is needed",
+        re.IGNORECASE,
+    ),
+}
+
+
+def session_expired(provider: str, code: str | None, stderr: str) -> bool:
+    """Whether a failed read failed because the login session expired or is missing.
+
+    Reads the provider's error code first, then the raw ``stderr`` the CLI
+    printed; only a yes or no leaves this function, never the text.
+    """
+    if code is not None and code in _SESSION_CODES.get(provider, frozenset()):
+        return True
+    pattern = _SESSION_TEXT.get(provider)
+    return pattern is not None and pattern.search(stderr) is not None
+
+
 def _entry(op: CloudOp, params: dict[str, str], outcome: cloud.ReadOutcome) -> dict[str, object]:
     status, out, stderr = outcome
     if status == cloud.EXIT_OK:
@@ -233,11 +278,18 @@ def run_batch(plan_path: str, save_name: str, config: Config, caller: str, scope
     env, binary = cloud.open_session(scope, forbidden)
 
     reads: list[dict[str, object]] = []
+    expired = False
     for op, params, argv in checked:
         entry: dict[str, object]
         try:
             outcome = cloud.execute(op, argv, scope, binary, env)
             entry = _entry(op, params, outcome)
+            if not entry["ok"]:
+                code = entry["code"]
+                raw = outcome[2].decode("utf-8", errors="replace")
+                expired = expired or session_expired(
+                    op.provider, code if isinstance(code, str) else None, raw
+                )
         except CloudError as exc:
             # Output that is not JSON: saved as a failure with the dispatcher's own message.
             entry = {
@@ -258,4 +310,10 @@ def run_batch(plan_path: str, save_name: str, config: Config, caller: str, scope
     print(json.dumps({"saved": str(path), "reads": len(reads), "failed": failed}))
     if failed:
         print(f"{cloud.PROG}: {failed} of {len(reads)} reads failed; see {path}", file=sys.stderr)
+    if expired:
+        print(
+            f"{cloud.PROG}: the session has expired, log in again in your own terminal: "
+            f"{cloud.login_command(scope, env)}",
+            file=sys.stderr,
+        )
     return cloud.EXIT_OK

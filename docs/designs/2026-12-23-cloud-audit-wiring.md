@@ -21,6 +21,7 @@
     - [Feeding the Google Cloud and Azure adapters](#feeding-the-google-cloud-and-azure-adapters)
     - [Documentation and spec](#documentation-and-spec)
   - [Decided](#decided)
+  - [Amended during the build](#amended-during-the-build)
   - [Calls made in this design (to check)](#calls-made-in-this-design-to-check)
   - [Left to the builder](#left-to-the-builder)
 
@@ -28,7 +29,7 @@
 
 # Cloud audit wiring: the hardening audit runs the cloud checks
 
-**Status:** accepted
+**Status:** accepted; built.
 
 ## Intent
 
@@ -132,12 +133,12 @@ each change a proposal they confirm:
    (AWS: `accounts`, `sso_profile`, `identities`, `storage`, and the new `iam_users`; Google Cloud: `projects`, `impersonate`, `identities`, `storage`; Azure: `subscriptions`, `tenant`, `identities`, `storage`, and the new `key_vaults`),
    asking only for values it cannot find, and shows the diff.
    Values the workflows reveal (a role ARN, a workload identity provider, a client ID) are offered as defaults.
-2. **The vetted-ops policy.** It drafts the matching `[cloud.<provider>]` table in `.apache-magpie-overrides/tools/vetted-ops/config.toml`
-   (accounts to profile, `buckets` or `storage_accounts`, and the new `key_vaults`),
-   derived from the same values, and shows the diff.
-   Both files are committed project configuration; the audit edits them in the main checkout and says they need a commit, which it does not make.
-3. **Approval.** It hands the maintainer the `vetted-op-approve` command (the policy changed), as numbered steps per the authentication hand-off rule.
-4. **Login.** It hands the maintainer the provider's login steps from `docs/repo-health/cloud-login.md`, as numbered steps: the command, where to run it, what to approve, how to check (a read-only status command and its expected output), and what to say to resume.
+2. **The vetted-ops policy.** It drafts the matching `[cloud.<provider>]` table for `.apache-magpie-overrides/tools/vetted-ops/config.toml`
+   (accounts to profile, `buckets` or `storage_accounts`, and the new `key_vaults`), and the grants the audit needs, derived from the same values, and shows them.
+   It does not write the policy: the secure setup denies the agent that file, so the maintainer edits it.
+   The project configuration is committed; the audit writes only its `cloud` keys, after confirmation, and says they need a commit, which it does not make.
+3. **Approval.** It hands the maintainer the policy edit and the `vetted-op-approve` command, as numbered steps per the authentication hand-off rule.
+4. **Login.** In the same message, it hands the maintainer the provider's login steps from `docs/repo-health/cloud-login.md`, as numbered steps: the command, where to run it, what to approve, how to check (a read-only status command and its expected output), and what to say to resume.
 5. **Reads.** It goes on to the cloud step below.
 
 The two files hold overlapping values (the AWS profile, the storage targets).
@@ -159,9 +160,10 @@ A new Step 5b runs after the API checks, once per configured provider:
 
    The maintainer confirms it (the command stays on `ask`).
 3. Repeat from 1. The plan only ever grows: a round that adds no new read is the last.
-   A round limit (default 6) stops a plan that keeps growing, and every read still missing is UNKNOWN `not read: the read plan did not converge`.
+   A round limit (default 6) stops a plan that keeps growing, and every read still missing is UNKNOWN `not read: the read plan did not converge (<op>)`.
 4. `repo-hardening-cloud evaluate --provider <p> … --out <scratch>/cloud-<p>.json` runs the adapter once more over the saved reads,
-   calls `collect_snapshot` and `evaluate_cloud`, and writes the rows as a result file with `source: cloud`;
+   calls `collect_snapshot` and `evaluate_cloud`, and writes the rows as a result file with `source: cloud`
+   (it exits 12 with `needs: cloud-answer` when the cloud question is unanswered, and prints a `notes` line for a login to a provider the configuration does not list);
    the workflow-derived evaluation parameters (which identities a workflow logs in as, the expected OIDC subjects, the longest job's time limit) come from the workflows, and the parameters nothing can derive (purpose, denies, unneeded actions, applied-before evidence, the last-use cutoff) stay unset, which the evaluator reports as UNKNOWN with its existing reasons;
    Step 6 merges them with the file and API rows.
 
@@ -186,7 +188,7 @@ A plan names operations and their parameters exactly as one call would take them
 - Every entry must be of the plan's one provider, and the scope comes from the policy as for a single call.
 - The plan's size is capped (default 500 reads).
 - The batch writes one file, `<workspace>/saved/<name>`, through the same `save_output` as `vetted-op-read --save` (an existing, marked `saved/` directory; no subdirectory): each read's operation, parameters, and its filtered output or its failure (exit status and the redacted stderr). Each round writes its own file, `cloud-<p>-<scope>-r<n>.json`, and the planner reads every round file of the provider and scope.
-- `batch` prints one JSON line per read (operation, key, ok or failure kind), never the outputs.
+- `batch` prints one JSON line per read, `{"op", "ok", "code"}` (the operation, whether it succeeded, and the provider's error code of a failure, or null), and one closing line naming the saved file, never the outputs.
 - A read that fails does not stop the batch; the saved failure is what the replay runner raises.
 
 - A saved failure keeps the provider's error code (for AWS, the `Code` of `An error occurred (Code)`) as its own `code` field, parsed before stderr is redacted, so the replay runner can raise an exception the adapter's `_error_code` still recognises (`NoSuchBucketPolicy`, `NoSuchLifecycleConfiguration`).
@@ -206,8 +208,9 @@ When a provider has several scopes, Step 6 merges a measure's rows across them: 
 ### The smaller gaps
 
 - **AWS bucket policy.** A catalogue entry `aws-s3api-get-bucket-policy` (`--bucket {bucket}`, storage-checked like the other bucket reads).
-  The AWS adapter reads the policy of the trail's log bucket and of each publishing bucket, and the evaluator uses it where H-CL-14 and H-CL-15 ask who may delete or overwrite log objects:
+  The AWS adapter reads the policy of the trail's log bucket, and the evaluator uses it where H-CL-14 and H-CL-15 ask who may delete or overwrite log objects:
   a statement that allows `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` to a CI identity is a GAP; an unreadable policy is UNKNOWN; no policy (`NoSuchBucketPolicy`) is read as "no extra grant".
+  Publishing buckets' policies are not read.
   The spec's known gap "Bucket policies on the log bucket are not read" closes.
 - **Azure Key Vaults.** The adapter reaches a vault through `az-monitor-diagnostic-settings-list` with the vault's full resource ID, so vaults are configured by resource ID throughout:
   `[cloud.azure] key_vaults` in the vetted-ops policy lists `/subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<name>` IDs (pattern checked),
@@ -252,12 +255,34 @@ The constructor arguments stay, so the recorded conformance fixtures keep workin
 - When the answer names a provider, the same run walks the maintainer through the setup.
 - Google Cloud and Azure are covered fully in this design, landing after AWS.
 
+## Amended during the build
+
+- **The vetted-ops policy is the operator's.** The guided setup drafts the `[cloud.<p>]` table and grants and never writes the policy, because the secure setup denies the agent that file on purpose; the policy edit, approval and login come as numbered steps in one message.
+- **Log bucket only.** The bucket-policy read and judgement cover the trail's log bucket, not publishing buckets, which the checks do not depend on.
+- **`s3:PutLifecycleConfiguration`** counts in the identity-policy check too, and the apply recipe denies it, so a lifecycle change cannot shorten retention.
+- **Exit codes.** `plan` exits 0 complete, 10 reads needed, 11 not converged (the round limit, or a round that answered none of the reads asked for); `evaluate` exits 12 while the question is unanswered, so the audit cannot mistake it for a result.
+- **Unlisted providers.** A login to a provider the configuration does not list is reported under `notes` and offered the guided setup, not treated as a contradiction.
+- **Google Cloud: unrecognised shapes are UNKNOWN.** A lifetime constraint in the v2 `spec.rules` form, a deny-only list or an empty `listPolicy` is UNKNOWN rather than guessed, as is an ancestor of an unexpected type.
+- **Google Cloud: bucket reads fail narrowly.** A failed bucket IAM read leaves UNKNOWN only the checks that use that bucket, and a path-style storage target counts for its bucket.
+- **Google Cloud: the lifetime read needs `orgpolicy.policy.get`.** The impersonated service account must be able to read organization policy; the Google Cloud login steps say so.
+- **Azure: storage targets are account names.** A storage target reaches the adapter as an account name, and a non-blob endpoint is UNKNOWN, because the resource group is read from the account.
+- **Azure: vault IDs are matched without regard to case,** in the policy and in the drift check, because Azure resource IDs are case-insensitive.
+- **Azure: `az-ad-app-show` keeps only `id`, `appId` and `displayName`,** so the read returns no credential material.
+- **The policy bounds the plan.** `plan` and `evaluate` take `--vetted-ops-policy` and plan no read the policy would refuse: an operation not granted to `repo-hardening-audit`, a scope it does not list, or a storage target or Key Vault outside `[cloud.<p>] buckets`, `storage_accounts` or `key_vaults`.
+  Such a read is UNKNOWN naming the policy line, so a target found at run time (a trail's log bucket, a diagnostic setting's storage account) no longer refuses a whole batch, and both summaries warn about each catalogue read the caller is not granted.
+  The skill stops a scope's loop when a batch is refused for the same reason twice in one run.
+- **Storage drift is a subset check.** `repo-health-config hardening` warns about a configured storage target or Key Vault the policy lacks, not about one only the policy lists: the trail's log bucket belongs in the policy's `buckets` only.
+- **Rounds are bound to a run.** `plan` and `evaluate` take `--not-before`, the audit run's start, and ignore rounds saved before it, so a fixed GAP or a transient failure of an earlier run never shows as current.
+- **A stopped loop says so.** A read still missing after `plan` exits 11 reads `not read: the read plan did not converge (<op>)`; `evaluate` works that out from the saved rounds, with no state of its own.
+- **Plan contents before the batch.** `plan` counts its reads per operation under `operations`, which the maintainer sees before confirming the batch; a batch whose failures show an expired session prints the login command.
+- **Unknown stays unknown.** Identities, environments and timeouts that a workflow names with an expression are not guessed.
+
 ## Calls made in this design (to check)
 
 - `cloud: none` plus `cloud_answered`, rather than a separate boolean key.
 - Existing `cloud: {}` reads as unanswered, so every adopter is asked once.
 - A recorded `none` contradicted by a workflow makes the cloud rows UNKNOWN rather than GAP.
-- The audit edits the two configuration files but does not commit them.
+- The audit writes only the `cloud` keys of the project configuration and never commits; the vetted-ops policy is the operator's.
 - Saved reads are keyed by a hash of operation and parameters, in one directory per provider.
 - Round limit 6, plan cap 500.
 - One loop per provider and scope, rows merged worst-first across scopes.

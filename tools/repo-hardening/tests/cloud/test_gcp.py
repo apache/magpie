@@ -39,6 +39,7 @@ from repo_hardening.cloud.contract import (
     Trust,
     Unknown,
     collect_snapshot,
+    evaluate_cloud,
     evaluate_measure,
 )
 
@@ -148,8 +149,11 @@ def _scenario(name: str) -> Any:
 def test_every_shared_scenario_has_a_gcp_fixture() -> None:
     names = set(scenario_names())
     assert names
-    # ``audit_*`` fixtures are GCP-only audit-logging scenarios, read by the tests below.
-    shared = {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_"))}
+    # ``audit_*`` fixtures are GCP-only audit-logging scenarios and ``read_*`` fixtures are shared
+    # scenarios whose adapter inputs the adapter reads itself; the tests below use both.
+    shared = {
+        path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_", "read_"))
+    }
     assert shared == names
 
 
@@ -159,6 +163,50 @@ def test_gcp_adapter_passes_every_shared_scenario() -> None:
         runner = RecordedRunner(name)
         assert_adapter_conforms(lambda _, runner=runner: _adapter(runner), _scenario(name))
         assert runner.calls
+
+
+def _read_fixtures() -> list[str]:
+    return sorted(path.stem for path in FIXTURES.glob("read_*.json"))
+
+
+@pytest.mark.parametrize("name", _read_fixtures())
+def test_gcp_adapter_conforms_when_it_reads_its_own_inputs(name: str) -> None:
+    fixture = _fixture(name)
+    runner = RecordedRunner(name)
+    scenario = load_scenario(fixture["scenario"], _fixture("_baseline")["records"], fixture["records"])
+    assert_adapter_conforms(lambda _: _adapter(runner), scenario)
+    inputs = {
+        "ancestor_policies": ANCESTORS_OP,
+        "bucket_policies": BUCKET_OP,
+        "lifetime_extension": LIFETIME_OP,
+    }
+    (read_input,) = (key for key, value in fixture["inputs"].items() if value is None)
+    assert any(call[0] == inputs[read_input] for call in runner.calls)
+
+
+def test_read_fixtures_cover_a_gap_a_pass_and_an_unknown_for_each_input() -> None:
+    names = _read_fixtures()
+    expected = {
+        "ancestors": {"gap", "ok"},  # unreadable ancestors leave no identities to record: tested below
+        "bucket_policy": {"gap", "ok", "unreadable"},
+        "lifetime": {"gap", "ok", "unreadable"},
+    }
+    for prefix, kinds in expected.items():
+        found = {name.removeprefix(f"read_{prefix}_") for name in names if name.startswith(f"read_{prefix}_")}
+        assert found == kinds
+
+
+def test_unreadable_ancestors_leave_every_identity_measure_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail(ANCESTORS_OP, "permission")
+    adapter = _adapter(runner, ancestor_policies=None)
+    snapshot = collect_snapshot(adapter, REPO, ("gs://acme-widget-live",))
+    assert isinstance(snapshot.identities, Unknown)
+    statuses = {
+        result["id"]: result["status"]
+        for result in evaluate_cloud(snapshot, _scenario("pinned_trust").parameters)
+    }
+    assert {statuses[measure] for measure in ("H-CL-01", "H-CL-03", "H-CL-05", "H-CL-06")} == {"UNKNOWN"}
 
 
 def test_runner_uses_only_gcp_operations_of_the_vetted_catalogue() -> None:
@@ -283,6 +331,7 @@ def test_a_dispatcher_that_cannot_start_becomes_unknown(error: OSError) -> None:
 
 def test_unsupplied_ancestor_policies_make_discovery_unknown() -> None:
     runner = RecordedRunner()
+    runner.fail("gcp-projects-get-ancestors-iam-policy", "permission")
     adapter = _adapter(runner, ancestor_policies=None)
     result = adapter.discover_ci_identities(REPO)
     assert isinstance(result, Unknown)
@@ -319,7 +368,7 @@ def test_unreadable_keys_are_unknown_not_empty() -> None:
     assert adapter.get_static_credentials(_publish(adapter)) == Unknown("permission denied")
 
 
-def test_storage_capabilities_are_unknown_until_the_bucket_policy_is_supplied() -> None:
+def test_storage_capabilities_are_unknown_until_the_bucket_policy_is_known() -> None:
     runner = RecordedRunner()
     adapter = _adapter(runner, bucket_policies={})
     _discovered(adapter)
@@ -624,8 +673,10 @@ def test_days_since_noncurrent_time_with_is_live_false_sets_retention() -> None:
 # ---- session lifetime ------------------------------------------------------
 
 
-def test_lifetime_is_unknown_when_the_organization_policy_was_not_supplied() -> None:
-    adapter = _adapter(RecordedRunner(), lifetime_extension=None)
+def test_lifetime_is_unknown_when_the_organization_policy_cannot_be_read() -> None:
+    runner = RecordedRunner()
+    runner.fail("gcp-org-policy-describe-lifetime-extension", "permission")
+    adapter = _adapter(runner, lifetime_extension=None)
     limit = adapter.get_session_limit(_publish(adapter))
     assert isinstance(limit, Unknown)
     assert "constraints/iam.allowServiceAccountCredentialLifetimeExtension" in limit.reason
@@ -641,6 +692,307 @@ def test_lifetime_extension_raises_the_cap_to_twelve_hours() -> None:
 def test_lifetime_extension_is_keyed_by_email_not_account_id() -> None:
     adapter = _adapter(RecordedRunner(), lifetime_extension={"publish": True})
     assert isinstance(adapter.get_session_limit(_publish(adapter)), Unknown)
+
+
+# ---- inputs the adapter reads itself -----------------------------------------
+
+ANCESTORS_OP = "gcp-projects-get-ancestors-iam-policy"
+BUCKET_OP = "gcp-storage-bucket-get-iam-policy"
+LIFETIME_OP = "gcp-org-policy-describe-lifetime-extension"
+LIFETIME_CONSTRAINT = "constraints/iam.allowServiceAccountCredentialLifetimeExtension"
+
+
+def _called(runner: RecordedRunner, operation: str) -> list[dict[str, str]]:
+    return [params for name, params in runner.calls if name == operation]
+
+
+def test_ancestors_are_read_when_not_given() -> None:
+    given = _adapter(RecordedRunner())
+    read = _adapter(RecordedRunner(), ancestor_policies=None)
+    assert _discovered(read) == _discovered(given)
+    read_policies, given_policies = read._ancestors, given._ancestors
+    assert read_policies is not None
+    assert given_policies is not None
+    # The project's own item is not an ancestor.
+    org = "organizations/111111111111"
+    assert list(read_policies) == list(given_policies) == [org]
+    assert read_policies[org]["bindings"] == given_policies[org]["bindings"]
+
+
+def test_ancestors_are_read_once_and_shared_with_audit_logging() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, ancestor_policies=None)
+    _discovered(adapter)
+    assert not isinstance(adapter.get_audit_logging(PUBLISHING), Unknown)
+    assert len(_called(runner, ANCESTORS_OP)) == 1
+
+
+def test_inherited_binding_from_a_read_ancestor_counts() -> None:
+    runner = RecordedRunner()
+    runner.result(ANCESTORS_OP)[1]["policy"]["bindings"].append(
+        {"role": "roles/storage.objectAdmin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(runner, ancestor_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{"not": "a list"}, [{"id": "1", "type": "organization"}], [{"id": "1", "type": "folder", "policy": []}]],
+)
+def test_unparsable_ancestors_make_discovery_unknown(response: object) -> None:
+    runner = RecordedRunner()
+    runner.set(ANCESTORS_OP, response)
+    result = _adapter(runner, ancestor_policies=None).discover_ci_identities(REPO)
+    assert isinstance(result, Unknown)
+    assert "organization and folder IAM policies" in result.reason
+    assert "could not be parsed" in result.reason
+
+
+def test_bucket_iam_is_read_per_target() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _called(runner, BUCKET_OP) == []
+    protection = _protection(adapter)
+    assert protection.ci_can_delete_versions is False
+    assert protection.ci_can_change_protection is False
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+    _protection(adapter)
+    assert len(_called(runner, BUCKET_OP)) == 1
+
+
+def test_a_read_bucket_policy_can_grant_delete() -> None:
+    runner = RecordedRunner()
+    runner.result(BUCKET_OP, gcs_bucket="acme-widget-live")["bindings"].append(
+        {"role": "roles/storage.objectAdmin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is True
+
+
+@pytest.mark.parametrize("kind", ["permission", "not_found", "refused"])
+def test_unreadable_bucket_iam_is_unknown_naming_the_bucket(kind: str) -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, kind, gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    protection = _protection(adapter)
+    assert isinstance(protection.ci_can_delete_versions, Unknown)
+    assert "bucket acme-widget-live" in protection.ci_can_delete_versions.reason
+
+
+def test_unparsable_bucket_iam_is_unknown() -> None:
+    runner = RecordedRunner()
+    runner.set(BUCKET_OP, ["not", "a", "policy"], gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert isinstance(_protection(adapter).ci_can_change_protection, Unknown)
+
+
+_LIFETIME_CASES = [
+    pytest.param({"allowedValues": [PUBLISH]}, True, id="lists-the-account"),
+    pytest.param({"allowedValues": [f"serviceAccount:{PUBLISH}"]}, True, id="prefixed-member"),
+    pytest.param({"allValues": "ALLOW"}, True, id="all-values-allowed"),
+    pytest.param({"allowedValues": [DEPLOYER]}, False, id="lists-another-account"),
+    pytest.param({"allValues": "DENY"}, False, id="all-values-denied"),
+    pytest.param({"allowedValues": [PUBLISH], "deniedValues": [PUBLISH]}, False, id="denied-wins"),
+]
+
+
+@pytest.mark.parametrize(("listing", "extended"), _LIFETIME_CASES)
+def test_lifetime_extension_from_the_constraint(listing: dict[str, Any], extended: bool) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, {"constraint": LIFETIME_CONSTRAINT, "listPolicy": listing})
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert not isinstance(limit, Unknown), limit
+    assert limit.max_seconds == (43200 if extended else 3600)
+    assert _called(runner, LIFETIME_OP) == [{}]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{"constraint": LIFETIME_CONSTRAINT}, {"constraint": LIFETIME_CONSTRAINT, "restoreDefault": {}}],
+)
+def test_an_unset_constraint_defaults_to_no_extension(response: dict[str, Any]) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, response)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert not isinstance(limit, Unknown), limit
+    assert limit.max_seconds == 3600
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {},
+        [],
+        "enforced",
+        {"constraint": LIFETIME_CONSTRAINT, "booleanPolicy": {"enforced": True}},
+        {
+            "constraint": "constraints/iam.disableServiceAccountKeyCreation",
+            "listPolicy": {"allValues": "ALLOW"},
+        },
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"allowedValues": "x@y"}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"allValues": "MAYBE"}},
+        {"constraint": LIFETIME_CONSTRAINT, "listPolicy": {"deniedValues": [DEPLOYER]}},
+        {"name": "projects/p/policies/x", "spec": {"rules": [{"allowAll": True}]}},
+    ],
+)
+def test_unrecognised_constraint_shapes_are_unknown(response: object) -> None:
+    runner = RecordedRunner()
+    runner.set(LIFETIME_OP, response)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert isinstance(limit, Unknown)
+    assert LIFETIME_CONSTRAINT in limit.reason
+
+
+@pytest.mark.parametrize("kind", ["permission", "not_found", "refused"])
+def test_unreadable_constraint_is_unknown(kind: str) -> None:
+    runner = RecordedRunner()
+    runner.fail(LIFETIME_OP, kind)
+    adapter = _adapter(runner, lifetime_extension=None)
+    limit = adapter.get_session_limit(_publish(adapter))
+    assert isinstance(limit, Unknown)
+    assert PUBLISH in limit.reason
+
+
+def test_the_constraint_is_read_once_for_every_account() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, lifetime_extension=None)
+    for identity in _discovered(adapter):
+        adapter.get_session_limit(identity)
+    assert len(_called(runner, LIFETIME_OP)) == 1
+
+
+def test_given_inputs_win() -> None:
+    runner = RecordedRunner()
+    runner.responses = {
+        key: value
+        for key, value in runner.responses.items()
+        if key[0] not in (ANCESTORS_OP, BUCKET_OP, LIFETIME_OP)
+    }
+    adapter = _adapter(runner)
+    identity = _publish(adapter)
+    assert _protection(adapter).ci_can_delete_versions is False
+    limit = adapter.get_session_limit(identity)
+    assert not isinstance(limit, Unknown)
+    assert limit.max_seconds == 3600
+    assert not any(name in (ANCESTORS_OP, BUCKET_OP, LIFETIME_OP) for name, _ in runner.calls)
+
+
+def test_a_replay_with_the_new_reads_unanswered_lists_them_as_missing() -> None:
+    from repo_hardening.cloud.replay import ReplayRunner, SavedReads
+
+    recorded = RecordedRunner()
+    replay = ReplayRunner(SavedReads(provider="gcp", scope="acme-widget", reads={}), "gcp")
+    new_reads = (BUCKET_OP, LIFETIME_OP)
+
+    def runner(operation: str, params: Mapping[str, str]) -> object:
+        if operation in new_reads:
+            return replay(operation, params)
+        if params.get("gcs_bucket") == "acme-widget-staging":
+            raise gcp.GcpReadError("permission", "recorded permission")
+        return recorded(operation, params)
+
+    adapter = gcp.GcpAdapter("acme-widget", runner, ancestor_policies=recorded.inputs["ancestor_policies"])
+    identity = _publish(adapter)
+    adapter.get_session_limit(identity)
+    adapter.get_storage_protection("gs://acme-widget-live")
+    adapter.get_storage_protection("gs://acme-widget-staging")
+    assert replay.missing == [
+        (LIFETIME_OP, {}),
+        (BUCKET_OP, {"gcs_bucket": "acme-widget-live"}),
+        (BUCKET_OP, {"gcs_bucket": "acme-widget-staging"}),
+    ]
+
+
+# ---- permissions of read bucket policies -----------------------------------
+
+
+def test_permissions_are_unknown_when_bucket_bindings_can_be_neither_passed_nor_read() -> None:
+    adapter = _adapter(RecordedRunner(), bucket_policies=None)
+    _discovered(adapter)
+    permissions = adapter.get_permissions(_publish(adapter))
+    assert not isinstance(permissions, Unknown)
+    assert isinstance(permissions.grants, Unknown)
+    assert isinstance(permissions.wildcard_write, Unknown)
+    assert "bucket-level bindings" in permissions.grants.reason
+
+
+def test_permissions_read_the_bucket_bindings_of_the_storage_targets() -> None:
+    runner = RecordedRunner()
+    adapter = _adapter(runner, bucket_policies=None, storage_targets=("gs://acme-widget-live",))
+    grants = _permissions(adapter, _publish(adapter)).grants
+    assert not isinstance(grants, Unknown)
+    assert any(grant.action_or_role == "roles/storage.objectCreator" for grant in grants)
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+
+
+def test_permissions_read_the_bucket_of_a_path_style_target() -> None:
+    runner = RecordedRunner()
+    runner.result(BUCKET_OP, gcs_bucket="acme-widget-live")["bindings"].append(
+        {"role": "roles/storage.admin", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    adapter = _adapter(
+        runner,
+        bucket_policies=None,
+        storage_targets=("gs://acme-widget-live/releases/", "gs://acme-widget-live"),
+    )
+    permissions = _permissions(adapter, _publish(adapter))
+    assert not isinstance(permissions.grants, Unknown)
+    assert any(grant.action_or_role == "roles/storage.admin" for grant in permissions.grants)
+    assert permissions.wildcard_write is True
+    assert _called(runner, BUCKET_OP) == [{"gcs_bucket": "acme-widget-live"}]
+
+
+def test_a_gs_target_without_a_bucket_makes_permissions_unknown() -> None:
+    adapter = _adapter(RecordedRunner(), bucket_policies=None, storage_targets=("gs://",))
+    permissions = _permissions(adapter, _publish(adapter))
+    assert isinstance(permissions.grants, Unknown)
+    assert "names no bucket" in permissions.grants.reason
+
+
+@pytest.mark.parametrize(
+    "item", [{"id": "1", "type": "team", "policy": {}}, {"id": "1", "policy": {}}, {"id": "1", "type": None}]
+)
+def test_an_ancestor_of_another_or_missing_type_is_unparsable(item: dict[str, Any]) -> None:
+    runner = RecordedRunner()
+    runner.set(ANCESTORS_OP, [item])
+    result = _adapter(runner, ancestor_policies=None).discover_ci_identities(REPO)
+    assert isinstance(result, Unknown)
+    assert "could not be parsed" in result.reason
+
+
+def test_an_unreadable_bucket_does_not_unknown_another_buckets_capabilities() -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, "permission", gcs_bucket="acme-widget-other")
+    runner.set(
+        "gcp-storage-bucket-describe",
+        runner.result("gcp-storage-bucket-describe", gcs_bucket="acme-widget-live"),
+        gcs_bucket="acme-widget-other",
+    )
+    adapter = _adapter(runner, bucket_policies=None)
+    _discovered(adapter)
+    assert _protection(adapter).ci_can_delete_versions is False
+    other = _protection(adapter, "gs://acme-widget-other")
+    assert isinstance(other.ci_can_delete_versions, Unknown)
+    assert "acme-widget-other" in other.ci_can_delete_versions.reason
+    assert _protection(adapter).ci_can_change_protection is False
+
+
+def test_ci_logging_permissions_do_not_depend_on_bucket_reads() -> None:
+    runner = RecordedRunner()
+    runner.fail(BUCKET_OP, "permission", gcs_bucket="acme-widget-live")
+    adapter = _adapter(runner, bucket_policies=None, storage_targets=("gs://acme-widget-live",))
+    _discovered(adapter)
+    assert adapter._ci_logging_permissions() == ()
 
 
 # ---- several issuers and providers -----------------------------------------
