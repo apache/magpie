@@ -202,10 +202,11 @@ _COPILOT_GIT_SHORTLOG_FLAGS = {"-n", "--committer"}
 _COPILOT_GIT_OUTSIDE_PATH = re.compile(r"[/~=]|[A-Za-z]:/|(.*/)?\.\.(/|$)")
 # Configuration keys that make a git read run a program: the fsmonitor hook, a
 # pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
-# the signature check `log.showSignature` turns on with its gpg program.
+# the signature check `log.showSignature` turns on with its gpg program. A driver's
+# name may be empty (`[filter ""]`).
 _COPILOT_GIT_PROGRAM_KEY = re.compile(
-    r"core\.fsmonitor|core\.pager|pager\..+|diff\.external|diff\..+\.(textconv|command)"
-    r"|filter\..+\.(clean|smudge|process)|gpg\.program|gpg\..+\.program|log\.showsignature",
+    r"core\.fsmonitor|core\.pager|pager\..+|diff\.external|diff\..*\.(textconv|command)"
+    r"|filter\..*\.(clean|smudge|process)|gpg\.program|gpg\..*\.program|log\.showsignature",
     re.IGNORECASE,
 )
 # The scopes the repository, the worktree or the command line set: what an agent
