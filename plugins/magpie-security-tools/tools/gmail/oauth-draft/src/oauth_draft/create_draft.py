@@ -42,6 +42,7 @@ import argparse
 import base64
 import email.message
 import email.utils
+import io
 import json
 import pathlib
 import re
@@ -224,8 +225,10 @@ def create_draft(access_token: str, thread_id: str | None, raw_bytes: bytes) -> 
 
 def read_body(path: str | None) -> str:
     if path == "-" or path is None:
+        if isinstance(sys.stdin, io.TextIOWrapper):
+            sys.stdin.reconfigure(encoding="utf-8")
         return sys.stdin.read()
-    return pathlib.Path(path).expanduser().read_text()
+    return pathlib.Path(path).expanduser().read_text(encoding="utf-8")
 
 
 def read_subject(path: str) -> str:
