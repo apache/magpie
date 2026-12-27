@@ -61,7 +61,7 @@ exclusion matches; a quoted or expanded path stays sandboxed and every
 reviewer reports `unavailable`:
 
 ```bash
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --project-root <adopter-repo> --repo-dir <checkout-being-pushed> --base <pr-base-ref> --title "<pr-title>" --body-file <pr-body-file>
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --project-root <adopter-repo> --repo-dir <checkout-being-pushed> --base <pr-base-ref> --title "<pr-title>" --body-file <pr-body-file>
 ```
 
 The plugin points `~/.claude/magpie/adversarial-review` at its installed version

@@ -951,7 +951,7 @@ The reference model is four layers, layered:
      The file tools and sandbox deny access to `~/.aws`, `~/.config/gcloud`,
      `~/.azure` and `~/.config/apache-magpie/cloud`.
    - the adversarial-review tool, in its single-line form
-     (`uvx --from ~/.claude/magpie/adversarial-review adversarial-review *`),
+     (`~/.claude/magpie/adversarial-review/launcher/adversarial-review *`),
      because the reviewer CLIs need network and their own credentials
      (#1371). The path is the fixed link its plugin's `SessionStart` hook
      maintains, never a `*` where the version sits, which would also match

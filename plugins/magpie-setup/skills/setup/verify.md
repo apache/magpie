@@ -979,7 +979,7 @@ A static pass does not replace live verification in Goose.
 
 When `adversarial-review.md` resolves (the personal layer first, then
 `.apache-magpie-overrides/`), run the tool's `detect` in its one-line form —
-`uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect`,
+`~/.claude/magpie/adversarial-review/launcher/adversarial-review detect`,
 unquoted with a literal `~` — and compare
 it with the configured `reviewers`.
 

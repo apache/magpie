@@ -502,16 +502,20 @@ reading this file; read the section for a check whose condition holds.
     When it is:
 
     - **14a — the exclusion.** `sandbox.excludedCommands` contains
-      `uvx --from ~/.claude/magpie/adversarial-review adversarial-review *`.
-      The older form with `magpie-adversarial-review/*/tools/adversarial-review`
-      in place of that path is ✗: its `*` also matches options spliced in where
-      the version sits, and those run outside the sandbox once approved.
+      `~/.claude/magpie/adversarial-review/launcher/adversarial-review *`.
+      An entry that starts the tool with `uvx` is ✗: it runs on `~/.cache/uv`,
+      which a sandboxed command can change, and the older one with
+      `magpie-adversarial-review/*/tools/adversarial-review` also matches options
+      spliced in where the version sits. The replacements:
+      [`adversarial-review-drift.md`](../isolated-setup-update/adversarial-review-drift.md).
       Missing is ⚠, not ✗: nothing unsafe happens, but every run stays
       sandboxed, where the reviewer CLIs cannot read their credentials,
       and every reviewer reports `unavailable`.
     - **14b — the plugin cache is not agent-writable.** `permissions.deny`
       contains `Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)`
-      and `Edit(~/.claude/magpie/**)`, which covers the link the exclusion names.
+      and `Edit(~/.claude/magpie/**)`, which covers the link the exclusion names,
+      and `Edit(~/.local/share/apache-magpie/**)`, which covers the uv cache the
+      launcher runs it from.
       Missing is ✗: the exclusion runs that code outside the sandbox.
     - **14c — no `allow`.** No `permissions.allow` entry matches the tool's
       invocation. One is ✗: each run sends the change to other model
@@ -655,20 +659,24 @@ reading this file; read the section for a check whose condition holds.
     When it is:
 
     - **20a — the exclusion.** `sandbox.excludedCommands` contains
-      `uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *`.
+      `~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *`.
       Missing is ⚠, not ✗: nothing is exposed, but every session-backed
       `cve-tool` call fails in the sandbox and the security skills fall back
-      to commands the operator pastes. An exclusion naming
+      to commands the operator pastes. An entry that starts it with `uvx` is ✗
+      ([the replacement](../isolated-setup-update/adversarial-review-drift.md)):
+      it runs on `~/.cache/uv`, which a sandboxed command can change. An
+      exclusion naming
       `~/.cache/apache-magpie/framework/` instead is ✗: that copy is
       agent-writable, so its code would run outside the sandbox.
     - **20b — every call asks.** `permissions.ask` contains
-      `Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)`,
+      `Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *)`,
       and no `permissions.allow` entry matches any `cve-tool` invocation.
       Either failing is ✗: `allocate`, `push` and `publish` change CVE
       records, and options before the operation defeat a per-operation rule.
     - **20c — the plugin cache is not agent-writable.** `permissions.deny`
       contains `Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)`
-      and `Edit(~/.claude/magpie/**)`. Missing is ✗: the exclusion runs that
+      and `Edit(~/.claude/magpie/**)`, and `Edit(~/.local/share/apache-magpie/**)`
+      for the launcher's uv cache. Missing is ✗: the exclusion runs that
       code outside the sandbox.
     - **20d — the link resolves into the plugin.**
       `~/.claude/magpie/security-tools` is a symlink to
