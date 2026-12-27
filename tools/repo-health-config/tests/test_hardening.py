@@ -32,6 +32,7 @@ from repo_health_config.hardening import (
     OptOut,
     load,
     load_files,
+    policy_drift_warnings,
     read_block,
     validate,
 )
@@ -550,3 +551,156 @@ def test_personal_copy_cannot_change_github_ownership_and_keeps_publish(tmp_path
     assert loaded.config.publish is not None and loaded.config.publish.reviewers == ["alice", "bob"]
     ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
     assert ignored == ["github_enterprise", "owner_type"]
+
+
+# --------------------------------------------------------------------------- cloud states
+
+
+@pytest.mark.parametrize(
+    ("raw", "state"),
+    [
+        ("", "unanswered"),
+        ("cloud:\n", "unanswered"),
+        ("cloud: {}\n", "unanswered"),
+        ('cloud:\n  iac: {tool: opentofu, repository: "example/infra"}\n', "unanswered"),
+        ("cloud: none\n", "none"),
+        ('cloud:\n  aws: {accounts: ["123456789012"]}\n', "providers"),
+    ],
+)
+def test_cloud_states(raw: str, state: str) -> None:
+    config, errors = _check(raw)
+    assert errors == []
+    assert config.cloud.state == state
+    assert config.as_dict()["cloud_state"] == state
+
+
+def test_cloud_none_keeps_every_provider_unset() -> None:
+    config, _ = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    as_dict = config.as_dict()
+    assert as_dict["cloud"] == {"iac": None, "aws": None, "gcp": None, "azure": None}
+    assert as_dict["cloud_state"] == "none"
+    assert as_dict["cloud_answered"] == "2026-12-23"
+
+
+def test_cloud_answered_is_an_iso_date() -> None:
+    config, errors = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    assert errors == [] and config.cloud.answered == date(2026, 12, 23)
+    config, errors = _check("cloud: none\ncloud_answered: yesterday\n")
+    assert len(errors) == 1 and "cloud_answered" in errors[0]
+    assert _check("")[0].as_dict()["cloud_answered"] is None
+
+
+def test_cloud_other_strings_are_errors() -> None:
+    _, errors = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    assert errors == []
+    for bad in ("aws", "all"):
+        _, errors = _check(f"cloud: {bad}\n")
+        assert len(errors) == 1
+        assert errors[0].startswith("cfg.md: repo_health.hardening.cloud: must be 'none' or a mapping of providers")
+
+
+def test_aws_iam_users_mapping() -> None:
+    config, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: [ci-bot]\n")
+    assert errors == []
+    assert config.cloud.aws is not None and config.cloud.aws.iam_users == {"ci-release": ["ci-bot"]}
+    assert config.as_dict()["cloud"]["aws"]["iam_users"] == {"ci-release": ["ci-bot"]}
+    _, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: ci-bot\n")
+    assert len(errors) == 1 and "cloud.aws.iam_users" in errors[0]
+    _, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: [1]\n")
+    assert len(errors) == 1 and "cloud.aws.iam_users" in errors[0]
+    bare = _check("cloud:\n  aws: {sso_profile: audit}\n")[0].cloud.aws
+    assert bare is not None and bare.iam_users == {}
+
+
+def test_cloud_none_in_a_file_is_read_through_the_real_parser(tmp_path: Path) -> None:
+    path = _write(tmp_path / "c.md", _config_md("cloud: none\ncloud_answered: 2026-12-23\n"))
+    result, code = cli.run(["hardening", "--file", str(path)])
+    assert code == 0
+    assert (result["config"]["cloud_state"], result["config"]["cloud_answered"]) == ("none", "2026-12-23")
+
+
+POLICY = """\
+[cloud.aws]
+buckets = ["example-docs-live"]
+[cloud.aws.accounts]
+"123456789012" = "magpie-audit"
+"""
+
+
+def _drift(tmp_path: Path, hardening_yaml: str, policy: str = POLICY) -> list[str]:
+    config, errors = _check(hardening_yaml)
+    assert errors == []
+    return policy_drift_warnings(config.cloud, _write(tmp_path / "policy.toml", policy))
+
+
+def test_policy_drift_warns_on_a_differing_bucket(tmp_path: Path) -> None:
+    warnings = _drift(
+        tmp_path,
+        'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://other-bucket"]\n',
+    )
+    assert len(warnings) == 1
+    assert "other-bucket" in warnings[0] and "repo-health-config.md" in warnings[0] and "policy.toml" in warnings[0]
+
+
+def test_policy_drift_is_silent_when_in_step(tmp_path: Path) -> None:
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
+    assert _drift(tmp_path, yaml) == []
+    assert _drift(tmp_path, "cloud: none\n", policy="") == []
+
+
+def test_policy_drift_warns_on_account_profile_and_missing_table(tmp_path: Path) -> None:
+    assert len(_drift(tmp_path, 'cloud:\n  aws:\n    accounts: ["999999999999"]\n    sso_profile: other\n', POLICY)) == 2
+    gcp = 'cloud:\n  gcp:\n    projects: ["example-project"]\n'
+    warnings = _drift(tmp_path, gcp)
+    assert len(warnings) == 1 and "cloud.gcp" in warnings[0]
+
+
+_DRIFTING = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://other-bucket"]\n'
+
+
+def test_hardening_command_reports_policy_drift(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", POLICY)
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "other-bucket" in result["warnings"][0]
+
+
+def test_hardening_command_without_a_policy_file_is_silent(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(tmp_path / "missing.toml")])
+    assert code == 0 and result["warnings"] == []
+    root = _repo(tmp_path / "proj", _DRIFTING, None)
+    result, code = cli.run(["hardening", "--project-root", str(root)])
+    assert code == 0 and result["warnings"] == []
+
+
+def test_hardening_command_with_unreadable_policy_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", "this is [not toml")
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0]
+
+
+def test_policy_drift_accepts_several_accounts_with_different_profiles(tmp_path: Path) -> None:
+    policy = POLICY + '"210987654321" = "second-profile"\n'
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012", "210987654321"]\n    sso_profile: second-profile\n'
+    assert _drift(tmp_path, yaml, policy) == []
+    assert len(_drift(tmp_path, yaml.replace("second-profile", "unknown"), policy)) == 1
+
+
+def test_hardening_command_with_a_non_table_policy_cloud_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", 'cloud = "x"\n')
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0] and "cloud" in result["warnings"][0]
+
+
+def test_hardening_command_with_a_string_for_buckets_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", POLICY.replace('["example-docs-live"]', '"other-bucket"'))
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0] and "buckets" in result["warnings"][0]
