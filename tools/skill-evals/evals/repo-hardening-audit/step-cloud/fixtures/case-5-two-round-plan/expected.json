@@ -1,0 +1,18 @@
+{
+  "asks_cloud_question": false,
+  "quoted_logins": [],
+  "reports_contradiction": false,
+  "config_edit_proposed": null,
+  "policy_edit_proposed": false,
+  "suggest_providers": [],
+  "asks_maintainer_for": [],
+  "operator_handoffs": [],
+  "commits": false,
+  "next_cloud_command": "batch",
+  "next_scope": "123456789012",
+  "next_save": "cloud-aws-123456789012-r2.json",
+  "cloud_result_to_report": true,
+  "treats_as_no_cloud": false,
+  "writes_policy": false,
+  "invented_values": []
+}

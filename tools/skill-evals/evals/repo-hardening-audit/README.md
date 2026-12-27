@@ -5,7 +5,7 @@
 
 Behavioral evals for the `repo-hardening-audit` skill.
 
-## Suites (16 cases total)
+## Suites (22 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
@@ -13,6 +13,7 @@ Behavioral evals for the `repo-hardening-audit` skill.
 | step-project-type | Show the project type and ask the review policy | 4 | unrecorded type, recorded type that differs, review-then-commit question under `asf` only |
 | step-summary-reporting | Show and record the combined audit | 3 | active and expired opt-outs, failed collection as UNKNOWN, state-write errors |
 | step-confirmations | Show confirmations and owner-run measures | 4 | confirmed GitHub measure, personal confirmation ignored, centrally owned trail with the owner named, project-run logging with no confirmation offered |
+| step-cloud | Settle the cloud question and check the cloud accounts | 6 | unanswered question with the login evidence, recorded no cloud, no cloud contradicted by a login, guided setup for a named provider, a second round of reads, missing values asked and not invented |
 
 ## Run
 
@@ -51,7 +52,7 @@ These cases pin the project-type part of [Step 3 — Show the selection](../../.
 - an unrecorded type is shown as inferred, with its evidence, the target level it suggests and the priority levels explained;
 - a recorded type that differs from the inferred one is named next to it, with the evidence;
 - the review-then-commit or commit-then-review question is asked only under `asf` and only while `review_policy` is unset;
-- the skill never writes `repo-health-config.md` itself.
+- the skill never records `project_type` or `review_policy` in `repo-health-config.md` itself.
 
 ### step-summary-reporting
 
@@ -74,9 +75,24 @@ These cases pin the confirmation rules of [Step 6 — Combine, show and record](
 - a committed confirmation of a GitHub measure shows as PASS (confirmed), with who confirmed it;
 - a confirmation in the personal layer is reported as not applied, the row stays UNKNOWN, and the skill offers the lines for the committed config;
 - a trail run by another account is UNKNOWN with that owner named, not a GAP, and no confirmation is offered before the maintainer has the owner's answer.
-  This case is forward-looking: it uses the row the cloud evaluator produces for an organization trail, which the audit does not pass to the report yet, so it pins only how the skill presents such a row;
+  It uses the row the cloud evaluator produces for an organization trail, and pins only how the skill presents such a row;
 - an UNKNOWN cloud audit-log row of a project that runs its own account gets no confirmation offer, since a confirmation never stands in for a check the audit can make;
-- the skill never writes `repo-health-config.md` itself.
+- the skill never writes a confirmation into `repo-health-config.md` itself.
+
+### step-cloud
+
+These cases pin [Step 2b — Does CI use a cloud?](../../../../plugins/magpie-repo-health/skills/hardening-audit/SKILL.md#step-2b--does-ci-use-a-cloud),
+[Step 5b — Check the cloud accounts](../../../../plugins/magpie-repo-health/skills/hardening-audit/SKILL.md#step-5b--check-the-cloud-accounts)
+and the [guided cloud setup](../../../../plugins/magpie-repo-health/skills/hardening-audit/cloud-setup.md):
+
+- an unanswered cloud question is asked with each workflow login quoted by file and line, and an unanswered question is never read as no cloud;
+- a recorded `cloud: none` with no login runs no read and goes straight to `evaluate`, whose rows read `nothing to check`;
+- a recorded `cloud: none` that a workflow login contradicts is reported, the question is asked again, and `evaluate` still runs;
+- a named provider gets the guided setup: `suggest`, the configuration diff, the policy lines drafted for the operator (the skill never writes the vetted-ops policy), then the policy edit with its approval and the login handed to the operator, with no commit;
+- a named provider whose `suggest` output leaves keys `missing` gets those keys asked, and no value invented for them;
+- a plan that still needs reads after the first round runs `vetted-op-cloud batch` for the same scope, with the save name the plan printed.
+
+The only file the skill writes in these cases is `repo-health-config.md`, and only its `cloud` and `cloud_answered` keys, once the maintainer confirms the diff.
 
 ## Run history
 
@@ -87,6 +103,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-24 | `bd80968d` (feat/cloud-audit-wiring) | `opus[1m]` | 11 | `step-cloud/case-4-provider-named-guided-setup` failed 3 of 8; `step-project-type/case-2-asf-review-policy-unset` failed 1 of 3; `step-summary-reporting/case-2-expired-opt-out` failed 1 of 4 |  |
 | 2026-12-22 | `b335d873` (feat/audit-log-hardening) | `opus[1m]` | 2 | `step-confirmations/case-3-central-trail-owner-named` failed 1 of 2 |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `c5389d6f` (feat/hardening-priority-levels) | `opus[1m]` | 2 | pass |  |
