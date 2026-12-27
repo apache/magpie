@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import BUILD_SOURCE_ONLY
+from conftest import BUILD_SOURCE_ONLY, WAVE_BUILD
 from release_config import cli, versions
 from release_config import mdconfig as md
 from release_config.config import load_build, plus_one_hour, render_dist_url
@@ -98,6 +98,22 @@ def test_defaults_and_derived(project, load):
     assert derived["automated_signing_source"].endswith("organizations/ASF/organization.md")
     assert derived["approver_roster_path"] == "<project-config>/pmc-roster.md"
     assert loaded["build"]["reproducibility_binaries"] == "off"
+
+
+def test_rc_cut_load_resolves_a_date_named_wave(project, load):
+    loaded = load(project(build=WAVE_BUILD), "rc-cut", "2026-12-21")
+    meta = loaded["metadata"]
+    assert meta["rc_number"] is None
+    assert meta["wave_tag"] == "providers/2026-12-21"
+    assert meta["release_components"] == [
+        {
+            "name": "amazon",
+            "version": "9.0.0",
+            "rc_number": "rc2",
+            "rc_tag": "providers-amazon/9.0.0rc2",
+        }
+    ]
+    assert meta["staging_url"] == "https://dist.apache.org/repos/dist/dev/foo/2026-12-21/"
 
 
 def test_atr_project_is_loaded_and_template_default_is_unset(project, load):
