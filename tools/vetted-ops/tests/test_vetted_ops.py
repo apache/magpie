@@ -104,6 +104,7 @@ OWN_VALIDATOR_SAMPLES = {
     "setting": "allow_auto_merge",
     "enabled": "true",
     "feature": "secret_scanning",
+    "head_sha": "a1b2c3d4e5" * 4,
 }
 
 
@@ -459,6 +460,27 @@ def test_valid_commits_are_accepted(valid_commit: str) -> None:
 def test_invalid_commits_are_refused(invalid_commit: str) -> None:
     with pytest.raises(ops.ParamError):
         ops.commit_hash(invalid_commit)
+
+
+def test_an_approval_names_the_reviewed_commit(policy: config.Config) -> None:
+    op = ops.OPS["pr-review-approve"]
+    sha = "a1b2c3d4e5" * 4
+    assert op.params == ("number", "head_sha", "body")
+    argv = op.build(policy.as_mapping(), number="7", head_sha=sha, body="/w/b.md")
+    assert isinstance(argv, list)
+    assert "repos/acme/product/pulls/7/reviews" in argv
+    assert "event=APPROVE" in argv
+    assert f"commit_id={sha}" in argv
+    assert "body=@/w/b.md" in argv
+    assert op.validators["head_sha"](sha) == sha
+
+
+@pytest.mark.parametrize(
+    "value", ["", "a1b2c3d", "main", "HEAD", "a" * 39, "a" * 41, "A" * 40, "a" * 40 + "\n"]
+)
+def test_an_approval_refuses_anything_but_a_full_commit_hash(value: str) -> None:
+    with pytest.raises(ops.ParamError):
+        ops.OPS["pr-review-approve"].validators["head_sha"](value)
 
 
 def test_a_sha256_is_exactly_64_lowercase_hex_characters() -> None:
