@@ -352,11 +352,22 @@ git_status() {
     # are its own; a `local` would be gone by the time the trap runs.
     trap 'rm -rf "$common"' EXIT
     keys='^(core\.(repositoryformatversion|filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|checkstat|trustctime|sparsecheckout|sparsecheckoutcone)|extensions\.(objectformat|refstorage)|index\.sparse)$'
-    git -C "$cwd" config --get-regexp "$keys" 2>/dev/null |
-        awk 'NF <= 2 && $2 ~ /^[A-Za-z0-9]*$/ {
-            dot = index($1, ".")
-            printf "[%s]\n\t%s%s\n", substr($1, 1, dot - 1), substr($1, dot + 1), (NF > 1 ? " = " $2 : "")
-        }' >"$common/config" || return 1
+    # With -z an entry is `key<newline>value` up to a NUL (`key` alone when it
+    # has no value), so a value that holds a newline stays one value. Only a
+    # value of letters and digits is copied.
+    nl=$'\n'
+    git -C "$cwd" config -z --get-regexp "$keys" 2>/dev/null |
+        while IFS= read -r -d '' entry; do
+            key="${entry%%"$nl"*}"
+            [[ "$key" =~ $keys ]] || continue
+            setting=""
+            if [ "$entry" != "$key" ]; then
+                value="${entry#*"$nl"}"
+                [[ "$value" != *[!A-Za-z0-9]* ]] || continue
+                setting=" = $value"
+            fi
+            printf '[%s]\n\t%s%s\n' "${key%%.*}" "${key#*.}" "$setting"
+        done >"$common/config" || return 1
     ln -s "$cwd_common/refs" "$cwd_common/packed-refs" "$cwd_common/reftable" "$common/" || return 1
     GIT_DIR="$git_dir" GIT_COMMON_DIR="$common" GIT_OBJECT_DIRECTORY="$cwd_common/objects" GIT_WORK_TREE="$wt_root" \
         git -C "$wt_root" -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain --no-renames -uno --ignore-submodules=all 2>/dev/null

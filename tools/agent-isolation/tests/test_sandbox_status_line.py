@@ -751,6 +751,37 @@ esac""",
         assert not marker.exists()
         assert list((home / ".claude" / "statusline-cache").glob(".git.*")) == []
 
+    @pytest.mark.parametrize(
+        "value",
+        ['lf\\ncore.[filter.x]clean=CMD', 'lf\\n[filter \\"x\\"]\\nclean=CMD', "lf\\ncore.eol lf"],
+    )
+    def test_a_setting_with_several_lines_is_not_copied(
+        self, tmp_path: Path, home: Path, value: str
+    ) -> None:
+        """The value of one allowed key never becomes a key or a section of its own."""
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        with (repo / ".git" / "config").open("a") as config:
+            config.write(f'[core]\n\teol = "{value.replace("CMD", str(cmd))}"\n')
+        (repo / ".git" / "info").mkdir(exist_ok=True)
+        (repo / ".git" / "info" / "attributes").write_text("* filter=x\n")
+        (repo / ".gitattributes").write_text("* filter=x\n")
+        os.utime(repo / "f.txt", (1, 1))  # the index entry needs a refresh
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+        assert not marker.exists()
+
+    @pytest.mark.parametrize(("line", "shown"), [("fileMode", "main*"), ("fileMode =", "main")])
+    def test_a_setting_without_a_value_keeps_its_meaning(
+        self, tmp_path: Path, home: Path, line: str, shown: str
+    ) -> None:
+        """`fileMode` alone is true, `fileMode =` is false."""
+        repo = _tracked_repo(tmp_path / "repo")
+        (repo / "f.txt").chmod(0o755)
+        with (repo / ".git" / "config").open("a") as config:
+            config.write(f"[core]\n\t{line}\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == shown
+
     def test_no_hook_from_the_repository_config_runs(self, tmp_path: Path, home: Path) -> None:
         repo = _tracked_repo(tmp_path / "repo")
         marker = tmp_path / "ran"
