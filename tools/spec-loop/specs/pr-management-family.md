@@ -354,6 +354,9 @@ same directory; the behaviour is unchanged.
   another label (#1525).
   A `gh pr edit` without a number is checked on the current branch's pull request,
   and refused when that cannot be found.
+  `gh issue edit --add-label`, which takes pull request numbers, and a `gh api` write
+  to `…/issues/<N>` or `…/issues/<N>/labels` are checked the same way; a number that is an issue passes.
+  A pull request URL names the repository, and a `--repo` that names another is refused.
 - **Triage writes its labels through `vetted-op-label`.**
   The ready, suspicious-changes and quality-violations labels are added and removed with the unprompted label dispatcher,
   which refuses guarded labels; when it is not installed or wired, or refuses a label as guarded,
