@@ -52,6 +52,45 @@ from .contract import (
 
 type OperationRunner = Callable[[str, Mapping[str, str]], object]
 
+
+class AwsReadError(Exception):
+    """A saved AWS read that failed: ``code`` is the provider's error code, when the batch kept one.
+
+    ``kind`` is ``refused`` when vetted-op-cloud refused the read, ``unparsable``
+    when it exited 0 with output that is not JSON, and ``failed`` otherwise.
+    """
+
+    def __init__(self, message: str, *, code: str | None, kind: str = "failed") -> None:
+        super().__init__(message)
+        self.code = code
+        self.kind = kind
+
+
+class NotRead(Exception):
+    """A read the saved rounds do not hold; the message names the operation."""
+
+    code = "notread"
+
+
+def classify_failure(exit: int, code: str | None, stderr: str) -> Exception:
+    """The exception a saved AWS failure replays as, read by :meth:`AwsAdapter._read`.
+
+    The saved ``code`` (``NoSuchBucketPolicy``, ``AccessDenied``) survives a
+    redaction that cut the stderr, so it decides; without one the adapter
+    reads the stderr text, as it does a live runner's exception.
+    There is no live AWS runner in this package (the runner is injected), so
+    replay parity is checked against what ``_read`` expects of a live runner's
+    exception: the provider's code on ``code``, else the code in its text.
+    """
+    message = stderr.strip()
+    if exit == 0:
+        # The batch saves an exit-0 read whose output was not JSON as a failure.
+        return AwsReadError(message or "output could not be parsed", code=code, kind="unparsable")
+    if exit in (_EXIT_USAGE, _EXIT_POLICY):
+        return AwsReadError(message or f"vetted-op-cloud exited {exit}", code=code, kind="refused")
+    return AwsReadError(message or f"vetted-op-cloud exited {exit}", code=code)
+
+
 _PERMISSION_CODES = frozenset(
     {
         "accessdenied",
@@ -64,6 +103,12 @@ _PERMISSION_CODES = frozenset(
 _MISSING_CODES = frozenset({"nosuchentity", "resourcenotfoundexception"})
 _NO_LIFECYCLE_CODES = frozenset({"nosuchlifecycleconfiguration"})
 _NO_OBJECT_LOCK_CODES = frozenset({"objectlockconfigurationnotfounderror"})
+_NO_BUCKET_POLICY_CODES = frozenset({"nosuchbucketpolicy"})
+#: A bucket with no resource policy grants nothing beyond the identity policies.
+_NO_BUCKET_POLICY = Unknown("no bucket policy")
+#: vetted-op-cloud refused the read (usage or policy), as its exit status says.
+_EXIT_USAGE = 2
+_EXIT_POLICY = 3
 # AWS Service Authorization Reference action names (not S3 API operation names):
 # https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazons3.html
 _DELETE_VERSION_ACTIONS = ("s3:DeleteObjectVersion",)
@@ -74,11 +119,20 @@ _CHANGE_PROTECTION_ACTIONS = (
     "s3:BypassGovernanceRetention",
     "s3:PutObjectRetention",
 )
+# Object-level actions: their target is the bucket's objects, not the bucket itself.
+_OBJECT_ACTIONS = frozenset(
+    {"s3:deleteobject", "s3:deleteobjectversion", "s3:bypassgovernanceretention", "s3:putobjectretention"}
+)
+# What a bucket policy may not allow a CI identity on the audit log bucket:
+# deleting objects, rewriting the policy, or expiring objects through lifecycle rules.
+_BUCKET_POLICY_ACTIONS = ("s3:DeleteObject", "s3:PutBucketPolicy", "s3:PutLifecycleConfiguration")
 # Permissions that disable, narrow or redirect CloudTrail logging or change its
 # bucket (H-CL-15), matched against the trails and buckets in use.
 _LOG_DISABLING_ACTIONS = (
     "s3:Delete*",
     "s3:PutBucket*",
+    # Not matched by s3:PutBucket*: a lifecycle rule can expire the log objects.
+    "s3:PutLifecycleConfiguration",
     "cloudtrail:StopLogging",
     "cloudtrail:DeleteTrail",
     "cloudtrail:UpdateTrail",
@@ -492,7 +546,11 @@ class AwsAdapter:
         # bucket is a destination: CI permissions on them change nothing that is used.
         destinations = contributing or ([] if external else [fact for fact in facts if fact.arn])
         immutable, retention, locked = self._destination(destinations, facts)
-        permissions = self._ci_disabling_permissions(destinations)
+        permissions = _merge_permissions(
+            self._ci_disabling_permissions(destinations),
+            # Only the log buckets: CI legitimately deletes objects in the buckets it publishes to.
+            self._bucket_policy_grants(_unique(fact.bucket for fact in destinations)),
+        )
 
         owner_outside: str | None = None
         if external:
@@ -681,6 +739,62 @@ class AwsAdapter:
             return _unique(found)
         return unreadable or ()
 
+    def _bucket_policy_grants(self, buckets: Sequence[str]) -> tuple[str, ...] | Unknown:
+        """What the audit log buckets' own policies allow a CI identity.
+
+        ``s3:DeleteObject``, ``s3:PutBucketPolicy`` or ``s3:PutLifecycleConfiguration``
+        allowed to a CI identity is listed (a GAP); no bucket policy grants nothing;
+        an unreadable policy is Unknown.
+        """
+        if isinstance(self._discovery, Unknown):
+            return self._discovery
+        if self._discovery is None:
+            return Unknown("CI identity discovery has not been read")
+        if not self._discovery or not buckets:
+            return ()
+        principals = {_identity_id(identity): self._ci_principals(identity) for identity in self._discovery}
+        found: list[str] = []
+        unreadable: Unknown | None = None
+        for bucket in buckets:
+            response = self._read("aws-s3api-get-bucket-policy", bucket=bucket)
+            if response is _NO_BUCKET_POLICY:
+                continue
+            if isinstance(response, Unknown):
+                unreadable = unreadable or _field_unknown(f"the bucket policy of {bucket}", response)
+                continue
+            statements = _bucket_policy_statements(response)
+            if isinstance(statements, Unknown):
+                unreadable = unreadable or Unknown(f"the bucket policy of {bucket} could not be parsed")
+                continue
+            for action in _BUCKET_POLICY_ACTIONS:
+                if any(
+                    _bucket_policy_allows(statements, bucket, action, identity_principals)
+                    for identity_principals in principals.values()
+                ):
+                    found.append(f"{action} on {bucket} (bucket policy)")
+        if found:
+            return tuple(found)
+        return unreadable or ()
+
+    def _ci_principals(self, identity: CiIdentity) -> _Principals:
+        """The ARNs, role ID and session prefix a bucket policy may name a CI identity by."""
+        name = _identity_id(identity)
+        role = self._roles.get(name, {})
+        arn = _text(role.get("Arn"))
+        account = _account_id(arn) or (identity.scope if isinstance(identity.scope, str) else "")
+        # The partition (aws, aws-us-gov, aws-cn) comes from the role's own ARN.
+        arn_parts = arn.split(":")
+        partition = arn_parts[1] if len(arn_parts) > 1 and arn_parts[0] == "arn" and arn_parts[1] else "aws"
+        exact = {value for value in (arn, _text(role.get("RoleId"))) if value}
+        prefixes = {f"arn:{partition}:sts::{account}:assumed-role/{name}/"} if account else set()
+        suffixes = {f"/{user}" for user in self._iam_users_by_identity.get(name, ())} if account else set()
+        return _Principals(
+            exact=frozenset(exact),
+            prefixes=frozenset(prefixes),
+            user_arn_prefix=f"arn:{partition}:iam::{account}:user/" if account else "",
+            user_suffixes=frozenset(suffixes),
+        )
+
     def _provider_is_github(self, arn: str) -> bool:
         response = self._providers.get(arn)
         if not isinstance(response, Mapping):
@@ -727,7 +841,16 @@ class AwsAdapter:
         try:
             response = self._runner(operation, params)
         except Exception as exc:  # the injected runner owns its concrete error type
+            kind = getattr(exc, "kind", None)
+            if kind == "refused":
+                return Unknown(f"vetted-op-cloud refused {operation}: {exc}")
+            if kind == "unparsable":
+                return Unknown(f"{operation} output could not be parsed")
             code = _error_code(exc)
+            if code == NotRead.code:
+                return Unknown(str(exc))
+            if code in _NO_BUCKET_POLICY_CODES:
+                return _NO_BUCKET_POLICY
             if code in _MISSING_CODES:
                 return Unknown("not found")
             if code in _NO_LIFECYCLE_CODES | _NO_OBJECT_LOCK_CODES:
@@ -738,8 +861,93 @@ class AwsAdapter:
         if response is None and operation == "aws-s3api-get-bucket-versioning":
             return {}
         if not isinstance(response, Mapping):
-            raise TypeError(f"{operation} must return a JSON object")
+            # A replayed `output: null` (or any non-object) reads nothing: Unknown, never a crash.
+            return Unknown(f"{operation} returned no JSON object")
         return response
+
+
+@dataclass(frozen=True)
+class _Principals:
+    """How a bucket policy can name one CI identity."""
+
+    exact: frozenset[str]
+    prefixes: frozenset[str]
+    user_arn_prefix: str
+    user_suffixes: frozenset[str]
+
+    def named_by(self, value: str) -> bool:
+        if value in self.exact or any(value.startswith(prefix) for prefix in self.prefixes):
+            return True
+        return bool(self.user_arn_prefix) and (
+            value.startswith(self.user_arn_prefix) and any(value.endswith(s) for s in self.user_suffixes)
+        )
+
+
+def _merge_permissions(*parts: tuple[str, ...] | Unknown) -> tuple[str, ...] | Unknown:
+    """Every listed permission; Unknown only when none is listed and a part could not be read."""
+    found = _unique(permission for part in parts if isinstance(part, tuple) for permission in part)
+    if found:
+        return found
+    return next((part for part in parts if isinstance(part, Unknown)), ())
+
+
+def _bucket_policy_statements(response: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...] | Unknown:
+    """The statements of a ``get-bucket-policy`` answer, whose ``Policy`` is a JSON string."""
+    raw = response.get("Policy")
+    if not isinstance(raw, str):
+        return Unknown("no Policy")
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        return Unknown("not JSON")
+    if not isinstance(document, Mapping) or not isinstance(document.get("Statement"), (list, Mapping)):
+        return Unknown("no Statement")
+    return _statements(document)
+
+
+def _principal_values(value: object) -> tuple[str, ...]:
+    """The AWS principals a ``Principal`` or ``NotPrincipal`` element names; ``*`` for everyone."""
+    if value == "*":
+        return ("*",)
+    if isinstance(value, Mapping):
+        return _strings(value.get("AWS"))
+    return ()
+
+
+def _statement_names(statement: Mapping[str, Any], principals: _Principals) -> bool:
+    """Whether the statement's principal element covers the CI identity."""
+    if "NotPrincipal" in statement:
+        # Everyone but the listed principals. AWS matches NotPrincipal against the
+        # assumed-role session ARN, which a listed role ARN does not exclude, so an
+        # Allow with NotPrincipal is read as covering every CI identity (conservative).
+        return True
+    return any(
+        value == "*" or principals.named_by(value) for value in _principal_values(statement.get("Principal"))
+    )
+
+
+def _bucket_policy_allows(
+    statements: Sequence[Mapping[str, Any]], bucket: str, action: str, principals: _Principals
+) -> bool:
+    # Conservative on purpose: a Condition on an Allow is not evaluated, so the grant
+    # stands (the audit cannot tell when the condition holds); only an unconditional
+    # Deny removes it, and a conditional Deny may not apply.
+    allowed = any(
+        statement.get("Effect") == "Allow"
+        and _statement_names(statement, principals)
+        and _statement_covers(statement, bucket, action, allow_partial_object_resource=True)
+        for statement in statements
+    )
+    denied = any(
+        statement.get("Effect") == "Deny"
+        and "Condition" not in statement
+        and "NotPrincipal" not in statement
+        and "NotResource" not in statement
+        and _statement_names(statement, principals)
+        and _statement_covers(statement, bucket, action)
+        for statement in statements
+    )
+    return allowed and not denied
 
 
 @dataclass(frozen=True)
@@ -1219,11 +1427,7 @@ def _iam_glob(pattern: str, value: str, *, case_sensitive: bool) -> bool:
 
 def _resource_covers_target(resources: Sequence[str], bucket: str, action: str) -> bool:
     target = f"arn:aws:s3:::{bucket}"
-    if action.lower() in {
-        "s3:deleteobjectversion",
-        "s3:bypassgovernanceretention",
-        "s3:putobjectretention",
-    }:
+    if action.lower() in _OBJECT_ACTIONS:
         target += "/*"
     return any(_iam_glob(resource, target, case_sensitive=True) for resource in resources)
 
@@ -1231,11 +1435,7 @@ def _resource_covers_target(resources: Sequence[str], bucket: str, action: str) 
 def _allow_resource_covers_target(resources: Sequence[str], bucket: str, action: str) -> bool:
     if _resource_covers_target(resources, bucket, action):
         return True
-    if action.lower() not in {
-        "s3:deleteobjectversion",
-        "s3:bypassgovernanceretention",
-        "s3:putobjectretention",
-    }:
+    if action.lower() not in _OBJECT_ACTIONS:
         return False
     for resource in resources:
         if resource == "*":
@@ -1293,11 +1493,7 @@ def _statement_covers(
     resources = _strings(statement.get("Resource"))
     excluded_resources = _strings(statement.get("NotResource"))
     target = f"arn:aws:s3:::{bucket}"
-    if action.lower() in {
-        "s3:deleteobjectversion",
-        "s3:bypassgovernanceretention",
-        "s3:putobjectretention",
-    }:
+    if action.lower() in _OBJECT_ACTIONS:
         target += "/*"
     resource_covers = (
         _allow_resource_covers_target(resources, bucket, action)
@@ -1325,7 +1521,11 @@ def _error_code(exc: Exception) -> str:
     return next(
         (
             code
-            for code in _PERMISSION_CODES | _MISSING_CODES | _NO_LIFECYCLE_CODES | _NO_OBJECT_LOCK_CODES
+            for code in _PERMISSION_CODES
+            | _MISSING_CODES
+            | _NO_LIFECYCLE_CODES
+            | _NO_OBJECT_LOCK_CODES
+            | _NO_BUCKET_POLICY_CODES
             if code in text
         ),
         "",

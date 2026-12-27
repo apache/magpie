@@ -170,6 +170,31 @@ class AzureCommandError(RuntimeError):
         self.kind = "permission" if permission_denied and kind == "failed" else kind
 
 
+def classify_failure(exit: int, code: str | None, stderr: str) -> AzureCommandError:
+    """The error a failed ``vetted-op-cloud`` read raises, live or replayed from a saved round.
+
+    ``code`` is the ``Code`` of ``ERROR: (Code)`` the batch saved before
+    redacting the stderr; it is read with the stderr, so a cut stderr still
+    classifies. Exit 0 is a saved read whose output was not JSON.
+    """
+    message = stderr.strip() or f"vetted-op-cloud exited {exit}"
+    if exit == 0:
+        detail = stderr.strip()
+        return AzureCommandError(
+            f"output could not be parsed: {detail}" if detail else "output could not be parsed",
+            kind="unparsable",
+        )
+    if exit in (_EXIT_USAGE, _EXIT_POLICY):
+        return AzureCommandError(message, kind="refused")
+    # Without a saved code, classify the message alone, exactly as the live runner always has.
+    lowered = (f"{code} {message}" if code else message).lower()
+    if any(token in lowered for token in _PERMISSION_TOKENS) or " 403" in lowered:
+        return AzureCommandError(message, permission_denied=True, kind="permission")
+    if any(token in lowered for token in _NOT_FOUND_TOKENS):
+        return AzureCommandError(message, kind="not_found")
+    return AzureCommandError(message, kind="failed")
+
+
 def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
     """Invoke ``vetted-op-cloud`` for one Azure read operation."""
     project_dir = os.path.expanduser("~/.claude/magpie/vetted-ops")
@@ -200,14 +225,7 @@ def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | Non
         stderr = (
             proc.stderr.strip() or proc.stdout.strip() or f"vetted-op-cloud {op} exited {proc.returncode}"
         )
-        if proc.returncode in (_EXIT_USAGE, _EXIT_POLICY):
-            raise AzureCommandError(stderr, kind="refused")
-        lowered = stderr.lower()
-        if any(token in lowered for token in _PERMISSION_TOKENS) or " 403" in lowered:
-            raise AzureCommandError(stderr, permission_denied=True, kind="permission")
-        if any(token in lowered for token in _NOT_FOUND_TOKENS):
-            raise AzureCommandError(stderr, kind="not_found")
-        raise AzureCommandError(stderr, kind="failed")
+        raise classify_failure(proc.returncode, None, stderr)
     if not proc.stdout.strip():
         raise AzureCommandError(f"{op} output could not be parsed", kind="unparsable")
     try:

@@ -197,7 +197,11 @@ _UNREAD_SA_USE = "service account last authentication needs Policy Intelligence 
 
 
 class GcpReadError(Exception):
-    """A read that did not return JSON: ``kind`` is permission, not_found, refused, failed or unparsable."""
+    """A read that did not return JSON.
+
+    ``kind`` is permission, not_found, refused, failed or unparsable, or
+    not_read for a read the saved rounds do not hold.
+    """
 
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
@@ -212,6 +216,25 @@ def _classify_failure(stderr: str) -> str:
     if re.search(r"NOT_FOUND|\b404\b|not found", stderr, re.I):
         return "not_found"
     return "failed"
+
+
+def classify_failure(exit: int, code: str | None, stderr: str) -> GcpReadError:
+    """The error a failed ``vetted-op-cloud`` read raises, live or replayed from a saved round.
+
+    ``code`` is the status word the batch saved before redacting the stderr
+    (``PERMISSION_DENIED``, ``NOT_FOUND``); it is read with the stderr, so a
+    cut stderr still classifies. Exit 0 is a saved read whose output was not JSON.
+    """
+    message = stderr.strip()
+    if exit in (_EXIT_USAGE, _EXIT_POLICY):
+        return GcpReadError("refused", message or f"vetted-op-cloud exited {exit}")
+    if exit == _EXIT_COMMAND:
+        return GcpReadError(
+            _classify_failure(f"{code or ''}\n{message}"), message or "the gcloud call failed"
+        )
+    if exit == 0:
+        return GcpReadError("unparsable", message or "vetted-op-cloud printed no JSON")
+    return GcpReadError("failed", message or f"vetted-op-cloud exited {exit}")
 
 
 @dataclass
@@ -251,13 +274,8 @@ class VettedOpCloudRunner:
             # A launcher that is missing or cannot be executed reads nothing:
             # report it as a failed read, so the field is Unknown, not a crash.
             raise GcpReadError("failed", f"could not start vetted-op-cloud: {error}") from None
-        stderr = (done.stderr or "").strip()
-        if done.returncode in (_EXIT_USAGE, _EXIT_POLICY):
-            raise GcpReadError("refused", stderr or f"vetted-op-cloud exited {done.returncode}")
-        if done.returncode == _EXIT_COMMAND:
-            raise GcpReadError(_classify_failure(stderr), stderr or "the gcloud call failed")
         if done.returncode != 0:
-            raise GcpReadError("failed", stderr or f"vetted-op-cloud exited {done.returncode}")
+            raise classify_failure(done.returncode, None, done.stderr or "")
         try:
             return json.loads(done.stdout)
         except TypeError, ValueError:
@@ -340,6 +358,8 @@ class GcpAdapter:
                 return Unknown(f"vetted-op-cloud refused {operation}: {error}")
             if error.kind == "unparsable":
                 return Unknown(f"{operation} output could not be parsed")
+            if error.kind == "not_read":
+                return Unknown(str(error))
             return Unknown(f"{operation} failed: {error}")
 
     def _read_list(self, operation: str, **params: str) -> list[Mapping[str, Any]] | Unknown:

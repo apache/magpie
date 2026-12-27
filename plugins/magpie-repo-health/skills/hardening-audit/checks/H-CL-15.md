@@ -36,7 +36,7 @@ The change is made in the cloud account by its administrator, from infrastructur
 
 - **External** Read the log destinations and the CI identities' permissions through the audit's cloud reads, which describe, list and get only.
   AWS: the Object Lock configuration and versioning of each trail's bucket, which must be in compliance mode with a default retention (governance mode does not count, since a permitted identity can bypass it).
-  No CI identity may hold `s3:Delete*` or `s3:PutBucket*` on the bucket, or `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` or `cloudtrail:PutEventSelectors` on the trail.
+  No CI identity may hold `s3:Delete*`, `s3:PutBucket*` or `s3:PutLifecycleConfiguration` on the bucket, or `cloudtrail:StopLogging`, `cloudtrail:DeleteTrail`, `cloudtrail:UpdateTrail` or `cloudtrail:PutEventSelectors` on the trail.
   Google Cloud: the project's sinks and log buckets, for a sink that routes every Data Access log to a bucket with a locked retention.
   No CI identity may hold `logging.sinks.*`, `logging.buckets.*` or `logging.exclusions.*` write permissions, or `resourcemanager.projects.setIamPolicy`, which can switch the Data Access logs off.
   Azure: the immutability of each log store, version-level on the account under a locked default policy or a locked time-based policy on each log container, either with protected append writes allowed.
