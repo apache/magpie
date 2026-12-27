@@ -198,7 +198,7 @@ def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: 
         )
         return AwsAdapter(runner, iam_users_by_identity=iam_users, account_id=scope)
     if provider == "gcp":
-        return GcpAdapter(scope, runner=runner)
+        return GcpAdapter(scope, runner=runner, storage_targets=_strings(block.get("storage")))
     if provider == "azure":
         return AzureAdapter(
             scope=scope,

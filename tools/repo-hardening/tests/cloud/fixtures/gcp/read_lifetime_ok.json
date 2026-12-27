@@ -1,0 +1,9 @@
+{
+  "description": "The constraint is read and does not list the publisher, so the token is capped at an hour, within the job.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "lifetime_extension": null
+  },
+  "responses": [],
+  "records": {}
+}

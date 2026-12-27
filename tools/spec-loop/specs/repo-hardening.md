@@ -237,7 +237,7 @@ MAGPIE_CLOUD_TEMPLATES_VALIDATE=1 uv run --directory tools/repo-hardening --proj
 ## Known gaps
 
 - **The audit runs only the AWS adapter.**
-  `repo-hardening-cloud` reads and evaluates AWS; the Google Cloud and Azure adapters have shipped but are not wired into it, and their inputs (Google Cloud ancestor and bucket policies and credential lifetime, Azure identity details and storage resource groups) are not yet read or configured, so a run on either provider has no checked answer for them.
+  `repo-hardening-cloud` reads and evaluates AWS; the Google Cloud adapter reads its ancestor and bucket policies and credential lifetime itself through the catalogue, but the Azure adapter has shipped without being wired into it, and its inputs (identity details and storage resource groups) are not yet read or configured, so a run on Azure has no checked answer for them.
   <!-- gap-closes-when: none (narrative) -->
 - **Limits of the cloud audit-logging reads.**
   Azure Key Vaults cannot be named in the project configuration yet, so the secret-and-key part of H-CL-14 on Azure is UNKNOWN.
