@@ -37,6 +37,7 @@
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
   - [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)
+    - [A plan of reads: `batch`](#a-plan-of-reads-batch)
   - [Wiring it into settings](#wiring-it-into-settings)
     - [Codex native rules](#codex-native-rules)
   - [Tests](#tests)
@@ -2023,6 +2024,7 @@ vetted-op-cloud list-ops                     # the catalogue
 vetted-op-cloud policy                       # the [cloud] scopes, as JSON
 vetted-op-cloud --caller <name> [--scope <id>] <operation> [name=value …]
 vetted-op-cloud --caller <name> <operation> [name=value …] --dry-run   # print argv, run nothing
+vetted-op-cloud --caller <name> [--scope <id>] batch <plan.json> --save <name>   # a plan of reads, saved to one file
 ```
 
 Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or validation, `4` the provider CLI failed or printed something other than JSON.
@@ -2099,7 +2101,7 @@ A provider the table leaves out cannot be called, a storage target it does not l
 
 | Provider | Operations |
 |---|---|
-| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration`, `aws-cloudtrail-describe-trails`, `aws-cloudtrail-get-trail-status`, `aws-cloudtrail-get-event-selectors` (a trail name, or the ARN of a trail in the scope's own account) |
+| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration`, `aws-s3api-get-bucket-policy`, `aws-cloudtrail-describe-trails`, `aws-cloudtrail-get-trail-status`, `aws-cloudtrail-get-event-selectors` (a trail name, or the ARN of a trail in the scope's own account) |
 | Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe`, `gcp-logging-sinks-list`, `gcp-logging-buckets-list`, `gcp-logging-exclusions-list`, `gcp-projects-get-ancestors-iam-policy` (the IAM bindings and audit configs of the project and of its folders and organization) |
 | Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show`, `az-monitor-diagnostic-settings-list` (a Key Vault, limited to the selected subscription since the policy has no vault list, or a listed storage account or its blob service in that subscription), `az-monitor-diagnostic-settings-subscription-list`, `az-storage-account-show` (a listed storage account; returns the whole account object, network rules included, but no access keys), `az-storage-container-immutability-policy-show` |
 
@@ -2108,6 +2110,49 @@ The secure setup excludes this dispatcher from the sandbox and prompts for each 
 Its [agent-guard PreToolUse hook](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#guards) refuses direct provider commands and requires the installed dispatcher to run alone in the current checkout, without a directory or policy override.
 For example, to inspect the catalogue run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud list-ops`.
 Keep the provider folders and the dedicated cloud folder in both the file tool and sandbox deny rules.
+
+### A plan of reads: `batch`
+
+`batch` runs many reads for one confirmation and keeps their outputs out of the caller's context.
+A plan names operations and their parameters exactly as single calls take them, all of one provider and one scope:
+
+```json
+{"version": 1, "provider": "aws", "scope": "123456789012",
+ "reads": [{"op": "aws-iam-list-roles", "params": {}},
+           {"op": "aws-iam-get-role", "params": {"role": "ci-release"}}]}
+```
+
+- **Nothing a single call could not do.**
+  Before anything runs, every entry passes the checks of a single call: the catalogue lookup, the caller's grant, parameter validation, the scope from the policy (`--scope` as for one call), and the argv builder with its account and storage checks.
+  An entry of another provider is refused.
+  The plan's `scope` must be the account, project or subscription the call selects (the `--scope` given, or the policy's only one); a plan without one, or for another, is refused.
+  The first invalid entry refuses the whole plan, naming it (`entry 2: …`), and nothing runs.
+  A plan holds at most 500 reads (`MAX_READS` in [`cloud_batch.py`](src/vetted_ops/cloud_batch.py)), and a plan file that is not well formed is refused without quoting it.
+- **The save target is checked first.**
+  The reads go to `<workspace>/saved/<name>` through the same `save_output` as `vetted-op-read --save`: the `saved/` directory must exist and hold its marker file, and the name is one path component.
+  A save that would be refused is refused before the first read.
+- **One session check.**
+  The CLI is found and the session confirmed once, before the first read (for Azure, the tenant and subscription too).
+- **Outputs saved, never printed.**
+  Each read's output is filtered as for a single call and written to the saved file only.
+  Stdout carries one line per read, `{"op": …, "ok": …, "code": …}`, and a last line, `{"saved": "<path>", "reads": <n>, "failed": <n>}`.
+- **A failed read does not stop the batch.**
+  It is saved with its exit status, the provider's error code, and its redacted error output.
+  The error code is read from the raw error output before redaction cuts it: for AWS the `X` of `An error occurred (X)`, for Google Cloud the status word gcloud prints (`PERMISSION_DENIED`, `NOT_FOUND`) or a `status` or `reason` field, for Azure the `Code` of `ERROR: (Code)`.
+  A read that exits 0 with output that is not JSON is saved as a failure with exit `0`, no code, and the dispatcher's own message.
+
+The saved file:
+
+```json
+{"version": 1, "provider": "aws", "scope": "123456789012",
+ "reads": [{"op": "aws-iam-list-roles", "params": {}, "ok": true, "output": {"Roles": []}},
+           {"op": "aws-iam-get-role", "params": {"role": "ci-release"}, "ok": false,
+            "exit": 254, "code": "NoSuchEntity", "stderr": "An error occurred (NoSuchEntity) …"}]}
+```
+
+Its `scope` is the plan's, which is the scope the reads ran under.
+`output` is `null` when the CLI printed nothing.
+`batch` exits `0` when the file was written, failed reads included, `3` when the plan, the policy, the session or the save target refuses it, and `2` on a usage error (no plan, no `--save`, or `--dry-run`); `--save` is accepted only with `batch`.
 
 ## Wiring it into settings
 
