@@ -242,8 +242,7 @@ _runtime_dirs_usable() {
 }
 
 # The window is the one thing that must stay single across owners, so it
-# is leased rather than owned: an atomic directory create, which is the
-# one primitive both macOS and Linux have without flock(1).
+# is leased rather than owned (see _lease_acquire).
 readonly WINDOW_LOCK="$RUNTIME_DIR/window.lock"
 readonly DISMISSED_MARKER="$RUNTIME_DIR/dismissed"
 
@@ -1182,7 +1181,8 @@ _cleanup_if_idle() {
         [[ -e $reg ]] && return 0
     done
     rm -f "$DISMISSED_MARKER" 2>/dev/null
-    [[ -n ${WINDOW_LOCK:-} ]] && rm -rf "$WINDOW_LOCK" 2>/dev/null
+    [[ -n ${WINDOW_LOCK:-} ]] &&
+        rm -rf "$WINDOW_LOCK" "$WINDOW_LOCK".claim.* "$WINDOW_LOCK".released.* 2>/dev/null
     # No owner left means no context belongs to anybody, including the
     # temporary files of a writer that died mid-write.
     [[ -n ${CONTEXT_DIR:-} ]] && rm -rf "$CONTEXT_DIR" 2>/dev/null
@@ -1191,34 +1191,55 @@ _cleanup_if_idle() {
 
 # ------------------------------------------------------- window lease ---
 
-# mkdir either creates the directory or it does not, and only one caller
-# can be the one that did -- no lock file, no flock(1), nothing to leave
-# half-written. The holder writes its pid inside so a lease left by a
-# watcher that died can be told from one in use, and reclaimed.
+# A hard link either gets its name or it does not, only one caller can be
+# the one that did, and the file is complete before it has the name: no
+# flock(1), and no moment at which a lease shows without its holder's pid.
+#
+# `holder` names the first holder. A lease whose holder died is taken over by
+# linking `after.<n>.<pid>`, the n-th takeover, from the dead holder <pid>;
+# the last file of that chain names the holder of now. Nothing is removed on
+# the way, so a caller that comes late to a takeover loses the name to the
+# one before it, or, when the lease has changed hands since, leaves a file
+# that no chain leads to.
+
+# Set _lease_holder to the pid in the last file of the chain, empty for none,
+# and _lease_next to the file that would take over from it.
+_read_lease() {
+    local file="$WINDOW_LOCK/holder" pid n=0
+    _lease_holder=""
+    _lease_next=$file
+    while pid="$(cat "$file" 2>/dev/null)" && [[ $pid =~ ^[0-9]+$ ]]; do
+        _lease_holder=$pid
+        file="$WINDOW_LOCK/after.$n.$pid"
+        _lease_next=$file
+        n=$(( n + 1 ))
+    done
+}
+
 _lease_acquire() {
-    if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-        (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
-        return 0
-    fi
-    local holder
-    holder="$(cat "$WINDOW_LOCK/holder" 2>/dev/null || true)"
-    if [[ -z $holder ]] || ! kill -0 "$holder" 2>/dev/null; then
-        rm -rf "$WINDOW_LOCK" 2>/dev/null
-        if mkdir "$WINDOW_LOCK" 2>/dev/null; then
-            (set -C; printf '%s\n' "$$" >"$WINDOW_LOCK/holder") 2>/dev/null
-            return 0
-        fi
-    fi
-    return 1
+    local claim="$WINDOW_LOCK.claim.$$" linked=1
+    mkdir "$WINDOW_LOCK" 2>/dev/null
+    _read_lease
+    [[ -z $_lease_holder ]] || _gone "$_lease_holder" || return 1
+    rm -f "$claim" 2>/dev/null
+    (set -C; printf '%s\n' "$$" >"$claim") 2>/dev/null &&
+        ln "$claim" "$_lease_next" 2>/dev/null && linked=0
+    rm -f "$claim" 2>/dev/null
+    (( linked == 0 )) && _lease_held
 }
 
 _lease_held() {
-    [[ "$(cat "$WINDOW_LOCK/holder" 2>/dev/null || true)" == "$$" ]]
+    _read_lease
+    [[ $_lease_holder == "$$" ]]
 }
 
+# The rename ends the lease in one step. Removed in place, the directory could
+# take along the claim of whoever comes next.
 _lease_release() {
+    local released="$WINDOW_LOCK.released.$$"
     _lease_held || return 0
-    rm -rf "$WINDOW_LOCK" 2>/dev/null
+    mv "$WINDOW_LOCK" "$released" 2>/dev/null
+    rm -rf "$released" 2>/dev/null
 }
 
 arm() {
@@ -2210,11 +2231,12 @@ case "${1:-}" in
     _agent_sockets) agent_sockets ;;
     _agent_socket_rows) agent_socket_rows "$(printf '%s\n' "${@:2}")" ;;
     _spawn_session) shift; _set_session_launcher; exec "${SESSION_LAUNCHER[@]}" "$@" ;;
-    # Test seam: race two of these and exactly one may print "held".
+    # Test seam: race two of these and exactly one may print "held". With `-`
+    # the winner keeps the lease until its input ends.
     _lease-probe)
         if _lease_acquire; then
             printf 'held\n'
-            sleep "${2:-0}"
+            if [[ ${2:-} == - ]]; then cat >/dev/null; else sleep "${2:-0}"; fi
             _lease_release
         else
             printf 'taken\n'

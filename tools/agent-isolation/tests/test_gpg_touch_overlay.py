@@ -37,7 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -1906,41 +1906,201 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
         orphan.wait()
 
 
-def test_only_one_watcher_holds_the_window_lease(tmp_path: Path) -> None:
-    """The window is the one thing that must stay single.
+class _LeaseProbe:
+    """One ``_lease-probe``, which keeps a lease it won until it is let go.
 
-    Watchers are per owner, so the lease is what keeps two of them from
-    drawing two windows for the same touch. Two probes race for it; the
-    atomic directory create means exactly one can win.
+    ``pause`` names commands and patterns, each separated by ``|``: the probe
+    stops right before (``before``) or after (``after``) its first call of
+    such a command with an argument a pattern matches, until ``resume``. That forces an
+    interleaving instead of hoping for it.
     """
-    (tmp_path / "magpie-gpg-touch").mkdir(parents=True)
-    probes = [
-        subprocess.Popen(
-            ["bash", str(SCRIPT), "_lease-probe", "1"],
+
+    def __init__(self, root: Path, pause: tuple[str, str, str] | None = None) -> None:
+        env = _hook_env(root)
+        self._paused = self._go = None
+        if pause:
+            when, commands, patterns = pause
+            matches = " || ".join(f"$arg == {pattern}" for pattern in patterns.split("|"))
+            shims = Path(tempfile.mkdtemp(dir=root, prefix="shims-"))
+            self._paused, self._go = shims / "paused", shims / "go"
+            for command in commands.split("|"):
+                real = shutil.which(command)
+                shim = shims / command
+                shim.write_text(
+                    "#!/bin/bash\n"
+                    f'run() {{ "{real}" "$@"; }}\n'
+                    "stop() {\n"
+                    f'    [[ -e "{self._paused}" ]] && return\n'
+                    f'    : >"{self._paused}"\n'
+                    f'    for _ in {{1..1500}}; do [[ -e "{self._go}" ]] && return; sleep 0.02; done\n'
+                    "}\n"
+                    "hit=0\n"
+                    f'for arg in "$@"; do [[ {matches} ]] && hit=1; done\n'
+                    + (
+                        '(( hit )) && stop\nrun "$@"\n'
+                        if when == "before"
+                        else 'run "$@"; status=$?\n(( hit )) && stop\nexit "$status"\n'
+                    )
+                )
+                shim.chmod(0o755)
+            env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
+        self._process = subprocess.Popen(
+            ["bash", str(SCRIPT), "_lease-probe", "-"],
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
-            env=_hook_env(tmp_path),
+            env=env,
         )
-        for _ in range(2)
-    ]
-    verdicts = sorted(p.communicate()[0].strip() for p in probes)
-    assert verdicts == ["held", "taken"], verdicts
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def wait_paused(self) -> None:
+        assert self._paused is not None
+        deadline = time.monotonic() + 20
+        while not self._paused.exists():
+            assert self._process.poll() is None, "the probe ended before the pause"
+            assert time.monotonic() < deadline, "the probe never reached the pause"
+            time.sleep(0.01)
+
+    def resume(self) -> None:
+        assert self._go is not None
+        self._go.touch()
+
+    def verdict(self) -> str:
+        assert self._process.stdout is not None
+        return self._process.stdout.readline().strip()
+
+    def let_go(self) -> None:
+        """End the hold and wait for the probe to give the lease back."""
+        assert self._process.stdin is not None
+        self._process.stdin.close()
+        assert self._process.wait(timeout=30) == 0
+
+    def close(self) -> None:
+        if self._go is not None:
+            self._go.touch()
+        if self._process.poll() is None:
+            self._process.kill()
+        self._process.wait()
+        for stream in (self._process.stdin, self._process.stdout):
+            if stream is not None:
+                stream.close()
 
 
-def test_the_lease_is_reclaimed_from_a_dead_holder(tmp_path: Path) -> None:
-    """A holder that died mid-touch must not lock the window out for good."""
-    lock = tmp_path / "magpie-gpg-touch" / "window.lock"
-    lock.mkdir(parents=True)
+@pytest.fixture
+def lease_probe(tmp_path: Path) -> Iterator[Callable[..., _LeaseProbe]]:
+    (tmp_path / "magpie-gpg-touch").mkdir()
+    probes: list[_LeaseProbe] = []
+
+    def start(pause: tuple[str, str, str] | None = None) -> _LeaseProbe:
+        probes.append(_LeaseProbe(tmp_path, pause))
+        return probes[-1]
+
+    yield start
+    for probe in probes:
+        probe.close()
+
+
+def _dead_lease(root: Path) -> None:
+    lock = root / "magpie-gpg-touch" / "window.lock"
+    lock.mkdir()
     dead = subprocess.Popen(["true"])
     dead.wait()
     (lock / "holder").write_text(f"{dead.pid}\n")
-    result = subprocess.run(
-        ["bash", str(SCRIPT), "_lease-probe", "0"],
-        capture_output=True,
-        text=True,
-        env=_hook_env(tmp_path),
-    )
-    assert result.stdout.strip() == "held", result.stderr
+
+
+# Right before a caller that saw a dead holder takes the lease over.
+_BEFORE_TAKEOVER = ("before", "rm|ln", "*/window.lock|*/window.lock/after.*")
+
+
+def test_only_one_watcher_holds_the_window_lease(lease_probe) -> None:
+    """The window is the one thing that must stay single.
+
+    Watchers are per owner, so the lease is what keeps two of them from
+    drawing two windows for the same touch. The winner keeps the lease
+    until both have answered, however far apart they start.
+    """
+    probes = [lease_probe(), lease_probe()]
+    assert sorted(p.verdict() for p in probes) == ["held", "taken"]
+
+
+def test_a_lease_is_never_seen_without_its_holder(lease_probe) -> None:
+    """A caller stopped between creating the directory and claiming the
+    lease does not hold it, so another may take it, and then only that one."""
+    slow = lease_probe(("after", "mkdir", "*/window.lock"))
+    slow.wait_paused()
+    fast = lease_probe()
+    assert fast.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+
+
+def test_an_empty_lease_directory_does_not_block_the_window(tmp_path: Path, lease_probe) -> None:
+    """Left by a watcher that died before it claimed the lease."""
+    (tmp_path / "magpie-gpg-touch" / "window.lock").mkdir()
+    assert lease_probe().verdict() == "held"
+
+
+def test_the_lease_is_reclaimed_from_a_dead_holder(tmp_path: Path, lease_probe) -> None:
+    """A holder that died mid-touch must not lock the window out for good,
+    nor must the one that took over from it."""
+    _dead_lease(tmp_path)
+    for _ in range(2):
+        heir = lease_probe()
+        assert heir.verdict() == "held"
+        assert lease_probe().verdict() == "taken"
+        heir.close()
+    assert lease_probe().verdict() == "held"
+
+
+def test_only_one_caller_reclaims_a_dead_holders_lease(tmp_path: Path, lease_probe) -> None:
+    """Both see the dead holder; the slower one must not undo the faster
+    one's takeover."""
+    _dead_lease(tmp_path)
+    slow = lease_probe(_BEFORE_TAKEOVER)
+    slow.wait_paused()
+    fast = lease_probe()
+    assert fast.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+    assert lease_probe().verdict() == "taken", "the takeover was undone"
+
+
+def test_a_late_reclaim_leaves_a_newer_lease_alone(tmp_path: Path, lease_probe) -> None:
+    """The dead lease was taken over, given back and taken afresh while the
+    slow caller was still about to reclaim it."""
+    _dead_lease(tmp_path)
+    slow = lease_probe(_BEFORE_TAKEOVER)
+    slow.wait_paused()
+    heir = lease_probe()
+    assert heir.verdict() == "held"
+    heir.let_go()
+    newer = lease_probe()
+    assert newer.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+    assert lease_probe().verdict() == "taken", "the newer lease was undone"
+
+
+def test_a_slow_release_leaves_the_next_lease_alone(tmp_path: Path, lease_probe) -> None:
+    """Giving a lease back takes its directory away in one step, so clearing
+    it up cannot reach the lease of whoever comes next."""
+    first = lease_probe(("before", "rm", "*/window.lock.released.*"))
+    assert first.verdict() == "held"
+    assert first._process.stdin is not None
+    first._process.stdin.close()
+    first.wait_paused()
+    # The first stop is the clean-up before the rename or the one after it.
+    lock = tmp_path / "magpie-gpg-touch" / "window.lock"
+    if lock.exists():
+        pytest.fail("the lease was still in place when its remains were cleared")
+    second = lease_probe()
+    assert second.verdict() == "held"
+    first.resume()
+    assert first._process.wait(timeout=30) == 0
+    assert lease_probe().verdict() == "taken", "the release undid the next lease"
 
 
 def test_wrap_registers_itself_and_leaves_other_owners_alone(tmp_path: Path) -> None:
@@ -3372,7 +3532,7 @@ def test_runtime_files_are_created_exclusively() -> None:
         """(set -C; printf '%s %s%s\\n' "$owner" "$watcher" "${baseline:+ $baseline}" >"$tmp")"""
         in text
     )
-    assert text.count("""(set -C; printf '%s\\n' "$$" >"$WINDOW_LOCK/holder")""") == 2
+    assert text.count("""(set -C; printf '%s\\n' "$$" >"$claim")""") == 1
     assert '\'set -C; printf "%s\\n" "$$" 2>/dev/null >"$1"' in text
     assert text.count('(set -C; : >"$log") 2>/dev/null || log=/dev/null') == 2
     context = text.split("_write_context() {", 1)[1].split("\n}\n", 1)[0]
