@@ -615,6 +615,16 @@ def test_verdict_review_needs_resolution_and_fail_is_final() -> None:
     assert out["ignored_overrides"] == ["signatures=PASS (tool status FAIL is final)"]
 
 
+def test_verdict_pending_step_is_unresolved_not_a_pass() -> None:
+    steps = [{"step": "signatures", "status": "PASS"}, {"step": "jvm-artefacts", "status": None, "pending": ["pass --report"]}]
+    out = rv.verdict(steps, {})
+    assert out["overall"] is None and out["unresolved"] == ["jvm-artefacts"]
+    out = rv.verdict(steps, {"jvm-artefacts": "WARN"})
+    assert out["overall"] == "PASS-WITH-WARNINGS" and out["unresolved"] == []
+    assert "ignored_overrides" not in out
+    assert rv.verdict([*steps, {"step": "checksums", "status": "FAIL"}], {})["overall"] == "FAIL"
+
+
 def test_verdict_reads_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "a.json").write_text(json.dumps({"step": "inventory", "status": "PASS"}))
     (tmp_path / "b.json").write_text(json.dumps({"steps": [{"step": "checksums", "status": "PASS"}]}))
