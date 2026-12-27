@@ -60,6 +60,7 @@ by swapping the adapter, not the skill.
   with `in_reply_to` is refused (#2051). The security import, sync and
   invalidate reply steps pass the PonyMail / recorded `Message-ID` when no
   Gmail thread exists.
+  The `oauth-draft-*` commands run from the installed `magpie-security-tools` plugin (`~/.claude/magpie/security-tools/gmail/oauth-draft`), never from `<framework>`, which sandboxed commands can write; the docs add no sandbox exclusion for them (#3394).
   The MCP server's `setup_credentials` accepts `client_secrets_path`, like
   every `credentials_path`, only as a `.json` file directly in
   `~/.config/apache-magpie/` (or `$GMAIL_OAUTH_CREDENTIALS`' directory),
