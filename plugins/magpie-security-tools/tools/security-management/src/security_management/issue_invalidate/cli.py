@@ -43,6 +43,7 @@ COMMANDS = {
     "render-rollup": "Step 5e: the rollup entry, its label and the notification line",
     "parse-reply": "Step 5f: the confirmation reply (JSON: reply, draft_proposed)",
     "apply-plan": "Step 6: the ordered 6a-6g commands for one tracker",
+    "batch-plan": "Step 6: bulk tracker writes as two checked batches (rollups, then closing writes)",
     "render-recap": "Step 7: the recap and hand-off (JSON: tracker, closed, awaiting, failed)",
 }
 
@@ -71,6 +72,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "render-rollup": render.rollup_entry,
         "parse-reply": confirm.parse,
         "apply-plan": apply.plan,
+        "batch-plan": apply.batch_plan,
         "render-recap": render.recap,
     }
     result = handlers[args.command](data)
