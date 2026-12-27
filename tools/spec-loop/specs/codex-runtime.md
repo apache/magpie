@@ -43,6 +43,8 @@ tool adapters, and uses its own sandbox, rules, and approvals.
 - .codex/rules/magpie.rules - allow, prompt, and forbidden command policy.
 - tools/sandbox-lint/ - static Codex profile validator (--codex).
 - tools/agent-isolation/ - clean-env agent-iso codex launcher.
+  It starts Codex with `-c allow_login_shell=false`, so the user's shell startup files do not bring stripped variables back,
+  and refuses an argument that sets `allow_login_shell` itself (#3306).
 - tools/agent-guard/ - native --codex PreToolUse adapter.
 - tools/vetted-ops/ - native per-machine prefix-rule renderer.
 - plugins/magpie-agent-guard/ and plugins/magpie-vetted-ops/ - self-contained

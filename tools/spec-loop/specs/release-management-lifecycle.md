@@ -164,6 +164,7 @@ code lands.
   Top-level build commands resolve release placeholders; custom builds emit
   their reproducibility record. Per-entry modes describe the checks actually
   run, and a failed outcome cannot propose a staging label.
+  A command value from the configuration that still carries a `<name>` token the renderer does not know is refused with the field that supplied it, and so is a `registry-staging` artefact without a `stage_command` (#3234).
   `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
   Before any of `rc-cut`, `vote-draft`, `vote-tally`, `promote`, `archive-sweep` or `keys-sync` emits an ATR command, the skill gives the RM `release-management atr-client check` to run in their own terminal on the machine where `atr` will run. The command reads `atr_client_min_commit` from pre-flight output, locates uv's `direct_url.json` receipt, requires the canonical `github.com/apache/tooling-releases-client` origin and compares its `vcs_info.commit_id` through GitHub's public compare API without ATR credentials. An `ahead` or `identical` client passes; `behind`, `diverged`, a missing client or receipt, a non-canonical receipt, an invalid baseline, a receipt without a commit, or compare HTTP 404/422 blocks. Network errors, timeouts, rate limits, server errors and other unavailable or inconclusive compares warn with a manual-check URL, while an unset, empty or placeholder baseline skips explicitly.
   When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
@@ -193,10 +194,13 @@ code lands.
   canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
   variable, and emits `atr vote start … --body-file <atr_body_file>` with
   the headerless `atr_vote_body` (#3172).
+  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`); without one, the draft leaves those lines out (#3313).
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
   date such as `2026-02-30` blocks (#1605).
+  A date-named wave may set `wave_tag` and one `## Release components` record per component in `release-build.md`, each with its own version, `rc_number` and `rc_tag`; the two settings go together, and duplicate names or tags and invalid tag refs block.
+  `release-rc-cut` then takes no `<rcN>`, checks that the wave tag and every component tag are free, emits them signed with one push, and builds the source archive from the wave tag; without them the single `<version>-<rcN>` tag stays (#3237).
   An ASF podling's version may carry `-incubating` after either shape
   (`2.11.0-incubating`, `2026-10-06-incubating`), so its RC tag reads
   `2.11.0-incubating-rc1` (#2805).
