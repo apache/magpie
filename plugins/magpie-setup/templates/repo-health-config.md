@@ -258,7 +258,10 @@ repo_health:
     # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
     review_policy: null
 
-    # Cloud providers CI reaches, checked read-only through single sign-on.
+    # Whether CI reaches a cloud, and which, checked read-only through single sign-on.
+    # Three states: leave `cloud` out and the audit asks once whether the project
+    # uses a cloud; `cloud: none` records that it does not (and `cloud_answered`
+    # the day you said so); a mapping of providers records the ones it does.
     # A provider left out is not checked; its measures are asked as questions.
     # Example (keep only the providers you use):
     #   cloud:
@@ -273,6 +276,8 @@ repo_health:
     #       sso_profile: "magpie-audit"       # IAM Identity Center profile
     #       identities: []                    # CI roles beyond those discovered
     #       storage: ["s3://example-docs-live"]
+    #       iam_users:                        # CI identity -> its IAM user names
+    #         ci-release: ["ci-bot"]
     #     gcp:
     #       projects: ["example-project"]
     #       impersonate: "magpie-audit@example-project.iam.gserviceaccount.com"
@@ -283,7 +288,10 @@ repo_health:
     #       tenant: "00000000-0000-0000-0000-000000000000"
     #       identities: []
     #       storage: ["https://exampledocs.blob.core.windows.net/live"]
-    cloud: {}
+
+    # Or, when CI reaches no cloud (the day you answered, YYYY-MM-DD):
+    # cloud: none
+    # cloud_answered: 2026-12-23
 
     # Trusted publishing from signed release tags (H-RL-08 to H-RL-13), for
     # repo-hardening-apply-publish. The KEYS URL, the voted files and the build
