@@ -90,11 +90,17 @@
 # whichever watcher creates the lock directory first shows it, and the
 # lease is reclaimed if that watcher dies holding it.
 #
-# The watcher, not the hook, decides whether anything is shown:
+# The watcher, not the hook, decides whether anything is shown. Where
+# scdaemon logs its requests (`scd_log`), the card says so exactly: a
+# signature, authentication or decryption request it holds past its PIN.
+# Otherwise it infers that from what it can see:
 #
-#   * `pgrep -x gpg` — a signing gpg is in flight. Matching on the exact
-#     process name matters: `pgrep -f` would match the hook's own command
-#     line and report a signature that is not happening.
+#   * `pgrep -u <me> -x gpg` — one of this user's gpg processes is in
+#     flight, and its command line signs (`signing_pids`): a gpg that
+#     verifies, lists keys or reads the card never reaches the key, and
+#     neither does an ssh-keygen that is not `-Y sign`. Matching on the
+#     exact process name matters: `pgrep -f` would match the hook's own
+#     command line and report a signature that is not happening.
 #   * the agent socket has more connections than it had at arm time —
 #     ssh, or `ssh-keygen -Y sign`, has a request out to the agent and
 #     is waiting on the key's answer. See above.
@@ -333,11 +339,81 @@ signing_in_flight() {
     # in flight -- no process-name probe needed (and none possible from
     # a sandbox that denies pgrep).
     [[ -n ${MAGPIE_GPG_TOUCH_WRAPPED_SIGNER:-} ]] && return 0
-    pgrep -x 'gpg|gpg2|ssh-keygen' >/dev/null 2>&1
+    [[ -n "$(signing_pids)" ]]
+}
+
+# The names a signing program runs under, as a pgrep pattern. The variable
+# is a test seam: the suite starts look-alike signers, and under the real
+# names a watcher armed anywhere else on the machine raised its window for
+# them -- a window asking for a touch nothing was waiting for.
+readonly SIGNER_NAMES=${MAGPIE_GPG_TOUCH_SIGNER_NAMES:-gpg|gpg2|ssh-keygen}
+
+# Whether the command line in "$@" (the program, then its arguments) makes
+# a signature. A process name is not enough: gpg is also what checks a
+# signature (`git log --show-signature`, `git verify-commit`), reads the
+# card (`--card-status`, which this script runs itself) and lists keys, and
+# ssh-keygen is what verifies an ssh signature and prints fingerprints.
+# None of those reaches the key, and each one that ran past SHOW_DELAY put
+# a window up while a watcher was armed.
+#
+# gpg signs with `--sign`, `--detach-sign`, `--clearsign` and the key-
+# certifying commands, or a short-option cluster holding `s` or `b`, as in
+# git's own `-bsau <key>`. A cluster ends at an option that takes a value,
+# whose value is the rest of the word, so `-uSB` names a key and signs
+# nothing. ssh-keygen signs with `-Y sign`.
+_signing_args() {
+    local program=${1##*/} word prev="" cluster ch i
+    shift
+    if [[ $program == *ssh-keygen ]]; then
+        for word in "$@"; do
+            [[ $prev == -Y && $word == sign ]] && return 0
+            prev=$word
+        done
+        return 1
+    fi
+    for word in "$@"; do
+        case $word in
+            --) return 1 ;;
+            --sign|--detach-sign|--clearsign|--clear-sign) return 0 ;;
+            --sign-key|--lsign-key|--quick-sign-key|--quick-lsign-key) return 0 ;;
+            --*) ;;
+            -?*)
+                cluster=${word#-}
+                for (( i = 0; i < ${#cluster}; i++ )); do
+                    ch=${cluster:i:1}
+                    case $ch in
+                        s|b) return 0 ;;
+                        u|o|r|R|z|N|f) break ;;
+                    esac
+                done
+                ;;
+        esac
+    done
+    return 1
+}
+
+# This user's signing processes, one pid per line: named a signer, with a
+# command line that signs. Another user's gpg asks another key. A process
+# whose command line cannot be read while it is still alive counts: a
+# missed window is a silent block, a false one costs a click.
+signing_pids() {
+    local pid args
+    local -a words
+    while read -r pid; do
+        [[ $pid =~ ^[0-9]+$ ]] || continue
+        args="$(_ps -o args= -p "$pid" 2>/dev/null)"
+        if [[ -z $args ]]; then
+            kill -0 "$pid" 2>/dev/null && printf '%s\n' "$pid"
+            continue
+        fi
+        read -r -a words <<<"$args"
+        _signing_args "${words[@]}" && printf '%s\n' "$pid"
+    done < <(pgrep -u "$(id -u)" -x "$SIGNER_NAMES" 2>/dev/null)
+    return 0
 }
 
 # pinentry is asking for the PIN and owns the screen.
-pinentry_up() { pgrep -x 'pinentry.*' >/dev/null 2>&1; }
+pinentry_up() { pgrep -u "$(id -u)" -x 'pinentry.*' >/dev/null 2>&1; }
 
 # Whether a touch can be asked for, for the slots an operation uses.
 #
@@ -567,6 +643,151 @@ agent_socket_rows() {
         rows="$(lsof -U -n 2>/dev/null | grep -cF -f <(printf '%s\n' "$sockets"))"
     fi
     printf '%s\n' "${rows:-0}"
+}
+
+# --------------------------------------------------- scdaemon's log ---
+
+# What the card is doing, read from scdaemon's own record of its requests
+# rather than guessed from process names and socket counts.
+#
+# Every operation that can wait for a touch reaches the card through
+# scdaemon: `PKSIGN` for a signature (gpg, and ssh-keygen -Y sign through
+# the agent), `PKAUTH` for an ssh authentication, `PKDECRYPT` for a
+# decryption. With `debug ipc` in scdaemon.conf, scdaemon logs each request
+# line it receives and each reply it sends:
+#
+#   ... scdaemon[812] DBG: chan_7 <- PKSIGN --hash=sha256 OPENPGP.1
+#   ... scdaemon[812] DBG: chan_7 -> INQUIRE NEEDPIN ||Please unlock ...
+#   ... scdaemon[812] DBG: chan_7 <- [Confidential data not shown]
+#   ... scdaemon[812] DBG: chan_7 <- END
+#   ... scdaemon[812] DBG: chan_7 -> OK
+#
+# Between the request and its OK or ERR the card holds the operation. While
+# a NEEDPIN inquiry is open the PIN is being asked for; once it is answered,
+# or when none is asked, the card has the request, and a card that has not
+# answered past SHOW_DELAY is waiting for its touch: a signature without
+# one is back in well under a second. Nothing else -- a gpg that verifies,
+# a look-alike process, a connection to the agent for a key that is not on
+# the card -- writes such a request, so nothing else raises the window.
+#
+# gpg-agent sends the PIN as confidential data, which the log records as
+# "[Confidential data not shown]". `debug cardio` and the `expert` and
+# `guru` levels log the card's own traffic as well, and are not needed.
+#
+# Opt-in, since it is the operator's scdaemon.conf (see
+# docs/setup/secure-agent-setup.md). Without a log that scdaemon is
+# writing now, the watcher keeps the heuristics above.
+
+# The scdaemon log to read, or nothing: the last `log-file` in
+# scdaemon.conf, when `debug ipc` (or the `basic` or `advanced` level,
+# which include it) is set beside it, and the file is a regular file of
+# this user's. The environment variable is a test seam naming the file.
+scd_log() {
+    local path conf home debug
+    if [[ -n ${MAGPIE_GPG_TOUCH_SCD_LOG:-} ]]; then
+        path=$MAGPIE_GPG_TOUCH_SCD_LOG
+    else
+        home="$(gpgconf --list-dirs homedir 2>/dev/null)" || return 0
+        conf="$home/scdaemon.conf"
+        [[ -f $conf && ! -L $conf && -r $conf ]] || return 0
+        debug="$(sed -nE 's/^[[:space:]]*(debug|debug-level)[[:space:]]+//p' "$conf" 2>/dev/null)"
+        printf '%s\n' "$debug" | grep -Eqw 'ipc|basic|advanced' || return 0
+        path="$(sed -nE 's/^[[:space:]]*log-file[[:space:]]+//p' "$conf" 2>/dev/null | tail -n 1)"
+        path=${path%"${path##*[![:space:]]}"}
+        [[ $path == "~/"* ]] && path="$HOME/${path#\~/}"
+    fi
+    [[ $path == /* && -f $path && ! -L $path && -O $path && -r $path ]] || return 0
+    printf '%s\n' "$path"
+}
+
+# The size of file $1 in bytes, 0 when it cannot be read.
+_file_size() {
+    local size
+    size="$(wc -c <"$1" 2>/dev/null)" || size=0
+    printf '%s\n' "$(( ${size//[[:space:]]/} + 0 ))"
+}
+
+# Read what scdaemon logged since `scd_offset` and bring `scd_state` up to
+# date: one `<channel>:<phase>` word per open card request, the phase `p`
+# while its PIN is asked for and `c` once the card has it. Sets
+# `scd_probed` when the line the liveness probe asks for went by. A line
+# still being written is left for the next call. The caller holds these as
+# its own locals; the log's text never reaches a variable, so the trace
+# a debugging watcher writes holds channel names and nothing else.
+_scd_advance() {
+    local log=$1 size out
+    size="$(_file_size "$log")"
+    if (( size < scd_offset )); then
+        # Truncated or replaced: whatever was open went with it.
+        scd_offset=0
+        scd_state=""
+    fi
+    (( size > scd_offset )) || return 0
+    out="$(tail -c +"$(( scd_offset + 1 ))" "$log" 2>/dev/null | head -c "$(( size - scd_offset ))" |
+        LC_ALL=C awk -v state="$scd_state" -v total="$(( size - scd_offset ))" '
+            function apply(line,   at, chan, dir, rest) {
+                if (!match(line, /chan_[0-9A-Fa-fx]+ (<-|->) /)) return
+                at = substr(line, RSTART, RLENGTH)
+                rest = substr(line, RSTART + RLENGTH)
+                chan = at; sub(/ .*/, "", chan)
+                dir = (at ~ /<-/) ? "in" : "out"
+                if (dir == "in") {
+                    if (rest ~ /^(PKSIGN|PKAUTH|PKDECRYPT)([ \t]|$)/) open[chan] = "c"
+                    else if ((chan in open) && open[chan] == "p" && rest ~ /^(END|CAN)([ \t]|$)/) open[chan] = "c"
+                    else if (rest ~ /^GETINFO pid([ \t]|$)/) probed = 1
+                } else if (chan in open) {
+                    if (rest ~ /^INQUIRE NEEDPIN([ \t]|$)/) open[chan] = "p"
+                    else if (rest ~ /^(OK|ERR)([ \t]|$)/) delete open[chan]
+                }
+            }
+            BEGIN {
+                n = split(state, words, " ")
+                for (i = 1; i <= n; i++) {
+                    split(words[i], kv, ":")
+                    if (kv[1] != "") open[kv[1]] = kv[2]
+                }
+            }
+            NR > 1 { apply(prev); used += length(prev) + 1 }
+            { prev = $0 }
+            END {
+                if (NR && used + length(prev) + 1 <= total) { apply(prev); used += length(prev) + 1 }
+                line = ""
+                for (chan in open) line = line chan ":" open[chan] " "
+                print used + 0
+                print probed + 0
+                print line
+            }')" || return 0
+    local used probed state
+    { read -r used; read -r probed; read -r state; } <<<"$out"
+    [[ $used =~ ^[0-9]+$ ]] || return 0
+    scd_offset=$(( scd_offset + used ))
+    scd_state=$state
+    [[ $probed == 1 ]] && scd_probed=1
+    return 0
+}
+
+# Whether scdaemon is writing log $1 now, with its requests in it. A
+# scdaemon started before `debug ipc` was configured is still running on
+# its old settings, and a log it never writes would hide every touch, so
+# the watcher asks it a question that changes nothing and touches no card
+# -- its pid -- and looks for the request in the log. A second is long
+# enough; past it, or when the agent cannot be reached, the answer is no.
+scd_log_live() {
+    local log=$1 asker i
+    scd_offset="$(_file_size "$log")"
+    scd_state=""
+    scd_probed=0
+    # Test seam: the gpg-connect-agent to ask.
+    "${MAGPIE_GPG_TOUCH_CONNECT_AGENT:-gpg-connect-agent}" 'SCD GETINFO pid' /bye >/dev/null 2>&1 &
+    asker=$!
+    for (( i = 0; i < 10; i++ )); do
+        _scd_advance "$log"
+        (( scd_probed )) && break
+        sleep 0.1
+    done
+    kill "$asker" 2>/dev/null
+    wait "$asker" 2>/dev/null
+    (( scd_probed ))
 }
 
 # ---------------------------------------------------------------- arm ---
@@ -1464,9 +1685,10 @@ overlay_signers=""
 
 # The signer processes of the signature being dismissed: the wrapped
 # program's when `wrap` spawned this watcher, every gpg and ssh-keygen
-# otherwise. Empty for an ssh authentication, which has no signer process.
-# This user's only: another user's gpg asks another key, and `kill -0` on
-# its pid fails with EPERM, which would read as the signature having ended.
+# that signs otherwise (`signing_pids`). Empty for an ssh authentication,
+# which has no signer process. This user's only: another user's gpg asks
+# another key, and `kill -0` on its pid fails with EPERM, which would read
+# as the signature having ended.
 signer_pids() {
     if [[ -n ${MAGPIE_GPG_TOUCH_WRAPPED_SIGNER:-} && -n ${MAGPIE_GPG_TOUCH_PARENT:-} ]]; then
         local pid=""
@@ -1482,7 +1704,7 @@ signer_pids() {
         printf '%s\n' "$MAGPIE_GPG_TOUCH_PARENT"
         return 0
     fi
-    pgrep -u "$(id -u)" -x 'gpg|gpg2|ssh-keygen' 2>/dev/null || true
+    signing_pids
 }
 
 # Whether the recorded dismissal still answers a signature in flight. The
@@ -1621,6 +1843,14 @@ _watch() {
     local i blocked=0 saw_operation=0 sockets baseline rows dismissed
     local in_flight=0 background_until="" context=${MAGPIE_GPG_TOUCH_CONTEXT:-}
 
+    # scdaemon's log, when it is configured and live, says exactly when the
+    # card holds a request -- see `scd_log`. Read from here on: what came
+    # before belongs to operations already answered. The probe takes up to
+    # a second, which the request it waits for spends in the log, not lost.
+    local scd="" scd_offset=0 scd_state="" scd_probed=0 key_pin=0
+    scd="$(scd_log)"
+    [[ -n $scd ]] && ! scd_log_live "$scd" && scd=""
+
     # Connections to the agent that already exist are somebody else's —
     # a stuck client, a session in another terminal — and are not what
     # this command is waiting for. Only ones that appear from here on
@@ -1677,10 +1907,19 @@ _watch() {
         # observe. Asking the cheap question first keeps the expensive one out
         # of the hot loop entirely on the wrapped path; polling it first cost
         # the overlay the whole window on a busy machine, so it never appeared.
-        if signing_in_flight || { rows="$(agent_socket_rows "$sockets")"; (( rows > baseline )); }; then
+        #
+        # With scdaemon's log none of that is asked: a request the card holds
+        # is the operation, and an open PIN inquiry is the PIN prompt.
+        key_pin=0
+        if [[ -n $scd ]]; then
+            _scd_advance "$scd"
+            [[ $scd_state == *:p* ]] && key_pin=1
+        fi
+        if { [[ -n $scd ]] && [[ $scd_state == *:[cp]* ]]; } ||
+           { [[ -z $scd ]] && { signing_in_flight || { rows="$(agent_socket_rows "$sockets")"; (( rows > baseline )); }; }; }; then
             saw_operation=1
             in_flight=1
-            if pinentry_up; then
+            if (( key_pin )) || pinentry_up; then
                 # The PIN prompt owns the screen; the signature is still
                 # the same one, so a dismissal of it stands.
                 blocked=0
@@ -1956,6 +2195,16 @@ case "${1:-}" in
     _scrub)   _scrub "${2:-}"; printf '\n'; exit 0 ;;
     _coarse_operation) _coarse_operation "${2:-}" "${3:-}"; exit 0 ;;
     _signing_in_flight) signing_in_flight ;;
+    _signing_args) shift; _signing_args "$@" ;;
+    _scd_log) scd_log ;;
+    # Test seam: the state after reading log $2 from byte $3 with state $4.
+    _scd_advance)
+        scd_offset=${3:-0} scd_state=${4:-} scd_probed=0
+        _scd_advance "${2:-}"
+        printf '%s\n%s\n%s\n' "$scd_offset" "$scd_probed" "$scd_state"
+        exit 0
+        ;;
+    _scd_log_live) scd_log_live "${2:-}" ;;
     _dismissal_holds) dismissal_holds ;;
     _touch_may_be_needed) touch_may_be_needed ;;
     _agent_sockets) agent_sockets ;;

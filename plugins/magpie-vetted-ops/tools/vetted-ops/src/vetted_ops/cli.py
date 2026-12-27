@@ -53,6 +53,7 @@ cannot verify TLS) while its writes keep their confirmation.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -64,7 +65,17 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from . import batch as batch_mod
-from . import cve_tool, discussions, host_probes, procedures, tracker_backends, transient, trust, wiki
+from . import (
+    cve_tool,
+    discussions,
+    host_probes,
+    procedures,
+    programs,
+    tracker_backends,
+    transient,
+    trust,
+    wiki,
+)
 from . import ops as ops_mod
 from .config import (
     DEFAULT_LABEL_GUARDS,
@@ -92,6 +103,23 @@ SOURCE = "source"
 HOST_PROBES = "host-probes"
 #: The `vetted-op-read` subcommand that checks a tracker-write batch (see batch.py).
 BATCH_CHECK = "batch-check"
+
+
+def _with_safe_path(entry: Callable[..., int]) -> Callable[..., int]:
+    """Run an entry point with ``PATH`` reduced to the directories programs are started from (programs.py)."""
+
+    @functools.wraps(entry)
+    def run(*args: object, **kwargs: object) -> int:
+        try:
+            programs.restrict_path()
+            return entry(*args, **kwargs)
+        except FileNotFoundError as exc:
+            if not isinstance(exc, programs.ProgramMissing) and exc.filename not in programs.PROGRAMS:
+                raise
+            print(f"vetted-op: refused: {programs.explain(exc)}", file=sys.stderr)
+            return EXIT_POLICY
+
+    return run
 
 
 def _upstream_label_names(config: Config) -> Callable[[], list[str]]:
@@ -297,7 +325,7 @@ def build_argv(
     backend = config.tracker_backend
     if backend is not None and tracker_backends.is_tracker_op(op.name):
         call = tracker_backends.translate(backend, op.name, params)
-        if call.argv[:2] != ["uv", "run"]:  # pragma: no cover - fixed in tracker_backends
+        if call.argv[:4] != ["uv", "run", "--quiet", "--directory"]:  # pragma: no cover
             raise ops_mod.ParamError(f"operation {op.name!r} produced a malformed backend argv")
         return call
     result = op.build(config.as_mapping(), **params)
@@ -402,6 +430,7 @@ def _tracker_entry(op: ops_mod.Op) -> bool:
     return op.backend == "procedure" or op.tracker_entry
 
 
+@_with_safe_path
 def main(
     argv: list[str] | None = None,
     *,
@@ -1028,7 +1057,7 @@ def _run_wiki(
             print(f"vetted-op: {op.name} failed (exit {exc.returncode})", file=sys.stderr)
             return EXIT_COMMAND
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
-            print(f"vetted-op: {op.name} failed: {exc}", file=sys.stderr)
+            print(f"vetted-op: {op.name} failed: {programs.explain(exc)}", file=sys.stderr)
             return EXIT_COMMAND
 
 
@@ -1154,11 +1183,13 @@ BATCH_SINGLE = batch_mod.SingleCall(
 )
 
 
+@_with_safe_path
 def main_batch(argv: list[str] | None = None) -> int:
     """The `vetted-op-tracker-batch` console script: a checked batch under a `batch` or `none` policy (see batch.py)."""
     return batch_mod.main(argv, single=BATCH_SINGLE)
 
 
+@_with_safe_path
 def main_batch_unprompted(argv: list[str] | None = None) -> int:
     """The `vetted-op-tracker-batch-unprompted` console script: the same, for a `none` policy only."""
     return batch_mod.main(argv, single=BATCH_SINGLE, unprompted=True)

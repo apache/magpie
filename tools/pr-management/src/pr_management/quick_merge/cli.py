@@ -40,7 +40,7 @@ def add_parsers(sub: Any) -> None:
     chk = commands.add_parser("approve-check", help="the approve safety protocol, on fresh reads")
     chk.add_argument("--saved-dir", type=Path, required=True)
     chk.add_argument("--pr", type=int, required=True)
-    chk.add_argument("--head", required=True, help="the head SHA the PR was screened at")
+    chk.add_argument("--head", required=True, help="the full head SHA the PR was screened at")
     chk.add_argument("--session", type=Path, default=None)
     chk.add_argument("--out-dir", type=Path, default=None)
     chk.add_argument("--viewer", default=None, help="the maintainer's login, credited in an approve_body")
@@ -48,7 +48,7 @@ def add_parsers(sub: Any) -> None:
     ses.add_argument("kind", choices=("view", "approve"))
     ses.add_argument("--session", type=Path, required=True)
     ses.add_argument("--pr", type=int, required=True)
-    ses.add_argument("--head", required=True)
+    ses.add_argument("--head", required=True, help="the full head SHA")
 
 
 def dispatch(args: argparse.Namespace) -> dict[str, Any]:

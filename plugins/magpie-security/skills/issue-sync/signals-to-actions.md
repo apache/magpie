@@ -77,7 +77,7 @@ Group them by category:
   external-tracker IDs (``[GHSA-...]``, ``(ZDRES-...)``, ``(HUNTR-...)``, ``(GHSL-...)``)
   and version-noise suffixes (``(v3.2.1)``, ``(3.x)``).
   When the cascade would change the title, propose the diff as a numbered Step 2b item;
-  on confirmation, ``gh issue edit <N> --title "<cleaned>"``, then regen + push CVE JSON so the record's `title` picks up the cleaned value.
+  on confirmation, write the cleaned title to `<title-file>` with the Write tool and run ``gh api -X PATCH repos/<tracker>/issues/<N> -F title=@<title-file>``, then regen + push CVE JSON so the record's `title` picks up the cleaned value.
   **Preserve stripped context as audit trail** — split-from references, GHSA IDs and report-form classifiers help the team navigate sibling reports and reviewer threads:
   move them into the issue body (a `### Related references` section) or into the rollup as an audit entry; never silently drop them.
   Titles drift after allocation (manual edits, sibling-tracker splits, GHSA-relay imports appending the GHSA ID),

@@ -66,6 +66,7 @@ class FakeBackend:
     volume_create_idempotent: str | None = None  # 201, but the volume belongs to this slug
     volume_create_bare: bool = False  # 201 whose body carries no label map
     interim_heads: int = 0  # how many 100 Continue heads to emit before the real one
+    docker: bool = False  # serve no libpod endpoint at all, as dockerd does
     libpod: bool = False  # also answer libpod volume and network inspects as their compat lookups
 
     # ------------------------------------------------------------- fixtures
@@ -171,6 +172,9 @@ class FakeBackend:
     ) -> None:
         parts = [p for p in path.split("/") if p]
         libpod_path = len(parts) > 1 and parts[1] == "libpod"
+        if self.docker and libpod_path:
+            writer.write(error_response(404, "page not found"))
+            return
         if parts and parts[0].startswith("v1."):
             # Only a *leading* segment is the API version: a resource may
             # legally be named "v1.45", and the daemon would not mistake it

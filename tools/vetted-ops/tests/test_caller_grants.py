@@ -30,6 +30,7 @@ prose list of steps, which names operations without a `--caller` call each.
 """
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -115,11 +116,31 @@ def calls(text: str) -> list[tuple[str, str]]:
     return found
 
 
+def _repo_markdown() -> list[Path]:
+    """The Markdown git tracks in the repository, or every file where there is no git.
+
+    Untracked and ignored files are not the repository's docs: a scan report
+    or a scratch note left in a developer's checkout failed these checks
+    there and nowhere else. An export without git (a `git archive` of a PR
+    head) holds tracked files only, so there the whole tree is the answer.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", "*.md"],
+            capture_output=True,
+            check=True,
+        ).stdout
+    except OSError, subprocess.CalledProcessError:
+        return sorted(REPO_ROOT.rglob("*.md"))
+    paths = (REPO_ROOT / name for name in listed.decode().split("\0") if name)
+    return sorted(path for path in paths if path.is_file())
+
+
 def _docs() -> list[Path]:
     """The repository's Markdown, without mirrors, tests, eval fixtures or vendored trees."""
     skip = ("/.venv/", "/node_modules/", "/tests/")
     found = []
-    for path in sorted(REPO_ROOT.rglob("*.md")):
+    for path in _repo_markdown():
         rel = path.relative_to(REPO_ROOT).as_posix()
         if any(part in f"/{rel}" for part in skip) or rel.startswith((".git/", "tools/skill-evals/evals/")):
             continue

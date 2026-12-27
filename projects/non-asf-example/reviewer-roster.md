@@ -13,7 +13,7 @@
 
 # Velox Stream — reviewer roster
 
-Used by the [`reviewer-routing`](../../skills/reviewer-routing/SKILL.md) skill
+Used by the [`reviewer-routing`](../../plugins/magpie-pr-management/skills/reviewer-routing/SKILL.md) skill
 to score and propose reviewers for inbound issues and PRs on the
 `velox-community/velox-stream` repository.
 

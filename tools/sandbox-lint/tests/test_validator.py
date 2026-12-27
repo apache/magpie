@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from sandbox_lint import (
+    HOST_CODE_CACHE_DENY,
     _normalise,
     check_invariants,
     deep_diff,
@@ -841,6 +842,47 @@ def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], ent
     settings["sandbox"]["filesystem"]["allowRead"].append(entry)
     errors = _nested_errors(settings)
     assert any(e.startswith("sandbox.filesystem.allowRead:") and "opens" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("path", "above"),
+    [
+        ("~/.config/git/credentials", "~/.config/git"),
+        ("~/.local/share/uv/credentials", "~/.local/share/uv"),
+        ("~/.cache/huggingface/token", "~/.cache"),
+        ("~/.cache/huggingface/stored_tokens", "~/.cache"),
+    ],
+)
+def test_credentials_inside_a_readable_directory_need_a_deny(
+    baseline: dict[str, Any], path: str, above: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    assert not [e for e in check_invariants(settings) if path in e]
+    fs["denyRead"].remove(path)
+    assert [e for e in check_invariants(settings) if path in e] == [
+        (
+            f"sandbox.filesystem.denyRead: must contain {path!r}, since allowRead {above!r} "
+            "would otherwise open it (credential path)"
+        )
+    ]
+    fs["denyRead"].append(path)
+    fs["allowRead"].append(path)
+    assert any(f"opens {path!r}" in e for e in check_invariants(settings))
+
+
+def test_the_ponymail_session_directory_is_never_readable(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.ponymail-mcp/session.json")
+    assert any("~/.ponymail-mcp" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("rule", sorted(HOST_CODE_CACHE_DENY))
+def test_caches_the_host_runs_code_from_are_write_denied(baseline: dict[str, Any], rule: str) -> None:
+    assert rule in baseline["permissions"]["deny"]
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["deny"].remove(rule)
+    assert f"permissions.deny: must contain {rule!r}" in check_invariants(settings)
 
 
 def _absolute_home(path: str) -> str:

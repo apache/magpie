@@ -43,7 +43,7 @@
 # `pr-management-merge-candidates` configuration (template)
 
 Per-project configuration for the
-[`pr-management-merge-candidates`](../skills/pr-management-merge-candidates/SKILL.md)
+[`pr-management-merge-candidates`](../plugins/magpie-pr-management/skills/merge-candidates/SKILL.md)
 skill. This is the **`_template` default**; new adopters copy it into their own
 `<project-config>/pr-management-quick-merge-config.md` and tune the thresholds
 and path globs for their repository layout.
@@ -131,13 +131,13 @@ core/security/build change after only a skim. When unsure, add the path here.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `merge_command_template` | `gh pr merge <N> --squash --repo <repo>` | The **copy-paste command the skill prints** next to each candidate for the maintainer to run *themselves*. The skill never executes it — it is presentation only (see [`SKILL.md` Golden rule 1](../skills/pr-management-merge-candidates/SKILL.md#golden-rules)). Set the merge method (`--squash` / `--merge` / `--rebase`) to your project's convention. |
+| `merge_command_template` | `gh pr merge <N> --squash --repo <repo>` | The **copy-paste command the skill prints** next to each candidate for the maintainer to run *themselves*. The skill never executes it — it is presentation only (see [`SKILL.md` Golden rule 1](../plugins/magpie-pr-management/skills/merge-candidates/SKILL.md#golden-rules)). Set the merge method (`--squash` / `--merge` / `--rebase`) to your project's convention. |
 
 ## Approve action
 
 The skill's one permitted mutation is an APPROVE review, submitted only on the
 maintainer's explicit per-PR confirmation (see
-[`SKILL.md` Step 3b](../skills/pr-management-merge-candidates/actions/approve.md)).
+[`SKILL.md` Step 3b](../plugins/magpie-pr-management/skills/merge-candidates/actions/approve.md)).
 
 | Key | Default | Meaning |
 |---|---|---|

@@ -136,8 +136,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -317,7 +317,8 @@ Confirmation forms:
 
 Write `{reply, items}` and run `<sm> parse-reply`: nothing applies by default, and an unclear reply is `ambiguous` or an `edit`, so ask again.
 
-After confirmation, apply **sequentially** (never in parallel).
+When `vetted-op-read policy` prints `approval.private_tracker_writes` as `batch` or `none`, apply one or several confirmed merges per [batch-apply.md](batch-apply.md) instead of the steps below.
+Otherwise, after confirmation, apply **sequentially** (never in parallel).
 Write `{tracker, platform, keep, drop, scratch, items, cve_id, retract_cve, date, blockers, title, review}` (each side's accepted legacy comments as `legacy_comments`) and run `<sm> apply-plan`;
 it refuses while a blocker is open. Run its `steps` in order, writing each `write` file first with the Write tool:
 

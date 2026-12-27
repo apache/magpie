@@ -95,6 +95,58 @@ def _chunk(payload: bytes) -> bytes:
     return f"{len(payload):x}\r\n".encode() + payload + b"\r\n"
 
 
+def _containerd_tar(tag: str) -> tuple[bytes, str]:
+    """A tar as ``buildx build --load`` sends it, and the manifest digest the containerd store names it by."""
+
+    def blob(content: dict[str, object]) -> tuple[str, bytes]:
+        raw = json.dumps(content).encode()
+        return hashlib.sha256(raw).hexdigest(), raw
+
+    cfg_hex, cfg = blob({"architecture": "arm64", "os": "linux"})
+    man_hex, man = blob({"schemaVersion": 2, "config": {"digest": f"sha256:{cfg_hex}"}})
+    files = {
+        f"blobs/sha256/{cfg_hex}": cfg,
+        f"blobs/sha256/{man_hex}": man,
+        "index.json": json.dumps({"manifests": [{"digest": f"sha256:{man_hex}"}]}).encode(),
+        "manifest.json": json.dumps([{"Config": f"blobs/sha256/{cfg_hex}", "RepoTags": [tag]}]).encode(),
+    }
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tf.addfile(info, io.BytesIO(content))
+    return buf.getvalue(), f"sha256:{man_hex}"
+
+
+@pytest.mark.parametrize("already_there", [False, True])
+def test_load_into_the_containerd_store_authorises_only_a_new_image(
+    already_there: bool, tmp_path: Path
+) -> None:
+    async def scenario() -> None:
+        backend, ledger, relay = make_stack(tmp_path)
+        tar_bytes, img_id = _containerd_tar("app:dev")
+        if already_there:
+            backend.add_image("app:dev", img_id, {}, size=4096)
+
+        def on_load(fb: FakeBackend, _body: Any, _q: Any, _lp: bool) -> bytes:
+            fb.add_image("app:dev", img_id, {}, size=4096)
+            stream = json.dumps({"stream": "Loaded image: app:dev\n"}).encode() + b"\n"
+            return (
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n" + _chunk(stream) + b"0\r\n\r\n"
+            )
+
+        backend.load_handler = on_load
+        status, _, _ = await call(relay, _load_request("/v1.45/images/load", tar_bytes))
+        assert status == 200
+        assert ledger.contains(img_id) is not already_there
+        removed, _, _ = await call(relay, b"DELETE /v1.45/images/app:dev HTTP/1.1\r\nHost: x\r\n\r\n")
+        assert (removed == 200) is not already_there
+
+    asyncio.run(scenario())
+
+
 def test_load_records_compat_image_and_authorises_tag_and_remove(tmp_path: Path) -> None:
     async def scenario() -> None:
         backend, ledger, relay = make_stack(tmp_path)

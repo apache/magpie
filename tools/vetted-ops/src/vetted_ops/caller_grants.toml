@@ -267,7 +267,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                 # item 6: regenerate the kept tracker's JSON block.
                                 "issue-view", "collaborators", "issue-edit-body",
                                 # The dropped tracker's reporter material, carried over.
-                                "issue-comments", "issue-comment"]
+                                "issue-comments", "issue-comment",
+                                # items 4 and 5: the `duplicate` label and the close, in a batch.
+                                "issue-add-label", "issue-close"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",
@@ -345,7 +347,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "pr-view"]
+"mentoring-welcome"     = ["repo-thread-view", "repo-first-thread-by-author",
+                           "repo-issue-comments", "team-members", "repo-issue-comment"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",

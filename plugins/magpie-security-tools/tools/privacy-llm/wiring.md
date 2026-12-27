@@ -48,7 +48,7 @@ Step 0 (pre-flight)        check the privacy-llm config exists
 Step N (after fetch)       resolve collaborators (gh api repos/<tracker>/collaborators)
                            identify third-party PII in body
                            filter out: the reporter + every collaborator
-                           pii-redact --field <type>:<value> ... (the filtered set)
+                           pii-redact --fields-file <file> (the filtered set)
                            use the redacted body for ALL subsequent processing
 
 Step M (before send)       (only when emitting a body that mentions a
@@ -151,20 +151,20 @@ processing of the body:
    third-party PII that is neither the reporter nor a
    collaborator.
 
-4. **Call the redactor.** For each remaining candidate, pass a
-   `--field <type>:<value>` argument to `pii-redact`. The
+4. **Call the redactor.** With the Write tool, put the body in
+   `<body-file>` and each remaining candidate in `<fields-file>`,
+   one `<type>:<value>` per line, then run `pii-redact`. The
    `<type>` codes are `name`, `email`, `phone`, `ip`,
    `handle`, `address` — see
    [`pii.md`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/pii.md#what-counts-as-pii) for which fields
    trigger which type.
 
    ```bash
-   echo "$BODY" | uv run --project <framework>/tools/privacy-llm/redactor \
-     pii-redact \
-     --field name:"Other Researcher" \
-     --field email:"other@example.com" \
-     --field handle:"otherresearcher-personal"
+   uv run --project <framework>/tools/privacy-llm/redactor \
+     pii-redact --fields-file <fields-file> < <body-file>
    ```
+
+   These values come from the message, so they never go on the command line.
 
    The redactor returns the body with the matched values
    replaced by `<TYPE>-<hex>` identifiers. The mapping file at
@@ -191,7 +191,7 @@ run `pii-reveal` on the rendered text once, right before the
 send tool is called:
 
 ```bash
-echo "$DRAFT" | uv run --project <framework>/tools/privacy-llm/redactor pii-reveal
+uv run --project <framework>/tools/privacy-llm/redactor pii-reveal < <draft-file>
 ```
 
 `pii-reveal` reads the local mapping and substitutes any

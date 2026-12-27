@@ -298,6 +298,6 @@ ACT_BY_NAME: frozenset[tuple[Family, str]] = frozenset(
 
 LIST_LIKE: frozenset[tuple[Family, str]] = frozenset(
     {(f, "list") for f in (Family.CONTAINERS, Family.PODS, Family.VOLUMES, Family.NETWORKS)}
-    | {(f, "prune") for f in (Family.CONTAINERS, Family.PODS, Family.VOLUMES, Family.NETWORKS, Family.IMAGES)}
+    | {(f, "prune") for f in (Family.CONTAINERS, Family.VOLUMES, Family.NETWORKS, Family.IMAGES)}
     | {(Family.SYSTEM, "events"), (Family.SYSTEM, "df")}
 )

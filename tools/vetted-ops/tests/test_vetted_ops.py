@@ -2405,6 +2405,30 @@ def test_pr_view_with_body_reads_the_upstream_pr_including_its_body(policy: conf
     assert "body" in fields and "files" in fields and "author" in fields
 
 
+def _welcome_query(policy: config.Config, name: str, value: str, invalid: str, suffix: str) -> str:
+    op = ops.resolve(name)
+    assert not op.writes
+    params, _ = cli._validate_params(op, [value], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert argv[:-1] == ["gh", "api", f"repos/acme/product/issues{suffix}", "--jq"]
+    with pytest.raises(ops.ParamError):
+        cli._validate_params(op, [invalid], policy)
+    return argv[-1]
+
+
+def test_repo_thread_view_reads_the_opening_post_and_author_association(policy: config.Config) -> None:
+    query = _welcome_query(policy, "repo-thread-view", "7", "7/comments", "/7")
+    assert 'has("pull_request")' in query and 'has("body")' in query
+    assert ".author_association" in query and ".user.type" in query
+
+
+def test_repo_first_thread_by_author_includes_closed_issues_and_prs(policy: config.Config) -> None:
+    suffix = "?creator=alice&state=all&sort=created&direction=asc&per_page=1"
+    query = _welcome_query(policy, "repo-first-thread-by-author", "alice", "alice&state=open", suffix)
+    assert "length == 1" in query and ".user.login" in query
+
+
 # --- where the policy is found --------------------------------------------------
 
 

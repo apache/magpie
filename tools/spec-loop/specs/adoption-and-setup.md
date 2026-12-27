@@ -464,12 +464,12 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
-  The shipped launcher is version 7 (`LAUNCHER_VERSION` in
+  The shipped launcher is version 8 (`LAUNCHER_VERSION` in
   `python_runtime.py`, kept equal to the script's
   `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
-  installed (#2656).
+  installed (#2656); it resolves paths with the system's own `realpath`.
   Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
   it keeps every sandbox-writable directory on its list under the name it was given,
   prints no `pwd` error, and refuses with exit 2 when the launch directory itself does not resolve to an absolute path;
@@ -602,6 +602,10 @@ committed version with drift detection.
   upstream and compare it with the committed `commit` anchor: a moved
   tag stops them with both commits named, as `skill-sources` does for a
   trusted source; only a deliberate `bump-committed` re-pins.
+  A trusted source is fetched beside its live snapshot and swapped in only
+  when the check passes; after a failed check the live snapshot stays only
+  when the local lock records it as fetched and verified, and is unlinked
+  and removed otherwise.
   `method: local` is adopted with no drift (#1614), and a repo with no lock
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
@@ -649,6 +653,8 @@ committed version with drift detection.
   (the statusLine payload has no permission mode, and the status line runs
   outside the Bash sandbox, so `ps` can read it). A mode switched on
   in-session is not visible to it; the settings hook covers that.
+  Its dirty check runs `git status` under a configuration the script writes, holding only the settings that decide how files and the index are read.
+  It shows `?` instead of a clean tree when that check fails, or when the repository's own config names a filter command, `core.fsmonitor`, `core.hooksPath` or an include (#3384).
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -674,6 +680,13 @@ committed version with drift detection.
   sits elsewhere (#1788), and drops a repository-level `core.hooksPath`
   pointing at the repo's own `.git/hooks` when the whole-user git-hook
   dispatcher is installed, only reporting any other value (#1792).
+- **A snapshot's source is checked before it is fetched or reused**
+  (`setup_preflight.snapshot_source`): `install` and `update` stop for a
+  confirmation when the committed lock's `url` is not the `apache/magpie`
+  repository or its release area, and never use a snapshot the repository
+  itself carries, or an existing one that is an `svn-zip` or lies outside a git repository. Before a floor command is
+  proposed, the pre-flight likewise checks which repository the name
+  `apache-magpie` is defined as.
 - **An `svn-zip` lock may carry `sha512:`** (#1596), the released zip's
   digest `locks.md` documents; `setup_preflight` accepts it only on
   `method: svn-zip`, rejects it on any other method and reports an empty

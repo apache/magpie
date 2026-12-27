@@ -573,6 +573,15 @@ def _marker_command(tmp_path: Path, marker: Path) -> Path:
     return cmd
 
 
+def _git_wrapper(tmp_path: Path, script: str) -> str:
+    """A PATH whose `git` runs the shell lines *script*, then the real git."""
+    wrapper = tmp_path / "gitbin" / "git"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'#!/bin/sh\n{script}\nexec "{shutil.which("git")}" "$@"\n')
+    wrapper.chmod(0o755)
+    return f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}"
+
+
 class TestDirtyMarker:
     def test_clean_repo_has_no_marker(self, tmp_path: Path, home: Path) -> None:
         repo = _tracked_repo(tmp_path / "repo")
@@ -649,6 +658,97 @@ class TestDirtyMarker:
         assert not marker.exists()
         text = SCRIPT.read_text()
         assert "-c core.fsmonitor=false -c core.hooksPath=/dev/null status" in text
+
+    def test_the_configuration_git_status_reads_is_fixed_before_it_starts(
+        self, tmp_path: Path, home: Path
+    ) -> None:
+        """A filter that appears in the repository just before the status call is not run."""
+        repo = _tracked_repo(tmp_path / "repo")
+        (repo / "f.txt").write_text("y\n")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        path = _git_wrapper(
+            tmp_path,
+            f"""case " $* " in *" status "*)
+    printf '[filter "f"]\\n\\tclean = {cmd}\\n' >>'{repo}/.git/config'
+    mkdir -p '{repo}/.git/info'
+    echo '* filter=f' >'{repo}/.git/info/attributes' ;;
+esac""",
+        )
+        assert _git_segment(_run(repo, home, tmp_path, extra_env={"PATH": path})) == "main*"
+        assert "filter=f" in (repo / ".git" / "info" / "attributes").read_text()
+        assert not marker.exists()
+        assert list((home / ".claude" / "statusline-cache").glob(".git.*")) == []
+
+    def test_no_hook_from_the_repository_config_runs(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        _git(repo, "config", "--local", "hook.h.command", str(cmd))
+        _git(repo, "config", "--local", "hook.h.event", "post-index-change")
+        os.utime(repo / "f.txt", (1, 1))  # the index entry needs a refresh
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+        assert not marker.exists()
+
+    def test_a_missing_object_is_not_fetched(self, tmp_path: Path, home: Path) -> None:
+        """A partial clone whose HEAD and upstream are absent: `?`, and no fetch starts."""
+        repo = _tracked_repo(tmp_path / "repo")
+        marker = tmp_path / "ran"
+        cmd = _marker_command(tmp_path, marker)
+        for key, value in (
+            ("remote.origin.url", str(tmp_path / "origin")),
+            ("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.uploadpack", str(cmd)),
+            ("protocol.file.allow", "always"),
+            ("branch.main.remote", "origin"),
+            ("branch.main.merge", "refs/heads/main"),
+        ):
+            _git(repo, "config", "--local", key, value)
+        (repo / ".git" / "refs" / "remotes" / "origin").mkdir(parents=True)
+        (repo / ".git" / "refs" / "remotes" / "origin" / "main").write_text("1" * 40 + "\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+        assert not marker.exists()
+        (repo / ".git" / "refs" / "heads" / "main").write_text("2" * 40 + "\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main?"
+        assert not marker.exists()
+
+    def test_settings_that_decide_what_is_dirty_are_kept(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        (repo / "f.txt").chmod(0o755)
+        assert _git_segment(_run(repo, home, tmp_path)) == "main*"
+        _git(repo, "config", "--local", "core.fileMode", "false")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+
+    def test_linked_worktree_and_subdirectory(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        _git(repo, "pack-refs", "--all")
+        wt = tmp_path / "wt"
+        _git(repo, "worktree", "add", "-q", "-b", "topic", str(wt))
+        sub = wt / "sub"
+        sub.mkdir()
+        assert _git_segment(_run(sub, home, tmp_path)) == "topic"
+        (wt / "f.txt").write_text("y\n")
+        assert _git_segment(_run(sub, home, tmp_path)) == "topic*"
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+
+    def test_sha256_repository(self, tmp_path: Path, home: Path) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main", "--object-format=sha256")
+        (repo / "f.txt").write_text("x\n")
+        _git(repo, "add", "f.txt")
+        _git(repo, "commit", "-q", "-m", "f")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main"
+        (repo / "f.txt").write_text("y\n")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main*"
+
+    def test_ahead_and_behind_are_counted(self, tmp_path: Path, home: Path) -> None:
+        repo = _tracked_repo(tmp_path / "repo")
+        _git(repo, "branch", "base")
+        _git(repo, "branch", "-q", "--set-upstream-to=base")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "more")
+        assert _git_segment(_run(repo, home, tmp_path)) == "main +1"
 
 
 # ---------------------------------------------------------------------------

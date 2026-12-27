@@ -53,8 +53,10 @@ Pi ships no approval prompts and no sandbox, so Magpie supplies both in a user-s
 (`tools/agent-isolation/pi/magpie.ts`), installed with the skills by one `pi install git:github.com/apache/magpie`
 through the root `package.json` (`pi` key); it reads no project configuration, so a repository cannot weaken it.
 Its rules are derived at load time from the Claude Code baseline (`tools/sandbox-lint/expected.json`, by `policy.ts`):
-deny > ask > allow for bash, asked commands refused without a UI, and native reads and writes of credential paths,
-`.env` files, agent settings and Pi's own configuration refused, with symlinks resolved.
+deny > ask > allow for bash, asked commands refused without a UI, native reads of credential paths (Pi's own `auth.json` included) and `.env` files refused,
+and native writes of those, agent settings, Pi's own configuration and git directories refused too,
+except the personal layer and `info/exclude` in a git directory.
+Paths are compared with symlinks and macOS's alternate spellings resolved; a path that exists but cannot be resolved is refused.
 Bash runs in `@anthropic-ai/sandbox-runtime` (pinned) with the baseline's `denyRead` / `allowRead` / `allowWrite`,
 domain allowlist and credential-variable denies, plus the baseline's `Read()` denies as Claude Code applies them,
 so `cat .env` fails there as the native read does (Goose too, #2757); only a plain-words command the baseline allows and excludes from the
@@ -233,6 +235,26 @@ See `docs/adapters/harnesses/junie.md`.
   screen-sized `geometry`, before it first reaches the screen; never the
   `plain` MacWindowStyle, under which Tk 9 ignores every size request and
   the window stays at its default 200x200 (#3178).
+  A hook watcher, which has no wrapped signer to go by, counts a signature
+  only for a process of the same user named `gpg`, `gpg2` or `ssh-keygen`
+  whose command line signs (`--sign`, `--detach-sign`, `--clearsign`, a
+  key certification, a short-option cluster holding `s` or `b`, or
+  `ssh-keygen -Y sign`); one that verifies, lists keys or reads the card
+  never reaches the key and draws no window. A command line that cannot
+  be read while the process lives counts as signing. The names are a
+  test seam (`MAGPIE_GPG_TOUCH_SIGNER_NAMES`): the suite's look-alike
+  signers run under names no real watcher looks for, and skip before
+  starting where `pgrep` cannot list processes.
+  When scdaemon.conf sets `log-file` and `debug ipc` (or the `basic` or
+  `advanced` level), every watcher reads scdaemon's request log instead
+  of processes and sockets: a `PKSIGN`, `PKAUTH` or `PKDECRYPT` request
+  the card holds past its `NEEDPIN` inquiry (or with none asked) is the
+  operation, and an open `NEEDPIN` inquiry is the PIN prompt; a
+  request's `OK` or `ERR` ends it. The log is used only after the
+  watcher's `SCD GETINFO pid` question, which touches no card, shows up in
+  it within a second; a scdaemon still on its old settings leaves the
+  heuristics in place. A line still being written is left for the next
+  poll, and a log that got shorter starts over.
   An ssh authentication has no signer process to watch, so the watcher
   sees it as the agent socket holding more connections than a baseline.
   That baseline is counted by `arm` (when the command uses `aut`) and by
@@ -432,8 +454,9 @@ See `docs/adapters/harnesses/junie.md`.
   version, else its most recently installed one (#1762).
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
   template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
-  `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488); with no
-  `magpie-python` on `PATH` the hook blocks with exit 2 and prints the two
+  `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488), always the one
+  installed at `~/.local/bin/magpie-python` and never one looked up on `PATH`; with no
+  launcher there the hook blocks with exit 2 and prints the two
   commands that install it, and the agent-guard and vetted-ops plugins
   ship a launcher copy for that message to name.
   `sandbox-lint` accepts that launcher form for Antigravity and Codex
@@ -458,6 +481,9 @@ See `docs/adapters/harnesses/junie.md`.
   that does not exist when the command starts are skipped, so a file
   written earlier in the same command line is a known limit.
   Resolution rules: `docs/setup/commit-attribution.md`.
+  The `gh-jq-env` guard denies a `gh` call whose `--jq` / `-q` filter uses
+  `env` or `$ENV`, or is built by the shell; only `MAGPIE_GUARD_OFF` turns
+  it off.
   Capability: `substrate:action-guard`.
 - `tools/permission-audit/` — audits and atomically edits Claude Code's
   `permissions.allow[]` entries in `.claude/settings.json` and
@@ -469,6 +495,8 @@ See `docs/adapters/harnesses/junie.md`.
   again on the file now there if another writer replaced it, so two
   concurrent edits never drop each other's entry; a missing file is
   created with an exclusive open (#2360).
+  The edit goes to a new, randomly named file with the target's mode and
+  is renamed into place; a settings file that is a symbolic link is refused.
   The audit flags `Bash(gh api graphql *)`, which the settings template
   shipped until #2375. Capability: `substrate:sandbox`.
 - `tools/agent-isolation/sandbox-add-project-root.sh` — writes the
@@ -485,7 +513,8 @@ See `docs/adapters/harnesses/junie.md`.
   rename. A rename the sandbox denies — the dispatcher runs the helper
   sandboxed on every post-checkout — removes the copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
-  (#1812). The harness drops the committed
+  (#1812). A settings file or `.claude` directory that is a symbolic
+  link is skipped with a warning. The harness drops the committed
   project-scope `sandbox.filesystem` allow entries (issue #197), so the
   local file is where they take effect. It never adds the credential
   paths the committed list also names; `--no-tool-paths` limits it to
@@ -692,6 +721,7 @@ See `docs/adapters/harnesses/junie.md`.
   proxy with those arguments explicitly, as `proxy.Proxy(input_args=…)`
   plus `sleep_loop()`, rather than letting proxy.py parse the process
   argv (#1774). Capability: `substrate:sandbox`.
+  The allowlist check reads the whole host name: brackets hold an IPv6 literal and only a numeric port may follow, and any other text refuses the connection (#3345).
 - `.claude/settings.json` — the committed floor: the `sandbox` block
   (filesystem allow/deny, the core network `allowedDomains`, the vetted-ops
   `excludedCommands`) and `permissions` (every `deny` / `ask`, the
@@ -723,6 +753,8 @@ See `docs/adapters/harnesses/junie.md`.
   Before matching, each path drops later empty and `.` segments and folds
   a leading run of slashes, so `~/./.ssh` or `~//.ssh` is caught (#2406),
   and an entry with a `..` segment is refused rather than resolved (#2421).
+  An absolute path under the home directory counts as its `~/` form, and an `allowRead` or `allowWrite` pattern that matches a credential path (`~/*`, `~/.s?h`) is refused.
+  It also refuses an allow rule for every `gh` command (`Bash(gh *)`), `disableAllHooks`, and `sandbox.enableWeakerNestedSandbox` (#3348).
   Because that server runs outside the sandbox, it accepts a
   caller-supplied `credentials_path` only as a `.json` file directly in
   `~/.config/apache-magpie/` or in the directory of
@@ -805,6 +837,11 @@ The reference model is four layers, layered:
    from Magpie unless the adopter runs a sandbox around the whole agent.
    Junie (its forced CLI sandbox) and Goose (the sandbox runtime) are the
    exceptions (#2616).
+   For Claude Code the grant is the checkout's root, only when that is the
+   nearest directory with a `.git` above the launch directory and does not
+   hold the home directory, and with `-w` the main repo, only when its git
+   directory lists the launch worktree. In a submodule `-w` adds only the
+   submodule's own git directory, when it names the checkout.
    Every harness page has the operator source the user-scope copy,
    `~/.config/apache-magpie/agent-iso.sh`, copied once from a checkout
    checked against upstream, never a framework checkout, snapshot or
@@ -1026,9 +1063,14 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
+   The same rule covers the credential files inside `~/.config/git/`,
+   `~/.local/share/uv/` and `~/.cache/`.
+   `Edit()` denies keep sandboxed commands out of the caches under `~/.cache/`
+   that Corepack, gitstatus and Powerlevel10k load code from.
    The home paths every shipped harness profile keeps from the agent are one
    list, `agent_guard.protected_home` (credential directories, gpg's secret
-   keys, `~/.netrc`, `~/.git-credentials`, the host-only uv config): the Junie
+   keys, `~/.netrc`, git's two credential files, uv's credentials store, the
+   Hugging Face tokens, the PonyMail session, the host-only uv config): the Junie
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`

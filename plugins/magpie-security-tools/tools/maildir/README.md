@@ -102,7 +102,8 @@ uv run --project tools/maildir maildir-draft-create \
 | Flag | Meaning |
 |---|---|
 | `--from` / `--to` / `--cc` | Envelope addresses (`From`/`To`/`Cc`). |
-| `--subject` | Subject line. |
+| `--subject` | Subject line you wrote yourself. |
+| `--subject-file` | One-line file with the subject; use it for one taken from a message. |
 | `--body-file` | Plain-text body file, or `-` to read stdin. |
 | `--maildir` | Maildir the draft is filed into (created if absent). |
 | `--in-reply-to` | Parent `Message-ID`, for reply threading. |
@@ -134,6 +135,7 @@ uv run --project tools/maildir maildir-draft-find \
 | `--maildir` | Drafts Maildir to search; `~` is expanded. A missing one yields `[]`. |
 | `--message-id` | `Message-ID`s of the thread, with or without `<>`, several per flag; the flag repeats. Matches a message whose `In-Reply-To` or `References` names one. |
 | `--subject` | Subject substring; `Re:` / `Fwd:` prefixes and case are ignored. |
+| `--subject-file` | One-line file with that substring; use it for one taken from a message. |
 | `--to` | Recipient substring, matched against `To` and `Cc`. |
 
 A non-trashed message matching any criterion is listed;

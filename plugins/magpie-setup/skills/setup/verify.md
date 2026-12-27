@@ -882,6 +882,11 @@ lists at least one source — otherwise skip this check silently
   remediation `setup skill-sources` (the fetch is
   gitignored, so a fresh clone has none — expected, same as the
   framework snapshot).
+- **Snapshot verified.** For a `git-tag` source, the `HEAD` of
+  `.apache-magpie-sources/<id>/` equals the `fetched_commit` in its
+  `.apache-magpie.sources.local.lock` block. A different commit, or no
+  block ⇒ ✗: nothing shows that this snapshot passed its check. Tell the
+  user not to use the source's skills and to run `setup skill-sources`.
 - **Source drift.** The source's committed block vs its
   `.apache-magpie.sources.local.lock` block — a mismatch ⇒ ⚠ and
   proposes `setup update`, exactly like framework drift

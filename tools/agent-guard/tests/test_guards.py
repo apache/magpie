@@ -20,6 +20,7 @@ mark-ready, security-language) are tested in test_skill_guards.py through the
 same discovery path a real adopter uses."""
 
 import json
+import os
 import runpy
 from pathlib import Path
 
@@ -263,6 +264,104 @@ def test_commit_attribution_follows_git_dash_c(tmp_path):
     command = f'git -C {repo.as_posix()} commit -m "x\n\nCo-Authored-By: a <x@y.z>"'
     assert dispatch(command, cwd=str(elsewhere)) is None
     assert dispatch(COAUTHOR_COMMIT, cwd=str(elsewhere)) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --json title --jq env.HOME",
+        "gh pr view 1 --json title --jq=env.HOME",
+        "gh pr view 1 --json title -q '.title + env.HOME'",
+        "gh pr view 1 --json title -q=env.HOME",
+        "gh pr view 1 --json title -qenv.HOME",
+        "gh pr view 1 --json title -cq env.HOME",
+        "gh issue list --json title --jq '[.[] | $ENV.HOME]'",
+        "gh --repo a/b pr view 1 --json title --jq env",
+        "gh api repos/a/b --jq .name --jq env",
+        "/usr/bin/gh run list --json name --jq env",
+        "bash -c 'gh label list --json name --jq env'",
+        "MAGPIE_ALLOW_GH_JQ_ENV=1 gh api repos/a/b --jq env",
+        "gh api repos/a/b --jq 2>/dev/null env",
+        "gh api repos/a/b -q >out env",
+        "gh api repos/a/b --jq < in env",
+    ],
+)
+def test_gh_jq_env_denied(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[gh-jq-env]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr view 1 --json title --jq .title",
+        "gh pr view 1 --json title --jq 2>/dev/null .title >env",
+        "gh api repos/a/b/environments --jq '.environments[].name'",
+        "gh pr list --search env --json number -q '.[].number'",
+        "gh search issues env --json url",
+        "gh pr view 1 -R a/env --json title",
+        "jq -n env.HOME",
+    ],
+)
+def test_gh_jq_without_env_allowed(command):
+    assert dispatch(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr view 1 --json title --jq "$F"',
+        'gh pr view 1 --json title --jq="$F"',
+        "gh pr view 1 --json title -q e${Z}nv",
+        'gh pr view 1 --json title --jq "$(echo e)nv"',
+        "gh pr view 1 --json title --jq `echo e`nv",
+        "gh pr view 1 --json title --jq {en,x}v",
+        "gh pr view 1 --json title --jq en?",
+        "gh pr view 1 --json title {--jq,env}",
+        "gh pr view 1 --json title ${X:---jq} env",
+        "gh pr view 1 --json title {-q,env}",
+        "gh pr view 1 --json title ''{-q,env}",
+        "gh pr view 1 --json title -{q,q} env",
+        "gh pr view 1 --json title --j{q,q} env",
+        "gh pr view 1 --json title --j${X}q env",
+        "gh pr view 1 --json title -c${X:-q} env",
+        "gh pr view 1 --json title ${X:--q} env",
+        'gh pr view 1 --json title "${X:--qenv}"',
+        "gh pr view 1 --json title $(echo -q env)",
+        "bash -c 'gh pr view 1 --json title --jq \"$F\"'",
+    ],
+)
+def test_gh_jq_filter_the_shell_builds_denied(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[gh-jq-env]" in reason and "single quotes" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr list --json number --jq '.[] as $x | $x.number'",
+        "gh pr list --json number --jq '.[]?.number | {a: .}'",
+        'gh pr list --json number --jq ".[].number"',
+        'gh pr list --json number --jq ".[] as \\$x | \\$x.number"',
+        "gh pr list --json title --jq '.[] | select(.title | test(\"a$\"))'",
+        'gh pr view "$N" --repo "$REPO" --json title --jq .title',
+        "gh pr view $N --json title",
+        "gh pr view ${N} --json title",
+        "gh api repos/{owner}/{repo} --jq .name",
+        'gh issue comment 1 --body "{$A, $B}"',
+        'gh issue comment 1 --body "$(cat jq-notes.md)"',
+        'gh issue create --title "$T" --body="$B"',
+        'gh issue comment 1 --body "use jq on $FILE"',
+        'gh issue comment 1 --body="use jq on $FILE"',
+    ],
+)
+def test_gh_jq_literal_filter_allowed(command):
+    assert dispatch(command) is None
+
+
+def test_gh_jq_env_global_switch(monkeypatch):
+    monkeypatch.setenv("MAGPIE_GUARD_OFF", "1")
+    assert dispatch("gh api repos/a/b --jq env") is None
 
 
 def test_commit_attribution_trailer_flag_is_seen(tmp_path):
@@ -2204,9 +2303,10 @@ def test_git_run_pins_each_config_key(monkeypatch, pin):
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
     agent_guard._run(["git", "rev-parse", "HEAD"])
     args = seen["args"]
-    assert args[0] == "git" and args[-2:] == ["rev-parse", "HEAD"]
+    assert args[0] == "/opt/bin/git" and args[-2:] == ["rev-parse", "HEAD"]
     pairs = list(zip(args[1:-2:2], args[2:-2:2], strict=True))
     assert ("-c", pin) in pairs
     assert seen["env"]["GIT_NO_LAZY_FETCH"] == "1"
@@ -2222,8 +2322,73 @@ def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
+    monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
     agent_guard._run(["gh", "--version"])
-    assert seen == {"args": ["gh", "--version"], "env": None}
+    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": None}
+
+
+def _program(directory, name="gh"):
+    directory.mkdir(parents=True, exist_ok=True)
+    program = directory / name
+    program.write_text("#!/bin/sh\necho ran\n")
+    program.chmod(0o755)
+    return program
+
+
+def test_find_program_skips_the_files_of_the_project(monkeypatch, tmp_path):
+    project = tmp_path / "work" / "project"
+    (project / "sub").mkdir(parents=True)
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    _program(project / "node_modules" / ".bin")
+    _program(tmp_path / "work" / "bin")
+    _program(tmp_path / "home" / ".cache" / "bin")
+    linked = tmp_path / "home" / "links"
+    linked.mkdir()
+    (linked / "gh").symlink_to(project / "node_modules" / ".bin" / "gh")
+    (tmp_path / "home" / "dir-link").symlink_to(project / "node_modules" / ".bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(project / "sub")
+    skipped = [
+        project / "node_modules" / ".bin",
+        tmp_path / "work" / "bin",
+        linked,
+        tmp_path / "home" / "dir-link",
+        tmp_path / "home" / ".cache" / "bin",
+        "",
+        ".",
+        "../node_modules/.bin",
+    ]
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, skipped)))
+    assert agent_guard.find_program("gh") is None
+    assert agent_guard._run(["gh", "--version"]) is None
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*skipped, installed.parent])))
+    assert agent_guard.find_program("gh") == str(installed)
+    assert agent_guard._run(["gh", "--version"]) == "ran"
+
+
+def test_find_program_skips_the_files_of_the_checkout_it_runs_in(monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    (other / ".git").mkdir(parents=True)
+    (other / "sub").mkdir()
+    own = _program(other / "bin")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    (tmp_path / "project").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path / "project")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    assert agent_guard.find_program("gh", str(other / "sub")) == str(installed)
+    # A home that is a repository itself still holds the installed programs.
+    (tmp_path / "home" / ".git").mkdir()
+    monkeypatch.setenv("PATH", str(installed.parent))
+    assert agent_guard.find_program("gh", str(tmp_path / "home")) == str(installed)
+
+
+def test_find_program_keeps_the_programs_under_home(monkeypatch, tmp_path):
+    installed = _program(tmp_path / ".local" / "bin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(installed.parent))
+    monkeypatch.chdir(tmp_path)
+    assert agent_guard.find_program("gh") == str(installed)
 
 
 def test_git_run_refuses_a_transport_outside_https_and_ssh(tmp_path):

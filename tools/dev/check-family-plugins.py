@@ -355,16 +355,18 @@ LAUNCHER = "plugins/magpie-setup/launcher/magpie-python"
 # just as magpie-setup's mods do. A marketplace install has no repository copy.
 FAMILY_COPIES = {"magpie-utilities": {"launcher/magpie-python": LAUNCHER}}
 _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
+# The launcher is started from the path it is installed at, never looked up on
+# PATH, which can hold directories of the project.
 # Fail closed: a missing launcher blocks the call (exit 2) and prints the two
 # install commands itself, since the blocked agent cannot run a skill for them.
 # Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
-_LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
+_LAUNCHER_MISSING = '[ -x "$HOME/.local/bin/magpie-python" ] || { printf \'agent-guard: blocked, the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n\' "@LAUNCHER@" >&2; exit 2; }; '
 # Fail closed on an engine failure too: Claude Code and Codex run the command on any
 # exit but 2, so only the engine's own 0 or 2 passes and anything else blocks (#3106).
 _ENGINE_FAILED = "rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s)\\n' \"$rc\" >&2; exit 2"
 AGENT_GUARD_HOOK_COMMAND = (
     _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/launcher/magpie-python")
-    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" magpie-python -m agent_guard; '
+    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" "$HOME/.local/bin/magpie-python" -m agent_guard; '
     + _ENGINE_FAILED
 )
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
@@ -374,6 +376,10 @@ AGENT_GUARD_HOOK_COMMAND = (
 # the installed plugin tree rather than in a consumer repository.
 VETTED_OPS_ENTRY = "tools/vetted-ops/src/vetted_ops/cli.py"
 PLUGIN_LINKS = "tools/plugin-links.sh"
+# How the link hooks below are started: a fixed bash in privileged mode, never
+# one found on PATH, as for magpie-setup's hooks. NixOS has no /bin/bash, so
+# there it is the one of the system profile.
+_LINK_HOOK_BASH = "b=/bin/bash; [ -x $b ] || b=/run/current-system/sw/bin/bash; $b -p"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
@@ -445,6 +451,7 @@ SECURITY_STATS_DASHBOARD_FILES = (
     "fetch_prs.py",
     "fetch_roster.py",
     "gh_retry.py",
+    "private_files.py",
     "render.py",
     "default-config.yaml",
     "src/security_tracker_stats_dashboard",
@@ -536,6 +543,9 @@ def _security_tool_copies() -> dict[str, str]:
         # shipped copy, which the sandbox cannot write: the checkout's own copy
         # is code the agent can edit, so it cannot vouch for that checkout.
         "tools/agent-isolation/verified-copy.sh",
+        # The root-owned managed-settings dispatcher, installed with sudo from
+        # this shipped copy.
+        "tools/agent-isolation/container-gateway-dispatch.sh",
         # The SHA-256 of every released version of those scripts, which the
         # upgrade reads to tell an older shipped copy from local edits.
         "tools/agent-isolation/shipped-hashes.json",
@@ -675,7 +685,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -706,7 +716,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -742,7 +752,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
+                            "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
                             "timeout": 10,
                         }
                     ],

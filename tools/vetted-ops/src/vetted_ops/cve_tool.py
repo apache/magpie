@@ -43,9 +43,9 @@ so it stays a hand-run catch-up command.
 """
 
 import os
-import shutil
 from pathlib import Path
 
+from . import programs
 from .home import account_home
 
 #: The client's directory, relative to the ``tools/`` tree vetted-ops ships in.
@@ -94,17 +94,15 @@ def uv_executable() -> str:
     harness's, since a caller that prefixes the command with its own variables
     no longer matches the sandbox exclusion that runs it out here.
     """
-    found = shutil.which("uv")
-    if found is None:
-        raise FileNotFoundError("uv is not on PATH; the Vulnogram operations run the client with it")
-    return str(Path(found).resolve())
+    return programs.find("uv")
 
 
 def argv(script: str, *args: str) -> list[str]:
     """The fixed command line for one Vulnogram console script."""
     if script not in SCRIPTS:  # pragma: no cover - the catalogue names only these
         raise ValueError(f"{script!r} is not a vetted Vulnogram command")
-    return [uv_executable(), "run", "--quiet", "--project", str(tool_dir()), script, *args]
+    # --directory, not --project: uv first looks for the script in its working directory.
+    return [uv_executable(), "run", "--quiet", "--directory", str(tool_dir()), script, *args]
 
 
 def is_cve_tool_argv(command: list[str]) -> bool:
@@ -112,7 +110,7 @@ def is_cve_tool_argv(command: list[str]) -> bool:
     return (
         len(command) >= 6
         and command[0] == uv_executable()
-        and command[1:4] == ["run", "--quiet", "--project"]
+        and command[1:4] == ["run", "--quiet", "--directory"]
         and command[4] == str(tool_dir())
         and command[5] in SCRIPTS
     )

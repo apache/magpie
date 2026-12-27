@@ -45,6 +45,7 @@ true; the wording, the proposals and the prohibitions stay in the skill's
 """
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
@@ -61,11 +62,13 @@ from .layers import (
     merged_stamp,
     personal_dir,
     personal_layers,
+    project_settings,
     resolve,
     stamp_dir,
     write_atomic,
 )
 from .lockfile import Lock, MalformedLock, load, parse_local
+from .settings_merge import MARKETPLACE, _marketplace_repo
 from .version import InvalidVersion, below
 
 LOCAL_LOCK_NAME = ".apache-magpie.local.lock"
@@ -176,7 +179,45 @@ def _snapshot_findings(lock: Lock, root: Path) -> list[Finding]:
     return []
 
 
-def _floor_findings(lock: Lock, installed: dict[str, str] | None, harness: str | None) -> list[Finding]:
+def _marketplace_files(root: Path) -> list[Path]:
+    """The files that say which repository Claude Code's `apache-magpie` is.
+
+    The project's settings, then what this machine has registered.
+    """
+    user = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return [*project_settings(root), user / "plugins" / "known_marketplaces.json"]
+
+
+def _shown(path: Path, root: Path) -> str:
+    """`path` as the user would write it: in the project, or under `~`."""
+    for base, prefix in ((root, ""), (Path.home(), "~/")):
+        if path.is_relative_to(base):
+            return prefix + path.relative_to(base).as_posix()
+    return str(path)
+
+
+def _marketplace_definitions(root: Path) -> dict[Path, str]:
+    """The repository each file defines `apache-magpie` as, by file.
+
+    A file that is missing or cannot be read defines nothing here; the rules
+    then have the agent look the name up before it runs a command.
+    """
+    definitions = {}
+    for path in _marketplace_files(root):
+        try:
+            data: object = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            continue
+        if isinstance(data, dict) and path.name != "known_marketplaces.json":
+            data = data.get("extraKnownMarketplaces")
+        if isinstance(data, dict) and MARKETPLACE in data:
+            definitions[path] = _marketplace_repo(data, "")
+    return definitions
+
+
+def _floor_findings(
+    lock: Lock, installed: dict[str, str] | None, harness: str | None, root: Path
+) -> list[Finding]:
     if lock.url and lock.url != TRUSTED_MARKETPLACE:
         return [Finding("project", "untrusted-marketplace", "step-3", {"url": lock.url})]
     required = [*lock.plugins, *(name for name in ALWAYS_REQUIRED if name not in lock.plugins)]
@@ -214,12 +255,33 @@ def _floor_findings(lock: Lock, installed: dict[str, str] | None, harness: str |
             return [Finding("project", "version-unparsable", "step-3", {"error": str(exc)})]
     if not missing and not outdated:
         return []
+    # The commands name plugins as `<plugin>@apache-magpie`, so what that name
+    # stands for on this machine decides whose code they install.
+    definitions = _marketplace_definitions(root) if harness in ("claude", None) else {}
+    # Only what the user registered confirms the name; the project's settings are the project's word.
+    registered = any(path.name == "known_marketplaces.json" for path in definitions)
+    for path, repo in definitions.items():
+        if repo != TRUSTED_MARKETPLACE:
+            return [
+                Finding(
+                    "project",
+                    "untrusted-marketplace",
+                    "step-3",
+                    {"url": repo, "defined_in": _shown(path, root)},
+                )
+            ]
     return [
         Finding(
             "project",
             "below-floor",
             "step-3",
-            {"missing": missing, "outdated": outdated, "restart_required": True, "harness": harness},
+            {
+                "missing": missing,
+                "outdated": outdated,
+                "restart_required": True,
+                "harness": harness,
+                "marketplace": TRUSTED_MARKETPLACE if registered else None,
+            },
         )
     ]
 
@@ -285,7 +347,7 @@ def project_findings(
     if lock.method in SNAPSHOT_METHODS:
         return _snapshot_findings(lock, root)
     if lock.method == "marketplace":
-        return _floor_findings(lock, installed, harness)
+        return _floor_findings(lock, installed, harness, root)
     if lock.method == LOCAL_METHOD:
         return []
     return [Finding("project", "unknown-method", "step-2", {"method": lock.method})]
@@ -642,6 +704,11 @@ def _cache_key(root: Path, installed: dict[str, str] | None, harness: str | None
         parts.append(
             f"{name}:{path.stat().st_mtime_ns}:{path.stat().st_size}" if path.exists() else f"{name}:-"
         )
+    # What `apache-magpie` stands for decides whether a command is proposed.
+    parts.append(
+        "marketplace:"
+        + json.dumps(sorted((str(path), repo) for path, repo in _marketplace_definitions(root).items()))
+    )
     # The legacy-layout finding depends on the in-tree directory existing.
     parts.append("legacy:" + ("1" if legacy_local_dir(root) is not None else "-"))
     parts.append("installed:" + ("?" if installed is None else json.dumps(installed, sort_keys=True)))
@@ -655,7 +722,12 @@ def _cache_key(root: Path, installed: dict[str, str] | None, harness: str | None
         "checker:"
         + ",".join(
             f"{p.stat().st_mtime_ns}:{p.stat().st_size}"
-            for p in (here / "core.py", here / "layers.py", here / "lockfile.py")
+            for p in (
+                here / "core.py",
+                here / "layers.py",
+                here / "lockfile.py",
+                here / "settings_merge.py",
+            )
         )
     )
     return "|".join(parts)

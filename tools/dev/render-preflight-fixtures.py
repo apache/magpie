@@ -30,6 +30,9 @@ verdict is rendered, never written:
   or the string `"unreadable"` for output that cannot be parsed. Codex
   entries are wrapped in its `installed` / `available` JSON envelope.
 * `requires` — `requires_config:` entries passed as `--requires`.
+* `marketplace` — the repository this machine has registered as
+  `apache-magpie` in Claude Code (default `apache/magpie`), or `null` for
+  none. Read only where the harness is `claude` or left out.
 * `skill`, `hash` — the invoking skill's `name:` and `surface_hash:`.
 * `reconciled` — dict written to personal layer `reconciled.json`, or `null`.
 * `harness` — the harness whose session the case runs in (`codex`,
@@ -131,6 +134,12 @@ def run_checker(state: dict[str, object], repo_root: Path, scratch: Path) -> str
         return result.stdout.rstrip("\n")
 
     harness = state.get("harness")
+    marketplace = state.get("marketplace", "apache/magpie")
+    if marketplace is not None and harness in (None, "claude"):
+        known = scratch / "home" / ".claude" / "plugins" / "known_marketplaces.json"
+        known.parent.mkdir(parents=True)
+        source = {"source": "github", "repo": marketplace}
+        known.write_text(json.dumps({"apache-magpie": {"source": source}}), encoding="utf-8")
     listing = scratch / "plugins.json"
     plugins = state.get("plugins")
     if plugins == "unreadable":

@@ -18,8 +18,10 @@
 """Tracker operations translated to the local-files and Jira security trackers."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -256,6 +258,50 @@ def test_local_backend_without_svn_repos_root_passes_none(local_policy: Path) ->
     assert not any(a.startswith("--svn-repos-root") for a in backend.prefix())
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://git.example.org/acme/tracker.git",
+        "file:///srv/tracker.git",
+        "/srv/tracker.git",
+        "https:///acme/tracker.git",
+        "https://git.example.org",
+        "https://user:pw@git.example.org/acme/tracker.git",
+        "https://git.example.org/acme/tracker.git?x=1",
+        "https://git.example.org/acme/tracker.git#x",
+        "https://git.example.org/acme/tra cker.git",
+        "ext::sh -c x",
+        "c:/tracker.git",
+    ],
+)
+def test_git_push_url_must_be_a_plain_push_url(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'git_push_url = "{value}"\n', root="/r")
+    with pytest.raises(config.ConfigError, match="git_push_url must be"):
+        config.load(path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://git.example.org/acme/tracker.git",
+        "https://user@git.example.org:8443/acme/tracker",
+        "ssh://git@git.example.org/acme/tracker.git",
+        "git@git.example.org:acme/tracker.git",
+    ],
+)
+def test_git_push_url_is_passed_to_the_local_backend(tmp_path: Path, value: str) -> None:
+    path = _write_policy(tmp_path, LOCAL + f'git_push_url = "{value}/"\n', root="/r")
+    backend = config.load(path).tracker_backend
+    assert backend is not None and backend.git_push_url == value
+    assert backend.prefix()[-3:] == ["--root", "/r", f"--git-push-url={value}"]
+
+
+def test_local_backend_without_git_push_url_passes_none(local_policy: Path) -> None:
+    backend = config.load(local_policy).tracker_backend
+    assert backend is not None and backend.git_push_url == ""
+    assert not any(a.startswith("--git-push-url") for a in backend.prefix())
+
+
 def test_github_platform_keeps_the_gh_builders(tmp_path: Path) -> None:
     path = _write_policy(tmp_path, '[tracker]\nplatform = "github"\n')
     assert config.load(path).tracker_backend is None
@@ -313,7 +359,7 @@ def test_local_translation(local_policy: Path, op_name: str, capsys: pytest.Capt
     assert code == cli.EXIT_OK
     line = out.splitlines()[0]
     prefix = (
-        f"uv run --quiet --project {REPO_TOOLS / 'local-tracker'} "
+        f"uv run --quiet --directory {REPO_TOOLS / 'local-tracker'} "
         f"magpie-local-tracker --root {local_policy.parent / 'reports'}"
     )
     assert line.startswith(prefix)
@@ -505,6 +551,18 @@ def test_tracker_entry_point_admits_procedures_and_publish_only(
     assert run("rollup-append") == cli.EXIT_OK
     assert run("tracker-publish") == cli.EXIT_OK
     assert run("issue-add-label") == cli.EXIT_POLICY
+
+
+def test_the_backend_link_does_not_follow_the_home_variable(tmp_path: Path) -> None:
+    code = "from vetted_ops import home, tracker_backends as t; print(t.STABLE_LINK.is_relative_to(home.account_home()))"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "True"
 
 
 # --- execution ---------------------------------------------------------------

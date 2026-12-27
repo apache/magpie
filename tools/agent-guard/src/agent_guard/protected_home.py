@@ -35,6 +35,10 @@ PROTECTED_HOME_DIRS = (
     ".azure",
     # gpg's secret keys; signing goes through gpg-agent, which reads them itself.
     ".gnupg/private-keys-v1.d",
+    # uv's credentials store (`uv auth login`), plain text by default.
+    ".local/share/uv/credentials",
+    # The PonyMail MCP server's session cookie.
+    ".ponymail-mcp",
 )
 
 #: Single files.
@@ -42,6 +46,11 @@ PROTECTED_HOME_FILES = (
     ".netrc",
     # git's plain-text credential store (`credential.helper store`).
     ".git-credentials",
+    # The same store's second default file.
+    ".config/git/credentials",
+    # The Hugging Face client's saved tokens.
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
     # The host-only uv config, which moves uv's cache outside the sandbox.
     ".config/uv/uv.toml",
 )

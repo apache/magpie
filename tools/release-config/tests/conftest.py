@@ -96,6 +96,24 @@ None beyond the baseline.
 - **RAT excludes file:** `.rat-excludes`.
 """
 
+WAVE_BUILD = BUILD_SOURCE_ONLY.replace(
+    "| `export_ignore_reviewed` | `1.0.0` | review done in the 1.0.0 prep PR |",
+    "| `export_ignore_reviewed` | `1.0.0` | review done in the 1.0.0 prep PR |\n| `wave_tag` | `providers/<version>` | |",
+).replace(
+    "## Convenience artefacts",
+    """## Release components
+
+```yaml
+release_components:
+  - name: amazon
+    version: 9.0.0
+    rc_number: rc2
+    rc_tag: providers-amazon/<version><rcN>
+```
+
+## Convenience artefacts""",
+)
+
 TRAINS = """\
 # Apache Foo — release trains
 

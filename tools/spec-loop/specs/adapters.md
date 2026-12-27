@@ -60,6 +60,7 @@ by swapping the adapter, not the skill.
   with `in_reply_to` is refused (#2051). The security import, sync and
   invalidate reply steps pass the PonyMail / recorded `Message-ID` when no
   Gmail thread exists.
+  The `oauth-draft-*` commands run from the installed `magpie-security-tools` plugin (`~/.claude/magpie/security-tools/gmail/oauth-draft`), never from `<framework>`, which sandboxed commands can write; the docs add no sandbox exclusion for them (#3394).
   The MCP server's `setup_credentials` accepts `client_secrets_path`, like
   every `credentials_path`, only as a `.json` file directly in
   `~/.config/apache-magpie/` (or `$GMAIL_OAUTH_CREDENTIALS`' directory),
@@ -193,6 +194,14 @@ by swapping the adapter, not the skill.
   value, or a switched or externals item under the tracker; `publish`
   commits only the changed paths under the tracker folder, named in
   `--targets`, and nothing when there are none (#2697).
+  On Git, `publish --push` compares every push URL of the branch's remote
+  with `--git-push-url` (from vetted-ops' policy key `[tracker]
+  git_push_url`) before it stages anything, and refuses (exit `4`; `3`
+  through vetted-ops) on a mismatch or a missing value.
+  A git step is refused when a `gitdir:` file names a git directory that does
+  not list the folder as its linked worktree, or a `.git` directory uses
+  another common directory; `publish` and `move` refuse a repository nested in
+  the folder they add or move.
   Git runs with none of the caller's `GIT_*` variables, `HOME` set to the
   account's home, and replace refs and grafts off; a git step is refused
   when the common or a linked worktree's git directory has
@@ -280,6 +289,8 @@ by swapping the adapter, not the skill.
   into the rollup with its own date and author, then deletes it; refuses to
   fold the rollup itself, or text that would not stay one entry: an unpaired
   `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
+  `append` and `amend-latest` refuse such a body too, with exit 4 and before
+  any `gh` call, as do `rollup-append` and `rollup-amend-latest` in vetted-ops.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a
@@ -355,7 +366,9 @@ by swapping the adapter, not the skill.
   printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
-  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`.
+  `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
+  defaults to `CI_SERVER_URL` when the token is `CI_JOB_TOKEN` and to
+  `https://gitlab.com` without a token.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected

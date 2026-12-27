@@ -65,13 +65,13 @@ def _stage_copy(home: Path, version: str = "1.2.3") -> Path:
     return src
 
 
-def _stub_launcher(tmp_path: Path, script: str) -> str:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+def _stub_launcher(home: Path, script: str) -> str:
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
     launcher = bin_dir / "magpie-python"
     launcher.write_text("#!/bin/sh\n" + script, encoding="utf-8")
     launcher.chmod(0o755)
-    return f"{bin_dir}:/usr/bin:/bin"
+    return "/usr/bin:/bin"
 
 
 def _run(command: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -121,7 +121,7 @@ def test_freehand_recipe_refuses_a_missing_or_invalid_current(current: str | Non
     root.mkdir(parents=True)
     if current is not None:
         (root / "current").write_text(current + "\n", encoding="utf-8")
-    path = _stub_launcher(tmp_path, f'touch "{tmp_path}/ran"\nexit 0\n')
+    path = _stub_launcher(home, f'touch "{tmp_path}/ran"\nexit 0\n')
     result = _run(_freehand_command(), {"PATH": path, "HOME": str(home)})
     assert result.returncode != 0
     assert "no staged guard engine for Freehand" in result.stderr
@@ -131,7 +131,7 @@ def test_freehand_recipe_refuses_a_missing_or_invalid_current(current: str | Non
 def test_freehand_recipe_loads_the_staged_current_copy(tmp_path: Path) -> None:
     home = tmp_path / "home"
     src = _stage_copy(home)
-    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
     result = _run(_freehand_command(), {"PATH": path, "HOME": str(home)})
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(src)
@@ -141,7 +141,7 @@ def test_freehand_recipe_override_wins_over_the_staged_copy(tmp_path: Path) -> N
     home = tmp_path / "home"
     _stage_copy(home)
     override = tmp_path / "override"
-    path = _stub_launcher(tmp_path, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
+    path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
     result = _run(
         _freehand_command(),
         {"PATH": path, "HOME": str(home), "MAGPIE_AGENT_GUARD_SRC": str(override)},
@@ -157,6 +157,6 @@ def test_freehand_recipe_refuses_launcher_and_engine_failures(tmp_path: Path) ->
     assert missing.returncode != 0
     assert "magpie-python) is not installed" in missing.stderr
 
-    path = _stub_launcher(tmp_path, "exit 1\n")
+    path = _stub_launcher(home, "exit 1\n")
     failed = _run(_freehand_command(), {"PATH": path, "HOME": str(home)})
     assert failed.returncode == 1

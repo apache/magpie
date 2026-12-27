@@ -68,6 +68,7 @@ __all__ = [
     "Deny",
     "PolicyContext",
     "apply_create_rewrites",
+    "check_container_binds",
     "check_create",
     "check_endpoint_settings",
     "check_exec_create",
@@ -676,6 +677,45 @@ def _binds_spec_read_only(spec: str) -> bool:
     return _options_read_only(parts[2].split(","))
 
 
+# Docker Desktop reports a bind source as its VM sees it, below this prefix.
+_DESKTOP_HOST_PREFIX = "/host_mnt"
+
+
+def check_container_binds(info: Any, ctx: PolicyContext, *, upload: bool = False) -> Deny | None:
+    """Apply the bind rules to an existing container's mounts, as its sources resolve now.
+
+    ``info`` is the daemon's inspect payload, whose ``Mounts`` has the same
+    shape in both APIs. With ``upload``, a read-only bind that covers a
+    write-protected path is refused too: which side of the mount an archive
+    is unpacked on is the daemon's choice, so the read-only flag is not relied
+    on for one.
+    """
+    mounts = info.get("Mounts") if isinstance(info, dict) else None
+    if mounts is None:
+        return None
+    if not isinstance(mounts, list) or not all(isinstance(m, dict) for m in mounts):
+        return Deny("bind-mount: the container's mounts could not be checked")
+    for mount in mounts:
+        if mount.get("Type") not in (None, "", "bind"):
+            continue
+        source = str(mount.get("Source") or "")
+        if not resolve_bind_source(source, ctx):
+            if source.startswith(_DESKTOP_HOST_PREFIX + "/"):
+                source = source.removeprefix(_DESKTOP_HOST_PREFIX)
+            if not resolve_bind_source(source, ctx):
+                return _bind_deny(source, ctx)
+        read_only = mount.get("RW") is False
+        denial = _write_protected_deny(source, read_only, ctx)
+        if denial is not None:
+            return denial
+        if upload and read_only and _write_protected_hit(source, ctx) is not None:
+            return Deny(
+                f"archive: the container has {source} mounted, which covers a write-protected path, so files "
+                "cannot be copied into it; stream them through an exec instead (`exec -i <container> tar -x`)"
+            )
+    return None
+
+
 def _list_of_dicts_deny(name: str, value: Any) -> Deny | None:
     if value is None:
         return None
@@ -880,15 +920,11 @@ def _log_config_deny(host: dict[str, Any]) -> Deny | None:
     return None
 
 
-# podman's own annotation namespace: `io.podman.annotations.privileged`
-# and its siblings are how podman records (and, on some paths, restores)
-# the very flags this policy refuses, so an annotation in that namespace
-# is refused whatever its value.
-_PODMAN_ANNOTATION_PREFIX = "io.podman.annotations."
-
-# The OCI runtime's own namespace: crun reads `run.oci.*` annotations as
-# runtime settings, which are refused like `Runtime` itself.
-_RUNTIME_ANNOTATION_PREFIX = "run.oci."
+# Annotations are how podman, the OCI runtime and its hooks take settings
+# (`io.podman.annotations.*`, `run.oci.*`, `org.systemd.property.*`), and any
+# host component may read more of them, so this is an allow-list: only the
+# descriptive keys the OCI image specification defines.
+_ANNOTATION_ALLOWED_PREFIX = "org.opencontainers.image."
 
 
 def _annotations_deny(body: dict[str, Any], host: dict[str, Any]) -> Deny | None:
@@ -896,10 +932,11 @@ def _annotations_deny(body: dict[str, Any], host: dict[str, Any]) -> Deny | None
         if not isinstance(source, dict):
             continue
         for key in source:
-            if str(key).casefold().startswith(_PODMAN_ANNOTATION_PREFIX):
-                return Deny(f"annotations: {key} is podman's own control namespace and is refused")
-            if str(key).casefold().startswith(_RUNTIME_ANNOTATION_PREFIX):
-                return Deny(f"annotations: {key} configures the OCI runtime and is refused")
+            if not str(key).startswith(_ANNOTATION_ALLOWED_PREFIX):
+                return Deny(
+                    f"annotations: {key} is refused; only {_ANNOTATION_ALLOWED_PREFIX}* is allowed "
+                    "(use a label for other metadata)"
+                )
     return None
 
 

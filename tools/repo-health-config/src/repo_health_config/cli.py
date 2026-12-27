@@ -27,7 +27,8 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from repo_health_config.hardening import load, load_files
+from repo_health_config.hardening import load, load_files, policy_drift_warnings
+from repo_health_config.layers import OVERRIDES_DIR
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,6 +37,11 @@ def _parser() -> argparse.ArgumentParser:
     hardening = sub.add_parser("hardening", help="load, layer and check the hardening block: {ok, errors, warnings, sources, config, expired_opt_outs}")
     hardening.add_argument("--project-root", default=".", help="repository root whose Magpie config layers are read (default: cwd)")
     hardening.add_argument("--file", help="check this one file as the committed copy, with no personal layer")
+    hardening.add_argument(
+        "--vetted-ops-policy",
+        metavar="PATH",
+        help="vetted-ops policy compared with the cloud block (default: <project-root>/.apache-magpie-overrides/tools/vetted-ops/config.toml)",
+    )
     hardening.add_argument(
         "--today",
         metavar="YYYY-MM-DD",
@@ -64,6 +70,9 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         loaded = load_files(path, None)
     else:
         loaded = load(Path(args.project_root).resolve())
+    policy = Path(args.vetted_ops_policy) if args.vetted_ops_policy else Path(args.project_root).resolve() / OVERRIDES_DIR / "tools/vetted-ops/config.toml"
+    if loaded.config.cloud.state == "providers" and policy.is_file():
+        loaded.warnings.extend(policy_drift_warnings(loaded.config.cloud, policy))
     return loaded.as_dict(today), 0 if loaded.ok else 1
 
 

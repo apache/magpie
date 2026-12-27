@@ -109,6 +109,11 @@ def load_config() -> GitLabConfig:
     when starting with ``glpat-`` or ``Authorization: Bearer`` otherwise).
     Falls back to ``CI_JOB_TOKEN`` (sent as ``JOB-TOKEN:``).
     Tokens are optional for unauthenticated reads on public projects.
+
+    ``GITLAB_INSTANCE_URL`` names the instance and is required with
+    ``GITLAB_TOKEN``. Without it, a ``CI_JOB_TOKEN`` is used with
+    ``CI_SERVER_URL``, the instance that runs the job, and requests without a
+    token go to ``https://gitlab.com``.
     """
     gitlab_token = os.environ.get("GITLAB_TOKEN")
     ci_job_token = os.environ.get("CI_JOB_TOKEN")
@@ -124,7 +129,17 @@ def load_config() -> GitLabConfig:
         token = None
         token_type = "bearer"
 
-    instance_url = os.environ.get("GITLAB_INSTANCE_URL", "https://gitlab.com").rstrip("/")
+    instance_url = os.environ.get("GITLAB_INSTANCE_URL")
+    if instance_url is None and gitlab_token:
+        raise GitLabError(
+            "GITLAB_TOKEN is set without GITLAB_INSTANCE_URL: set GITLAB_INSTANCE_URL to the instance "
+            "the token belongs to, for example https://gitlab.com"
+        )
+    if instance_url is None and token_type == "job_token":
+        instance_url = os.environ.get("CI_SERVER_URL")
+        if not instance_url:
+            raise GitLabError("CI_JOB_TOKEN is set without CI_SERVER_URL: set GITLAB_INSTANCE_URL")
+    instance_url = (instance_url if instance_url is not None else "https://gitlab.com").rstrip("/")
     validate_instance_url(instance_url)
     return GitLabConfig(
         token=token,

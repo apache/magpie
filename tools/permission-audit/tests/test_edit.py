@@ -249,3 +249,43 @@ def test_failure_after_lock_closes_the_file(tmp_path, monkeypatch):
         os.fstat(attempts[0])
     assert closed.value.errno == errno.EBADF
     assert json.loads(p.read_text()) == {"permissions": {"allow": []}}
+
+
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_a_linked_settings_file_is_refused(tmp_path, target_exists):
+    target = tmp_path / "target.json"
+    if target_exists:
+        _write_settings(target, {"key": "value"})
+    p = tmp_path / "settings.local.json"
+    p.symlink_to(target)
+    with pytest.raises(ValueError, match="symbolic link"):
+        apply_changes(p, additions=["Bash(lychee *)"], removals=[], create_if_missing=True)
+    assert p.is_symlink()
+    assert target.exists() is target_exists
+
+
+def test_an_edit_writes_to_a_new_file_and_keeps_the_mode(tmp_path):
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": []}})
+    p.chmod(0o640)
+    other = tmp_path / "other"
+    other.write_text("unchanged")
+    (tmp_path / f"{p.name}.tmp.{os.getpid()}").symlink_to(other)
+    apply_changes(p, additions=["Bash(lychee *)"], removals=[])
+    assert not p.is_symlink()
+    assert p.stat().st_mode & 0o777 == 0o640
+    assert other.read_text() == "unchanged"
+    assert len(list(tmp_path.iterdir())) == 3
+
+
+def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch):
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": []}})
+
+    def fail(*args):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(edit.os, "replace", fail)
+    with pytest.raises(PermissionError):
+        apply_changes(p, additions=["Bash(lychee *)"], removals=[])
+    assert list(tmp_path.iterdir()) == [p]

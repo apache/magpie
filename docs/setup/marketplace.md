@@ -160,6 +160,8 @@ them once per installed version under `~/.cache/apache-magpie/framework/` and po
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
 `uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+The copy is made with the `magpie-python` launcher in `~/.local/bin`: until that is installed the hook copies nothing and says so when the session starts, so start a new session after you install it.
+The hook looks for uv in the system directories, `~/.local/bin`, `~/.cargo/bin`, Homebrew, Linuxbrew, MacPorts and the Nix profile, not on the session's `PATH`.
 The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.
 If you made that link on purpose (a cache on another disk, say), list its exact path in `MAGPIE_TRUSTED_SYMLINK_DIRS` (colon-separated) in the environment the agent starts with, for example `export MAGPIE_TRUSTED_SYMLINK_DIRS="$HOME/.cache"` in your shell profile; the link must lead to a directory you own.
 An opened project's settings can set the variable too, so it never applies at or under `~/.claude`: `~/.claude/magpie/security-tools` is what commands outside the sandbox run from, and the directories on its way must be real ones.

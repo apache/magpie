@@ -134,8 +134,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -250,8 +250,12 @@ If the adopter passes nothing, surface the resolved output path and cache state 
    TRACKER_STATS_UPSTREAM_REPO=<upstream> \
    TRACKER_STATS_CONFIG=<project-config>/security-tracker-stats.yaml \
    TRACKER_STATS_CACHE=<cache> \
-   bash <framework>/tools/security-tracker-stats-dashboard/run.sh <output-path>
+   bash ~/.claude/magpie/security-tools/security-tracker-stats-dashboard/run.sh <output-path>
    ```
+
+   The pipeline starts `gh` itself, which does not work inside the sandbox, so give the user this command to run in their own terminal.
+   Name the installed plugin's copy exactly as above, never the one under `~/.cache/apache-magpie/framework/`.
+   Without the `magpie-security-tools` plugin, use `run.sh` in the user's own checkout of the framework, never the project's `.apache-magpie/` snapshot.
 
    When the user passed `monthly` / `quarterly` or
    `since:<start>`, prepend the matching `TRACKER_STATS_BUCKETS=` /

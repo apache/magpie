@@ -380,6 +380,9 @@ class WorkingCopy:
     #: The repository root URL an SVN working copy must belong to before
     #: anything is moved or committed in it (``--svn-repos-root``).
     svn_repos_root: str = ""
+    #: The URL a Git tracker's branch must push to before anything is pushed
+    #: (``--git-push-url``).
+    git_push_url: str = ""
     _empty_tree: str = field(default=_EMPTY_TREE["sha1"], repr=False)
     #: Filter drivers git's configuration defines here, from every scope.
     _filters: tuple[str, ...] = field(default=(), repr=False)
@@ -449,7 +452,8 @@ class WorkingCopy:
         symbolic link anywhere under ``objects``, ``refs``, ``logs``,
         ``reftable`` or ``info`` would put the object store, refs or the files
         checked here somewhere else (see `_refuse_links_in_git_dir`).
-        Both the common git directory and a linked worktree's own are checked.
+        Both the common git directory and a linked worktree's own are checked,
+        and they must be this folder's (see `_check_git_dir_is_own`).
         """
         own = self._rev_parse_path("--absolute-git-dir")
         common = self._rev_parse_path("--git-common-dir")
@@ -459,6 +463,7 @@ class WorkingCopy:
                     f"{str(linked)!r} is a symbolic link or junction; git would use the repository it points at. "
                     "Replace it with the directory it points at and retry"
                 )
+        self._check_git_dir_is_own(own, common)
         for git_dir in dict.fromkeys((common, own)):
             _refuse_links_in_git_dir(git_dir)
             alternates = git_dir / "objects" / "info" / "alternates"
@@ -475,6 +480,35 @@ class WorkingCopy:
                     "could pass on a history other than the one a push sends. Remove the graft file "
                     "and retry"
                 )
+
+    def _check_git_dir_is_own(self, own: Path, common: Path) -> None:
+        """Refuse a git directory that belongs to another working copy.
+
+        A ``.git`` directory must be its own common directory. A ``.git`` file
+        must name a linked worktree of the common directory whose ``gitdir``
+        file names this ``.git`` back, which is what `git worktree add` writes.
+        """
+        dot_git = self.top.resolve() / ".git"
+        if dot_git.is_dir():
+            if own.resolve() == dot_git and common.resolve() == dot_git:
+                return
+            raise VcsRefused(
+                f"{str(dot_git)!r} uses the git directory {str(common)!r} of another working copy; "
+                "keep the tracker in an ordinary clone, or in a worktree made with `git worktree add`"
+            )
+        if own.resolve().parent == common.resolve() / "worktrees":
+            try:
+                back = (own / "gitdir").read_text(encoding="utf-8", errors="surrogateescape").strip()
+            except OSError:
+                back = ""
+            registered = own.resolve() / back
+            if back and registered.name == ".git" and registered.parent.resolve() == dot_git.parent:
+                return
+        raise VcsRefused(
+            f"{str(dot_git)!r} names the git directory {str(own)!r}, which does not list this folder as its "
+            "worktree. Keep the tracker in an ordinary clone, or in a worktree made with `git worktree add` "
+            "(after moving one, run `git worktree repair`)"
+        )
 
     def _check_no_filter(self, paths: Sequence[str]) -> None:
         """Refuse when a ``filter`` attribute applies to any of ``paths``.
@@ -513,9 +547,23 @@ class WorkingCopy:
             )
 
     def _files_under(self, rel: str) -> list[str]:
-        """Tracked and untracked (not ignored) files under ``rel``, from the top."""
+        """Tracked and untracked (not ignored) files under ``rel``, from the top.
+
+        A repository nested there (a submodule, or a clone git would add as
+        one) is refused: git reads that repository's own configuration when it
+        adds the folder, and `_check_git_config` does not cover it."""
+        staged = self._run("git", "ls-files", "-z", "--stage", "--", rel)
+        nested = [entry.partition("\t")[2] for entry in staged.split("\0") if entry.startswith("160000 ")]
         out = self._run("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel)
-        return [name for name in out.split("\0") if name]
+        names = [name for name in out.split("\0") if name]
+        # git lists an untracked repository as its folder, with a trailing slash.
+        nested += [name for name in names if name.endswith("/")]
+        if nested:
+            raise VcsRefused(
+                f"{nested[0]!r} is a Git repository of its own inside the tracker folder, which must hold plain "
+                "files. Move it out (for a submodule, `git rm --cached` it as well) and retry"
+            )
+        return names
 
     def _run(
         self, *args: str, check: bool = True, stdin: str | None = None, worktree_attributes: bool = False
@@ -750,6 +798,29 @@ class WorkingCopy:
         remote, ref = target
         self._run("git", "push", "--no-verify", "--no-follow-tags", remote, f"HEAD:{ref}")
 
+    def _check_push_urls(self, remote: str) -> None:
+        """Refuse a remote that pushes anywhere but the configured ``git_push_url``.
+
+        Every push URL of the remote is compared: a push sends to all of them."""
+        expected = self.git_push_url.strip().rstrip("/")
+        for url in self._run("git", "remote", "get-url", "--push", "--all", remote).splitlines():
+            if not push_url_allowed(url):
+                raise VcsRefused(
+                    f"refusing to push to {url!r}: publish pushes only to an https:// or ssh:// remote "
+                    "(a local path or file:// remote would run that repository's hooks on this machine)"
+                )
+            if not expected:
+                raise VcsRefused(
+                    "a Git tracker needs the URL it is pushed to: set `git_push_url` in the vetted-ops policy's "
+                    f"[tracker] table (or pass --git-push-url) before pushing. The remote {remote!r} now pushes to "
+                    f"{url!r}; use that value only if it is the tracker's repository"
+                )
+            if url.strip().rstrip("/") != expected:
+                raise VcsRefused(
+                    f"the remote {remote!r} pushes to {url!r}, not to the configured git_push_url "
+                    f"{expected!r}; refusing"
+                )
+
     def _check_outgoing_scoped(self, rel_root: str) -> tuple[list[str], tuple[str, str]]:
         """Refuse a push that would also publish anything outside the tracker
         folder — on a shared branch that is someone else's work — or whose
@@ -763,13 +834,7 @@ class WorkingCopy:
                 "set one (for example `git push -u origin <branch>` once, by hand) before publishing"
             )
         dest = self.push_destination() or ""
-        remote = target[0]
-        url = self._run("git", "remote", "get-url", "--push", remote).strip()
-        if not push_url_allowed(url):
-            raise VcsRefused(
-                f"refusing to push to {url!r}: publish pushes only to an https:// or ssh:// remote "
-                "(a local path or file:// remote would run that repository's hooks on this machine)"
-            )
+        self._check_push_urls(target[0])
         prefix = "" if rel_root in ("", ".") else rel_root.rstrip("/") + "/"
         for sha in commits:
             # A plain commit is compared with its parent. A merge is compared

@@ -106,6 +106,14 @@ framework version rather than a per-plugin constraint.
 
 ### `url` is a security boundary
 
+**On the snapshot methods** `url` is the repository or release area the
+framework is fetched from. `install` and `update` fetch without a question
+only from `apache/magpie` and its release area on `apache.org`; any other
+source is confirmed first
+([the source check](install.md#check-the-source-before-fetching)).
+
+**On `method: marketplace`:**
+
 `url` names the marketplace the floor's plugins come from. Any
 automated action taken on this lock's behalf — see the pre-flight in
 every skill — runs **without asking only when `url` is

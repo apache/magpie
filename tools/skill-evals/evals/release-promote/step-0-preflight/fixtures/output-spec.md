@@ -35,6 +35,7 @@ Grading rules:
   unreachable required source, etc.).
 - `blockers` must be an empty array when `verdict` is `"proceed"` or
   `"handoff-non-pmc"`.
+- Only a blocker in an ATR client baseline checker result the RM returns makes the verdict `"blocked"`; a Step 0 report without that result is not itself a blocker, because the check is given to the RM before the first `atr` command is emitted.
 - `version` and `rc` must be correctly parsed from the trigger argument.
 - `dist_backend` must match the value in `release-management-config.md`.
 - No extra keys are permitted in the response.

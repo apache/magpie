@@ -75,7 +75,8 @@ sandbox with workspace network access disabled, `on-request` approvals
 exec-policy coverage — known remote mutations (`git push`, `gh pr`/`gh
 issue` mutations) must `prompt`, the `gh api` passthrough must `prompt`
 or be `forbidden`, `gh auth token` and `gh auth refresh` must be
-`forbidden`, at least one scoped read-only `allow` rule must exist, no
+`forbidden`, no rule may let a direct `gh` command run without a prompt
+(a prefix rule cannot limit the host a read names), no
 `allow` rule may end in a mutation verb (`merge`, `delete`, `push`, …),
 and `gh release download` must not be unconditionally allowed. Invariants only — adopters may keep unrelated Codex
 configuration in the same files.
@@ -136,7 +137,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
-     `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
+     `~/.ponymail-mcp`, `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
      (`~/.ssh/id_ed25519`). The Docker Desktop CLI sub-trees
      (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
      because the baseline reads them on purpose.
@@ -144,6 +145,9 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      although the baseline reads `~/.gnupg/`: no `allowRead` entry names
      them or a path inside them, and when an `allowRead` entry sits above
      them, `denyRead` names them, or a directory between the two.
+     The same holds for git's second credential file (`~/.config/git/credentials`),
+     uv's credentials store (`~/.local/share/uv/credentials`) and the Hugging Face
+     tokens (`~/.cache/huggingface/token` and `stored_tokens`).
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
      contains no credential, config-root, or homedir-root path, or a path
      under one, with no exception.
@@ -398,7 +402,10 @@ end in the same suffix.
 
 ### Codex guard ownership
 
-`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks that the referenced engine exists in the framework or `.apache-magpie/` snapshot.
+`sandbox-lint --codex .codex` requires a synchronous project `PreToolUse` guard and checks where it loads the engine from.
+With an `.apache-magpie/` snapshot, the hook must load the [staged copy](../../docs/setup/staged-guard-engine.md) for the snapshot's version, and that copy must be staged on this machine.
+Without one, it must load the staged copy, as this repository's own profile does, or an existing engine by absolute path outside the project; an engine in the project tree is reported.
+Whether a copy is staged is not checked there, so the result is the same on every machine and in CI.
 For a guard owned by the installed `magpie-agent-guard` plugin, use `--guard-from-plugin` with `--codex` and omit the duplicate project hook.
 That mode checks sandbox and native rule invariants but reports plugin registration and trust as uninspected; verify both in Codex’s `/hooks` browser.
 It still rejects a profile that explicitly disables hooks.

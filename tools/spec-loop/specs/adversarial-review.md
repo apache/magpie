@@ -207,10 +207,11 @@ before the PR is created, through one shared block.
   `run` removes every `GIT_*` variable from its environment once, at the start,
   so every git call and every reviewer works on `--repo-dir` itself, and adds
   `GIT_CONFIG_*` pins (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
-  `protocol.*`, `submodule.recurse`) and `GIT_NO_LAZY_FETCH=1`, so no program
+  `protocol.*`, `submodule.recurse`, `diff.submodule`) and `GIT_NO_LAZY_FETCH=1`, so no program
   `--repo-dir`'s git config names runs, for the tool or a reviewer.
-  `--target branch` diffs with `--no-ext-diff` and `--no-textconv`, and refuses
-  a `--base` that starts with `-`.
+  `--target branch` diffs with `--no-ext-diff`, `--no-textconv` and
+  `--submodule=short`, so a changed submodule shows as its old and new commit,
+  and refuses a `--base` that starts with `-`.
   With `antigravity` among the reviewers to run, it refuses a `--repo-dir` that
   is a subdirectory of a work tree rather than its top, because agy may take
   the whole work tree as its workspace.

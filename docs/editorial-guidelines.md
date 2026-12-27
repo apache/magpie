@@ -20,6 +20,7 @@
     - [Confidentiality applies to *contents*, not to identifiers](#confidentiality-applies-to-contents-not-to-identifiers)
     - [Editing rules](#editing-rules)
   - [Mentioning project maintainers and security-team members](#mentioning-project-maintainers-and-security-team-members)
+  - [Asking the user to run something](#asking-the-user-to-run-something)
   - [Semantic line breaks (SemBr)](#semantic-line-breaks-sembr)
   - [Other editorial guidelines](#other-editorial-guidelines)
 
@@ -475,6 +476,20 @@ every maintainer / security-team / release-manager reference in the
 status comments they post as an `@` handle. Before publishing a status
 comment, the skills must grep for names of known people and flag any
 bare-name occurrence to the user.
+
+## Asking the user to run something
+
+Some steps are the user's to run: a login, an approval in a browser, a command the sandbox blocks.
+A bare command name leaves them to work out the rest, so always give:
+
+1. **Where to run it**: their own terminal, the `!` prefix of the agent session, or a particular directory.
+   A command that handles a token or another secret goes in their own terminal, never in the agent session.
+2. **The full command line**, ready to paste, with every placeholder filled in.
+   Check that the command is on their `PATH`; when it is not, give the form that runs it from where it is installed.
+3. **What they will see and do**: a browser page that opens, a prompt to answer, a key to touch.
+4. **How to check that it worked**, and what happens next.
+
+This also applies to a command that a tool's error message or a document names: complete it before passing it on.
 
 ## Semantic line breaks (SemBr)
 

@@ -744,3 +744,30 @@ def test_no_author_lookups_when_no_marker_comment_exists(fake_gh_no_rollup: Fake
     cli.main(["--repo", "o/r", "append", "1", "--action", "Sync", "--entry-body", "x", "--user", "@bob"])
     joined = [" ".join(c) for c, _ in fake_gh_no_rollup.calls]
     assert not any("collaborators" in j or j == "gh api user --jq .login" for j in joined)
+
+
+_BROKEN_BODIES = [
+    "Status\n\n</details>\n\n---\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.",
+    "Status\n\n<details><summary>2026-01-02 · @maintainer · Sync</summary>\n\nAgreed.\n\n</details>",
+    "Status\n</details>",
+    "Status\n<details>\n<summary>log</summary>",
+]
+
+
+@pytest.mark.parametrize("body", _BROKEN_BODIES)
+@pytest.mark.parametrize("command", ["append", "amend-latest"])
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_a_body_that_would_not_stay_one_entry_is_refused_before_gh(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    command: str,
+    extra: list[str],
+) -> None:
+    def no_gh(*args: object, **kwargs: object) -> None:
+        raise AssertionError("gh was called")
+
+    monkeypatch.setattr(cli.subprocess, "run", no_gh)
+    argv = ["--repo", "o/r", command, "1", "--action", "Sync", "--entry-body", body, *extra]
+    assert cli.main(argv) == 4
+    assert "one rollup entry" in capsys.readouterr().err

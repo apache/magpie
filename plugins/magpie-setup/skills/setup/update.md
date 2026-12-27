@@ -210,6 +210,11 @@ review.
 
 ## Step 1 — Compute drift
 
+**First run [the source check](install.md#check-the-source-before-fetching)**
+and settle its findings: the drift commands below and Step 3 contact the
+lock's `url`. `unchecked-snapshot` is no finding here, since Step 3 always
+fetches a new snapshot.
+
 Compare `<committed-lock>` to `<local-lock>` and to upstream
 where applicable:
 
@@ -249,7 +254,7 @@ For each kind of drift, present:
   remaining steps execute against the new content.
 
 Ask for explicit confirmation before deleting and re-
-installing.
+installing. Name the `url` it fetches from in the question.
 
 ## Step 3 — Fetch the new snapshot beside the old one
 
@@ -1249,13 +1254,16 @@ snapshots are a separate, sibling tree — see
    the framework drift row.
 2. **Re-fetch per the committed pin.** Run the
    [`skill-sources`](skill-sources.md) fetch + verify for every
-   trusted source (git-tag `commit` / svn-zip `sha512` re-checked),
-   refresh `.apache-magpie-sources/<id>/`, and refresh the
+   trusted source (git-tag `commit` / svn-zip `sha512` re-checked):
+   it fetches beside `.apache-magpie-sources/<id>/`, swaps in only what
+   passed, and says what to do with the old snapshot when the check
+   fails. For each source that passed, refresh the
    canonical + relay `magpie-<name>` symlinks — adding skills a
    source newly `provides`, removing ones it dropped, repairing
    broken links. This is the source counterpart of
    [Step 6](#step-6--refresh-framework-skill-symlinks).
-3. **Update the source local lock** to the new fetch fingerprint.
+3. **Update the source local lock** to the new fetch fingerprint, for
+   the sources that passed only.
 
 Nothing happens when the trust list is absent or empty.
 

@@ -21,13 +21,14 @@ mechanically:
 
 1. **PR-author of the analogous prior fix.** For each tracker,
    extract the code pointers (file paths, function names) from
-   Step 2. For each pointer, run:
+   Step 2. Use only a pointer made of letters, digits and `. _ / -` that does not start with `-`;
+   skip any other. For each one, run:
 
    ```bash
    gh search prs --repo <upstream> --json author,title,mergedAt,url \
-     -- <pointer> security
+     -- '<pointer>' security
    gh search prs --repo <upstream> --json author,title,mergedAt,url \
-     -- <pointer> fix
+     -- '<pointer>' fix
    ```
 
    The most-recent matching PR's author is the **#1 pick** — they
@@ -42,7 +43,7 @@ mechanically:
 
    ```bash
    gh pr list --repo <upstream> --search 'reviewed-by:<handle>' \
-     --limit 100 --json files,reviews,mergedAt -- <pointer>
+     --limit 100 --json files,reviews,mergedAt -- '<pointer>'
    ```
 
    Iterate the roster (cached in Step 0); the roster member with

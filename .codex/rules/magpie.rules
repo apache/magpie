@@ -16,7 +16,8 @@
 # under the License.
 
 # Codex exec-policy is the human-in-the-loop layer for Magpie's networked
-# CLI bridges. Read-only GitHub operations may proceed; mutations prompt.
+# CLI bridges. Every direct gh command prompts, a read included: a prefix rule
+# matches any further arguments, so it cannot limit the host a read names.
 # Commands not listed here still follow approval_policy = "on-request" and
 # the workspace-write sandbox, whose project profile disables network.
 
@@ -51,57 +52,9 @@ prefix_rule(
 )
 
 prefix_rule(
-    pattern = ["gh", "pr", ["view", "list", "diff", "checks", "status"]],
-    decision = "allow",
-    justification = "These pull-request operations are read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "issue", ["view", "list", "status"]],
-    decision = "allow",
-    justification = "These issue operations are read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "repo", ["view", "list"]],
-    decision = "allow",
-    justification = "These repository operations are read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "run", ["view", "list", "watch"]],
-    decision = "allow",
-    justification = "These workflow-run operations do not mutate GitHub state.",
-)
-
-prefix_rule(
-    pattern = ["gh", "workflow", ["view", "list"]],
-    decision = "allow",
-    justification = "These workflow operations are read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "release", ["view", "list"]],
-    decision = "allow",
-    justification = "These release operations do not mutate remote or local state.",
-)
-
-prefix_rule(
-    pattern = ["gh", "label", "list"],
-    decision = "allow",
-    justification = "Listing labels is read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "cache", "list"],
-    decision = "allow",
-    justification = "Listing caches is read-only.",
-)
-
-prefix_rule(
-    pattern = ["gh", "search"],
-    decision = "allow",
-    justification = "GitHub search is read-only.",
+    pattern = ["gh"],
+    decision = "prompt",
+    justification = "A prefix rule cannot limit a gh read to github.com; vetted-op-read reads GitHub without a prompt.",
 )
 
 prefix_rule(

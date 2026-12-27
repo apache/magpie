@@ -51,6 +51,12 @@ def _clone_parent_in(home: Path) -> Callable[[], Path]:
     return clone_parent
 
 
+@pytest.fixture(autouse=True)
+def path_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The entry points reduce ``PATH`` for the whole process (`programs.restrict_path`); undo it."""
+    monkeypatch.setenv("PATH", os.environ["PATH"])
+
+
 @pytest.fixture()
 def approved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty approved-policy directory standing in for ~/.config/apache-magpie/vetted-ops."""

@@ -215,6 +215,7 @@ Every command takes `--input F`, a JSON file.
 | `render-rollup` | `reason`, `outcome`, `label` (`Closed as <reason>`; *Defense-in-depth: hardening in progress (no CVE)* for `fix`, *Closed as defense-in-depth (hardening landed)* for `landed`), `label_shell`, `text` (at most 5 quotes, the canned link, exactly one Reporter-notification line), `quotes_dropped`, `needs_amend`, `bare_refs`; no notification case exits `2`. |
 | `parse-reply` | `action` (`apply`, `apply_silent`, `replace_email_body`, `repick_canned`, `change_reason`, `cancel`, `ambiguous`), `email_body_override`, `canned_section_override`, `reason_override`, `did_mode_override` (`as: defense-in-depth close`). |
 | `apply-plan` | The 6a-6g `steps` in order, with file paths and vetted-op commands (the rollup action label `Closed as <reason>`; the rollup and closing-comment body files under `workspace`, the policy's absolute vetted-ops workspace, which it requires), the `outcome`, and the label plan; a `fix` leaves out 6d and 6e (listed in `skipped`), a `landed` close uses the `completed` reason. |
+| `batch-plan` | For bulk mode: `mode` (`single` with the apply `plans` when `approval` is `each` or one tracker is confirmed; `batch` for two or more with `batch` or `none`), the per-tracker `action_label`, `outcome`, `rollup_file`, `close_file` and label lists, and the `rollups` and `writes` manifests (`manifest_path`, `manifest`, `check`, `run`) whose entries run through `vetted-op-tracker-batch` or `-unprompted`; a missing board resolution, duplicate or malformed tracker number, or a batch over 200 entries exits `2`. |
 | `render-recap` | The recap `text` with each tracker's reason, the *file the public hardening PR* next step for `defense-in-depth`, the hand-off line, `bare_refs`; a `fix` item stays open and hands off to `security-issue-fix`, a `landed` one is `closed - completed`. |
 
 ### `cve-allocate`
@@ -252,6 +253,7 @@ Every command takes `--input F`, a JSON file.
 | `proposal` | The numbered `items` (7 only with two CVEs), `blocked`, `text`. |
 | `parse-reply` | `action` (`apply`, `cancel`, `edit`, `ambiguous`), `items_applied`, `items_skipped`, `note`. |
 | `apply-plan` | The confirmed items' `steps` in order, per backend; an open blocker or the same tracker twice exits `2`. |
+| `batch-plan` | `mode` `batch`: items 1 to 5 of one or more merges as one vetted-ops `manifest`, the `files` to write, its `check` and `run`, what it `closes`, and items 6 and 7 to do `after`; `single` under the `each` policy, `none` when only 6 or 7 are confirmed. An open blocker, a tracker dropped twice or both kept and dropped, a file used twice or over 200 writes exits `2`. |
 | `render-recap` | The recap `text`, `blockers`, `bare_refs`. |
 
 ### `issue-sync`

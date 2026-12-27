@@ -57,6 +57,7 @@ tools/security-tracker-stats-dashboard/
 ├── README.md             (this file)
 ├── default-config.yaml   (config schema + adopter-overridable defaults)
 ├── render.py             (renders cached data to HTML; reads config)
+├── private_files.py      (cache location and private, link-safe writes)
 ├── gh_retry.py           (runs gh, retrying transient failures; used by the fetch scripts)
 ├── fetch_issues.py       (gh issue list, incl. body + closedByPRs -> issues.json)
 ├── fetch_roster.py       (gh api collaborators -> roster.txt)
@@ -69,16 +70,18 @@ tools/security-tracker-stats-dashboard/
 ## Invocation
 
 ```bash
-bash <framework>/tools/security-tracker-stats-dashboard/run.sh [<output-path>]
+bash ~/.claude/magpie/security-tools/security-tracker-stats-dashboard/run.sh [<output-path>]
 ```
+
+That is the installed plugin's copy. Without the `magpie-security-tools` plugin, run the script from your own checkout of the framework.
 
 Env knobs (all optional):
 
 | Var | Default | Notes |
 |---|---|---|
 | `TRACKER_STATS_REPO` | *(e.g. `airflow-s/airflow-s`)* | `<tracker>` repo slug |
-| `TRACKER_STATS_OUT` | `$TMPDIR/airflow_s_monthly.html` | output HTML path |
-| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir |
+| `TRACKER_STATS_OUT` | `$TMPDIR/airflow_s_monthly.html` | output HTML path; the file is readable by you only (mode 600), so `chmod` it to share it |
+| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir: a real directory you own, which the run makes private to you (mode 700; on Windows it keeps its parent's access rules) |
 | `TRACKER_STATS_CONFIG` | *(unset)* | path to a YAML overlay file |
 | `TRACKER_STATS_BUCKETS` | *(from config: `monthly`)* | `monthly` or `quarterly` |
 | `TRACKER_STATS_START` | *(from config: `null`)* | `YYYY-MM` or `YYYY-Qn` |
@@ -297,7 +300,7 @@ remaining charts still render.
 - **Runtime:** Python 3.14+ (`python3`). Run each stage as `magpie-python fetch_events.py`, etc.
   Optional: `pyyaml` — when missing, `render.py` uses a bundled minimal YAML subset parser
   sufficient for `default-config.yaml` and typical overlays; set `TRACKER_STATS_PY=uv-yaml`
-  to pin clean PyYAML invocations via `uv run --with pyyaml`.
+  to pin clean PyYAML invocations via `uv tool run`.
 - **CLIs:** `gh` (authenticated with read access to `<tracker>`, and to `<upstream>` when
   PR metadata is enabled); `jq` (used by fetch scripts via `gh --jq`).
 - **Credentials / auth:** `gh auth status` must show a logged-in account with read access to

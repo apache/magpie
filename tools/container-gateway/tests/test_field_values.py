@@ -264,7 +264,7 @@ def test_runtime_annotations_are_refused(ctx: PolicyContext, key: str) -> None:
 
 
 def test_ordinary_annotations_pass(ctx: PolicyContext) -> None:
-    annotations = {"org.opencontainers.image.title": "x", "run.ocish": "y"}
+    annotations = {"org.opencontainers.image.title": "x", "org.opencontainers.image.source": "y"}
     assert check(libpod(annotations=annotations), ctx) is None
 
 

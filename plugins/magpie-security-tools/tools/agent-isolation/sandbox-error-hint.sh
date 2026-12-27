@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Licensed to the Apache Software Foundation (ASF) under one
 # or more contributor license agreements.  See the NOTICE file
 # distributed with this work for additional information
@@ -75,6 +75,10 @@
 # diagnostic; this hook is the just-in-time hint).
 
 set -u
+# Commands come from the system and package-manager directories only,
+# whatever PATH the session has.
+PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin
+export PATH
 
 input=$(cat)
 

@@ -8,6 +8,7 @@
 - [TODO: `<Project Name>`: release-build configuration](#todo-project-name-release-build-configuration)
   - [Source archive](#source-archive)
   - [Build invocation](#build-invocation)
+  - [Release components](#release-components)
   - [Convenience artefacts](#convenience-artefacts)
   - [Source-tree validators](#source-tree-validators)
   - [Expected artefact list](#expected-artefact-list)
@@ -54,6 +55,7 @@ voter rebuilding from the tag gets byte-identical bytes. See
 | `source_archive_format` | `tar.gz` | `tar.gz` or `zip` |
 | `source_archive_prefix` | `apache-<project>-<version>` | top-level directory inside the archive |
 | `export_ignore_reviewed` | *(unset)* | set to the `<version>` at which the first-release `.gitattributes` review (`release-prepare prep` Step 2e) was completed; while unset, `release-rc-cut` blocks on an unreviewed archive |
+| `wave_tag` | *(unset)* | multi-component waves only: source tag pattern such as `providers/<version>`; requires § Release components |
 
 **What to `export-ignore`.** VCS, CI and editor metadata that a
 source consumer never needs (`.github/workflows/`,
@@ -86,6 +88,23 @@ Example shape:
 > export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct <version>-<rcN>)"
 > mvn -Papache-release -Dproject.build.outputTimestamp="${SOURCE_DATE_EPOCH}" clean install
 > ```
+
+## Release components
+
+Leave this empty for an ordinary single-product release. A date-named wave
+declares `wave_tag` above and replaces the empty list with one entry per
+component. Each component owns its version and next free RC number;
+`<version>` and `<rcN>` in its `rc_tag` refer to those component values.
+
+```yaml
+release_components: []
+# Wave example:
+# release_components:
+#   - name: amazon
+#     version: 9.0.0
+#     rc_number: rc2
+#     rc_tag: providers-amazon/<version><rcN>
+```
 
 ## Convenience artefacts
 
@@ -127,7 +146,7 @@ convenience_artefacts:
     staging: dist-dev             # dist-dev (alongside the source, default) | atr | registry-staging
     stage_command: null           # registry-staging only, e.g. `twine upload -r testpypi …`, `mvn nexus-staging:deploy`, `docker push <registry>/<image>:<version>-rcN`
     reproducibility: byte-identical   # byte-identical | documented-divergence (default: reproducibility_binaries)
-    verification_command: null    # documented-divergence only, e.g. `diffoscope <staged> <rebuilt>`
+    verification_command: null    # documented-divergence only, e.g. `diffoscope dist/apache-foo-<version>-bin.tar.gz rebuild/apache-foo-<version>-bin.tar.gz`
     known_divergences: []         # documented-divergence only: path/pattern + reason, one per line
     vote_included: false          # true = the [VOTE] explicitly covers this artefact too (the source is always voted on)
     publish_channel: dist-release # dist-release | pypi | maven-central | container-registry | helm-repo | npm | github-release | other

@@ -62,6 +62,9 @@ echo "I worked with Other Researcher (other@example.com) on this finding" | \
     --field email:"other@example.com"
 # →  I worked with N-<hex> (E-<hex>) on this finding
 
+# Values taken from a message go in a file, one <type>:<value> per line:
+uv run --project tools/privacy-llm/redactor pii-redact --fields-file fields.txt < body.txt
+
 # Reveal: identifiers in stdin → real values from the local map.
 echo "Reply mentions N-<hex>" | \
   uv run --project tools/privacy-llm/redactor pii-reveal

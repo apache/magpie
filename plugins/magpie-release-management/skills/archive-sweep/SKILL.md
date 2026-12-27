@@ -141,8 +141,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -235,6 +235,10 @@ Run the checks with the [`release-config`](../../../../tools/release-config/READ
 uv run --project <framework>/tools/release-config release-config preflight --skill archive-sweep > <scratch>/archive-sweep-preflight.json
 <rm> verdict --preflight <scratch>/archive-sweep-preflight.json
 ```
+
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
 
 The preflight covers the required config keys, `release-trains.md` (at least one release line),
 the backend and the archive destination (the `archive.apache.org` default for `svnpubsub` and `atr`).

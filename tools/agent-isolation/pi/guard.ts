@@ -28,6 +28,8 @@
 // through.
 
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
@@ -36,9 +38,9 @@ const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/launcher/m
 /** How long the guard may run, as the shell adapters' `"timeout": 30`. */
 export const GUARD_TIMEOUT_MS = 30_000;
 
-/** The deny reason when magpie-python is not on PATH, as the shell hooks print it. */
+/** The deny reason when magpie-python is not installed, as the shell hooks print it. */
 export const LAUNCHER_MISSING =
-	"agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\n" +
+	"agent-guard: blocked, the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, then retry:\n" +
 	"    uv python install 3.14\n" +
 	`    install -m 0755 ${LAUNCHER} ~/.local/bin/magpie-python`;
 
@@ -49,7 +51,7 @@ export function runGuard(
 	cwd: string,
 	timeoutMs: number = GUARD_TIMEOUT_MS,
 ): string | null {
-	const result = spawnSync("magpie-python", ["-m", "agent_guard", `--${harness}`], {
+	const result = spawnSync(join(homedir(), ".local", "bin", "magpie-python"), ["-m", "agent_guard", `--${harness}`], {
 		input: JSON.stringify({ command, cwd }),
 		encoding: "utf8",
 		env: { ...process.env, PYTHONPATH: GUARD_SRC },

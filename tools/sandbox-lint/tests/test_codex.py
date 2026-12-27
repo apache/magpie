@@ -51,7 +51,6 @@ prefix_rule(pattern = ["gh", "pr", "create"], decision = "prompt")
 prefix_rule(pattern = ["gh", "issue", "create"], decision = "prompt")
 prefix_rule(pattern = [["aws", "gcloud", "az", "gsutil", "bq", "aws-vault"]], decision = "forbidden")
 prefix_rule(pattern = ["gh", "auth", ["token", "refresh"]], decision = "forbidden")
-prefix_rule(pattern = ["gh", "pr", "view"], decision = "allow")
 prefix_rule(pattern = ["gh", "api"], decision = "prompt")
 """
 
@@ -143,6 +142,7 @@ def test_allow_rule_with_inner_run_noun_is_clean() -> None:
     # the final element is checked against the mutation-verb set.
     rules = SAFE_RULES + (
         '\nprefix_rule(pattern = ["gh", "run", ["view", "list", "watch"]], decision = "allow")\n'
+        'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
     )
     assert check_codex_invariants(SAFE_CONFIG, rules) == []
 
@@ -181,6 +181,7 @@ def test_justification_wording_cannot_trip_a_check() -> None:
     rules = SAFE_RULES + (
         '\nprefix_rule(pattern = ["gh", "release", "list"], decision = "allow",'
         " justification = 'listing releases, excludes \"download\" artifacts')\n"
+        'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
     )
     assert check_codex_invariants(SAFE_CONFIG, rules) == []
 
@@ -253,24 +254,45 @@ def test_malformed_hook_registration_reports_violation(hooks: dict[str, Any]) ->
 
 
 def test_missing_registered_engine_is_a_failure(tmp_path: Path) -> None:
-    config = {
-        **SAFE_CONFIG,
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "Bash",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": 'python3 "$(git rev-parse --show-toplevel)/tools/agent-guard/src/agent_guard/__init__.py" --codex',
-                        }
-                    ],
-                }
-            ]
-        },
-    }
-    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    config = _launched(f'python3 "{tmp_path}/gone/agent_guard/__init__.py" --codex')
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project")
     assert any("engine is missing" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'python3 "$(git rev-parse --show-toplevel)/tools/agent-guard/src/agent_guard/__init__.py" --codex',
+        'PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex',
+        "PYTHONPATH=tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+        "PYTHONPATH={repo}/tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+        "PYTHONPATH={repo}/elsewhere/../tools/agent-guard/src exec magpie-python -m agent_guard --codex",
+    ],
+)
+def test_an_engine_in_the_project_tree_is_flagged(command: str, tmp_path: Path) -> None:
+    engine = tmp_path / "tools/agent-guard/src/agent_guard/__init__.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("# checkout engine\n")
+    config = _launched(command.replace("{repo}", str(tmp_path)))
+    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
+    assert any("must not load agent-guard from the project tree" in e for e in errors)
+
+
+@pytest.mark.parametrize("stage", [False, True])
+def test_checkout_registration_loads_the_staged_engine(
+    stage: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check reads the committed profile only, so it gives one answer on every machine and in CI."""
+    import tomllib
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if stage:
+        _stage(home, "1.2.3")
+    config = tomllib.loads((REPO_ROOT / ".codex/config.toml").read_text())
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=REPO_ROOT) == []
+    (group,) = config["hooks"]["PreToolUse"]
+    assert "agent-guard/$version/tools/agent-guard/src" in group["hooks"][0]["command"]
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -457,7 +479,7 @@ def test_absolute_user_scope_engine_is_accepted(tmp_path: Path) -> None:
             ]
         },
     }
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project") == []
 
 
 def test_unrecognized_path_does_not_claim_engine_is_missing(tmp_path: Path) -> None:
@@ -473,18 +495,12 @@ def _launched(command: str) -> dict[str, Any]:
     }
 
 
-def test_launcher_form_with_no_engine_is_reported_missing(tmp_path: Path) -> None:
-    config = _launched('PYTHONPATH="$root/tools/agent-guard/src" exec magpie-python -m agent_guard --codex')
-    errors = check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path)
-    assert any("engine is missing" in e for e in errors)
-
-
 def test_launcher_form_with_an_absolute_engine_source_is_accepted(tmp_path: Path) -> None:
     source = tmp_path / "installed-guard" / "src"
     (source / "agent_guard").mkdir(parents=True)
     (source / "agent_guard" / "__init__.py").write_text("# installed engine\n")
     config = _launched(f"PYTHONPATH={source} exec magpie-python -m agent_guard --codex")
-    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path) == []
+    assert check_codex_invariants(config, SAFE_RULES, repo_root=tmp_path / "project") == []
 
 
 def test_launcher_form_for_another_harness_is_not_the_codex_guard(tmp_path: Path) -> None:
@@ -516,6 +532,41 @@ def test_repository_rules_prompt_for_gh_auth_status() -> None:
     rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
     decisions = {rule.decision for rule in rules if rule.has("gh", "auth", "status")}
     assert decisions == {"prompt"}
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ['["gh", "pr", "view"]', '["gh", ["pr", "issue"], "list"]', '["gh", "search"]', '["gh"]'],
+)
+def test_a_gh_read_allow_rule_is_flagged(pattern: str) -> None:
+    # A prefix rule matches any further arguments, so an allow for gh pr view
+    # also runs gh pr view 1 -R <host>/<owner>/<repo>.
+    rules = SAFE_RULES + f'\nprefix_rule(pattern = {pattern}, decision = "allow")\n'
+    errors = check_codex_invariants(SAFE_CONFIG, rules)
+    assert any("direct gh commands must not be allowed" in error for error in errors)
+
+
+def test_a_gh_allow_under_a_prompt_for_every_gh_command_is_not_flagged() -> None:
+    rules = (
+        SAFE_RULES
+        + '\nprefix_rule(pattern = ["gh", "pr", "view"], decision = "allow")\n'
+        + 'prefix_rule(pattern = ["gh"], decision = "prompt")\n'
+    )
+    assert check_codex_invariants(SAFE_CONFIG, rules) == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ("gh", "pr", "view", "1"),
+        ("gh", "search", "issues", "x"),
+        ("gh", "-R", "example.com/a/b", "pr", "view"),
+    ],
+)
+def test_repository_rules_prompt_for_gh_reads(words: tuple[str, ...]) -> None:
+    repo = Path(__file__).resolve().parents[3]
+    rules = _parse_rules((repo / ".codex" / "rules" / "magpie.rules").read_text())
+    assert {rule.decision for rule in rules if rule.matches(*words)} == {"prompt"}
 
 
 def test_gh_auth_status_allow_under_a_stricter_rule_is_not_flagged() -> None:
