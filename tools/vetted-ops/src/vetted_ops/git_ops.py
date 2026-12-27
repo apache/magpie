@@ -1240,8 +1240,9 @@ def check_repository_config(git: Git, worktree: Worktree, targets: Sequence[str]
     _refuse_links(worktree)
 
 
-#: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named.
-_FILTER_COMMAND = re.compile(r"^filter\..+\.(?:clean|smudge|process)$")
+#: A filter driver's command keys: any of them can start Git LFS, whatever the driver is named
+#: (its name may be empty).
+_FILTER_COMMAND = re.compile(r"^filter\..*\.(?:clean|smudge|process)$")
 _LFSCONFIG = ".lfsconfig"
 
 
