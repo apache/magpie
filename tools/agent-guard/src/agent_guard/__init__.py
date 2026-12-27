@@ -2796,26 +2796,28 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
     return result.stdout.strip()
 
 
-def _positional_target(argv: list[str], sub_index: int) -> str | None:
-    """First non-flag token after the subcommand — the PR/issue number or URL.
+def _positional_targets(argv: list[str], sub_index: int) -> list[str]:
+    """The non-flag tokens after the subcommand — PR/issue numbers or URLs.
     ``sub_index`` is the index of the subcommand token in ``argv``.
 
     Only a known value-taking flag written apart from its value (``--body x``,
     ``-R o/r``) consumes the next token; any other flag stands alone, so
     ``gh pr comment --editor 12`` targets ``12``. Everything after ``--`` is
     positional."""
+    targets: list[str] = []
     i = sub_index + 1
     while i < len(argv):
         tok = argv[i]
         if tok == "--":
-            return argv[i + 1] if i + 1 < len(argv) else None
+            return targets + argv[i + 1 :]
         if tok.startswith("-") and tok != "-":
             separate = tok in _GH_TARGET_VALUE_LONG or tok in _LONG_VALUE_OPTIONS or tok == "-R"
             separate = separate or (len(tok) == 2 and tok[1] in _GH_TARGET_VALUE_SHORT)
             i += 2 if separate else 1
             continue
-        return tok
-    return None
+        targets.append(tok)
+        i += 1
+    return targets
 
 
 def _repo_flag(argv: list[str]) -> list[str]:
@@ -5106,13 +5108,14 @@ class GuardContext:
                 texts.extend(_json_strings(payload))
         return texts, readable
 
-    def positional_after(self, sub_token: str) -> str | None:
+    def positionals_after(self, sub_token: str) -> list[str]:
+        """The non-flag words after ``sub_token``: ``gh issue edit`` takes several."""
         words = self.words
-        try:
-            idx = words.index(sub_token)
-        except ValueError:
-            return None
-        return _positional_target(words, idx)
+        return _positional_targets(words, words.index(sub_token)) if sub_token in words else []
+
+    def positional_after(self, sub_token: str) -> str | None:
+        """The first of :meth:`positionals_after`, or None."""
+        return next(iter(self.positionals_after(sub_token)), None)
 
     def repo_flag(self) -> list[str]:
         return _repo_flag(self.words)
