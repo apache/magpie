@@ -73,7 +73,7 @@ class SpecEntry:
 # ---------------------------------------------------------------------------
 
 _FM_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
-_FIELD_RE = re.compile(r"^(\w+)\s*:\s*(.+)$", re.MULTILINE)
+_FIELD_RE = re.compile(r"^(\w+)[ \t]*:[ \t]*(.*)$", re.MULTILINE)
 # Specs may open with leading HTML comments (e.g. the SPDX licence header)
 # before the `---` frontmatter block; strip them so the delimiter can start.
 _LEADING_COMMENTS_RE = re.compile(r"^\s*(?:<!--.*?-->\s*)+", re.DOTALL)
@@ -92,8 +92,9 @@ def parse_frontmatter(text: str) -> dict[str, str]:
     only single-line key: value pairs are captured, which is all that
     spec frontmatter uses for the index fields (title, status, kind, mode).
     A trailing ``# comment`` is dropped, as YAML does, so the commented
-    template in the spec-loop README parses cleanly. A quoted value keeps its
-    quotes as before, and loses only a comment after its closing quote.
+    template in the spec-loop README parses cleanly. Empty values are omitted.
+    A quoted value keeps its quotes and loses only a comment after its closing
+    quote.
     """
     m = _FM_RE.match(_LEADING_COMMENTS_RE.sub("", text, count=1))
     if not m:
@@ -106,7 +107,8 @@ def parse_frontmatter(text: str) -> dict[str, str]:
             val = _INLINE_COMMENT_RE.sub("", val).strip()
         elif quoted := _QUOTED_RE.match(val):
             val = quoted.group(1)
-        result[key] = val
+        if val:
+            result[key] = val
     return result
 
 
