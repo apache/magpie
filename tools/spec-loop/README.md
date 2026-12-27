@@ -5,7 +5,7 @@
 
 **Capability:** substrate:framework-dev
 
-**Harness:** Claude Code, Codex, Cursor, Antigravity, Pi, Goose, OpenCode, Kiro, Grok
+**Harness:** Claude Code, Codex, Cursor, Antigravity, Freehand, Pi, Goose, OpenCode, Kiro, Grok
 
 A spec-driven build loop for this framework, in the general
 [Ralph](https://ghuntley.com/ralph/) style (run a fresh agent context
