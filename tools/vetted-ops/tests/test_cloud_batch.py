@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from test_cloud import ACCOUNT, APP, AWS_ACCESS_KEYS, FAKE_SECRET, OTHER_ACCOUNT, SUB, SUB2, _config
-from vetted_ops import cloud, cloud_batch, ops
+from vetted_ops import cloud, cloud_batch, cloud_cli, ops
 
 CALLER = "repo-hardening-audit"
 SAVE_NAME = f"cloud-aws-{ACCOUNT}-r1.json"
@@ -92,7 +92,7 @@ def script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sessions: list[str])
 
 
 def _batch(plan: Path, *extra: str) -> int:
-    return cloud.main(["--caller", CALLER, *extra, "batch", str(plan), "--save", SAVE_NAME])
+    return cloud_cli.main(["--caller", CALLER, *extra, "batch", str(plan), "--save", SAVE_NAME])
 
 
 def _saved(workspace: Path) -> dict[str, Any]:
@@ -205,7 +205,7 @@ def test_batch_refuses_a_plan_for_a_scope_other_than_the_scope_option(
 ) -> None:
     rec = script()
     plan = _plan(workspace, [_read("az-role-assignment-list", assignee=APP)], provider="azure", scope=SUB)
-    code = cloud.main(["--caller", CALLER, "--scope", SUB2, "batch", str(plan), "--save", SAVE_NAME])
+    code = cloud_cli.main(["--caller", CALLER, "--scope", SUB2, "batch", str(plan), "--save", SAVE_NAME])
     assert code == cloud.EXIT_POLICY
     assert rec.calls == []
     assert sessions == []
@@ -345,7 +345,7 @@ def test_batch_save_needs_the_marked_saved_dir(workspace: Path, script, sessions
 def test_batch_refuses_a_bad_save_name_before_running(workspace: Path, script) -> None:
     rec = script()
     plan = _plan(workspace, [_read("aws-iam-list-roles")])
-    code = cloud.main(["--caller", CALLER, "batch", str(plan), "--save", "../escape.json"])
+    code = cloud_cli.main(["--caller", CALLER, "batch", str(plan), "--save", "../escape.json"])
     assert code == cloud.EXIT_POLICY
     assert rec.calls == []
 
@@ -365,7 +365,7 @@ def test_batch_usage_errors_run_nothing(workspace: Path, script, argv: list[str]
     rec = script()
     plan = _plan(workspace, [_read("aws-iam-list-roles")])
     argv = [str(plan) if a == "PLAN" else a for a in argv]
-    assert cloud.main(argv) == cloud.EXIT_USAGE
+    assert cloud_cli.main(argv) == cloud.EXIT_USAGE
     assert rec.calls == []
 
 
@@ -378,7 +378,7 @@ def test_batch_runs_under_the_scope_option(
         cloud, "confirm_azure_scope", lambda scope, env, binary: confirmed.append(scope.scope_id)
     )
     plan = _plan(workspace, [_read("az-role-assignment-list", assignee=APP)], provider="azure", scope=SUB2)
-    code = cloud.main(["--caller", CALLER, "--scope", SUB2, "batch", str(plan), "--save", SAVE_NAME])
+    code = cloud_cli.main(["--caller", CALLER, "--scope", SUB2, "batch", str(plan), "--save", SAVE_NAME])
     assert code == cloud.EXIT_OK
     (argv,) = rec.calls
     assert argv[argv.index("--subscription") + 1] == SUB2
@@ -437,3 +437,27 @@ def test_batch_never_saves_or_prints_a_code_that_looks_like_a_key(
     out = capsys.readouterr().out
     assert key_id not in out
     assert json.loads(out.splitlines()[0]) == {"op": "gcp-service-accounts-list", "ok": False, "code": None}
+
+
+def test_batch_without_a_runner_is_a_usage_error(
+    workspace: Path, script, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `cloud.main` alone has no batch runner: nothing runs, and it says so.
+    rec = script()
+    plan = _plan(workspace, [_read("aws-iam-list-roles")])
+    code = cloud.main(["--caller", CALLER, "batch", str(plan), "--save", SAVE_NAME])
+    assert rec.calls == []
+    assert code == cloud.EXIT_USAGE
+    assert "batch is not available here" in capsys.readouterr().err
+
+
+def test_cloud_does_not_import_cloud_batch() -> None:
+    import ast
+
+    source = Path(cloud.__file__).read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom):
+            assert "cloud_batch" not in (node.module or "")
+            assert all(alias.name != "cloud_batch" for alias in node.names)
+        elif isinstance(node, ast.Import):
+            assert all("cloud_batch" not in alias.name for alias in node.names)

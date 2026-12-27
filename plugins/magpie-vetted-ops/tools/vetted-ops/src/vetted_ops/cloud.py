@@ -65,9 +65,13 @@ from pathlib import Path
 
 from .config import Config, ConfigError, checkout_root, load
 from .home import account_home
+from .ops import ParamError
 from .policy_source import symlink_free
 
 PROG = "vetted-op-cloud"
+
+#: A runner for the `batch` operation: plan path, save name, config, caller, scope id.
+BatchRunner = Callable[[str, str, Config, str, "str | None"], int]
 
 EXIT_OK = 0
 EXIT_USAGE = 2
@@ -1660,8 +1664,8 @@ def _list_ops() -> None:
         print(f"{op.provider:<6} {name:<46} {params}\n       {op.summary}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    """The ``vetted-op-cloud`` console script."""
+def main(argv: list[str] | None = None, *, batch: BatchRunner | None = None) -> int:
+    """Run one operation; the ``batch`` operation goes to the given runner (see `cloud_cli`)."""
     raw = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -1680,19 +1684,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("operation", nargs="?", help="operation name, or 'list-ops' / 'policy' / 'batch'")
     parser.add_argument("params", nargs="*", help="operation parameters, as name=value; for batch, the plan")
     args = parser.parse_args(raw)
-    batch = args.operation == BATCH
+    is_batch = args.operation == BATCH
 
     if args.operation in (None, "list-ops"):
         _list_ops()
         return EXIT_OK
 
-    if batch and (args.dry_run or args.save is None or len(args.params) != 1):
+    if is_batch and (args.dry_run or args.save is None or len(args.params) != 1):
         print(
             f"{PROG}: usage: {PROG} --caller <name> [--scope <id>] {BATCH} <plan.json> --save <name>",
             file=sys.stderr,
         )
         return EXIT_USAGE
-    if not batch and args.save is not None:
+    if not is_batch and args.save is not None:
         print(f"{PROG}: --save is accepted only with {BATCH}", file=sys.stderr)
         return EXIT_USAGE
 
@@ -1718,13 +1722,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{PROG}: --caller is required for any operation", file=sys.stderr)
         return EXIT_USAGE
 
-    if batch:
-        # Imported here: cloud_batch imports this module.
-        from . import cloud_batch, ops
-
+    if is_batch:
+        if batch is None:
+            print(f"{PROG}: batch is not available here", file=sys.stderr)
+            return EXIT_USAGE
         try:
-            return cloud_batch.run_batch(args.params[0], args.save, config, args.caller, args.scope)
-        except (CloudError, ConfigError, ops.ParamError) as exc:
+            return batch(args.params[0], args.save, config, args.caller, args.scope)
+        except (CloudError, ConfigError, ParamError) as exc:
             print(f"{PROG}: refused: {exc}", file=sys.stderr)
             return EXIT_POLICY
 
