@@ -92,7 +92,7 @@ from repo_hardening import ASF_WORDING, CATEGORIES, LEVEL_MEANING, LEVELS, level
 from repo_hardening.project_type import TARGET_LEVEL, TYPE_MEANING
 
 RESULT_SCHEMA = 1
-SOURCES = ("files", "api")
+SOURCES = ("files", "api", "cloud")
 CHECK_STATUSES = ("PASS", "GAP", "UNKNOWN")
 OPTED_OUT = "OPTED-OUT"
 STATUSES = (*CHECK_STATUSES, OPTED_OUT)

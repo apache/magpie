@@ -244,6 +244,11 @@
       "operation": "aws-s3api-get-bucket-versioning",
       "params": {"bucket": "acme-audit-logs"},
       "result": {"Status": "Enabled", "MFADelete": "Disabled"}
+    },
+    {
+      "operation": "aws-s3api-get-bucket-policy",
+      "params": {"bucket": "acme-audit-logs"},
+      "error": {"code": "NoSuchBucketPolicy", "message": "The bucket policy does not exist"}
     }
   ]
 }
