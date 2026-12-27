@@ -385,11 +385,20 @@ the source — are project-specific by nature and are declared one by
 one under `§ Convenience artefacts` (`build`, `build_command`, `staging` /
 `stage_command`, `reproducibility`, `vote_included`,
 `publish_channel` / `publish_command`); entries with `build: source`
-reuse the project-level `build_command` (refused when none is set),
-and any unresolved `<...>` placeholder in a rendered `build_command`
-is refused; otherwise the skill emits each entry's
-own build and staging commands under the tag's `SOURCE_DATE_EPOCH`
-and never assumes an artefact the config does not declare.
+reuse the project-level `build_command` (refused when none is set).
+Step 2 exports the tag's `SOURCE_DATE_EPOCH` for builds. It emits no
+separate build command for an entry with `build: source`. Step 3 emits
+an entry's `stage_command` only for `registry-staging`. The skill never
+assumes an artefact the config does not declare.
+
+When rendering commands in Steps 2, 2b and 3, the renderer rejects
+placeholders matching `<[A-Za-z0-9_.-]+>` that remain after substitution
+in the inputs used by that step. These include source and convenience
+`build_command` values, expected and convenience artefact names,
+`source_archive_prefix`, `verification_command`, `staging_url`, the
+self-hosted `release_publish_command_template` and registry `stage_command`
+values. The error names the placeholder and the field. Shell redirections
+such as `generate < input.txt > output.txt` remain valid.
 
 #### `release-verify-rc`
 
