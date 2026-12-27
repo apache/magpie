@@ -481,7 +481,9 @@ def copilot_main() -> int:
     if parsed is None:
         return ALLOW_EXIT
     command, cwd = parsed
-    verdict = evaluate(command, cwd, can_ask=False)
+    # Copilot runs the command when its hook times out, after the 10 seconds
+    # `timeoutSec` gives it
+    verdict = evaluate(command, cwd, can_ask=False, deadline=8)
     reason = verdict.reason if verdict else None
     if reason:
         _copilot_emit("deny", reason)

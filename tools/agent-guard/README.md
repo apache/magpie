@@ -47,7 +47,9 @@ adapter per harness, one module each under `src/agent_guard/harnesses/`, transla
 so every wired harness enforces an identical rule set from one source of truth:
 
 - **Claude Code** — a [`PreToolUse`](https://code.claude.com/docs/en/hooks)
-  hook on the `Bash` matcher (the default, no-argument invocation).
+  hook on the `Bash`, `Monitor` and `PowerShell` tools (the default, no-argument invocation).
+  A PowerShell command is read with the same shell rules, not with PowerShell's own;
+  `Invoke-Expression`, `Start-Process` and `pwsh` are refused when their words name `git` or `gh`.
 - **OpenCode** — a [plugin](https://opencode.ai/docs/build/plugins/) that
   supports OpenCode V1 (`tool.execute.before` for the `bash` tool) and V2
   (`setup(ctx)` registering `ctx.tool.hook("execute.before", ...)` for the
@@ -133,7 +135,7 @@ dispatcher checks, on for every project):
 |---|---|---|
 | `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
 | `no-verify` (in `guards.d/`) | `git commit` with `--no-verify` or `-n`, also among combined short flags (`-anm`) or shortened (`--no-verif`) | the prek hooks run on every commit |
-| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base | an empty push to a PR head auto-closes it + revokes write |
+| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base: every ref the push names is checked, a ref the shell builds is refused, and a push of all branches (`--mirror`, `--all`, a `*` refspec) is refused when it would empty a branch the remote, as last fetched, has commits on | an empty push to a PR head auto-closes it + revokes write |
 | `gh-jq-env` | a `gh` call whose `--jq` / `-q` filter uses `env` or `$ENV`, or is built by the shell (a variable, a substitution, a brace or a glob outside single quotes) | a filter works on the JSON GitHub returned, not on the environment. There is no inline override; for a field or value named `env`, print the JSON without `--jq` |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
@@ -168,7 +170,12 @@ command: `env` (with `-i`, `-u NAME`, `-C DIR` and `NAME=value` assignments,
 which count as inline overrides), `command` (`-p`), `exec` (`-c`, `-l`,
 `-a NAME`), `nohup`, `time` (the shell keyword's `-p` and the GNU / BSD
 `time` options), `nice`, `timeout`, `xargs`, `stdbuf`, `setsid` and `builtin`
-(each with the options its GNU / BSD manual documents).
+(each with the options its GNU / BSD manual documents),
+`coproc`, zsh's `noglob`, `nocorrect`, `-` and `repeat`, and the launchers
+`sudo`, `doas`, `caffeinate`, `ionice`, `arch`, `flock`, `taskset`, `chrt`, `chroot`, `unbuffer` and `busybox`.
+The names Homebrew gives the GNU tools (`gtimeout`, `genv`) count too.
+A launcher whose options the guards do not know, or one they do not read at all (`parallel`, `strace`, `systemd-run` …),
+is refused only when its words name `git` or `gh` as a command.
 `env git commit …` is checked as `git commit …`;
 `command -v git` is a lookup and is left alone.
 A `git -c alias.<name>=<value> <name> …` is checked as the command the alias
@@ -178,6 +185,17 @@ value comes from `--config-env` is refused (`agent-guard[wrapper]`).
 The guards find the `git` or `gh` subcommand past any redirection written
 before it (`git 2>/dev/null commit`, `git -C 2>/dev/null . commit`),
 and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-guard[wrapper]`).
+
+The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c` and `npx -c` start are checked as well,
+and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`).
+`git` and `gh` are found in any letter case, and `git-push` is `git push`.
+
+A subcommand must be written out: `git $s`, `git "$@"`, `gh pr $s` and an `xargs` whose input names the command
+or its subcommand are refused (`agent-guard[subcommand]`). Its arguments may be variables.
+A name that is no built-in command is looked up in the `git` or `gh` aliases and checked as what the alias stands for.
+It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, or when the same line sets the configuration it would come from.
+A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`).
+
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
 includes `env -S` / `--split-string`: env splits that string with its own
 escapes (`\_`, `\c`, `${VAR}`), so the guards could not be sure they see the
@@ -208,6 +226,8 @@ On a `git` or `gh` command, a redirection to an empty word (`<<<''`) is
 refused as unparsable: its word reads as the operator alone,
 as if the next word were its target.
 Where bash and zsh split a line differently, the guards get the words of both.
+A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
+The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
 The descriptor rule is bash's:
 zsh reads a descriptor of more than one digit (`10<`) or one a line
 continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
@@ -225,7 +245,11 @@ In a command name the glob stays, as zsh reads it, so the name is no literal one
 A shell's `-c` string (`bash -c "…"`, `sh -c '…'`, `zsh -lc "…"`), or the joined arguments of `eval` (after one `--`; also behind any chain of `builtin`, `command`, `--` and `-p`; an option anywhere else in front of the string is refused), is split
 and checked like a command line of its own, and inherits the inline
 assignments written before the shell. That goes one level deep: a `-c` string
-inside a `-c` string that names `git` or `gh` is refused (`agent-guard[wrapper]`).
+inside a `-c` string that names `git` or `gh`, or holds an expansion, is refused (`agent-guard[wrapper]`).
+A here-string on a shell's standard input is read the same way.
+A shell, `source` or `.` that runs what a pipe or a `<( … )` gives it is refused
+when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion;
+a download piped into a shell is not something the guards can read, and passes.
 
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
 backslash) is refused when it names `git` or `gh` as a word
@@ -275,6 +299,10 @@ as bash reads them. The delimiter is the whole word after quote removal
 The guard reads one command string, so a `cat` heredoc that writes a script
 which a later command runs is beyond it: the agent could write that file with
 its own file tools just as well.
+
+The guards answer within 25 seconds (8 under Copilot CLI, whose hook has 10): a command they have not finished checking by then is refused (`agent-guard[deadline]`),
+since a harness runs the command when its hook times out.
+A commit message file is read only when it is a regular file.
 
 ## Per-command overrides
 
@@ -338,7 +366,7 @@ version (they are released together), else at their most recently installed one.
 
 The guard is its own plugin rather than a hook on `magpie` or on each family
 plugin because Claude Code merges hooks from **every** enabled plugin — wiring it
-into the families would run it once per enabled family on every `Bash` call. One
+into the families would run it once per enabled family on every shell call. One
 dedicated owner runs it exactly once, whatever else is installed.
 
 ### Snapshot adopters (`/magpie-setup`)
@@ -350,7 +378,7 @@ plugin wires the hook in the gitignored, per-machine
 under `hooks.PreToolUse`.
 That command loads the engine from the read-only copy staged for the snapshot's version, once that version is the one the harness's `current` file names,
 `~/.local/share/apache-magpie/claude/agent-guard/<version>/`, never from the snapshot itself,
-and blocks every `Bash` call (exit 2) while that copy is missing.
+and blocks every shell call (exit 2) while that copy is missing.
 You stage the copy in your own terminal; [the staged guard engine](../../docs/setup/staged-guard-engine.md) gives the command.
 The same file holds the `codex`, `copilot` and `grok` entries for those harnesses' snapshot installs.
 
