@@ -480,7 +480,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                 # item 6: regenerate the kept tracker's JSON block.
                                 "issue-view", "collaborators", "issue-edit-body",
                                 # The dropped tracker's reporter material, carried over.
-                                "issue-comments", "issue-comment"]
+                                "issue-comments", "issue-comment",
+                                # items 4 and 5: the `duplicate` label and the close, in a batch.
+                                "issue-add-label", "issue-close"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",

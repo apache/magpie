@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from security_management.cli import emit, read_object, refuse
-from security_management.issue_deduplicate import apply, gate, merge, render
+from security_management.issue_deduplicate import apply, batch, gate, merge, render
 from security_management.shared import numbered
 
 FAMILY = "issue-deduplicate"
@@ -42,6 +42,7 @@ COMMANDS = {
     "proposal": "Step 5: the numbered items 1-7",
     "parse-reply": "Step 5: the confirmation reply (JSON: reply, items)",
     "apply-plan": "Step 5: the confirmed items as ordered commands",
+    "batch-plan": "Step 5: every confirmed merge as one batch (JSON: merges, workspace, approval)",
     "render-recap": "Step 6: the recap",
 }
 
@@ -71,6 +72,7 @@ def dispatch(args: argparse.Namespace) -> int:
         "proposal": render.proposal,
         "parse-reply": _parse,
         "apply-plan": apply.plan,
+        "batch-plan": batch.plan,
         "render-recap": render.recap,
     }
     result = handlers[args.command](data)

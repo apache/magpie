@@ -253,6 +253,7 @@ Every command takes `--input F`, a JSON file.
 | `proposal` | The numbered `items` (7 only with two CVEs), `blocked`, `text`. |
 | `parse-reply` | `action` (`apply`, `cancel`, `edit`, `ambiguous`), `items_applied`, `items_skipped`, `note`. |
 | `apply-plan` | The confirmed items' `steps` in order, per backend; an open blocker or the same tracker twice exits `2`. |
+| `batch-plan` | `mode` `batch`: items 1 to 5 of one or more merges as one vetted-ops `manifest`, the `files` to write, its `check` and `run`, what it `closes`, and items 6 and 7 to do `after`; `single` under the `each` policy, `none` when only 6 or 7 are confirmed. An open blocker, a tracker dropped twice or both kept and dropped, a file used twice or over 200 writes exits `2`. |
 | `render-recap` | The recap `text`, `blockers`, `bare_refs`. |
 
 ### `issue-sync`
