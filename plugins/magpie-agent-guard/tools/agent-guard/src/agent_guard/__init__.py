@@ -1159,6 +1159,8 @@ _DEFAULT_WORD_RE = re.compile(_PARAMETER + r":?[-=+?]")
 _WORD_OR_PATTERN_RE = re.compile(_PARAMETER + r"(?::?[-=+?]|[#%/^,])")
 # A single-quoted text with nothing in it that a shell could run or end early on.
 _PLAIN_QUOTE_RE = re.compile(r"'(?:[\w ./:@+,=-]|\\[nrt])*'")
+# An escaped `$` or backtick: some shells remove the backslash, then evaluate.
+_ESCAPED_SUBSTITUTION_RE = re.compile(r"\\+[$`]")
 # The start of an assignment to an array element, up to a quote in its subscript.
 _SUBSCRIPT_RE = re.compile(r"\w+\[")
 
@@ -1381,6 +1383,8 @@ class _Lexer:
             if c == "\\":
                 if i + 1 >= n:
                     raise ValueError("no escaped character")
+                if word is not None and "[" in text[word_start:i] and _ESCAPED_SUBSTITUTION_RE.match(text, i):
+                    raise ValueError("an escaped substitution in a subscript")
                 if text[i + 1] != "\n":
                     add(text[i + 1])
                 i += 2
@@ -1402,13 +1406,18 @@ class _Lexer:
             if c == '"' or text.startswith('$"', i):
                 add("")
                 assert word is not None
+                start = i
                 i = self._double(i + (2 if c == "$" else 1), word, depth)
+                if _SUBSCRIPT_RE.match(text, word_start, start) and _ESCAPED_SUBSTITUTION_RE.search(
+                    text, start, i
+                ):
+                    raise ValueError("an escaped substitution in a subscript")
                 continue
             if c == "$" or c == "`" or (c in "<>" and text.startswith("(", i + 1)):
                 start = i
                 # A shell evaluates the subscript of an assignment (`a[…]=1`).
                 subscript = word is not None and _SUBSCRIPT_RE.match(text, word_start, i) is not None
-                end = self._expansion(i, depth, quoted=subscript)
+                end = self._expansion(i, depth, quoted=subscript, evaluated=subscript)
                 if end > start:
                     add(text[start:end])
                     i = end
@@ -1524,6 +1533,14 @@ class _Lexer:
                     # mid-word `(` (`g(i)t`): a syntax error in bash, a glob
                     # group in zsh; `name()` and `arr=(…)` aside
                     raise ValueError("`(` inside a word")
+                if word is None and cur.sources[-1:] == ["for"] and text.startswith("((", i):
+                    # `for ((i=0; i<3; i++))`: arithmetic, no command
+                    header_end = self._arithmetic(i + 2, "(", ")", 2, depth)
+                    if header_end is None:
+                        raise ValueError("a `for ((` this parser does not read")
+                    end_command()
+                    i = header_end
+                    continue
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
                 continue
@@ -1559,11 +1576,12 @@ class _Lexer:
         if ("$" in held or "`" in held) and _SUBSCRIPT_RE.match(self.text, start, i):
             raise ValueError("a quoted substitution in a subscript")
 
-    def _expansion(self, i: int, depth: int, quoted: bool = False) -> int:
+    def _expansion(self, i: int, depth: int, quoted: bool = False, evaluated: bool = False) -> int:
         """Read the substitution or expansion at ``text[i]`` (``$( … )``,
         backticks, ``<( … )``, ``$(( … ))``, ``$[ … ]``, ``${ … }``) and
         return the index after it, or ``i`` when there is none. ``quoted`` is
-        true inside double quotes and in a heredoc body."""
+        true inside double quotes and in a heredoc body, ``evaluated`` in
+        arithmetic, a subscript or an offset."""
         text = self.text
         if text.startswith("$((", i):
             read = len(self.commands)
@@ -1583,7 +1601,7 @@ class _Lexer:
                 end = _closing(text, i + 2, "{", "}", 1)
                 self._sub(text[i + 2 : end - 1].removeprefix("|"), depth + 1)
                 return end
-            return self._parameter(i + 2, depth, quoted)
+            return self._parameter(i + 2, depth, quoted, evaluated)
         if text.startswith(("$(", "<(", ">("), i):
             return self.parse(i + 2, ")", depth + 1)
         if text[i] == "`":
@@ -1599,7 +1617,8 @@ class _Lexer:
         two closing parentheses do not end it together. A quote is not
         read: whether a parenthesis or a substitution inside it counts depends
         on which of the two this is, and on the shell. Nor is arithmetic with an
-        unbalanced ``[`` or ``]``, which zsh takes for a subshell."""
+        unbalanced ``[`` or ``]``, which zsh takes for a subshell, or with an
+        escaped substitution, which bash 3.2 and zsh run in a subscript."""
         text, n = self.text, self.n
         if depth > _LEX_DEPTH:
             raise ValueError("nested too deeply")
@@ -1608,11 +1627,13 @@ class _Lexer:
         while i < n:
             c = text[i]
             if c == "\\":
+                if _ESCAPED_SUBSTITUTION_RE.match(text, i):
+                    raise ValueError("an escaped substitution in arithmetic")
                 i += 2
                 continue
             if c in "'\"":
                 raise ValueError(f"a quote in `{'$((' if double else '$['}`")
-            if c in "$`" and (end := self._expansion(i, depth + 1, quoted=True)) > i:
+            if c in "$`" and (end := self._expansion(i, depth + 1, quoted=True, evaluated=True)) > i:
                 i = end
                 continue
             i += 1
@@ -1633,20 +1654,21 @@ class _Lexer:
                 unbalanced = unbalanced or square < 0
         raise ValueError(f"unbalanced `{opener}`")
 
-    def _parameter(self, i: int, depth: int, quoted: bool) -> int:
+    def _parameter(self, i: int, depth: int, quoted: bool, evaluated: bool) -> int:
         """Read the substitutions in the parameter expansion from ``text[i]``,
         after its ``${``; return the index after its ``}``. A ``#`` there starts
         no comment. Inside double quotes a single quote is plain text in the
         word of ``${x:-word}`` and its like, and a quote in a pattern
         (``${x#'}'}``). In a subscript, an offset or after ``@`` a shell runs
         a substitution inside it. Where the shells do not all hide its text, only
-        a quote with plain text is read."""
+        a quote with plain text is read, and no escaped substitution."""
         text, n = self.text, self.n
         if depth > _LEX_DEPTH:
             raise ValueError("nested too deeply")
         plain_single = quoted and _DEFAULT_WORD_RE.match(text, i) is not None
         operator = _WORD_OR_PATTERN_RE.match(text, i)
         hides = not quoted and operator is not None
+        evaluated = evaluated or operator is None
         replaces = operator is not None and operator.group().endswith("/")
         square = 0
         while i < n:
@@ -1657,10 +1679,15 @@ class _Lexer:
                 return i + 1
             square += (c == "[") - (c == "]")
             if c == "\\":
+                if evaluated and _ESCAPED_SUBSTITUTION_RE.match(text, i):
+                    raise ValueError("an escaped substitution in a subscript or an offset")
                 i += 2
                 continue
             if c == '"':
-                i = self._double(i + 1, [], depth)
+                end = self._double(i + 1, [], depth)
+                if evaluated and _ESCAPED_SUBSTITUTION_RE.search(text, i, end):
+                    raise ValueError("an escaped substitution in a subscript or an offset")
+                i = end
                 continue
             if c == "'" and not plain_single and not hides:
                 plain = _PLAIN_QUOTE_RE.match(text, i)
@@ -1680,13 +1707,13 @@ class _Lexer:
                     end = i
                 if end > i:
                     held = text[i + 1 : end]
-                    if replaces and ("$" in held or "`" in held):
-                        # bash 3.2 runs some substitutions in it
+                    if (replaces or evaluated) and ("$" in held or "`" in held):
+                        # bash 3.2 runs some substitutions in it, zsh in one nested in it
                         raise ValueError("a quoted substitution in `${x/pattern/}`")
                     i = end
                     continue
             if c in "$`" or (not quoted and text.startswith(("<(", ">("), i)):
-                end = self._expansion(i, depth + 1, quoted or not hides)
+                end = self._expansion(i, depth + 1, quoted or not hides, evaluated or replaces)
                 if end > i:
                     i = end
                     continue

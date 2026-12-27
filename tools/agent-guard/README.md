@@ -259,6 +259,7 @@ or with a single quote around more than plain text in a double-quoted `${…}`
 (other than in the word of `${x:-word}` and its like), a subscript (`${a[…]}`, `a[…]=1`),
 an offset (`${x:offset}`), `${x@…}` or `${x/pattern/}`,
 since shells do not agree on what such a quote hides, or run a substitution inside it.
+The same goes for a backslash before a `$` or a backtick in arithmetic, a subscript or an offset.
 Quotes and backslashes are removed before that check, as bash removes them,
 so `g'i't` and `"g"h` count as `git` and `gh`; such a line holding `$`, a
 backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
