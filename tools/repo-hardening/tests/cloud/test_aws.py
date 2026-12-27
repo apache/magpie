@@ -1937,3 +1937,23 @@ def test_session_principal_uses_the_role_partition() -> None:
     principals = adapter._ci_principals(identity)
     assert principals.named_by(session)
     assert not principals.named_by("arn:aws:sts::123456789012:assumed-role/publish/gha-run")
+
+
+def test_catalogue_operations_pin_what_the_adapter_calls() -> None:
+    called: set[str] = set()
+    for name in scenario_names():
+        runner = RecordedRunner(name)
+        _assert_aws_adapter_conforms(
+            _adapter(runner), load_scenario(name, provider_scenario=AWS_SCENARIO_OVERLAYS.get(name))
+        )
+        called.update(operation for operation, _ in runner.calls)
+    assert called <= aws_module.CATALOGUE_OPERATIONS
+    assert called == aws_module.CATALOGUE_OPERATIONS
+
+
+def test_every_provider_catalogue_entry_is_a_vetted_operation() -> None:
+    cloud = pytest.importorskip("vetted_ops.cloud")
+    from repo_hardening.cloud import azure, gcp
+
+    for module in (aws_module, gcp, azure):
+        assert module.CATALOGUE_OPERATIONS <= set(cloud.OPS)

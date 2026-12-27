@@ -215,6 +215,29 @@
       "result": []
     },
     {
+      "operation": "gcp-storage-bucket-get-iam-policy",
+      "params": {"gcs_bucket": "acme-widget-live"},
+      "result": {
+        "bindings": [
+          {
+            "role": "roles/storage.objectCreator",
+            "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+          },
+          {"role": "roles/storage.legacyBucketReader", "members": ["projectViewer:acme-widget"]}
+        ],
+        "etag": "CAE=",
+        "version": 1
+      }
+    },
+    {
+      "operation": "gcp-org-policy-describe-lifetime-extension",
+      "params": {},
+      "result": {
+        "constraint": "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
+        "listPolicy": {"allowedValues": ["batch@acme-widget.iam.gserviceaccount.com"]}
+      }
+    },
+    {
       "operation": "gcp-projects-get-ancestors-iam-policy",
       "params": {},
       "result": [

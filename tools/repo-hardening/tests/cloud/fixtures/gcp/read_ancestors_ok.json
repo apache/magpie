@@ -1,0 +1,9 @@
+{
+  "description": "The ancestor policies are read and add nothing for CI.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "ancestor_policies": null
+  },
+  "responses": [],
+  "records": {}
+}

@@ -21,6 +21,7 @@
   - [Project type](#project-type)
   - [File recipes](#file-recipes)
   - [Settings changes](#settings-changes)
+  - [Cloud audit step](#cloud-audit-step)
   - [Cloud drafts](#cloud-drafts)
   - [Publish drafts](#publish-drafts)
 
@@ -269,8 +270,11 @@ Subjects come from `principal://…/subject/<sub>` members when `google.subject`
 Numeric repository and owner pins come from `&&`-joined equality conditions or from every subject; a condition with other operators is `Unknown`.
 Permissions are the roles bound to the account on the project, the supplied organization and folder policies, the project's service accounts and the supplied bucket policies, each grant naming the resource it was bound on; basic and `<service>.admin` roles are a wildcard write, and custom roles, whose permissions no catalogue read returns, make it `Unknown`.
 A `group:` member that holds a role makes the grants `Unknown`, because group membership is not readable.
-Deny policies, key and account last use, organization and folder policies, bucket IAM policies and the token lifetime organization policy have no catalogue read.
-The first three are always `Unknown`; the others are constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) and fail closed when absent: without the ancestor policies, discovery itself is `Unknown`.
+Deny policies and key and account last use have no catalogue read and are always `Unknown`.
+The organization and folder policies, each storage target's bucket IAM policy and the credential-lifetime list constraint are read by the adapter itself when the constructor inputs (`ancestor_policies`, `bucket_policies`, `lifetime_extension`) are not passed, through `gcp-projects-get-ancestors-iam-policy`, `gcp-storage-bucket-get-iam-policy` and `gcp-org-policy-describe-lifetime-extension`; a passed input is used as given.
+A path-style storage target counts for its bucket.
+An ancestor of an unexpected type, a failed read, and a constraint of an unrecognised shape (the v2 `spec.rules` form, a deny-only list, an empty `listPolicy`) are `Unknown`; without the ancestor policies, discovery itself is `Unknown`, while a failed bucket read leaves `Unknown` only the checks that use that bucket.
+The lifetime read needs the impersonated service account to be able to read organization policy (`orgpolicy.policy.get`).
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
 Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
@@ -283,7 +287,7 @@ Grants in the IAM policies of other resources than the project's service account
 It discovers GitHub Actions OIDC roles, normalises trust conditions, managed and inline policy versions, access-key metadata, role session and last-use facts, and S3 versioning, lifecycle and Object Lock configuration.
 IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name to IAM user names.
 Without a mapping, that identity's credential result is `Unknown` rather than a false empty result.
-Wiring this input from adopter configuration is a later task.
+The audit fills it from `cloud.aws.iam_users` in `repo-health-config.md`.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
 Denied reads remain field-specific `Unknown` values; `NoSuchLifecycleConfiguration` and `ObjectLockConfigurationNotFoundError` mean readable absence, and an AWS `AccessKeyLastUsed` response with no date and service `N/A` is `NeverUsed`.
 Only enabled lifecycle rules contribute retention and owner hints.
@@ -294,8 +298,10 @@ The adapter refuses to treat an AWS response marked `IsTruncated` as complete be
 It does not expand IAM variables or simulate every `Condition` operator: `StringEquals`, `StringLike`, and their set-operator forms are normalised, while an unsupported operator on a subject or audience makes that field `Unknown`.
 Conditional Deny statements and Deny statements with `NotResource` are omitted from normalized denies because they do not reliably deny the whole service scope; capability cancellation likewise requires an unconditional whole-target Deny.
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
-Bucket policies and IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
-An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass; proving false requires new catalogue operations and is out of scope for T14.
+The adapter reads the policy of the trail's log bucket through `aws-s3api-get-bucket-policy`, and only that bucket: the policies of the buckets a project publishes to are not read.
+A statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` on the log bucket is a GAP, `NoSuchBucketPolicy` adds no grant, and an unreadable or unparsable policy is `Unknown`.
+IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
+An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
 
 ### Azure adapter
 
@@ -303,6 +309,9 @@ An effective role identity-policy grant makes `ci_can_delete_versions` or `ci_ca
 It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
+A configured identity is a client ID string, `{client_id, kind: app}` (read through `az-ad-app-show`) or `{name, kind: managed-identity, resource_group}` (read through `az-identity-show`).
+The adapter takes each storage account's resource group from `az-storage-account-show`; a storage target reaches it as an account name, and a non-blob endpoint is `Unknown`.
+Key Vaults come from `cloud.azure.key_vaults` as full resource IDs, which the policy's `[cloud.azure] key_vaults` must also list.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
 With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count; with versioning on, lifecycle and immutability rules are not read so retention stays `Unknown`, and a response without a versioning state reports `Unknown("storage versioning is not reported")`.
 
@@ -473,6 +482,36 @@ uv run --project tools/repo-hardening repo-hardening-apply-settings verify \
   These texts name no ASF system; a test checks every change text and rendered request.
 
 The command writes nothing to GitHub and sends nothing: the skill runs each write and read itself, one command at a time, so each write goes through the user's permission prompt.
+
+## Cloud audit step
+
+`repo-hardening-cloud` is the audit's cloud step ([`cloud_audit.py`](src/repo_hardening/cloud_audit.py)).
+It runs the AWS, Google Cloud and Azure adapters over a replay runner that serves reads saved earlier.
+Its subcommands:
+
+- `plan --provider <p> --scope <id> --config <file> --saved-dir <dir> --repo <owner/name> --out <file> [--vetted-ops-policy <file>] [--not-before <time>]` writes the reads the adapter still needs, as a plan for `vetted-op-cloud batch`.
+  Exit 0 means the plan is complete, 10 means reads are needed, and 11 means the plan did not converge: the round limit was reached, or a round answered none of the reads asked for.
+  Its summary counts the plan's reads per operation under `operations`, so the maintainer sees what the batch will read before confirming it.
+- `evaluate --selection <file> --config <file> --saved-dir <dir> --repo <owner/name> [--project-root <dir>] --out <file> [--vetted-ops-policy <file>] [--not-before <time>]` runs the adapter and `evaluate_cloud` over the saved reads of every configured provider and scope and writes the result records with `source: cloud`.
+  It exits 12 with `needs: cloud-answer` and writes nothing while the configuration does not say whether CI uses a cloud.
+  A read still missing when the plan loop stopped (`plan` exit 11) reads `not read: the read plan did not converge (<op>)`; one the loop has not reached yet reads `not read: <op>`.
+  Under `cloud: none`, the cloud rows read `nothing to check: no cloud provider`, unless a workflow logs in to a cloud, which makes them UNKNOWN.
+  A login to a provider the configuration does not list is printed under `notes` and leaves the configured providers' rows alone.
+- `suggest --provider <p> --config <file> [--project-root <dir>]` prints a draft `config_block`, the vetted-ops `policy_table`, the `grant` the audit needs and the `missing` keys, from the workflows' login steps.
+  It writes nothing: the operator edits the vetted-ops policy.
+
+A read that was never saved, or that failed, is `Unknown` with its reason; the identities, environments and timeouts that a workflow names with an expression stay unknown.
+
+Both `plan` and `evaluate` take two optional bounds; without them they behave as before.
+
+- `--vetted-ops-policy <file>` reads the vetted-ops policy, read only, and plans no read it would refuse: an operation not granted to `repo-hardening-audit`, a scope it does not list, or a storage target or Key Vault outside `[cloud.<p>] buckets`, `storage_accounts` or `key_vaults`.
+  Such a read is `Unknown` naming the policy line, as `<op> <target>: not listed in [cloud.<p>] <key>` or `<op>: not granted to repo-hardening-audit in [callers]`, so one target found at run time (a trail's log bucket, a diagnostic setting's storage account) no longer refuses the whole batch.
+  A named file that does not exist is looked for where vetted-ops looks (the committed `.apache-magpie-overrides/tools/vetted-ops/config.toml` under the working directory, then the personal layer); with no policy anywhere nothing is filtered and `warnings` says so, while a file that exists but cannot be read or parsed is an error.
+  Both summaries list under `warnings` each catalogue read of the provider the caller is not granted.
+- `--not-before <time>`, an ISO 8601 time with a UTC offset (the audit run's start), ignores the saved rounds last written before it, so the rounds of an earlier run never count as this run's reads.
+  A time more than five minutes ahead of the clock is refused, since it would ignore every round of this run.
+
+`repo-health-config hardening` reports `cloud_state` (`unanswered`, `none` or `providers`) and warns when a configured provider differs from the vetted-ops policy (`--vetted-ops-policy`); for storage targets and Key Vaults it warns only about one the configuration lists and the policy lacks, since the policy may list more, such as the trail's log bucket.
 
 ## Cloud drafts
 

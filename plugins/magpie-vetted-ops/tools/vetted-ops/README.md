@@ -2044,6 +2044,7 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
   An AWS ARN must name the selected account (or `aws`, for AWS managed policies), and a Google Cloud service account must belong to the selected project (`@<project>.iam.gserviceaccount.com`).
   Before any `az` call, `az account show` must name the policy's tenant for the active account, and `az account show --subscription <id>` the selected subscription in that tenant; `az ad` commands take neither a tenant nor a subscription, so this check is what pins them.
   A bucket or storage account must be listed in the provider's `buckets` or `storage_accounts`; a provider without that list refuses every storage read.
+  A Key Vault whose diagnostic settings are read must be listed by full resource ID in `key_vaults`; without that list every Key Vault read is refused.
 - **Credential material never printed.**
   Every call asks for JSON output, and output that does not parse as JSON is not shown.
   Fields that hold secret values, key material, tokens or passwords (`SecretAccessKey`, `SessionToken`, `privateKeyData`, `secretText`, `hint`, `password`, names ending in `Token` or `Secret`, and `key` or `value` inside a list of credentials) are removed at any depth.
@@ -2094,6 +2095,7 @@ buckets = ["example-docs-live"]
 tenant = "00000000-0000-0000-0000-000000000000"
 subscriptions = ["00000000-0000-0000-0000-000000000000"]
 storage_accounts = ["exampledocs"]
+key_vaults = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/example-vault"]
 
 [callers]
 repo-hardening-audit = ["aws-iam-list-roles", "aws-iam-get-role", "gcp-wif-pools-list", "az-role-assignment-list"]
@@ -2104,8 +2106,8 @@ A provider the table leaves out cannot be called, a storage target it does not l
 | Provider | Operations |
 |---|---|
 | AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration`, `aws-s3api-get-bucket-policy`, `aws-cloudtrail-describe-trails`, `aws-cloudtrail-get-trail-status`, `aws-cloudtrail-get-event-selectors` (a trail name, or the ARN of a trail in the scope's own account) |
-| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe`, `gcp-logging-sinks-list`, `gcp-logging-buckets-list`, `gcp-logging-exclusions-list`, `gcp-projects-get-ancestors-iam-policy` (the IAM bindings and audit configs of the project and of its folders and organization) |
-| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show`, `az-monitor-diagnostic-settings-list` (a Key Vault, limited to the selected subscription since the policy has no vault list, or a listed storage account or its blob service in that subscription), `az-monitor-diagnostic-settings-subscription-list`, `az-storage-account-show` (a listed storage account; returns the whole account object, network rules included, but no access keys), `az-storage-container-immutability-policy-show` |
+| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe`, `gcp-storage-bucket-get-iam-policy` (a listed bucket), `gcp-logging-sinks-list`, `gcp-logging-buckets-list`, `gcp-logging-exclusions-list`, `gcp-projects-get-ancestors-iam-policy` (the IAM bindings and audit configs of the project and of its folders and organization), `gcp-org-policy-describe-lifetime-extension` (the effective value of the service account credential lifetime extension constraint) |
+| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-ad-app-show`, `az-identity-show`, `az-role-assignment-list`, `az-storage-blob-service-properties-show`, `az-monitor-diagnostic-settings-list` (a Key Vault listed in `key_vaults`, or a listed storage account or its blob service in that subscription), `az-monitor-diagnostic-settings-subscription-list`, `az-storage-account-show` (a listed storage account; returns the whole account object, network rules included, but no access keys), `az-storage-container-immutability-policy-show` |
 
 `vetted-op-cloud list-ops` prints each operation with its parameters.
 The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
@@ -2142,6 +2144,7 @@ A plan names operations and their parameters exactly as single calls take them, 
   It is saved with its exit status, the provider's error code, and its redacted error output.
   The error code is read from the raw error output before redaction cuts it: for AWS the `X` of `An error occurred (X)`, for Google Cloud the status word gcloud prints (`PERMISSION_DENIED`, `NOT_FOUND`) or a `status` or `reason` field, for Azure the `Code` of `ERROR: (Code)`.
   A read that exits 0 with output that is not JSON is saved as a failure with exit `0`, no code, and the dispatcher's own message.
+  When any failure shows an expired or missing login (an error code such as `ExpiredToken` or `UNAUTHENTICATED`, or the CLI's own "log in again" text), stderr ends with the same `log in again in your own terminal: <login command>` line a single call prints.
 
 The saved file:
 

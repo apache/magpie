@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 
 from repo_hardening import cloud_audit, results
-from repo_hardening.cloud.contract import DECIDABLE_MEASURES
+from repo_hardening.cloud.contract import DECIDABLE_MEASURES, Unknown
 
 AWS_FIXTURES = Path(__file__).parent / "cloud" / "fixtures" / "aws"
 WORKFLOWS = Path(__file__).parent / "fixtures" / "cloud_workflows"
@@ -118,32 +118,36 @@ def _answer(
     )
 
 
-def _plan(tmp_path: Path, config: Path, scope: str = ACCOUNT) -> tuple[dict[str, Any], int, Path]:
+def _plan(
+    tmp_path: Path, config: Path, scope: str = ACCOUNT, extra: tuple[str, ...] = ()
+) -> tuple[dict[str, Any], int, Path]:
     out = tmp_path / f"plan-{scope}.json"
     argv = [
         "plan", "--provider", "aws", "--scope", scope, "--config", str(config),
-        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out), *extra,
     ]  # fmt: skip
     summary, code = cloud_audit.run(argv)
     return summary, code, out
 
 
-def _converge(tmp_path: Path, config: Path, scope: str, scenario: str) -> int:
+def _converge(tmp_path: Path, config: Path, scope: str, scenario: str, extra: tuple[str, ...] = ()) -> int:
     responses = _responses(scenario)
     for _ in range(cloud_audit.MAX_ROUNDS + 1):
-        summary, code, plan = _plan(tmp_path, config, scope)
+        summary, code, plan = _plan(tmp_path, config, scope, extra)
         if code != cloud_audit.EXIT_READS_NEEDED:
             return code
         _answer(plan, _saved(tmp_path), summary["save"], responses)
     raise AssertionError("the plan never stopped")
 
 
-def _evaluate(tmp_path: Path, config: Path, project: Path | None = None) -> tuple[dict[str, Any], int, Path]:
+def _evaluate(
+    tmp_path: Path, config: Path, project: Path | None = None, extra: tuple[str, ...] = ()
+) -> tuple[dict[str, Any], int, Path]:
     out = tmp_path / "cloud-result.json"
     argv = [
         "evaluate", "--selection", str(_selection(tmp_path)), "--config", str(config),
         "--saved-dir", str(_saved(tmp_path)), "--repo", REPO,
-        "--project-root", str(project or _project(tmp_path)), "--out", str(out),
+        "--project-root", str(project or _project(tmp_path)), "--out", str(out), *extra,
     ]  # fmt: skip
     summary, code = cloud_audit.run(argv)
     return summary, code, out
@@ -253,9 +257,15 @@ def test_round_limit_reports_not_converged(tmp_path):
     rows = _rows(out)
     # Six rounds of one read each never reach the trail or the bucket reads.
     assert rows["H-CL-13"]["status"] == "UNKNOWN"
-    assert "not read: aws-cloudtrail-describe-trails" in rows["H-CL-13"]["evidence"]
+    assert (
+        "not read: the read plan did not converge (aws-cloudtrail-describe-trails)"
+        in rows["H-CL-13"]["evidence"]
+    )
     assert rows["H-CL-06"]["status"] == "UNKNOWN"
-    assert "not read: aws-s3api-get-bucket-versioning" in rows["H-CL-06"]["evidence"]
+    assert (
+        "not read: the read plan did not converge (aws-s3api-get-bucket-versioning)"
+        in rows["H-CL-06"]["evidence"]
+    )
 
 
 def test_plan_refuses_a_scope_the_configuration_does_not_list(tmp_path):
@@ -498,3 +508,362 @@ def test_every_provider_plans_a_first_round_for_its_scope(tmp_path, provider):
     document = json.loads(out.read_text(encoding="utf-8"))
     assert (document["provider"], document["scope"]) == (provider, scope)
     assert document["reads"]
+
+
+# --- suggest ----------------------------------------------------------------------
+
+AWS_WORKFLOW = """\
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/release/ci-release
+          aws-region: eu-west-1
+"""
+
+
+def _workflow_project(tmp_path: Path, text: str) -> Path:
+    root = tmp_path / "project"
+    folder = root / ".github" / "workflows"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "ci.yml").write_text(text, encoding="utf-8")
+    return root
+
+
+def _suggest(tmp_path: Path, provider: str, text: str) -> tuple[dict[str, Any], int]:
+    root = _workflow_project(tmp_path, text)
+    config = _config(tmp_path, state="unanswered", answered=None)
+    return cloud_audit.run(
+        ["suggest", "--provider", provider, "--config", str(config), "--project-root", str(root)]
+    )
+
+
+def test_suggest_aws_from_role_arn(tmp_path):
+    import tomllib
+
+    summary, code = _suggest(tmp_path, "aws", AWS_WORKFLOW)
+    assert code == 0
+    assert summary["config_block"] == {"accounts": ["123456789012"], "identities": ["ci-release"]}
+    policy = tomllib.loads(summary["policy_table"])
+    assert policy["cloud"]["aws"]["region"] == "eu-west-1"
+    assert policy["cloud"]["aws"]["accounts"] == {}
+    assert "SSO PROFILE" in summary["policy_table"]
+    assert "cloud.aws.sso_profile" in summary["missing"]
+    assert "cloud.aws.storage" in summary["missing"]
+    assert "cloud.aws.iam_users" in summary["missing"]
+    assert summary["grant"] == sorted(cloud_audit.aws.CATALOGUE_OPERATIONS)
+
+
+def test_suggest_leaves_secret_expressions_missing(tmp_path):
+    import tomllib
+
+    text = """\
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: 22222222-2222-2222-2222-222222222222
+"""
+    summary, code = _suggest(tmp_path, "azure", text)
+    assert code == 0
+    assert summary["config_block"] == {"subscriptions": ["22222222-2222-2222-2222-222222222222"]}
+    assert "cloud.azure.identities" in summary["missing"]
+    assert "cloud.azure.tenant" in summary["missing"]
+    assert "secrets" not in json.dumps(summary["config_block"])
+    policy = tomllib.loads(summary["policy_table"])
+    assert "tenant" not in policy["cloud"]["azure"]
+    assert policy["cloud"]["azure"]["subscriptions"] == ["22222222-2222-2222-2222-222222222222"]
+
+
+def test_suggest_gcp_and_azure_literals(tmp_path):
+    import tomllib
+
+    gcp = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/my-project-123/locations/global/workloadIdentityPools/p/providers/g
+          service_account: ci@my-project-123.iam.gserviceaccount.com
+"""
+    summary, _ = _suggest(tmp_path, "gcp", gcp)
+    assert summary["config_block"] == {
+        "projects": ["my-project-123"],
+        "identities": ["ci@my-project-123.iam.gserviceaccount.com"],
+    }
+    assert "cloud.gcp.impersonate" in summary["missing"]
+    assert tomllib.loads(summary["policy_table"])["cloud"]["gcp"]["projects"] == ["my-project-123"]
+    assert summary["grant"] == sorted(cloud_audit.gcp.CATALOGUE_OPERATIONS)
+
+    azure = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: 11111111-2222-3333-4444-555555555555
+          tenant-id: 33333333-2222-3333-4444-555555555555
+          subscription-id: 22222222-2222-3333-4444-555555555555
+"""
+    summary, _ = _suggest(tmp_path, "azure", azure)
+    assert summary["config_block"] == {
+        "subscriptions": ["22222222-2222-3333-4444-555555555555"],
+        "tenant": "33333333-2222-3333-4444-555555555555",
+        "identities": ["11111111-2222-3333-4444-555555555555"],
+    }
+    assert tomllib.loads(summary["policy_table"])["cloud"]["azure"]["tenant"].startswith("33333333")
+
+
+def test_suggest_gcp_project_number_is_missing_not_a_project(tmp_path):
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/123456789/locations/global/workloadIdentityPools/p/providers/g
+"""
+    summary, _ = _suggest(tmp_path, "gcp", text)
+    assert "projects" not in summary["config_block"]
+    assert "cloud.gcp.projects" in summary["missing"]
+
+
+def test_suggest_treats_workflow_values_as_data(tmp_path):
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "arn:aws:iam::12345:role/x\\"]\\n[evil]"
+          aws-region: "us-east-1\\"\\n[evil]"
+"""
+    summary, _ = _suggest(tmp_path, "aws", text)
+    assert summary["config_block"] == {}
+    assert "[evil]" not in summary["policy_table"]
+    assert "cloud.aws.accounts" in summary["missing"]
+    assert "cloud.aws.identities" in summary["missing"]
+
+
+def test_suggest_policy_table_always_parses(tmp_path):
+    import tomllib
+
+    for provider in cloud_audit.PROVIDERS:
+        summary, code = _suggest(tmp_path, provider, "on: push\njobs: {}\n")
+        assert code == 0
+        tomllib.loads(summary["policy_table"])
+        assert summary["missing"]
+
+
+def test_suggest_refuses_a_missing_config(tmp_path):
+    root = _workflow_project(tmp_path, AWS_WORKFLOW)
+    summary, code = cloud_audit.run(
+        ["suggest", "--provider", "aws", "--config", str(tmp_path / "nope.json"), "--project-root", str(root)]
+    )
+    assert code == 1
+    assert summary["ok"] is False
+
+
+def test_suggest_accepts_ascii_digits_only(tmp_path):
+    arabic = "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669\u0660\u0661\u0662"
+    text = AWS_WORKFLOW.replace("123456789012", arabic)
+    summary, _ = _suggest(tmp_path, "aws", text)
+    assert "accounts" not in summary["config_block"]
+    assert "cloud.aws.accounts" in summary["missing"]
+    assert arabic not in summary["policy_table"]
+
+
+def test_toml_string_escapes_and_refuses_control_characters():
+    import tomllib
+
+    for value in ("plain", 'a"b', "a\\b", 'x" = "y', "ünï"):
+        assert tomllib.loads(f"k = {cloud_audit.toml_string(value)}")["k"] == value
+    for value in ("a\nb", "a\x00b", "a\x7fb", "a\tb"):
+        with pytest.raises(cloud_audit.CloudAuditError):
+            cloud_audit.toml_string(value)
+
+
+def test_suggest_gcp_project_from_a_service_account_email_alone_is_a_hint(tmp_path):
+    import tomllib
+
+    text = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          service_account: ci@my-project-123.iam.gserviceaccount.com
+"""
+    summary, _ = _suggest(tmp_path, "gcp", text)
+    assert "projects" not in summary["config_block"]
+    assert "cloud.gcp.projects" in summary["missing"]
+    assert "projects" not in tomllib.loads(summary["policy_table"])["cloud"]["gcp"]
+    assert "my-project-123" in summary["policy_table"]
+
+
+def test_cloud_logins_differing_only_in_inputs_are_equal_and_hash_equal():
+    from repo_hardening.cloud_workflows import CloudLogin
+
+    one = CloudLogin("aws", "a.yml:1", None, None, None, inputs={"role-to-assume": "x"})
+    two = CloudLogin("aws", "a.yml:1", None, None, None, inputs={"role-to-assume": "y"})
+    assert one == two
+    assert hash(one) == hash(two)
+
+
+# --- Azure identities and Key Vaults from the configuration -----------------------
+
+AZ_SUB = "00000000-0000-0000-0000-000000000000"
+AZ_APP = "11111111-2222-3333-4444-555555555555"
+AZ_VAULT = (
+    f"/subscriptions/{AZ_SUB}/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/Acme-Widget-KV"
+)
+
+
+def _azure_config(tmp_path: Path, block: dict[str, Any]) -> Path:
+    cloud = {
+        "iac": None,
+        "aws": None,
+        "gcp": None,
+        "azure": {"subscriptions": [AZ_SUB], "storage": [], **block},
+    }
+    config = {"cloud": cloud, "cloud_state": "providers", "cloud_answered": None}
+    return _write(
+        tmp_path / "azure-config.json", {"ok": True, "config": config, "errors": [], "warnings": []}
+    )
+
+
+def test_azure_mapping_identities_are_resolved_through_catalogue_reads(tmp_path):
+    identities = [
+        {"client_id": AZ_APP, "kind": "app"},
+        {"name": "ci-mi", "kind": "managed-identity", "resource_group": "rg-ci"},
+    ]
+    config = _azure_config(
+        tmp_path, {"identities": identities, "storage": ["https://acmelive.blob.core.windows.net/x"]}
+    )
+    out = tmp_path / "plan.json"
+    argv = [
+        "plan", "--provider", "azure", "--scope", AZ_SUB, "--config", str(config),
+        "--saved-dir", str(_saved(tmp_path)), "--repo", REPO, "--out", str(out),
+    ]  # fmt: skip
+    summary, code = cloud_audit.run(argv)
+    assert code == cloud_audit.EXIT_READS_NEEDED, summary
+    reads = json.loads(out.read_text(encoding="utf-8"))["reads"]
+    asked = {(read["op"], tuple(sorted(read["params"].items()))) for read in reads}
+    assert ("az-ad-app-show", (("client_id", AZ_APP),)) in asked
+    assert ("az-identity-show", (("identity", "ci-mi"), ("resource_group", "rg-ci"))) in asked
+    assert ("az-storage-account-show", (("storage_account", "acmelive"),)) in asked
+
+
+def test_azure_string_identities_keep_their_meaning(tmp_path):
+    config_data = {"cloud": {"azure": {"identities": [AZ_APP]}}}
+    runner = cloud_audit.ReplayRunner(cloud_audit.SavedReads.load([], "azure", AZ_SUB), "azure")
+    adapter = cloud_audit.build_adapter("azure", AZ_SUB, config_data, runner)
+    found = adapter.discover_ci_identities(REPO)
+    # No mapping entry, so no identity read: only the federated-credential read is asked.
+    assert {op for op, _ in runner.missing} == {"az-ad-app-federated-credential-list"}
+    assert isinstance(found, Unknown)  # the federated credentials were not saved
+    assert isinstance(adapter, cloud_audit.AzureAdapter)
+    spec = adapter._identities[AZ_APP]
+    assert (spec.id, spec.display_name, spec.kind, spec.assignee) == (AZ_APP, AZ_APP, "app", "")
+
+
+def test_suggest_azure_asks_for_key_vault_resource_ids_and_grants_the_new_reads(tmp_path):
+    azure_workflow = f"""\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: {AZ_APP}
+          tenant-id: 33333333-2222-3333-4444-555555555555
+          subscription-id: 22222222-2222-3333-4444-555555555555
+"""
+    summary, _ = _suggest(tmp_path, "azure", azure_workflow)
+    assert "cloud.azure.key_vaults" in summary["missing"]
+    assert "Key Vault resource IDs" in summary["policy_table"]
+    assert {"az-ad-app-show", "az-identity-show"} <= set(summary["grant"])
+
+
+def test_suggest_azure_drafts_configured_key_vaults_into_the_policy(tmp_path):
+    import tomllib
+
+    root = _workflow_project(tmp_path, "on: push\njobs: {}\n")
+    config = _azure_config(tmp_path, {"key_vaults": [AZ_VAULT]})
+    summary, code = cloud_audit.run(
+        ["suggest", "--provider", "azure", "--config", str(config), "--project-root", str(root)]
+    )
+    assert code == 0
+    assert "cloud.azure.key_vaults" not in summary["missing"]
+    assert tomllib.loads(summary["policy_table"])["cloud"]["azure"]["key_vaults"] == [AZ_VAULT.lower()]
+
+
+def test_suggest_azure_emits_every_configured_vault_lower_cased(tmp_path):
+    import tomllib
+
+    lowered = AZ_VAULT.replace("resourceGroups", "resourcegroups").replace(
+        "Microsoft.KeyVault", "microsoft.keyvault"
+    )
+    second = AZ_VAULT.replace("Acme-Widget-KV", "Other-KV")
+    root = _workflow_project(tmp_path, "on: push\njobs: {}\n")
+    config = _azure_config(tmp_path, {"key_vaults": [lowered, second]})
+    summary, _ = cloud_audit.run(
+        ["suggest", "--provider", "azure", "--config", str(config), "--project-root", str(root)]
+    )
+    assert "cloud.azure.key_vaults" not in summary["missing"]
+    assert tomllib.loads(summary["policy_table"])["cloud"]["azure"]["key_vaults"] == [
+        lowered.lower(),
+        second.lower(),
+    ]
+
+
+def test_azure_storage_targets_are_account_names_lower_cased_and_unique():
+    block = {
+        "storage": [
+            "https://AcmeLive.blob.core.windows.net/a",
+            "https://acmelive.blob.core.windows.net/b",
+            "https://other.example/x",
+        ]
+    }
+    assert cloud_audit._storage_targets("azure", block) == ("acmelive", "https://other.example/x")
+
+
+def test_suggest_azure_storage_accounts_agree_with_the_adapter(tmp_path):
+    import tomllib
+
+    root = _workflow_project(tmp_path, "on: push\njobs: {}\n")
+    storage = [
+        "https://AcmeLive.blob.core.windows.net/a",
+        "https://ACMELIVE.blob.core.windows.net/b",
+        "https://other.example/x",
+    ]
+    config = _azure_config(tmp_path, {"storage": storage})
+    summary, _ = cloud_audit.run(
+        ["suggest", "--provider", "azure", "--config", str(config), "--project-root", str(root)]
+    )
+    assert tomllib.loads(summary["policy_table"])["cloud"]["azure"]["storage_accounts"] == ["acmelive"]
+    only_bad = _azure_config(tmp_path, {"storage": ["https://other.example/x"]})
+    summary, _ = cloud_audit.run(
+        ["suggest", "--provider", "azure", "--config", str(only_bad), "--project-root", str(root)]
+    )
+    assert "# storage_accounts = SUPPLY THIS" in summary["policy_table"]

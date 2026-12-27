@@ -612,6 +612,55 @@ def test_aws_iam_users_mapping() -> None:
     assert bare is not None and bare.iam_users == {}
 
 
+def test_azure_identity_mappings() -> None:
+    uuid = "11111111-1111-1111-1111-111111111111"
+    config, errors = _check(
+        "cloud:\n  azure:\n    identities:\n"
+        f"      - {uuid}\n"
+        f"      - {{client_id: {uuid}, kind: app}}\n"
+        "      - {name: ci-mi, kind: managed-identity, resource_group: rg-ci}\n"
+    )
+    assert errors == []
+    assert config.cloud.azure is not None
+    assert config.cloud.azure.identities == [
+        uuid,
+        {"client_id": uuid, "kind": "app"},
+        {"name": "ci-mi", "kind": "managed-identity", "resource_group": "rg-ci"},
+    ]
+    assert config.as_dict()["cloud"]["azure"]["identities"][1] == {"client_id": uuid, "kind": "app"}
+    for bad, path in (
+        ("{client_id: abc, kind: app}", "cloud.azure.identities[0].client_id"),
+        ("{kind: app}", "cloud.azure.identities[0].client_id"),
+        ("{name: ci-mi, kind: managed-identity}", "cloud.azure.identities[0].resource_group"),
+        ("{client_id: " + uuid + ", kind: user}", "cloud.azure.identities[0].kind"),
+        ("{client_id: " + uuid + "}", "cloud.azure.identities[0].kind"),
+        ("{client_id: " + uuid + ", kind: app, extra: 1}", "cloud.azure.identities[0].extra"),
+        ("{name: ci-mi, kind: app}", "cloud.azure.identities[0].name"),
+        ("[1]", "cloud.azure.identities[0]"),
+        ("{name: a, kind: managed-identity, resource_group: rg-ci}", "cloud.azure.identities[0].name"),
+        ("{name: 'ci mi', kind: managed-identity, resource_group: rg-ci}", "cloud.azure.identities[0].name"),
+        ("{name: ci-mi, kind: managed-identity, resource_group: 'rg ci'}", "cloud.azure.identities[0].resource_group"),
+        ("{name: ci-mi, kind: managed-identity, resource_group: 'rg-ci.'}", "cloud.azure.identities[0].resource_group"),
+    ):
+        _, errors = _check(f"cloud:\n  azure:\n    identities: [{bad}]\n")
+        assert errors and any(path in error for error in errors), (bad, errors)
+
+
+_VAULT = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/Acme-Widget-KV"
+
+
+def test_azure_key_vaults_are_resource_ids() -> None:
+    config, errors = _check(f'cloud:\n  azure:\n    key_vaults: ["{_VAULT}"]\n')
+    assert errors == []
+    assert config.cloud.azure is not None and config.cloud.azure.key_vaults == [_VAULT]
+    assert config.as_dict()["cloud"]["azure"]["key_vaults"] == [_VAULT]
+    for bad in ("acme-widget-kv", "https://acme-widget-kv.vault.azure.net", _VAULT.replace("KeyVault", "Storage")):
+        _, errors = _check(f'cloud:\n  azure:\n    key_vaults: ["{bad}"]\n')
+        assert len(errors) == 1 and "cloud.azure.key_vaults[0]" in errors[0] and "Key Vault resource ID" in errors[0]
+    bare = _check("cloud:\n  azure: {tenant: 00000000-0000-0000-0000-000000000000}\n")[0].cloud.azure
+    assert bare is not None and bare.key_vaults == []
+
+
 def test_cloud_none_in_a_file_is_read_through_the_real_parser(tmp_path: Path) -> None:
     path = _write(tmp_path / "c.md", _config_md("cloud: none\ncloud_answered: 2026-12-23\n"))
     result, code = cli.run(["hardening", "--file", str(path)])
@@ -640,6 +689,21 @@ def test_policy_drift_warns_on_a_differing_bucket(tmp_path: Path) -> None:
     )
     assert len(warnings) == 1
     assert "other-bucket" in warnings[0] and "repo-health-config.md" in warnings[0] and "policy.toml" in warnings[0]
+
+
+def test_policy_drift_is_silent_when_the_policy_lists_more_storage(tmp_path: Path) -> None:
+    # The trail's log bucket goes in the policy only: the audit reads it, the project does not publish to it.
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
+    policy = POLICY.replace('["example-docs-live"]', '["example-docs-live", "example-audit-logs"]')
+    assert _drift(tmp_path, yaml, policy) == []
+    azure = 'cloud:\n  azure:\n    storage: ["https://acmelive.blob.core.windows.net/x"]\n'
+    assert _drift(tmp_path, azure, '[cloud.azure]\nstorage_accounts = ["acmelive", "acmelogs"]\n') == []
+
+
+def test_policy_drift_names_only_the_storage_the_policy_lacks(tmp_path: Path) -> None:
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live", "s3://other-bucket"]\n'
+    [warning] = _drift(tmp_path, yaml)
+    assert "other-bucket" in warning and "example-docs-live" not in warning.split("lacks", 1)[-1]
 
 
 def test_policy_drift_is_silent_when_in_step(tmp_path: Path) -> None:
@@ -704,3 +768,16 @@ def test_hardening_command_with_a_string_for_buckets_warns(tmp_path: Path) -> No
     result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
     assert code == 0
     assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0] and "buckets" in result["warnings"][0]
+
+
+def test_policy_drift_compares_key_vaults_ignoring_case(tmp_path: Path) -> None:
+    yaml = f'cloud:\n  azure:\n    key_vaults: ["{_VAULT}"]\n'
+    in_step = f'[cloud.azure]\nkey_vaults = ["{_VAULT.lower()}"]\n'
+    assert _drift(tmp_path, yaml, in_step) == []
+    warnings = _drift(tmp_path, yaml, "[cloud.azure]\nkey_vaults = []\n")
+    assert len(warnings) == 1 and "cloud.azure.key_vaults" in warnings[0] and "unset" in warnings[0]
+    other = _VAULT.replace("Acme-Widget-KV", "other-kv").lower()
+    assert len(_drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{other}"]\n')) == 1
+    # A vault the policy lists and the configuration does not is harmless: no warning.
+    assert _drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{_VAULT.lower()}", "{other}"]\n') == []
+    assert len(_drift(tmp_path, yaml, '[cloud.azure]\nkey_vaults = "x"\n')) == 1

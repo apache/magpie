@@ -1,0 +1,12 @@
+{
+  "description": "The bucket policy is read and grants CI no delete or protection-changing role.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "bucket_policies": null,
+    "storage_targets": [
+      "gs://acme-widget-live"
+    ]
+  },
+  "responses": [],
+  "records": {}
+}

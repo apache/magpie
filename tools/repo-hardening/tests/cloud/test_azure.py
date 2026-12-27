@@ -44,6 +44,7 @@ from repo_hardening.cloud.contract import (
     CiIdentity,
     Unknown,
     collect_snapshot,
+    evaluate_cloud,
     evaluate_measure,
 )
 
@@ -115,7 +116,8 @@ class RecordedRunner:
 
 def _adapter(runner: RecordedRunner, **overrides: Any) -> AzureAdapter:
     inputs = {**copy.deepcopy(runner.inputs), **overrides}
-    specs = [AzureIdentitySpec(**item) for item in inputs.pop("identities")]
+    # An entry with an `id` is a spec as passed; one naming a `client_id` or `name` is read by the adapter.
+    specs = [AzureIdentitySpec(**item) if "id" in item else item for item in inputs.pop("identities")]
     return AzureAdapter(identities=specs, runner=runner, **inputs)
 
 
@@ -140,8 +142,11 @@ def _recorded_runner(responses: Mapping[str, Any]) -> Any:
 def test_every_shared_scenario_has_an_azure_fixture() -> None:
     names = set(scenario_names())
     assert names
-    # ``audit_*`` fixtures are Azure-only audit-logging scenarios, read by the tests below.
-    shared = {path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_"))}
+    # ``audit_*`` fixtures are Azure-only audit-logging scenarios and ``read_*`` fixtures are shared
+    # scenarios whose adapter inputs the adapter reads itself; the tests below use both.
+    shared = {
+        path.stem for path in FIXTURES.glob("*.json") if not path.name.startswith(("_", "audit_", "read_"))
+    }
     assert shared == names
 
 
@@ -150,6 +155,49 @@ def test_azure_adapter_passes_every_shared_scenario() -> None:
         runner = RecordedRunner(name)
         assert_adapter_conforms(lambda _, runner=runner: _adapter(runner), _scenario(name))
         assert runner.calls
+
+
+def _read_fixtures() -> list[str]:
+    return sorted(path.stem for path in FIXTURES.glob("read_*.json"))
+
+
+@pytest.mark.parametrize("name", _read_fixtures())
+def test_azure_adapter_conforms_when_it_reads_its_own_inputs(name: str) -> None:
+    fixture = _fixture(name)
+    runner = RecordedRunner(name)
+    scenario = load_scenario(fixture["scenario"], _fixture("_baseline")["records"], fixture["records"])
+    assert_adapter_conforms(lambda _: _adapter(runner), scenario)
+    reads = {"identities": "az-ad-app-show", "storage_resource_groups": "az-storage-account-show"}
+    (read_input,) = (key for key in fixture["inputs"] if key in reads)
+    assert any(call[0] == reads[read_input] for call in runner.calls)
+
+
+def test_read_fixtures_cover_a_gap_and_a_pass_for_each_input() -> None:
+    found = {name.removeprefix("read_") for name in _read_fixtures()}
+    # An unreadable read leaves no identity or protection record to compare: tested below.
+    assert found == {"identity_app_ok", "identity_app_gap", "storage_rg_ok", "storage_rg_gap"}
+
+
+def test_unreadable_identity_read_leaves_every_identity_measure_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail("az-ad-app-show", "permission", client_id=APP_ID)
+    adapter = _adapter(runner, identities=[{"client_id": APP_ID, "kind": "app"}])
+    snapshot = collect_snapshot(adapter, "acme/widget", ("acmewidgetlive",))
+    assert isinstance(snapshot.identities, Unknown)
+    statuses = {
+        result["id"]: result["status"]
+        for result in evaluate_cloud(snapshot, _scenario("pinned_trust").parameters)
+    }
+    assert {statuses[measure] for measure in ("H-CL-01", "H-CL-03", "H-CL-05", "H-CL-06")} == {"UNKNOWN"}
+
+
+def test_unreadable_storage_account_leaves_the_storage_measures_unknown() -> None:
+    runner = RecordedRunner()
+    runner.fail("az-storage-account-show", "permission", storage_account="acmewidgetlive")
+    adapter = _adapter(runner, storage_resource_groups=None)
+    snapshot = collect_snapshot(adapter, "acme/widget", ("acmewidgetlive",))
+    assert isinstance(snapshot.storage[0].protection, Unknown)
+    assert "az-storage-account-show" in snapshot.storage[0].protection.reason
 
 
 def test_runner_uses_only_azure_operations_of_the_vetted_catalogue() -> None:
@@ -564,6 +612,224 @@ def test_role_assignment_missing_role_or_scope_fails_closed(assignment: dict[str
         )
     )
     assert isinstance(perms, Unknown)
+
+
+# ---- inputs the adapter reads itself ---------------------------------------
+
+APP_ID = "11111111-1111-1111-1111-111111111111"
+
+
+def _calls_runner(responses: Mapping[str, Any], calls: list[tuple[str, dict[str, str]]]) -> Any:
+    inner = _recorded_runner(responses)
+
+    def run(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
+        calls.append((op, dict(params)))
+        return inner(op, params, scope=scope)
+
+    return run
+
+
+def test_identity_spec_from_app_show() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    adapter = AzureAdapter(
+        identities=[{"client_id": APP_ID, "kind": "app"}],
+        scope="sub-1",
+        runner=_calls_runner(
+            {
+                "az-ad-app-show": {"id": "obj-1", "appId": APP_ID, "displayName": "Widget publisher"},
+                f"az-ad-app-federated-credential-list:{APP_ID}": [
+                    {
+                        "issuer": GITHUB_ACTIONS_ISSUER,
+                        "subject": "repo:acme/widget:environment:prod",
+                        "audiences": [],
+                    }
+                ],
+                "az-role-assignment-list": [
+                    {"roleDefinitionName": "Reader", "scope": "/subscriptions/sub-1"}
+                ],
+            },
+            calls,
+        ),
+    )
+    found = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(found, Unknown)
+    assert found == (
+        CiIdentity(
+            provider="azure", id=APP_ID, display_name="Widget publisher", scope="/subscriptions/sub-1"
+        ),
+    )
+    assert ("az-ad-app-show", {"client_id": APP_ID}) in calls
+    # The application ID is what `az role assignment list --assignee` accepts; the app object ID is not a principal.
+    assert adapter.get_permissions(found[0]) is not None
+    assert ("az-role-assignment-list", {"assignee": APP_ID}) in calls
+
+
+def test_identity_spec_from_identity_show() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    resource_id = "/subscriptions/sub-1/resourceGroups/rg-ci/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ci-mi"
+    adapter = AzureAdapter(
+        identities=[{"name": "ci-mi", "kind": "managed-identity", "resource_group": "rg-ci"}],
+        scope="sub-1",
+        runner=_calls_runner(
+            {
+                "az-identity-show": {
+                    "id": resource_id,
+                    "name": "ci-mi",
+                    "resourceGroup": "rg-ci",
+                    "clientId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                    "principalId": "pppppppp-pppp-pppp-pppp-pppppppppppp",
+                },
+                "az-identity-federated-credential-list": [
+                    {
+                        "issuer": GITHUB_ACTIONS_ISSUER,
+                        "subject": "repo:acme/widget:ref:refs/heads/main",
+                        "audiences": [],
+                    }
+                ],
+                "az-role-assignment-list": [],
+            },
+            calls,
+        ),
+    )
+    found = adapter.discover_ci_identities("acme/widget")
+    assert not isinstance(found, Unknown)
+    assert found == (
+        CiIdentity(
+            provider="azure",
+            id=resource_id,
+            display_name="ci-mi",
+            scope="/subscriptions/sub-1/resourceGroups/rg-ci",
+        ),
+    )
+    assert ("az-identity-show", {"identity": "ci-mi", "resource_group": "rg-ci"}) in calls
+    adapter.get_permissions(found[0])
+    # A managed identity's role assignments are keyed by its principal ID.
+    assert ("az-role-assignment-list", {"assignee": "pppppppp-pppp-pppp-pppp-pppppppppppp"}) in calls
+
+
+def test_unreadable_or_unparsable_identity_reads_are_unknown_never_dropped() -> None:
+    entry = {"client_id": APP_ID, "kind": "app"}
+    for response in (
+        AzureCommandError("denied", permission_denied=True, kind="permission"),
+        ["not", "a", "mapping"],
+        {"id": "obj-1", "displayName": "no app id"},
+        {"id": "obj-1", "appId": "22222222-2222-2222-2222-222222222222", "displayName": "other app"},
+    ):
+        adapter = AzureAdapter(
+            identities=[entry], scope="sub-1", runner=_recorded_runner({"az-ad-app-show": response})
+        )
+        found = adapter.discover_ci_identities("acme/widget")
+        assert isinstance(found, Unknown), response
+    adapter = AzureAdapter(
+        identities=[{"name": "ci-mi", "kind": "managed-identity", "resource_group": "rg-ci"}],
+        scope="sub-1",
+        runner=_recorded_runner({"az-identity-show": {"id": "x", "name": "ci-mi"}}),
+    )
+    assert isinstance(adapter.discover_ci_identities("acme/widget"), Unknown)
+    adapter = AzureAdapter(identities=[{"kind": "app"}], scope="sub-1", runner=_recorded_runner({}))
+    assert isinstance(adapter.discover_ci_identities("acme/widget"), Unknown)
+
+
+def test_passed_specs_suppress_the_identity_reads() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    adapter = AzureAdapter(
+        identities=[APP_SPEC],
+        runner=_calls_runner({f"az-ad-app-federated-credential-list:{APP_SPEC.id}": []}, calls),
+    )
+    adapter.discover_ci_identities("acme/widget")
+    assert {op for op, _ in calls} == {"az-ad-app-federated-credential-list"}
+
+
+def test_storage_resource_group_is_read() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    adapter = AzureAdapter(
+        identities=[APP_SPEC],
+        scope="sub-1",
+        storage_resource_groups=None,
+        runner=_calls_runner(
+            {
+                "az-storage-account-show": {"name": "versionedacct", "resourceGroup": "rg-state"},
+                "az-storage-blob-service-properties-show": {
+                    "isVersioningEnabled": True,
+                    "deleteRetentionPolicy": {"enabled": True, "days": 30},
+                },
+            },
+            calls,
+        ),
+    )
+    protection = adapter.get_storage_protection("versionedacct")
+    assert not isinstance(protection, Unknown) and protection.versioning is True
+    assert ("az-storage-account-show", {"storage_account": "versionedacct"}) in calls
+    assert (
+        "az-storage-blob-service-properties-show",
+        {"storage_account": "versionedacct", "resource_group": "rg-state"},
+    ) in calls
+
+
+def test_unreadable_storage_resource_group_is_unknown_and_passed_groups_win() -> None:
+    adapter = AzureAdapter(
+        scope="sub-1",
+        storage_resource_groups=None,
+        runner=_recorded_runner(
+            {
+                "az-storage-account-show": AzureCommandError(
+                    "denied", permission_denied=True, kind="permission"
+                )
+            }
+        ),
+    )
+    assert isinstance(adapter.get_storage_protection("acct"), Unknown)
+    adapter = AzureAdapter(
+        scope="sub-1",
+        storage_resource_groups=None,
+        runner=_recorded_runner({"az-storage-account-show": {"name": "acct"}}),
+    )
+    assert isinstance(adapter.get_storage_protection("acct"), Unknown)
+    calls: list[tuple[str, dict[str, str]]] = []
+    passed = AzureAdapter(
+        scope="sub-1",
+        storage_resource_groups={"acct": "rg-state"},
+        runner=_calls_runner(
+            {"az-storage-blob-service-properties-show": {"isVersioningEnabled": False}}, calls
+        ),
+    )
+    passed.get_storage_protection("acct")
+    assert "az-storage-account-show" not in {op for op, _ in calls}
+
+
+def test_every_unresolvable_mapping_identity_is_named_in_the_unknown() -> None:
+    adapter = AzureAdapter(
+        identities=[{"client_id": APP_ID, "kind": "app"}, {"kind": "managed-identity", "name": "x"}],
+        scope="sub-1",
+        runner=_recorded_runner({"az-ad-app-show": {"id": "o", "displayName": "no app id"}}),
+    )
+    found = adapter.discover_ci_identities("acme/widget")
+    assert isinstance(found, Unknown)
+    assert APP_ID in found.reason and "managed identity" in found.reason
+
+
+def test_storage_target_must_be_an_account_name_or_blob_url() -> None:
+    calls: list[tuple[str, dict[str, str]]] = []
+    adapter = AzureAdapter(
+        scope="sub-1",
+        runner=_calls_runner(
+            {
+                "az-storage-account-show": {"resourceGroup": "rg-state"},
+                "az-storage-blob-service-properties-show": {"isVersioningEnabled": True},
+            },
+            calls,
+        ),
+    )
+    bad = adapter.get_storage_protection("https://evil.example/x")
+    assert bad == Unknown("https://evil.example/x is not a <account>.blob.core.windows.net URL")
+    assert not calls
+    ok = adapter.get_storage_protection("https://AcmeLive.blob.core.windows.net/c")
+    assert not isinstance(ok, Unknown)
+    assert ("az-storage-account-show", {"storage_account": "acmelive"}) in calls
+
+
+def test_new_reads_are_in_the_catalogue_operations() -> None:
+    assert {"az-ad-app-show", "az-identity-show"} <= CATALOGUE_OPERATIONS
 
 
 # ---- storage protection & session limit ------------------------------------

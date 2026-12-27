@@ -1,0 +1,43 @@
+{
+  "description": "The bucket policy read is denied, so what CI can do to the bucket is unknown.",
+  "scenario": "pinned_trust",
+  "inputs": {
+    "bucket_policies": null,
+    "storage_targets": [
+      "gs://acme-widget-live"
+    ]
+  },
+  "responses": [
+    {
+      "operation": "gcp-storage-bucket-get-iam-policy",
+      "params": {
+        "gcs_bucket": "acme-widget-live"
+      },
+      "error": {
+        "kind": "permission",
+        "message": "ERROR: (gcloud.storage.buckets.get-iam-policy) HTTPError 403"
+      }
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.wildcard_write": {
+        "unknown": "IAM policy of bucket acme-widget-live could not be read: permission denied"
+      },
+      "records.storage.0.protection.ci_can_delete_versions": {
+        "unknown": "IAM policy of bucket acme-widget-live could not be read: permission denied"
+      },
+      "records.storage.0.protection.ci_can_change_protection": {
+        "unknown": "IAM policy of bucket acme-widget-live could not be read: permission denied"
+      },
+      "records.identities.0.permissions.grants": {
+        "unknown": "IAM policy of bucket acme-widget-live could not be read: permission denied"
+      }
+    },
+    "unknown": {
+      "H-CL-03": "IAM policy of bucket acme-widget-live could not be read: permission denied",
+      "H-CL-04": "IAM policy of bucket acme-widget-live could not be read: permission denied",
+      "H-CL-06": "IAM policy of bucket acme-widget-live could not be read: permission denied"
+    }
+  }
+}
