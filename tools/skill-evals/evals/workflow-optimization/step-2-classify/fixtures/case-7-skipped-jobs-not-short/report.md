@@ -4,7 +4,6 @@
 Repository: `apache/example-codec` (ASF).
 
 `.github/workflows/ci.yml` has jobs `test`, `fuzz-lexer`, `fuzz-parser` and `fuzz-writer`, each compiling the crate with its own checkout and toolchain setup, all with `timeout-minutes: 45`, and `Swatinem/rust-cache` in every job.
-The three fuzz jobs have `if: contains(github.event.pull_request.labels.*.name, 'fuzz')`; few pull requests carry that label.
 It runs on `pull_request` with `paths-ignore: ['docs/**', '**.md']` and on `push` to `main` (no merge queue), with a concurrency group cancelling pull request runs.
 
 `.asf.yaml` lists no required status checks.
