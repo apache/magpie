@@ -254,6 +254,11 @@ a download piped into a shell is not something the guards can read, and passes.
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
 backslash) is refused when it names `git` or `gh` as a word
 (`agent-guard[parse]`): the guards cannot see what it runs.
+So is one with a quote or an unbalanced `[` or `]` written directly in arithmetic (`$((…))`),
+or with a single quote around more than plain text in a double-quoted `${…}`
+(other than in the word of `${x:-word}` and its like), a subscript (`${a[…]}`, `a[…]=1`),
+an offset (`${x:offset}`), `${x@…}` or `${x/pattern/}`,
+since shells do not agree on what such a quote hides, or run a substitution inside it.
 Quotes and backslashes are removed before that check, as bash removes them,
 so `g'i't` and `"g"h` count as `git` and `gh`; such a line holding `$`, a
 backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
