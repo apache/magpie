@@ -295,6 +295,9 @@ Known limits of the cloud audit-logging reads:
 - An AWS trail that delivers to a bucket in another account is UNKNOWN with no owner named.
 - The audit reads only the log storage the vetted-ops policy lists: the AWS trail's bucket in `[cloud.aws] buckets`, the Azure log storage account in `[cloud.azure] storage_accounts`; an unlisted one is UNKNOWN.
 - On AWS the audit reads the bucket policy of the trail's log bucket only, not of the buckets it publishes to: a statement that lets a CI identity delete objects, change the bucket policy or change the lifecycle rules is a GAP, no policy adds no grant, and an unreadable one is UNKNOWN.
+- On Google Cloud the audit reads the organization and folder IAM policies, each log or storage bucket's IAM policy and the service account credential lifetime constraint itself.
+  The lifetime read needs the impersonated service account to be able to read organization policy (`orgpolicy.policy.get`); without it, or for a constraint shape the audit does not recognise (including the v2 `spec.rules` form), the lifetime is UNKNOWN.
+  A bucket whose IAM policy cannot be read leaves UNKNOWN only the checks that use that bucket.
 - On Google Cloud the CI-permission checks map a fixed list of predefined roles to the permissions that can disable the logging.
   A custom role is UNKNOWN, and other predefined roles that hold those permissions, such as folder-level IAM roles, are not recognised yet.
 - On Azure the role-assignment read includes assignments inherited from management groups, so a CI role assigned above the subscription counts; the CI-permission checks still map only a fixed list of built-in roles, and a custom role is UNKNOWN.

@@ -29,7 +29,7 @@
 
 # Cloud audit wiring: the hardening audit runs the cloud checks
 
-**Status:** accepted; built for AWS; Google Cloud and Azure inputs outstanding.
+**Status:** accepted; built.
 
 ## Intent
 
@@ -262,6 +262,12 @@ The constructor arguments stay, so the recorded conformance fixtures keep workin
 - **`s3:PutLifecycleConfiguration`** counts in the identity-policy check too, and the apply recipe denies it, so a lifecycle change cannot shorten retention.
 - **Exit codes.** `plan` exits 0 complete, 10 reads needed, 11 not converged (the round limit, or a round that answered none of the reads asked for); `evaluate` exits 12 while the question is unanswered, so the audit cannot mistake it for a result.
 - **Unlisted providers.** A login to a provider the configuration does not list is reported under `notes` and offered the guided setup, not treated as a contradiction.
+- **Google Cloud: unrecognised shapes are UNKNOWN.** A lifetime constraint in the v2 `spec.rules` form, a deny-only list or an empty `listPolicy` is UNKNOWN rather than guessed, as is an ancestor of an unexpected type.
+- **Google Cloud: bucket reads fail narrowly.** A failed bucket IAM read leaves UNKNOWN only the checks that use that bucket, and a path-style storage target counts for its bucket.
+- **Google Cloud: the lifetime read needs `orgpolicy.policy.get`.** The impersonated service account must be able to read organization policy; the Google Cloud login steps say so.
+- **Azure: storage targets are account names.** A storage target reaches the adapter as an account name, and a non-blob endpoint is UNKNOWN, because the resource group is read from the account.
+- **Azure: vault IDs are matched without regard to case,** in the policy and in the drift check, because Azure resource IDs are case-insensitive.
+- **Azure: `az-ad-app-show` keeps only `id`, `appId` and `displayName`,** so the read returns no credential material.
 - **Unknown stays unknown.** Identities, environments and timeouts that a workflow names with an expression are not guessed.
 
 ## Calls made in this design (to check)

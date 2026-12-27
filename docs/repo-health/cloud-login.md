@@ -92,7 +92,7 @@ For your own everyday access to the account and for read-only AWS access in agen
 ## Google Cloud: your login, through impersonation
 
 **Administrator, once.**
-Create a service account in each project the policy lists, holding a custom role with the audit's read permissions.
+Create a service account in each project the policy lists, holding a custom role with the audit's read permissions, including `orgpolicy.policy.get` on the organization, which the credential-lifetime read needs.
 Grant the maintainers `roles/iam.serviceAccountTokenCreator` on that service account, and no project role of their own beyond what they already hold.
 The policy names it in `[cloud.gcp] impersonate`; every call of the catalogue passes `--impersonate-service-account`, and the tokens it gets last one hour.
 
