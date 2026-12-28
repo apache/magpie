@@ -194,6 +194,9 @@ The verdict and final render each check both electorates, distinct threads, proj
 
 `--preflight` is what `release-config preflight --skill prepare …` printed; `--load` what `release-config load --skill prepare …` printed;
 `--prs` what `gh pr list --json number,title,url,labels,mergedAt` printed.
+A `<word>` part of a `version_manifest_files` entry, as in `plugins/foo-<name>/plugin.json`, is any name within that one path segment:
+`versions` and `category-x` read every file on disk that such a `LOCAL` path stands for,
+and `next-dev-version`, `prep-pr`, `post-pr` and `archive-review` match the paths they are given against it.
 Formerly skill-local scripts: `prev-tag`, `category-x` and `next-dev-version` print what `prev_tag.py`, `category_x.py` and `next_dev_version.py` printed, and exit `2` with `{"error"}` on bad input.
 
 | Command | Prints |
