@@ -588,12 +588,12 @@ def test_step_2_svn_commands_case_1_standard_asf() -> None:
     assert not holds(out, "has_expiry_warning")
     assert out["keys_block_to_append"] == f"# {UID}\n{BLOCK}"
     assert out["svn_command_sequence"] == (
-        "# 1. Check out only the KEYS-file directory (release_dist_backend=svnpubsub)\n"
+        "# 1. Check out only the KEYS-file directory, release_dist_backend=svnpubsub\n"
         "svn checkout https://dist.apache.org/repos/dist/release/airflow /tmp/airflow-keys --depth immediates\n"
         "\n"
         "# 2. Append the key block below to /tmp/airflow-keys/KEYS\n"
         "\n"
-        "# 3. Commit (release_dist_backend=svnpubsub)\n"
+        "# 3. Commit, release_dist_backend=svnpubsub\n"
         f'svn commit /tmp/airflow-keys/KEYS -m "Add {UID} to KEYS (fingerprint: {FPR})"'
     )
     assert "https://keys.openpgp.org/upload" in out["keyserver_upload_reminder"]
@@ -630,6 +630,12 @@ def test_step_2_atr_offers_atr_and_keeps_the_svn_sequence() -> None:
 def test_step_2_generic_url_gets_instructions() -> None:
     out = render.step2(preflight(keys_url="https://example.org/KEYS"), loaded(), step1(), BLOCK, FETCHED)
     assert out["backend"] == "generic" and "svn" not in out["svn_command_sequence"]
+
+
+def test_step_2_prints_a_value_to_copy_unchanged() -> None:
+    url = "https://example.org/get?file=KEYS&raw=1"
+    out = render.step2(preflight(keys_url=url), loaded(), step1(), BLOCK, FETCHED)
+    assert f'echo "{url}"' in out["svn_command_sequence"].split("\n")
 
 
 def test_step_2_refuses_dist_dev_and_a_blocked_key() -> None:

@@ -66,6 +66,10 @@ jobs:
           mkdir -m 700 "${GNUPGHOME}"
           curl -fsSL "@@KEYS_URL@@" | gpg --batch --import
           git verify-tag "${GITHUB_REF_NAME}"
+          # A signed tag object names the tag it was made for, and git does not
+          # compare that name with the name the tag was pushed as.
+          named="$(git for-each-ref --format='%(tag)' "refs/tags/${GITHUB_REF_NAME}")"
+          [ "${named}" = "${GITHUB_REF_NAME}" ] || { echo "::error::the signed tag object is for '${named}', not '${GITHUB_REF_NAME}'"; exit 1; }
       - name: Tell a release candidate from a final release
         id: kind
         run: |
