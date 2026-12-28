@@ -35,6 +35,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -704,6 +705,95 @@ def _has_glob(word: str) -> bool:
     return any(c in word for c in "*?[")
 
 
+# gh commands with no subcommand that writes to GitHub, so a rule may leave the
+# rest of the line open. Any other name counts as a group with writes: a group a
+# later gh adds, an alias or an extension is not known here.
+_GH_READ_ONLY_COMMANDS = frozenset(
+    {
+        "attestation", "at", "browse", "completion", "help", "licenses", "org",
+        "ruleset", "rs", "search", "status", "version",
+    }
+)  # fmt: skip
+# Groups inside a group, with writing subcommands of their own.
+_GH_NESTED_GROUPS = frozenset(
+    {
+        ("codespace", "ports"),
+        ("cs", "ports"),
+        ("event", "subscription"),
+        ("issue", "artifact"),
+        ("repo", "autolink"),
+        ("repo", "deploy-key"),
+    }
+)
+# Read subcommands no writing one starts with, so `gh pr view*` opens nothing else.
+_GH_READ_SUBCOMMANDS = frozenset(
+    {"checks", "diff", "field-list", "item-list", "list", "status", "view", "watch"}
+)
+# Runs whichever installed extension the next word names.
+_GH_EXTENSION_EXEC = frozenset({("extension", "exec"), ("extensions", "exec"), ("ext", "exec")})
+
+
+def _shell_words(command: str) -> tuple[list[str], bool]:
+    """The words of ``command`` as the shell reads them, without quotes and backslashes.
+
+    The second value is False when a quote or a last backslash has no partner;
+    the words are then a best effort with those characters taken out.
+    """
+    try:
+        return shlex.split(command), True
+    except ValueError:
+        return re.sub(r"[\"'\\]", "", command).split(), False
+
+
+def _gh_words(words: list[str]) -> list[str]:
+    """``words`` from ``gh`` on, or none when they do not start gh.
+
+    `/opt/homebrew/bin/gh pr *` and `GH_REPO=o/r gh pr *` run gh as well, and so
+    do `GH` on a file system that ignores case and `gh.exe` on Windows.
+    """
+    while words and _ENV_ASSIGNMENT.match(words[0]):
+        words = words[1:]
+    if not words:
+        return []
+    name = re.split(r"[/\\]", words[0])[-1].lower().replace(".exe", "")
+    return [name, *words[1:]] if name in ("gh", "gh*") else []
+
+
+def _gh_command_left_open(args: list[str]) -> bool:
+    """Whether a rule for ``gh`` with ``args`` leaves open which command runs.
+
+    Nothing but ``gh``, a name cut short (``gh pr*``), options before the
+    command (``gh -R o/r *``), or a group whose subcommand is open
+    (``gh pr *``, ``gh repo deploy-key *``) when it has writing ones.
+    ``gh api`` has no subcommands and is judged on its own.
+    """
+    if not args or "*" in args[0]:
+        return True
+    open_ended = args[-1].endswith("*")
+    if args[0].startswith("-"):
+        return open_ended
+    if args[0] == "api" or args[0] in _GH_READ_ONLY_COMMANDS:
+        return False
+    path = (args[0],)
+    rest = iter(args[1:])
+    for word in rest:
+        # gh accepts a group's `-R <repo>` before the subcommand too.
+        if word in ("-R", "--repo") and "*" not in next(rest, "*"):
+            continue
+        if re.match(r"--repo=|-R.", word) and "*" not in word:
+            continue
+        if word.startswith("-"):
+            return open_ended
+        if "*" in word:
+            return word.rstrip("*") not in _GH_READ_SUBCOMMANDS
+        path = (*path, word)
+        if path in _GH_EXTENSION_EXEC:
+            return open_ended
+        if path not in _GH_NESTED_GROUPS:
+            return False
+    return False
+
+
 def _runs_anything(command: str, writable: tuple[str, ...] = ()) -> bool:
     """Whether ``command`` (a rule pattern) can launch arbitrary code.
 
@@ -1366,15 +1456,17 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
             if bare or (inner is not None and _runs_anything(inner, writable)):
                 errors.append(f"permissions.allow: {rule!r} approves every shell command without a prompt")
             # Claude Code's legacy prefix form `cmd:*` means the same as `cmd *`.
-            words = (inner[:-2] + " *" if inner.endswith(":*") else inner).split() if inner else []
+            command = (inner[:-2] + " *" if inner.endswith(":*") else inner) if inner else ""
+            words, balanced = _shell_words(command)
+            words = _gh_words(words)
+            if words and not balanced:
+                errors.append(
+                    f"permissions.allow: {rule!r} has an unbalanced quote, so which gh command it approves "
+                    "cannot be told; write the rule without quotes"
+                )
             # The rule's end is open: anything can follow what it spells out.
             open_ended = bool(words) and words[-1].endswith("*")
-            if words[:1] == ["gh*"] or (
-                words[:1] == ["gh"]
-                # Nothing but `gh`, a group cut short (`gh pr*`), or options before
-                # the subcommand (`gh -R o/r *`): the subcommand is left open.
-                and (len(words) == 1 or words[1].endswith("*") or (words[1].startswith("-") and open_ended))
-            ):
+            if words[:1] == ["gh*"] or (words[:1] == ["gh"] and _gh_command_left_open(words[1:])):
                 errors.append(
                     f"permissions.allow: {rule!r} approves every gh command without a prompt, or a whole group "
                     "of them, writes included; allow the read subcommands one by one"
