@@ -184,9 +184,10 @@ See `docs/adapters/harnesses/junie.md`.
   remote and where it points, a force-push, a deletion, a vetted push
   to a pull request), and an unrecognised command gets a generic line.
   The signed object reaches the real signer byte for byte: gpg's stdin
-  is copied to a private file and fed from there, and a copy that fails
-  fails the signature rather than signing something else. The watcher holds the path
-  and re-reads it each time it raises the window, which is what lets a
+  is read into memory and passed on through a pipe, never through a file,
+  and input that is not read or passed on whole fails the signature rather
+  than signing something else. The watcher holds the context's id
+  and re-reads its file each time it raises the window, which is what lets a
   second command arming into an already-watched context replace the
   text without a second watcher. A password in a URL is masked before
   it is written; nothing else is, and the window is full-screen. That
@@ -200,6 +201,13 @@ See `docs/adapters/harnesses/junie.md`.
   and it has to be stable across contexts rather than `$TMPDIR`, which
   differs between the agent's hooks and a terminal `git` and would give
   two contexts two registries that cannot see each other.
+  Sandboxed commands can write that folder, so its content is not trusted:
+  a change is made only from inside the folder it is made in, after the
+  kernel confirmed where that is, files are created exclusively and renamed
+  into place, and names and pids read there are checked before use.
+  The script's own commands come from a fixed list of system and
+  package-manager directories; only the program `wrap` runs is found on the
+  caller's `PATH`, and gets that `PATH`.
   The watcher's debug log is on only when `MAGPIE_GPG_TOUCH_DEBUG` is set
   (a marker file in the runtime directory no longer has any effect), set in
   the harness's own environment to reach the watcher a hook spawns, and it

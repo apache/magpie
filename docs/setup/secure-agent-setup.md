@@ -3487,8 +3487,11 @@ so to get a log out of it, set the variable where the harness's environment is c
 (for Claude Code, the `env` block of `settings.json`) and start a new session.
 The log records a fixed list of environment variables: the display and session ones the window depends on,
 and `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID`.
-Export `SHELLOPTS=xtrace` alongside the variable (terminal
-runs only) for a full trace.
+For a full trace of one run, start the script with `bash -x` from a terminal.
+
+The script takes the commands it runs itself (`jq`, `git`, `gpg`, `perl` and the like) only from the system directories, Homebrew's and NixOS's, whatever `PATH` the session has, as the other hooks do.
+With `jq` installed anywhere else, the hook arms nothing.
+Without `perl`, the window does not name the commit that gpg signs.
 
 ### From your own terminal — git's program config
 
@@ -3499,7 +3502,7 @@ No git *hook* sits at the right point for that.
 `commit-msg` and `post-commit` bracket the signature for `git commit` alone: `git tag -s` runs no hook, and a rebase re-signs every replayed commit with no hook between them.
 `pre-push` runs *after* ssh has connected and authenticated, so the transport touch is over before it fires.
 What does sit at the right point is git's own choice of program — the one it signs with (`gpg.ssh.program`, or `gpg.program` for OpenPGP) and the one it opens ssh remotes with (`core.sshCommand`).
-The script's `wrap` mode runs that program with a watcher alive for exactly as long as it runs:
+The script's `wrap` mode finds that program on your own `PATH` and runs it with a watcher alive for exactly as long as it runs:
 
 ```sh
 ln -s gpg-touch-overlay.sh ~/.claude/scripts/gpg-touch-wrap-ssh-keygen
