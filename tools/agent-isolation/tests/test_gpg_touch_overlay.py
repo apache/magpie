@@ -4515,7 +4515,7 @@ def _run_hook(script: Path, root: Path, mode: str, **env: str) -> None:
                 "session_id": "one",
                 "tool_use_id": "toolu_1",
                 "cwd": str(root),
-                "tool_input": {"command": "git commit -m x"},
+                "tool_input": {"command": "git commit -S -m x"},
             }
         ),
         capture_output=True,
@@ -4771,7 +4771,7 @@ def _planted(tmp_path: Path) -> tuple[Path, Path]:
     return planted, ran
 
 
-@pytest.mark.parametrize("command", ["git commit -m x", "git push origin main"])
+@pytest.mark.parametrize("command", ["git commit -S -m x", "git push origin main"])
 def test_the_hooks_take_no_command_from_the_sessions_path(tmp_path: Path, command: str) -> None:
     """Started as the harness starts them: by their own first line."""
     planted, ran = _planted(tmp_path)
