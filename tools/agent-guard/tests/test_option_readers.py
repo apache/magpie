@@ -240,6 +240,285 @@ def test_a_commit_message_file_is_found_past_other_options(work):
         assert reason and "commit-trailer" in reason, command
 
 
+# --- text the shell puts together ------------------------------------------- #
+
+HEREDOC = "$(cat <<'EOF'\n{}\nEOF\n)"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr create --title x --body "$BODY"',
+        'gh pr create --title x --body "$(cat good.md)"',
+        'gh pr create --title x --body "$(<good.md)"',
+        "gh pr create --title x --body `cat good.md`",
+        'gh pr create --title x --body="Summary: ${BODY:-none}"',
+        'gh pr create --title "$(git log -1 --format=%s)" --body x',
+        "T=ok; gh pr create --title $T --body x",
+        'gh pr create -dt "$T" -b x',
+        'gh pr edit 5 -b "$BODY"',
+        # a heredoc the shell expands, or with more than the heredoc
+        'gh pr create --title x --body "$(cat <<EOF\n$BODY\nEOF\n)"',
+        'gh pr create --title x --body "$(cat <<EOF\nplain\nEOF\n)"',
+        # an end or a start the shell reads differently
+        "gh pr create --title x --body \"$(cat <<'EOF'\nplain\n\tEOF\n)\nEOF\ncat bad.md)\"",
+        "gh pr create --title x --body \"\\$(cat <<'EOF'\n$(cat bad.md)\nEOF\n)\"",
+        # zsh expands these, and both shells join the line
+        'gh pr create --title "a $=T" --body x',
+        'gh pr create --title "a $\\\nT" --body x',
+        "gh pr create --title x --body \"$(cat <<'EOF' | rev\nplain\nEOF\n)\"",
+        "gh pr create --title x --body \"$(cat <<'EOF'\nplain\nEOF\ncat bad.md\nEOF\n)\"",
+        f'gh pr create --title x --body "{HEREDOC.format("plain")} $MORE"',
+        "find . -name x -exec gh pr create --title \"$T\" --body x ';'",
+        "cat titles | xargs -I{} gh pr create --title {} --body x",
+        'gh api repos/o/r/pulls -f title=x -f body="$BODY"',
+        'gh api repos/o/r/pulls -ftitle="$T" -f body=x',
+        'gh api -X PATCH repos/o/r/pulls/5 --field "body=$(git log -1 --format=%B)"',
+    ],
+)
+def test_text_the_line_does_not_show_is_refused(work, command):
+    reason = agent_guard.dispatch(command, cwd=str(work))
+    assert reason and "security-language" in reason and "to a file" in reason
+    if command.startswith("gh"):
+        assert agent_guard.dispatch(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}", cwd=str(work)) is None
+
+
+def test_a_quoted_heredoc_in_a_substitution_is_read(work):
+    for body, found in ((BAD, True), ('Tidy `ls` (and $HOME), it\'s "fine"', False)):
+        for argument in (f'"{HEREDOC.format(body)}"', f'"Summary {HEREDOC.format(body)}"'):
+            command = f"gh pr create --title x --body {argument}"
+            assert refused(command, work) is found, command
+            for start, end in (
+                ('"EOF"', "EOF"),
+                ("\\EOF", "EOF"),
+                ("'PR-BODY'", "PR-BODY"),
+                ("-'EOF'", "\tEOF"),
+            ):
+                other = command.replace("'EOF'", start).replace("\nEOF", f"\n{end}")
+                assert refused(other, work) is found, other
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create --title 'costs $BODY' --body 'run `ls` and $(cat bad.md)'",
+        'gh pr create --title "costs \\$5" --body "run \\`ls\\` for $ 5"',
+        'gh pr create --title "Match s/a$/b/" --body "in US$, not EUR: (a$) foo$|bar US$\nand 5 $"',
+        # no title or body of a pull request
+        'gh pr edit "$PR" --add-label "$LABEL"',
+        'gh pr edit "$PR" --body-file good.md',
+        'gh pr create --title x --body y --base "$BASE" --head "$(git branch --show-current)"',
+        'gh issue create --title "$TITLE" --body "$BODY"',
+        'gh api repos/o/r/milestones -f title="$TAG"',
+        'gh api -X PATCH "repos/o/r/pulls/$PR" -f state=closed -f base="$BASE"',
+        'gh api graphql -f query="query { node(id: \\"$ID\\") { id } }"',
+        # a comment, which may name anyone unless triage wrote it
+        'gh pr comment 5 --body "Fixed in $SHA"',
+        'gh issue comment 5 --body "$(git log -1)"',
+        'gh api repos/o/r/issues/5/comments -f body="$BODY"',
+    ],
+)
+def test_other_text_the_shell_puts_together_passes(work, command):
+    assert agent_guard.dispatch(command, cwd=str(work)) is None
+
+
+# --- a file the same command line writes ------------------------------------ #
+
+PR = "gh pr create --title x --body-file"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"cp bad.md good.md && {PR} good.md",
+        f"cp bad.md ./sub/../good.md; {PR} good.md",
+        f"(cd sub && cp only.md ../good.md) && {PR} good.md",
+        f"bash -c 'cp bad.md good.md' && {PR} good.md",
+        f"ln -sf bad.md good.md && {PR} good.md",
+        f"sed -i s/tidy/other/ good.md && {PR} good.md",
+        f"python3 render.py --out=good.md && {PR} good.md",
+        f"git checkout other -- good.md && {PR} good.md",
+        f"git log -1 > good.md && {PR} good.md",
+        f"git log -1 &>good.md; {PR} good.md",
+        f"git log -1 | tee good.md && {PR} good.md",
+        f"cat bad.md > good.md && {PR} good.md",
+        f"printf ok >> good.md && {PR} good.md",
+        f'echo "$BODY" > good.md && {PR} good.md',
+        f"echo 'a\\tb' > good.md && {PR} good.md",
+        f"mv bad.md good.md && {PR} good.md",
+        f"cp bad.md good.md -f && {PR} good.md",
+        # an echo that expands its text, or joins it to another
+        f"echo x{{ss,y}} > new.md; {PR} new.md",
+        f"echo {{security,}}' fix' > new.md; {PR} new.md",
+        f"echo sec* > new.md; {PR} new.md",
+        f"echo plain > new.md; {PR} new.md",
+        f"echo 'a' 'b' > new.md; {PR} new.md",
+        f"echo '-n' > new.md; {PR} new.md",
+        f'echo "a!b" > new.md; {PR} new.md',
+        f'echo -n "CVE-2024-" > new.md; echo 12345 >> new.md; {PR} new.md',
+        f'echo "a" >> good.md; {PR} good.md',
+        f'echo "a" >>good.md; {PR} good.md',
+        # scripts and options that write
+        f"awk -i inplace 1 good.md && {PR} good.md",
+        f"awk '{{print > \"good.md\"}}' bad.md; {PR} good.md",
+        f"sed -n 'w good.md' bad.md; {PR} good.md",
+        f"sed -n 1p good.md -i; {PR} good.md",
+        f"sed --in-pl s/a/b/ good.md; {PR} good.md",
+        f"sed -bi s/a/b/ good.md; {PR} good.md",
+        f"diff --output=good.md bad.md sub; {PR} good.md",
+        f"git log -1 --outp=good.md; {PR} good.md",
+        f"cp bad.md good.md -S .bak; {PR} good.md",
+        f"git restore --staged --worktree good.md && {PR} good.md",
+        f"git restore --staged --work good.md && {PR} good.md",
+        f"git diff --output=good.md; {PR} good.md",
+        f"gh release download v1 -p bad.md -O good.md; {PR} good.md",
+        f"gh release download v1 -p bad.md --output=good.md; {PR} good.md",
+        f"{{ echo a; echo b; }} > good.md; {PR} good.md",
+        # not a plain heredoc on `cat` or `tee`
+        f"cat > good.md <<EOF\n$BODY\nEOF\n{PR} good.md",
+        f"cat - bad.md > good.md <<'EOF'\n{GOOD}\nEOF\n{PR} good.md",
+        f"cat > good.md <<'EOF' < bad.md\n{GOOD}\nEOF\n{PR} good.md",
+        f"cat bad.md > good.md 3<<'EOF'\n{GOOD}\nEOF\n{PR} good.md",
+        "cp bad.md good.md && gh api repos/o/r/pulls -f title=x -F body=@good.md",
+        "cp bad.json good.json && gh api repos/o/r/pulls --input good.json",
+    ],
+)
+def test_a_body_file_another_command_may_write_first_is_refused(work, command):
+    reason = agent_guard.dispatch(command, cwd=str(work))
+    # text no guard can read is refused by whichever guard sees it first
+    assert reason and ("security-language" in reason or "cannot be inspected" in reason)
+    assert "command of its own" in reason
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat > new.md <<'EOF'\n{}\nEOF\n",
+        "cat <<'EOF' > new.md\n{}\nEOF\n",
+        'cat >> good.md <<"EOF"\n{}\nEOF\n',
+        "tee new.md <<'EOF' >/dev/null\n{}\nEOF\n",
+        "rm -f new.md; cat > new.md <<'EOF' && true\n{}\nEOF\n",
+    ],
+)
+def test_a_body_file_written_with_a_quoted_heredoc_is_read(work, line):
+    name = "good.md" if "good.md" in line else "new.md"
+    assert refused(f"{line.format(BAD)}{PR} {name}", work)
+    assert not refused(f"{line.format('Tidy `ls` for $5')}{PR} {name}", work)
+
+
+@pytest.mark.parametrize(
+    "line", ["cat > new.md <<EOF\n{}\nEOF\n", 'echo "{}" > new.md && ', "echo '{}' >good.md; "]
+)
+def test_a_body_file_written_with_plain_text_is_read(work, line):
+    name = "good.md" if "good.md" in line else "new.md"
+    assert refused(f"{line.format(BAD)}{PR} {name}", work)
+    assert not refused(f"{line.format(GOOD)}{PR} {name}", work)
+
+
+@pytest.mark.parametrize("write", ["cat > new.md <<'EOF'\nplain\nEOF\n", "echo 'plain' > new.md; "])
+@pytest.mark.parametrize(
+    ("between", "kept"),
+    [
+        ("cp bad.md n*.md", False),
+        ('cp bad.md "$PWD/new.md"', False),
+        ("cp bad.md other.md", False),
+        ("./render.sh", False),
+        ("cd sub", False),
+        ("cat bad.md > n*.md", False),
+        ("cat bad.md >> $PWD/new.md", False),
+        ("git reset --hard HEAD~1", False),
+        ("git diff --output=$PWD/new.md", False),
+        ("gh release download v1 --clobber", False),
+        ("gh pr checkout 5", False),
+        ("cat new.md", True),
+        ("wc -l new.md 2>/dev/null >&2", True),
+        ("grep x new.md 2>&1; sed -n 1,5p new.md", True),
+        ("git add new.md; git stage sub/good.md; git status", True),
+        ("git reset new.md", True),
+        ("gh pr view 5", True),
+    ],
+)
+def test_written_text_stands_while_the_line_only_reads(work, write, between, kept):
+    assert refused(f"{write}{between}; {PR} new.md", work) is not kept
+
+
+def test_text_added_after_another_command_is_refused(work):
+    append = "cat >> new.md <<'EOF'\nplain\nEOF\n"
+    assert refused(f'cp bad.md "$PWD/new.md"; {append}{PR} new.md', work)
+    assert not refused(f"cat good.md; {append}{PR} new.md", work)
+
+
+def test_the_present_text_counts_beside_a_heredoc(work):
+    # the write may not happen, and then the old text goes out
+    assert refused(f"test -f x && cat > bad.md <<'EOF'\n{GOOD}\nEOF\n{PR} bad.md", work)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"cat good.md && wc -l good.md; {PR} good.md",
+        f"test -s good.md && {PR} good.md",
+        f"git add good.md && {PR} good.md",
+        f"git status good.md; git log -1 good.md; git show HEAD good.md; {PR} good.md",
+        f"git reset good.md; git stage good.md; git restore --staged good.md; {PR} good.md",
+        f"git rm --cached good.md; {PR} good.md",
+        f"diff good.md bad.md; stat good.md; file good.md; rg tidy good.md; {PR} good.md",
+        f"jq . good.md; sed -n '1,5p' good.md; {PR} good.md",
+        f"touch good.md; prek run --files good.md; {PR} good.md",
+        f"cp good.md copy.md && {PR} good.md",
+        f"cp -t sub bad.md good.md && {PR} good.md",
+        f"cp bad.md sub/ && {PR} good.md",
+        f"wc -c < good.md > count.txt; {PR} good.md",
+        f"{PR} good.md && cp bad.md good.md",
+    ],
+)
+def test_a_body_file_the_line_only_reads_passes(work, command):
+    assert agent_guard.dispatch(command, cwd=str(work)) is None
+
+
+# --- phrases over a line break ---------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("body", "found"),
+    [
+        ("Closes a path\ntraversal in the loader", True),
+        ("Closes a path  \t traversal", True),
+        ("- closes a path\n  traversal", True),
+        ("> closes a path\n> traversal", True),
+        ("closes a path\r\ntraversal", True),
+        ("The path\n\ntraversal of the tree", False),
+        ("> the path\n>\n> traversal of the tree", False),
+        ("- the path\n- traversal of the tree", False),
+        ("The path of the\ntraversal", False),
+        ("Fixes: the loader joined names without a look at them, which made a path\ntraversal", True),
+        ("### The path\nTraversal of the tree", False),
+        ("the path\n# Traversal of the tree", False),
+        ("  the path\n   # Traversal of the tree", False),
+        ("Area: path\nTraversal: slow", False),
+        ("Area: path\ntraversal of the tree", False),
+        ("| the | path |\n| traversal | slow |", False),
+        ("the | path\ntraversal | slow", False),
+        ("```\nPATH\ntraversal\n```", False),
+        ("```\npath traversal\n```", True),
+        ("## A path traversal", True),
+        ("```\nx\n```\na path\ntraversal", True),
+    ],
+)
+def test_a_phrase_is_found_over_a_line_break_within_a_paragraph(work, body, found):
+    (work / "wrap.md").write_text(body, encoding="utf-8", newline="")
+    assert refused(f"{PR} wrap.md", work) is found
+
+
+def test_a_built_title_is_to_be_written_out(work):
+    reason = agent_guard.dispatch('gh pr create --title "$T" --body-file good.md', cwd=str(work))
+    assert reason and "`--title` out literally" in reason
+
+
+def test_a_phrase_does_not_run_from_the_body_into_the_title(work):
+    assert not refused("gh pr create --body 'the path' --title 'Traversal of the tree'", work)
+
+
 # --- a contributed guard that raises ---------------------------------------- #
 
 

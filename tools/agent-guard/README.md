@@ -9,6 +9,7 @@
   - [Prerequisites](#prerequisites)
   - [Why a hook, not a rule in a SKILL.md](#why-a-hook-not-a-rule-in-a-skillmd)
   - [Guards](#guards)
+    - [Files the same line writes](#files-the-same-line-writes)
   - [Per-command overrides](#per-command-overrides)
   - [Wiring](#wiring)
     - [Snapshot adopters (`/magpie-setup`)](#snapshot-adopters-magpie-setup)
@@ -133,7 +134,7 @@ dispatcher checks, on for every project):
 
 | Guard | Blocks | Rule it enforces |
 |---|---|---|
-| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, in a `-F` file, a `--trailer` (also with `=`, or through a configured `trailer.<name>.key`) or text the line itself pipes into `-F -`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
+| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, in a `-F` file (one [the same line may write first](#files-the-same-line-writes) is refused), a `--trailer` (also with `=`, or through a configured `trailer.<name>.key`) or text the line itself pipes into `-F -`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
 | `no-verify` (in `guards.d/`) | `git commit` with `--no-verify` or `-n`, also among combined short flags (`-anm`) or shortened (`--no-verif`) | the prek hooks run on every commit |
 | `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base: every ref the push names is checked, those of a brace list or a glob included, a ref the shell builds in another way is refused, and a push of all branches (`--mirror`, `--all`, a `*` refspec) is refused when it would empty a branch the remote, as last fetched, has commits on | an empty push to a PR head auto-closes it + revokes write |
 | `gh-jq-env` | a `gh` call whose `--jq` / `-q` filter uses `env` or `$ENV`, or is built by the shell (a variable, a substitution, a brace or a glob outside single quotes) | a filter works on the JSON GitHub returned, not on the environment. There is no inline override; for a field or value named `env`, print the JSON without `--jq` |
@@ -159,7 +160,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The author is looked up on github.com only; a post that names another host is refused. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label`, `gh issue edit --add-label` (which takes pull request numbers), a `gh api` write to `…/issues/<N>` or `…/issues/<N>/labels`, and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. A `gh pr edit` without a number is checked on the current branch's pull request, the one `gh` edits. A pull request URL names the repository, and a `--repo` that names another is refused. Only a github.com repository is looked up; one on another host is refused. A number that is an issue passes. Fails closed when the target repository, the pull request or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open, or a title or body `--fill` takes from the commit messages. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open or that [the same line may write first](#files-the-same-line-writes), a title or body `--fill` takes from the commit messages, or one the shell puts together (`"$BODY"`, `"$(cat file)"`), except a heredoc with a quoted delimiter (`"$(cat <<'EOF' … EOF)"`), which is read. Write the title out literally, and the body to a file in a command of its own for `--body-file`. A phrase is found over a line break within a paragraph or list item, but not across a heading, a table row, a fenced line or a short `key: value` line. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -328,6 +329,16 @@ its own file tools just as well.
 The guards answer within 25 seconds (8 under Copilot CLI, whose hook has 10): a command they have not finished checking by then is refused (`agent-guard[deadline]`),
 since a harness runs the command when its hook times out.
 A commit message file is read only when it is a regular file.
+
+### Files the same line writes
+
+The guards read a body file or a commit message file before the command line runs.
+When an earlier command on the line may write that file, because it redirects to it or names it as an operand, the command is refused: write the file in a command of its own.
+Commands that only read may name it: `cat`, `grep`, `diff`, `jq`, `sed -n 1,5p`, `prek`, `git status`, `git add` and the like.
+Of `cp` and `mv` only the last operand counts, unless an option follows the operands, and of `gh`, `diff` and `git diff` the file of `--output` or `-O`.
+Text that stands literally on the line is read and judged together with what the file holds now: `cat > file <<'EOF'` and `tee file <<'EOF'`, and, without a `$`, backtick or backslash in the text, an unquoted delimiter and `echo "text" > file` with one quoted text and a single `>`.
+It counts only while every command between that write and the one that reads the file just reads, without a `cd` or a redirection to another file.
+A command that writes the file without naming it (`cp drafts/body.md .`, a script) is not seen.
 
 ## Per-command overrides
 
@@ -849,6 +860,7 @@ names.) A guard file is **import-free** — it defines:
   checkout list before anything in it is read), `ctx.words` (`argv` without the shell's redirections),
   `ctx.gh_api_endpoint()`, `ctx.opt(short, long)` (last value),
   `ctx.opts(short, long)` (every value of a repeated flag), `ctx.gh_body(...)`,
+  `ctx.gh_built_text()` (whether the shell puts text in the title or body that the line does not show),
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.positionals_after(token)`, `ctx.repo_flag()`,

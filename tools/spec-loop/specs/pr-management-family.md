@@ -278,7 +278,8 @@ same directory; the behaviour is unchanged.
   `pr-comment`, `gh pr|issue comment`, folded notes, and every value a non-GET `gh api`
   call sends (each `-f` / `-F` / `--raw-field` / `--field` spelling, `@file`
   reads, `--input`); reviews and other skills' posts pass. A comment, body
-  edit or API write whose text it cannot read (stdin, an unreadable file) is
+  edit or API write whose text it cannot read (stdin, an unreadable file,
+  a file the same line may write first) is
   refused whoever sends it, since the guard cannot tell whether it is triage's.
   The guard takes the allowlist only from `.apache-magpie-overrides/` as GitHub
   serves it from the target repository's default branch — never the local

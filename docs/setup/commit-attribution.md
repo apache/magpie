@@ -95,7 +95,7 @@ The per-command override `MAGPIE_ALLOW_COAUTHOR=1` still works.
 
 This is a policy aid, not a security boundary.
 A contributor can relax the guard with their own gitignored file whenever the project leaves the choice open.
-It reads a `-F <file>` message only if the file exists when the command starts, so a file written earlier in the same command line is not checked.
+A `-F <file>` message that an earlier command on the same line may write is refused, unless its text stands literally on the line (`cat > file <<'EOF'`, `echo "text" > file`): write the file in a command of its own.
 
 ## Adopting projects and skills
 
