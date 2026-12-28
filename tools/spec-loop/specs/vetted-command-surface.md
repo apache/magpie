@@ -471,6 +471,7 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    (`advisory-comment`);
    `security-issue-sync` checks that a fix is on the release branch before it proposes `fix released` (`repo-file`);
    `security-issue-import` checks after a stopped batch whether a rollup entry of unknown outcome was posted (`issue-comments`, #3258).
+   `pr-review-approve` takes the full hash of the reviewed commit and submits the approval for that commit, not for whatever the head is by then (#3462).
    `security-issue-import-from-scan` has its own caller for the import and
    triage steps it reuses: the open-tracker list (`issue-list-with-bodies`),
    the duplicate and precedent searches (`issue-search`, `issue-view`), the
@@ -656,11 +657,12 @@ repository (its own value or a matching `includeIf` section, pinned on the
 replaying command; a value git cannot read as a boolean refuses), and when that
 signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
-autostash, `updateRefs`, editors and hooks pinned off; a conflict aborts and
-names the paths), `git-cherry-pick` (one plain commit onto a clean
+autostash, `updateRefs`, editors and hooks pinned off; a conflict names the
+paths and goes back to the commit checked before the start, never through
+`--abort`, and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
 non-protected topic branch at the caller's expected SHA, to finish a
 conflicting rebase commit by commit; when the user signs, the commit must
-already carry their signature; a conflict aborts and names the paths, and a
+already carry their signature; a conflict is undone as for `git-rebase`, and a
 pick onto a moved branch is refused and left for the user to check), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
@@ -729,7 +731,7 @@ refusal while changes git set aside for an unfinished merge are pending, or
 while a harness file marked assume-unchanged or skip-worktree differs on disk;
 refusal of a repository with `.git/info/attributes`, which git reads even with
 the working tree's attributes off, and, when the user's configuration defines
-any filter driver, of a `.lfsconfig` in any letter case in the working tree,
+any filter driver, one with an empty name included (#3512), of a `.lfsconfig` in any letter case in the working tree,
 the index, `HEAD` or a commit the operation checks out, since Git LFS takes its
 server from it (`git-worktree-add` refuses a start commit holding one whatever
 the configuration) (#2716); pinned
@@ -900,6 +902,10 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
 
 A failed operation also prints the login command.
+
+`vetted-op-cloud batch` runs a plan of catalogue reads for one provider and scope in one call (#3440).
+It checks every entry as it checks a single call before anything runs, and the first invalid entry refuses the whole plan.
+It saves the filtered outputs and the failures to one file in the vetted-ops workspace and prints none of them.
 
 The catalogue's audit-logging reads serve the cloud audit-log measures, each scoped to the policy's account, project or subscription:
 CloudTrail trails, trail status and event selectors on AWS, where only a trail may be named by name instead of ARN, so no other parameter can skip the account check;

@@ -639,6 +639,8 @@ committed version with drift detection.
   in-session is not visible to it; the settings hook covers that.
   Its dirty check runs `git status` under a configuration the script writes, holding only the settings that decide how files and the index are read.
   It shows `?` instead of a clean tree when that check fails, or when the repository's own config names a filter command, `core.fsmonitor`, `core.hooksPath` or an include (#3384).
+  It copies a setting only when its whole value is letters and digits, and reads a key with an empty value as false, as git does (#3501).
+  The script takes its programs from fixed system and package-manager directories, and `magpie-python` from `~/.local/bin`, whatever `PATH` the session has; a missing program drops only its own segment (#3457).
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
