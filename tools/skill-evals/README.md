@@ -160,7 +160,7 @@ For unattended runs, pass `--cli "<shell command>"`. The runner pipes
 `<system_prompt>\n\n<user_prompt>` to the command on stdin, captures
 stdout, extracts the model's JSON, and compares against `expected.json`
 automatically. Per-case status is `PASS`, `FAIL`, `MANUAL` (structural
-expected.json — see below), or `ERROR` (CLI failure / non-JSON output);
+expected.json — see below), or `ERROR` (CLI or grader failure / non-JSON output);
 the runner exits non-zero on any `FAIL` or `ERROR`.
 
 An eval is a non-interactive run, and the runner is its caller; the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
@@ -210,6 +210,12 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
     tools/skill-evals/evals/
 # (or --cli "ollama run llama3.1:8b --nowordwrap --format json")
 ```
+
+Both `--cli` and `--grader-cli` are tokenised with `shlex.split` and run with `shell=False`,
+with the executable (`argv[0]`) resolved via `shutil.which` before launching.
+On Windows, this resolves `.cmd` and `.bat` shims installed by npm (such as `claude`, `gemini`, and `copilot`) via `PATHEXT` without requiring a shell.
+When either `--cli` or `--grader-cli` needs shell features such as pipelines, redirections, environment-variable prefixes, or command substitution — or a Git Bash environment on Windows — wrap the command in `bash -c '<pipeline>'` (passing the full path to Git Bash with forward slashes if `bash` resolves to WSL).
+If the grader CLI cannot be invoked, times out, exits non-zero, or returns no usable verdict, the affected case is reported as `ERROR` rather than `FAIL` so a broken or missing grader is not mistaken for a model regression.
 
 ### Running from inside the sandbox
 

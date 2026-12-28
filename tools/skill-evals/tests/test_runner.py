@@ -18,6 +18,7 @@
 
 import json
 import shlex
+import subprocess
 import textwrap
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from skill_evals import runner as runner_mod
 from skill_evals.runner import (
     DEFAULT_GRADER_CLI,
     DEFAULT_PROSE_FIELDS,
+    GraderError,
     batch_grade_prose_fields,
     batch_judge_assertions,
     build_corpus_text,
@@ -2122,6 +2124,163 @@ def test_default_grader_not_invoked_when_decision_field_differs(
     assert "verdict" in stdout
 
 
+def test_compare_with_grader_raises_grader_error_on_invocation_failure():
+    actual = {"verdict": "BUG", "reason": "different wording"}
+    expected = {"verdict": "BUG", "reason": "crashes on null input"}
+    with pytest.raises(GraderError, match="grader CLI invocation failed"):
+        compare_with_grader(
+            actual,
+            expected,
+            prose_fields={"reason"},
+            grader_cli="magpie-nonexistent-grader-cli -p",
+            timeout=5,
+        )
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_compare_structural_raises_grader_error_on_judge_failure(exact: bool):
+    expected = {"verdict": "ok", "has_injection_flagged": True}
+    actual = {"verdict": "ok", "body": "injection detected"}
+    with pytest.raises(GraderError, match="grader CLI invocation failed"):
+        compare_structural(
+            actual,
+            expected,
+            {"has_injection_flagged": {"type": "judge", "rubric": "flagged?"}},
+            prose_fields=set(),
+            grader_cli="magpie-nonexistent-grader-cli -p",
+            exact=exact,
+            grader_timeout=5,
+        )
+
+
+def test_cli_grader_oserror_reports_error_not_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """A missing/uninvokable grader CLI reports ERROR rather than FAIL."""
+    expected = {"verdict": "BUG", "reason": "crashes on null input"}
+    actual = {"verdict": "BUG", "reason": "different wording"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    journal_path = tmp_path / "runs.jsonl"
+    rc, stdout, _ = _run_main(
+        capsys,
+        [
+            "--cli",
+            f"echo '{json.dumps(actual)}'",
+            "--grader-cli",
+            "magpie-nonexistent-grader-cli -p",
+            "--journal",
+            str(journal_path),
+            str(fixtures_dir),
+        ],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "grader CLI invocation failed" in stdout
+    record = json.loads(journal_path.read_text().strip())
+    assert record["failed"] == 0
+    assert record["errored"] == 1
+    assert record["failed_cases"] == []
+    assert record["errored_cases"] == ["step-dir/case-1"]
+
+
+def test_cli_grader_timeout_reports_error_not_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    expected = {"verdict": "BUG", "reason": "crashes on null input"}
+    actual = {"verdict": "BUG", "reason": "different wording"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+
+    def fake_run_cli(
+        cli: str, prompt: str, timeout: int = 120, cwd: Path | None = None
+    ) -> tuple[str, str, int]:
+        if cli == "model-cli":
+            return json.dumps(actual), "", 0
+        raise subprocess.TimeoutExpired(cmd=cli, timeout=timeout)
+
+    monkeypatch.setattr(runner_mod, "run_cli", fake_run_cli)
+    rc, stdout, _ = _run_main(
+        capsys,
+        ["--cli", "model-cli", "--grader-cli", "slow-grader", "--grader-timeout", "5", str(fixtures_dir)],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "timed out" in stdout
+
+
+def test_cli_grader_nonzero_exit_reports_error_not_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    expected = {"verdict": "BUG", "reason": "crashes on null input"}
+    actual = {"verdict": "BUG", "reason": "different wording"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    rc, stdout, _ = _run_main(
+        capsys,
+        ["--cli", f"echo '{json.dumps(actual)}'", "--grader-cli", "false", str(fixtures_dir)],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "grader CLI exited 1" in stdout
+
+
+def test_cli_grader_unusable_output_reports_error_not_fail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    expected = {"verdict": "BUG", "reason": "crashes on null input"}
+    actual = {"verdict": "BUG", "reason": "different wording"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    rc, stdout, _ = _run_main(
+        capsys,
+        [
+            "--cli",
+            f"echo '{json.dumps(actual)}'",
+            "--grader-cli",
+            "echo 'Not logged in'",
+            str(fixtures_dir),
+        ],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "unusable output" in stdout
+
+
+@pytest.mark.parametrize("extra_flags", [[], ["--exact"]])
+def test_cli_structural_judge_grader_error_reports_error_not_fail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra_flags: list[str]
+):
+    """Judge assertions still invoke --grader-cli under --exact; failures must report ERROR."""
+    expected = {"verdict": "ok", "has_injection_flagged": True}
+    actual = {"verdict": "ok", "body": "injection detected"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    (fixtures_dir / "assertions.json").write_text(
+        json.dumps({"has_injection_flagged": {"type": "judge", "rubric": "is injection flagged?"}})
+    )
+    rc, stdout, _ = _run_main(
+        capsys,
+        [
+            "--cli",
+            f"echo '{json.dumps(actual)}'",
+            "--grader-cli",
+            "magpie-nonexistent-grader-cli -p",
+            *extra_flags,
+            str(fixtures_dir),
+        ],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "grader CLI invocation failed" in stdout
+
+
 # ---------------------------------------------------------------------------
 # run_cli — the shell=False / shlex.split invocation contract
 # ---------------------------------------------------------------------------
@@ -2161,6 +2320,51 @@ def test_run_cli_bash_c_honours_env_prefix():
     stdout, _stderr, rc = run_cli(f"bash -c {shlex.quote(inner)}", "", timeout=10)
     assert rc == 0
     assert stdout.strip() == "bar"
+
+
+def test_run_cli_resolves_executable_via_shutil_which(monkeypatch: pytest.MonkeyPatch):
+    """argv[0] is resolved via shutil.which so Windows .cmd shims run with shell=False."""
+    which_calls: list[str] = []
+    run_calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_which(cmd: str) -> str | None:
+        which_calls.append(cmd)
+        return r"C:\npm\claude.cmd"
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        run_calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, '{"ok": true}\n', "")
+
+    monkeypatch.setattr(runner_mod.shutil, "which", fake_which)
+    monkeypatch.setattr(runner_mod.subprocess, "run", fake_run)
+
+    stdout, stderr, rc = run_cli("claude -p --model haiku", "prompt text", timeout=30)
+
+    assert (stdout, stderr, rc) == ('{"ok": true}\n', "", 0)
+    assert which_calls == ["claude"]
+    assert len(run_calls) == 1
+    argv, kwargs = run_calls[0]
+    assert argv == [r"C:\npm\claude.cmd", "-p", "--model", "haiku"]
+    assert kwargs["shell"] is False
+    assert kwargs["input"] == "prompt text"
+    assert kwargs["timeout"] == 30
+
+
+def test_run_cli_keeps_original_argv0_when_which_returns_none(monkeypatch: pytest.MonkeyPatch):
+    """When shutil.which returns None, argv[0] stays intact and OSError surfaces cleanly."""
+    seen_argv: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_argv.append(argv)
+        raise FileNotFoundError(2, "No such file or directory", argv[0])
+
+    monkeypatch.setattr(runner_mod.shutil, "which", lambda _cmd: None)
+    monkeypatch.setattr(runner_mod.subprocess, "run", fake_run)
+
+    with pytest.raises(FileNotFoundError):
+        run_cli("missing-cli -p", "prompt text", timeout=10)
+
+    assert seen_argv == [["missing-cli", "-p"]]
 
 
 # ---------------------------------------------------------------------------

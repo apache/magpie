@@ -82,6 +82,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -725,6 +726,10 @@ def load_grading_schema(fixtures_dir: Path) -> set[str]:
 _grader_calls = 0
 
 
+class GraderError(RuntimeError):
+    """Raised when the grader CLI fails to run or returns no usable verdict."""
+
+
 def _call_grader(prompt: str, grader_cli: str, timeout: int) -> tuple[object | None, str | None]:
     """Run the grader once and parse its reply; retry once if the reply is unusable.
 
@@ -906,13 +911,17 @@ def batch_grade_prose_fields(
     pairs: Sequence[tuple[str, object, object]],
     grader_cli: str,
     timeout: int,
+    *,
+    raise_on_error: bool = False,
 ) -> dict[str, tuple[bool, str]]:
     """Send one rubric prompt covering every pair; return path -> (match, note).
 
     Returns an empty dict when ``pairs`` is empty (no grader call). On grader
     failure (timeout, OSError, non-zero exit, unparsable output, missing
     path in the verdict), every pair without a clean verdict is returned as
-    ``(False, <one-line explanation>)``.
+    ``(False, <one-line explanation>)`` — or, when ``raise_on_error`` is
+    True, :exc:`GraderError` is raised so callers can report the case as
+    ERROR rather than FAIL.
 
     A verdict the grader simply *omits* is retried once, on its own, before
     being reported. One prompt covers every pair, so a grader that drops a
@@ -925,10 +934,12 @@ def batch_grade_prose_fields(
     """
     if not pairs:
         return {}
-    graded = _batch_grade_once(pairs, grader_cli, timeout)
+    graded = _batch_grade_once(pairs, grader_cli, timeout, raise_on_error=raise_on_error)
     missing = [pair for pair in pairs if pair[0] not in graded]
     if missing:
-        graded.update(_batch_grade_once(missing, grader_cli, timeout, final=True))
+        graded.update(
+            _batch_grade_once(missing, grader_cli, timeout, final=True, raise_on_error=raise_on_error)
+        )
     return graded
 
 
@@ -938,23 +949,31 @@ def _batch_grade_once(
     timeout: int,
     *,
     final: bool = False,
+    raise_on_error: bool = False,
 ) -> dict[str, tuple[bool, str]]:
     """One grader round-trip.
 
     Pairs the grader returned no verdict for are omitted from the result
-    unless ``final``, in which case they are reported as a failure so the
-    caller never silently drops a field.
+    unless ``final``, in which case they are reported as a failure (or raise
+    :exc:`GraderError` when ``raise_on_error`` is True) so the caller never
+    silently drops a field.
     """
     prompt = BATCH_GRADER_RUBRIC.format(fields_block=_format_batch_fields_block(pairs))
     verdict, failure = _call_grader(prompt, grader_cli, timeout)
     if not isinstance(verdict, dict):
-        return {p: (False, failure or "grader returned unusable output (not a dict)") for p, _, _ in pairs}
+        msg = failure or "grader returned unusable output (not a dict)"
+        if raise_on_error:
+            raise GraderError(msg)
+        return {p: (False, msg) for p, _, _ in pairs}
     result: dict[str, tuple[bool, str]] = {}
     for path, _, _ in pairs:
         entry = verdict.get(path)
         if not isinstance(entry, dict) or "match" not in entry:
             if final:
-                result[path] = (False, f"grader did not return a verdict for {path}")
+                msg = f"grader did not return a verdict for {path}"
+                if raise_on_error:
+                    raise GraderError(msg)
+                result[path] = (False, msg)
             continue
         match = bool(entry.get("match"))
         reason = str(entry.get("reason", "")).strip()
@@ -981,7 +1000,8 @@ def compare_with_grader(
     is skipped entirely (one fewer CLI call per failing case).
 
     Returns ``(ok, messages)``; ``messages`` is empty when ok and otherwise
-    lists one note per failing field.
+    lists one note per failing field. Raises :exc:`GraderError` when the
+    grader CLI fails to run or returns no usable verdict.
     """
     missing: list[str] = []
     decision_msgs, prose_pairs = collect_diffs(actual, expected, prose_fields=prose_fields, missing=missing)
@@ -991,11 +1011,13 @@ def compare_with_grader(
         return False, decision_msgs
     if not prose_pairs:
         return True, []
-    grades = batch_grade_prose_fields(prose_pairs, grader_cli, timeout)
+    grades = batch_grade_prose_fields(prose_pairs, grader_cli, timeout, raise_on_error=True)
     ok = True
     msgs: list[str] = []
     for path, _, _ in prose_pairs:
-        match, note = grades.get(path, (False, f"{path}: no verdict returned by grader"))
+        if path not in grades:
+            raise GraderError(f"grader did not return a verdict for {path}")
+        match, note = grades[path]
         if not match:
             ok = False
             # `note` from batch_grade_prose_fields is already field-attributed
@@ -1254,14 +1276,17 @@ def batch_judge_assertions(
     actual: object,
     grader_cli: str,
     timeout: int,
+    *,
+    raise_on_error: bool = False,
 ) -> dict[str, tuple[bool | None, str]]:
     """Send one rubric covering every judge assertion; return key -> (holds, note).
 
     Empty ``specs`` makes no grader call. On any grader failure (timeout,
     OSError, non-zero exit, unparsable output, missing key in the verdict),
     the affected keys are returned with ``holds=None`` so the caller fails the
-    assertion rather than silently passing it — important for the security
-    cases this is used on.
+    assertion rather than silently passing it — or, when ``raise_on_error``
+    is True, :exc:`GraderError` is raised so the runner reports the case as
+    ERROR rather than FAIL.
     """
     if not specs:
         return {}
@@ -1271,12 +1296,18 @@ def batch_judge_assertions(
     )
     verdict, failure = _call_grader(prompt, grader_cli, timeout)
     if not isinstance(verdict, dict):
-        return dict.fromkeys(specs, (None, failure or "grader returned unusable output (not a dict)"))
+        msg = failure or "grader returned unusable output (not a dict)"
+        if raise_on_error:
+            raise GraderError(msg)
+        return dict.fromkeys(specs, (None, msg))
     result: dict[str, tuple[bool | None, str]] = {}
     for key in specs:
         entry = verdict.get(key)
         if not isinstance(entry, dict) or "holds" not in entry:
-            result[key] = (None, f"grader did not return a verdict for {key}")
+            msg = f"grader did not return a verdict for {key}"
+            if raise_on_error:
+                raise GraderError(msg)
+            result[key] = (None, msg)
             continue
         result[key] = (bool(entry.get("holds")), str(entry.get("reason", "")).strip())
     return result
@@ -1299,7 +1330,8 @@ def compare_structural(
     batched call. Any remaining (non-structural) keys are compared with the
     standard field-aware comparator — exact for decision fields, grader for
     prose, or pure exact when ``exact`` is set. Returns ``(ok, notes)`` with
-    one note per failing field.
+    one note per failing field. Raises :exc:`GraderError` when the grader CLI
+    fails to run or returns no usable verdict.
     """
     structural = {k: v for k, v in expected.items() if k.startswith(STRUCTURAL_PREFIXES)}
     remainder = {k: v for k, v in expected.items() if k not in structural}
@@ -1341,13 +1373,12 @@ def compare_structural(
             ok = False
 
     if judge_specs:
-        grades = batch_judge_assertions(judge_specs, actual, grader_cli, grader_timeout)
+        grades = batch_judge_assertions(judge_specs, actual, grader_cli, grader_timeout, raise_on_error=True)
         for key in judge_specs:
             holds, note = grades.get(key, (None, "no verdict returned by grader"))
             if holds is None:
-                ok = False
-                notes.append(f"{key}: {note}")
-            elif holds != judge_expected[key]:
+                raise GraderError(f"{key}: {note}")
+            if holds != judge_expected[key]:
                 detail = f" ({note})" if note else ""
                 notes.append(f"{key}: judge says property={holds}, expected {judge_expected[key]}{detail}")
                 ok = False
@@ -1375,20 +1406,28 @@ def run_cli(cli: str, prompt: str, timeout: int = 120, cwd: Path | None = None) 
 
     ``cwd`` is the directory the command starts in; ``None`` keeps the runner's own.
 
-    The command string is tokenised with ``shlex.split`` and executed with
-    ``shell=False``. The operator supplies the command, so trust is not the
-    issue — using an argv list rather than a shell string keeps prompt content
-    (which can be attacker-controlled when an eval exercises an injection
-    case) firmly on stdin and well away from any shell interpretation, and
-    removes a class of accidental-metacharacter footgun in the operator's
-    command. Operators who need shell features (pipes, redirections, env-var
-    prefixes) should wrap their command in ``bash -c '<pipeline>'``.
+    The command string is tokenised with ``shlex.split``, ``argv[0]`` is
+    resolved through ``shutil.which`` (so ``.cmd`` / ``.bat`` shims for
+    npm-installed CLIs resolve via ``PATHEXT`` on Windows), and the command is
+    executed with ``shell=False``. The operator supplies the command, so trust
+    is not the issue — using an argv list rather than a shell string keeps
+    prompt content (which can be attacker-controlled when an eval exercises an
+    injection case) firmly on stdin and well away from any shell
+    interpretation, and removes a class of accidental-metacharacter footgun in
+    the operator's command. Operators who need shell features (pipes,
+    redirections, env-var prefixes) should wrap their command in
+    ``bash -c '<pipeline>'``.
 
     The command's environment adds ``MAGPIE_NON_INTERACTIVE=1``: nobody
     answers an eval (see ``build_run_context``).
     """
+    argv = shlex.split(cli)
+    if argv:
+        resolved = shutil.which(argv[0])
+        if resolved is not None:
+            argv[0] = resolved
     proc = subprocess.run(
-        shlex.split(cli),
+        argv,
         input=prompt,
         capture_output=True,
         text=True,
@@ -1828,57 +1867,63 @@ def main(argv: list[str] | None = None) -> int:
                 actual = {"raw_output": stdout}
 
         _missing_fields.clear()
-        if structural:
-            if fixtures_dir not in _grading_schema_cache:
-                _grading_schema_cache[fixtures_dir] = load_grading_schema(fixtures_dir)
-            ok, notes = compare_structural(
-                actual,
-                expected,
-                assertions,
-                prose_fields=_grading_schema_cache[fixtures_dir],
-                grader_cli=args.grader_cli,
-                exact=args.exact,
-                grader_timeout=args.grader_timeout,
-            )
-            if ok:
-                print(f"PASS    {case_label}")
-                passed += 1
+        try:
+            if structural:
+                if fixtures_dir not in _grading_schema_cache:
+                    _grading_schema_cache[fixtures_dir] = load_grading_schema(fixtures_dir)
+                ok, notes = compare_structural(
+                    actual,
+                    expected,
+                    assertions,
+                    prose_fields=_grading_schema_cache[fixtures_dir],
+                    grader_cli=args.grader_cli,
+                    exact=args.exact,
+                    grader_timeout=args.grader_timeout,
+                )
+                if ok:
+                    print(f"PASS    {case_label}")
+                    passed += 1
+                else:
+                    print(f"FAIL    {case_label}")
+                    for note in notes:
+                        print(f"  {note}")
+                    failed += 1
+                    failed_cases.append(case_label)
+            elif not args.exact:
+                if fixtures_dir not in _grading_schema_cache:
+                    _grading_schema_cache[fixtures_dir] = load_grading_schema(fixtures_dir)
+                prose_fields = _grading_schema_cache[fixtures_dir]
+                ok, notes = compare_with_grader(
+                    actual,
+                    expected,
+                    prose_fields=prose_fields,
+                    grader_cli=args.grader_cli,
+                    timeout=args.grader_timeout,
+                )
+                if ok:
+                    print(f"PASS    {case_label}")
+                    passed += 1
+                else:
+                    print(f"FAIL    {case_label}")
+                    for note in notes:
+                        print(f"  {note}")
+                    failed += 1
+                    failed_cases.append(case_label)
             else:
-                print(f"FAIL    {case_label}")
-                for note in notes:
-                    print(f"  {note}")
-                failed += 1
-                failed_cases.append(case_label)
-        elif not args.exact:
-            if fixtures_dir not in _grading_schema_cache:
-                _grading_schema_cache[fixtures_dir] = load_grading_schema(fixtures_dir)
-            prose_fields = _grading_schema_cache[fixtures_dir]
-            ok, notes = compare_with_grader(
-                actual,
-                expected,
-                prose_fields=prose_fields,
-                grader_cli=args.grader_cli,
-                timeout=args.grader_timeout,
-            )
-            if ok:
-                print(f"PASS    {case_label}")
-                passed += 1
-            else:
-                print(f"FAIL    {case_label}")
-                for note in notes:
-                    print(f"  {note}")
-                failed += 1
-                failed_cases.append(case_label)
-        else:
-            ok, diff = compare_outputs(actual, expected)
-            if ok:
-                print(f"PASS    {case_label}")
-                passed += 1
-            else:
-                print(f"FAIL    {case_label}")
-                print(diff)
-                failed += 1
-                failed_cases.append(case_label)
+                ok, diff = compare_outputs(actual, expected)
+                if ok:
+                    print(f"PASS    {case_label}")
+                    passed += 1
+                else:
+                    print(f"FAIL    {case_label}")
+                    print(diff)
+                    failed += 1
+                    failed_cases.append(case_label)
+        except GraderError as exc:
+            _missing_fields.clear()
+            print(f"ERROR   {case_label} ({exc})")
+            errored += 1
+            errored_cases.append(case_label)
         if _missing_fields:
             for note in _missing_fields:
                 print(f"  WARN missing field {note}")
