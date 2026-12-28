@@ -493,3 +493,8 @@ def test_render_doc_raises_without_markers(tmp_path) -> None:
     (tmp_path / vns.DOC_RELPATH).write_text("no markers here\n", encoding="utf-8")
     with pytest.raises(ValueError, match="markers missing"):
         vns.render_doc(tmp_path)
+
+def test_hook_manager_adapters_counted():
+    tools = vns.load_tools(vns.find_repo_root())
+    hook = [t for t in tools if "contract:hook-manager" in t.contracts and t.kind == vns.IMPLEMENTATION]
+    assert len(hook) >= 10

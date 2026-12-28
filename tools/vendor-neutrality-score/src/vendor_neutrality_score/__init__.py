@@ -374,6 +374,11 @@ def load_tools(repo_root: Path) -> list[ToolMeta]:
                 coverage=coverage,
             )
         )
+        registry = repo_root / "tools" / "hook-manager" / "registry.json"
+    if registry.is_file():
+        adapters = json.loads(registry.read_text(encoding="utf-8")).get("adapters", {})
+        for adapter in sorted(adapters):
+            tools.append(ToolMeta(name=adapter, contracts=("contract:hook-manager",), kind=IMPLEMENTATION, vendor=adapter))
     return tools
 
 
