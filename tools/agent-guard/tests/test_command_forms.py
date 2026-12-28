@@ -454,6 +454,44 @@ def test_ordinary_lines_pass(line: str, tmp_path: Path) -> None:
     assert g.dispatch(line, str(tmp_path)) is None, line
 
 
+@pytest.mark.parametrize("redirection", [">f", "> f", "2>&1", "<<<a", "{fd}>f", ">f 2>g", "! >f"])
+@pytest.mark.parametrize("end", [")", "x)"])
+def test_a_case_after_a_redirection_is_refused(redirection: str, end: str, tmp_path: Path) -> None:
+    line = f"{redirection} case x in\n{G}\n{end} :;; esac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "if true; then\n>f fi\ngit status; fi",
+        "if true; then\n>f f\\\ni\ngit status; fi",
+        "while true; do\n>f done\ngit status; done",
+        "case x in x) >f esac\ngit status;; esac",
+        ">f if git status; then :; fi",
+        ">f for x in a; do git status; done",
+    ],
+)
+def test_a_reserved_word_after_a_redirection_is_refused(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "case x in x) git status;; esac >f",
+        "case x in a|b) >f git status;; *) git diff;; esac",
+        "if git status >f; then git diff; fi",
+        "for x in a; do >f git status; done 2>g",
+        ">f git log --grep case",
+        "echo >f case; git status",
+        ">case git status; > if git diff",
+    ],
+)
+def test_other_lines_with_redirections_and_reserved_words_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
         [
