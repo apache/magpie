@@ -117,7 +117,9 @@ def test_apply_refuses_without_fcntl(tmp_path, monkeypatch, create_if_missing):
     before = p.read_bytes() if p.exists() else None
     monkeypatch.setattr(edit_mod, "fcntl", None)
     with pytest.raises(ValueError, match=r"requires POSIX fcntl\.flock"):
-        edit_mod.apply_changes(p, additions=["Bash(lychee *)"], removals=[], create_if_missing=create_if_missing)
+        edit_mod.apply_changes(
+            p, additions=["Bash(lychee *)"], removals=[], create_if_missing=create_if_missing
+        )
     if create_if_missing:
         assert not p.exists()
         assert not p.parent.exists()
