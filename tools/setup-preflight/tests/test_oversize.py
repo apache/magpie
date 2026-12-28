@@ -21,7 +21,6 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -352,6 +351,36 @@ def test_a_filter_the_tree_configures_is_not_run(
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("variable", ["clean", "process"])
+def test_a_filter_configured_after_the_configuration_was_read_is_not_run(
+    repo: Path, home: Path, program: tuple[str, Path], monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    script, marker = program
+    attribute(repo, "*.md filter=tidy")
+    grow(repo)
+    touch(repo / "skills" / "demo" / "SKILL.md")
+    drivers = oversize._filter_drivers
+
+    def configured_late(root: Path) -> frozenset[str] | None:
+        found = drivers(root)
+        git(repo, "config", f"filter.tidy.{variable}", script)
+        return found
+
+    monkeypatch.setattr(oversize, "_filter_drivers", configured_late)
+    assert [f["path"] for f in codes(repo)] == ["AGENTS.md"]
+    assert not marker.exists()
+
+
+def test_a_file_that_differs_only_in_line_endings_is_unchanged(repo: Path) -> None:
+    """A checkout with `core.autocrlf` has CRLF on disk and LF in the commit."""
+    (repo / "AGENTS.md").write_text("line\n" * 9000)
+    git(repo, "add", "AGENTS.md")
+    git(repo, "commit", "-q", "-m", "over budget already")
+    git(repo, "branch", "-q", "-f", "main", "HEAD")
+    (repo / "AGENTS.md").write_bytes(b"line\r\n" * 9000)
+    assert findings(repo) == []
+
+
 @pytest.mark.parametrize("scope", SCOPES)
 def test_a_missing_object_is_not_fetched(
     repo: Path, home: Path, tmp_path: Path, program: tuple[str, Path], scope: str
@@ -570,8 +599,8 @@ def test_the_pins_alone_keep_a_missing_object_from_being_fetched(
     if not honours_no_lazy_fetch:
         pinned = oversize._git_env
 
-        def older_git(filters: Iterable[str] = ()) -> dict[str, str]:
-            return {k: v for k, v in pinned(filters).items() if k != "GIT_NO_LAZY_FETCH"}
+        def older_git() -> dict[str, str]:
+            return {k: v for k, v in pinned().items() if k != "GIT_NO_LAZY_FETCH"}
 
         monkeypatch.setattr(oversize, "_git_env", older_git)
     grow(repo)
