@@ -52,6 +52,11 @@ _NUMBER_RE = re.compile(r"#?([0-9]+)")
 _URL_RE = re.compile(
     r"https?://(?:www\.)?github\.com/([^/]+/[^/#?]+)/(?:pull|issues)/([0-9]+)(?:[/#?].*)?", re.IGNORECASE
 )
+# A repository as `--repo` takes it, on github.com only.
+_REPO_RE = re.compile(
+    r"(?:(?:https?://)?(?:www\.)?github\.com/)?([A-Za-z0-9_-]+/(?!\.{1,2}/?$)[A-Za-z0-9._-]+)/?",
+    re.IGNORECASE,
+)
 # The REST endpoints that add labels: an issue's labels, or the issue itself.
 _API_RE = re.compile(r"(?:repos/([^/]+/[^/]+)|repositories/[^/]+)/issues/([^/]+)(/labels)?", re.IGNORECASE)
 _API_HOST_RE = re.compile(r"^(?:https?://[^/]+/+(?:api/v3/+)?|/+)", re.IGNORECASE)
@@ -174,22 +179,34 @@ def guard(ctx):
     return None
 
 
+def _github_repo(repo):
+    """``repo`` as a plain ``owner/name`` on github.com, or ``""``.
+
+    The lookups run before the command is approved, so a repository is never
+    passed on as the command spells it."""
+    named = _REPO_RE.fullmatch(repo)
+    return named.group(1) if named else ""
+
+
 def _check(ctx, target, repo, spelling, policy):
     """The refusal for one pull request the label would go on, or None."""
     ready = ctx.ready_label
+    if repo:
+        repo = _github_repo(repo)
+        if not repo:
+            return _target_unknown(spelling, policy)
     if spelling != "vetted" and target and "://" in target:
         # `gh` writes to the repository of the URL, whatever `--repo` says.
         url = _URL_RE.fullmatch(target)
         if url is None:
             return _target_unknown(spelling, policy)
-        named = (repo or "").lower().removeprefix("github.com/")
-        if named and named != url.group(1).lower():
+        if repo and repo.lower() != url.group(1).lower():
             return (
                 f"agent-guard[mark-ready]: this command names {url.group(1)} in the URL and {repo} in "
                 "`--repo`, so which pull request it labels is not certain. Nothing was labelled: "
                 "name the repository once and retry. Override: MAGPIE_ALLOW_MARK_READY=1."
             )
-        repo, target = url.groups()
+        repo, target = _github_repo(url.group(1)), url.group(2)
     if spelling in ("gh", "issue", "api") and repo is None:
         # `gh pr edit <N>` without `--repo` writes to the checkout's default
         # repository, which `gh repo view` reports for the same working
