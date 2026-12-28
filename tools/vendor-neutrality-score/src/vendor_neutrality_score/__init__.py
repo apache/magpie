@@ -21,7 +21,7 @@ The score answers a single question with no hidden judgement: **for each
 capability *contract*, does Magpie already work across more than one
 vendor — and is any skill locked to a vendor that has no alternative?**
 
-It reads three machine-readable inputs from the repository and nothing
+It reads four machine-readable inputs from the repository and nothing
 else, so the same tree always yields the same score:
 
 1.  ``tools/*/README.md`` — every contract tool declares
@@ -37,7 +37,11 @@ else, so the same tree always yields the same score:
 2.  ``skills/*/SKILL.md`` — the ``organization:`` frontmatter field
     (declared org scope) plus the skill body (scanned for the concrete
     backends it names).
-3.  The policy below — which of three neutrality *classes* each
+3.  ``tools/hook-manager/registry.json`` — each adapter named in its
+    ``adapters`` object is an independent implementation of
+    ``contract:hook-manager``, even though the adapters share that one
+    tool directory rather than declaring themselves in separate READMEs.
+4.  The policy below — which of three neutrality *classes* each
     contract belongs to. This is the only hand-maintained input and it
     lives in one reviewable place.
 
@@ -325,8 +329,56 @@ def _parse_capabilities(raw: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split("+") if part.strip())
 
 
+def _load_hook_manager_adapters(repo_root: Path) -> list[str]:
+    """Return the validated adapter names in the hook-manager registry.
+
+    A missing registry means no adapters are registered. A registry that
+    is present but malformed raises ``ValueError`` naming the file, rather
+    than silently under- or over-counting implementations (for example,
+    iterating a string ``adapters`` value one character at a time).
+    """
+    registry = repo_root / "tools" / "hook-manager" / "registry.json"
+    if not registry.is_file():
+        return []
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid hook-manager registry {registry}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(
+            f"invalid hook-manager registry {registry}: top level must be an object"
+        )
+    adapters = data.get("adapters")
+    if not isinstance(adapters, dict):
+        raise ValueError(
+            f"invalid hook-manager registry {registry}: "
+            "'adapters' must be an object mapping adapter names to entries"
+        )
+    seen: set[str] = set()
+    names: list[str] = []
+    for name, entry in adapters.items():
+        if not name.strip() or name != name.strip():
+            raise ValueError(
+                f"invalid hook-manager registry {registry}: adapter names "
+                "must be non-empty without surrounding whitespace"
+            )
+        if name.casefold() in seen:
+            raise ValueError(
+                f"invalid hook-manager registry {registry}: "
+                f"duplicate adapter name {name!r}"
+            )
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"invalid hook-manager registry {registry}: "
+                f"entry for adapter {name!r} must be an object"
+            )
+        seen.add(name.casefold())
+        names.append(name)
+    return sorted(names)
+
+
 def load_tools(repo_root: Path) -> list[ToolMeta]:
-    """Read every ``tools/*/README.md`` that declares a ``contract:*`` capability."""
+    """Read contract tools and hook-manager registry adapters. """
     tools: list[ToolMeta] = []
     for readme in sorted((repo_root / "tools").glob("*/README.md")):
         text = readme.read_text(encoding="utf-8")
@@ -374,11 +426,15 @@ def load_tools(repo_root: Path) -> list[ToolMeta]:
                 coverage=coverage,
             )
         )
-    registry = repo_root / "tools" / "hook-manager" / "registry.json"
-    if registry.is_file():
-        adapters = json.loads(registry.read_text(encoding="utf-8")).get("adapters", {})
-        for adapter in sorted(adapters):
-            tools.append(ToolMeta(name=adapter, contracts=("contract:hook-manager",), kind=IMPLEMENTATION, vendor=adapter))
+    for adapter in _load_hook_manager_adapters(repo_root):
+        tools.append(
+            ToolMeta(
+                name=f"hook-manager:{adapter}",
+                contracts=("contract:hook-manager",),
+                kind=IMPLEMENTATION,
+                vendor=adapter,
+            )
+        )
     return tools
 
 
