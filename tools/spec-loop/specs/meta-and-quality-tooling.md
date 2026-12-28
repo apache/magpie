@@ -179,6 +179,7 @@ trustworthy as it grows.
   A skill edit, which `git diff` reports under `plugins/<plugin>/skills/<alias>/`,
   maps back to `skills/<name>/` through the repository's symlinks, so a spec's
   skill bullet matches it (#1936).
+  A limit of zero or less on the validation commands lists none (#3436).
 - `tools/pilot-report-validator/` — validates adopter pilot-report files
   against the required schema defined in `docs/pilot-report-template.md`.
   Checks required frontmatter keys (`skill`, `date`, `target_repo`,
@@ -544,8 +545,8 @@ trustworthy as it grows.
   `magpie-utilities` plugin's `optimizer` agent, whose only tools are `Read`,
   `Grep` and `Glob`: it proposes and never applies.
   The tree's own git configuration names no program the check runs: a
-  repository that configures a filter driver or a partial clone itself
-  reports nothing.
+  repository that configures a filter driver or a partial clone itself,
+  under an empty name (`[filter ""]`) too, reports nothing (#3504).
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.

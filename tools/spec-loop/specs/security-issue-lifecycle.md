@@ -659,6 +659,10 @@ publication, with a human gate and an audit-log entry at every step.
   exact operation (#2057): a POST to an advisory's comments endpoint maps to
   `advisory-comment`, a PATCH to `issues/comments/<id>` to `comment-update`
   and a POST to `issues/<N>/comments` to `issue-comment`.
+  A `gh api` edit of an issue is looked up on GitHub, to tell an issue from a
+  pull request, only when its endpoint is a plain
+  `repos/<owner>/<repo>/issues/<N>` path; any other spelling is checked as a
+  pull request edit (#3503).
   The reason adds that the calling skill needs the operation in its
   `[callers]` list in the adopter's vetted-ops config, which is a
   maintainer's change.

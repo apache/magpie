@@ -221,6 +221,8 @@ code lands.
   offline (`inventory`, `signatures`, `checksums`, `notice-license`,
   `binaries`, `symlinks`, `version`, `verdict`), verifying signatures in a
   throwaway `GNUPGHOME` and refusing a `KEYS` file with private-key material.
+  `verdict` gives no overall result while any step's status is not `PASS`,
+  `WARN`, `FAIL` or `SKIP`, a step still pending included (#3423).
   Its `checksums` step requires the first digest of the configured set:
   `sha512` by default, `sha256` for a project that declares a SHA-256-only
   set, as ASF policy accepts either; every other staged digest is checked,
