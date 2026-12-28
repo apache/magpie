@@ -329,6 +329,12 @@ def _ghsa_packages(value: str) -> str:
     return value
 
 
+def _ghsa_advisory_type(value: str) -> str:
+    if value not in ("reviewed", "malware"):
+        raise ParamError("advisory_type must be 'reviewed' or 'malware'")
+    return value
+
+
 def commit_hash(value: str) -> str:
     return _check(_COMMIT_HASH, value, "commit hash")
 
@@ -3676,7 +3682,9 @@ def _ghsa_known_name(name: str, gh_ecosystem: str) -> bool:
     return True
 
 
-def _ghsa_package_argv(packages: str, ecosystem: str, *, with_versions: bool) -> list[str]:
+def _ghsa_package_argv(
+    packages: str, ecosystem: str, advisory_type: str, *, with_versions: bool
+) -> list[str]:
     if ecosystem not in _GHSA_ECOSYSTEMS:
         supported = ", ".join(_GHSA_ECOSYSTEMS)
         raise ParamError(
@@ -3707,6 +3715,8 @@ def _ghsa_package_argv(packages: str, ecosystem: str, *, with_versions: bool) ->
         f"ecosystem={gh_ecosystem}",
         "-f",
         f"affects={affects}",
+        "-f",
+        f"type={advisory_type}",
         "-F",
         "is_withdrawn=false",
         "-F",
@@ -3730,18 +3740,28 @@ _register(
         name="ghsa-find-cve",
         params=("cve_id",),
         summary="Find GitHub advisories for a published CVE ID.",
-        build=lambda cfg, cve_id: [*_GHSA_API_GET, "advisories", "-f", f"cve_id={cve_id}"],
+        build=lambda cfg, cve_id: [
+            *_GHSA_API_GET,
+            "advisories",
+            "-f",
+            f"cve_id={cve_id}",
+            "-F",
+            "per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
     )
 )
 
 _register(
     Op(
         name="ghsa-list-package",
-        params=("package_name", "ecosystem"),
-        summary="List reviewed GitHub advisories that affect a package at any version.",
+        params=("package_name", "ecosystem", "advisory_type"),
+        summary="List reviewed or malware GitHub advisories that affect a package at any version.",
         enums={"ecosystem": "ecosystems"},
-        build=lambda cfg, package_name, ecosystem: _ghsa_package_argv(
-            package_name, ecosystem, with_versions=False
+        validators={"advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, package_name, ecosystem, advisory_type: _ghsa_package_argv(
+            package_name, ecosystem, advisory_type, with_versions=False
         ),
     )
 )
@@ -3749,11 +3769,13 @@ _register(
 _register(
     Op(
         name="ghsa-query-packages",
-        params=("packages", "ecosystem"),
-        summary="Query reviewed GitHub advisories for one or more package versions.",
+        params=("packages", "ecosystem", "advisory_type"),
+        summary="Query reviewed or malware GitHub advisories for one or more package versions.",
         enums={"ecosystem": "ecosystems"},
-        validators={"packages": _ghsa_packages},
-        build=lambda cfg, packages, ecosystem: _ghsa_package_argv(packages, ecosystem, with_versions=True),
+        validators={"packages": _ghsa_packages, "advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, packages, ecosystem, advisory_type: _ghsa_package_argv(
+            packages, ecosystem, advisory_type, with_versions=True
+        ),
     )
 )
 

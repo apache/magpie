@@ -106,6 +106,7 @@ CATALOGUE_PARAM_SAMPLES = {
     "cve_id": "CVE-2023-1234",
     "package_name": "pytest",
     "packages": "pytest@1.0.0",
+    "advisory_type": "reviewed",
 }
 
 
@@ -303,40 +304,72 @@ def test_osv_query_batch_builder(policy: config.Config) -> None:
     assert sent == b'{"queries": []}'
 
 
-_GHSA_PACKAGE_FLAGS = ["-F", "is_withdrawn=false", "-F", "per_page=100", "--paginate", "--slurp"]
+_GHSA_PAGE_FLAGS = ["-F", "per_page=100", "--paginate", "--slurp"]
+_GHSA_PACKAGE_FLAGS = ["-F", "is_withdrawn=false", *_GHSA_PAGE_FLAGS]
 
 
 @pytest.mark.parametrize(
     ("name", "args", "tail"),
     [
         ("ghsa-get", ["GHSA-7rjr-3q55-vv33"], ["advisories/GHSA-7rjr-3q55-vv33"]),
-        ("ghsa-find-cve", ["CVE-2021-45046"], ["advisories", "-f", "cve_id=CVE-2021-45046"]),
+        (
+            "ghsa-find-cve",
+            ["CVE-2021-45046"],
+            ["advisories", "-f", "cve_id=CVE-2021-45046", *_GHSA_PAGE_FLAGS],
+        ),
         (
             "ghsa-list-package",
-            ["jinja2", "PyPI"],
-            ["advisories", "-f", "ecosystem=pip", "-f", "affects=jinja2", *_GHSA_PACKAGE_FLAGS],
+            ["jinja2", "PyPI", "reviewed"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=pip",
+                "-f",
+                "affects=jinja2",
+                "-f",
+                "type=reviewed",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
+        ),
+        (
+            "ghsa-list-package",
+            ["jinja2", "PyPI", "malware"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=pip",
+                "-f",
+                "affects=jinja2",
+                "-f",
+                "type=malware",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
         ),
         (
             "ghsa-query-packages",
-            ["@scope/name@1.0.0+build", "npm"],
+            ["@scope/name@1.0.0+build", "npm", "malware"],
             [
                 "advisories",
                 "-f",
                 "ecosystem=npm",
                 "-f",
                 "affects=@scope/name@1.0.0+build",
+                "-f",
+                "type=malware",
                 *_GHSA_PACKAGE_FLAGS,
             ],
         ),
         (
             "ghsa-query-packages",
-            ["jinja2@2.11.2,Jinja2@2.11.2", "PyPI"],
+            ["jinja2@2.11.2,Jinja2@2.11.2", "PyPI", "reviewed"],
             [
                 "advisories",
                 "-f",
                 "ecosystem=pip",
                 "-f",
                 "affects=jinja2@2.11.2,Jinja2@2.11.2",
+                "-f",
+                "type=reviewed",
                 *_GHSA_PACKAGE_FLAGS,
             ],
         ),
@@ -359,6 +392,26 @@ def test_ghsa_read_builder_and_dispatcher(
 
 
 @pytest.mark.parametrize(
+    ("name", "package"), [("ghsa-list-package", "jinja2"), ("ghsa-query-packages", "jinja2@2.11.2")]
+)
+@pytest.mark.parametrize(
+    ("type_args", "message"),
+    [
+        ([], "advisory_type.*got 2"),
+        (["unreviewed"], "advisory_type.*reviewed.*malware"),
+        (["Malware"], "advisory_type.*reviewed.*malware"),
+        (["reviewed,malware"], "advisory_type.*reviewed.*malware"),
+        ([""], "advisory_type.*reviewed.*malware"),
+    ],
+)
+def test_ghsa_package_reads_require_one_advisory_type(
+    policy: config.Config, name: str, package: str, type_args: list[str], message: str
+) -> None:
+    with pytest.raises(ops.ParamError, match=message):
+        cli._validate_params(ops.resolve(name), [package, "PyPI", *type_args], policy)
+
+
+@pytest.mark.parametrize(
     ("name", "affects"),
     [
         ("jinja2", "jinja2"),
@@ -370,7 +423,9 @@ def test_ghsa_list_package_asks_for_every_pypi_separator(
     policy: config.Config, name: str, affects: str
 ) -> None:
     argv = cli.build_argv(
-        ops.resolve("ghsa-list-package"), {"package_name": name, "ecosystem": "PyPI"}, policy
+        ops.resolve("ghsa-list-package"),
+        {"package_name": name, "ecosystem": "PyPI", "advisory_type": "reviewed"},
+        policy,
     )
     assert isinstance(argv, list)
     assert f"affects={affects}" in argv
@@ -382,7 +437,9 @@ def test_ghsa_query_packages_sends_the_documented_form_unchanged(
 ) -> None:
     gh_ecosystem, _, example = ops._GHSA_ECOSYSTEMS[ecosystem]
     argv = cli.build_argv(
-        ops.resolve("ghsa-query-packages"), {"packages": example, "ecosystem": ecosystem}, policy
+        ops.resolve("ghsa-query-packages"),
+        {"packages": example, "ecosystem": ecosystem, "advisory_type": "reviewed"},
+        policy,
     )
     assert isinstance(argv, list)
     assert f"ecosystem={gh_ecosystem}" in argv
@@ -423,7 +480,9 @@ def test_ghsa_query_packages_refuses_forms_github_does_not_match(
 ) -> None:
     op = ops.resolve("ghsa-query-packages")
     with pytest.raises(ops.ParamError, match="can miss advisories"):
-        cli.build_argv(op, {"packages": packages, "ecosystem": ecosystem}, policy)
+        cli.build_argv(
+            op, {"packages": packages, "ecosystem": ecosystem, "advisory_type": "reviewed"}, policy
+        )
 
 
 @pytest.mark.parametrize(
@@ -435,7 +494,9 @@ def test_ghsa_list_package_refuses_names_github_does_not_use(
 ) -> None:
     op = ops.resolve("ghsa-list-package")
     with pytest.raises(ops.ParamError, match="can miss advisories"):
-        cli.build_argv(op, {"package_name": name, "ecosystem": ecosystem}, policy)
+        cli.build_argv(
+            op, {"package_name": name, "ecosystem": ecosystem, "advisory_type": "reviewed"}, policy
+        )
 
 
 @pytest.mark.parametrize(
@@ -459,7 +520,7 @@ def test_ghsa_query_packages_refuses_invalid_params(
     policy = dataclasses.replace(policy, values={**policy.values, "ecosystems": ["PyPI", "Debian"]})
     op = ops.resolve("ghsa-query-packages")
     with pytest.raises(ops.ParamError, match=message):
-        params, _ = cli._validate_params(op, [packages, ecosystem], policy)
+        params, _ = cli._validate_params(op, [packages, ecosystem, "reviewed"], policy)
         cli.build_argv(op, params, policy)
 
 

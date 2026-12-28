@@ -20,6 +20,8 @@
 **Vendor:** GitHub
 
 GitHub Advisory Database client for published vulnerability records, GHSA and CVE aliases, and affected package versions.
+Package reads require a final `advisory_type` argument.
+Check a package with separate `reviewed` and `malware` requests.
 See [`tool.md`](tool.md) for lookup recipes, coverage, and confidentiality rules.
 
 ## Prerequisites

@@ -33,6 +33,7 @@ It reads published advisory records, resolves GHSA and CVE aliases, and checks a
 ## Operations
 
 All operations run as read-only `gh api` requests through `vetted-op-read`.
+`ghsa-get` returns one advisory object, and `ghsa-find-cve`, `ghsa-list-package`, and `ghsa-query-packages` each return an array of pages, each an array of advisories.
 The policy's `[callers]` table must grant the caller each operation it uses.
 Run each one bare, as the whole command line, so it runs outside the sandbox.
 `--save <name>` writes the result to a file and prints its path as `saved`; read that file with `jq` in a second command, shown below as `<saved>`.
@@ -53,36 +54,54 @@ Each entry in `vulnerabilities[]` gives the package in `package.name` and `packa
 
 ```bash
 ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save advisories.json ghsa-find-cve CVE-2021-45046
-jq '.[] | {ghsa_id, cve_id, identifiers, summary}' <saved>
+jq '.[][] | {ghsa_id, cve_id, identifiers, summary, withdrawn_at}' <saved>
 ```
 
 Both ID lookups can find published unreviewed advisories.
+The CVE lookup includes withdrawn advisories because they can explain why a CVE has no live GHSA.
+Check `withdrawn_at` to tell whether an advisory was withdrawn.
 
 ### Query by package and version
 
-Package lookups return GitHub-reviewed advisories and exclude withdrawn, malware, and unreviewed advisories.
+Both package operations require a final `advisory_type` argument.
+For a package check, make two requests with the same package arguments, one with `reviewed` and one with `malware`.
+GitHub defaults to `reviewed` and accepts only one type per request.
+Malware advisories cover packages published to do harm, and OSV returns them as `MAL-` records.
+Package lookups exclude withdrawn and unreviewed advisories.
 An empty result does not establish that a version is safe.
-Both package operations follow every page and return an array of pages, so use `.[][]` to iterate over advisories.
+Use `.[][]` to iterate over advisories across all pages.
 
 GitHub matches package names case-sensitively when a version is present, and for PyPI it keeps `-`, `_` and `.` apart.
 Advisories for one package can use several spellings, so a single spelling can miss some of them.
 `ghsa-list-package` takes no version and ignores case, and for a PyPI name it also asks for the name with each separator throughout.
 A spelling that mixes separators in another way can still be missed.
-Use it first to read the spellings of the package, leaving out other packages in the same records:
+Use it first to read the spellings of the package, leaving out other packages in the same records.
 
 ```bash
-~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save package.json ghsa-list-package jinja2 PyPI
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save package-reviewed.json ghsa-list-package jinja2 PyPI reviewed
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save package-malware.json ghsa-list-package jinja2 PyPI malware
+```
+
+Run the filter on each saved file.
+
+```bash
 jq -r --arg package jinja2 'def key: ascii_downcase | gsub("[-_.]+"; "-");
   [.[][] | .vulnerabilities[].package.name | select(key == ($package | key))] | unique[]' <saved>
 ```
 
 Outside PyPI, separators are part of the name: leave out the `gsub` there.
 
-Then query the requested version with every spelling returned in the first step.
-For example, query both `jinja2` and `Jinja2` for version `2.11.2`:
+Then query the requested version with the supplied spelling and any others found in either result.
+For example, query both `jinja2` and `Jinja2` for version `2.11.2`.
 
 ```bash
-~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save affected.json ghsa-query-packages jinja2@2.11.2,Jinja2@2.11.2 PyPI
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save affected-reviewed.json ghsa-query-packages jinja2@2.11.2,Jinja2@2.11.2 PyPI reviewed
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <caller> --save affected-malware.json ghsa-query-packages jinja2@2.11.2,Jinja2@2.11.2 PyPI malware
+```
+
+Run the filter on each saved file.
+
+```bash
 jq '.[][] | {ghsa_id, identifiers, vulnerabilities}' <saved>
 ```
 

@@ -211,6 +211,8 @@ Every dispatcher therefore starts through the `vetted-op` launcher, which uses [
 ## Configuration
 
 > **Upgrade Note:** Existing adopters upgrading to use `osv-query-package`, `ghsa-list-package` or `ghsa-query-packages` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> Both GHSA package operations also require a final `advisory_type` argument.
+> Check a package with separate `reviewed` and `malware` requests.
 
 Adopter-owned, at
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` by default:
