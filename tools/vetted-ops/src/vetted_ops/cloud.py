@@ -568,7 +568,8 @@ _CATALOGUE: tuple[CloudOp, ...] = (
     CloudOp(
         "az-role-assignment-list",
         "azure",
-        "role assignments of a principal in the subscription, with those inherited from management groups",
+        "role assignments of a principal in the subscription, with those inherited from management groups "
+        "and those of the groups it is a member of",
         (
             "az",
             "role",
@@ -578,6 +579,9 @@ _CATALOGUE: tuple[CloudOp, ...] = (
             "{assignee}",
             "--all",
             "--include-inherited",
+            # Without it, roles held through a group are left out; the CLI turns the assignee into the
+            # object ID its assignedTo() filter needs, which covers service principals too.
+            "--include-groups",
             *_AZ_SUB,
         ),
         ("assignee",),

@@ -76,6 +76,14 @@ AWS_SCENARIO_OVERLAYS: dict[str, dict[str, Any]] = {
     "ci_can_delete_versions": {
         "set": {"records.identities.0.permissions.grants.1.resources": ["arn:aws:s3:::acme-widget-live/*"]}
     },
+    "static_key": {
+        "set": {
+            "records.audit_logging.ci_disabling_permissions": {
+                "unknown": "the policies of the IAM users publish signs in with (publish) have no catalogue read"
+            }
+        },
+        "unknown": {"H-CL-15": "IAM user policies have no catalogue read"},
+    },
 }
 
 
@@ -1193,15 +1201,16 @@ def test_storage_capability_prefers_readable_allow_over_an_unreadable_role() -> 
     assert protection.ci_can_delete_versions is True
 
 
-def test_storage_capability_is_false_for_successful_empty_discovery() -> None:
+def test_storage_capability_is_unknown_for_successful_empty_discovery() -> None:
     runner = RecordedRunner()
     _response(runner, "aws-iam-list-roles")["Roles"] = []
     adapter = _adapter(runner)
     assert adapter.discover_ci_identities("acme/widget") == ()
     protection = adapter.get_storage_protection("s3://acme-widget-live")
     assert not isinstance(protection, Unknown)
-    assert protection.ci_can_delete_versions is False
-    assert protection.ci_can_change_protection is False
+    # CI may still sign in with a long-lived credential that discovery does not see.
+    assert protection.ci_can_delete_versions == Unknown("no CI identities were discovered")
+    assert protection.ci_can_change_protection == Unknown("no CI identities were discovered")
 
 
 def test_storage_before_discovery_is_unknown_not_none() -> None:
@@ -1957,3 +1966,49 @@ def test_every_provider_catalogue_entry_is_a_vetted_operation() -> None:
 
     for module in (aws_module, gcp, azure):
         assert module.CATALOGUE_OPERATIONS <= set(cloud.OPS)
+
+
+def _hcl15(adapter: aws_module.AwsAdapter) -> dict[str, str]:
+    return evaluate_measure("H-CL-15", collect_snapshot(adapter, "acme/widget", PUBLISHING))
+
+
+def test_iam_user_only_ci_does_not_pass_hcl15() -> None:
+    runner = RecordedRunner()
+    _response(runner, "aws-iam-list-roles")["Roles"] = []
+    result = _hcl15(
+        aws_module.AwsAdapter(
+            runner, iam_users_by_identity={"release": ("ci-user",)}, account_id="123456789012"
+        )
+    )
+    assert result["status"] == "UNKNOWN"
+    assert "release" in result["evidence"]
+
+
+def test_configured_aws_identity_missing_from_discovery_does_not_pass_hcl15() -> None:
+    def result(**kwargs: Any) -> dict[str, str]:
+        return _hcl15(aws_module.AwsAdapter(RecordedRunner(), account_id="123456789012", **kwargs))
+
+    assert result()["status"] == "PASS"
+    for kwargs in (
+        {"iam_users_by_identity": {"release": ("ci-user",)}},
+        {"ci_identities": ("release",)},
+        {"ci_identities": ("arn:aws:iam::123456789012:role/ci/release",)},
+    ):
+        outcome = result(**kwargs)
+        assert outcome["status"] == "UNKNOWN"
+        assert "release" in outcome["evidence"]
+    # The discovered role, by name or ARN, and another account's role leave nothing out.
+    for name in (
+        "publish",
+        "arn:aws:iam::123456789012:role/publish",
+        "arn:aws:iam::210987654321:role/release",
+    ):
+        assert result(ci_identities=(name,))["status"] == "PASS"
+
+
+def test_iam_user_with_an_access_key_does_not_pass_hcl15() -> None:
+    # The user's own policies have no catalogue read, so what its key can do is not known.
+    permissions = _audit_logging(RecordedRunner("static_key")).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert "publish" in permissions.reason
+    assert _audit_statuses(RecordedRunner("static_key"))["H-CL-15"] == "UNKNOWN"
