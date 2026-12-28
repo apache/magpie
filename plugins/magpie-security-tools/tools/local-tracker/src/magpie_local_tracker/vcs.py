@@ -399,7 +399,7 @@ def _run_to_end(args: Sequence[str], stdin: Any, **options: Any) -> subprocess.C
                 child.terminate()
                 child.wait(_END_SECONDS)
             except subprocess.TimeoutExpired:
-                pass
+                pass  # it did not end in time, so it is killed below
             finally:
                 child.kill()  # nothing when it has ended
                 child.wait()
