@@ -417,3 +417,87 @@ def test_every_shell_tool_is_read(tool: str) -> None:
     event = {"tool_name": tool, "tool_input": {"command": G}, "cwd": "/x"}
     assert bash_event(event) == (G, "/x", {"command": G})
     assert bash_event({**event, "tool_name": "Read"}) is None
+
+
+EVALUATED_AGAIN = [
+    "let 'x=a[$(S)]'",
+    "test -v 'a[$(S)]'",
+    "[[ 'a[$(S)]' -eq 1 ]]",
+    "printf -v 'a[$(S)]' x",
+    "read 'a[$(S)]' <<< x",
+    "unset 'a[$(S)]'",
+    "declare 'a[$(S)]=1'",
+    "declare -a 'b=([$(S)]=1)'",
+    "declare -a 'b=($(S))'",
+    "x='a[$(S)]'; echo $((x))",
+    "x='a[`S`]'; (( x ))",
+    "x='a[$(S)]'; echo ${y:x}",
+    "x='a[$(S)]'; echo ${!x}",
+    'x="a[\\$(S)]"; echo $((x))',
+    "x=$'a[\\x24(S)]'; echo $((x))",
+    "x='a[1]+a[b[$(S)]]'; echo $((x))",
+    "x='a[\"]\"$(S)]'; echo $((x))",
+    "x='a[${y:-]}$(S)]'; echo $((x))",
+    "x='a[${ S; }]'; echo $((x))",
+    ": ${x:='a[$(S)]'}; echo $((x))",
+    ': "${x:=a[\\$(S)]}"; echo $((x))',
+    "x=$(echo 'a[$(S)]'); echo $((x))",
+    "for x in 'a[$(S)]'; do echo $((x)); done",
+    "bash -c 'x=\"a[\\$(S)]\"; echo $((x))'",
+    "x='a[$(let \"b[\\$(S)]=1\")]'; echo $((x))",
+    "x='$(S)'; let \"a[$x]=1\"",
+    "x='$(S)'; let \"a[b[1]+$x]=1\"",
+    "x='$(S)'; echo ${x@P}",
+    "PS4='$(S)'; set -x; :",
+    "PS4+='$(S)'; set -x; :",
+    "read -r PS4 <<< '$(S)'; set -x; :",
+    "PS1='$(S)' bash -i <<< :",
+    "x='$(S)'; eval \"echo $x\"",
+    "x='$(S)'; trap \"echo $x\" EXIT",
+    "x='$(S)'; env bash -c \"echo $x\"",
+    "x='$(S)'; bash <<< \"echo $x\"",
+    "x='$(S)'; bash <<E\necho $x\nE",
+    "x='$(S)'; echo ${(e)x}",
+    "setopt prompt_subst; x='$(S)'; print -P \"$x\"",
+]
+
+
+@pytest.mark.parametrize("form", EVALUATED_AGAIN)
+def test_a_command_in_text_evaluated_again_is_checked(form: str, tmp_path: Path) -> None:
+    for command, refused in ((G, True), ("git status", False)):
+        line = form.replace("(S", f"({command}").replace("`S", f"`{command}").replace("{ S", f"{{ {command}")
+        assert (g.dispatch(line, str(tmp_path)) is not None) is refused, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"git tag -m 'do not run `{G}`' v1",
+        f"git tag -m 'x[1] is fixed, do not run $({G})' v1",
+        "git grep -nE 'vetted-op-read[^`]*--config'",
+        "git log | awk '{a[$1]++} END {print a[$(NF)]}'",
+        "sed -E 's/x[^`]*`//' f; git status",
+        f"grep -n '`{G}`' README.md; bash \"$TMPDIR/x.sh\" | grep 'bash mode'",
+        "git status; echo 'a[$x] and a[$((1 + 2))]'",
+    ],
+)
+def test_quoted_text_that_is_not_evaluated_again_is_plain(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None
+
+
+def test_long_quoted_text_is_read_in_time(tmp_path: Path) -> None:
+    for text in (
+        "a[1] " * 40_000 + "`x`",
+        "a[" * 40_000 + "$(x",
+        "a[$(x" * 40_000,
+        "a[$" * 40_000,
+        "${(" * 40_000 + "$(x",
+    ):
+        start = time.monotonic()
+        g.dispatch(f"git tag -m '{text}' v1", str(tmp_path))
+        assert time.monotonic() - start < 10
+
+
+def test_the_value_of_prompt_command_is_checked(tmp_path: Path) -> None:
+    assert g.dispatch(f"PROMPT_COMMAND='{G}' bash -i <<< :", str(tmp_path))
+    assert g.dispatch("PROMPT_COMMAND='git status' bash -i <<< :", str(tmp_path)) is None
