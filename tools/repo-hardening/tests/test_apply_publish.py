@@ -23,6 +23,7 @@ API checks of H-RL-08 and H-RL-11.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -132,6 +133,65 @@ def test_rendered_workflows_pass_the_file_measures(tmp_path, measure_id):
     root = _checkout(tmp_path, _plan())
     status, evidence = _status(root, measure_id)
     assert status == "PASS", evidence
+
+
+STUB_GPG = """#!/bin/sh
+# Accepts every key and every signature: only what the step itself checks is left.
+case "$*" in *--verify*) printf '\\n[GNUPG:] GOODSIG 0123456789ABCDEF Someone\\n' ;; esac
+"""
+
+
+def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
+    identity = ("-c", "user.name=T", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false")
+    done = subprocess.run(
+        ["git", *identity, *args], cwd=repo, input=stdin, capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the step's POSIX shell script")
+@pytest.mark.parametrize("workflow", ["start-pypi-publish.yml", "publish-pypi.yml"])
+@pytest.mark.parametrize(
+    ("pushed_as", "accepted"), [("v1.0.0", True), ("v2.0.0", False)], ids=["own-name", "other-name"]
+)
+def test_the_signed_tag_must_name_the_tag_it_is_pushed_as(tmp_path, workflow, pushed_as, accepted):
+    root = _checkout(tmp_path, _plan())
+    jobs = yaml_subset.loads((root / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+    runs = [step.get("run", "") for job in jobs.values() for step in job["steps"]]
+    (script,) = [run for run in runs if "git verify-tag" in run]
+
+    repo, stubs = tmp_path / "clone", tmp_path / "bin"
+    repo.mkdir()
+    stubs.mkdir()
+    for name, text in (("gpg", STUB_GPG), ("curl", "#!/bin/sh\n")):
+        (stubs / name).write_text(text, encoding="utf-8")
+        (stubs / name).chmod(0o755)
+    _git(repo, "init", "-q")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "release")
+    signed = (
+        f"object {_git(repo, 'rev-parse', 'HEAD')}\ntype commit\ntag v1.0.0\n"
+        "tagger T <t@example.org> 1700000000 +0000\n\nv1.0.0\n"
+        "-----BEGIN PGP SIGNATURE-----\n\nAAAA\n-----END PGP SIGNATURE-----\n"
+    )
+    _git(repo, "update-ref", f"refs/tags/{pushed_as}", _git(repo, "mktag", stdin=signed))
+
+    done = subprocess.run(
+        ["bash", "-e", "-c", script],
+        cwd=repo,
+        env={
+            **os.environ,
+            "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "TAG": pushed_as,
+            "GITHUB_REF_NAME": pushed_as,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode == 0) is accepted, done.stdout + done.stderr
+    if not accepted:
+        assert "::error::the signed tag object is for 'v1.0.0', not 'v2.0.0'" in done.stdout
 
 
 def test_without_a_voted_url_h_rl_13_stays_a_gap_and_the_plan_says_why(tmp_path):

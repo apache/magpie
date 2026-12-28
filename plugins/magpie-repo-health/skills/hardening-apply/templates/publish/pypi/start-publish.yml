@@ -65,6 +65,10 @@ jobs:
           mkdir -m 700 "${GNUPGHOME}"
           curl -fsSL "@@KEYS_URL@@" | gpg --batch --import
           git verify-tag "${TAG}"
+          # A signed tag object names the tag it was made for, and git does not
+          # compare that name with the name the tag was pushed as.
+          named="$(git for-each-ref --format='%(tag)' "refs/tags/${TAG}")"
+          [ "${named}" = "${TAG}" ] || { echo "::error::the signed tag object is for '${named}', not '${TAG}'"; exit 1; }
           git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" HEAD
       - name: Start the publish on the tag
         env:

@@ -29,7 +29,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from release_management import podling
-from release_management.shell import dq, w
+from release_management.shell import comment, dq, w
 
 PROPOSED_LABEL = "promoted"
 # The digests rc-cut stages one `.<digest>` file for (rc_cut.render.ALLOWED_DIGESTS).
@@ -337,6 +337,38 @@ def _with_sidecars(p: Promote, names: list[str]) -> list[str]:
     return [f"{name}{suffix}" for name in names for suffix in ("", *p.sidecars)]
 
 
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _final_tag(p: Promote, rc_commit_sha: str | None) -> tuple[str, str, list[str], list[str]]:
+    """The RC commit, the RM's key fingerprint, and the lines that cut and push, then check, the final tag.
+
+    The tag goes on the commit the approved RC was built from, never on a branch.
+    `^{commit}` keeps the id of the RC's own tag object from making a tag of a tag.
+    """
+    if rc_commit_sha and not _COMMIT_ID.fullmatch(rc_commit_sha):
+        raise RenderError(
+            f"--rc-commit-sha {rc_commit_sha!r} is not a full commit id (40 or 64 lowercase hex digits): "
+            f"pass what `git rev-list -n1 {p.tag}` prints"
+        )
+    sha = p.value(rc_commit_sha, "<rc-commit-sha>", f"the commit {p.tag} points to")
+    fingerprint = p.value(
+        p.meta.get("rm_gpg_fingerprint"), "<rm_gpg_fingerprint>", "release_manager.gpg_fingerprint (user.md)"
+    )
+    remote = str(p.meta.get("git_upstream_remote") or "origin")
+    sign = [
+        f"git -c gpg.format=openpgp tag -s -u {w(fingerprint)} \\",
+        f"  {w(p.version)} {w(sha + '^{commit}')} \\",
+        f"  -m {dq(f'{apache_name(p.product_name)} {p.version}')} &&",
+        f"git push {w(remote)} {w('refs/tags/' + p.version)}",
+    ]
+    check = [
+        comment("Confirm the release key signed the final tag"),
+        f"git -c gpg.format=openpgp tag -v {w(p.version)}",
+    ]
+    return sha, fingerprint, sign, check
+
+
 def _svnpubsub(
     p: Promote,
     *,
@@ -352,25 +384,23 @@ def _svnpubsub(
     product = apache_name(p.product_name)
     user = p.value(apache_id, "<apache_id>", "the RM's apache_id")
     vote = p.value(result_vote_url, "<result_vote_url>", "the [RESULT] [VOTE] archive URL")
-    sha = p.value(rc_commit_sha, "<rc-commit-sha>", f"the commit {p.tag} points to")
-    fingerprint = p.value(
-        p.meta.get("rm_gpg_fingerprint"), "<rm_gpg_fingerprint>", "release_manager.gpg_fingerprint (user.md)"
-    )
-    remote = str(p.meta.get("git_upstream_remote") or "origin")
+    _, fingerprint, sign, check = _final_tag(p, rc_commit_sha)
     total = 4 if withheld else 3
     n = total - 3
-    move = f"# Step {n + 1} of {total} — move RC to release (release_dist_backend=svnpubsub)"
-    first = [move]
+    move = f"Step {n + 1} of {total} — move RC to release, release_dist_backend=svnpubsub"
+    first = [comment(move)]
     if withheld:
         base = staging if staging.endswith("/") else staging + "/"
         message = f"Withholding unreproduced convenience artefacts from {product} {p.version} ({p.rc})"
         # No comment line between `&&` and `svn mv`: a shell that does not take
         # interactive comments would end the chain there and run the move anyway.
         first = [
-            f"# Step 1 of {total} — withhold the held convenience artefacts (see the HOLD notes below):",
-            f"# remove each, with its {p.sidecar_text}, from the RC directory so the svn mv",
-            "# does not promote it. If any is missing, svn rm fails and the && stops the move.",
-            f"{move}, chained after Step 1",
+            comment(
+                f"Step 1 of {total} — withhold the held convenience artefacts, see the HOLD notes below:"
+            ),
+            comment(f"remove each, with its {p.sidecar_text}, from the RC directory so the svn mv"),
+            comment("does not promote it. If any is missing, svn rm fails and the move does not run."),
+            comment(f"{move}, chained after Step 1"),
             "svn rm \\",
             *[f"  {w(base + name)} \\" for name in _with_sidecars(p, withheld)],
             f"  --username {w(user)} \\",
@@ -385,25 +415,31 @@ def _svnpubsub(
             f"  --username {w(user)} \\",
             f"  -m {dq(f'Promoting {product} {p.version} (from {p.rc}). [RESULT]: {vote}')}",
             "",
-            f"# Step {n + 2} of {total} — verify the move landed (release_dist_backend=svnpubsub)",
+            comment(f"Step {n + 2} of {total} — verify the move landed, release_dist_backend=svnpubsub"),
             f"svn list {w(target)}",
             "",
-            f"# Step {n + 3} of {total} — cut and push the FINAL release tag on the SAME commit the",
-            "# approved RC was built from (no rebuild). Downstream links (changelog,",
-            f"# [ANNOUNCE], site) must reference this final {p.version} tag, never {p.tag}.",
-            "# git signs tags via gpg.format=ssh globally, so override to openpgp to use the",
-            f"# RM's release key ({fingerprint} from the RM user.md; YubiKey inserted).",
-            f"git -c gpg.format=openpgp tag -s -u {w(fingerprint)} \\",
-            f"  {w(p.version)} {w(sha)} \\",
-            f"  -m {dq(f'{product} {p.version}')}",
-            f"git push {w(remote)} {w('refs/tags/' + p.version)}",
-            f"git -c gpg.format=openpgp tag -v {w(p.version)}   # confirm the release key signed it",
+            comment(f"Step {n + 3} of {total} — cut and push the FINAL release tag on the SAME commit the"),
+            comment("approved RC was built from, no rebuild. Downstream links in the changelog,"),
+            comment(f"ANNOUNCE and site must reference this final {p.version} tag, never {p.tag}."),
+            comment("git signs tags via gpg.format=ssh globally, so override to openpgp to use the"),
+            comment(f"release key {fingerprint} from the RM user.md, YubiKey inserted."),
+            comment("If git tag fails because the tag exists, check which commit it names before you go on."),
+            comment(
+                "If git push fails, run the git push line again: git tag -v does not show that the push worked."
+            ),
+            *sign,
+            *check,
         ]
     )
 
 
 def _github_releases(
-    p: Promote, *, draft_tag: str | None, draft_tag_confirmed: bool, withheld: list[str]
+    p: Promote,
+    *,
+    draft_tag: str | None,
+    draft_tag_confirmed: bool,
+    rc_commit_sha: str | None,
+    withheld: list[str],
 ) -> str:
     if not draft_tag:
         raise RenderError(
@@ -416,28 +452,54 @@ def _github_releases(
             f"the draft release is tagged {tag}, not {p.tag}: ask the RM to confirm the correct tag name, "
             "then rerun with --draft-tag <tag> --draft-tag-confirmed"
         )
-    first: list[str] = []
+    sha, fingerprint, sign, check = _final_tag(p, rc_commit_sha)
+    # No comment line inside the && chain: a shell that does not take interactive
+    # comments would end the chain there and run the publish anyway.
+    withhold: list[str] = []
     if withheld:
-        first = [
-            "# Withhold the held convenience artefacts (see the HOLD notes below): delete each,",
-            f"# with its {p.sidecar_text}, from the draft release before publishing it.",
-            "# If one is missing, delete-asset fails and the && stops the publish.",
+        withhold = [
+            comment(
+                "The delete-asset commands withhold the held convenience artefacts, see the HOLD notes below,"
+            ),
+            comment(f"each with its {p.sidecar_text}, from the draft release before it is published."),
+            comment("If one is missing, delete-asset fails and nothing is published."),
+        ]
+    # The tag's own object id, then the commit that object names. A missing tag, one that is not
+    # annotated, or one that names another tag gives no commit id here, so the publish stops.
+    git_api = f"repos/{p.upstream}/git"
+    tag_object = f"$(gh api {w(f'{git_api}/ref/tags/{p.version}')} --jq .object.sha)"
+    remote_check = f'test "$(gh api "{git_api}/tags/{tag_object}" --jq .object.sha)" = {dq(sha)} &&'
+    return "\n".join(
+        [
+            comment(
+                "Cut and push the FINAL release tag on the SAME commit the approved RC was built from, no rebuild,"
+            ),
+            comment(
+                f"signed with the release key {fingerprint} from the RM user.md. Then publish the draft GitHub"
+            ),
+            comment(
+                f"Release for {p.version} on that tag as a full release: rc-cut drafted it as a prerelease."
+            ),
+            comment(f"The test line stops the publish unless the tag in {p.upstream} names the RC commit."),
+            comment("If git tag fails because the tag exists, check which commit it names before you go on."),
+            comment("If a later command fails, start again at that command and run the ones after it too."),
+            *withhold,
+            *sign[:-1],
+            f"{sign[-1]} &&",
+            remote_check,
             *[
                 f"gh release delete-asset {w(tag)} {w(name)} --repo {w(p.upstream)} --yes &&"
                 for name in _with_sidecars(p, withheld)
             ],
-        ]
-    return "\n".join(
-        [
-            f"# Publish the draft GitHub Release for {p.version} as a full release (rc-cut drafted it as a prerelease)",
-            *first,
             f"gh release edit {w(tag)} \\",
             f"  --repo {w(p.upstream)} \\",
             "  --draft=false \\",
             "  --prerelease=false \\",
-            f"  --tag {w(p.version)}",
+            f"  --tag {w(p.version)} \\",
+            "  --verify-tag",
             "",
-            "# Verify the release is published",
+            *check,
+            comment("Verify the release is published"),
             f"gh release view {w(p.version)} --repo {w(p.upstream)}",
         ]
     )
@@ -452,8 +514,8 @@ def _s3(p: Promote, *, withheld: list[str]) -> str:
     note = []
     if withheld:
         note = [
-            "# The --exclude flags leave the held convenience artefacts (see the HOLD notes below),",
-            f"# with their {p.sidecar_text}, in the RC prefix.",
+            comment("The --exclude flags leave the held convenience artefacts, see the HOLD notes below,"),
+            comment(f"with their {p.sidecar_text}, in the RC prefix."),
         ]
     return "\n".join(
         [
@@ -485,7 +547,7 @@ def _self_hosted(p: Promote, *, withheld: list[str]) -> str:
 
 
 def _handoff(p: Promote, *, rm: str | None, roster_path: str | None) -> str:
-    who = rm or "<RM's GitHub handle or apache_id>"
+    who = rm or "<RM GitHub handle or apache_id>"
     if p.podling_list:
         roster = roster_path or "<project-config>/ipmc-roster.md"
         return (
@@ -544,18 +606,22 @@ def _convenience(p: Promote, withheld: list[str]) -> tuple[str, list[str], list[
         command = entry.get("publish_command")
         if channel == "dist-release":
             lines.append(
-                f"# {name}: promoted with the source above (publish_channel: dist-release); nothing to run"
+                comment(
+                    f"{name}: promoted with the source above, publish_channel dist-release, nothing to run"
+                )
             )
             publish_out.append(f"{name}: promoted with the source")
         elif command:
-            lines += [f"# {name} → {channel}", p.render(str(command))]
+            lines += [comment(f"{name} → {channel}"), p.render(str(command))]
             publish_out.append(f"{name}: {p.render(str(command))}")
         else:
             p.warnings.append(
                 f"{name} publishes to {channel} but declares no publish_command: nothing emitted"
             )
             lines.append(
-                f"# {name} → {channel}: no publish_command declared in release-build.md; nothing emitted"
+                comment(
+                    f"{name} → {channel}: no publish_command declared in release-build.md, nothing emitted"
+                )
             )
             publish_out.append(f"{name}: no publish_command declared")
     held_out: list[str] = []
@@ -649,7 +715,11 @@ def step2(
         )
     elif p.backend == "github-releases":
         block = _github_releases(
-            p, draft_tag=draft_tag, draft_tag_confirmed=draft_tag_confirmed, withheld=withheld
+            p,
+            draft_tag=draft_tag,
+            draft_tag_confirmed=draft_tag_confirmed,
+            rc_commit_sha=rc_commit_sha,
+            withheld=withheld,
         )
     elif p.backend == "s3":
         block = _s3(p, withheld=withheld)
