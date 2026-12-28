@@ -550,6 +550,10 @@ trustworthy as it grows.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
+  A label never starts the check, so labelling a contributor's pull request
+  leaves no run waiting for approval on a required check:
+  `skill-size-accepted.yml` re-runs the failed check on labelled pull requests
+  every ten minutes, and the check reads the labels when it runs.
   Its report goes to the job summary and, in a collapsible group, to the
   job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
