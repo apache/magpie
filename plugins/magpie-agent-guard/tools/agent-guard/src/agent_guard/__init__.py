@@ -1163,6 +1163,24 @@ _PLAIN_QUOTE_RE = re.compile(r"'(?:[\w ./:@+,=-]|\\[nrt])*'")
 _ESCAPED_SUBSTITUTION_RE = re.compile(r"\\+[$`]")
 # The start of an assignment to an array element, up to a quote in its subscript.
 _SUBSCRIPT_RE = re.compile(r"\w+\[")
+# A command substitution, bash 5.3's `${ cmd; }` included.
+_COMMAND_SUBSTITUTION_RE = re.compile(r"\$\(|`|\$\{[\s|]")
+# The start of a compound assignment (`declare 'a=(…)'`), and of a subscript.
+_COMPOUND_RE = re.compile(r"\w\+?=\(")
+_SUBSCRIPT_OPEN_RE = re.compile(r"\w\[")
+# What ends the simple reading of a subscript: a `]` in quotes or in an
+# expansion does not close it.
+_SUBSCRIPT_STEP_RE = re.compile(r"[\[\]'\"\\]|\$\{")
+# A command line that expands the value of a variable again (`${x@P}`, zsh's
+# `${(e)x}`, a prompt), or puts one in a subscript (`let "a[$x]=1"`). Matched
+# with the quoting removed.
+_REEXPANDS_RE = re.compile(
+    r"@P\}|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
+    r"|\w\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\$[\w{]"
+)
+_VARIABLE_RE = re.compile(r"\$[\w{@*]")
+# bash runs the value of this variable before each prompt.
+_PROMPT_COMMAND_RE = re.compile(r"PROMPT_COMMAND(?:\[[^\]]*\])?\+?=(.+)", re.DOTALL)
 
 
 class _Command:
@@ -1214,6 +1232,9 @@ class _Lexer:
         self.run_bodies = run_bodies
         self.scope = scope
         self.commands: list[_Command] = []
+        #: The words that hold a quoted or escaped `$` or backtick, quoting removed.
+        self.literals: list[str] = []
+        self.marks = 0
 
     def run(self, depth: int = 0) -> list[_Command]:
         self.parse(0, None, depth)
@@ -1221,7 +1242,9 @@ class _Lexer:
 
     def _sub(self, text: str, depth: int) -> None:
         """Read ``text`` as a command line of its own, at ``depth``."""
-        self.commands.extend(_Lexer(text, self.run_bodies, self._inner_scope()).run(depth))
+        lexer = _Lexer(text, self.run_bodies, self._inner_scope())
+        self.commands.extend(lexer.run(depth))
+        self.literals.extend(lexer.literals)
 
     def _inner_scope(self) -> tuple[int, ...]:
         """The scope of a subshell or substitution opened here."""
@@ -1235,7 +1258,7 @@ class _Lexer:
         text, n = self.text, self.n
         cur = _Command()
         word: list[str] | None = None
-        word_start = 0
+        word_start = word_marks = 0
         # whether the last character read was an unquoted, unescaped `>` / `<`
         redirect = False
         pending: list[tuple[str, bool, bool, _Command]] = []
@@ -1254,9 +1277,9 @@ class _Lexer:
         cases: list[list] = []
 
         def add(piece: str) -> None:
-            nonlocal word, word_start
+            nonlocal word, word_start, word_marks
             if word is None:
-                word, word_start = [], i
+                word, word_start, word_marks = [], i, self.marks
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
@@ -1287,6 +1310,8 @@ class _Lexer:
                 return
             tok, source = "".join(word), text[word_start:i]
             word = None
+            if self.marks > word_marks and _COMMAND_SUBSTITUTION_RE.search(tok):
+                self.literals.append(tok)
             if source == "{" and _group_opens(cur.tokens):
                 # a group in command position (`{ git push; }`, `function f {`)
                 flush()
@@ -1387,6 +1412,7 @@ class _Lexer:
                     raise ValueError("an escaped substitution in a subscript")
                 if text[i + 1] != "\n":
                     add(text[i + 1])
+                    self._mark(text[i + 1])
                 i += 2
                 continue
             if c == "'":
@@ -1395,12 +1421,14 @@ class _Lexer:
                     raise ValueError("no closing quotation")
                 self._subscript_quote(word_start if word is not None else i, i, end + 1)
                 add(text[i + 1 : end])
+                self._mark(text[i + 1 : end])
                 i = end + 1
                 continue
             if text.startswith("$'", i):
                 decoded, end = _ansi_c_string(text, i + 2)
                 self._subscript_quote(word_start if word is not None else i, i, end)
                 add(decoded)
+                self._mark(decoded)
                 i = end
                 continue
             if c == '"' or text.startswith('$"', i):
@@ -1417,6 +1445,7 @@ class _Lexer:
                 start = i
                 # A shell evaluates the subscript of an assignment (`a[…]=1`).
                 subscript = word is not None and _SUBSCRIPT_RE.match(text, word_start, i) is not None
+                add("")
                 end = self._expansion(i, depth, quoted=subscript, evaluated=subscript)
                 if end > start:
                     add(text[start:end])
@@ -1568,6 +1597,11 @@ class _Lexer:
             self._bodies(n, pending, depth)
         return i
 
+    def _mark(self, held: str) -> None:
+        """Note that the open word holds ``held``, which quoting kept from the shell."""
+        if "$" in held or "`" in held:
+            self.marks += 1
+
     def _subscript_quote(self, start: int, i: int, end: int) -> None:
         """Refuse a single-quoted text (from ``i`` to ``end``) with a substitution
         in the subscript of the word from ``start`` (``a['$(…)']=1``): a shell
@@ -1681,6 +1715,7 @@ class _Lexer:
             if c == "\\":
                 if evaluated and _ESCAPED_SUBSTITUTION_RE.match(text, i):
                     raise ValueError("an escaped substitution in a subscript or an offset")
+                self._mark(text[i + 1 : i + 2])
                 i += 2
                 continue
             if c == '"':
@@ -1710,6 +1745,7 @@ class _Lexer:
                     if (replaces or evaluated) and ("$" in held or "`" in held):
                         # bash 3.2 runs some substitutions in it, zsh in one nested in it
                         raise ValueError("a quoted substitution in `${x/pattern/}`")
+                    self._mark(held)
                     i = end
                     continue
             if c in "$`" or (not quoted and text.startswith(("<(", ">("), i)):
@@ -1731,6 +1767,7 @@ class _Lexer:
             if c == "\\" and i + 1 < n:
                 nx = text[i + 1]
                 if nx != "\n":
+                    self._mark(nx if nx in "$`" else "")
                     word.append(nx if nx in '$`"\\' else "\\" + nx)
                 i += 2
                 continue
@@ -1783,6 +1820,86 @@ class _Lexer:
                     continue
             i += 1
         self.commands.extend(lexer.commands)
+        self.literals.extend(lexer.literals)
+
+
+def _evaluated_from(text: str) -> int | None:
+    """Where the part of ``text`` starts whose substitutions a shell runs when it
+    evaluates the text as arithmetic, a variable's name or a declaration
+    (``a[$(…)]``, ``a=($(…))``), or None when there is none."""
+    last = max((m.start() for m in _COMMAND_SUBSTITUTION_RE.finditer(text)), default=-1)
+    compound = _COMPOUND_RE.search(text)
+    if compound and compound.end() <= last:
+        return compound.start()
+    i, first = 0, None
+    while opened := _SUBSCRIPT_OPEN_RE.search(text, i):
+        if opened.end() > last:
+            return None
+        if first is None or first.start() < opened.end():
+            first = _COMMAND_SUBSTITUTION_RE.search(text, opened.end())
+        i, depth = opened.end(), 1
+        while depth and (step := _SUBSCRIPT_STEP_RE.search(text, i)):
+            if (first and first.start() < step.start()) or step.group() not in "[]":
+                return opened.start()
+            depth += 1 if step.group() == "[" else -1
+            i = step.end()
+        if depth:
+            return opened.start()
+    return None
+
+
+def _closes_substitution(text: str) -> bool:
+    """Whether a command substitution in ``text`` has its closer: a lone
+    backtick (``grep 'x[^`]'``) starts no command."""
+    if text.count("`") > 1:
+        return True
+    return any(-1 < text.find(opener) < text.rfind(closer) for opener, closer in (("$(", ")"), ("${", "}")))
+
+
+def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
+    """Whether one of ``commands`` runs text that a variable's value is part of
+    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``)."""
+    if not _VARIABLE_RE.search(command):
+        return False
+    for cmd in commands:
+        words = list(itertools.dropwhile(_RESERVED_WORDS.__contains__, cmd.tokens))
+        seg = Segment(words, "", "")
+        seg.redirections = _redirection_indices(seg.argv, words, cmd.sources[len(cmd.tokens) - len(words) :])
+        if _runs_stdin(seg) or _VARIABLE_RE.search(_shell_script(seg.argv) or ""):
+            return True
+    return False
+
+
+def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
+    """The simple commands of ``command`` (see :class:`_Lexer`), and those in
+    quoted text that a shell may evaluate a second time: in a subscript
+    (``let 'a[$(…)]=1'``, ``x='a[$(…)]'; echo $((x))``), and in any quoted text of
+    a line that expands a value again (``${x@P}``, a prompt)."""
+    lexer = _Lexer(command, run_bodies)
+    commands = lexer.run()
+    for value in [m[1] for cmd in commands for tok in cmd.tokens if (m := _PROMPT_COMMAND_RE.fullmatch(tok))]:
+        commands.extend(_Lexer(value, run_bodies, (next(_SCOPE_IDS),)).run())
+    literals, seen = lexer.literals, set[str]()
+    if not literals:
+        return commands
+    everywhere = _REEXPANDS_RE.search(_QUOTING_RE.sub("", command)) or _scripts_hold_values(commands, command)
+    while literals:
+        text = _ESCAPED_SUBSTITUTION_RE.sub(lambda m: m.group()[-1], literals.pop())
+        start = 0 if everywhere else _evaluated_from(text)
+        if start is None or text in seen:
+            continue
+        seen.add(text)
+        inner = _Lexer("", run_bodies, (next(_SCOPE_IDS),))
+        try:
+            inner._body_substitutions(text[start:], 0)
+        except ValueError:
+            if _closes_substitution(text[start:]):
+                raise
+            continue
+        # between the backticks of two `[^`]` is a pattern
+        commands.extend(cmd for cmd in inner.commands if not cmd.tokens or not cmd.tokens[0].startswith("]"))
+        literals.extend(inner.literals)
+    return commands
 
 
 # bash's `$'…'` escapes that stand for one fixed character.
@@ -2298,7 +2415,7 @@ def split_segments(
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
         run_bodies = _strip_heredoc_bodies(command) == command
-        commands = _Lexer(command, run_bodies).run()
+        commands = _read_commands(command, run_bodies)
     except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:

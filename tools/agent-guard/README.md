@@ -260,6 +260,12 @@ or with a single quote around more than plain text in a double-quoted `${…}`
 an offset (`${x:offset}`), `${x@…}` or `${x/pattern/}`,
 since shells do not agree on what such a quote hides, or run a substitution inside it.
 The same goes for a backslash before a `$` or a backtick in arithmetic, a subscript or an offset.
+A command substitution in quoted text is checked like any other command where a shell may evaluate that text again:
+inside a subscript or a compound assignment in the text (`read 'a[$(…)]'`, `x='a[$(…)]'; echo $((x))`, `declare 'a=($(…))'`),
+and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1` or `PS4`, zsh's `promptsubst` and `${(e)x}`),
+puts a variable in a subscript (`let "a[$x]=1"`), or gives a shell text with a variable in it (`eval "echo $x"`).
+Other quoted text stays plain text; a commit message with such a subscript goes in a file (`git commit -F`).
+Text put together from several variables, or that a command or a file supplies, is not read this way.
 Quotes and backslashes are removed before that check, as bash removes them,
 so `g'i't` and `"g"h` count as `git` and `gh`; such a line holding `$`, a
 backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
