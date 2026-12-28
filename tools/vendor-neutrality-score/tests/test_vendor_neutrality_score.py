@@ -498,4 +498,61 @@ def test_hook_manager_adapters_counted():
     tools = vns.load_tools(vns.find_repo_root())
     hook = [t for t in tools if "contract:hook-manager" in t.contracts and t.kind == vns.IMPLEMENTATION]
     assert len(hook) >= 10
+    assert len({t.name for t in hook}) == len(hook)
+    assert all(t.vendor for t in hook)
+
+
+def _write_registry(tmp_path: Path, payload: object) -> Path:
+    registry = tmp_path / Path("tools", "hook-manager", "registry.json")
+    registry.parent.mkdir(parents=True)
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    registry.write_text(text, encoding="utf-8")
+    return registry
+
+
+def test_registry_adapters_are_sorted_implementations(tmp_path) -> None:
+    _write_registry(tmp_path, {"adapters": {"zeta": {}, "alpha": {}}})
+    tools = vns.load_tools(tmp_path)
+    assert [t.name for t in tools] == ["hook-manager:alpha", "hook-manager:zeta"]
+    assert [t.vendor for t in tools] == ["alpha", "zeta"]
+    assert all(t.contracts == ("contract:hook-manager",) for t in tools)
+    assert all(t.kind == vns.IMPLEMENTATION for t in tools)
+    result = _result(vns.score_contracts(tools), "contract:hook-manager")
+    assert result.green is True
+    assert result.vendors == ["alpha", "zeta"]
+
+
+def test_single_registry_adapter_is_not_green(tmp_path) -> None:
+    _write_registry(tmp_path, {"adapters": {"only": {}}})
+    tools = vns.load_tools(tmp_path)
+    result = _result(vns.score_contracts(tools), "contract:hook-manager")
+    assert result.green is False
+    assert result.vendors == ["only"]
+
+
+def test_missing_or_empty_registry_adds_no_adapters(tmp_path) -> None:
+    assert vns.load_tools(tmp_path) == []
+    _write_registry(tmp_path, {"adapters": {}})
+    assert vns.load_tools(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "{not json",
+        "[]",
+        {},
+        {"adapters": []},
+        {"adapters": "alpha"},
+        {"adapters": {"": {}}},
+        {"adapters": {" alpha": {}}},
+        {"adapters": {"alpha": None}},
+        {"adapters": {"Alpha": {}, "alpha": {}}},
+    ],
+)
+def test_malformed_registry_raises_value_error(tmp_path, payload) -> None:
+    registry = _write_registry(tmp_path, payload)
+    with pytest.raises(ValueError, match="invalid hook-manager registry") as exc:
+        vns.load_tools(tmp_path)
+    assert str(registry) in str(exc.value)
     
