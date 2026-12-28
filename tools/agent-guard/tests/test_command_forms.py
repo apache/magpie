@@ -873,6 +873,12 @@ def test_the_value_of_prompt_command_is_read_in_full(value: str, tmp_path: Path)
     assert g.dispatch(f"PROMPT_COMMAND='{value}' bash -i <<< :", str(tmp_path)), value
 
 
+@pytest.mark.parametrize("name", ["functions[foo]", "aliases[ll]", "PROMPT_COMMAND"])
+def test_a_name_with_a_prompt_is_read(name: str, tmp_path: Path) -> None:
+    line = f"print '{G}' | read '{name}?a b'"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
 @pytest.mark.parametrize("name", ["$x", "$(echo git)"])
 def test_a_built_command_name_in_prompt_command_is_refused(name: str, tmp_path: Path) -> None:
     line = f"export x=git; PROMPT_COMMAND='{name} {ARGS}' bash -i <<< :"
