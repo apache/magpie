@@ -130,7 +130,10 @@ machine and the other on shared cloud infrastructure.
   `cwd`, inside a repository, where `git config` (includes followed) shows no repository,
   worktree or command-line key that runs a program (`core.fsmonitor`, a
   pager, an external diff, textconv or filter driver, `gpg.program`,
-  `log.showSignature`), the user's own global and system config aside;
+  `log.showSignature`) or leads to one (`core.hooksPath`, a hook command,
+  a partial clone, a submodule summary), the user's own global and system config aside;
+  a repository with a `post-index-change` hook is prompted, and so is
+  `git status`, `git diff`, `git describe` or `git ls-files` in one with submodules;
   `vetted-op-read`
   is allowed only in its one exact launch form, through the launcher
   (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,
