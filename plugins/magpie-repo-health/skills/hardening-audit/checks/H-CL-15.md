@@ -43,6 +43,10 @@ The change is made in the cloud account by its administrator, from infrastructur
   Azure: the immutability of each log store, version-level on the account under a locked default policy or a locked time-based policy on each log container, either with protected append writes allowed.
   No CI identity may change the diagnostic settings, the immutability policy, the storage account or role assignments.
 
+That no CI identity can change the logging counts only for the identities the audit looked at.
+When it finds no CI identity, or does not find one that `identities` or `iam_users` in `repo-health-config.md` names, the measure is UNKNOWN: CI may sign in with a long-lived credential instead.
+It is also UNKNOWN when CI signs in with the access key of an AWS IAM user, whose policies the audit cannot read, or holds a role whose permissions the audit does not know, such as a custom role or a Google Cloud role outside the audit's list.
+
 The audit reads only the log stores the vetted-ops cloud policy lists: on AWS the trail's bucket under `buckets` in the `[cloud.aws]` section, on Azure the log storage account under `storage_accounts` in the `[cloud.azure]` section.
 A log store the policy does not list is UNKNOWN.
 

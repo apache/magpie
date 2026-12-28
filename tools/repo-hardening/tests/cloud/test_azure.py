@@ -42,6 +42,7 @@ from repo_hardening.cloud.contract import (
     NOT_CONFIGURED,
     AuditLogging,
     CiIdentity,
+    Permissions,
     Unknown,
     collect_snapshot,
     evaluate_cloud,
@@ -1526,6 +1527,69 @@ def test_azure_custom_role_or_unread_assignments_are_unknown() -> None:
     logging = _adapter(RecordedRunner()).get_audit_logging(PUBLISHING)
     assert isinstance(logging, AuditLogging)
     assert logging.ci_disabling_permissions == Unknown("identity discovery has not run")
+
+
+@pytest.mark.parametrize("role", ["Release Reader", "Log Viewer", "Release Auditor", "Viewer", "Auditor"])
+def test_azure_custom_role_with_a_read_only_name_is_unknown(role: str) -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, SUB)), assignee=ASSIGNEE)
+    permissions = _audit(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert role in permissions.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("Release Reader", None),
+        ("Log Viewer", None),
+        ("Release Auditor", None),
+        ("Reader", False),
+        ("AcrPull", False),
+        ("Storage Blob Data Reader", False),
+        ("Security Reader", False),
+        ("Release Writer", True),
+        ("Contributor", True),
+    ],
+)
+def test_azure_broad_role_is_read_only_by_exact_built_in_name(role: str, expected: bool | None) -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, SUB)), assignee=ASSIGNEE)
+    snapshot = collect_snapshot(_adapter(runner), REPO, PUBLISHING)
+    assert isinstance(snapshot.identities, tuple)
+    permissions = snapshot.identities[0].permissions
+    assert isinstance(permissions, Permissions)
+    wildcard = permissions.wildcard_write
+    if expected is None:
+        assert isinstance(wildcard, Unknown)
+        assert role in wildcard.reason
+    else:
+        assert wildcard is expected
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["Reader", "reader ", "AcrPull", "Key Vault Reader", "Monitoring Reader", "Log Analytics Reader"],
+)
+def test_azure_built_in_read_only_roles_hold_no_logging_permission(role: str) -> None:
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, SUB)), assignee=ASSIGNEE)
+    assert _audit(runner).ci_disabling_permissions == ()
+
+
+def test_configured_azure_identity_without_federated_credential_does_not_pass_hcl15() -> None:
+    extra = {"id": "app-secret-only", "display_name": "ci-secret", "scope": SUB, "assignee": "sp-secret"}
+    runner = RecordedRunner()
+    known = runner.inputs["identities"]
+    runner.set("az-ad-app-federated-credential-list", [], app_id="app-secret-only")
+    runner.set("az-ad-app-credential-list", [{"keyId": "k"}], app_id="app-secret-only")
+    for identities in ((*known, extra), (extra,)):
+        result = _audit_results(runner, identities=identities)["H-CL-15"]
+        assert result["status"] == "UNKNOWN"
+        assert "ci-secret" in result["evidence"]
+    # No identity configured at all: nothing was looked at.
+    assert _audit_statuses(RecordedRunner(), identities=())["H-CL-15"] == "UNKNOWN"
 
 
 def test_azure_no_subscription_selected_is_unknown() -> None:
