@@ -59,6 +59,9 @@ With `--target pr:<N>`, pass `--repo` whenever `--repo-dir` is not a checkout of
 
 `run` reads the reviewer list from `adversarial-review.md` (`.apache-magpie-local/` first, then `.apache-magpie-overrides/`, under `--project-root`), or from `--reviewers codex,copilot`.
 A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error: it is not your personal choice, and a project's reviewers belong in `.apache-magpie-overrides/`.
+The same holds for a Subversion working copy that versions it.
+So is one where git or Subversion fails to say whether it is tracked, such as in a repository git does not trust (`safe.directory`) or a working copy without `svn` on `PATH`.
+A file that neither a git repository nor a Subversion working copy holds is accepted; no other version control system is asked.
 The model running the harness is skipped; `--self none` turns that off.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.
