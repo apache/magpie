@@ -91,7 +91,7 @@ before the PR is created, through one shared block.
   `--project-root`: `mode` (`on-pr-create`, `on-demand`, `off`), `reviewers`,
   `timeout_minutes`, per-backend `models`.
   `--reviewers` on the command line overrides the list.
-  A personal-layer file the repository tracks is a configuration error, not a personal choice.
+  A personal-layer file the git repository or Subversion working copy tracks, under whatever spelling the file system opens it, is a configuration error, not a personal choice, and so is one where either cannot tell.
   Template: `plugins/magpie-setup/templates/adversarial-review.md`
   (`projects/_template/` is a link to that directory), pinned parseable by a
   test.
