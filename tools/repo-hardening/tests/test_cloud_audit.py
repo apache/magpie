@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -771,6 +771,40 @@ def test_azure_mapping_identities_are_resolved_through_catalogue_reads(tmp_path)
     assert ("az-ad-app-show", (("client_id", AZ_APP),)) in asked
     assert ("az-identity-show", (("identity", "ci-mi"), ("resource_group", "rg-ci"))) in asked
     assert ("az-storage-account-show", (("storage_account", "acmelive"),)) in asked
+
+
+@pytest.mark.parametrize(
+    ("provider", "scope", "reads"),
+    [
+        (
+            "aws",
+            "123456789012",
+            {
+                "aws-iam-list-oidc-providers": {"OpenIDConnectProviderList": []},
+                "aws-iam-list-roles": {"Roles": []},
+            },
+        ),
+        (
+            "gcp",
+            "acme-widget",
+            {
+                "gcp-projects-get-ancestors-iam-policy": [
+                    {"id": "acme-widget", "type": "project", "policy": {"bindings": []}}
+                ],
+                "gcp-wif-pools-list": [],
+                "gcp-project-get-iam-policy": {"bindings": []},
+                "gcp-service-accounts-list": [],
+            },
+        ),
+    ],
+)
+def test_configured_identities_reach_the_adapter(provider, scope, reads):
+    runner = cast(Any, lambda op, params: reads[op])
+    adapter = cloud_audit.build_adapter(
+        provider, scope, {"cloud": {provider: {"identities": ["ci-release"]}}}, runner
+    )
+    assert adapter.discover_ci_identities(REPO) == ()
+    assert adapter.undiscovered_identities() == ("ci-release",)
 
 
 def test_azure_string_identities_keep_their_meaning(tmp_path):

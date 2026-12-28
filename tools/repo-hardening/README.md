@@ -252,6 +252,7 @@ H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: 
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
 H-CL-08 requires every actual and expected subject to pass the H-CL-02 repository/environment subject validator before equal sets can PASS; empty, wildcarded, malformed or wrong-repository subjects are GAPs even when both sets are identical.
+H-CL-06 and H-CL-15 cannot PASS on identities nobody looked at: an empty discovery is UNKNOWN, and so is a configured identity that every adapter's `undiscovered_identities` operation reports discovery left out.
 H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b rather than this evaluator.
 
 Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](tests/cloud/conformance/).
@@ -279,6 +280,8 @@ The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
 Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
 Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
+For H-CL-15 a predefined role counts as harmless only when the adapter lists it as holding no logging or project `setIamPolicy` permission; any other unlisted role, and roles that let CI act as another service account, are `Unknown`.
+In sink and exclusion filters `:` is a case-insensitive substring match on the full log name, and a comparison the adapter cannot settle is `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
 ### AWS adapter
@@ -300,8 +303,8 @@ Conditional Deny statements and Deny statements with `NotResource` are omitted f
 S3 `MFADelete` is recorded by the versioning read but is not modeled separately by the current provider-neutral `StorageProtection` contract; `delete_protection` remains based on Object Lock.
 The adapter reads the policy of the trail's log bucket through `aws-s3api-get-bucket-policy`, and only that bucket: the policies of the buckets a project publishes to are not read.
 A statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` on the log bucket is a GAP, `NoSuchBucketPolicy` adds no grant, and an unreadable or unparsable policy is `Unknown`.
-IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them.
-An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it false, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
+IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them, so an identity whose configured IAM user has an access key makes H-CL-15 `Unknown`.
+An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it `Unknown("no CI identities were discovered")`, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
 
 ### Azure adapter
 
@@ -311,6 +314,8 @@ Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsabl
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
 A configured identity is a client ID string, `{client_id, kind: app}` (read through `az-ad-app-show`) or `{name, kind: managed-identity, resource_group}` (read through `az-identity-show`).
 The adapter takes each storage account's resource group from `az-storage-account-show`; a storage target reaches it as an account name, and a non-blob endpoint is `Unknown`.
+Role assignments include those held through groups.
+Only exact built-in role names count as harmless: a custom role at a broad scope (H-CL-03) or one that reaches the logging (H-CL-15) is `Unknown` even when its name says reader, unless its name says it writes, which H-CL-03 reports as a gap.
 Key Vaults come from `cloud.azure.key_vaults` as full resource IDs, which the policy's `[cloud.azure] key_vaults` must also list.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
 With blob versioning off, disabled `deleteRetentionPolicy` maps to `0` retention days and enabled soft delete maps to its configured day count; with versioning on, lifecycle and immutability rules are not read so retention stays `Unknown`, and a response without a versioning state reports `Unknown("storage versioning is not reported")`.

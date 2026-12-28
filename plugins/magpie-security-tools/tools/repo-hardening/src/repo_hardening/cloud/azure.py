@@ -118,11 +118,26 @@ _LOG_DISABLING_ROLES: dict[str, tuple[str, ...]] = {
     "user access administrator": (_ROLE_ASSIGNMENT_WRITE,),
     "role based access control administrator": (_ROLE_ASSIGNMENT_WRITE,),
 }
-# Built-in data-plane roles that grant none of those actions.
-_NO_LOGGING_ROLES = frozenset(
+# Built-in read-only roles, by exact lowercased name: a custom role may be called "Release Reader".
+_READ_ONLY_ROLES = frozenset(
+    {
+        "reader",
+        "acrpull",
+        "billing reader",
+        "cost management reader",
+        "key vault reader",
+        "log analytics reader",
+        "monitoring reader",
+        "security reader",
+        "storage blob data reader",
+        "storage queue data reader",
+        "storage table data reader",
+    }
+)
+# Built-in roles, by exact lowercased name, that grant none of those actions.
+_NO_LOGGING_ROLES = _READ_ONLY_ROLES | frozenset(
     {
         "storage blob data contributor",
-        "storage blob data reader",
         "storage blob delegator",
         "key vault secrets user",
         "key vault secrets officer",
@@ -154,8 +169,6 @@ _PERMISSION_TOKENS = (
 )
 _NOT_FOUND_TOKENS = ("resourcenotfound", "notfound", "not found")
 _WRITE_ROLE_KEYWORDS = ("contributor", "owner", "administrator", "admin", "write", "editor")
-_READ_ONLY_ROLES = frozenset({"acrpull"})
-_READ_ONLY_SUFFIXES = ("reader", "viewer", "auditor")
 
 
 class AzureRunner(Protocol):
@@ -300,10 +313,7 @@ def _is_broad_scope(scope: str) -> bool:
 
 
 def _is_known_read_only_role(role_name: str) -> bool:
-    lowered = role_name.strip().lower()
-    if lowered in _READ_ONLY_ROLES:
-        return True
-    return any(lowered == suffix or lowered.endswith(f" {suffix}") for suffix in _READ_ONLY_SUFFIXES)
+    return role_name.strip().lower() in _READ_ONLY_ROLES
 
 
 _BLOB_URL = re.compile(r"https://([a-z0-9]{3,24})\.blob\.core\.windows\.net(?:/\S*)?", re.ASCII)
@@ -506,6 +516,13 @@ class AzureAdapter:
                     )
                 )
         return tuple(discovered)
+
+    def undiscovered_identities(self) -> Sequence[str]:
+        """Configured identities with no federated credential for the repository, by display name."""
+        if not isinstance(self._discovered, tuple):
+            return ()
+        discovered = {identity.id for identity in self._discovered}
+        return tuple(spec.display_name for spec in self._identities.values() if spec.id not in discovered)
 
     def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
         if isinstance(identity.id, Unknown):
@@ -1015,7 +1032,7 @@ class AzureAdapter:
                     continue
                 actions = _LOG_DISABLING_ROLES.get(role.strip().lower())
                 if actions is None:
-                    if role.strip().lower() in _NO_LOGGING_ROLES or _is_known_read_only_role(role):
+                    if role.strip().lower() in _NO_LOGGING_ROLES:
                         continue
                     if any(_scope_covers(scope, target) for target in everything):
                         unknown = unknown or Unknown(f"role permissions are not readable: {role}")

@@ -1402,6 +1402,8 @@ def test_gcp_set_iam_policy_fails_hcl15() -> None:
         ("roles/logging.configWriter", ("logging.sinks.*", "logging.buckets.*", "logging.exclusions.*")),
         ("roles/iam.securityAdmin", (gcp._SET_IAM_POLICY,)),
         ("roles/logging.viewer", ()),
+        ("roles/storage.objectAdmin", ()),
+        ("roles/artifactregistry.writer", ()),
     ],
 )
 def test_gcp_logging_roles_expand_to_disabling_permissions(role: str, expected: tuple[str, ...]) -> None:
@@ -1438,6 +1440,84 @@ def test_gcp_logging_role_on_an_ancestor_counts_and_custom_role_is_unknown() -> 
     assert isinstance(permissions, Unknown)
     assert "projects/acme-widget/roles/logTamer" in permissions.reason
     assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "role",
+    [
+        "roles/resourcemanager.folderAdmin",
+        "roles/made.upAdmin",
+        # Project-wide, these let CI act as another service account, whose roles are not judged.
+        "roles/iam.serviceAccountTokenCreator",
+        "roles/iam.serviceAccountUser",
+    ],
+)
+def test_gcp_unlisted_predefined_role_is_unknown(role: str) -> None:
+    runner = RecordedRunner()
+    bindings = runner.result("gcp-project-get-iam-policy")["bindings"]
+    bindings.append({"role": role, "members": [f"serviceAccount:{PUBLISH}"]})
+    permissions = _audit(runner).ci_disabling_permissions
+    assert isinstance(permissions, Unknown)
+    assert role in permissions.reason
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+    # A role known to disable the logging still decides.
+    bindings.append({"role": "roles/logging.admin", "members": [f"serviceAccount:{PUBLISH}"]})
+    assert _audit_statuses(runner)["H-CL-15"] == "GAP"
+
+
+def test_gcp_key_only_service_account_does_not_pass_hcl15() -> None:
+    runner = RecordedRunner()
+    runner.set("gcp-wif-pools-list", [])
+    for (operation, _), response in runner.responses.items():
+        if operation == "gcp-service-account-get-iam-policy":
+            response["result"] = {"etag": "x", "version": 1}
+    runner.result("gcp-project-get-iam-policy")["bindings"].append(
+        {"role": "roles/owner", "members": [f"serviceAccount:{PUBLISH}"]}
+    )
+    assert _audit_statuses(runner)["H-CL-15"] == "UNKNOWN"
+
+    # An exempted member may be the CI identity nobody discovered.
+    assert _audit_statuses(runner)["H-CL-14"] == "PASS"
+    config = runner.result(ANCESTORS)[0]["policy"]["auditConfigs"][0]
+    for log_config in config["auditLogConfigs"]:
+        log_config["exemptedMembers"] = [f"serviceAccount:{PUBLISH}"]
+    assert _audit_statuses(runner)["H-CL-14"] == "UNKNOWN"
+
+
+def test_gcp_storage_capability_is_unknown_for_successful_empty_discovery() -> None:
+    runner = RecordedRunner()
+    runner.set("gcp-service-accounts-list", [])
+    adapter = _adapter(runner)
+    assert adapter.discover_ci_identities(REPO) == ()
+    protection = _protection(adapter)
+    assert protection.ci_can_delete_versions == Unknown("no CI identities were discovered")
+    assert protection.ci_can_change_protection == Unknown("no CI identities were discovered")
+
+
+def test_configured_gcp_identity_missing_from_discovery_does_not_pass_hcl15() -> None:
+    def result(name: str) -> dict[str, str]:
+        adapter = _adapter(RecordedRunner(), ci_identities=(name,))
+        return evaluate_measure("H-CL-15", collect_snapshot(adapter, REPO, PUBLISHING))
+
+    assert result(PUBLISH)["status"] == result("publish")["status"] == "PASS"
+    outcome = result("release@acme-widget.iam.gserviceaccount.com")
+    assert outcome["status"] == "UNKNOWN"
+    assert "release@acme-widget" in outcome["evidence"]
+
+
+@pytest.mark.parametrize(
+    "query",
+    ['logName:"acme-widget"', 'logName:"projects/acme-wid"', 'logName:"DATA_ACCESS"', 'logName:"projects/9"'],
+)
+def test_gcp_substring_exclusion_on_every_sink_does_not_pass(query: str) -> None:
+    runner = RecordedRunner()
+    for sink in runner.result(SINKS):
+        if sink["name"] != "_Required":
+            sink["exclusions"] = [{"name": "x", "filter": query}]
+    statuses = _audit_statuses(runner)
+    assert statuses["H-CL-14"] != "PASS"
+    assert statuses["H-CL-15"] != "PASS"
 
 
 def test_gcp_sink_to_other_project_defers_only_the_destination() -> None:
@@ -1610,6 +1690,25 @@ def test_non_gcs_publishing_target_is_unknown_and_blank_ones_are_ignored() -> No
         ('logName="projects/acme-security/logs/cloudaudit.googleapis.com%2Fdata_access"', False),
         ('logName="projects/123456789012/logs/cloudaudit.googleapis.com%2Fdata_access"', True),
         ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName:"acme-widget"', True),
+        ('logName:"projects/acme-wid"', True),
+        ('logName:"DATA_ACCESS"', True),
+        ('logName:"googleapis.com%2fdata"', True),
+        ('logName="projects/ACME-widget/logs/cloudaudit.googleapis.com%2FData_Access"', True),
+        ('LOG_ID("cloudaudit.googleapis.com/DATA_access")', True),
+        ('logName:"stdout"', False),
+        ('logName:"acme-security"', False),
+        # logName holds the URL-encoded log ID, and the project may be named by a number.
+        ('logName:"cloudaudit.googleapis.com/data_access"', None),
+        ('LOG_ID("cloudaudit.googleapis.com%2Fdata_access")', None),
+        ('logName:"123456789012"', None),
+        ('logName:"projects/99"', None),
+        ('logName:"999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        # An exact comparison needs the whole name, and an escape is not evaluated.
+        ('logName="/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="folders/222/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="cloudaudit.googleapis.com%2Fdata_access"', False),
+        ('logName:"data\\x5Faccess"', None),
     ],
 )
 def test_sink_filters_that_select_data_access_logs(query: str, expected: bool | None) -> None:
@@ -1634,6 +1733,25 @@ def test_sink_filters_that_select_data_access_logs(query: str, expected: bool | 
         ('logName="projects/999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
         ('resource.type="k8s_container"', None),
         ("severity<WARNING", None),
+        ('logName:"acme-widget"', True),
+        ('logName:"projects/acme-wid"', True),
+        ('logName:"DATA_ACCESS"', True),
+        ('logName:"googleapis.com%2fdata"', True),
+        ('logName="projects/ACME-widget/logs/cloudaudit.googleapis.com%2FData_Access"', True),
+        ('LOG_ID("cloudaudit.googleapis.com/DATA_access")', True),
+        ('logName:"stdout"', False),
+        ('logName:"acme-security"', False),
+        # logName holds the URL-encoded log ID, and the project may be named by a number.
+        ('logName:"cloudaudit.googleapis.com/data_access"', None),
+        ('LOG_ID("cloudaudit.googleapis.com%2Fdata_access")', None),
+        ('logName:"123456789012"', None),
+        ('logName:"projects/99"', None),
+        ('logName:"999999999999/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        # An exact comparison needs the whole name, and an escape is not evaluated.
+        ('logName="/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="folders/222/logs/cloudaudit.googleapis.com%2Fdata_access"', None),
+        ('logName="cloudaudit.googleapis.com%2Fdata_access"', False),
+        ('logName:"data\\x5Faccess"', None),
     ],
 )
 def test_exclusion_filters_that_drop_data_access_logs(query: str, expected: bool | None) -> None:

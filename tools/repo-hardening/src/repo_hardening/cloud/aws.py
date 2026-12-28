@@ -181,8 +181,11 @@ class AwsAdapter:
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
         account_id: str | None = None,
+        ci_identities: Sequence[str] = (),
     ) -> None:
         self._runner = runner
+        # Role names or ARNs configured as CI identities, whether or not discovery finds them.
+        self._configured_identities = tuple(ci_identities)
         self._account_id = account_id
         self._iam_users_by_identity = iam_users_by_identity or {}
         self._repository_id = repository_id
@@ -192,6 +195,7 @@ class AwsAdapter:
         self._providers: dict[str, Mapping[str, Any] | Unknown] = {}
         self._permissions: dict[str, Permissions] = {}
         self._policy_documents: dict[str, tuple[Mapping[str, Any], ...]] = {}
+        self._static_credentials: dict[str, tuple[StaticCredential, ...] | Unknown] = {}
         self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
 
     def discover_ci_identities(self, repo: str) -> MaybeUnknown[Sequence[CiIdentity]]:
@@ -264,6 +268,23 @@ class AwsAdapter:
         self._discovery = tuple(identities)
         return self._discovery
 
+    def undiscovered_identities(self) -> Sequence[str]:
+        """Configured roles, and identities with IAM users, that are no discovered role of this account."""
+        if not isinstance(self._discovery, tuple):
+            return ()
+        discovered = {_identity_id(identity) for identity in self._discovery}
+        missing: list[str] = []
+        for configured in (*self._configured_identities, *self._iam_users_by_identity):
+            name = configured.strip()
+            if name.startswith("arn:"):
+                if self._account_id and _account_id(name) not in ("", self._account_id):
+                    # Another account's role is judged in that account's own run.
+                    continue
+                name = name.rsplit("/", 1)[-1]
+            if name and name not in discovered:
+                missing.append(configured.strip())
+        return _unique(missing)
+
     def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
         role = self._get_role(identity)
         if isinstance(role, Unknown):
@@ -318,6 +339,11 @@ class AwsAdapter:
 
     def get_static_credentials(self, identity: CiIdentity) -> MaybeUnknown[Sequence[StaticCredential]]:
         name = _identity_id(identity)
+        if name not in self._static_credentials:
+            self._static_credentials[name] = self._read_static_credentials(name)
+        return self._static_credentials[name]
+
+    def _read_static_credentials(self, name: str) -> tuple[StaticCredential, ...] | Unknown:
         users = self._iam_users_by_identity.get(name)
         if users is None:
             return Unknown("IAM users that CI signs in with are not configured")
@@ -761,6 +787,15 @@ class AwsAdapter:
                 resources = targets[action.split(":", 1)[0]]
                 if _granted(action, resources, grants) and not _denied(action, resources, denies):
                     found.append(action)
+            if users := self._iam_users_by_identity.get(name):
+                credentials = self.get_static_credentials(identity)
+                if isinstance(credentials, Unknown):
+                    unreadable = unreadable or credentials
+                elif credentials:
+                    unreadable = unreadable or Unknown(
+                        f"the policies of the IAM users {name} signs in with "
+                        f"({', '.join(users)}) have no catalogue read"
+                    )
         if found:
             return _unique(found)
         return unreadable or ()
@@ -842,7 +877,7 @@ class AwsAdapter:
         if isinstance(self._discovery, Unknown):
             return self._discovery
         if self._discovery == ():
-            return False
+            return Unknown("no CI identities were discovered")
         if self._discovery is None:
             return Unknown("CI identity discovery has not been read")
         for identity in self._discovery:
