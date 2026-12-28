@@ -595,7 +595,7 @@ generated block below.
 | `contract:source-control` | ✅ | vendor-backed | Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion | 7 backend vendors: Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion; partial foundation, not counted: forgejo, gitlab |
 | `contract:change-request` | ✅ | vendor-backed | Atlassian, GitHub, email | 3 backend vendors: Atlassian, GitHub, email; partial foundation, not counted: bitbucket, forgejo, gitlab |
 | `contract:mail-archive` | ✅ | vendor-backed | ASF, GitHub, Google, SourceHut | 4 backend vendors: ASF, GitHub, Google, SourceHut; partial foundation, not counted: discourse |
-| `contract:chat` | ✅ | vendor-backed | Discord, Slack | 2 backend vendors: Discord, Slack |
+| `contract:chat` | ✅ | vendor-backed | Discord, Matrix, Slack | 3 backend vendors: Discord, Matrix, Slack |
 | `contract:mail-source` | ✅ | vendor-backed | ASF, Google, Maildir | 3 backend vendors: ASF, Google, Maildir |
 | `contract:mail-create` | ✅ | vendor-backed | Google, Maildir | 2 backend vendors: Google, Maildir |
 | `contract:cve-authority` | ✅ | vendor-backed | CVE.org, Vulnogram | 2 backend vendors: CVE.org, Vulnogram |

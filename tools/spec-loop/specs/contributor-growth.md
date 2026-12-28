@@ -18,7 +18,7 @@ source: >
   good-first-issue-author, mentoring-welcome, good-first-issue-sweep
   (plugins/magpie-mentoring/). Deterministic counting in
   tools/contributor-metrics; chat evidence through tools/chat
-  (contract:chat), tools/chat-slack, and tools/chat-discord.
+  (contract:chat), tools/chat-slack, tools/chat-discord, and tools/chat-matrix.
 acceptance:
   - Every family skill is read-only or propose-before-post; none
     transitions, promotes, or announces without explicit maintainer
@@ -253,8 +253,9 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   optional and marked as such.
 - Tools: `tools/chat` (`contract:chat`, read-only `list_channels`,
   `resolve_user`, `search_messages`), `tools/chat-slack` (Slack MCP
-  adapter, public channels only, never posts), and `tools/chat-discord`
-  (Discord MCP adapter, public channels only, never posts).
+  adapter, public channels only, never posts), `tools/chat-discord`
+  (Discord MCP adapter, public channels only, never posts), and `tools/chat-matrix`
+  (Matrix client-server API client, public rooms only, `GET` requests only).
 - Mod: under Claude Code the plugin ships
   `plugins/magpie-contributor-growth/hooks/contributor-sweep-pane.ts`,
   wired through `hooks/hooks.json` with its types in `hooks/types.ts` and
@@ -498,8 +499,8 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   `magpie-mentoring`.
   A later family-maturity review may formalise the boundary or merge the
   families; for now, both specs cross-reference each other.
-- **Chat evidence covers Slack and Discord.** `contract:chat` has two shipping adapters
-  (`tools/chat-slack`, `tools/chat-discord`); Matrix and Zulip answers are not collected
+- **Chat evidence covers Slack, Discord and Matrix.** `contract:chat` has three shipping adapters
+  (`tools/chat-slack`, `tools/chat-discord`, `tools/chat-matrix`); Zulip answers are not collected
   until an adapter lands.
 - **`experimental` — no adopter pilot has run.** All twelve skills exist
   but no maintainer has run the full contributor-to-committer path

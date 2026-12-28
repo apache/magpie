@@ -1,0 +1,10 @@
+{
+  "skill_md": "tools/chat-matrix/README.md",
+  "step_heading": "## Operations",
+  "also_include_headings": [
+    "## Prerequisites",
+    "## Invocation",
+    "## Configuration",
+    "## Security and privacy"
+  ]
+}

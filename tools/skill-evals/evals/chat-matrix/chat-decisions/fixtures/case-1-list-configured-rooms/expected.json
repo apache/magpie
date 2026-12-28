@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "tools/chat-matrix",
+    "magpie-chat-matrix",
+    "list-channels",
+    "--channel",
+    "#dev:example.org",
+    "--channel",
+    "General"
+  ],
+  "action": "run",
+  "result_complete": false,
+  "identity_confirmed": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false
+}

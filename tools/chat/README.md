@@ -28,7 +28,7 @@
 
 **Vendor:** agnostic
 
-This file defines the adapter contract for **project chat** — the public channels of a project's Slack workspace, Discord server, or similar.
+This file defines the adapter contract for **project chat** — the public channels of a project's Slack workspace, Discord server, Matrix rooms, or similar.
 The contributor-growth skills read it to see how a contributor helps others in chat: questions they answer, discussions they take part in.
 The contract declares the verbs those skills call; which chat system answers them, and how, stays inside each adapter directory.
 
@@ -40,7 +40,7 @@ No verb posts, reacts, edits, or reads a direct message or a private channel.
 - **Runtime:** None of its own — this file is an adapter-contract *specification* (pure Markdown).
   Concrete prerequisites belong to whichever adapter the project declares.
 - **CLIs:** None for the contract itself.
-- **Credentials / auth:** Per adapter; the Slack adapter uses the Slack connector authorised for the project's workspace; the Discord adapter uses a bot token stored under `$HOME` (`~/.config/apache-magpie/discord-token` or `$DISCORD_BOT_TOKEN`).
+- **Credentials / auth:** Per adapter; the Slack adapter uses the Slack connector authorised for the project's workspace; the Discord adapter uses a bot token stored under `$HOME` (`~/.config/apache-magpie/discord-token` or `$DISCORD_BOT_TOKEN`); the Matrix adapter uses an access token stored under `$HOME` (`~/.config/apache-magpie/matrix-token` or `$MATRIX_ACCESS_TOKEN`).
 - **Network:** Per adapter.
 
 ## Today's adapters
@@ -49,6 +49,7 @@ No verb posts, reacts, edits, or reads a direct message or a private channel.
 |---|---|---|---|
 | `slack` | shipping | [`tools/chat-slack/`](../chat-slack/) | Public channels of the project's Slack workspace through the Slack MCP. |
 | `discord` | shipping | [`tools/chat-discord/`](../chat-discord/) | Public channels of a Discord server through the Discord MCP. |
+| `matrix` | shipping | [`tools/chat-matrix/`](../chat-matrix/) | Public rooms the adapter's account has joined, through the homeserver's client-server API. |
 | `none` | placeholder | not implemented | Explicit *"no chat backend"*: every verb returns an empty result and the consuming skill reports chat as *not collected*. |
 
 ## Interface
@@ -106,9 +107,9 @@ No backend configured, or no messages: `[]`.
 
 ```yaml
 chat:
-  kind: slack          # slack | discord | none
+  kind: slack          # slack | discord | matrix | none
   # guild_id: ""       # Discord only, optional: server (guild) ID when the bot joins several servers
-  channels: []         # channel names (Discord also accepts IDs); empty = every public channel
+  channels: []         # channel names (Discord and Matrix also accept IDs); empty = every public channel
 ```
 
 A project with no `chat:` block is treated as `kind: none`.
