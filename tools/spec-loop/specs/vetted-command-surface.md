@@ -637,9 +637,10 @@ on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is refused and left for the user to check),
 (`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, the branch's own harness files on disk already or upstream's where it left `pr_base` for a pick or a merge, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
-the branch's own commits leave its files that steer the agent harness,
+the branch's own commits leave its files that steer the agent harness
+(the paths listed in `HARNESS_PATHS`, not every file a harness may read),
 editor task, run and MCP configurations included (`.vscode/tasks.json`,
-`.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor`, #2687),
+`.vscode/mcp.json`, `.vscode/settings.json`, `.idea/runConfigurations`, `.cursor`, #2687),
 plus the policy's `harness_paths`, as upstream's `pr_base` had them where
 the branch left it: that commit asked of the policy's URL during the
 call, both trees walked through objects re-hashed against their names,

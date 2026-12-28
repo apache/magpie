@@ -17,6 +17,7 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
+import ast
 import dataclasses
 import fnmatch
 import functools
@@ -2465,6 +2466,42 @@ def test_switch_takes_an_older_branch_that_left_harness_files_alone(
         (".idea/runConfigurations/Run.xml", True),
         (".cursor/mcp.json", True),
         (".cursor/rules/x.mdc", True),
+        (".github/hooks/magpie.json", True),
+        (".github/copilot/settings.json", True),
+        (".github/lsp.json", True),
+        (".github/agents/x.agent.md", True),
+        (".github/extensions/x/extension.mjs", True),
+        (".github/mcp.json", True),
+        (".github/plugin/plugin.json", True),
+        (".devin/hooks.v1.json", True),
+        (".devin/mcp_config.json", True),
+        (".vscode/settings.json", True),
+        (".envrc", False),
+        ("mise.toml", False),
+        (".mise.toml", False),
+        (".tool-versions", False),
+        (".agent/skills/x/SKILL.md", True),
+        (".freehand/skills/x/SKILL.md", True),
+        (".goose/skills/x/SKILL.md", True),
+        (".grok/hooks/x.json", True),
+        (".junie/mcp/mcp.json", True),
+        (".kiro/hooks/x.json", True),
+        (".kiro/skills/x", True),
+        (".opencode/plugin/x.js", True),
+        ("sub/opencode.json", True),
+        ("opencode.jsonc", True),
+        (".pi/settings.json", True),
+        (".windsurf/skills/x", True),
+        (".aider.conf.yml", True),
+        ("plugins/x/.codex-plugin/plugin.json", True),
+        (".cursor-plugin/plugin.json", True),
+        (".goose-plugin/plugin.json", True),
+        (".github/copilot-instructions.md", False),
+        (".github/dependabot.yml", False),
+        (".aiderignore", False),
+        (".env", False),
+        ("plugins/x/skills/y/SKILL.md", False),
+        ("docs/adapters/harnesses/kiro.md", False),
         (".vscode/extensions.json", False),
         (".idea/codeStyles/Project.xml", False),
         (".github/workflows/ci.yml", False),
@@ -2477,6 +2514,23 @@ def test_harness_paths_cover_nested_dirs_and_the_ancestors_a_symlink_could_repla
     path: str, harness: bool
 ) -> None:
     assert git_ops.is_harness_path(path) is harness
+
+
+def test_harness_paths_hold_what_the_container_gateway_write_protects() -> None:
+    """A workspace path the gateway keeps containers from writing is one `git-switch` must check too."""
+    source = Path(__file__).resolve().parents[2] / "container-gateway/src/container_gateway/policy.py"
+    lists = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_WRITE_PROTECTED_IN_TREE"
+    ]
+    assert len(lists) == 1 and ".kiro" in lists[0]
+    # Git never tracks `.git`. `.env` is an application's file in most projects, often kept
+    # skip-worktree with local values, which `git-switch` would report as a local change.
+    missing = [
+        path for path in lists[0] if path not in (".git", ".env") and not git_ops.is_harness_path(path)
+    ]
+    assert missing == [], f"add these to HARNESS_PATHS in git_ops.py: {missing}"
 
 
 def _forge_loose_object(repo: Path, oid: str, kind: str, content: bytes) -> None:
@@ -2648,6 +2702,44 @@ def test_switch_refuses_a_branch_that_changes_harness_files_itself(
         _switch(git, policy, repo, "topic")
     assert _git(repo, "rev-parse", "--abbrev-ref", "HEAD") == "main"
     assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("name", [".github/hooks/x.json", ".kiro/hooks/x.json", ".opencode/plugin/x.js"])
+def test_switch_refuses_a_branch_that_adds_the_hook_of_another_harness(
+    git: Git, policy: LocalPolicy, repo: Path, name: str
+) -> None:
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    (repo / name).parent.mkdir(parents=True)
+    (repo / name).write_text("{}")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", "hook")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(GitRefused, match=f"{re.escape(name)} in its own commits"):
+        _switch(git, policy, repo, "topic")
+    assert not (repo / name).exists()
+
+
+def test_switch_takes_a_branch_beside_upstreams_relay_links(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Upstream tracks skill links for each harness; a branch that edits only the skill itself switches."""
+    skill = repo / "skills" / "x" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("one")
+    for folder in (".github", ".grok", ".kiro"):
+        (repo / folder / "skills").mkdir(parents=True)
+        (repo / folder / "skills" / "x").symlink_to("../../skills/x")
+    _git(repo, "add", "skills", ".github", ".grok", ".kiro")
+    _git(repo, "commit", "-q", "-m", "links")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    skill.write_text("two")
+    _git(repo, "commit", "-q", "-am", "edit the skill")
+    _git(repo, "checkout", "-q", "main")
+    _switch(git, policy, repo, "topic")
+    assert skill.read_text() == "two"
+    assert os.readlink(repo / ".kiro" / "skills" / "x") == "../../skills/x"
 
 
 def test_switch_refuses_harness_changes_with_no_upstream_base(
