@@ -1253,11 +1253,17 @@ _REEXPANDS_RE = re.compile(
 )
 _VARIABLE_RE = re.compile(r"\$[\w{@*]")
 # A word that names what a shell runs the value of: bash's PROMPT_COMMAND
-# (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`.
-_RUN_VALUE_RE = re.compile(r"(?:-\w+)?PROMPT_COMMAND\b|(?:dis_)?(?:functions|[gs]?aliases)(?:\[|\+?=)")
+# (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`. Not a text that
+# only starts with the name (`git commit -m "functions[x] isn't …"`); zsh sets
+# all of `functions` from a list only, so no space follows that `=`.
+_RUN_VALUE_RE = re.compile(
+    r"(?:-\w+)?PROMPT_COMMAND(?:\Z|\[|\+?=)"
+    r"|(?:dis_)?(?:functions|[gs]?aliases)(?:\[(?:\S*\Z|.*\](?:\Z|\+?=))|\+?=(?!\s))",
+    re.DOTALL,
+)
 # Such a value where it is assigned: `NAME=…`, `NAME[key]=…` and `${NAME:=…}`.
 _RUN_NAME = r"(?:PROMPT_COMMAND|(?:dis_)?(?:functions|[gs]?aliases))(?:\[[^\]]*\])?"
-_RUN_ASSIGNMENT_RE = re.compile(_RUN_NAME + r"\+?=(.+)", re.DOTALL)
+_RUN_ASSIGNMENT_RE = re.compile(r"(?!\w*(?:functions|aliases)\+?=\s)" + _RUN_NAME + r"\+?=(.+)", re.DOTALL)
 _RUN_DEFAULT_RE = re.compile(r"\$\{" + _RUN_NAME + r":{0,2}=(.+)\}", re.DOTALL)
 # The variable's own value, read where it is set.
 _OWN_VALUE_RE = re.compile(r"\$PROMPT_COMMAND|\$\{PROMPT_COMMAND(?:\[[^\]$`]*\])?(?::?-)?\}")

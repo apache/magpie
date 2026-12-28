@@ -831,12 +831,15 @@ def test_long_quoted_text_is_read_in_time(tmp_path: Path) -> None:
         ": ${PROMPT_COMMAND:='S'}; export PROMPT_COMMAND; bash -i <<< :",
         "functions[foo]='S'; foo",
         "functions+=(foo 'S'); foo",
+        "read 'functions[foo]' <<< 'S'; foo",
+        "read 'functions[$x[1]]' <<< 'S'; foo",
+        "functions[foo]=' S'; foo",
         ": ${functions[foo]::='S'}; foo",
     ],
 )
 def test_a_value_the_shell_runs_is_checked(form: str, tmp_path: Path) -> None:
-    assert g.dispatch(form.replace("'S", f"'{G}"), str(tmp_path)), form
-    assert g.dispatch(form.replace("'S", "'git status"), str(tmp_path)) is None, form
+    assert g.dispatch(form.replace("S'", f"{G}'"), str(tmp_path)), form
+    assert g.dispatch(form.replace("S'", "git status'"), str(tmp_path)) is None, form
 
 
 @pytest.mark.parametrize("close", ["E", "'E'"])
@@ -868,6 +871,20 @@ def test_an_assignment_before_a_command_in_a_value(tmp_path: Path) -> None:
 )
 def test_the_value_of_prompt_command_is_read_in_full(value: str, tmp_path: Path) -> None:
     assert g.dispatch(f"PROMPT_COMMAND='{value}' bash -i <<< :", str(tmp_path)), value
+
+
+@pytest.mark.parametrize("name", ["$x", "$(echo git)"])
+def test_a_built_command_name_in_prompt_command_is_refused(name: str, tmp_path: Path) -> None:
+    line = f"export x=git; PROMPT_COMMAND='{name} {ARGS}' bash -i <<< :"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "start", ["PROMPT_COMMAND", "functions[name]", "functions=", "aliases[ll]", "aliases="]
+)
+def test_a_message_that_starts_with_such_a_name_is_allowed(start: str, tmp_path: Path) -> None:
+    line = f'git commit -m "{start} isn\'t checked twice"'
+    assert g.dispatch(line, str(tmp_path)) is None, line
 
 
 @pytest.mark.parametrize(
