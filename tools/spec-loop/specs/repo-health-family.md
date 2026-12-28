@@ -94,6 +94,8 @@ grouped, prioritised report → wait for confirmation before any write.
   `<framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/`
   copy, which `magpie-security-tools` bundles, because the plugin cache a
   marketplace install uses is unreadable from the sandbox (#2522).
+  A job skipped by its `if:` is listed as `skipped` and left out of the job
+  count, the median and the short-job count (#3510).
   The GitHub Actions Policy, `.asf.yaml` and `creation_cap` checks
   run only when `project.md` declares `organization: ASF`.
 - Ninth skill: `repo-hardening-audit` (checks how a repository is set up
