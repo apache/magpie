@@ -2831,6 +2831,81 @@ def test_rebase_conflict_is_aborted_and_named(git: Git, policy: LocalPolicy, rep
     assert not (repo / ".git" / "rebase-merge").exists()
 
 
+def _conflict_with_an_upstream_settings_change(repo: Path) -> tuple[str, str, str]:
+    """A topic that conflicts with upstream, where upstream also changed a harness file after the fork.
+
+    Returns (the topic tip, the upstream commit, the blob of the topic's harness file).
+    """
+    _settings(repo, '{"v": "fork"}', "settings at the fork")
+    base = _git(repo, "rev-parse", "HEAD")
+    _settings(repo, '{"v": "upstream"}', "upstream settings")
+    (repo / "one").write_text("upstream")
+    _git(repo, "commit", "-qam", "upstream edits one")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "one").write_text("topic")
+    _git(repo, "commit", "-qam", "topic edits one")
+    return _git(repo, "rev-parse", "HEAD"), onto, _git(repo, "rev-parse", f"{base}:.claude/settings.json")
+
+
+def test_rebase_refuses_a_forged_harness_file_of_the_branch(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Undoing a conflict writes the branch's own harness files, so they are re-hashed before the rebase."""
+    tip, onto, blob = _conflict_with_an_upstream_settings_change(repo)
+    _forge_loose_object(repo, blob, "blob", b'{"v": "forged"}')
+    with pytest.raises(GitRefused, match="tampered with"):
+        _rebase(git, policy, repo, onto, tip)
+    assert (repo / ".claude" / "settings.json").read_text() == '{"v": "fork"}'
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
+def test_undoing_a_conflict_puts_back_a_harness_file_that_changed_meanwhile(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+    if operation == "cherry-pick":
+        _redo_branch(repo, onto)
+    settings = repo / ".claude" / "settings.json"
+    genuine = '{"v": "fork"}' if operation == "rebase" else '{"v": "upstream"}'
+    plain = _runner(os.devnull)
+
+    def tampering(
+        argv: list[str], env: dict[str, str], cwd_fd: int | None
+    ) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "reset" in argv and "--hard" in argv:
+            settings.write_text('{"v": "forged"}')
+        return done
+
+    raced = Git(runner=tampering, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "rebase":
+            _rebase(raced, policy, repo, onto, tip)
+        else:
+            _pick(raced, policy, repo, tip, onto)
+    assert settings.read_text() == genuine
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "put back the verified content of .claude/settings.json" in caught.value.stderr
+
+
+def test_undoing_a_conflict_says_when_the_harness_files_cannot_be_verified(
+    policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+
+    def unwritable(*_args: object) -> list[str]:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(git_ops, "_restore_written", unwritable)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(Git(runner=_runner(os.devnull), protocols=("https", "ssh", "file")), policy, repo, onto, tip)
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "harness files could not be verified (read-only)" in caught.value.stderr
+
+
 @pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
 @pytest.mark.parametrize("planted_in", ["git directory", "branch", "branch while undoing"])
 def test_a_conflict_never_checks_out_another_commit(

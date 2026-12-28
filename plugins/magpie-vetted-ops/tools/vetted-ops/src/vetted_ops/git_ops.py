@@ -2026,13 +2026,25 @@ def _require_on_base(
         raise GitRefused(f"{refusal}; the repository's history has been tampered with")
 
 
-def _undo_stopped(git: Git, worktree: Worktree, branch: str, tip: str, command: str) -> str:
+def _undo_stopped(
+    git: Git,
+    policy: GitPolicy,
+    worktree: Worktree,
+    branch: str,
+    tip: str,
+    command: str,
+    harness: dict[str, tuple[str, str]],
+    objects: _VerifiedObjects,
+) -> str:
     """End a ``command`` that stopped on a conflict and go back to ``tip``; return what to tell the user.
 
     ``--abort`` would check out the commit named in the git directory, or the
     one the branch is at by then, and nothing checked those: this goes back to
     ``tip``, which was checked. It does so on a detached HEAD, so a branch that
     has moved stays where it is.
+
+    The reset writes ``tip``'s harness files from an object store git does not
+    re-hash, so they are compared with ``harness``, ``tip``'s verified entries.
     """
     where = str(worktree.path)
 
@@ -2053,12 +2065,16 @@ def _undo_stopped(git: Git, worktree: Worktree, branch: str, tip: str, command: 
     ):
         if git._call(worktree.path, *args)[1].returncode != 0:
             return f"`git {' '.join(args)}` failed too; check {where!r} by hand before running anything there"
+    try:
+        note = _verify_harness_written(git, policy, worktree, harness, objects, f"the {command} was aborted")
+    except GitRefused as exc:
+        return str(exc)
     if at := moved():
         return (
             f"the {command} was aborted, but {branch} moved to {at} meanwhile; the files are those of {tip}, "
-            "check the branch by hand before running anything there"
+            f"check the branch by hand before running anything there{note}"
         )
-    return f"the {command} was aborted and {branch} is still at {tip}"
+    return f"the {command} was aborted and {branch} is still at {tip}{note}"
 
 
 def _conflicting_paths(git: Git, worktree: Worktree) -> list[str]:
@@ -2139,7 +2155,9 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
         )
     _refuse_harness_changes(sorted(own), repr(branch), "rebase it")
     harness = objects.harness_entries(onto, policy.harness_paths)
-    objects.read([oid for mode, oid in harness.values() if mode in _FILE_MODES])
+    # The branch's own are written too: a conflict is undone by going back to its tip.
+    own_harness = objects.harness_entries(previous, policy.harness_paths)
+    objects.read([oid for mode, oid in (*harness.values(), *own_harness.values()) if mode in _FILE_MODES])
     check_repository_config(git, worktree, [onto, *replayed])
     # After the last configuration check; verifying runs with the user's own
     # signing settings pinned (`Git.signing_pins`).
@@ -2151,7 +2169,7 @@ def rebase_onto(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     if completed.returncode != 0:
         paths = _conflicting_paths(git, worktree)
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = _undo_stopped(git, worktree, branch, previous, "rebase")
+        state = _undo_stopped(git, policy, worktree, branch, previous, "rebase", own_harness, objects)
         raise GitFailed(
             argv,
             completed.returncode,
@@ -2262,7 +2280,7 @@ def cherry_pick(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool) -
     if completed.returncode != 0:
         paths = _conflicting_paths(git, worktree)
         shown = ", ".join(paths[:20]) + (" …" if len(paths) > 20 else "") if paths else "none reported"
-        state = _undo_stopped(git, worktree, branch, previous, "cherry-pick")
+        state = _undo_stopped(git, policy, worktree, branch, previous, "cherry-pick", harness, objects)
         raise GitFailed(
             argv,
             completed.returncode,
