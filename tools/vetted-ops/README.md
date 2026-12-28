@@ -2053,6 +2053,9 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
 - **A dedicated configuration, a minimal environment.**
   The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
   No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.
+  It starts in `/`, never in the caller's folder, so what a call does does not depend on where it is made; `az` also gets `PYTHONSAFEPATH=1`.
+  A CLI that is a version manager's shim (pyenv, asdf) therefore needs its version pinned at home level, since the project's pin file is no longer seen.
+  A mise shim is a link to `mise` itself and does not work here, because the CLI runs by its real path: put the CLI's own folder on `PATH`.
 - **The CLI from a safe location only.**
   The child's `PATH` keeps only directories that, by their real path, are owned by root or you, are writable by no one else (nor is any directory above them), and lie outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`; every other entry is dropped, so neither the CLI nor a program it starts through `PATH` (gcloud's and az's Python) comes from a location an agent may write.
   The CLI is looked up on that `PATH`, its file is checked the same way (a regular executable file, by its real path), and it runs by that absolute path.

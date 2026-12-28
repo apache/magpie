@@ -38,8 +38,9 @@ is no write to refuse; an operation the catalogue does not name is refused.
 - Every call asks for JSON output. Credential material (secret values, key
   material, tokens, passwords) is removed from what is printed, and the
   operations that list credentials keep only their kind, identifier and dates.
-- The child process gets a minimal environment whose provider configuration
-  points at a dedicated folder under ``~/.config/apache-magpie/cloud/``. Proxy
+- The child process starts in ``/``, never in the caller's folder, with a minimal
+  environment whose provider configuration points at a dedicated folder under
+  ``~/.config/apache-magpie/cloud/``. Proxy
   and CA-bundle settings come from the policy only, never from the caller.
 - Before the call, a session check confirms that the active login comes from
   single sign-on (IAM Identity Center, a person's gcloud login used through
@@ -1276,6 +1277,11 @@ def cloud_env(
                 "AZURE_CONFIG_DIR": str(folder),
                 "AZURE_CORE_NO_COLOR": "true",
                 "AZURE_CORE_COLLECT_TELEMETRY": "false",
+                # Older pip-installed `az` is `python -m azure.cli` without `-P`: keep the folder
+                # it starts in off the module path (Python 3.11 and later). Not for gcloud, whose
+                # `lib/gcloud.py` imports its own modules from the script's folder, which this
+                # also takes off.
+                "PYTHONSAFEPATH": "1",
             }
         )
     return env
@@ -1317,10 +1323,17 @@ def login_command(scope: Scope, env: Mapping[str, str]) -> str:
     return f"AZURE_CONFIG_DIR={env.get('AZURE_CONFIG_DIR')} az login --tenant {scope.values['tenant']}"
 
 
+#: The folder every CLI starts in. A launcher of the form ``python -m azure.cli`` looks for
+#: that module in the folder it starts in first, so that is never the caller's.
+START_FOLDER = "/"
+
+
 def _read(binary: str, args: Iterable[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[bytes]:
+    """Run the CLI at ``binary``, without a shell, from `START_FOLDER`."""
     return subprocess.run(
         [binary, *args],
         shell=False,
+        cwd=START_FOLDER,
         env=dict(env),
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -1578,14 +1591,7 @@ AZ_ACCOUNT_SHOW = ("account", "show", "--output", "json")
 
 
 def _az_account(binary: str, env: Mapping[str, str], extra: tuple[str, ...]) -> dict[str, object]:
-    done = subprocess.run(
-        [binary, *AZ_ACCOUNT_SHOW, *extra],
-        shell=False,
-        env=dict(env),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
-    )
+    done = _read(binary, (*AZ_ACCOUNT_SHOW, *extra), env)
     if done.returncode != 0:
         raise CloudError(
             f"az account show exited {done.returncode}; log in with the policy's tenant in your own terminal "
@@ -1683,14 +1689,7 @@ def execute(op: CloudOp, argv: list[str], scope: Scope, binary: str, env: Mappin
     """
     if op.provider != scope.provider:
         raise CloudError(f"{op.name!r} is a {op.provider} operation, not {scope.provider}")
-    done = subprocess.run(
-        [binary, *argv[1:]],
-        shell=False,
-        env=dict(env),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
-    )
+    done = _read(binary, argv[1:], env)
     if done.returncode != 0:
         return done.returncode, "", done.stderr
     try:
