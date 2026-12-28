@@ -198,6 +198,12 @@ by swapping the adapter, not the skill.
   with `--git-push-url` (from vetted-ops' policy key `[tracker]
   git_push_url`) before it stages anything, and refuses (exit `4`; `3`
   through vetted-ops) on a mismatch or a missing value.
+  It asks that URL for the branch's current commit, measures the outgoing
+  commits against it, and pushes only a fast-forward from exactly that
+  commit. The deciding checks and the push run in a repository made for the
+  call below `~/.local/share/apache-magpie/`, on a copy of the commits whose
+  object names git computes again; it reads none of the working copy's
+  configuration. `--push` needs git 2.32 and a complete (not shallow) clone.
   A git step is refused when a `gitdir:` file names a git directory that does
   not list the folder as its linked worktree, or a `.git` directory uses
   another common directory; `publish` and `move` refuse a repository nested in

@@ -332,16 +332,21 @@ def cmd_pending(args: argparse.Namespace) -> int:
     wc = detect_vcs(root)
     changes = wc.status(root) if root.exists() else []
     unpushed = wc.unpushed()
-    _emit(
-        {
-            "backend": "local-files",
-            "vcs": wc.kind,
-            "changes": changes,
-            "unpushed_commits": unpushed,
-            "push_destination": wc.push_destination(),
-            "needs_publish": bool(changes) or bool(unpushed),
-        }
-    )
+    destination = wc.push_destination()
+    result: dict[str, object] = {
+        "backend": "local-files",
+        "vcs": wc.kind,
+        "changes": changes,
+        "unpushed_commits": unpushed,
+        "push_destination": destination,
+        "needs_publish": bool(changes) or bool(unpushed),
+    }
+    if destination is not None:
+        result["note"] = (
+            f"unpushed_commits is counted against the local {destination}; the remote was not asked, "
+            "`publish --push` asks it"
+        )
+    _emit(result)
     return 0
 
 
