@@ -274,7 +274,9 @@ The same goes for a backslash before a `$` or a backtick in arithmetic, a subscr
 A command substitution in quoted text is checked like any other command where a shell may evaluate that text again:
 inside a subscript or a compound assignment in the text (`read 'a[$(…)]'`, `x='a[$(…)]'; echo $((x))`, `declare 'a=($(…))'`),
 and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1` or `PS4`, zsh's `promptsubst` and `${(e)x}`),
-puts a variable in a subscript (`let "a[$x]=1"`), or gives a shell text with a variable in it (`eval "echo $x"`).
+puts a variable in a subscript (`let "a[$x]=1"`), sets `BASH_ENV` or `ENV`,
+or gives a shell text with a variable in it (`eval "echo $x"`).
+A command in the value of `PROMPT_COMMAND` or of zsh's `functions` and `aliases` is checked too.
 Other quoted text stays plain text; a commit message with such a subscript goes in a file (`git commit -F`).
 Text put together from several variables, or that a command or a file supplies, is not read this way.
 Quotes and backslashes are removed before that check, as bash removes them,

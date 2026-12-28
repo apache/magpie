@@ -1244,15 +1244,17 @@ _SUBSCRIPT_OPEN_RE = re.compile(r"\w\[")
 # expansion does not close it.
 _SUBSCRIPT_STEP_RE = re.compile(r"[\[\]'\"\\]|\$\{")
 # A command line that expands the value of a variable again (`${x@P}`, zsh's
-# `${(e)x}`, a prompt) or a word list (`compgen -W`), or puts one in a subscript
-# (`let "a[$x]=1"`). Matched with the quoting removed.
+# `${(e)x}`, a prompt, the start-up file of a shell) or a word list
+# (`compgen -W`), or puts one in a subscript (`let "a[$x]=1"`). Matched with the
+# quoting removed. zsh ignores underscores in the name of an option.
 _REEXPANDS_RE = re.compile(
-    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
-    r"|\w\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\$[\w{]"
+    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|\b(?:BASH_)?ENV\b"
+    r"|(?i:" + "_*".join("promptsubst") + r")|\$\{\([^){]*[e%]|\w\[(?:[^\[\]]|\[[^\[\]]*\])*\$[\w{@*]"
 )
 _VARIABLE_RE = re.compile(r"\$[\w{@*]")
-# bash runs the value of this variable before each prompt.
-_PROMPT_COMMAND_RE = re.compile(r"PROMPT_COMMAND(?:\[[^\]]*\])?\+?=(.+)", re.DOTALL)
+# A word that names what a shell runs the value of: bash's PROMPT_COMMAND
+# (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`.
+_RUN_VALUE_RE = re.compile(r"(?:-\w+)?PROMPT_COMMAND\b|(?:dis_)?(?:functions|[gs]?aliases)(?:\[|\+?=)")
 
 
 class _Command:
@@ -2005,16 +2007,30 @@ def _closes_substitution(text: str) -> bool:
 
 def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
     """Whether one of ``commands`` runs text that a variable's value is part of
-    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``)."""
+    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``), or expands
+    it again (zsh's ``print -P``)."""
     if not _VARIABLE_RE.search(command):
         return False
     for cmd in commands:
         words = list(itertools.dropwhile(_RESERVED_WORDS.__contains__, cmd.tokens))
         seg = Segment(words, "", "")
+        if seg.argv[:1] == ["print"] and any(re.match(r"-\w*P", word) for word in seg.argv[1:]):
+            return True
         seg.redirections = _redirection_indices(seg.argv, words, cmd.sources[len(cmd.tokens) - len(words) :])
         if _runs_stdin(seg) or _VARIABLE_RE.search(_shell_script(seg.argv) or ""):
             return True
     return False
+
+
+def _run_values(commands: list[_Command]) -> list[str]:
+    """The words of ``commands`` that a shell may run as a command line of their
+    own: when one names PROMPT_COMMAND or zsh's ``functions``, every word that
+    holds a space."""
+    tokens = [tok for cmd in commands for tok in cmd.tokens]
+    if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
+        return []
+    # a value after `x=` or `<<<`
+    return [re.sub(r"^(?:<<<|\w+(?:\[[^\]]*\])?\+?=\(?)", "", tok) for tok in tokens if re.search(r"\s", tok)]
 
 
 def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
@@ -2024,8 +2040,10 @@ def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
     a line that expands a value again (``${x@P}``, a prompt)."""
     lexer = _Lexer(command, run_bodies)
     commands = lexer.run()
-    for value in [m[1] for cmd in commands for tok in cmd.tokens if (m := _PROMPT_COMMAND_RE.fullmatch(tok))]:
-        commands.extend(_Lexer(value, run_bodies, (next(_SCOPE_IDS),)).run())
+    for value in _run_values(commands):
+        inner = _Lexer(value, run_bodies, (next(_SCOPE_IDS),))
+        # the value of a variable (`"history -a; $PROMPT_COMMAND"`) is read where it is set
+        commands.extend(cmd for cmd in inner.run() if not cmd.tokens or not cmd.tokens[0].startswith("$"))
     literals, seen = lexer.literals, set[str]()
     if not literals:
         return commands

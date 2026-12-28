@@ -763,6 +763,13 @@ EVALUATED_AGAIN = [
     "x='a[$(let \"b[\\$(S)]=1\")]'; echo $((x))",
     "x='$(S)'; let \"a[$x]=1\"",
     "x='$(S)'; let \"a[b[1]+$x]=1\"",
+    "x='$(S)'; let \"a[\n$x]=1\"",
+    "set -- '$(S)'; let \"a[$*]=1\"",
+    "set -- '$(S)'; let \"a[$@]=1\"",
+    "BASH_ENV='$(S)' bash -c :",
+    "ENV='$(S)' sh -i <<< :",
+    "compgen -W '$(S)'",
+    "setopt prompts_ubst; x='$(S)'; print -r -P \"$x\"",
     "x='$(S)'; echo ${x@P}",
     "PS4='$(S)'; set -x; :",
     "PS4+='$(S)'; set -x; :",
@@ -814,9 +821,23 @@ def test_long_quoted_text_is_read_in_time(tmp_path: Path) -> None:
         assert time.monotonic() - start < 10
 
 
-def test_the_value_of_prompt_command_is_checked(tmp_path: Path) -> None:
-    assert g.dispatch(f"PROMPT_COMMAND='{G}' bash -i <<< :", str(tmp_path))
-    assert g.dispatch("PROMPT_COMMAND='git status' bash -i <<< :", str(tmp_path)) is None
+@pytest.mark.parametrize(
+    "form",
+    [
+        "PROMPT_COMMAND='S' bash -i <<< :",
+        "export PROMPT_COMMAND; read -r PROMPT_COMMAND <<< 'S'; bash -i <<< :",
+        "printf -v PROMPT_COMMAND %s 'S'; export PROMPT_COMMAND; bash -i <<< :",
+        "functions[foo]='S'; foo",
+        "functions+=(foo 'S'); foo",
+    ],
+)
+def test_a_value_the_shell_runs_is_checked(form: str, tmp_path: Path) -> None:
+    assert g.dispatch(form.replace("'S", f"'{G}"), str(tmp_path)), form
+    assert g.dispatch(form.replace("'S", "'git status"), str(tmp_path)) is None, form
+
+
+def test_adding_to_prompt_command_is_allowed(tmp_path: Path) -> None:
+    assert g.dispatch('PROMPT_COMMAND="history -a; $PROMPT_COMMAND"; git status', str(tmp_path)) is None
 
 
 @pytest.mark.parametrize(
