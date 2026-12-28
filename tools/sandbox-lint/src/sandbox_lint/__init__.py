@@ -1367,12 +1367,22 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                 errors.append(f"permissions.allow: {rule!r} approves every shell command without a prompt")
             # Claude Code's legacy prefix form `cmd:*` means the same as `cmd *`.
             words = (inner[:-2] + " *" if inner.endswith(":*") else inner).split() if inner else []
-            if words in (["gh"], ["gh", "*"]):
+            # The rule's end is open: anything can follow what it spells out.
+            open_ended = bool(words) and words[-1].endswith("*")
+            if words[:1] == ["gh*"] or (
+                words[:1] == ["gh"]
+                # Nothing but `gh`, a group cut short (`gh pr*`), or options before
+                # the subcommand (`gh -R o/r *`): the subcommand is left open.
+                and (len(words) == 1 or words[1].endswith("*") or (words[1].startswith("-") and open_ended))
+            ):
                 errors.append(
-                    f"permissions.allow: {rule!r} approves every gh command without a prompt, writes "
-                    "included; allow the read subcommands one by one"
+                    f"permissions.allow: {rule!r} approves every gh command without a prompt, or a whole group "
+                    "of them, writes included; allow the read subcommands one by one"
                 )
-            if words[:2] == ["gh", "api"] and (len(words) == 2 or words[2] in ("*", "graphql")):
+            # A write flag can follow any `gh api` path the rule leaves open.
+            if (
+                words[:2] == ["gh", "api"] and (len(words) == 2 or words[2] == "graphql" or open_ended)
+            ) or words[:2] == ["gh", "api*"]:
                 errors.append(
                     f"permissions.allow: {rule!r} approves `gh api` calls that can write "
                     "(a GraphQL mutation, or any REST method) without a prompt; "

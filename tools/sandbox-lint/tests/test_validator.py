@@ -605,7 +605,19 @@ def test_mid_rule_wildcard_in_allow_is_an_invariant_error(baseline: dict[str, An
     assert any(rule in e for e in errors), errors
 
 
-@pytest.mark.parametrize("rule", ["Bash(gh api graphql *)", "Bash(gh api *)", "Bash(gh api)"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh api graphql *)",
+        "Bash(gh api *)",
+        "Bash(gh api)",
+        "Bash(gh api*)",
+        "Bash(gh api repos*)",
+        "Bash(gh api repos/o/r/pulls *)",
+        "Bash(gh api repos/o/r/pulls:*)",
+        "Bash(gh api graphql)",
+    ],
+)
 def test_gh_api_allow_that_can_write_is_an_invariant_error(baseline: dict[str, Any], rule: str) -> None:
     weakened = copy.deepcopy(baseline)
     weakened["permissions"]["allow"].append(rule)
@@ -1977,11 +1989,32 @@ def test_a_read_pattern_over_the_gpg_secret_keys_is_an_error(baseline: dict[str,
     assert any("~/.gnupg/*" in e and "private-keys-v1.d" in e for e in check_invariants(settings))
 
 
-@pytest.mark.parametrize("rule", ["Bash(gh *)", "Bash(gh:*)", "Bash(gh)", "Bash(gh api:*)"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh *)",
+        "Bash(gh:*)",
+        "Bash(gh)",
+        "Bash(gh*)",
+        "Bash(gh api:*)",
+        "Bash(gh a*)",
+        "Bash(gh pr*)",
+        "Bash(gh -R *)",
+        "Bash(gh -R o/r *)",
+        "Bash(gh --repo o/r:*)",
+    ],
+)
 def test_allowing_every_gh_command_is_an_error(baseline: dict[str, Any], rule: str) -> None:
     settings = copy.deepcopy(baseline)
     settings["permissions"]["allow"].append(rule)
     assert any("permissions.allow" in e and rule in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("rule", ["Bash(gh pr view *)", "Bash(gh search *)", "Bash(gh -R o/r pr view 5)"])
+def test_a_named_gh_read_is_not_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert not any(rule in e for e in check_invariants(settings))
 
 
 def test_switches_that_drop_a_whole_control_are_errors(baseline: dict[str, Any]) -> None:
