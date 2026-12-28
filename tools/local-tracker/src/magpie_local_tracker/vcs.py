@@ -9,25 +9,30 @@ it is scoped to the tracker root — nothing outside it is ever staged.
 """
 
 import contextlib
+import errno
 import os
 import posixpath
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 if sys.platform != "win32":
+    import fcntl
     import pwd
 else:
+    fcntl = None  # type: ignore[assignment]
     pwd = None  # type: ignore[assignment]
 
 
@@ -50,6 +55,11 @@ _GIT_SAFE = (
     # No automatic gc or maintenance: gc.recentObjectsHook and friends are commands.
     "-c", "gc.auto=0",
     "-c", "maintenance.auto=false",
+    # Parents come from the commits themselves, not from a commit-graph file,
+    # which git does not compare with them.
+    "-c", "core.commitGraph=false",
+    # The grafts file is switched off through a variable git warns about (`git_env`).
+    "-c", "advice.graftFileDeprecated=false",
     # Only network transports: a local-path or file:// remote would run
     # receive-pack — and that repository's own hooks — on this machine.
     "-c", "protocol.allow=never",
@@ -82,7 +92,9 @@ _SAFE_LOCAL_KEY = re.compile(
     r"|autocrlf|safecrlf|eol|symlinks|sparsecheckout|untrackedcache|splitindex|commitgraph|longpaths"
     r"|quotepath|checkstat|trustctime)"
     r"|extensions\.(?:objectformat|worktreeconfig|refstorage)"
-    r"|remote\.[^\s]+\.(?:url|pushurl|fetch|push|prune|tagopt|mirror|skipdefaultupdate|promisor)"
+    # A remote name without ":": git applies the settings of a remote named exactly
+    # like the URL a push goes to. A "/" is fine, people use such names (`team/tracker`).
+    r"|remote\.[^\s:]+\.(?:url|pushurl|fetch|push|prune|tagopt|mirror|skipdefaultupdate|promisor)"
     r"|branch\.[^\s]+\.(?:remote|merge|pushremote|rebase|description)"
     r"|user\.(?:name|email|signingkey|useconfigonly)"
     r"|push\.(?:default|autosetupremote|followtags)|pull\.(?:rebase|ff)|fetch\.prune"
@@ -99,6 +111,19 @@ _SAFE_LOCAL_KEY = re.compile(
     r")$",
     re.IGNORECASE,
 )
+
+
+#: A setting of a remote whose name holds a ":", as every URL `push_url_allowed` accepts does.
+_URL_NAMED_REMOTE = re.compile(r"^remote\..*:.*\.[^.]+$", re.IGNORECASE | re.DOTALL)
+
+#: The one remote of the repository `WorkingCopy._destination` makes.
+_DESTINATION = "magpie-destination"
+
+#: Settings that change which objects `git pack-objects` selects; git before 2.50 does not know this one.
+_PACK_PINS = ("-c", "pack.usePathWalk=false")
+
+#: The first git that reads the user's configuration from ``GIT_CONFIG_GLOBAL``.
+_MIN_PUSH_GIT = (2, 32)
 
 
 def _windows_profile_dir() -> Path:
@@ -202,7 +227,144 @@ def git_env(environ: dict[str, str] | None = None, home: Path | None = None) -> 
 
 
 #: The only variables a caller may add on top of `git_env`.
-_EXTRA_ENV_ALLOWED = frozenset({"GIT_ATTR_SOURCE"})
+_EXTRA_ENV_ALLOWED = frozenset({"GIT_ATTR_SOURCE", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"})
+
+
+def _push_parent() -> Path:
+    """The directory the repositories of `WorkingCopy._destination` are made in, created on first use.
+
+    Not the temporary directory: git reads such a repository's own
+    configuration while it runs here, outside the sandbox, so it lives where
+    sandboxed commands cannot write (as vetted-ops' own temporary clones do).
+    Every folder from ``apache-magpie`` down must be the account's own."""
+    home = account_home()
+    if home is None:
+        raise VcsRefused("cannot find the account's home directory, where the push is prepared; push by hand")
+    folder = home / ".local" / "share"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("apache-magpie", "local-tracker", "push"):
+        folder = folder / name
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir(mode=0o700)
+        found = os.lstat(folder)
+        if not stat.S_ISDIR(found.st_mode) or (os.name == "posix" and found.st_uid != os.getuid()):
+            raise VcsRefused(f"{str(folder)!r} is not a directory of yours")
+        if os.name == "posix" and found.st_mode & 0o022:
+            raise VcsRefused(f"{str(folder)!r} is writable by other accounts; run chmod go-w on it")
+    return folder
+
+
+def _lock(fd: int, *, wait: bool = False) -> bool:
+    """Lock ``fd``'s file until it is closed or the process ends; False when that is not possible."""
+    if fcntl is None:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except OSError:  # locked by another process, or a file system without locks
+        return False
+    return True
+
+
+def _remove_leftovers(parent: Path) -> None:
+    """Remove the folders of runs that ended without doing so (a kill, a crash).
+
+    A run holds the lock in its folder as long as it lives, so a folder whose
+    lock can be taken has no run. Called with ``parent``'s own lock held, so no
+    folder is seen between its creation and its locking."""
+    for folder in parent.glob("magpie-push-*"):
+        try:
+            fd = os.open(folder / "lock", os.O_RDWR)
+        except FileNotFoundError:
+            shutil.rmtree(folder, ignore_errors=True)
+            continue
+        except OSError:
+            continue
+        try:
+            if _lock(fd):
+                shutil.rmtree(folder, ignore_errors=True)
+        finally:
+            os.close(fd)
+
+
+@contextlib.contextmanager
+def _push_folder() -> Generator[Path]:
+    """A private folder in `_push_parent` for one push, removed afterwards; first removes leftovers."""
+    flags = os.O_RDWR | os.O_CREAT
+    fds: list[int] = []
+    try:
+        try:
+            parent = _push_parent()
+            guard = os.open(parent / ".lock", flags, 0o600)
+            try:
+                if _lock(guard, wait=True):
+                    _remove_leftovers(parent)
+                folder = Path(tempfile.mkdtemp(prefix="magpie-push-", dir=parent))
+                fds.append(os.open(folder / "lock", flags, 0o600))
+                _lock(fds[0])
+            finally:
+                os.close(guard)
+        except OSError as exc:
+            where = f" in {exc.filename!r}" if exc.filename else ""
+            problem = f"cannot prepare the push{where}: {exc.strerror}"
+            if exc.errno not in (errno.EPERM, errno.EACCES, errno.EROFS):
+                raise VcsError(problem) from None
+            raise VcsRefused(
+                f"{problem}. A sandboxed command cannot write there: publish through the vetted operation "
+                "(`vetted-op-tracker ... tracker-publish`), which runs outside the sandbox"
+            ) from None
+        try:
+            yield folder
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+@contextlib.contextmanager
+def _exit_on_termination() -> Generator[None]:
+    """Turn SIGTERM and SIGHUP into a normal exit, so that `_push_folder` cleans up.
+
+    Only where they would end the process at once: a handler the caller set and
+    an ignored signal (``nohup``) stay. Handlers belong to the main thread;
+    elsewhere nothing changes, and the next publish removes what is left."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    signals = [
+        number
+        for number in (getattr(signal, name, None) for name in ("SIGTERM", "SIGHUP"))
+        if number is not None and signal.getsignal(number) == signal.SIG_DFL
+    ]
+
+    def leave(number: int, _frame: object) -> None:
+        for each in signals:  # a second signal does not interrupt the cleaning up
+            signal.signal(each, signal.SIG_IGN)
+        raise SystemExit(128 + number)
+
+    try:
+        for number in signals:
+            signal.signal(number, leave)
+        yield
+    finally:
+        for number in signals:
+            signal.signal(number, signal.SIG_DFL)
+
+
+def _config_text(entries: Sequence[tuple[str, str | None]]) -> str:
+    """``entries`` as a git configuration file, in order; a value of None is a key without one."""
+
+    def quoted(text: str) -> str:
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+    lines = []
+    for key, value in entries:
+        # section[.subsection].variable: only the subsection may hold a dot.
+        section, _, rest = key.partition(".")
+        subsection, dot, name = rest.rpartition(".")
+        lines.append(f"[{section} {quoted(subsection)}]" if dot else f"[{section}]")
+        lines.append(f"\t{name}" if value is None else f"\t{name} = {quoted(value)}")
+    return "".join(f"{line}\n" for line in lines)
 
 
 def filter_pins(names: Sequence[str]) -> list[tuple[str, str]]:
@@ -215,6 +377,36 @@ def filter_pins(names: Sequence[str]) -> list[tuple[str, str]]:
     return pins
 
 
+#: How long a stopped git may take to remove its lock files.
+_END_SECONDS = 5.0
+
+
+def _run_to_end(args: Sequence[str], stdin: Any, **options: Any) -> subprocess.CompletedProcess[Any]:
+    """`subprocess.run` with the output captured, but a child that is running
+    when an exception (a signal, Ctrl-C) arrives is asked to end before it is
+    killed: git then removes its lock files, such as ``index.lock``."""
+    with subprocess.Popen(
+        list(args),
+        stdin=None if stdin is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **options,
+    ) as child:
+        try:
+            out, err = child.communicate(stdin)
+        except BaseException:
+            try:
+                child.terminate()
+                child.wait(_END_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
+                child.kill()  # nothing when it has ended
+                child.wait()
+            raise
+    return subprocess.CompletedProcess(child.args, child.returncode, out, err)
+
+
 def run_git(
     args: Sequence[str],
     cwd: Path | None,
@@ -222,7 +414,7 @@ def run_git(
     text: bool = True,
     extra_env: dict[str, str] | None = None,
     config: Sequence[tuple[str, str]] = (),
-    stdin: str | None = None,
+    stdin: str | bytes | None = None,
 ) -> subprocess.CompletedProcess[Any]:
     """Run git with `git_env` (plus ``extra_env``), output captured, never raising on its exit code.
 
@@ -237,9 +429,7 @@ def run_git(
             env[f"GIT_CONFIG_VALUE_{n}"] = value
         if config:
             env["GIT_CONFIG_COUNT"] = str(len(config))
-        return subprocess.run(
-            list(args), cwd=cwd, capture_output=True, text=text, check=False, env=env, input=stdin
-        )
+        return _run_to_end(args, stdin, cwd=cwd, text=text, env=env)
 
 
 def _has_control_byte(data: bytes) -> bool:
@@ -386,23 +576,30 @@ class WorkingCopy:
     _empty_tree: str = field(default=_EMPTY_TREE["sha1"], repr=False)
     #: Filter drivers git's configuration defines here, from every scope.
     _filters: tuple[str, ...] = field(default=(), repr=False)
+    #: Git's configuration here without the repository's own (see `_destination`).
+    _user_config: tuple[tuple[str, str | None], ...] = field(default=(), repr=False)
 
     def _check_git_config(self) -> None:
         """Refuse a repository whose own config sets anything outside the
         known-safe keys (see `_SAFE_LOCAL_KEY`), and note every filter driver
-        configured in any scope. Reading config runs nothing."""
+        configured in any scope and the user's own settings. Reading config runs nothing."""
         proc = run_git(["git", "config", "--list", "--show-scope", "--null"], self.top)
         if proc.returncode != 0:
             raise VcsRefused(f"cannot read the repository's git config: {proc.stderr.strip()}")
         risky = []
         filters = set()
+        user_config: list[tuple[str, str | None]] = []
         sha256 = False
         # With --show-scope --null git emits "scope\0key\nvalue\0" per entry.
         fields = proc.stdout.split("\0")
         for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
-            key, _, value = entry.partition("\n")
-            if scope in ("local", "worktree") and not _SAFE_LOCAL_KEY.match(key):
-                risky.append(key)
+            key, has_value, value = entry.partition("\n")
+            if scope in ("local", "worktree"):
+                if not _SAFE_LOCAL_KEY.match(key):
+                    risky.append(key)
+            elif not key.lower().startswith(("include.", "includeif.")):
+                # What an include brings in is listed itself.
+                user_config.append((key, value if has_value else None))
             # filter.<name>.<var>: the name may itself contain dots.
             if key[:7].lower() == "filter." and key.count(".") >= 2:
                 filters.add(key[7 : key.rfind(".")])
@@ -410,6 +607,14 @@ class WorkingCopy:
                 sha256 = True
         self._empty_tree = _EMPTY_TREE["sha256" if sha256 else "sha1"]
         self._filters = tuple(sorted(filters))
+        self._user_config = tuple(user_config)
+        url_named = sorted({key for key in risky if _URL_NAMED_REMOTE.match(key)})
+        if url_named:
+            raise VcsRefused(
+                f"the repository's own git config sets {', '.join(url_named[:5])}: a remote named like a URL, "
+                "whose settings git applies to every push to that URL. Give the remote a plain name "
+                "(`git remote rename`), or remove that section from .git/config, and retry"
+            )
         if risky:
             raise VcsRefused(
                 "the repository's own git config sets "
@@ -734,11 +939,10 @@ class WorkingCopy:
         return []
 
     def push_destination(self) -> str | None:
-        """The remote-tracking ref `git push` sends this branch to (`@{push}`), or None.
+        """The remote-tracking ref of the branch `git push` sends this branch to (`@{push}`), or None.
 
-        Outgoing commits are measured against that ref, not against "every
-        remote": a commit already on `origin/feature` but not on `origin/main`
-        would still be sent when the branch pushes to `main`.
+        A local ref: what this repository last recorded of the remote, not
+        what the remote holds now (see `_destination_tip`).
         """
         if self.kind != "git":
             return None
@@ -754,7 +958,13 @@ class WorkingCopy:
         return ref
 
     def outgoing(self) -> list[str] | None:
-        """Commits a push would send; None when the push destination is unknown."""
+        """Commits not in the local `push_destination` ref; None when there is none.
+
+        Offline, so an estimate: what a push really sends is measured against
+        the remote's own answer in `_check_before_push` and `_push`. The one ref counts,
+        not "every remote": a commit already on `origin/feature` but not on
+        `origin/main` would still be sent when the branch pushes to `main`.
+        """
         if self.kind != "git":
             return []
         dest = self.push_destination()
@@ -791,22 +1001,242 @@ class WorkingCopy:
                 ref = branch
         return (remote, ref) if remote and ref.startswith("refs/heads/") else None
 
-    def _push(self, target: tuple[str, str], commit: str) -> None:
-        """Push the checked ``commit`` to exactly the checked ref: an explicit
-        refspec, so neither ``push.default=matching`` nor a remote's ``push``
-        refspecs nor ``push.followTags`` can add other branches or tags.
+    @contextlib.contextmanager
+    def _destination(self) -> Generator[Callable[..., subprocess.CompletedProcess[Any]]]:
+        """Run git commands that reach the configured URL, as the remote `_DESTINATION`.
 
-        It goes to the configured URL, which `_check_push_urls` compared the
-        remote with, not to the remote's name: the remote is in ``.git/config``
-        and could change after the check. Git records what a push by URL sent
-        in no remote-tracking ref, so that is done here."""
-        ref = target[1]
-        tracking = self._run("git", "rev-parse", "--symbolic-full-name", "@{push}").strip()
-        self._run(
-            "git", "push", "--no-verify", "--no-follow-tags", self.git_push_url.strip(), f"{commit}:{ref}"
+        They run in an empty bare repository made for the purpose, whose only
+        remote is ``git_push_url``, in a folder sandboxed commands cannot write
+        (`_push_parent`). Nothing in this repository's git directory is read
+        there: no configuration, no ``remotes/`` or ``branches/`` file and no
+        object, so a change to it has no effect on what runs there. The user's
+        own configuration, as it applies in this folder (``includeIf`` sections
+        included), is written to a file there and read as the global one, so
+        the credentials are the ones git uses here. Git is first asked where
+        that remote leads: any answer but exactly the URL (the user's own
+        ``url.*.insteadOf`` can rewrite it) is refused.
+        """
+        url = self.git_push_url.strip()
+        self._check_git_config()
+        self._check_git_dirs()
+        with _push_folder() as tmp, contextlib.ExitStack() as cleaning:
+            repository, user_config = tmp / "push.git", tmp / "user.gitconfig"
+            # It can hold credentials: readable by the account only, and the first thing to go.
+            cleaning.callback(user_config.unlink, missing_ok=True)
+            fd = os.open(user_config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as file:
+                file.write(_config_text(self._user_config).encode("utf-8", "surrogateescape"))
+
+            def git(*args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess[Any]:
+                return run_git(
+                    ["git", *_GIT_SAFE, f"--git-dir={repository}", *args],
+                    tmp,
+                    text=stdin is None,
+                    extra_env={"GIT_CONFIG_GLOBAL": str(user_config), "GIT_CONFIG_NOSYSTEM": "1"},
+                    stdin=stdin,
+                )
+
+            object_format = next(name for name, tree in _EMPTY_TREE.items() if tree == self._empty_tree)
+            for args in (
+                # No template: one could bring its own config.
+                ("init", "-q", "--bare", "--template=", f"--object-format={object_format}"),
+                ("config", f"remote.{_DESTINATION}.url", url),
+            ):
+                made = git(*args)
+                if made.returncode != 0:
+                    raise VcsError(f"cannot prepare the push: {made.stderr.strip()}")
+            for asked in (
+                git("remote", "get-url", "--push", "--all", _DESTINATION),
+                git("ls-remote", "--get-url", _DESTINATION),
+            ):
+                if asked.returncode != 0 or asked.stdout.splitlines() != [url]:
+                    raise VcsRefused(
+                        f"git would not go to the configured git_push_url {url!r} but to "
+                        f"{asked.stdout.strip() or asked.stderr.strip()!r}; refusing. Your own git "
+                        "configuration rewrites that URL (`url.<base>.insteadOf` or `pushInsteadOf`)"
+                    )
+            yield git
+
+    def _destination_tip(self, target: tuple[str, str]) -> str:
+        """The object ``target``'s branch has now, asked of the configured URL itself.
+
+        ``refs/remotes/...`` is only this repository's record of it, and
+        anything that writes to the git directory can move it."""
+        remote, ref = target
+        url = self.git_push_url.strip()
+        with self._destination() as git:
+            asked = git("ls-remote", _DESTINATION, ref)
+        if asked.returncode != 0:
+            raise VcsError(
+                f"cannot read {ref} at {url}, so nothing was committed or pushed: {asked.stderr.strip()}. "
+                "Check the connection and your credentials for it, then publish again"
+            )
+        # ls-remote matches the end of a ref name, so another ref can be listed too.
+        rows = [line.split("\t", 1) for line in asked.stdout.splitlines()]
+        tips = [row[0] for row in rows if row[1:] == [ref]]
+        if len(tips) != 1:
+            branch = ref.removeprefix("refs/heads/")
+            raise VcsRefused(
+                f"{url} has no branch {branch!r} (it is empty, or the branch is new or was deleted), so what a "
+                f"push would publish cannot be checked. Push it once by hand (`git push -u {remote} "
+                f"HEAD:{ref}`), then publish again"
+            )
+        return tips[0]
+
+    def _pack(self, wanted: Sequence[str], *options: str) -> bytes:
+        """A pack of the objects ``wanted`` (`git pack-objects --revs` lines) selects here.
+
+        Which published objects it leaves out must not depend on the
+        repository or the user's settings: a bitmap leaves out everything
+        published, however old, and `_copy_outgoing` counts on those that the
+        commits built on do not hold. ``--sparse`` leaves out the fewest. It
+        only goes to a process next door: no time is spent on making it small."""
+        self._check_git_config()
+        self._check_git_dirs()
+        packed = run_git(
+            [
+                "git",
+                *_GIT_SAFE,
+                *_PACK_PINS,
+                "pack-objects",
+                "-q",
+                "--revs",
+                "--stdout",
+                "--no-use-bitmap-index",
+                "--sparse",
+                "--window=0",
+                *options,
+            ],
+            self.top,
+            text=False,
+            stdin="".join(f"{line}\n" for line in wanted).encode(),
         )
-        if tracking.startswith("refs/remotes/"):
-            self._run("git", "update-ref", tracking, commit, check=False)
+        if packed.returncode != 0:
+            raise VcsError(
+                f"cannot read the commits to push: {packed.stderr.decode('utf-8', 'replace').strip()}"
+            )
+        return packed.stdout
+
+    def _copy_outgoing(
+        self, git: Callable[..., subprocess.CompletedProcess[Any]], commit: str, tip: str
+    ) -> None:
+        """Copy into `_destination`'s repository what pushing ``commit`` over ``tip`` needs.
+
+        That is every commit object of both histories, the outgoing commits' own
+        files, and the folder listings of the published commits they build on:
+        enough for every check, without the contents of files already published,
+        so the cost follows what is pushed and the number of commits, not the
+        size of the repository. ``git index-pack`` computes each object's name
+        from its content, so an object stored here under another's name is
+        missing there, and the last check below, or a later one, fails.
+        It runs without ``--strict``: that also refuses old histories with
+        harmless format defects, and adds nothing to the names.
+        """
+
+        def copy(wanted: Sequence[str], *options: str) -> None:
+            stored = git("index-pack", "--stdin", stdin=self._pack(wanted, *options))
+            if stored.returncode != 0:
+                raise VcsError(
+                    f"cannot copy the commits to push: {stored.stderr.decode('utf-8', 'replace').strip()}"
+                )
+
+        def complete(*args: str) -> str:
+            found = git("rev-list", *args)
+            if found.returncode != 0:
+                raise VcsRefused(
+                    f"the history of {commit[:12]} is incomplete, or an object's content does not match its "
+                    f"name: {found.stderr.strip()}. Nothing was pushed. Run `git fsck`, and publish again"
+                )
+            return found.stdout
+
+        copy([commit, tip], "--filter=tree:0")
+        lines = complete("--boundary", commit, f"^{tip}").split()
+        published = [line[1:] for line in lines if line.startswith("-")]
+        copy([commit, f"^{tip}"])
+        if published:
+            copy([f"{sha}^{{tree}}" for sha in published], "--filter=blob:none")
+        complete("--objects", "--quiet", commit, f"^{tip}")
+
+    def _push(self, target: tuple[str, str], commit: str, tip: str, rel_root: str) -> bool:
+        """Push ``commit`` to exactly the checked ref; False when it is there already.
+
+        The checks that count are made here, on a copy whose objects have
+        proven names and which nothing else writes (see `_copy_outgoing`), and
+        the push is made from that copy: what was checked is what is sent.
+        The explicit refspec keeps ``push.default=matching``, a remote's
+        ``push`` refspecs and ``push.followTags`` from adding other branches or
+        tags.
+
+        ``--force-with-lease=<ref>:<tip>`` refuses the push when the ref is no
+        longer at ``tip``, but also turns off git's own refusal of a push that
+        is no fast-forward; git has no option for both. `_check_commits` makes
+        up for it: it asks git the same question, whether ``tip`` is in the
+        history of ``commit``, of the same objects this push reads.
+        """
+        if commit == tip:
+            return False
+        remote, ref = target
+
+        with self._destination() as git:
+
+            def run(*args: str) -> str:
+                done = git(*args)
+                if done.returncode != 0:
+                    raise VcsError(f"cannot check the commits to push: {done.stderr.strip()}")
+                return done.stdout
+
+            self._copy_outgoing(git, commit, tip)
+            self._check_commits(run, target, commit, tip, rel_root)
+            pushed = git(
+                *_PACK_PINS,
+                # Leave out every file the published commits hold: they are not all copied.
+                "-c",
+                "pack.useSparse=false",
+                "push",
+                "--no-verify",
+                "--no-follow-tags",
+                "--no-recurse-submodules",
+                # A thin pack would look for the published files, which are not copied.
+                "--no-thin",
+                f"--force-with-lease={ref}:{tip}",
+                _DESTINATION,
+                f"{commit}:{ref}",
+            )
+        if pushed.returncode != 0:
+            advice = ""
+            if re.search(r"^ ! \[rejected\].*\(stale info\)$", pushed.stderr, re.MULTILINE):
+                advice = f"\nThe branch moved there meanwhile: run `git fetch {remote}`, then merge or rebase"
+            raise VcsError(f"the push to {self.git_push_url.strip()} failed: {pushed.stderr.strip()}{advice}")
+        # Git records a push made elsewhere in no remote-tracking ref here. The
+        # push is done: a problem with that record is not a failed publish.
+        with contextlib.suppress(VcsError, OSError):
+            tracking = self._run("git", "rev-parse", "--symbolic-full-name", "@{push}").strip()
+            if tracking.startswith("refs/remotes/"):
+                self._run("git", "update-ref", tracking, commit)
+        return True
+
+    def _head(self) -> str:
+        return self._run("git", "rev-parse", "--verify", "HEAD^{commit}").strip()
+
+    @contextlib.contextmanager
+    def _commit_is_kept(self, before: str = "") -> Generator[None]:
+        """Whatever stops the block also says that a commit is made, when HEAD is no longer at ``before``."""
+        try:
+            yield
+        except BaseException as exc:
+            try:
+                head = self._head()
+            except VcsError, OSError:
+                head = ""
+            if head == before:
+                raise
+            made = f"The commit {head[:12]} is" if head else "If the commit was made, it is"
+            go_on = f"{made} on the local branch; when the cause is solved, run the same command again to publish it"
+            if not isinstance(exc, Exception):  # interrupted or terminated
+                print(f"stopped. {go_on}", file=sys.stderr)
+                raise
+            kind = VcsRefused if isinstance(exc, VcsRefused) else VcsError
+            raise kind(f"{exc}\n{go_on}") from exc
 
     def _check_push_urls(self, remote: str) -> None:
         """Refuse a remote that pushes anywhere but the configured ``git_push_url``.
@@ -831,31 +1261,76 @@ class WorkingCopy:
                     f"{expected!r}; refusing"
                 )
 
-    def _check_outgoing_scoped(self, rel_root: str) -> tuple[list[str], tuple[str, str]]:
-        """Refuse a push that would also publish anything outside the tracker
-        folder — on a shared branch that is someone else's work — or whose
-        destination cannot be established. Returns the outgoing commits and the
-        ``(remote, ref)`` they were checked against, which is all a push sends."""
-        commits = self.outgoing()
+    def _check_before_push(self, rel_root: str) -> tuple[tuple[str, str], str]:
+        """Refuse, before anything is staged, a publish whose push would be
+        refused. Returns the ``(remote, ref)`` to push to and the commit there.
+
+        The remote is asked once: the push is refused when it moved since. The
+        commits are checked here for an early answer only, on objects other
+        processes can write; `_push` checks them again on its own copy.
+        """
+        found = run_git(["git", "--version"], None).stdout.strip()
+        version = re.search(r"\b(\d+)\.(\d+)", found)
+        if version is None or tuple(map(int, version.groups())) < _MIN_PUSH_GIT:
+            raise VcsRefused(
+                f"publish --push needs git {'.'.join(map(str, _MIN_PUSH_GIT))} or later (found {found or 'none'}); "
+                "nothing was committed or pushed"
+            )
         target = self.push_target()
-        if commits is None or target is None:
+        # `@{push}` too: git itself refuses to push when it cannot resolve it.
+        if self.push_destination() is None or target is None:
             raise VcsRefused(
                 "cannot tell where `git push` would send this branch (no upstream or push destination); "
                 "set one (for example `git push -u origin <branch>` once, by hand) before publishing"
             )
-        dest = self.push_destination() or ""
-        self._check_push_urls(target[0])
+        remote, ref = target
+        self._check_push_urls(remote)
+        if self._run("git", "rev-parse", "--is-shallow-repository").strip() == "true":
+            raise VcsRefused(
+                "this is a shallow clone, so what a push would publish cannot be checked. Run "
+                f"`git fetch --unshallow {remote}`, then publish again"
+            )
+        tip = self._destination_tip(target)
+        kind = self._run("git", "cat-file", "-t", tip, check=False).strip()
+        branch = f"{ref.removeprefix('refs/heads/')!r} at {self.git_push_url.strip()}"
+        if not kind:
+            raise VcsRefused(
+                f"{branch} is at {tip[:12]}, which is not in this repository: someone else pushed. "
+                f"Run `git fetch {remote}`, merge or rebase, then publish again"
+            )
+        if kind != "commit":
+            raise VcsRefused(
+                f"{branch} holds the {kind} object {tip[:12]}, not a commit; set the branch to a commit there first"
+            )
+        head = self._run("git", "rev-parse", "--verify", "HEAD^{commit}").strip()
+        self._check_commits(lambda *args: self._run("git", *args), target, head, tip, rel_root)
+        return target, tip
+
+    def _check_commits(
+        self, run: Callable[..., str], target: tuple[str, str], commit: str, tip: str, rel_root: str
+    ) -> None:
+        """Refuse when pushing ``commit`` over ``tip`` would drop a published
+        commit, or publish anything outside the tracker folder: on a shared
+        branch that is someone else's work. ``run`` runs git where the commits
+        are to be read."""
+        if run("rev-list", "-n", "1", tip, "--not", commit).strip():
+            remote, ref = target
+            raise VcsRefused(
+                f"{ref.removeprefix('refs/heads/')!r} at {self.git_push_url.strip()} is at {tip[:12]}, which this "
+                f"branch does not contain; a push would drop it. Run `git fetch {remote}`, merge or rebase, then "
+                "publish again"
+            )
         prefix = "" if rel_root in ("", ".") else rel_root.rstrip("/") + "/"
-        for sha in commits:
+        for sha in run("rev-list", commit, "--not", tip).split():
             # A plain commit is compared with its parent. A merge is compared
             # with --cc: only paths that differ from *every* parent, i.e. changes
             # made in the merge itself. What a merge brings in from a parent is
             # judged where it was made — that parent's commits are either
             # already at the destination or outgoing and checked here too.
             # -z: paths unquoted.
-            parents = self._run("git", "rev-list", "--parents", "-n", "1", sha).split()[1:]
+            parents = run("rev-list", "--parents", "-n", "1", sha).split()[1:]
             mode = ["--cc"] if len(parents) > 1 else ["--root"]
-            out = self._run("git", "diff-tree", *mode, "-r", "--no-commit-id", "--name-only", "-z", sha)
+            out = run("diff-tree", *mode, "-r", "--no-commit-id", "--name-only", "-z", sha)
             paths = [p for p in out.split("\0") if p]
             stray = [p for p in paths if prefix and not p.startswith(prefix)]
             if stray:
@@ -867,17 +1342,16 @@ class WorkingCopy:
         # Per-commit checks cannot see a merge that keeps an *old* version of a
         # file the destination has since changed (-s ours): that is a revert the
         # push would publish. Compare the trees too.
-        tree = self._run("git", "diff", "--name-only", "-z", dest, "HEAD")
+        tree = run("diff-tree", "-r", "--no-renames", "--name-only", "-z", tip, commit)
         stray = [p for p in tree.split("\0") if p and prefix and not p.startswith(prefix)]
         if stray:
             raise VcsRefused(
                 f"pushing would change files outside {rel_root}/ at the destination "
                 f"({', '.join(stray[:3])}); refusing"
             )
-        return commits, target
 
     def unpushed(self) -> int | None:
-        """Commits not yet at the push destination; None when that is unknown.
+        """How many commits `outgoing` lists, as far as this repository knows; None when unknown.
 
         A publish whose commit succeeded but whose push failed leaves the tracker
         clean yet unpublished; this is how `pending` and `publish` still see it.
@@ -982,24 +1456,29 @@ class WorkingCopy:
         return sorted(p for p in paths if not any(p.startswith(d + "/") for d in deleted))
 
     def publish(self, root: Path, message: str, trailers: list[str], push: bool) -> dict[str, object]:
+        with _exit_on_termination() if self.kind == "git" and push else contextlib.nullcontext():
+            return self._publish(root, message, trailers, push)
+
+    def _publish(self, root: Path, message: str, trailers: list[str], push: bool) -> dict[str, object]:
         rel_root = self.rel(root)
         if self.kind == "git":
             self._check_no_filter(self._files_under(rel_root))
-            if push:
-                self._check_outgoing_scoped(rel_root)
+            checked = self._check_before_push(rel_root) if push else None
             self._run("git", "add", "-A", "--", rel_root)
             if not self._run("git", "diff", "--cached", "--name-only", "--", rel_root).strip():
                 # An earlier publish may have committed without pushing; with
                 # --push, push it now (an unknown destination was refused above).
-                commits, target = self._check_outgoing_scoped(rel_root) if push else ([], ("", ""))
-                if push and commits:
-                    self._push(target, commits[0])
-                    return {
-                        "committed": False,
-                        "pushed": True,
-                        "revision": commits[0],
-                        "note": "pushed earlier commits",
-                    }
+                if checked:
+                    with self._commit_is_kept():
+                        head = self._head()
+                        pushed = self._push(checked[0], head, checked[1], rel_root)
+                    if pushed:
+                        return {
+                            "committed": False,
+                            "pushed": True,
+                            "revision": head,
+                            "note": "pushed earlier commits",
+                        }
                 return {"committed": False, "pushed": False, "revision": None, "note": "nothing to commit"}
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
                 fh.write(message)
@@ -1008,18 +1487,15 @@ class WorkingCopy:
             for trailer in trailers:
                 args += ["--trailer", trailer]
             args += ["--", rel_root]
-            try:
-                self._run(*args)
-            finally:
-                Path(msg_path).unlink(missing_ok=True)
-            revision = self._run("git", "rev-parse", "HEAD").strip()
-            pushed = False
-            if push:
-                commits, target = self._check_outgoing_scoped(rel_root)
-                if commits:
-                    self._push(target, commits[0])
-                pushed = True
-            return {"committed": True, "pushed": pushed, "revision": revision}
+            with self._commit_is_kept(self._head()) if checked else contextlib.nullcontext():
+                try:
+                    self._run(*args)
+                finally:
+                    Path(msg_path).unlink(missing_ok=True)
+                revision = self._head()
+                if checked:
+                    self._push(checked[0], revision, checked[1], rel_root)
+            return {"committed": True, "pushed": bool(checked), "revision": revision}
         if self.kind == "svn":
             self.check_svn_root(root)
             for entry in self.status(root):
