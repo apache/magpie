@@ -136,7 +136,7 @@ def parse_summary_line(summary: str) -> RollupEntry | None:
     `YYYY-MM-DD · @handle · <Action>` shape — the caller can keep
     the entry as raw text without failing the whole parse.
     """
-    parts = [p.strip() for p in summary.split("·")]
+    parts = [p.strip() for p in summary.split("·", maxsplit=2)]
     if len(parts) != 3:
         return None
     date, user, action = parts
