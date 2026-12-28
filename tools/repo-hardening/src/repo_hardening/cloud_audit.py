@@ -85,8 +85,10 @@ from repo_hardening.cloud_workflows import CloudLogin, cloud_logins, contradicti
 from repo_hardening.repo_files import Repo
 
 SOURCE = "cloud"
-#: Rounds of reads after which a plan that still misses reads stops.
-MAX_ROUNDS = 6
+#: Rounds of reads after which a plan that still misses reads stops. Five reach the policies of
+#: the AWS CI roles, and each role reached from there takes three (the list, the policy, its
+#: version): the limit covers a role CI may assume and a further one that role may use.
+MAX_ROUNDS = 11
 #: The most reads one plan holds (``vetted-op-cloud batch`` refuses a larger one).
 MAX_PLAN_READS = 500
 #: The plan format ``vetted-op-cloud batch`` reads.
@@ -254,6 +256,7 @@ def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: 
             iam_users_by_identity=iam_users,
             account_id=scope,
             ci_identities=_strings(block.get("identities")),
+            audited_accounts=scopes(config, provider),
         )
     if provider == "gcp":
         return GcpAdapter(
@@ -261,6 +264,7 @@ def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: 
             runner=runner,
             storage_targets=_strings(block.get("storage")),
             ci_identities=_strings(block.get("identities")),
+            audited_projects=scopes(config, provider),
         )
     if provider == "azure":
         return AzureAdapter(
@@ -663,7 +667,8 @@ def _suggest_aws(logins: Sequence[CloudLogin], existing: Mapping[str, Any]) -> _
     missing: list[str] = []
     arns = [m for login in logins if (m := _ROLE_ARN.fullmatch(login.inputs.get("role-to-assume") or ""))]
     accounts = _unique([m.group(1) for m in arns])
-    identities = _unique([m.group(2) for m in arns])
+    # With several accounts the ARN says which one's run has to find the role.
+    identities = _unique([m.group(0) if len(accounts) > 1 else m.group(2) for m in arns])
     if accounts:
         block["accounts"] = accounts
     else:
