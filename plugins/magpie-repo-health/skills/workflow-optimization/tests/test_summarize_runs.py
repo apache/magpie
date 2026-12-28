@@ -15,7 +15,10 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import contextlib
+import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -61,8 +64,8 @@ class SummarizeRunsTest(unittest.TestCase):
 class SummarizeJobsTest(unittest.TestCase):
     def test_reports_run_and_queue_time_and_flags_short_jobs(self) -> None:
         rows = [
-            ["lint", "2026-10-22T10:00:00Z", "2026-10-22T11:10:00Z", "2026-10-22T11:11:00Z"],
-            ["test", "2026-10-22T10:00:00Z", "2026-10-22T10:05:00Z", "2026-10-22T10:25:00Z"],
+            ["lint", "2026-10-22T10:00:00Z", "2026-10-22T11:10:00Z", "2026-10-22T11:11:00Z", "success"],
+            ["test", "2026-10-22T10:00:00Z", "2026-10-22T10:05:00Z", "2026-10-22T10:25:00Z", "success"],
         ]
 
         summary = summarize_runs.summarize_jobs(rows)
@@ -72,9 +75,41 @@ class SummarizeJobsTest(unittest.TestCase):
         self.assertIn("jobs: 2, median run 10.5m, short (<2m): 1", summary)
 
     def test_incomplete_job_is_reported_not_dropped(self) -> None:
-        summary = summarize_runs.summarize_jobs([["queued", "2026-10-22T10:00:00Z", "", ""]])
+        summary = summarize_runs.summarize_jobs([["queued", "2026-10-22T10:00:00Z", "", "", ""]])
 
         self.assertIn("queued: incomplete timestamps", summary)
+
+    def test_skipped_jobs_are_listed_but_not_measured(self) -> None:
+        rows = [
+            ["lint", "2026-10-22T10:00:00Z", "2026-10-22T10:01:00Z", "2026-10-22T10:02:00Z", "success"],
+            ["test", "2026-10-22T10:00:00Z", "2026-10-22T10:01:00Z", "2026-10-22T10:06:00Z", "failure"],
+            ["report", "2026-10-22T10:06:00Z", "2026-10-22T10:06:00Z", "2026-10-22T10:06:00Z", "skipped"],
+        ]
+
+        summary = summarize_runs.summarize_jobs(rows)
+
+        self.assertIn("  report: skipped\n", summary)
+        self.assertIn("jobs: 2, median run 3.0m, short (<2m): 1", summary)
+
+    def test_only_skipped_jobs_give_no_totals(self) -> None:
+        now = "2026-10-22T10:06:00Z"
+
+        summary = summarize_runs.summarize_jobs([["report", now, now, now, "skipped"]])
+
+        self.assertEqual("job  run-time  queue-time\n  report: skipped", summary)
+
+    def test_jobs_file_is_read_with_and_without_the_conclusion_column(self) -> None:
+        times = "2026-10-22T10:00:00Z\t2026-10-22T10:01:00Z\t2026-10-22T10:02:00Z"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jobs.tsv"
+            path.write_text(f"lint\t{times}\nreport\t{times}\tskipped\n", encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, summarize_runs.main(["--jobs", str(path)]))
+
+        self.assertIn("  lint  1.0m  1.0m  <- short", out.getvalue())
+        self.assertIn("  report: skipped", out.getvalue())
+        self.assertIn("jobs: 1, median run 1.0m, short (<2m): 1", out.getvalue())
 
 
 if __name__ == "__main__":

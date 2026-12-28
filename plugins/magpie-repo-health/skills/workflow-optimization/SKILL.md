@@ -205,11 +205,12 @@ For the busiest pull request workflow, fetch the jobs of one recent successful r
 
 ```bash
 gh api "repos/<owner/repo>/actions/runs/<run-id>/jobs" \
-  --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at]|@tsv'
+  --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at,(.conclusion//"")]|@tsv'
 magpie-python <framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/summarize_runs.py --jobs jobs.tsv
 ```
 
 This shows how long each job runs against how long it waited for a runner.
+Skipped jobs never got a runner, so they are listed as `skipped` and left out of the job count, the median and the short-job count.
 Many jobs that run for a minute or two after a long wait point to consolidation and smaller runners, not to faster tests.
 
 For each workflow that fails repeatedly, read one failed run with `gh run view <run-id> --repo <owner/repo> --log-failed`.
