@@ -40,7 +40,7 @@ The agent cannot write there.
 `setup install` and `setup update` print the exact command for your project; this page explains it.
 
 Marketplace installs (the `magpie-agent-guard` plugin) load the engine from the plugin and need no staged copy.
-The Codex and Copilot CLI hooks committed in the framework's own repository load a staged copy too: see [The framework checkout](#the-framework-checkout).
+The Codex and Copilot CLI hooks committed in the framework's own repository, and the Grok hook template for a framework checkout, load a staged copy too: see [The framework checkout](#the-framework-checkout).
 Junie has its own staged copy, described in [the Junie adapter](../adapters/harnesses/junie.md#isolation).
 
 ## When the hook blocks
@@ -127,18 +127,19 @@ Each worktree's `.apache-magpie/` links to the main checkout's snapshot, so ever
 ## The framework checkout
 
 A clone of `apache/magpie` commits a guard hook for Codex (`.codex/config.toml`) and Copilot CLI (`.github/hooks/magpie.json`).
-Both load the copy that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names, whatever its version, never the checkout's own `tools/`.
+For Grok, install [`grok-agent-guard-hook.json`](../../plugins/magpie-setup/templates/grok-agent-guard-hook.json) as `.grok/hooks/magpie-agent-guard.json`, unless the `magpie-agent-guard` plugin is enabled.
+Each loads the copy that `~/.local/share/apache-magpie/<harness>/agent-guard/current` names, whatever its version, never the checkout's own `tools/`.
 A checkout has no snapshot version to match, so switching branches or pulling a new version keeps the hook working with the copy you staged last.
 
-The hook answers every shell command with a JSON `deny` when `current` is missing or does not name a version, its copy is not staged, `magpie-python` is not installed, or the engine fails to run.
+The hook answers every shell command with a JSON `deny` (for Grok with exit code 2) when `current` is missing or does not name a version, its copy is not staged, `magpie-python` is not installed, or the engine fails to run.
 Only shell commands are blocked: the message says what to run, and you run it in your own terminal, not through the agent.
 
-Before you start Codex or Copilot CLI in a clone of this repository, stage the engine once on each machine.
+Before you start Codex, Copilot CLI or Grok with this hook in a clone of this repository, stage the engine once on each machine.
 Name only the harnesses you use:
 
 ```bash
 t="$(mktemp -d)" && git clone --quiet --depth 1 https://github.com/apache/magpie "$t/magpie" \
-  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" codex copilot; rm -rf "$t"
+  && sh "$t/magpie/tools/agent-guard/stage-engine.sh" codex copilot grok; rm -rf "$t"
 ```
 
 Then install the launcher if `~/.local/bin/magpie-python` is missing, from the root of the checkout:

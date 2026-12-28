@@ -35,13 +35,14 @@ HOOKS = [
     ("plugins/magpie-setup/templates/kiro-agent-guard-hook.json", "command"),
     (".github/hooks/magpie.json", "bash"),
 ]
-#: The checkout's Copilot hook denies on stdout and exits 0; test_staged_engine.py covers its answers.
-(COPILOT_HOOK,) = [hook for hook in HOOKS if "magpie.json" in hook[0]]
+#: The checkout's Copilot and Grok hooks load a staged engine and also deny on stdout;
+#: test_staged_engine.py covers their answers.
+STAGED_HOOKS = [hook for hook in HOOKS if "magpie.json" in hook[0] or "grok" in hook[0]]
 #: Hooks whose harness blocks on exit 2. Antigravity treats every non-zero exit
 #: as a failure it logs and ignores, so its hook denies on stdout and exits 0.
 #: Each harness here runs the command on any other non-zero exit, so the hook
 #: itself turns an engine failure into a block.
-EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0] and hook != COPILOT_HOOK]
+EXIT_2_HOOKS = [hook for hook in HOOKS if "antigravity" not in hook[0] and hook not in STAGED_HOOKS]
 (ANTIGRAVITY_HOOK,) = [hook for hook in HOOKS if "antigravity" in hook[0]]
 (KIRO_HOOK,) = [hook for hook in HOOKS if "kiro" in hook[0]]
 #: The engine path the shipped Antigravity hook checks and runs: the installed plugin.
@@ -221,11 +222,12 @@ def test_hook_never_starts_a_launcher_found_on_path(path: str, key: str, tmp_pat
     other = bin_dir / "magpie-python"
     other.write_text(f'#!/bin/sh\ntouch "{tmp_path}/ran"\nexit 0\n')
     other.chmod(0o755)
-    # The Copilot hook looks for its staged engine before the launcher.
-    staged = tmp_path / ".local/share/apache-magpie/copilot/agent-guard"
-    (staged / "1.2.3/tools/agent-guard/src/agent_guard").mkdir(parents=True)
-    (staged / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").write_text("")
-    (staged / "current").write_text("1.2.3\n")
+    # The Copilot and Grok hooks look for their staged engine before the launcher.
+    for harness in ("copilot", "grok"):
+        staged = tmp_path / ".local/share/apache-magpie" / harness / "agent-guard"
+        (staged / "1.2.3/tools/agent-guard/src/agent_guard").mkdir(parents=True)
+        (staged / "1.2.3/tools/agent-guard/src/agent_guard/__init__.py").write_text("")
+        (staged / "current").write_text("1.2.3\n")
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "HOME": str(tmp_path),
@@ -448,10 +450,9 @@ def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
     assert json.loads(result.stdout)["permissionDecision"] == "deny"
 
 
-def test_fail_closed_hooks_are_the_plugin_and_the_grok_and_kiro_templates() -> None:
+def test_hooks_that_only_exit_2_are_the_plugin_and_the_kiro_template() -> None:
     assert [path for path, _ in EXIT_2_HOOKS] == [
         "plugins/magpie-agent-guard/hooks/hooks.json",
-        "plugins/magpie-setup/templates/grok-agent-guard-hook.json",
         "plugins/magpie-setup/templates/kiro-agent-guard-hook.json",
     ]
 

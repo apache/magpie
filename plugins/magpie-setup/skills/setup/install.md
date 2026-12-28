@@ -2253,7 +2253,8 @@ Four passes, in this order:
    For a framework checkout or pinned snapshot, install exactly one Magpie-owned project hook at
    `<repo-root>/.grok/hooks/magpie-agent-guard.json`.
    Create `.grok/hooks/` when absent, but never treat that directory as Magpie-owned and never modify or remove unrelated files already present there.
-   For a framework checkout, use the committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json` as is.
+   For a framework checkout, use the committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json` as is;
+   it loads the engine the operator [stages for Grok](https://magpie.apache.org/docs/setup/staged-guard-engine/#the-framework-checkout) in their own terminal, and blocks until they do.
    For a pinned snapshot, write `{"hooks": {"PreToolUse": [<grok entry>]}}` with the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
    which loads the staged guard engine (staged first, as above) and never the snapshot's own engine.
 
