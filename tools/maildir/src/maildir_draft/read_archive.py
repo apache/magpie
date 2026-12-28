@@ -199,7 +199,7 @@ def _header_text(msg: Message, name: str) -> str:
     # Encoded words are ASCII by definition. A raw 8-bit header is kept as it
     # is: ``decode_header`` would hand its unencoded runs back escaped.
     if "=?" in text and text.isascii():
-        with contextlib.suppress(HeaderParseError, LookupError, UnicodeError):
+        with contextlib.suppress(HeaderParseError, LookupError, UnicodeError, ValueError):
             # Each part is decoded with its own charset. ``make_header`` would
             # re-encode Japanese charsets as ISO-2022-JP, which has no
             # half-width katakana, and raise on a Shift_JIS or EUC-JP header.
