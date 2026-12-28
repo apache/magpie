@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -164,6 +165,43 @@ _LOG_DISABLING_ACTIONS = (
     "cloudtrail:UpdateTrail",
     "cloudtrail:PutEventSelectors",
 )
+# IAM actions that let a role widen its own policies (H-CL-15): on the role itself, and
+# on a customer managed policy attached to it (a new version can be made the default at once).
+_OWN_ROLE_ACTIONS = ("iam:PutRolePolicy", "iam:AttachRolePolicy")
+_OWN_POLICY_ACTION = "iam:CreatePolicyVersion"
+# Actions that take away a Deny the role's own policies hold.
+_OWN_DENY_REMOVALS = ("iam:DeleteRolePolicy", "iam:DetachRolePolicy")
+# IAM actions on other roles, policies, users and groups, by the resource type they take:
+# whether they reach the logging depends on what their target is and may do.
+_OTHER_IDENTITY_ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Taking a policy away counts too: it may hold the Deny that keeps the role from the logging.
+    ("role", (*_OWN_ROLE_ACTIONS, *_OWN_DENY_REMOVALS, "iam:UpdateAssumeRolePolicy")),
+    ("policy", (_OWN_POLICY_ACTION, "iam:SetDefaultPolicyVersion")),
+    (
+        "user",
+        (
+            "iam:CreateAccessKey",
+            "iam:CreateLoginProfile",
+            "iam:UpdateLoginProfile",
+            "iam:AttachUserPolicy",
+            "iam:PutUserPolicy",
+        ),
+    ),
+    ("group", ("iam:AddUserToGroup", "iam:AttachGroupPolicy", "iam:PutGroupPolicy")),
+)
+# Actions that use another role as it is: a named one is judged by its own policies.
+_USE_ROLE_ACTIONS = ("sts:AssumeRole", "iam:PassRole")
+_ROLE_ARN = re.compile(
+    r"arn:[^:]+:(?:iam::(?P<account>\d{12}):role/(?:.*/)?(?P<name>[^/]+)"
+    r"|sts::(?P<session_account>\d{12}):assumed-role/(?P<session_name>[^/]+)(?:/.*)?)"
+)
+# The role and policy names ``vetted-op-cloud`` accepts. It refuses a whole batch for one
+# other name, and a name taken from a policy's Resource can be any text.
+_READABLE_NAMES = {
+    "role": re.compile(r"[A-Za-z0-9+=,.@_-]{1,64}"),
+    "policy": re.compile(r"[A-Za-z0-9+=,.@_-]{1,128}"),
+}
+_POLICY_VARIABLE = re.compile(r"\$\{[^}]*\}")
 
 
 class AwsAdapter:
@@ -172,6 +210,10 @@ class AwsAdapter:
     ``runner`` is the production boundary: callers invoke ``vetted-op-cloud``
     there, while tests supply recorded JSON responses. It receives only a
     closed-catalogue operation name and its named parameters.
+
+    ``ci_identities`` and the keys of ``iam_users_by_identity`` are role names
+    or role ARNs. An ARN of another account is left to that account's own run
+    only when ``audited_accounts`` lists the account.
     """
 
     def __init__(
@@ -182,7 +224,9 @@ class AwsAdapter:
         repository_owner_id: str | None = None,
         account_id: str | None = None,
         ci_identities: Sequence[str] = (),
+        audited_accounts: Sequence[str] = (),
     ) -> None:
+        self._audited_accounts = frozenset(audited_accounts)
         self._runner = runner
         # Role names or ARNs configured as CI identities, whether or not discovery finds them.
         self._configured_identities = tuple(ci_identities)
@@ -191,10 +235,13 @@ class AwsAdapter:
         self._repository_id = repository_id
         self._repository_owner_id = repository_owner_id
         self._roles: dict[str, Mapping[str, Any]] = {}
+        # Every role of the account by name, CI identity or not, with its trust policy.
+        self._listed_roles: dict[str, Mapping[str, Any]] = {}
         self._role_reads: dict[str, Mapping[str, Any] | Unknown] = {}
         self._providers: dict[str, Mapping[str, Any] | Unknown] = {}
         self._permissions: dict[str, Permissions] = {}
         self._policy_documents: dict[str, tuple[Mapping[str, Any], ...]] = {}
+        self._attached_policies: dict[str, tuple[str, ...]] = {}
         self._static_credentials: dict[str, tuple[StaticCredential, ...] | Unknown] = {}
         self._discovery: tuple[CiIdentity, ...] | Unknown | None = None
 
@@ -218,6 +265,7 @@ class AwsAdapter:
             response = self._read("aws-iam-get-oidc-provider", oidc_provider_arn=arn)
             self._providers[arn] = response
 
+        self._listed_roles = {_text(role.get("RoleName")): role for role in _items(roles, "Roles")}
         identities: list[CiIdentity] = []
         for role in _items(roles, "Roles"):
             name = _text(role.get("RoleName"))
@@ -275,15 +323,28 @@ class AwsAdapter:
         discovered = {_identity_id(identity) for identity in self._discovery}
         missing: list[str] = []
         for configured in (*self._configured_identities, *self._iam_users_by_identity):
-            name = configured.strip()
-            if name.startswith("arn:"):
-                if self._account_id and _account_id(name) not in ("", self._account_id):
-                    # Another account's role is judged in that account's own run.
-                    continue
-                name = name.rsplit("/", 1)[-1]
-            if name and name not in discovered:
+            account, name = _role_of(configured)
+            if self._is_other_account(account):
+                # Another account's role is judged in that account's own run, when there is one.
+                if account not in self._audited_accounts:
+                    missing.append(configured.strip())
+            elif name and name not in discovered:
                 missing.append(configured.strip())
         return _unique(missing)
+
+    def _is_other_account(self, account: str) -> bool:
+        """Whether ``account``, empty for a plain role name, is known not to be the selected one."""
+        selected = self._selected_account()
+        return bool(account) and isinstance(selected, str) and account != selected
+
+    def _iam_users(self, name: str) -> tuple[str, ...] | None:
+        """The IAM users configured for role ``name``, under its name or its ARN; None when it has no entry."""
+        entries = [
+            users
+            for configured, users in self._iam_users_by_identity.items()
+            if (role := _role_of(configured))[1] == name and not self._is_other_account(role[0])
+        ]
+        return _unique(user for users in entries for user in users) if entries else None
 
     def get_trust(self, identity: CiIdentity) -> MaybeUnknown[Trust]:
         role = self._get_role(identity)
@@ -344,7 +405,7 @@ class AwsAdapter:
         return self._static_credentials[name]
 
     def _read_static_credentials(self, name: str) -> tuple[StaticCredential, ...] | Unknown:
-        users = self._iam_users_by_identity.get(name)
+        users = self._iam_users(name)
         if users is None:
             return Unknown("IAM users that CI signs in with are not configured")
         credentials: list[StaticCredential] = []
@@ -383,6 +444,7 @@ class AwsAdapter:
         documents: list[Mapping[str, Any]] = []
         incomplete_reasons: list[str] = []
 
+        attached_arns: list[str] = []
         attached = self._read("aws-iam-list-attached-role-policies", role=name)
         if isinstance(attached, Unknown):
             incomplete_reasons.append(attached.reason)
@@ -393,6 +455,7 @@ class AwsAdapter:
                 arn = _text(policy.get("PolicyArn"))
                 if not arn:
                     continue
+                attached_arns.append(arn)
                 metadata = self._read("aws-iam-get-policy", policy_arn=arn)
                 if isinstance(metadata, Unknown):
                     incomplete_reasons.append(metadata.reason)
@@ -437,6 +500,7 @@ class AwsAdapter:
         )
         self._permissions[name] = permissions
         self._policy_documents[name] = tuple(documents)
+        self._attached_policies[name] = tuple(attached_arns)
         return permissions
 
     def get_session_limit(self, identity: CiIdentity) -> MaybeUnknown[SessionLimit]:
@@ -754,18 +818,26 @@ class AwsAdapter:
         return _all_of((locked, versioning)), retention, locked
 
     def _ci_disabling_permissions(self, destinations: Sequence[_TrailFacts]) -> tuple[str, ...] | Unknown:
-        """Listed actions a CI identity may perform on an in-scope trail or its bucket."""
+        """What a CI identity may do to an in-scope trail or its bucket, or do to be allowed to.
+
+        An identity that may widen its own policies is listed; one that may use or
+        change another identity is Unknown unless that is a named role whose own
+        policies reach neither the logging nor a further identity.
+        """
         if isinstance(self._discovery, Unknown):
             return self._discovery
         if self._discovery is None:
             return Unknown("CI identity discovery has not been read")
         if not destinations:
             return ()
+        # The partition (aws, aws-us-gov, aws-cn) is the account's, so any of its roles names it.
+        arns = (_text(role.get("Arn")).split(":") for role in self._listed_roles.values())
+        partition = next((parts[1] for parts in arns if len(parts) > 1), "aws")
         targets = {
             "s3": tuple(
                 arn
                 for bucket in _unique(fact.bucket for fact in destinations)
-                for arn in (f"arn:aws:s3:::{bucket}", f"arn:aws:s3:::{bucket}/*")
+                for arn in (f"arn:{partition}:s3:::{bucket}", f"arn:{partition}:s3:::{bucket}/*")
             ),
             "cloudtrail": tuple(fact.arn for fact in destinations),
         }
@@ -783,11 +855,13 @@ class AwsAdapter:
             if isinstance(denies, Unknown):
                 unreadable = unreadable or denies
                 continue
-            for action in _LOG_DISABLING_ACTIONS:
-                resources = targets[action.split(":", 1)[0]]
-                if _granted(action, resources, grants) and not _denied(action, resources, denies):
-                    found.append(action)
-            if users := self._iam_users_by_identity.get(name):
+            if direct := _disabling_actions(targets, grants, denies):
+                found.extend(direct)
+            else:
+                taken, doubt = self._indirect_permissions(identity, targets, {name})
+                found.extend(taken)
+                unreadable = unreadable or doubt
+            if users := self._iam_users(name):
                 credentials = self.get_static_credentials(identity)
                 if isinstance(credentials, Unknown):
                     unreadable = unreadable or credentials
@@ -799,6 +873,177 @@ class AwsAdapter:
         if found:
             return _unique(found)
         return unreadable or ()
+
+    def _indirect_permissions(
+        self, identity: CiIdentity, targets: Mapping[str, Sequence[str]], seen: set[str]
+    ) -> tuple[tuple[str, ...], Unknown | None]:
+        """IAM and STS actions through which a role whose policies do not reach the logging still could.
+
+        The first value lists those that prove it, the second is the first that may.
+        """
+        name = _identity_id(identity)
+        role = self._get_role(identity)
+        documents, denies = self._policy_documents[name], self._permissions[name].denies
+        grants = self._permissions[name].grants
+        assert not isinstance(denies, Unknown) and not isinstance(grants, Unknown)
+        own = "" if isinstance(role, Unknown) else _text(role.get("Arn"))
+        own = own or _text(self._listed_roles.get(name, {}).get("Arn"))
+        if not own:
+            reads_iam = any(_reached(documents, denies, f"{service}:*", "*") for service in ("iam", "sts"))
+            return (), Unknown(f"the ARN of role {name} is not known") if reads_iam else None
+        partition, account = own.split(":")[1], _account_id(own)
+        prefix = f"arn:{partition}:iam::{account}"
+
+        own_reach = [(action, own) for action in _OWN_ROLE_ACTIONS]
+        own_reach += [
+            (_OWN_POLICY_ACTION, policy)
+            for policy in self._attached_policies[name]
+            if _account_id(policy) == account
+        ]
+        # Each action the role may use on its own policies, with whether a condition limits it.
+        widening = [
+            (f"{action} on its own policies", conditional)
+            for action, target in own_reach
+            for _, conditional in _reached(documents, denies, action, target)
+        ]
+        if widening:
+            listed = ", ".join(_unique(label for label, _ in widening))
+            if isinstance(role, Unknown) or role.get("PermissionsBoundary"):
+                return (), Unknown(
+                    f"{name} may use {listed}, and whether a permissions boundary "
+                    "keeps it from the logging is not read"
+                )
+            if all(_denied(action, targets[_service(action)], denies) for action in _LOG_DISABLING_ACTIONS):
+                return (), Unknown(f"{name} may use {listed}, which may replace its explicit Deny")
+            if proven := _unique(label for label, conditional in widening if not conditional):
+                return proven, None
+            return (), Unknown(f"{name} may use {listed} under a condition that is not evaluated")
+
+        found: list[str] = []
+        doubts: list[Unknown | None] = []
+        # A Deny decides only where an Allow reaches the logging too.
+        if any(_granted(action, targets[_service(action)], grants) for action in _LOG_DISABLING_ACTIONS):
+            for action in _OWN_DENY_REMOVALS:
+                if _reached(documents, denies, action, own):
+                    doubts.append(
+                        Unknown(f"{name} may use {action} on itself, which can remove its explicit Deny")
+                    )
+
+        for kind, actions in _OTHER_IDENTITY_ACTIONS:
+            for action in actions:
+                for resource, _ in _reached(documents, denies, action, f"{prefix}:{kind}/*"):
+                    if resource != own:
+                        doubts.append(
+                            Unknown(
+                                f"{name} may use {action} on {resource}, "
+                                "and what that identity can do is not judged"
+                            )
+                        )
+
+        # Every role is looked at before the first doubt is returned, so that a plan of reads
+        # asks for all of them at once: their number costs no further round, only their depth.
+        # A role whose trust names this one lets it in without any grant; a boundary may not.
+        bounded = isinstance(role, Unknown) or bool(role.get("PermissionsBoundary"))
+        used = [
+            ("sts:AssumeRole", arn, not (conditional or bounded))
+            for arn, conditional in self._trusting_roles(identity)
+            if not _denied("sts:AssumeRole", (arn,), denies)
+        ]
+        used += [
+            (action, resource, False)
+            for action in _USE_ROLE_ACTIONS
+            for resource, _ in _reached(documents, denies, action, f"arn:{partition}:iam::*:role/*")
+        ]
+        for action, resource, certain in used:
+            taken, doubt = self._used_role(name, action, resource, account, targets, seen, certain=certain)
+            found.extend(taken)
+            doubts.append(doubt)
+        return _unique(found), next((doubt for doubt in doubts if doubt), None)
+
+    def _trusting_roles(self, identity: CiIdentity) -> list[tuple[str, bool]]:
+        """The ARNs of the roles whose trust names ``identity``, each with whether a condition limits it.
+
+        A trust that names the account (its number or ``:root``) still needs a grant to the identity.
+        """
+        principals = self._ci_principals(identity)
+        account = principals.user_arn_prefix.removesuffix("user/")
+        denied = {"*", *principals.exact, f"{account}root", _account_id(account)}
+        trusting: list[tuple[str, bool]] = []
+        for listed in self._listed_roles.values():
+            document = _document(listed.get("AssumeRolePolicyDocument"))
+            if isinstance(document, Unknown):
+                continue
+            named = [
+                statement
+                for statement in _statements(document)
+                if _statement_names(statement, principals)
+                and any(_actions_overlap(p, "sts:AssumeRole") for p in _strings(statement.get("Action", "*")))
+            ]
+            # A Deny for one session name leaves the others, so only the role, its account or
+            # everybody counts.
+            if any(
+                statement.get("Effect") == "Deny"
+                and not {"Condition", "NotAction"} & set(statement)
+                and denied & set(_principal_values(statement.get("Principal")))
+                and any(_actions_overlap(p, "sts:AssumeRole") for p in _strings(statement.get("Action")))
+                for statement in _statements(document)
+            ):
+                continue
+            conditions = ["Condition" in item for item in named if item.get("Effect") == "Allow"]
+            if conditions:
+                trusting.append((_text(listed.get("Arn")), all(conditions)))
+        return trusting
+
+    def _used_role(
+        self,
+        name: str,
+        action: str,
+        resource: str,
+        account: str,
+        targets: Mapping[str, Sequence[str]],
+        seen: set[str],
+        *,
+        certain: bool,
+    ) -> tuple[tuple[str, ...], Unknown | None]:
+        """What role ``name`` can reach by using ``resource``: the proven actions, else a doubt, else neither.
+
+        ``certain`` says that the used role's trust lets ``name`` in. Without it
+        that trust is not evaluated, so a role that reaches the logging is a doubt.
+        """
+        used_account, used = _role_of(resource)
+        if "*" in resource or "?" in resource or not used_account:
+            return (), Unknown(
+                f"{name} may use {action} on {resource}, and which roles that reaches is not judged"
+            )
+        if used_account != account:
+            if action == "iam:PassRole":
+                return (), None  # A role can be passed only inside its own account.
+            return (), Unknown(
+                f"{name} may use {action} on {resource}, whose policies are in another account"
+            )
+        discovered = self._discovery if isinstance(self._discovery, tuple) else ()
+        if used in seen or any(_identity_id(identity) == used for identity in discovered):
+            return (), None
+        seen.add(used)
+        identity = CiIdentity("aws", used, used, used_account)
+        self._get_role(identity)
+        if used not in self._permissions:
+            self.get_permissions(identity)
+        grants, denies = self._permissions[used].grants, self._permissions[used].denies
+        for value in (grants, denies):
+            if isinstance(value, Unknown):
+                return (), Unknown(
+                    f"{name} may use {action} on {used}, whose policies are not read: {value.reason}"
+                )
+        assert not isinstance(grants, Unknown) and not isinstance(denies, Unknown)
+        taken, doubt = _disabling_actions(targets, grants, denies), None
+        if not taken:
+            taken, doubt = self._indirect_permissions(identity, targets, seen)
+        if taken and certain:
+            return tuple(f"{item} as {used}" if " as " not in item else item for item in taken), None
+        if taken:
+            return (), Unknown(f"{name} may use {action} on {used}, which can use {', '.join(taken)}")
+        return (), doubt
 
     def _bucket_policy_grants(self, buckets: Sequence[str]) -> tuple[str, ...] | Unknown:
         """What the audit log buckets' own policies allow a CI identity.
@@ -840,7 +1085,7 @@ class AwsAdapter:
     def _ci_principals(self, identity: CiIdentity) -> _Principals:
         """The ARNs, role ID and session prefix a bucket policy may name a CI identity by."""
         name = _identity_id(identity)
-        role = self._roles.get(name, {})
+        role = self._listed_roles.get(name, {})
         arn = _text(role.get("Arn"))
         account = _account_id(arn) or (identity.scope if isinstance(identity.scope, str) else "")
         # The partition (aws, aws-us-gov, aws-cn) comes from the role's own ARN.
@@ -848,7 +1093,7 @@ class AwsAdapter:
         partition = arn_parts[1] if len(arn_parts) > 1 and arn_parts[0] == "arn" and arn_parts[1] else "aws"
         exact = {value for value in (arn, _text(role.get("RoleId"))) if value}
         prefixes = {f"arn:{partition}:sts::{account}:assumed-role/{name}/"} if account else set()
-        suffixes = {f"/{user}" for user in self._iam_users_by_identity.get(name, ())} if account else set()
+        suffixes = {f"/{user}" for user in self._iam_users(name) or ()} if account else set()
         return _Principals(
             exact=frozenset(exact),
             prefixes=frozenset(prefixes),
@@ -899,6 +1144,9 @@ class AwsAdapter:
         return unreadable or Unknown("bucket policy not read")
 
     def _read(self, operation: str, **params: str) -> Mapping[str, Any] | Unknown:
+        for param, value in params.items():
+            if not _readable_name(param, value):
+                return Unknown(f"no read accepts the {param} name {value!r}, so check it by hand")
         try:
             response = self._runner(operation, params)
         except Exception as exc:  # the injected runner owns its concrete error type
@@ -958,7 +1206,8 @@ def _bucket_policy_statements(response: Mapping[str, Any]) -> tuple[Mapping[str,
     if not isinstance(raw, str):
         return Unknown("no Policy")
     try:
-        document = json.loads(raw)
+        # The bucket is in the account's own partition, and its ARN is compared as an arn:aws one.
+        document = json.loads(re.sub(r"arn:aws-[a-z-]+:s3:", "arn:aws:s3:", raw))
     except ValueError:
         return Unknown("not JSON")
     if not isinstance(document, Mapping) or not isinstance(document.get("Statement"), (list, Mapping)):
@@ -1127,6 +1376,77 @@ def _advanced_records_writes(selector: Mapping[str, Any], bucket: str) -> bool:
     )
 
 
+def _service(action: str) -> str:
+    return action.split(":", 1)[0]
+
+
+def _disabling_actions(
+    targets: Mapping[str, Sequence[str]], grants: Sequence[Grant], denies: Sequence[Grant]
+) -> tuple[str, ...]:
+    """The log-disabling actions the grants allow on the trails and buckets in use."""
+    return tuple(
+        action
+        for action in _LOG_DISABLING_ACTIONS
+        if _granted(action, targets[_service(action)], grants)
+        and not _denied(action, targets[_service(action)], denies)
+    )
+
+
+def _readable_name(param: str, value: str) -> bool:
+    """Whether ``vetted-op-cloud`` takes ``value`` for a role or policy name; other parameters are not checked."""
+    pattern = _READABLE_NAMES.get(param)
+    return pattern is None or (
+        pattern.fullmatch(value) is not None and not value.startswith("-") and ".." not in value
+    )
+
+
+def _role_of(configured: str) -> tuple[str, str]:
+    """The account and name of a role given by name (no account) or ARN.
+
+    Any other ARN, such as an IAM user's, stays whole, so it never names a role.
+    """
+    text = configured.strip()
+    if match := _ROLE_ARN.fullmatch(text):
+        return (
+            match["account"] or match["session_account"],
+            match["name"] or match["session_name"],
+        )
+    return (_account_id(text) if text.startswith("arn:") else "", text)
+
+
+def _reached(
+    documents: Sequence[Mapping[str, Any]], denies: Sequence[Grant], action: str, target: str
+) -> list[tuple[str, bool]]:
+    """The Allow resources that let ``action`` reach ``target``, each with whether a condition limits it.
+
+    A resource is left out when an unconditional Deny covers it or the target.
+    A policy variable in a resource may stand for anything.
+    """
+    found: list[tuple[str, bool]] = []
+    for document in documents:
+        for statement in _statements(document):
+            if statement.get("Effect") != "Allow":
+                continue
+            if "NotAction" in statement:
+                if any(_deny_covers(action, excluded) for excluded in _strings(statement["NotAction"])):
+                    continue
+            elif not any(_actions_overlap(pattern, action) for pattern in _strings(statement.get("Action"))):
+                continue
+            resources = _strings(statement.get("Resource"))
+            if "NotResource" in statement:
+                excluded_resources = _strings(statement["NotResource"])
+                if any(_deny_covers(target, item, case_sensitive=True) for item in excluded_resources):
+                    continue
+                resources = ("*",)
+            for raw in resources:
+                resource = _POLICY_VARIABLE.sub("*", raw)
+                if _actions_overlap(resource, target) and not (
+                    _denied(action, (resource,), denies) or _denied(action, (target,), denies)
+                ):
+                    found.append((resource, "Condition" in statement))
+    return found
+
+
 def _granted(action: str, targets: Sequence[str], grants: Sequence[Grant]) -> bool:
     """An Allow whose action and resource globs reach ``action`` on any target; unreadable parts count."""
     for grant in grants:
@@ -1142,7 +1462,7 @@ def _granted(action: str, targets: Sequence[str], grants: Sequence[Grant]) -> bo
 
 
 def _denied(action: str, targets: Sequence[str], denies: Sequence[Grant]) -> bool:
-    """An unconditional Deny that covers the whole action pattern on every target."""
+    """An unconditional Deny that covers the whole action pattern on every target, whose names have case."""
     for deny in denies:
         pattern = deny.action_or_role
         resources = deny.resources
@@ -1154,7 +1474,8 @@ def _denied(action: str, targets: Sequence[str], denies: Sequence[Grant]) -> boo
         ):
             continue
         if _deny_is_unscoped(resources) or all(
-            any(_deny_covers(target, resource) for resource in resources) for target in targets
+            any(_deny_covers(target, resource, case_sensitive=True) for resource in resources)
+            for target in targets
         ):
             return True
     return False

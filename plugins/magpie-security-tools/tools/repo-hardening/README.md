@@ -252,7 +252,7 @@ H-CL-07 compares every cloud identity with `referenced_by_workflows[identity]`: 
 Identity `last_used` is supporting evidence only and never decides its status.
 Static credentials retain the time rule: last use before the cutoff is a GAP; `NeverUsed` with creation before the cutoff is a GAP and with creation on or after it passes; `NeverUsed` with missing, unreadable or invalid creation and `last_used=None` are UNKNOWN.
 H-CL-08 requires every actual and expected subject to pass the H-CL-02 repository/environment subject validator before equal sets can PASS; empty, wildcarded, malformed or wrong-repository subjects are GAPs even when both sets are identical.
-H-CL-06 and H-CL-15 cannot PASS on identities nobody looked at: an empty discovery is UNKNOWN, and so is a configured identity that every adapter's `undiscovered_identities` operation reports discovery left out.
+No measure about the CI identities (H-CL-01 to H-CL-08 and H-CL-15) can PASS on identities nobody looked at: an empty discovery is UNKNOWN, and so is a configured identity that every adapter's `undiscovered_identities` operation reports discovery left out.
 H-CL-09 through H-CL-12 inspect configuration as code and remain part of T20b rather than this evaluator.
 
 Every provider adapter reuses the recorded scenarios and harness under [`tests/cloud/conformance/`](https://github.com/apache/magpie/blob/main/tools/repo-hardening/tests/cloud/conformance).
@@ -279,8 +279,14 @@ The lifetime read needs the impersonated service account to be able to read orga
 The token lifetime is the fixed one-hour cap, or twelve hours when `constraints/iam.allowServiceAccountCredentialLifetimeExtension` lists the account's email, and `PROVIDER_MINIMUM_SESSION_SECONDS` gives the provider floor for H-CL-05.
 A storage capability is true as soon as a read grant holds a delete or bucket-update role, and false only when every policy that could grant it was read.
 Bucket protection reads versioning, soft delete, the retention policy and lifecycle `Delete` rules; with versioning on, `daysSinceNoncurrentTime` sets retention, any other noncurrent `Delete` condition (`numNewerVersions`, `noncurrentTimeBefore`, or `isLive: false` without `daysSinceNoncurrentTime`) reports `Unknown`, and no noncurrent `Delete` rule reports `UNBOUNDED`; with versioning off, retention is the soft-delete days, and a retention policy is a floor in both cases. Cloud Storage lifecycle rules carry no name, so the lifecycle owner is `None` and H-CL-06 stays UNKNOWN.
-Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and roles granted directly to pool principals make discovery `Unknown`.
-For H-CL-15 a predefined role counts as harmless only when the adapter lists it as holding no logging or project `setIamPolicy` permission; any other unlisted role, and roles that let CI act as another service account, are `Unknown`.
+Service accounts outside `<project>.iam.gserviceaccount.com`, which the catalogue refuses, and predefined roles granted directly to pool principals on the project or above make discovery `Unknown`.
+A custom role granted that way makes the permissions `Unknown`, and a bucket role counts as CI's own.
+A pool of another project counts as CI when its principal names this repository or its owner; any other principal of such a pool is `Unknown`, which matters only where the account it reaches could change the logging or the storage.
+H-CL-06 and H-CL-15 follow impersonation from service account to service account, on the accounts' own policies and on the project's and its ancestors': a role that gives a token, a key or the account's IAM policy proves it, while `roles/iam.serviceAccountUser` or a custom role leaves it `Unknown`.
+A disabled account is followed only through a role that can enable it; a role on it that the adapter does not know, or a policy it cannot read, leaves that account `Unknown`.
+The providers of each workload identity pool take a round of reads of their own, so a project with many pools can reach the round limit and end `Unknown`.
+A `principalSet://…/type/ServiceAccount` of this project or an ancestor, `allUsers` and `allAuthenticatedUsers` include every CI account, and whether a `domain:` member does is `Unknown`.
+For H-CL-15 a predefined role counts as harmless only when the adapter lists it as holding no logging or project `setIamPolicy` permission; any other unlisted role, and a role on the project that lets CI act as its service accounts, are `Unknown` unless an account reached that way proves a GAP.
 In sink and exclusion filters `:` is a case-insensitive substring match on the full log name, and a comparison the adapter cannot settle is `Unknown`.
 Grants in the IAM policies of other resources than the project's service accounts and the supplied buckets are outside this adapter's reads.
 
@@ -288,7 +294,8 @@ Grants in the IAM policies of other resources than the project's service account
 
 [`src/repo_hardening/cloud/aws.py`](src/repo_hardening/cloud/aws.py) accepts an injected operation runner and calls only the AWS reads in the closed `vetted-op-cloud` catalogue.
 It discovers GitHub Actions OIDC roles, normalises trust conditions, managed and inline policy versions, access-key metadata, role session and last-use facts, and S3 versioning, lifecycle and Object Lock configuration.
-IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name to IAM user names.
+IAM users whose static access keys are used by CI must be supplied explicitly through the optional `iam_users_by_identity` constructor mapping from discovered role name, or role ARN, to IAM user names.
+A role ARN of an account that `audited_accounts` does not list is an undiscovered identity, and `audited_projects` does the same for a Google Cloud service account.
 Without a mapping, that identity's credential result is `Unknown` rather than a false empty result.
 The audit fills it from `cloud.aws.iam_users` in `repo-health-config.md`.
 Numeric repository and owner pins are read from exact `repository_id` and `repository_owner_id` trust conditions, or from exact numeric claims in every subject value, and are compared with the optional numeric IDs supplied to the adapter constructor.
@@ -304,6 +311,10 @@ S3 `MFADelete` is recorded by the versioning read but is not modeled separately 
 The adapter reads the policy of the trail's log bucket through `aws-s3api-get-bucket-policy`, and only that bucket: the policies of the buckets a project publishes to are not read.
 A statement that allows a CI identity `s3:DeleteObject`, `s3:PutBucketPolicy` or `s3:PutLifecycleConfiguration` on the log bucket is a GAP, `NoSuchBucketPolicy` adds no grant, and an unreadable or unparsable policy is `Unknown`.
 IAM user policies are not read because the closed `vetted-op-cloud` catalogue has no operation for them, so an identity whose configured IAM user has an access key makes H-CL-15 `Unknown`.
+For H-CL-15 a role that may change its own policies is a GAP, and one that may change other identities, or assume or pass roles by wildcard or in another account, is `Unknown`.
+A named role of the same account that CI may assume or pass is read and judged by its own policies; its trust policy is not evaluated, so a role that reaches the logging is `Unknown` rather than a GAP.
+A role whose trust names the CI role, its session or everybody needs no grant, so it is followed too, from the role list alone, and proves a GAP unless a condition or a permissions boundary may stop it.
+A role or policy name `vetted-op-cloud` would refuse is never planned, and makes that role `Unknown`.
 An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` counting beside the delete and bucket-change actions, makes `ci_can_delete_versions` or `ci_can_change_protection` true, an empty CI-identity discovery makes it `Unknown("no CI identities were discovered")`, and otherwise the field is `Unknown("bucket policy not read")` rather than a pass.
 
 ### Azure adapter
@@ -315,6 +326,7 @@ Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning
 A configured identity is a client ID string, `{client_id, kind: app}` (read through `az-ad-app-show`) or `{name, kind: managed-identity, resource_group}` (read through `az-identity-show`).
 The adapter takes each storage account's resource group from `az-storage-account-show`; a storage target reaches it as an account name, and a non-blob endpoint is `Unknown`.
 Role assignments include those held through groups.
+Managed Identity Contributor, Managed Identity Operator and the Azure Red Hat OpenShift roles that federate or assign identities, and a write or custom role on a managed identity that is no CI identity, make H-CL-15 `Unknown`; a write role on a resource group that may hold an identity is not reported.
 Only exact built-in role names count as harmless: a custom role at a broad scope (H-CL-03) or one that reaches the logging (H-CL-15) is `Unknown` even when its name says reader, unless its name says it writes, which H-CL-03 reports as a gap.
 Key Vaults come from `cloud.azure.key_vaults` as full resource IDs, which the policy's `[cloud.azure] key_vaults` must also list.
 Deny assignments, Entra ID token lifetime policies, identity last use, password/certificate last use, and storage lifecycle or immutability rules have no `vetted-op-cloud` reads and remain `Unknown` or `None` as required by the contract.
