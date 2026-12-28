@@ -3490,7 +3490,9 @@ For a full trace of one run, start the script with `bash -x` from a terminal.
 
 The script takes the commands it runs itself (`jq`, `git`, `gpg`, `perl` and the like) only from the system directories, Homebrew's and NixOS's, whatever `PATH` the session has, as the other hooks do.
 With `jq` installed anywhere else, the hook arms nothing.
-Without `perl`, the window does not name the commit that gpg signs.
+Without `perl`, the window does not name the commit that gpg signs, and there is no debug log.
+The hook also needs `perl` where `dd`, `ln` and `mv` are not the GNU ones, as on Alpine.
+Right after an upgrade, a watcher still running from the old version and a new one may each show a window for the same touch.
 
 ### From your own terminal — git's program config
 
