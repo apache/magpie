@@ -662,9 +662,10 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                             }
                         ],
                     },
-                    # Claude Code's other shell tools; apart, since Grok reads this file too
+                    # Claude Code's other shell tools, and Grok's `monitor`, which Grok does not
+                    # map from `Monitor`; apart from `Bash`, since Grok reads this file too
                     {
-                        "matcher": "Monitor|PowerShell",
+                        "matcher": "Monitor|PowerShell|monitor",
                         "hooks": [
                             {
                                 "type": "command",
