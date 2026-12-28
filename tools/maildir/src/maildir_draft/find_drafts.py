@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from maildir_draft.create_draft import read_subject
+from maildir_draft.read_archive import _header_text
 
 _REPLY_PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.IGNORECASE)
 
@@ -91,7 +92,7 @@ def find_drafts(
             continue
         threading = _ids(msg.get("In-Reply-To")) | _ids(msg.get("References"))
         recipients = f"{msg.get('To', '')} {msg.get('Cc', '')}".lower()
-        msg_subject = str(msg.get("Subject", ""))
+        msg_subject = _header_text(msg, "Subject")
         matched = not any_criterion or (
             bool(wanted_ids & threading)
             or (wanted_subject is not None and wanted_subject in _normalise_subject(msg_subject))
