@@ -24,6 +24,8 @@ SOURCE = Path(__file__).parent.parent / "gpg-touch-overlay.sh"
 #: The first line of the script's own dispatch: what follows it runs a mode.
 _DISPATCH = '_name="${0##*/}"\n'
 _PS = '_ps() { command -p ps "$@"; }\n'
+#: How the perl that reads all registrations asks about a pid.
+_PERL_KILL = '$_[0] < 2 ? "gone" : kill(0, $_[0]) ? "live" : $! == 1 ? "denied" : "gone"'
 BASHES = [
     pytest.param(shell, id=name)
     for name, shell in (("bash", "bash"), ("system-bash", "/bin/bash"))
@@ -56,14 +58,19 @@ def _run_with_stubs(
 
     `kill` records its arguments and signals nothing; `kill -0` runs `alive`.
     `ps` is the body of the function that answers for the system's ps.
+    The script's perl gets the same answer about every pid.
     """
     signals = tmp_path / "signals"
     signals.write_text("")
     text = SOURCE.read_text()
     assert text.count(_DISPATCH) == 1 and text.count(_PS) == 1
+    assert text.count(_PERL_KILL) == 1
+    state = "denied" if "not permitted" in alive else {"return 0": "live", "return 1": "gone"}[alive]
     script = tmp_path / "gpg-touch-overlay.sh"
     script.write_text(
-        text.split(_DISPATCH)[0].replace(_PS, f"_ps() {{ {ps}\n}}\n")
+        text.split(_DISPATCH)[0]
+        .replace(_PS, f"_ps() {{ {ps}\n}}\n")
+        .replace(_PERL_KILL, f'$_[0] < 2 ? "gone" : "{state}"')
         + f"""kill() {{
     [[ $1 == -0 ]] && {{ {alive}
     }}
@@ -158,6 +165,23 @@ def test_an_owner_that_may_not_be_signalled_is_not_a_dead_one(tmp_path: Path, sh
     registration.write_text("4242 4243\n")
     denied = "echo 'kill: (4242) - Operation not permitted' >&2; return 1"
     assert _run_with_stubs(tmp_path, shell, "_sweep_owners", OWN_WATCHER, alive=denied) == []
+    assert registration.exists()
+
+
+def test_a_live_owner_that_may_not_be_signalled_stays(tmp_path: Path) -> None:
+    """The same with nothing stood in for: a process of another user's."""
+    for pid in range(2, 2000):
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            break
+        except ProcessLookupError:
+            continue
+    else:
+        pytest.skip("this user may signal every process here")
+    registration = _owners(tmp_path) / "s-other.t"
+    registration.write_text(f"{pid} {pid}\n")
+    _hook(SOURCE, tmp_path, "disarm")
     assert registration.exists()
 
 
