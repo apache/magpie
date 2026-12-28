@@ -24,8 +24,16 @@
 # optimize skills to an agent working on such a branch.
 #
 # The override is the `skill-size-accepted` label: a maintainer who decides the
-# growth is worth it adds the label, which re-runs this check and passes it.
-# Removing the label, or pushing a new commit, measures again.
+# growth is worth it adds the label, and `skill-size-accepted.yml` re-runs the
+# failed check on its next scheduled pass. The check reads the pull request's
+# labels when it runs, not from the event that started it, because a re-run
+# replays the original event. Pushing a new commit measures again.
+#
+# Adding or removing a label does not start this workflow. On a contributor's
+# pull request that still needs a maintainer to approve its workflows, every
+# such run waited for approval, and since `skill-size` is required, the pull
+# request stayed blocked even though the run before it had passed: any label,
+# the backport one included, did that.
 #
 # Runs on every pull request, with no path or branch filter, because it is a
 # required check (.asf.yaml): a required check that does not report blocks the
@@ -41,7 +49,8 @@ on:  # yamllint disable-line rule:truthy
     # forever, and auto-merge with it. On a stacked PR it measures against the
     # branch below, which is that PR's own change.
     # `ready_for_review`, as in ci.yml, so a draft marked ready is measured.
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    # No `labeled` / `unlabeled`: see the header.
+    types: [opened, synchronize, reopened, ready_for_review]
   # Started on their PR branch by the bump workflows, as in ci.yml, which says
   # why; the `report` job posts the result where the PR sees it.
   workflow_dispatch:
@@ -49,17 +58,8 @@ on:  # yamllint disable-line rule:truthy
 permissions: {}
 
 concurrency:
-  # Only a push or the `skill-size-accepted` label can change the result, so only
-  # those replace an in-flight run. Any other label (the labeler adds several as
-  # a pull request opens) measures the same commit to the same answer: its run
-  # gets a group of its own, so it neither cancels the run measuring the commit
-  # nor is cancelled by it. It is never skipped, since a skipped required check
-  # would count as passed.
-  group: >-
-    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
-    contains(fromJSON('["labeled","unlabeled"]'), github.event.action)
-    && github.event.label.name != 'skill-size-accepted'
-    && github.run_id || 'measure' }}
+  # A push replaces the run measuring the commit before it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -68,6 +68,8 @@ jobs:
     runs-on: ubuntu-slim
     permissions:
       contents: read
+      # Reading the pull request's current labels (the override).
+      pull-requests: read
     steps:
       # The default ref is the pull request merged into its base, so its first
       # parent is the base's tip and the diff between them is exactly the change.
@@ -109,7 +111,9 @@ jobs:
       - name: Measure changed skills and agent-instruction files
         if: steps.scope.outputs.measure == 'true'
         env:
-          ACCEPTED: ${{ contains(github.event.pull_request.labels.*.name, 'skill-size-accepted') }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
           PYTHONPATH: plugins/magpie-setup/skills/setup
         run: |
           set +e
@@ -132,7 +136,15 @@ jobs:
           if [ "$status" -eq 0 ]; then
             exit 0
           fi
-          if [ "$ACCEPTED" = "true" ]; then
+          # The labels as they are now: a re-run carries the event of the run it
+          # repeats, whose label list predates the override. A dispatched run
+          # has no pull request, so nothing accepts its growth.
+          accepted=false
+          if [ -n "$PR" ]; then
+            accepted=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" \
+              --jq 'any(.[]; .name == "skill-size-accepted")')
+          fi
+          if [ "$accepted" = "true" ]; then
             echo "::notice::over budget, accepted by the skill-size-accepted label"
             exit 0
           fi
