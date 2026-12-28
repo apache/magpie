@@ -223,6 +223,8 @@ code lands.
   throwaway `GNUPGHOME` and refusing a `KEYS` file with private-key material.
   `verdict` gives no overall result while any step's status is not `PASS`,
   `WARN`, `FAIL` or `SKIP`, a step still pending included (#3423).
+  A step with no result is unresolved too: `--status` alone records only the
+  steps other tools run (RAT, JVM artefacts, Nexus staging, reproducibility).
   Its `checksums` step requires the first digest of the configured set:
   `sha512` by default, `sha256` for a project that declares a SHA-256-only
   set, as ASF policy accepts either; every other staged digest is checked,
@@ -237,6 +239,8 @@ code lands.
   Its `version` step reads a `--manifest` only inside `--tree`: one that
   resolves outside it (`..`, an absolute path elsewhere, or a symlink) is
   not read and `FAIL`s, so Step 8 cannot pass on a file the RC lacks (#2424).
+  A `<word>` part stands for any name within its path segment: every match
+  is checked, and a pattern that matches no file `FAIL`s.
   Per-skill sibling scripts (#1512) under `skills/<alias>/scripts/` with
   stdlib `unittest` suites have all moved into `tools/release-management`
   beside each skill's renders: the `vote-tally` tally (formerly `tally.py`)
