@@ -114,8 +114,8 @@ def score(
         if bucket is None:
             continue
         totals[bucket] += w(i)
-        labelled = [a for a in i.areas if a.startswith(area_prefix)]
-        labelled += [a for a in repo_areas_of(i.url, repo_areas) if a not in labelled]
+        labelled = {a for a in i.areas if a.startswith(area_prefix)}
+        labelled.update(repo_areas_of(i.url, repo_areas))
         for a in labelled or [UNLABELLED]:
             per_area[a][bucket].append(w(i))
     areas = []
