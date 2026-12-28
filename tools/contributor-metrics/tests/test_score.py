@@ -154,6 +154,19 @@ def test_repo_area_adds_to_labels_and_ignores_other_repositories():
     assert [a["area"] for a in out["areas"]] == ["area:a", "website", "(unlabelled)"]
 
 
+def test_overlapping_repo_patterns_count_a_pr_once_per_area():
+    out = score(
+        [site_pr(1)],
+        {},
+        Weights(),
+        since=SINCE,
+        end=END,
+        repo_areas=[("*-site", "website"), ("r-*", "website"), ("r-site", "docs")],
+    )
+    areas = {a["area"]: a["prs"] for a in out["areas"]}
+    assert areas["website"] == areas["docs"] == {"raw": 1, "adjusted": 1.0, "share": 1.0}
+
+
 def test_without_repo_areas_site_work_stays_unlabelled():
     out, _ = run([site_pr(1)])
     assert [a["area"] for a in out["areas"]] == ["(unlabelled)"]
