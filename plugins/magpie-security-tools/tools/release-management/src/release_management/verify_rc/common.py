@@ -21,6 +21,7 @@ import shlex
 from dataclasses import dataclass, field
 from typing import Any
 
+from release_management.shell import comment as comment
 from release_management.shell import dq as dq  # re-exported for the step modules
 
 #: The voter-obligation reminder (Golden rule 4), verbatim in every report.

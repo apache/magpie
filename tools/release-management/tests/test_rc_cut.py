@@ -276,7 +276,7 @@ def test_step2_convenience_artefact_gets_its_own_block() -> None:
     }
     out = render.step2(cut(convenience=[entry]))
     assert (
-        "# Convenience artefact: apache_foo-2.12.0-py3-none-any.whl (wheel)" in out["section_2_build_command"]
+        "# Convenience artefact: apache_foo-2.12.0-py3-none-any.whl, wheel" in out["section_2_build_command"]
     )
     assert "python -m build --wheel" in out["section_2_build_command"]
 
@@ -415,6 +415,7 @@ def test_step3_case_2_github_releases() -> None:
     assert (
         "gh release create 3.0.0-rc1" in out["staging_commands"][0]
         and "--prerelease" in out["staging_commands"][0]
+        and "--verify-tag" in out["staging_commands"][0]
     )
     assert "apache-myproject-3.0.0-source-release.zip.asc" in out["staging_commands"][1]
     assert "dist/release/" not in out["staging_url"]
@@ -741,7 +742,7 @@ def test_step2b_off_artefact_skip_lines_stay_in_text_only() -> None:
     out = render.step2b(c, epoch="1")
     assert not any("SKIP" in cmd for cmd in out["binary_check_commands"])
     assert any("bar.whl" in cmd for cmd in out["binary_check_commands"])
-    assert "# SKIP: foo.whl (reproducibility off)" in out["text"]
+    assert "# SKIP: foo.whl, reproducibility off" in out["text"]
     only_off = cut(
         repro_source="on",
         convenience=[{"name": "foo.whl", "build_command": "b", "reproducibility": "off"}],
@@ -947,7 +948,7 @@ def test_convenience_commands_render_each_entry_with_its_own_version() -> None:
     literal = cut(convenience=[POST1 | {"version": "2.12.0.post1"}])
     assert "echo 2.12.0.post1" in render.step2(literal)["section_2_build_command"]
     # The source build keeps the source version.
-    assert '%ct "2.12.0-rc1"' in build and "(apache_airflow-2.12.0.tar.gz*)" in build
+    assert '%ct "2.12.0-rc1"' in build and "first: apache_airflow-2.12.0.tar.gz," in build
 
 
 @pytest.mark.parametrize("mode", ["byte-identical", "documented-divergence"])
@@ -1006,9 +1007,9 @@ def test_step3_atr_dist_backend_composes_in_atr_only() -> None:
     for suffix in ("", ".asc", ".sha512", ".sha256"):
         name = f"apache_airflow-2.12.0.tar.gz{suffix}"
         assert f"atr upload airflow 2.12.0 {name} {name}" in staging
-    assert any(cmd.startswith("atr check status") and "check blockers" in cmd for cmd in staging)
-    waits = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check wait")]
-    status = [i for i, cmd in enumerate(staging) if cmd.startswith("atr check status")]
+    assert any("\natr check status" in cmd and "check blockers" in cmd for cmd in staging)
+    waits = [i for i, cmd in enumerate(staging) if "\natr check wait" in cmd]
+    status = [i for i, cmd in enumerate(staging) if "\natr check status" in cmd]
     assert len(waits) == 1 and waits[0] < status[0]  # wait for the uploaded revision's checks first
     assert out["atr_upload_commands"] == []  # the staging is the ATR upload: no second copy
     assert not any("finish" in cmd.lower() or cmd.startswith("svn ") for cmd in staging)

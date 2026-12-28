@@ -75,11 +75,11 @@ def recipe(v: VerifyRc, staged_dir: str, *, is_podling: bool, companions: list[s
     lines = [
         f"{MAVEN_VERIFY} \\",
         f"  maven-artifact-verify {dq(staged_dir)} {flags}",
-        "# without uv:",
-        "# python3 <framework>/tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...",
+        "# without uv, with the same arguments, from the framework directory:",
+        "# python3 tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...",
     ]
     if companions:
-        lines += ["", "# Companion signatures (same KEYS flow as Step 2):"]
+        lines += ["", "# Companion signatures, same KEYS flow as Step 2:"]
         lines += [f"gpg --verify {dq(c + '.asc')} {dq(c)}" for c in companions]
     return "\n".join(lines)
 

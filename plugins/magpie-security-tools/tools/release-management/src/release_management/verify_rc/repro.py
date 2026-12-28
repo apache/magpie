@@ -25,7 +25,7 @@ convenience artefact. Nothing here rebuilds, compares or runs anything.
 import re
 from typing import Any
 
-from release_management.verify_rc.common import VerifyError, VerifyRc, dq
+from release_management.verify_rc.common import VerifyError, VerifyRc, comment, dq
 
 REPRO = "uv run --project <framework>/tools/reproducible-archive repro-archive"
 MODES = ("off", "documented-divergence", "byte-identical")  # weakest → strictest
@@ -74,8 +74,10 @@ def recipe(v: VerifyRc, *, clone: str, remote: str, staged_dir: str, mandatory: 
     lines = [
         "# 1. The tag resolves to the commit recorded on the planning issue",
         f"git -C {clone} fetch --tags {remote}",
-        f'git -C {clone} rev-parse "{tag}^{{commit}}"          # expect: <recorded commit>',
-        f'git -C {clone} tag -v "{tag}"                       # signed tag verifies against KEYS',
+        "# expect: the recorded commit",
+        f'git -C {clone} rev-parse "{tag}^{{commit}}"',
+        "# the signed tag verifies against KEYS",
+        f'git -C {clone} tag -v "{tag}"',
         "",
         "# 2. The staged archive satisfies every reproducible-builds.org rule, and its content is the recorded tree",
         f"{REPRO} check --json \\",
@@ -85,11 +87,11 @@ def recipe(v: VerifyRc, *, clone: str, remote: str, staged_dir: str, mandatory: 
     ]
     if v.meta.get("source_archive_method") == "custom":
         lines += [
-            "# 3. Re-run the adopter's build_command at the tag under the recorded epoch, then compare",
+            "# 3. Re-run the project build_command at the tag under the recorded epoch, then compare",
             f'git -C {clone} checkout "{tag}"',
             'export SOURCE_DATE_EPOCH="<recorded SOURCE_DATE_EPOCH>"',
             f"( cd {clone} && {v.meta.get('build_command') or '<build_command>'} )",
-            "# <build-output>: the directory build_command writes the source artefact to, inside the clone",
+            "# build-output below stands for the directory build_command writes the source artefact to, inside the clone",
             "mkdir -p rebuilt",
             f'cp "{clone}/<build-output>/{source}" "rebuilt/{source}"',
         ]
@@ -118,7 +120,10 @@ def recipe(v: VerifyRc, *, clone: str, remote: str, staged_dir: str, mandatory: 
             lines += [f"( cd {clone} && {e.get('build_command') or '<build_command>'} )"]
             if e.get("staging") == "registry-staging":
                 lines.append(
-                    f"# {name}: pull the staged image by digest and compare it with the local rebuild; say which digest was pulled"
+                    comment(
+                        f"{name}: pull the staged image by digest and compare it with the local rebuild, "
+                        "then say which digest was pulled"
+                    )
                 )
             elif e["reproducibility"] == "documented-divergence":
                 lines.append(

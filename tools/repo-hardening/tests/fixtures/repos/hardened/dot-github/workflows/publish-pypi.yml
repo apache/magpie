@@ -32,6 +32,10 @@ jobs:
           mkdir -m 700 "${GNUPGHOME}"
           curl -fsSL https://downloads.example.org/KEYS | gpg --batch --import
           git verify-tag "${GITHUB_REF_NAME}"
+          # A signed tag object names the tag it was made for, and git does not
+          # compare that name with the name the tag was pushed as.
+          named="$(git for-each-ref --format='%(tag)' "refs/tags/${GITHUB_REF_NAME}")"
+          [ "${named}" = "${GITHUB_REF_NAME}" ] || { echo "::error::the signed tag object is for '${named}', not '${GITHUB_REF_NAME}'"; exit 1; }
       - uses: astral-sh/setup-uv@e92bafb6253dcd438e0484186d7669ea7a8ca1cc  # v6.4.3
         with:
           enable-cache: false

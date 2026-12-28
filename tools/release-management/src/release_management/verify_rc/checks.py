@@ -19,7 +19,7 @@
 import re
 from typing import Any
 
-from release_management.verify_rc.common import VerifyError, VerifyRc, q
+from release_management.verify_rc.common import VerifyError, VerifyRc, comment, q
 
 _RAT_LINE = re.compile(r"^\s*!\?{5}\s+(\S.*?)\s*$")
 _RAT_HEADER = re.compile(r"unapproved licen[cs]es?\s*:?\s*$", re.IGNORECASE)
@@ -68,7 +68,9 @@ def rat_recipe(v: VerifyRc, unpacked_dir: str | None = None) -> str:
             "# Unpack the source artefact first",
             unpack,
             "",
-            f"# Run RAT (Maven example; adapt per project build system{'; config: ' + str(config) if config else ''})",
+            comment(
+                f"Run RAT, Maven example: adapt per project build system{f', config {config}' if config else ''}"
+            ),
             f"cd {q(tree)} && mvn apache-rat:check -pl .",
             "",
             "# Or standalone jar",
