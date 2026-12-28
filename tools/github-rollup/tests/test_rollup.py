@@ -105,6 +105,14 @@ def test_iter_entries_single():
     assert "Allocated CVE-2026-12345" in e.body
 
 
+def test_iter_entries_preserves_middle_dots_in_action():
+    action = "Sync · v2 · final"
+    entry = build_entry(date="2026-05-30", user="alice", action=action, body="Updated")
+    assert iter_entries(build_new_rollup_body(entry)) == [
+        RollupEntry(date="2026-05-30", user="@alice", action=action, body="Updated")
+    ]
+
+
 def test_iter_entries_multiple():
     body = (
         f"{MARKER_LINE}\n"
