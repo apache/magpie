@@ -339,6 +339,11 @@ _WRITE_PROTECTED_IN_TREE = (
     ".github/hooks",  # Copilot CLI
     ".github/copilot",
     ".github/skills",
+    ".github/agents",
+    ".github/extensions",
+    ".github/lsp.json",
+    ".github/mcp.json",
+    ".github/plugin",
     ".gemini",
     ".grok",
     ".junie",
