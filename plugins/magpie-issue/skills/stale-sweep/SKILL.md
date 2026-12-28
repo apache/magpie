@@ -295,29 +295,29 @@ Stale sweep — thresholds: warn after <warn_days> d, close after <close_days> d
 
 ## Step 1 — Fetch candidate pool
 
-Fetch all open issues with **no update activity** (new comments,
-label changes, milestone changes, status changes, body edits) in the last
-`warn_days` days. The query depends on the tracker type:
+Fetch all open issues with **no update activity** (comments, or label,
+milestone, status or body changes) in the last `warn_days` days:
 
 | Tracker | Query pattern |
 |---|---|
-| GitHub Issues | `gh issue list --repo <upstream> --state open --json number,title,updatedAt,createdAt,labels,comments --limit 500` |
+| GitHub Issues | `gh issue list --repo <upstream> --state open --search "updated:<=YYYY-MM-DD sort:updated-asc" --json number,title,updatedAt,createdAt,labels,comments --limit 1000` |
 | JIRA | JQL: `project = <issue-tracker-project> AND statusCategory != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
 | Other | Project-specific query from `<project-config>/issue-tracker-config.md` |
+
+The GitHub date is today minus `warn_days`, in UTC. At 1000 results,
+call the pool partial.
 
 Unless given issue numbers, drop issues with an `exclude_labels` label,
 then apply the selector's filter, else `default_component_filter`.
 
 **Echo the candidate list back to the user** and ask for confirmation
-before proceeding to Step 2. The confirmation message must include:
+before Step 2, including:
 
 - The total count of candidates.
 - The threshold pair in use.
 - The breakdown: N candidates past `close_days`, M between `warn_days`
   and `close_days`.
 - A prompt: `Proceed with sweep? [yes / cap-to-<N>:20 / cancel]`.
-
-This lets the maintainer narrow the pool early.
 
 **Cap at 50 per session.** If the pool exceeds 50, tell the user and ask
 them to narrow with `stale component:`, `stale label:`, or

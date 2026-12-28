@@ -20,9 +20,10 @@ for the closed-this-week count:
 
 | Tracker | Query pattern |
 |---|---|
-| GitHub Issues | `gh issue list --repo <upstream> --state closed --json number,closedAt,labels --limit 200` filtered to `closedAt >= since` |
+| GitHub Issues | `gh issue list --repo <upstream> --state closed --search "closed:>=YYYY-MM-DD" --json number,closedAt,labels --limit 1000`, with the `since:` date in UTC |
 | JIRA | JQL: `project = <issue-tracker-project> AND statusCategory = Done AND resolved >= -7d` |
 
 JIRA issues closed without a resolution date are not in this count.
 
 Paginate until exhausted. Batch size of 100 is safe.
+If a `gh issue list` returns exactly `--limit` issues, report the count as partial.
