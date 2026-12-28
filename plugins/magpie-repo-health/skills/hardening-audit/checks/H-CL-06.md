@@ -7,6 +7,7 @@ Published objects should remain recoverable throughout the retention period.
 
 - **External** Check versioning, retention, deletion controls and lifecycle ownership on each target.
   Verify CI identities can neither delete versions nor weaken protection.
+  When the audit finds no CI identity, or does not find one that `identities` or `iam_users` in `repo-health-config.md` names, the measure cannot pass: CI may sign in with a long-lived credential instead.
 
 **Pitfall** A second lifecycle manager can shorten retention even when versioning remains enabled.
 

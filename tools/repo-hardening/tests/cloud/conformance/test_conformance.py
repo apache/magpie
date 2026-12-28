@@ -40,6 +40,9 @@ class FakeAdapter:
         assert repo == "acme/widget"
         return tuple(state.identity for state in self.snapshot.identities)
 
+    def undiscovered_identities(self) -> tuple[str, ...]:
+        return tuple(self.snapshot.undiscovered_identities)
+
     def get_trust(self, identity: Any) -> Any:
         return self.identities[identity.id].trust
 

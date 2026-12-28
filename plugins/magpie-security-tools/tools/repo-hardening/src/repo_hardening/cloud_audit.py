@@ -249,9 +249,19 @@ def build_adapter(provider: str, scope: str, config: Mapping[str, Any], runner: 
             if isinstance(users, Mapping)
             else {}
         )
-        return AwsAdapter(runner, iam_users_by_identity=iam_users, account_id=scope)
+        return AwsAdapter(
+            runner,
+            iam_users_by_identity=iam_users,
+            account_id=scope,
+            ci_identities=_strings(block.get("identities")),
+        )
     if provider == "gcp":
-        return GcpAdapter(scope, runner=runner, storage_targets=_strings(block.get("storage")))
+        return GcpAdapter(
+            scope,
+            runner=runner,
+            storage_targets=_strings(block.get("storage")),
+            ci_identities=_strings(block.get("identities")),
+        )
     if provider == "azure":
         return AzureAdapter(
             scope=scope,

@@ -178,6 +178,42 @@ _LOG_DISABLING_ROLES: Mapping[str, tuple[str, ...]] = {
     "roles/iam.securityAdmin": (_SET_IAM_POLICY,),
     "roles/resourcemanager.organizationAdmin": (_SET_IAM_POLICY,),
 }
+#: Predefined roles that hold none of those permissions; any role in neither list is Unknown.
+#: Roles that let CI act as another service account (``roles/iam.serviceAccountUser``,
+#: ``roles/iam.serviceAccountTokenCreator``) are left out: that account's roles are not judged.
+_NO_LOGGING_ROLES = frozenset(
+    {
+        "roles/viewer",
+        "roles/browser",
+        "roles/artifactregistry.reader",
+        "roles/artifactregistry.writer",
+        "roles/artifactregistry.repoAdmin",
+        "roles/cloudkms.cryptoKeyDecrypter",
+        "roles/cloudkms.cryptoKeyEncrypter",
+        "roles/cloudkms.cryptoKeyEncrypterDecrypter",
+        "roles/cloudkms.publicKeyViewer",
+        "roles/cloudkms.signer",
+        "roles/cloudkms.signerVerifier",
+        "roles/cloudkms.viewer",
+        "roles/iam.securityReviewer",
+        "roles/logging.logWriter",
+        "roles/logging.privateLogViewer",
+        "roles/logging.viewer",
+        "roles/monitoring.metricWriter",
+        "roles/monitoring.viewer",
+        "roles/pubsub.admin",
+        "roles/pubsub.publisher",
+        "roles/pubsub.subscriber",
+        "roles/pubsub.viewer",
+        "roles/secretmanager.secretAccessor",
+        "roles/secretmanager.viewer",
+        "roles/storage.admin",
+        "roles/storage.objectAdmin",
+        "roles/storage.objectCreator",
+        "roles/storage.objectUser",
+        "roles/storage.objectViewer",
+    }
+)
 
 #: One log reference in a logging query: ``LOG_ID("x")`` or ``logName = / : "x"``, maybe negated.
 _LOG_REF = re.compile(
@@ -328,6 +364,9 @@ class GcpAdapter:
     ``bucket_policies`` is not passed, the bucket-level bindings of those
     targets are read before permissions are reported, since permissions are
     reported before any target is; without it, permissions are Unknown.
+
+    ``ci_identities`` names the service accounts configured as CI identities, by
+    email or account ID, so that one discovery does not find is reported.
     """
 
     def __init__(
@@ -341,6 +380,7 @@ class GcpAdapter:
         storage_targets: Sequence[str] | None = None,
         repository_id: str | None = None,
         repository_owner_id: str | None = None,
+        ci_identities: Sequence[str] = (),
     ) -> None:
         self._runner = runner if runner is not None else VettedOpCloudRunner(project)
         self._project = project
@@ -348,6 +388,7 @@ class GcpAdapter:
         self._buckets = bucket_policies
         self._lifetime_extension = lifetime_extension
         self._storage_targets = storage_targets
+        self._configured_identities = tuple(name.strip() for name in ci_identities if name.strip())
         self._ancestors_response: Any = _NOT_READ
         self._read_ancestors: Mapping[str, IamPolicy] | Unknown | None = None
         self._read_buckets: dict[str, IamPolicy | Unknown] = {}
@@ -554,6 +595,13 @@ class GcpAdapter:
             CiIdentity(PROVIDER, account_id, account.display_name or account.email, self._project)
             for account_id, account in sorted(self._accounts.items())
         )
+
+    def undiscovered_identities(self) -> Sequence[str]:
+        """Configured service accounts no GitHub Actions principal was found to impersonate."""
+        if not isinstance(self._discovery, tuple):
+            return ()
+        discovered = {*self._accounts, *(account.email for account in self._accounts.values())}
+        return _unique(name for name in self._configured_identities if name not in discovered)
 
     def _hierarchy_policies(self) -> list[tuple[str, IamPolicy]]:
         ancestors = self._ancestors
@@ -1044,7 +1092,18 @@ class GcpAdapter:
             return Unknown("identity discovery has not run")
         if isinstance(self._discovery, Unknown):
             return self._discovery
-        return frozenset(f"serviceAccount:{account.email}" for account in self._accounts.values())
+        if not self._accounts:
+            return Unknown("no CI identities were discovered")
+        return frozenset(
+            f"serviceAccount:{email}"
+            for email in (
+                *(account.email for account in self._accounts.values()),
+                *(
+                    name if "@" in name else f"{name}@{self._project}.iam.gserviceaccount.com"
+                    for name in self._configured_identities
+                ),
+            )
+        )
 
     def _ci_logging_permissions(self) -> tuple[str, ...] | Unknown:
         """Permissions a CI identity holds on the project to disable, narrow or redirect its logging."""
@@ -1067,8 +1126,12 @@ class GcpAdapter:
                     continue
                 if role in _LOG_DISABLING_ROLES:
                     found.update(_LOG_DISABLING_ROLES[role])
-                elif not role.startswith("roles/"):
-                    unknown = unknown or Unknown(f"custom role permissions are not readable: {role}")
+                elif role not in _NO_LOGGING_ROLES:
+                    unknown = unknown or Unknown(
+                        f"whether role {role} can change the logging or the project's IAM policy is not known"
+                        if role.startswith("roles/")
+                        else f"custom role permissions are not readable: {role}"
+                    )
         if found:
             return tuple(permission for permission in _LOG_DISABLING_PERMISSIONS if permission in found)
         return unknown or ()
@@ -1114,6 +1177,8 @@ class GcpAdapter:
             return Unknown("identity discovery has not run")
         if isinstance(self._discovery, Unknown):
             return self._discovery
+        if not self._accounts:
+            return Unknown("no CI identities were discovered")
         read_gap: Unknown | None = None
         if self._buckets is None:
             read = self._bucket_read(bucket)
@@ -1234,35 +1299,54 @@ def _audit_list_parses(operation: str, response: object) -> bool:
     )
 
 
-def _log_name(value: str) -> str:
-    return value.replace("%2F", "/").replace("%2f", "/")
-
-
 def _names_log(reference: re.Match[str], log: str, projects: frozenset[str]) -> bool | Unknown:
     """Whether one log reference selects this project's log ``log``.
 
+    Comparisons ignore case, ``:`` is a substring match on the full log name,
+    and a ``logName`` holds the URL-encoded log ID while ``LOG_ID`` takes the
+    plain one: https://cloud.google.com/logging/docs/view/logging-query-language
     ``LOG_ID`` names the log in the project the filter runs in. A ``logName``
-    that names another project by ID selects nothing here; one naming an
-    unknown project number may be this project, so it is Unknown.
+    that names another project by ID selects nothing here. The answer serves
+    both sink filters, where a match keeps the logs, and exclusions, where it
+    drops them, so whatever is not certain is Unknown: the other encoding, an
+    escape, a project number the comparison rests on, an incomplete name.
     """
+    plain = log.casefold()
+    encoded = plain.replace("/", "%2f")
+    value = (reference["log_id"] or reference["name"]).casefold()
+    if "\\" in value:
+        return Unknown(f"escapes in {value} are not evaluated")
+    decoded = value.replace("%2f", "/")
     if reference["log_id"] is not None:
-        return _log_name(reference["log_id"]) == log
-    value = _log_name(reference["name"])
-    qualified = re.match(r"projects/(?P<project>[^/]+)", value)
-    if qualified:
-        value = value[qualified.end() :]
+        if value != plain and decoded == plain:
+            return Unknown(f"LOG_ID takes a log ID that is not URL-encoded, not {value}")
+        return value == plain
+    known = {project.casefold() for project in projects}
     if reference["op"] == ":":
-        # ``:`` is a substring match on the full log name.
-        names = value in f"/logs/{log}"
-    elif qualified:
-        names = value == f"/logs/{log}"
-    else:
-        names = value.endswith(f"/logs/{log}")
-    if not names or not qualified or qualified["project"] in projects:
-        return names
-    if qualified["project"].isdigit():
-        return Unknown(f"projects/{qualified['project']} may be this project's number")
-    return False
+        # The log name spells the project by its ID; a match that needs a number is not certain.
+        if any(value in f"projects/{name}/logs/{encoded}" for name in known if not name.isdigit()):
+            return True
+        if any(decoded in f"projects/{name}/logs/{plain}" for name in known):
+            return Unknown(f"logName:{value} may name the {log} log of this project")
+        number = re.fullmatch(r"(?P<before>\D*)\d+(?P<after>.*)", decoded)
+        if number and "projects/".endswith(number["before"]) and f"/logs/{plain}".startswith(number["after"]):
+            return Unknown(f"the number in logName:{value} may be this project's number")
+        return False
+    qualified = re.fullmatch(r"projects/(?P<project>[^/]+)(?P<rest>/.*)", value)
+    if not qualified:
+        # An exact comparison needs the full name.
+        if decoded.endswith(f"/logs/{plain}"):
+            return Unknown(f"logName={value} does not name a project's log")
+        return False
+    if qualified["rest"].replace("%2f", "/") != f"/logs/{plain}":
+        return False
+    if qualified["project"] not in known:
+        if qualified["project"].isdigit():
+            return Unknown(f"projects/{qualified['project']} may be this project's number")
+        return False
+    if qualified["rest"] != f"/logs/{encoded}":
+        return Unknown(f"logName={value} is not URL-encoded")
+    return True
 
 
 def _references(query: str) -> list[re.Match[str]] | None:
