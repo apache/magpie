@@ -184,8 +184,8 @@ and a temporary SVN working copy with `svn:eol-style=native` and `svn:keywords`:
 Every operation writes to the working copy only.
 `pending` lists what changed under the tracker root, and `publish` commits exactly that:
 
-- **Git:** `git add -A -- <root>`, `git commit -F <message> [--trailer …] -- <root>`, then, with `--push`, `git push --no-follow-tags <remote> HEAD:<branch>`
-  to exactly the remote and branch the checks below were run against, so `push.default=matching`, a remote's `push` refspecs or `push.followTags` cannot add other branches or tags.
+- **Git:** `git add -A -- <root>`, `git commit -F <message> [--trailer …] -- <root>`, then, with `--push`, `git push --no-follow-tags <git-push-url> <commit>:<branch>`
+  with exactly the commit, URL and branch the checks below were run against, so a remote or branch changed meanwhile has no effect, and `push.default=matching`, a remote's `push` refspecs or `push.followTags` cannot add other branches or tags.
   Other staged or unstaged work in the repository is left alone, and a push is refused (exit `4`) when the branch also carries unpushed commits that touch anything outside the tracker folder: publishing never sends someone else's work.
   A commit that was made but not pushed is reported by `pending` and pushed by the next `publish --push`.
   Before anything is staged for a push, every push URL of the branch's remote (`git remote get-url --push --all <remote>`) must equal `--git-push-url`;
