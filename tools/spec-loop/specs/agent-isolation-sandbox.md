@@ -408,10 +408,14 @@ See `docs/adapters/harnesses/junie.md`.
   `git -c alias.<name>=<value> <name>` is checked as the command the alias
   expands to unless `<name>` is a built-in git command, and an alias from
   `--config-env` is refused; an alias from the `git` or `gh` configuration is
-  looked up and checked the same way, and refused when the line itself sets
-  that configuration; a `git` / `gh` subcommand the shell or `xargs` builds is
+  looked up, a `git` one in the repository the command runs in, and checked the same way,
+  and refused when the line itself sets that configuration or the repository is not known,
+  as is a mistyped name `help.autocorrect` would run, unless git finds a program of that name;
+  a brace list among a `git` command's arguments counts as the words the shell makes of it;
+  a `git` / `gh` subcommand the shell or `xargs` builds is
   refused, and so is the use of a name the line gives to either; the commands
-  `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c` and a project runner
+  `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `git rebase --exec`,
+  `git submodule foreach`, `git bisect run` and a project runner
   start are checked; text naming `git` / `gh` that is piped into a shell is refused; `gh` and `git` value-taking flags are stepped
   over as the tools do, and a repeated `--body` / `--title` is read at its
   last occurrence, as `gh` does (#2719). A segment
@@ -507,7 +511,10 @@ See `docs/adapters/harnesses/junie.md`.
   unreadable file or unknown value, with `MAGPIE_ALLOW_COAUTHOR=1` as the
   per-command override. It scans the message file a `-F` / `--file`
   names, resolved against the `-C`-adjusted directory as git does,
-  alongside the command line and any `--trailer` (#1386); stdin and a file
+  alongside the command line and any `--trailer` (#1386), whose key may end in `=`
+  or come from a configured `trailer.<name>.key`.
+  For `-F -` it reads what the line itself pipes or redirects in;
+  other standard input and a file
   that does not exist when the command starts are skipped, so a file
   written earlier in the same command line is a known limit.
   Resolution rules: `docs/setup/commit-attribution.md`.

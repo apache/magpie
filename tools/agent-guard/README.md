@@ -133,9 +133,9 @@ dispatcher checks, on for every project):
 
 | Guard | Blocks | Rule it enforces |
 |---|---|---|
-| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
+| `commit-trailer` | `git commit` whose message contains `Co-Authored-By:`, in a `-F` file, a `--trailer` (also with `=`, or through a configured `trailer.<name>.key`) or text the line itself pipes into `-F -`, unless the repository's [commit-attribution convention](../../docs/setup/commit-attribution.md) is `co-authored-by` | AGENTS.md: agents use the project's attribution trailer (default `Generated-by:`), not co-authorship |
 | `no-verify` (in `guards.d/`) | `git commit` with `--no-verify` or `-n`, also among combined short flags (`-anm`) or shortened (`--no-verif`) | the prek hooks run on every commit |
-| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base: every ref the push names is checked, a ref the shell builds is refused, and a push of all branches (`--mirror`, `--all`, a `*` refspec) is refused when it would empty a branch the remote, as last fetched, has commits on | an empty push to a PR head auto-closes it + revokes write |
+| `empty-rebase` | `git push --force[-with-lease]` of a branch with 0 commits over its base: every ref the push names is checked, those of a brace list or a glob included, a ref the shell builds in another way is refused, and a push of all branches (`--mirror`, `--all`, a `*` refspec) is refused when it would empty a branch the remote, as last fetched, has commits on | an empty push to a PR head auto-closes it + revokes write |
 | `gh-jq-env` | a `gh` call whose `--jq` / `-q` filter uses `env` or `$ENV`, or is built by the shell (a variable, a substitution, a brace or a glob outside single quotes) | a filter works on the JSON GitHub returned, not on the environment. There is no inline override; for a field or value named `env`, print the JSON without `--jq` |
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
@@ -186,14 +186,20 @@ The guards find the `git` or `gh` subcommand past any redirection written
 before it (`git 2>/dev/null commit`, `git -C 2>/dev/null . commit`),
 and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-guard[wrapper]`).
 
-The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c` and `npx -c` start are checked as well,
+The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c`, `npx -c`,
+`git rebase --exec`, `git submodule foreach` and `git bisect run` start are checked as well,
 and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`).
 `git` and `gh` are found in any letter case, and `git-push` is `git push`.
 
 A subcommand must be written out: `git $s`, `git "$@"`, `gh pr $s` and an `xargs` whose input names the command
 or its subcommand are refused (`agent-guard[subcommand]`). Its arguments may be variables.
+A brace list among the arguments of a `git` command counts as the words the shell makes of it (`git commit -{n,q}`).
 A name that is no built-in command is looked up in the `git` or `gh` aliases and checked as what the alias stands for.
-It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, or when the same line sets the configuration it would come from.
+A `git` alias is looked up in the repository the command runs in, after a `cd`, `-C`, `--git-dir` or `GIT_DIR`.
+It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, when the same line sets the configuration it would come from,
+or when the repository is not known (`cd "$d" && git ci`).
+A mistyped name that `help.autocorrect` would have git run as another command is refused too.
+The name of a program git finds, such as `git lfs`, is left alone.
 A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`).
 
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
