@@ -20,6 +20,10 @@ gh api -H "Accept: application/vnd.github.raw+json" 'repos/<upstream>/contents/<
 Every path and ref this step and 2c put in a `gh api` URL must match `^[A-Za-z0-9._/-]+$`, must not start with `-` and must not contain `..`;
 when one does not, stop and ask the user. Keep the URL in single quotes.
 
+An entry with a `<word>` part, such as `plugins/foo-<name>/plugin.json`, stands for every file with any name in that place.
+Read those from a local `<upstream>` clone at `<release-branch-base>`, with one quoted argument per entry:
+`'<manifest-file>=<clone>/<manifest-file>'`; `versions` and `category-x` expand it.
+
 Then read the version string each one carries:
 
 ```bash
