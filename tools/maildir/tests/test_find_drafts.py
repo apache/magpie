@@ -81,6 +81,14 @@ def test_subject_ignores_reply_prefixes_and_case(tmp_path):
     assert find_drafts(drafts, subject="unrelated") == []
 
 
+def test_cli_matches_mime_encoded_subject(tmp_path, capsys):
+    drafts = tmp_path / "Drafts"
+    _draft(drafts, subject="Re: Café access")
+
+    assert main(["--maildir", str(drafts), "--subject", "CAFÉ access"]) == 0
+    assert [d["subject"] for d in json.loads(capsys.readouterr().out)] == ["Re: Café access"]
+
+
 def test_matches_recipient_in_to_or_cc(tmp_path):
     drafts = tmp_path / "Drafts"
     _draft(drafts, to="reporter@example.com")
