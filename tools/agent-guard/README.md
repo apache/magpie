@@ -649,7 +649,7 @@ See [the Copilot install lifecycle](../../docs/adapters/harnesses/copilot.md#ins
 The setup project-hook template
 [`plugins/magpie-setup/templates/grok-agent-guard-hook.json`](../../plugins/magpie-setup/templates/grok-agent-guard-hook.json)
 uses Grok's `PreToolUse` event with the `Bash` matcher and invokes `--grok`,
-loading the engine from the framework checkout.
+loading the [staged guard engine](../../docs/setup/staged-guard-engine.md#the-framework-checkout) you staged last for Grok, never the checkout's own.
 A snapshot install uses the `grok` entry of
 [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead,
 which loads the [staged guard engine](../../docs/setup/staged-guard-engine.md) for the snapshot's version and fails closed without it.
