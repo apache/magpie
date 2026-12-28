@@ -429,23 +429,26 @@ See `docs/adapters/harnesses/junie.md`.
   quotes, arithmetic and `${…}`) and, past a leading reserved word, the
   command that runs; redirections stay words and `#` comments are skipped.
   A heredoc body is checked as commands when it names `git` / `gh` and is
-  fed to anything but a bare `cat` / `tee`, and its substitutions are
+  fed to anything but a bare `cat` / `tee`, or when a shell reads it, and its substitutions are
   checked when its delimiter is unquoted.
+  Under such a delimiter the body's continued lines are joined before the closing delimiter is looked for.
   A shell's `-c` string (`bash` / `sh` / `zsh -c`), or `eval`'s arguments (after one `--`; an `eval` with an option is refused), is split and checked
   as a command line of its own, one level deep; a nested `-c` string
-  naming `git` or `gh` is refused, as is a line whose quoting cannot be
+  naming `git` or `gh`, or building a command's name, is refused, as is a line whose quoting cannot be
   parsed when it names `git` or `gh` (after removing quotes and
   backslashes, so `g'i't` counts) or holds `$`, a backtick, a glob or
   brace character or a backslash-newline, as is one with a quote or an
   escaped substitution inside an expansion or arithmetic that shells read
-  differently (#3502), and so is a command that
+  differently (#3502),
+  or a word after a `}` that ends a group in zsh only, and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes
   which of its words are redirections, those written with an unquoted
   operator: an unquoted `<` or `>` (not `<(` / `>(`) ends the word before
   it unless that word is its descriptor, as does an `&` that starts `&>`,
-  a `-` after `>&` or `<&` is the close bash reads and starts a new word,
+  a `-` after `>&` or `<&` is the close bash reads and starts a new word
+  (the command is checked without that word too, as zsh reads it),
   and zsh's numeric glob (`<->`) ends the word before it and is an
   argument of its own, so the guards get the words of both bash and zsh;
   the `git` and `gh` subcommand, global options and `git -C` are read
