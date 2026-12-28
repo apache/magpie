@@ -498,3 +498,4 @@ def test_hook_manager_adapters_counted():
     tools = vns.load_tools(vns.find_repo_root())
     hook = [t for t in tools if "contract:hook-manager" in t.contracts and t.kind == vns.IMPLEMENTATION]
     assert len(hook) >= 10
+    
