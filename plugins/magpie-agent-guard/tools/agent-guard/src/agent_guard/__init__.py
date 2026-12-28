@@ -100,6 +100,7 @@ nothing collects, copies, or syncs them.
 
 import contextlib
 import functools
+import glob
 import importlib.util
 import itertools
 import json
@@ -711,6 +712,9 @@ class Segment:
         #: The words of ``argv`` as written, quotes included; None when they are
         #: not known (see :func:`split_segments`).
         self.sources: list[str] | None = None
+        #: The text the commands piped into this one print, as far as the line
+        #: shows it (see :func:`_piped_text`).
+        self.piped_text = ""
 
     def _take_assignments(self, tokens: list[str]) -> list[str]:
         """Strip leading ``NAME=value`` assignments into ``env``, and leading
@@ -2440,8 +2444,8 @@ def split_segments(
     # of them is piped into the rest of the line
     fed: list[str] = []
     piped = built = False
-    for cmd, ssh_state, buildkit_state, dirs in zip(
-        commands, ssh_states, buildkit_states, command_dirs, strict=True
+    for number, (cmd, ssh_state, buildkit_state, dirs) in enumerate(
+        zip(commands, ssh_states, buildkit_states, command_dirs, strict=True)
     ):
         start = 0
         while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
@@ -2467,6 +2471,9 @@ def split_segments(
                 # the alias expansion read a redirection as the subcommand
                 # (`git -c alias.ci=commit 2>/dev/null ci`)
                 seg.unparsed = True
+        _expand_braces(seg)
+        if seg.argv[:1] == ["git"] and cmd.before in ("|", "|&"):
+            seg.piped_text = _piped_text(commands, number)
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
         seg.dirs = dirs
@@ -2525,6 +2532,173 @@ def _redirection_indices(argv: list[str], tokens: list[str], sources: list[str])
     )
 
 
+def _past_quoted(text: str, i: int) -> int:
+    """The index after the quoted text, escaped character or expansion that
+    starts at ``text[i]``, or ``i`` itself when a plain character stands there."""
+    c = text[i]
+    if c == "\\":
+        return i + 2
+    if c == "`":
+        return _backtick_end(text, i + 1) + 1
+    if c == "'" or text.startswith("$'", i):
+        end = i + 1 if c == "'" else i + 2
+        while text[end : end + 1] != "'":
+            if end >= len(text):
+                raise ValueError("no closing quotation")
+            end += 2 if c == "$" and text[end] == "\\" else 1
+        return end + 1
+    closer = {'"': '"', "${": "}", "$(": ")"}.get(c if c == '"' else text[i : i + 2])
+    if closer is None:
+        return i
+    end = i + (1 if c == '"' else 2)
+    while end < len(text):
+        if text[end] == closer:
+            return end + 1
+        if c == '"' and text[end] == "'":
+            end += 1  # an apostrophe in double quotes
+            continue
+        past = _past_quoted(text, end)
+        end = past if past > end else end + 1
+    raise ValueError("no closing quotation")
+
+
+# The most words one brace list is expanded to, and the most braces in a word
+# that make no list: each is looked at to the end of the word.
+_BRACE_LIMIT = 4096
+_LONE_BRACES = 64
+_BRACE_RANGE_RE = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?")
+
+
+def _brace_range(body: str) -> list[str] | None:
+    """The words of the brace range ``body`` (``1..3``, ``a..e..2``), or None."""
+    m = _BRACE_RANGE_RE.fullmatch(body)
+    if m is None or m.group(1).isalpha() != m.group(2).isalpha():
+        return None
+    letters = m.group(1).isalpha()
+    first, last = (ord(end) if letters else int(end) for end in m.group(1, 2))
+    step = abs(int(m.group(3) or 1)) or 1
+    if abs(last - first) // step >= _BRACE_LIMIT:
+        raise ValueError("too many words")
+    values = range(first, last + 1, step) if first <= last else range(first, last - 1, -step)
+    if letters:
+        return [chr(value) for value in values]
+    padded = any(re.match(r"-?0\d", end) for end in m.group(1, 2))
+    width = max(map(len, m.group(1, 2))) if padded else 0
+    return [str(value).zfill(width) for value in values]
+
+
+def _brace_words(source: str) -> list[str]:
+    """The words, as written, the shell makes of the brace lists in ``source``
+    (``fix-{a,b}``, ``v{1..3}``): ``source`` alone when it holds none. Raises
+    ``ValueError`` when they cannot be told or are more than ``_BRACE_LIMIT``."""
+    i = lone = 0
+    while i < len(source):
+        if (past := _past_quoted(source, i)) > i:
+            i = past
+            continue
+        if source[i] != "{":
+            i += 1
+            continue
+        parts, start, depth, k = [], i + 1, 0, i + 1
+        while k < len(source) and (depth or source[k] != "}"):
+            if (past := _past_quoted(source, k)) > k:
+                k = past
+                continue
+            depth += {"{": 1, "}": -1}.get(source[k], 0)
+            if source[k] == "," and not depth:
+                parts.append(source[start:k])
+                start = k + 1
+            k += 1
+        found: list[str] | None = None
+        if k < len(source):
+            found = (
+                [word for part in [*parts, source[start:k]] for word in _brace_words(part)]
+                if parts
+                else _brace_range(source[i + 1 : k])
+            )
+        if found is None:
+            i += 1
+            lone += 1
+            if lone > _LONE_BRACES:
+                raise ValueError("too many braces")
+            continue
+        rest = _brace_words(source[k + 1 :])
+        if len(found) * len(rest) > _BRACE_LIMIT:
+            raise ValueError("too many words")
+        return [source[:i] + word + end for word in found for end in rest]
+    return [source]
+
+
+def _expand_braces(seg: Segment) -> None:
+    """Give a ``git`` call the words the shell makes of its brace lists
+    (``git commit -{n,q}``, ``git push origin fix-{a,b}``), which are arguments
+    like any other. A call whose lists cannot be expanded keeps its words, and
+    a ``commit`` or ``push`` among them counts as unparsed."""
+    if seg.argv[:1] != ["git"] or not seg.sources or not any("{" in source for source in seg.sources[1:]):
+        return
+    argv, sources, moved = seg.argv[:1], seg.sources[:1], []
+    try:
+        for index, (word, source) in enumerate(zip(seg.argv, seg.sources, strict=True)):
+            if index == 0:
+                continue
+            if index in (seg.redirections or ()):
+                moved.append(len(argv))
+            words = (
+                [source] if "{" not in source or index in (seg.redirections or ()) else _brace_words(source)
+            )
+            if words == [source]:
+                argv.append(word)
+                sources.append(source)
+                continue
+            # an empty word goes, and a `#` in front would read as a comment
+            line = " ".join(f"\\{one}" if one.startswith("#") else one for one in words)
+            for cmd in _Lexer(line, False).run():
+                if not cmd.scope:
+                    argv.extend(cmd.tokens)
+                    sources.extend(cmd.sources)
+    except ValueError, RecursionError:
+        idx = git_subcommand_index(seg.argv, seg.redirections)
+        seg.unparsed = seg.unparsed or (idx is not None and seg.argv[idx] in ("commit", "push"))
+        return
+    seg.argv, seg.sources = argv, sources
+    if seg.redirections is not None:
+        seg.redirections = frozenset(moved)
+
+
+def _piped_text(commands: list[_Command], number: int) -> str:
+    """What the commands piped into ``commands[number]`` print, as far as the
+    line shows it: the arguments of ``echo`` / ``printf`` / ``print``, heredoc
+    bodies and here-strings. Where a ``{ …; }`` group feeds the pipe, which the
+    commands do not show, all of the shell's commands before it count."""
+    scope = commands[number].scope
+    fed, grouped, depth = True, False, 0
+    texts: list[str] = []
+    for cmd in reversed(commands[:number]):
+        if len(cmd.scope) < len(scope):
+            break
+        reserved = list(itertools.takewhile(_RESERVED_WORDS.__contains__, cmd.tokens))
+        if cmd.scope != scope:
+            fed = False
+        else:
+            if cmd.after not in ("|", "|&") and not depth:
+                grouped = grouped or fed
+                if not grouped:
+                    break
+            closed = sum(tok in _CTRL_CLOSE_WORDS for tok in reserved)
+            depth = max(0, depth + closed - sum(tok in _CTRL_OPEN_WORDS for tok in reserved))
+            fed = cmd.before in ("|", "|&")
+        words = cmd.tokens[len(reserved) :]
+        if words[:1] and words[0] in ("echo", "printf", "print"):
+            texts.append(_fed_text(words, []))
+        texts.extend(cmd.bodies)
+        texts.extend(
+            source.partition("<<<")[2] or following
+            for source, following in zip(cmd.sources, [*cmd.sources[1:], ""], strict=True)
+            if re.match(r"\d*<<<", source)
+        )
+    return "\n".join(texts)
+
+
 # The shells that read bash's long options behind a single dash.
 _BASH_LIKE = frozenset({"bash", "sh", "rbash"})
 # A shell's standard input, named as a script file.
@@ -2547,6 +2721,9 @@ _EXEC_ACTIONS = {
     "fd": frozenset({"-x", "-X", "--exec", "--exec-batch"}),
     "fdfind": frozenset({"-x", "-X", "--exec", "--exec-batch"}),
 }
+# `fd -x` among one-letter options without a value (`-Hx`), and the start of its
+# command when attached (`-xgit`, `-x=git`).
+_FD_EXEC_RE = re.compile(r"-[HIusiFgaLlp01q]*[xX]=?(.*)", re.DOTALL)
 # Words `eval` may sit behind: `builtin command -- eval …`, `command -p eval …`.
 _EVAL_PREFIXES = frozenset({"builtin", "command", "--", "-p"})
 
@@ -2684,8 +2861,9 @@ def _shell_script(argv: list[str]) -> str | None:
 
 
 def _started_commands(argv: list[str]) -> list[list[str]]:
-    """The commands ``find -exec …``, ``fd -x …``, BSD ``script FILE …`` and a
-    project's runner (``uv run bash -c …``) start, each as its words."""
+    """The commands ``find -exec …``, ``fd -x …``, BSD ``script FILE …``,
+    ``git bisect run …`` and a project's runner (``uv run bash -c …``) start,
+    each as its words."""
     if argv and argv[0] in _PROJECT_RUNNERS:
         command = _project_runner_command(argv)
         return [command] if command and _names_guarded(" ".join(command[1:])) else []
@@ -2694,11 +2872,18 @@ def _started_commands(argv: list[str]) -> list[list[str]]:
         return (
             [inner[1:]] if inner and inner[1:] and _option_script(argv[1:], "-c", "--command") is None else []
         )
+    if argv[:1] == ["git"]:
+        idx = git_subcommand_index(argv)
+        ran = idx is not None and argv[idx : idx + 2] == ["bisect", "run"] and argv[idx + 2 :]
+        return [ran] if ran else []
     actions = _EXEC_ACTIONS.get(argv[0]) if argv else None
     found: list[list[str]] = []
     i = 1
     while actions and i < len(argv):
         name, eq, value = argv[i].partition("=")
+        if argv[0] in ("fd", "fdfind") and (m := _FD_EXEC_RE.fullmatch(argv[i])):
+            # among other one-letter options, or with the command attached
+            name, eq, value = "-x", m.group(1), m.group(1)
         i += 1
         if name not in actions:
             continue
@@ -2709,6 +2894,97 @@ def _started_commands(argv: list[str]) -> list[list[str]]:
         if words:
             found.append(words)
     return found
+
+
+def _started_segments(seg: Segment) -> list[Segment]:
+    """A segment for each of the :func:`_started_commands` of ``seg``. It keeps
+    its words as written when they are the last ones of ``seg`` or stand
+    together in it."""
+    found: list[Segment] = []
+    start = 1
+    for words in _started_commands(seg.argv):
+        one = Segment(words, shlex.join(words), seg.command)
+        found.append(one)
+        if not seg.sources:
+            continue
+        # the first word may be a name the runner's own path was cut to, or
+        # only a part of a word (`fd -xgit`)
+        tail = words[1:]
+        while start < len(seg.argv) and (
+            seg.argv[start + 1 : start + 1 + len(tail)] != tail or not seg.argv[start].endswith(words[0])
+        ):
+            start += 1
+        if start == len(seg.argv):
+            break
+        first = seg.sources[start] if seg.argv[start] == words[0] else shlex.quote(words[0])
+        sources = [first, *seg.sources[start + 1 : start + 1 + len(tail)]]
+        start += len(words)
+        one.redirections = _redirection_indices(one.argv, words, sources)
+        if one.argv and one.argv[1:] == words[len(words) - len(one.argv) + 1 :]:
+            one.sources = sources[len(sources) - len(one.argv) :]
+        _expand_braces(one)
+    return found
+
+
+def _git_options(argv: list[str], idx: int, name: str) -> list[str]:
+    """The values of ``-C`` / ``--git-dir`` (``name``) among the global options
+    in front of a ``git`` call's subcommand at ``idx``."""
+    found: list[str] = []
+    k = 1
+    while k < idx:
+        if argv[k] == name:
+            found.append(argv[k + 1])
+        elif name.startswith("--") and argv[k].startswith(name + "="):
+            found.append(argv[k].partition("=")[2])
+        k += 2 if argv[k] in GIT_VALUE_FLAGS else 1
+    return found
+
+
+# `git rebase`'s one-letter options: without a value, and with one that is the
+# rest of the word or the next.
+_REBASE_SHORT_FLAGS = "vqnmifkpr"
+_REBASE_SHORT_VALUES = "xsXCS"
+
+
+def _git_scripts(seg: Segment) -> tuple[list[str], tuple[str, ...] | None]:
+    """The command lines ``git rebase --exec`` and ``git submodule foreach``
+    hand to a shell, and the directories they start in, relative to the line's
+    (None for a submodule, which the guards do not look for)."""
+    if seg.argv[:1] != ["git"]:
+        return [], None
+    indices = _argument_indices(seg.argv, seg.redirections)
+    words = [seg.argv[k] for k in indices]
+    idx = git_subcommand_index(words)
+    if idx is None or words[idx] not in ("rebase", "submodule"):
+        return [], None
+    if words[idx] == "submodule":
+        rest = [k for k in range(idx + 1, len(words)) if words[k] != "--"]
+        while rest and words[rest[0]].startswith("-"):
+            rest.pop(0)
+        if not rest or words[rest.pop(0)] != "foreach":
+            return [], None
+        while rest and words[rest[0]].startswith("-"):
+            rest.pop(0)
+        if not rest:
+            return [], None
+        # the shell reads the first word, and gets the others as they are
+        others = [seg.sources[indices[k]] if seg.sources else shlex.quote(words[k]) for k in rest[1:]]
+        return [" ".join([words[rest[0]], *others])], None
+    scripts: list[str] = []
+    k = idx + 1
+    while k < len(words) and words[k] != "--":
+        tok, following = words[k], "".join(words[k + 1 : k + 2])
+        k += 1
+        name, eq, value = tok.partition("=")
+        if len(name) > 3 and "--exec".startswith(name):
+            scripts.append(value if eq else following)
+            k += not eq
+        elif tok.startswith("-") and not tok.startswith("--"):
+            letters = tok[1:].lstrip(_REBASE_SHORT_FLAGS)
+            if letters[:1] == "x":
+                scripts.append(letters[1:] or following)
+            k += bool(letters) and letters[0] in _REBASE_SHORT_VALUES and letters != "S" and not letters[1:]
+    return scripts, _moved(seg.dirs, [*seg.chdir, *_git_options(words, idx, "-C")])
 
 
 def _here_strings(seg: Segment) -> list[str]:
@@ -2759,12 +3035,14 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         return [seg]
     scripts = [_shell_script(seg.argv), *(_here_strings(seg) if _runs_stdin(seg) else [])]
     found = [script for script in scripts if script]
-    started = [Segment(words, shlex.join(words), seg.command) for words in _started_commands(seg.argv)]
+    started = _started_segments(seg)
     for one in started:
         one.ssh_auth_sock_state = seg.ssh_auth_sock_state
         one.docker_buildkit_state = seg.docker_buildkit_state
         # `find -execdir` and `fd` start it in directories of their own
         one.dirs = None if seg.argv[0] in _EXEC_ACTIONS else _moved(seg.dirs, seg.chdir)
+        if seg.argv[0] == "git" and (idx := git_subcommand_index(seg.argv)) is not None:
+            one.dirs = _moved(one.dirs, _git_options(seg.argv, idx, "-C"))
         one.env = {**seg.env, **one.env}
         one.wrapped = True
     out = [seg]
@@ -2773,11 +3051,18 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
         out.extend(_shell_segments(one, depth))
     for script in found:
         out.extend(_script_segments(seg, script, depth))
+    lines, dirs = _git_scripts(seg)
+    for line in lines:
+        # not a level of its own: `bash -c 'git submodule foreach git pull'`
+        out.extend(_script_segments(seg, line, depth - 1, dirs))
     return out
 
 
-def _script_segments(seg: Segment, script: str, depth: int) -> list[Segment]:
-    """The segments of ``script``, which ``seg`` hands to a shell."""
+def _script_segments(
+    seg: Segment, script: str, depth: int, dirs: tuple[str, ...] | Literal[False] | None = False
+) -> list[Segment]:
+    """The segments of ``script``, which ``seg`` hands to a shell, in the
+    directories ``seg`` itself starts in unless ``dirs`` gives others."""
     if depth >= _SHELL_DEPTH:
         if _guarded_word(script) or re.search(r"[$`]", script):
             seg.unparsed = True
@@ -2801,7 +3086,7 @@ def _script_segments(seg: Segment, script: str, depth: int) -> list[Segment]:
         depth + 1,
         _initial_ssh_state=child_ssh_state,
         _initial_buildkit_state=child_buildkit_state,
-        _initial_dirs=_moved(seg.dirs, seg.chdir),
+        _initial_dirs=_moved(seg.dirs, seg.chdir) if dirs is False else dirs,
     )
     for sub in inner:
         inherited_env = dict(seg.env)
@@ -3119,6 +3404,18 @@ def _git_builtins() -> frozenset[str] | None:
         if listed:
             _git_builtins_cache = frozenset(listed.split())
     return _git_builtins_cache
+
+
+_git_programs_cache: frozenset[str] | None = None
+
+
+def _is_git_program(name: str) -> bool:
+    """Whether git finds the program ``git-<name>`` (``git lfs``, ``git
+    submodule``), which it runs rather than an alias of that name."""
+    global _git_programs_cache
+    if _git_programs_cache is None:
+        _git_programs_cache = frozenset((_run(["git", "--list-cmds=main,others"]) or "").split())
+    return name in _git_programs_cache
 
 
 def _git_alias_definitions(globals_: list[str]) -> dict[str, str | None]:
@@ -3744,10 +4041,7 @@ def _commit_message_file_text(
     it, and one written earlier in the same command line does not exist yet
     when the hook runs — a known limit of any pre-execution check.
     """
-    # `-sF msg`: git reads the value-less flags before the `F` one by one.
-    given = [argv[k] for k in _argument_indices(argv, redirections) if k > sub_index]
-    words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in given]
-    path = _opt_value(words, "-F", "--file", _GIT_COMMIT_VALUE_SHORTS)
+    path = _commit_message_path(argv, sub_index, redirections)
     if not path or path == "-":
         return ""
     target = Path(path)
@@ -3763,12 +4057,88 @@ def _commit_message_file_text(
         return ""
 
 
+def _commit_message_path(
+    argv: list[str], sub_index: int, redirections: Collection[int] | None = None
+) -> str | None:
+    """The file a ``git commit -F/--file <path>`` names, ``-`` included."""
+    # `-sF msg`: git reads the value-less flags before the `F` one by one.
+    given = [argv[k] for k in _argument_indices(argv, redirections) if k > sub_index]
+    words = [re.sub(r"^-[aeinopqsvz]+(?=F)", "-", word) for word in given]
+    words = [re.sub(r"^--fil(?==|$)", "--file", word) for word in words]
+    return _opt_value(words, "-F", "--file", _GIT_COMMIT_VALUE_SHORTS)
+
+
+def _commit_stdin_text(seg: Segment, sub_index: int, cwd: str | None) -> str:
+    """The message ``git commit -F -`` reads, as far as the line shows it: what
+    is piped into it, or the file its standard input comes from. ``""`` when
+    neither can be read, as for a message file. (A heredoc or a here-string is
+    part of ``seg.raw``.)"""
+    if _commit_message_path(seg.argv, sub_index, seg.redirections) not in {"-"} | _STDIN_PATHS:
+        return ""
+    text = seg.piped_text
+    for index in sorted(seg.redirections or ()):
+        if m := re.fullmatch(r"0?<([^<>&].*)?", seg.argv[index], re.DOTALL):
+            path = m.group(1) or "".join(seg.argv[index + 1 : index + 2])
+            text = _posted_file_text(path, seg.directories(cwd)) or ""
+    return text
+
+
+# A co-author trailer in a message; git allows blanks before the separator.
+_COAUTHOR_RE = re.compile(r"co-authored-by[ \t]*:", re.IGNORECASE)
+# The same in a `--trailer` value, where git takes `=` as well as the configured
+# `trailer.separators`, and a key without a value.
+_COAUTHOR_TOKEN_RE = re.compile(r"\s*co-authored-by\s*(?:[^\w\s-]|$)", re.IGNORECASE)
+# Trailers written so often that git is not asked whether the configuration
+# gives them another key.
+_KNOWN_TRAILERS = frozenset(
+    {"acked-by", "assisted-by", "cc", "change-id", "closes", "fixes", "generated-by", "helped-by"}
+    | {"link", "refs", "reported-by", "reviewed-by", "signed-off-by", "suggested-by", "tested-by"}
+)
+
+
+def _adds_coauthor(seg: Segment, sub_index: int, cwd: str | None) -> bool:
+    """Whether a ``--trailer`` of this ``git commit`` writes ``Co-Authored-By``,
+    also through a ``trailer.<name>.key`` of the configuration, which git picks
+    by any prefix of the name or the key."""
+    words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections) if k > sub_index]
+    trailers: list[str] = []
+    for word, following in zip(words, [*words[1:], ""], strict=True):
+        name, eq, value = word.partition("=")
+        if len(name) > 3 and "--trailer".startswith(name):
+            trailers.append(value if eq else following)
+    if any(_COAUTHOR_TOKEN_RE.match(trailer) for trailer in trailers):
+        return True
+    if not trailers:
+        return False
+    if any("co-authored-by" in text.lower() for text in [*seg.argv[1:sub_index], *seg.env.values()]):
+        return True
+    names = {re.split(r"[\s=:]", trailer.strip().lower(), maxsplit=1)[0] for trailer in trailers}
+    if names <= _KNOWN_TRAILERS:
+        return False
+    start = str(_git_start_dir(seg.argv, sub_index, cwd, seg.redirections))
+    listed = _run(["git", "config", "--null", "--get-regexp", r"^trailer\..*\.key$"], cwd=start) or ""
+    for entry in listed.lower().split("\0"):
+        key, _, value = entry.partition("\n")
+        configured = (key.removeprefix("trailer.").removesuffix(".key"), value)
+        if value.startswith("co-authored-by") and any(
+            name and one.startswith(name) for name in names for one in configured
+        ):
+            return True
+    return False
+
+
 def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
     idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "commit":
         return None
-    message = seg.raw + "\n" + _commit_message_file_text(seg.argv, idx, cwd, seg.redirections)
-    if not re.search(r"co-authored-by:", message, re.IGNORECASE):
+    message = "\n".join(
+        [
+            seg.raw,
+            _commit_message_file_text(seg.argv, idx, cwd, seg.redirections),
+            _commit_stdin_text(seg, idx, cwd),
+        ]
+    )
+    if not _COAUTHOR_RE.search(message) and not _adds_coauthor(seg, idx, cwd):
         return None
     if seg.override("MAGPIE_ALLOW_COAUTHOR"):
         return None
@@ -3925,6 +4295,32 @@ def _emptied_branches(remote: str | None, base: str, cwd: str | None) -> list[st
     return sorted(set((empty or "").splitlines()) & set((there or "").splitlines()))
 
 
+def _glob_names(word: str, seg: Segment, cwd: str | None) -> list[str] | None:
+    """What the shell passes on for the unquoted glob ``word``: the files it
+    matches in the directory the command starts in, or, as bash does, the word
+    itself when there is none. None when the directory is not known, or the
+    files are too many to look up a branch for each."""
+    directories = seg.directories(cwd)
+    if directories is None:
+        return None
+    names: list[str] = []
+    for directory in directories:
+        names.extend(sorted(glob.glob(word, root_dir=directory)) or [word])
+    return list(dict.fromkeys(names)) if len(names) <= _GLOB_LIMIT else None
+
+
+# The most files a glob among the refs of a forced push may match.
+_GLOB_LIMIT = 32
+
+
+def _built_ref(source: str) -> str:
+    return (
+        f"agent-guard[empty-rebase]: refusing to force-push `{source}`: the shell builds that "
+        "ref, so the guard cannot see whether the branch has any commits. Write the branch "
+        "name out. Override: MAGPIE_ALLOW_EMPTY_PUSH=1."
+    )
+
+
 def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "push":
@@ -3932,7 +4328,13 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
     # `+refspec` is git's other force spelling: git-push(1) documents it as
     # equivalent to `--force` for that refspec, so it must be recognized here
     # and stripped from the refs the resolution below reads.
-    words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections) if k > idx]
+    indices = [k for k in _argument_indices(seg.argv, seg.redirections) if k > idx]
+    words = [seg.argv[k] for k in indices]
+    globs = {
+        seg.argv[k]
+        for k in indices
+        if re.search(r"[*?\[]", seg.argv[k]) and (seg.sources is None or _shell_expands(seg.sources[k]))
+    }
     refspecs: list[str] = []
     kinds: set[str] = set()
     repo: str | None = None
@@ -3955,6 +4357,13 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
         return None
     if seg.override("MAGPIE_ALLOW_EMPTY_PUSH"):
         return None
+    passed: list[str] = []
+    for ref in refspecs:
+        matched = _glob_names(ref, seg, cwd) if ref in globs else [ref]
+        if matched is None:
+            return _built_ref(ref)
+        passed.extend(matched)
+    refspecs = passed
     # Read the refs in the repository the push runs in: `git -C <worktree> push`
     # from the main checkout pushes the worktree's HEAD, not the checkout's.
     if cwd is not None or "-C" in seg.argv[1:idx]:
@@ -3967,11 +4376,7 @@ def guard_empty_rebase(seg: Segment, cwd: str | None) -> str | None:
         sources = list(dict.fromkeys(ref.split(":", 1)[0] or "HEAD" for ref in positionals[1:]))
         for source in sources:
             if re.search(r"[$`]", source):
-                return (
-                    f"agent-guard[empty-rebase]: refusing to force-push `{source}`: the shell builds that "
-                    "ref, so the guard cannot see whether the branch has any commits. Write the branch "
-                    "name out. Override: MAGPIE_ALLOW_EMPTY_PUSH=1."
-                )
+                return _built_ref(source)
     elif len(positionals) == 1 and _run(
         ["git", "rev-parse", "--verify", "--quiet", f"{positionals[0]}^{{commit}}"], cwd=cwd
     ):
@@ -6154,11 +6559,50 @@ def _guard_name(fn: Callable[[GuardContext], str | None]) -> str:
 # Text that can give git an alias the guards do not see: its configuration in
 # the environment, an included file, or another home directory.
 _GIT_CONFIG_SOURCE_RE = re.compile(
-    r"GIT_CONFIG|\binclude(?:if)?\.|\balias\.|\b(?:HOME|XDG_CONFIG_HOME)=", re.IGNORECASE
+    r"GIT_CONFIG|\binclude(?:if)?\.|\balias\.|\[\s*alias\b|\bhelp\.autocorrect\b|\bGIT_COMMON_DIR="
+    r"|\b(?:HOME|XDG_CONFIG_HOME)=",
+    re.IGNORECASE,
 )
+# One of git's configuration files, and the programs that only read one.
+_GIT_CONFIG_FILE_RE = re.compile(r"(?:/config(?:\.worktree)?|\.gitconfig|\.config/git/config)(?![\w./-])")
+_FILE_READERS = frozenset(
+    {"[", "[[", "awk", "bat", "cat", "diff", "file", "git", "grep", "head", "less", "ls", "rg", "stat"}
+    | {"tail", "test", "wc"}
+)
+_GIT_CONFIG_READS = frozenset({"get", "list", "--get", "--get-all", "--get-regexp", "--get-urlmatch"}) | {
+    "--list",
+    "-l",
+}
+# The values of `help.autocorrect` with which git does not run its correction
+# by itself.
+_NO_AUTOCORRECT = frozenset({"", "0", "false", "no", "off", "never", "show", "prompt"})
 _GH_CONFIG_SOURCE_RE = re.compile(r"GH_CONFIG_DIR|\balias\b|\b(?:HOME|XDG_CONFIG_HOME)=")
 # `gh` commands without subcommands: the word after them is an argument.
 _GH_PLAIN_COMMANDS = frozenset({"api", "browse", "completion", "status"})
+# The subcommands of `gh pr` and `gh issue`, and those of the other command
+# groups together, which no alias replaces. A name missing here only costs a
+# look at the aliases.
+_GH_SUBCOMMANDS = {
+    group: frozenset(names.split())
+    for group, names in {
+        "pr": "checkout checks close comment create diff edit list lock ls merge new ready reopen revert "
+        "review status unlock update-branch view",
+        "issue": "close comment create delete develop edit list lock ls new pin reopen status transfer "
+        "unlock unpin view",
+    }.items()
+}
+_GH_OTHER_SUBCOMMANDS = frozenset(
+    {"add", "archive", "autolink", "cancel", "checkout", "checks", "clear-cache", "clone", "close", "code"}
+    | {"comment", "commits", "copy", "cp", "create", "delete", "delete-asset", "deploy-key", "develop"}
+    | {"diff", "disable", "download", "edit", "enable", "exec", "field-create", "field-delete"}
+    | {"field-list", "fork", "get", "gitignore", "import", "install", "issues", "item-add"}
+    | {"item-archive", "item-create", "item-delete", "item-edit", "item-list", "jupyter", "license"}
+    | {"link", "list", "lock", "login", "logout", "logs", "ls", "mark-template", "merge", "new", "pin"}
+    | {"ports", "prs", "ready", "rebuild", "refresh", "remove", "rename", "reopen", "repos", "rerun"}
+    | {"revert", "review", "run", "search", "set", "set-default", "setup-git", "ssh", "status", "stop"}
+    | {"switch", "sync", "token", "transfer", "trusted-root", "unarchive", "unlink", "unlock", "unpin"}
+    | {"update-branch", "upgrade", "upload", "verify", "verify-asset", "view", "watch", "browse", "check"}
+)
 # A word the shell builds, so the command does not get it as written.
 _BUILT_WORD_RE = re.compile(r"[$`*?\[{]")
 _ALIAS_DEPTH = 8
@@ -6194,7 +6638,7 @@ def _gh_aliases(cwd: str | None) -> dict[str, str]:
     return found
 
 
-# Built-in commands in every git version, known without asking git.
+# Commands git itself brings in every version, known without asking git.
 _COMMON_GIT_COMMANDS = frozenset(
     [
         "add",
@@ -6236,6 +6680,7 @@ _COMMON_GIT_COMMANDS = frozenset(
         "show",
         "stash",
         "status",
+        "submodule",
         "switch",
         "tag",
         "worktree",
@@ -6243,46 +6688,153 @@ _COMMON_GIT_COMMANDS = frozenset(
 )
 
 
-def _alias_command(seg: Segment, command: str, cwd: str | None) -> tuple[str | None, bool]:
-    """The command line an alias in the ``git`` / ``gh`` configuration makes of
-    ``seg``, and whether the alias cannot be read. ``(None, False)`` when the
-    call uses no alias."""
+def _names_git_config(text: str) -> bool:
+    """Whether a word of ``text`` names one of git's configuration files. Below
+    ``.git/`` that is any ``config``, a submodule's or a worktree's included."""
+    for word in text.split():
+        inside = word.find(".git/")
+        for found in _GIT_CONFIG_FILE_RE.finditer(word):
+            if not found.group().startswith("/") or 0 <= inside < found.start():
+                return True
+    return False
+
+
+def _sets_git_config(seg: Segment) -> bool:
+    """Whether ``seg`` writes one of git's configuration files, or sets an alias
+    or a key the shell builds with ``git config``."""
+    if _names_git_config(_QUOTING_RE.sub("", seg.raw)):
+        writes = (seg.argv[k] for k in seg.redirections or ())
+        if seg.argv[:1] == [] or seg.argv[0] not in _FILE_READERS or any(">" in word for word in writes):
+            return True
     words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections)]
+    idx = git_subcommand_index(words)
+    if idx is None or words[idx] != "config" or _GIT_CONFIG_READS.intersection(words[idx + 1 :]):
+        return False
+    rest = words[idx + 1 :]
+    while rest and (rest[0].startswith("-") or rest[0] in ("set", "unset", "rename-section")):
+        del rest[: 2 if rest[0] in ("-f", "--file", "--blob", "--type", "--default", "--comment") else 1]
+    return any(word.lower() == "alias" for word in rest) or bool(rest and _BUILT_WORD_RE.search(rest[0]))
+
+
+def _git_places(
+    seg: Segment, words: list[str], idx: int, command: str, cwd: str | None
+) -> list[tuple[str | None, str, list[str]]] | None:
+    """Where the ``git`` call ``words``, whose subcommand is at ``idx``, may
+    look for its repository: the directory it is started in, the one ``-C``
+    moves to, and the option that names another repository. None when the guards
+    cannot tell."""
+    git_dir = _git_options(words, idx, "--git-dir")[-1:]
+    if not git_dir and (named := seg.env.get("GIT_DIR")):
+        git_dir = [named]
+    elif "GIT_DIR" not in seg.env and re.search(r"\bGIT_DIR=", command):
+        return None  # set for the whole shell (`export GIT_DIR=…`)
+    dirs = _moved(seg.dirs, seg.chdir)
+    paths = [_literal_path(path) for path in [*_git_options(words, idx, "-C"), *git_dir]]
+    if dirs is None or None in paths or any(_BUILT_WORD_RE.search(word) for word in words[1:idx]):
+        return None
+    moves = [path for path in paths[: len(paths) - len(git_dir)] if path is not None]
+    found: list[tuple[str | None, str, list[str]]] = []
+    for moved in dirs:
+        base = os.path.normpath(os.path.join(cwd or os.getcwd(), moved)) if moved else cwd
+        start = os.path.join(base or os.getcwd(), *moves)
+        if git_dir and not os.path.isdir(os.path.join(start, paths[-1] or "")):
+            return None
+        while not os.path.isdir(start) and start != os.path.dirname(start):
+            # made by the line itself: only the configuration around it is there
+            start = os.path.dirname(start)
+        if base is not None and not os.path.isdir(base):
+            base = start
+        found.append((base, start, [f"--git-dir={paths[-1]}"] if git_dir else []))
+    return found
+
+
+def _git_alias(name: str, start: str, options: list[str]) -> tuple[str | None, bool]:
+    """What the alias ``name`` stands for in the configuration git reads in
+    ``start``, or None, and whether git would run the command it takes a
+    mistyped name for (``help.autocorrect``)."""
+    alias = rf"alias\.{re.escape(name.lower())}(\.command)?"
+    keys = rf"^({alias}|help\.autocorrect)$"
+    listed = _run(["git", *options, "config", "--null", "--get-regexp", keys], cwd=start) or ""
+    value, corrects = None, False
+    for entry in listed.split("\0"):
+        key, newline, text = entry.partition("\n")
+        if key == "help.autocorrect":
+            # a key without `=` is true
+            corrects = not newline or text.strip().lower() not in _NO_AUTOCORRECT
+        elif key:
+            value = text
+    return value, corrects
+
+
+def _alias_command(
+    seg: Segment, command: str, cwd: str | None, segments: list[Segment]
+) -> tuple[list[tuple[str, str | None]], bool]:
+    """The command lines an alias in the ``git`` / ``gh`` configuration makes of
+    ``seg``, each with the directory it runs in, and whether the alias cannot be
+    read. ``([], False)`` when the call uses no alias."""
+    indices = _argument_indices(seg.argv, seg.redirections)
+    words = [seg.argv[k] for k in indices]
+    # as the line has them, so that a word the shell builds still shows
+    written = [seg.sources[k] if seg.sources else shlex.quote(seg.argv[k]) for k in indices]
+    found: list[tuple[str, list[str], str | None, str | None]] = []
     if words[:1] == ["git"]:
         idx = git_subcommand_index(words)
         if idx is None or words[idx] in _COMMON_GIT_COMMANDS:
-            return None, False
+            return [], False
         builtins = _git_builtins()
         if builtins is None or words[idx] in builtins:
-            return None, False
-        if _GIT_CONFIG_SOURCE_RE.search(command) or any(_BUILT_WORD_RE.search(w) for w in words[1:idx]):
-            return None, True
-        start = str(_git_start_dir(words, idx, cwd))
-        value = _run(["git", "config", "--get", f"alias.{words[idx]}"], cwd=start)
-        before, after = words[:idx], words[idx + 1 :]
+            return [], False
+        name = words[idx]
+        sets = any(_GIT_CONFIG_SOURCE_RE.search(text) for text in (command, _QUOTING_RE.sub("", command)))
+        places = (
+            None
+            if sets or any(map(_sets_git_config, segments))
+            else _git_places(seg, words, idx, command, cwd)
+        )
+        if places is None:
+            return [], not _is_git_program(name)
+        for base, start, options in places:
+            value, corrects = _git_alias(name, start, options)
+            if value:
+                # git runs a shell alias at the top of the repository
+                found.append((value, words[:idx], base, str(find_repo_root(Path(start)) or start)))
+            elif corrects and not _is_git_program(name):
+                return [], True
+        after = written[idx + 1 :]
     elif words[:1] == ["gh"]:
         names = _gh_positionals(words)
-        if not names or names[0] in GH_COMMAND_GROUPS:
-            return None, False
+        if not names or names[0] in _GH_PLAIN_COMMANDS:
+            return [], False
+        # an alias may stand below a command group: `gh pr mine`
+        grouped = names[0] in GH_COMMAND_GROUPS
+        if grouped and (len(names) == 1 or names[1] in _GH_SUBCOMMANDS.get(names[0], _GH_OTHER_SUBCOMMANDS)):
+            return [], False
         if _GH_CONFIG_SOURCE_RE.search(command):
-            return None, True
-        value = _gh_aliases(cwd).get(names[0])
+            return [], True
+        value = _gh_aliases(cwd).get(" ".join(names[: 1 + grouped]))
         idx = words.index(names[0])
-        before, after = words[:idx], words[idx + 1 :]
+        before, after = words[:idx], written[idx + 1 :]
+        if grouped:
+            second = words.index(names[1], idx + 1)
+            after = [*written[idx + 1 : second], *written[second + 1 :]]
         if value and (value[0] in "'\"|>" or "$" in value):
-            return None, True  # a shell alias, or one that places its arguments
+            return [], True  # a shell alias, or one that places its arguments
+        if value:
+            found.append((value, before, cwd, cwd))
     else:
-        return None, False
-    if not value:
-        return None, False
-    if value.startswith("!"):
-        return " ".join([value[1:], *map(shlex.quote, after)]), False
-    try:
-        expanded = shlex.join([*before, *shlex.split(value), *after])
-    except ValueError:
-        return None, True
+        return [], False
     env = " ".join(f"{name}={shlex.quote(val)}" for name, val in seg.env.items())
-    return f"{env} {expanded}".lstrip(), False
+    lines: list[tuple[str, str | None]] = []
+    for value, before, base, top in found:
+        if value.startswith("!"):
+            lines.append((" ".join([value[1:], *after]), top))
+            continue
+        try:
+            expanded = " ".join([shlex.join([*before, *shlex.split(value)]), *after])
+        except ValueError:
+            return [], True
+        lines.append((f"{env} {expanded}".lstrip(), base))
+    return list(dict.fromkeys(lines)), False
 
 
 def _renamed_commands(segments: list[Segment]) -> frozenset[str]:
@@ -6343,7 +6895,8 @@ def dispatch(
                 "(`env`, `command`, `exec`, `nohup`, `time`, `nice`, `timeout`, `xargs`, `stdbuf`, "
                 "`setsid`, `builtin`, `sudo` and other launchers, a shell `-c` string inside another, "
                 "text piped into a shell, or a `git -c alias.…` "
-                "it cannot expand), so they cannot see what it runs. Run the command without the "
+                "it cannot expand), or a brace list is too long to expand, so they cannot see what it "
+                "runs. Run the command without the "
                 "wrapper (inline `NAME=value` assignments work on their own)."
             )
         if renamed and seg.head in renamed and not seg.override():
@@ -6379,16 +6932,17 @@ def dispatch(
                 "its arguments may still be variables."
             )
         if seg.argv[:1] in (["git"], ["gh"]) and not seg.override():
-            expanded, unread = _alias_command(seg, command, cwd)
-            if unread or (expanded and _alias_depth >= _ALIAS_DEPTH):
+            aliased, unread = _alias_command(seg, command, cwd, segments)
+            if unread or (aliased and _alias_depth >= _ALIAS_DEPTH):
                 return (
                     f"agent-guard[alias]: this `{seg.argv[0]}` call uses a name that is no built-in command, and "
-                    "the guards cannot read what its alias stands for. Write the command out."
+                    "the guards cannot read what its alias stands for or which command it is corrected to. "
+                    "Write the command out."
                 )
-            if expanded:
+            for expanded, directory in aliased:
                 reason = dispatch(
                     expanded,
-                    cwd,
+                    directory,
                     transcript_path,
                     extra_vetted_read_roots=extra_vetted_read_roots,
                     _alias_depth=_alias_depth + 1,
