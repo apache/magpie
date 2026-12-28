@@ -312,11 +312,14 @@ to the adopter's distribution backend (default `svn import` to
   archive` (`source_archive_method`, format, prefix,
   `export_ignore_reviewed`) and `§ Reproducibility checks`.
 - Current HEAD of the configured release branch.
+  `--release-branch <branch>` overrides the configured one, in the preflight and in the release metadata alike (#3431).
 - The RC number (from the trigger).
 
 **Outputs.**
 
 - A four-section markdown block: (1) `git tag -s` command,
+  which signs only when `HEAD` is the live tip of the release branch on
+  the upstream remote, and tags that commit (#3434),
   (2) build command — for the source artefact, by default,
   `repro-archive build --ref <version>-rcN` (a `git archive` export
   honouring `.gitattributes` `export-ignore`, with every

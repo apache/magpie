@@ -88,6 +88,7 @@ Those path checks are not race-free OS restrictions and do not constrain unmatch
 The host-side hook uses the trusted `~/.local/bin/magpie-python` launcher and a reviewed, versioned guard copy under `~/.local/share/apache-magpie/junie/agent-guard/`, protected by the global Junie sandbox's `denyWrite` rule; updates stage a new copy rather than overwrite the active one.
 The `agent-iso junie` launcher strips inherited credential-shaped variables and requires `~/.junie/sandbox.json` to deny credential reads without overlapping explicit `allowRead` exceptions, protect user/project configuration and staged guard writes, and set `network.unrestricted` to `false` without wildcard domains.
 It forces `junie --sandbox` on macOS and Linux.
+It takes the nearest directory with a `.git` at or above the launch directory as the project root, not the one git reports, and the launch directory itself when there is none or it holds the home directory (#3463).
 This is not whole-process isolation: Junie excludes hooks and MCP servers from its sandbox, native-read enforcement is unverified, and the adapter does not provide a Magpie confirmation gate for ordinary `git push`; keep Brave mode at `Off` and do not allowlist writes while an SSH agent is reachable.
 The standalone Junie IDE plugin is a separate runtime and is not covered.
 The isolated-setup install, update, verify and doctor skills route Junie CLI to its own lifecycle rather than the Claude-specific procedures.
@@ -168,9 +169,9 @@ See `docs/adapters/harnesses/junie.md`.
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
-  window, and across contexts the window is leased by atomic directory
-  create, so only one watcher draws it and a lease left by a watcher
-  that died is reclaimed. The window says what the touch is for and the
+  window, and across contexts the window is leased by a hard link that
+  appears with its holder's pid already in it, so only one watcher draws
+  it, and only one can take over the lease of a watcher that died (#3492). The window says what the touch is for and the
   directory it happens in, so a touch is never given to the wrong one of
   two waiting contexts: `arm` records the command and directory from the
   hook payload and `wrap` from its own `$PWD` and argv, into a per-owner
@@ -364,8 +365,12 @@ See `docs/adapters/harnesses/junie.md`.
   `{"command", "cwd"}` transport of `--opencode`, writes the deny reason to
   stdout and exits `2`, and is Freehand's only action guard since it has no
   sandbox or approval prompt; the documented hook entry exits `2`, so
-  Freehand refuses every command, while `magpie-python` is missing or
-  `MAGPIE_AGENT_GUARD_SRC` is unset; inspects every shell command
+  Freehand refuses every command, while `magpie-python` is missing or no
+  engine is staged under `~/.local/share/apache-magpie/freehand/agent-guard/`
+  (`MAGPIE_AGENT_GUARD_SRC`, when set, names another engine, #3233), and the
+  isolated-setup install, update, verify and doctor skills route Freehand to
+  that guide and leave the container or VM it needs to the adopter
+  (#3349); inspects every shell command
   before it runs and denies the ones that break a hard framework rule,
   independent of model memory. The guard decisions live in a single
   harness-agnostic `evaluate()` core so every wired harness enforces
@@ -419,7 +424,9 @@ See `docs/adapters/harnesses/junie.md`.
   naming `git` or `gh` is refused, as is a line whose quoting cannot be
   parsed when it names `git` or `gh` (after removing quotes and
   backslashes, so `g'i't` counts) or holds `$`, a backtick, a glob or
-  brace character or a backslash-newline, and so is a command that
+  brace character or a backslash-newline, as is one with a quote or an
+  escaped substitution inside an expansion or arithmetic that shells read
+  differently (#3502), and so is a command that
   parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes

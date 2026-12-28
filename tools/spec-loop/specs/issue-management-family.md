@@ -124,6 +124,8 @@ unchanged.
   component pressure, and stale-fraction without modifying any tracker
   state. Ships `mode: Triage` + `capability: capability:stats`
   + `experimental`.
+  On Jira, it and `issue-stale-sweep` tell open from closed by status
+  category, so an issue closed as Resolved or Closed is not open (#3428).
   Each open issue gets exactly one triage class (`UNTRIAGED`, `TRIAGED`,
   `IN-PROGRESS`, `SKIP-SECURITY`); staleness is not a class but the
   separate `is_stale_candidate` boolean (`days_since_updated >= warn_days`),
