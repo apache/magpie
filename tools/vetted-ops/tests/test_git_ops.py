@@ -3385,10 +3385,11 @@ def test_a_repository_with_info_attributes_is_refused(git: Git, policy: LocalPol
 LFS_FILTER = '[filter "lfs"]\n\tprocess = git-lfs filter-process\n\trequired = true\n'
 
 
+@pytest.mark.parametrize("name", ["lfs", ""])
 def test_a_lfsconfig_is_refused_when_the_lfs_filter_is_configured(
-    policy: LocalPolicy, repo: Path, tmp_path: Path
+    policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
 ) -> None:
-    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER.replace('"lfs"', f'"{name}"'))
     _git(repo, "branch", "topic")
     (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
     with pytest.raises(GitRefused, match=r"\.lfsconfig"):

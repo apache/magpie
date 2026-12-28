@@ -393,7 +393,14 @@ def test_git_reads_in_a_clean_repository_are_allowed(command: str, repo: Path) -
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_repository_config_naming_a_program_prompts(command: str, key: str, value: str, repo: Path) -> None:
@@ -403,7 +410,14 @@ def test_a_repository_config_naming_a_program_prompts(command: str, key: str, va
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_key_from_an_included_file_prompts(
