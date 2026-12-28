@@ -285,6 +285,7 @@ same directory; the behaviour is unchanged.
   checkout — so only a reviewed, merged change widens what may be mentioned.
   For `pr-comment`, read the rendered file under the selected policy's workspace
   and check the author and allowlist against that policy's upstream.
+  The author is looked up on github.com only; a post that names another host is refused.
   For direct `gh` writes the target must be explicit and unambiguous (`--repo` in any spelling,
   including attached `-R`, and/or a PR or issue URL selector, all agreeing,
   or a plain `repos/OWNER/REPO/…` endpoint); arguments are parsed by flag
@@ -357,6 +358,7 @@ same directory; the behaviour is unchanged.
   `gh issue edit --add-label`, which takes pull request numbers, and a `gh api` write
   to `…/issues/<N>` or `…/issues/<N>/labels` are checked the same way; a number that is an issue passes.
   A pull request URL names the repository, and a `--repo` that names another is refused.
+  Only a github.com repository is looked up; one on another host is refused.
 - **Triage writes its labels through `vetted-op-label`.**
   The ready, suspicious-changes and quality-violations labels are added and removed with the unprompted label dispatcher,
   which refuses guarded labels; when it is not installed or wired, or refuses a label as guarded,
