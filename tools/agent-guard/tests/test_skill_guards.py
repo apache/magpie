@@ -1563,6 +1563,66 @@ def test_security_language_lets_readable_text_through(command):
     assert dispatch(command) is None
 
 
+TRIAGE_POST = "gh pr comment {target} --body '<!-- pr-triage --> @alice thanks'"
+READY_ADD = "gh pr edit {target} --add-label 'ready for maintainer review'"
+
+
+def _record_lookups(monkeypatch):
+    calls = []
+
+    def handler(args):
+        calls.append(list(args))
+        if args[:3] == ["gh", "pr", "view"]:
+            return "alice" if "author" in args else "deadbeefcafebabe1234"
+        return "0" if args[:2] == ["gh", "api"] else None
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    return calls
+
+
+@pytest.mark.parametrize("command", [TRIAGE_POST, READY_ADD])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "5 --repo acme/product",
+        "5 --repo github.com/acme/product",
+        "5 --repo https://github.com/acme/product",
+        "https://github.com/acme/product/pull/5",
+        "https://github.com/acme/product/pull/5/files --repo acme/product",
+    ],
+)
+def test_a_github_pull_request_is_looked_up_by_its_plain_name(monkeypatch, command, target):
+    calls = _record_lookups(monkeypatch)
+    assert dispatch(command.format(target=target)) is None
+    views = [c[:6] for c in calls if c[:3] == ["gh", "pr", "view"]]
+    assert views == [["gh", "pr", "view", "5", "--repo", "acme/product"]]
+
+
+@pytest.mark.parametrize("command", [TRIAGE_POST, READY_ADD])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "5 --repo example.invalid/acme/product",
+        "5 -Rexample.invalid/acme/product",
+        "5 --repo https://example.invalid/acme/product",
+        "5 --repo git@example.invalid:acme/product.git",
+        "5 --repo github.com.example.invalid/acme/product",
+        "5 --repo acme/..",
+        "https://example.invalid/acme/product/pull/5",
+        "HTTPS://example.invalid/acme/product/pull/5",
+        "https://github.com@example.invalid/acme/product/pull/5",
+        "https://example.invalid/acme/product/pull/5 --repo acme/product",
+    ],
+)
+def test_a_pull_request_on_another_host_is_not_looked_up(monkeypatch, command, target):
+    """The lookup runs before the command is approved, so it never sends what the command spells."""
+    calls = _record_lookups(monkeypatch)
+    reason = dispatch(command.format(target=target))
+    assert reason and ("could not be verified" in reason or "could not resolve the repository" in reason)
+    assert [c for c in calls if c[:3] == ["gh", "pr", "view"]] == []
+    assert not any("example.invalid" in arg for c in calls for arg in c)
+
+
 ISSUE_WRITE = "gh api {endpoint} -X PATCH -f body='Fixes a path traversal'"
 
 
