@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -556,9 +557,56 @@ def test_environment_is_minimal_and_points_at_the_dedicated_folder(
     ):
         assert absent not in env
     assert "AZURE_CLIENT_SECRET" not in env
-    allowed = {"HOME", "PATH", "LANG", "LC_ALL", *variables}
+    allowed = {"HOME", "PATH", "LANG", "LC_ALL", "PYTHONSAFEPATH", *variables}
     extra = {k for k in env if k not in allowed}
     assert all(k.startswith(("AWS_", "CLOUDSDK_", "AZURE_CORE_")) for k in extra), extra
+
+
+def test_only_azure_keeps_the_start_folder_off_the_module_path(tmp_path: Path) -> None:
+    """Older `az` runs `python -m azure.cli`; gcloud's Python finds its own modules through its script's folder."""
+    assert cloud.cloud_env("azure", CALLER_ENV, home=tmp_path)["PYTHONSAFEPATH"] == "1"
+    for provider in ("aws", "gcp"):
+        assert "PYTHONSAFEPATH" not in cloud.cloud_env(provider, CALLER_ENV, home=tmp_path)
+
+
+#: Every way `cloud` starts the CLI, each returning what the CLI printed.
+STARTS: dict[str, Any] = {
+    "session read": lambda cli, env, scope: json.loads(cloud._read(cli, (), env).stdout),
+    "account read": lambda cli, env, scope: cloud._az_account(cli, env, ()),
+    "operation": lambda cli, env, scope: json.loads(
+        cloud.execute(cloud.OPS["az-monitor-diagnostic-settings-subscription-list"], ["az"], scope, cli, env)[
+            1
+        ]
+    ),
+}
+
+
+@pytest.mark.parametrize("start", STARTS)
+@pytest.mark.parametrize("safe_path", [True, False], ids=["safe-path", "older-python"])
+def test_the_cli_never_runs_a_module_from_the_callers_folder(
+    start: str, safe_path: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A launcher of the form `python -m azure.cli`, as pip's older `az` is, started from a project with that folder.
+
+    Python before 3.11 ignores ``PYTHONSAFEPATH``, so the start folder alone must be enough.
+    """
+    installed = tmp_path / "installed"
+    project = tmp_path / "project"
+    for root in (installed, project):
+        folder = root / "azure" / "cli"
+        folder.mkdir(parents=True)
+        (folder / "__main__.py").write_text(
+            f"import json, os\nprint(json.dumps({{'ran': {root.name!r}, 'cwd': os.getcwd()}}))\n"
+        )
+    az = tmp_path / "az"
+    az.write_text(f"#!/bin/sh\nPYTHONPATH='{installed}' exec '{sys.executable}' -m azure.cli\n")
+    az.chmod(0o755)
+    monkeypatch.chdir(project)
+    env = cloud.cloud_env("azure", {"PATH": "/usr/bin:/bin"}, home=tmp_path)
+    if not safe_path:
+        env.pop("PYTHONSAFEPATH", None)
+    scope = cloud.select_scope(_policy(), "azure", SUB)
+    assert STARTS[start](str(az), env, scope) == {"ran": "installed", "cwd": "/"}
 
 
 # --------------------------------------------------------------------------- #
