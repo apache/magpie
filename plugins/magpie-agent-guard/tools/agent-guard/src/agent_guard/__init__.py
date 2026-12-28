@@ -220,6 +220,14 @@ _REDIRECTION_PREFIX_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:<<?|
 _REDIRECTION_RE = re.compile(
     r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:&>>?|>&|<&|>>?\|?|<>|<<<|<)(?P<target>[^<>&|].*)?", re.DOTALL
 )
+# What a shell skips in front of a command name: the same, but for a process
+# substitution (`<()git` is a name bash builds), or a heredoc's operator with its
+# delimiter, as the lexer joins them (`<<E`, `3<<-E`).
+_SKIPPED_REDIRECTION_RE = re.compile(
+    r"(?![<>]\()" + _REDIRECTION_RE.pattern.replace("|<<<|", "|<<<|<<(?=[^<])|"), _REDIRECTION_RE.flags
+)
+# The descriptor a redirection may start with, as written.
+_DESCRIPTOR_RE = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 # `env` options (GNU coreutils and BSD): flags without a value, long options
 # whose value is optional (`--default-signal[=SIG]`), and — handled in
@@ -325,6 +333,34 @@ def _names_guarded(text: str) -> bool:
     return bool(_GUARDED_NAME_RE.search(_QUOTING_RE.sub("", text)))
 
 
+# What the shell replaces in a word, as far as the text it leaves in its place
+# cannot be known: an expansion, a brace list, or a glob.
+_REPLACED_RE = re.compile(r"\$\w+|\$[@*#?$!-]|\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`|\{[^}]*\}|\[[^\]]*\]|[*?]")
+
+
+def _may_build_guarded(args: list[str]) -> bool:
+    """Whether the program a launcher starts, the first word of ``args`` after
+    its options, is one the shell may turn into ``git`` or ``gh``
+    (``g{i..i}t``, ``/usr/bin/gi?``, ``$CMD``). The launcher's options are not
+    known here, so the word after an option may be its value: that one counts
+    only when it has letters of the name (``-p "$PID"`` does not)."""
+    after_option = False
+    for word in args:
+        if word.startswith("-"):
+            after_option = True
+            continue
+        name = os.path.basename("".join(word.split(maxsplit=1)[:1]))
+        parts = _REPLACED_RE.split(name)
+        if len(parts) > 1 and (any(parts) or not after_option):
+            pattern = re.compile(".*".join(map(re.escape, parts)), re.IGNORECASE)
+            if pattern.fullmatch("git") or pattern.fullmatch("gh"):
+                return True
+        if not after_option:
+            return False
+        after_option = False
+    return False
+
+
 def _truthy(val: str | None) -> bool:
     return val not in (None, "", "0", "false", "False")
 
@@ -339,7 +375,7 @@ def _drop_redirections(args: list[str]) -> list[str]:
     quoted word that only looks like a redirection (`env '>x' git …`, which
     runs `>x`): dropping it makes the guards read further, never less.
     """
-    while args and (m := _REDIRECTION_RE.fullmatch(args[0])):
+    while args and (m := _SKIPPED_REDIRECTION_RE.fullmatch(args[0])):
         del args[: 1 if m.group("target") else 2]
     return args
 
@@ -664,7 +700,7 @@ class Segment:
         for _ in range(_UNWRAP_LIMIT):
             before = argv
             argv = self._unwrap(argv)
-            while argv and (m := _REDIRECTION_RE.fullmatch(argv[0])):
+            while argv and (m := _SKIPPED_REDIRECTION_RE.fullmatch(argv[0])):
                 # a wrapper's own redirections (`exec 3>&1`, `nohup >log env git …`)
                 argv = argv[1 if m.group("target") else 2 :]
             if argv == before or self.unparsed:
@@ -729,7 +765,7 @@ class Segment:
                 i += 1
             elif _ELEMENT_ASSIGNMENT_RE.fullmatch(tokens[i]):
                 i += 1  # `m[git]=1`, `x+=1`: no environment entry of its own
-            elif m := _REDIRECTION_RE.fullmatch(tokens[i]):
+            elif m := _SKIPPED_REDIRECTION_RE.fullmatch(tokens[i]):
                 # `> file` takes the next word as its target; `>file`, `2>&1` do not
                 i += 1 if m.group("target") else 2
             else:
@@ -756,7 +792,7 @@ class Segment:
             if steps > _UNWRAP_LIMIT:
                 self.unparsed = True
                 return argv
-            if _REDIRECTION_RE.fullmatch(argv[0]):
+            if _SKIPPED_REDIRECTION_RE.fullmatch(argv[0]):
                 # `timeout 5 >/tmp/timeout git …`: never read as a wrapper by its path
                 argv = _drop_redirections(list(argv))
                 continue
@@ -824,7 +860,7 @@ class Segment:
                 self.wrapped = True
                 argv = self._take_assignments(inner) if head == "sudo" else inner
             elif head in _OPAQUE_LAUNCHERS:
-                self.unparsed = _names_guarded(" ".join(argv[1:]))
+                self.unparsed = _names_guarded(" ".join(argv[1:])) or _may_build_guarded(argv[1:])
                 return argv
             elif head == "[[" and "]]" in argv[:-1]:
                 # zsh's short form: `if [[ -n $x ]] git push`
@@ -958,7 +994,8 @@ def _heredoc_word(line: str, i: int) -> tuple[str, bool, int] | None:
     """The heredoc delimiter starting at ``line[i]``, as bash reads it: the
     whole word up to the next metacharacter, after quote removal. Returns
     ``(delimiter, quoted, end)``, or None for a word this parser does not
-    reproduce (empty, unclosed, or holding an expansion)."""
+    reproduce (empty, unclosed, holding an expansion, or starting with an
+    operator character, which would lengthen the ``<<`` in its token)."""
     word: list[str] = []
     quoted = False
     n = len(line)
@@ -982,9 +1019,29 @@ def _heredoc_word(line: str, i: int) -> tuple[str, bool, int] | None:
             i += 1
             continue
         quoted = True
-    if not word:
+    delim = "".join(word)
+    if not delim or delim[0] in "<>&|":
         return None
-    return "".join(word), quoted, i
+    return delim, quoted, i
+
+
+def _continued(line: str) -> bool:
+    """Whether ``line`` ends in a backslash that no other one escapes."""
+    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
+
+
+def _heredoc_ends(parts: list[str], delim: str, strip_tabs: bool) -> bool:
+    """Whether the line of a heredoc's body written as ``parts``, which line
+    continuations joined, is its closing delimiter. Raises ValueError where the
+    shells differ: after ``<<-`` bash drops the tabs in front of the joined
+    line, zsh those in front of its first part."""
+    line = "".join(parts)
+    if not strip_tabs:
+        return line == delim
+    ends = line.lstrip("\t") == delim
+    if ends != (parts[0].lstrip("\t") + "".join(parts[1:]) == delim):
+        raise ValueError("a heredoc delimiter bash and zsh read differently")
+    return ends
 
 
 def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str | None, str] | None:
@@ -1106,10 +1163,21 @@ def _strip_heredoc_bodies(command: str) -> str:
     guarded = False
     all_sinks = True
     body: list[str] = []
+    parts: list[str] = []
     for line in command.split("\n"):
         if pending:
             delim, strip_tabs, quoted = pending[0]
-            if (line.lstrip("\t") if strip_tabs else line) == delim:
+            if not quoted and _continued(line):
+                # the shells join it with the next one, delimiter or not
+                parts.append(line[:-1])
+                continue
+            parts.append(line)
+            try:
+                ends = _heredoc_ends(parts, delim, strip_tabs)
+            except ValueError:
+                return command
+            line, parts = "".join(parts), []
+            if ends:
                 pending.pop(0)
                 text = "\n".join(body)
                 all_sinks = all_sinks and sink
@@ -1176,10 +1244,10 @@ _SUBSCRIPT_OPEN_RE = re.compile(r"\w\[")
 # expansion does not close it.
 _SUBSCRIPT_STEP_RE = re.compile(r"[\[\]'\"\\]|\$\{")
 # A command line that expands the value of a variable again (`${x@P}`, zsh's
-# `${(e)x}`, a prompt), or puts one in a subscript (`let "a[$x]=1"`). Matched
-# with the quoting removed.
+# `${(e)x}`, a prompt) or a word list (`compgen -W`), or puts one in a subscript
+# (`let "a[$x]=1"`). Matched with the quoting removed.
 _REEXPANDS_RE = re.compile(
-    r"@P\}|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
+    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
     r"|\w\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\$[\w{]"
 )
 _VARIABLE_RE = re.compile(r"\$[\w{@*]")
@@ -1192,13 +1260,27 @@ class _Command:
     bodies of the heredocs it opens (data on its stdin, kept for the scans of
     ``Segment.raw``)."""
 
-    __slots__ = ("after", "before", "bodies", "next_sep", "scope", "sep", "sources", "tokens", "top_level")
+    __slots__ = (
+        "after",
+        "before",
+        "bodies",
+        "glued",
+        "next_sep",
+        "scope",
+        "sep",
+        "sources",
+        "tokens",
+        "top_level",
+    )
 
     def __init__(self) -> None:
         self.tokens: list[str] = []
         #: Each token as written, quotes and expansions included.
         self.sources: list[str] = []
         self.bodies: list[str] = []
+        #: The indices of the tokens written right after a `>&-` / `<&-`, a word
+        #: of their own in bash and part of the redirection in zsh.
+        self.glued: list[int] = []
         self.top_level: bool = False
         self.sep: str = ""
         self.next_sep: str = ""
@@ -1207,6 +1289,16 @@ class _Command:
         self.scope: tuple[int, ...] = ()
         self.before: str = ""
         self.after: str = ""
+
+    def without_glued(self) -> _Command:
+        """This command as zsh reads it (see ``glued``)."""
+        other = _Command()
+        for name in self.__slots__:
+            setattr(other, name, getattr(self, name))
+        other.tokens = [tok for k, tok in enumerate(self.tokens) if k not in self.glued]
+        other.sources = [src for k, src in enumerate(self.sources) if k not in self.glued]
+        other.glued = []
+        return other
 
 
 _SCOPE_IDS = itertools.count(1)
@@ -1279,6 +1371,13 @@ class _Lexer:
         # patterns are words, not a command: they are dropped at the
         # pattern list's `)`. Their substitutions are read as commands as always.
         cases: list[list] = []
+        # Groups open here, and whether the last word closed one. zsh ends a
+        # group at any `}` of its own (`{ git push }`), where bash reads an
+        # argument unless it stands where a command starts.
+        groups = 0
+        closed = False
+        # the next word is written right after a `>&-`
+        glued = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1287,7 +1386,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined
+            nonlocal cur, last_top, next_sep, last, joined, closed
+            closed = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1309,26 +1409,36 @@ class _Lexer:
                 next_sep = sep_after
 
         def end_word() -> None:
-            nonlocal word
+            nonlocal word, groups, closed, glued
             if word is None:
                 return
             tok, source = "".join(word), text[word_start:i]
             word = None
             if self.marks > word_marks and _COMMAND_SUBSTITUTION_RE.search(tok):
                 self.literals.append(tok)
+            was_glued, glued = glued, False
+            if closed and source != "}" and not _continues_redirection(cur.tokens, source):
+                if cur.tokens or source == "{" or source not in _RESERVED_WORDS:
+                    # `{ … } always { … }`, `if { … } { … }`: zsh starts a command
+                    raise ValueError("a word after a `}` that bash and zsh read differently")
+                closed = False  # `if { …; } then`
             if source == "{" and _group_opens(cur.tokens):
                 # a group in command position (`{ git push; }`, `function f {`)
                 flush()
+                groups += 1
                 return
-            if source == "}" and not cur.tokens:
-                # a group's closer, right after a control operator or newline
-                return
+            if source == "}":
+                closed = groups > 0
+                groups = max(0, groups - 1)
+                if not cur.tokens:
+                    # a group's closer, right after a control operator or newline
+                    return
             names_variable = cur.tokens[-1:] in (["for"], ["select"], ["foreach"], ["function"])
             if source == "case" and closer is not None and not names_variable:
                 # a `case` pattern's `)` would close this construct early
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
-            in_command_position = all(t in _RESERVED_WORDS for t in cur.tokens)
+            in_command_position = _command_start(cur.tokens)[1]
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
@@ -1346,6 +1456,8 @@ class _Lexer:
                 cases.pop()
             elif source == "case" and state != "pattern" and in_command_position and not names_variable:
                 cases.append(["subject", 0])
+            if was_glued:
+                cur.glued.append(len(cur.tokens))
             cur.tokens.append(tok)
             cur.sources.append(source)
 
@@ -1473,7 +1585,7 @@ class _Lexer:
                     and not all(
                         tok in _RESERVED_WORDS
                         or _ASSIGNMENT_RE.fullmatch(tok)
-                        or _REDIRECTION_RE.fullmatch(tok)
+                        or _SKIPPED_REDIRECTION_RE.fullmatch(tok)
                         for tok in cur.tokens
                     )
                 ):
@@ -1491,7 +1603,14 @@ class _Lexer:
                 and _REDIRECTION_PREFIX_RE.fullmatch(text[word_start:i].replace("\\\n", "")) is not None
             )
             if not continued and text.startswith("<<", i) and not text.startswith("<<<", i):
-                end_word()
+                fd = "" if word is None else text[word_start:i]
+                if _DESCRIPTOR_RE.fullmatch(fd.replace("\\\n", "")):
+                    # `3<<E`: the descriptor belongs to the operator
+                    word = None
+                    glued = False
+                else:
+                    fd = ""
+                    end_word()
                 j = i + 2
                 strip_tabs = text.startswith("-", j)
                 if strip_tabs:
@@ -1503,8 +1622,9 @@ class _Lexer:
                 if found is None:
                     raise ValueError("a heredoc delimiter this parser does not read")
                 delim, quoted, i = found
-                cur.tokens.append("<<" + ("-" if strip_tabs else "") + delim)
-                cur.sources.append(cur.tokens[-1])
+                operator = "<<" + ("-" if strip_tabs else "") + delim
+                cur.tokens.append(fd.replace("\\\n", "") + operator)
+                cur.sources.append(fd + operator)
                 pending.append((delim, strip_tabs, quoted, cur))
                 continue
             if not continued and text.startswith("<<<", i):
@@ -1527,7 +1647,8 @@ class _Lexer:
                 if c == "&" and after_redirect:
                     # bash reads a `-` after `>&` / `<&`, blanks or line
                     # continuations between, as the close it names and
-                    # starts a new word after it (`>&--t` is `>&-` and `-t`)
+                    # starts a new word after it (`>&--t` is `>&-` and `-t`),
+                    # where zsh reads on (see `_Command.glued`)
                     j = i + 1
                     while j < n and (text[j] in " \t" or text.startswith("\\\n", j)):
                         j += 2 if text[j] == "\\" else 1
@@ -1535,6 +1656,11 @@ class _Lexer:
                         add("&-")
                         i = j + 1
                         end_word()
+                        while text.startswith("\\\n", i):
+                            i += 2
+                        if text.startswith("#", i):
+                            raise ValueError("a `#` that starts a comment in bash and none in zsh")
+                        glued = i < n and text[i] not in _SHELL_META and text[i] != "\n"
                         continue
                 if c == "&" and not after_redirect and text.startswith(">", i + 1):
                     # `&>` takes no descriptor: it ends the word before it
@@ -1790,18 +1916,35 @@ class _Lexer:
         another; return the index after the last delimiter line."""
         text, n = self.text, self.n
         for delim, strip_tabs, quoted, target in pending:
+            start = end = i
             lines: list[str] = []
+            parts: list[str] = []
             while i < n:
                 nl = text.find("\n", i)
                 line = text[i:] if nl < 0 else text[i:nl]
                 i = n if nl < 0 else nl + 1
-                if (line.lstrip("\t") if strip_tabs else line) == delim:
+                if not quoted and nl >= 0 and _continued(line):
+                    # the shells join it with the next one, delimiter or not
+                    parts.append(line[:-1])
+                    continue
+                parts.append(line)
+                if _heredoc_ends(parts, delim, strip_tabs):
                     break
-                lines.append(line)
+                lines.append("".join(parts))
+                parts = []
+                end = i
+            else:
+                if parts:
+                    lines.append("".join(parts))
+                    end = i
             body = "\n".join(lines)
             target.bodies.append(body)
             if not quoted:
                 self._body_substitutions(body, depth)
+                written = text[start:end].removesuffix("\n")
+                if written != body:
+                    # dash keeps the line breaks inside a substitution
+                    self._body_substitutions(written, depth)
             if _guarded_word(body) and (
                 self.run_bodies or target.scope or target.after in ("|", "|&") or not _is_sink_command(target)
             ):
@@ -1931,6 +2074,30 @@ _ANSI_C_NUMERIC = {
 _ANSI_C_OCTAL = re.compile(r"[0-7]{1,3}")
 
 
+def _command_start(tokens: list[str]) -> tuple[int, bool]:
+    """The index in ``tokens`` after the reserved words a command opens with,
+    and whether a reserved word would still be read as one after ``tokens``.
+    zsh takes redirections in front of one (``>log while git push; do``)."""
+    start = i = 0
+    while i < len(tokens):
+        if tokens[i] in _RESERVED_WORDS:
+            start = i = i + 1
+        elif m := _SKIPPED_REDIRECTION_RE.fullmatch(tokens[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            return start, False
+    return start, i == len(tokens)
+
+
+def _continues_redirection(tokens: list[str], source: str) -> bool:
+    """Whether the word written ``source`` after ``tokens`` is a redirection or
+    the target of the one before it."""
+    if _REDIRECTION_SOURCE_RE.match(source.replace("\\\n", "")):
+        return True
+    m = _REDIRECTION_RE.fullmatch(tokens[-1]) if tokens else None
+    return m is not None and not m.group("target")
+
+
 def _group_opens(tokens: list[str]) -> bool:
     """Whether a ``{`` read after ``tokens`` opens a group: in command position
     (only reserved words before it), or as a function's body after
@@ -1941,7 +2108,7 @@ def _group_opens(tokens: list[str]) -> bool:
     while i < n:
         tok = tokens[i]
         if tok == "function":
-            return i == n - 2
+            return i <= n - 2  # zsh takes several names
         if tok == "time":
             i += 1
             while i < n and tokens[i] in ("-p", "--"):
@@ -1951,9 +2118,11 @@ def _group_opens(tokens: list[str]) -> bool:
             return n - (i + 1) <= 1
         elif tok in _RESERVED_WORDS:
             i += 1
+        elif m := _SKIPPED_REDIRECTION_RE.fullmatch(tok):
+            i += 1 if m.group("target") else 2
         else:
             return False
-    return True
+    return i == n
 
 
 def _ansi_c_string(text: str, i: int) -> tuple[str, int]:
@@ -2137,11 +2306,8 @@ def _unconditional_ssh_sock_states(
     ctrl_depth = 0
     states: list[str | None] = []
     for cmd in commands:
-        start = 0
-        reserved: list[str] = []
-        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
-            reserved.append(cmd.tokens[start])
-            start += 1
+        start = _command_start(cmd.tokens)[0]
+        reserved = cmd.tokens[:start]
         if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
             ctrl_depth += 1
         tokens = cmd.tokens[start:]
@@ -2260,11 +2426,8 @@ def _unconditional_docker_buildkit_states(
     ctrl_depth = 0
     states: list[str | None] = []
     for cmd in commands:
-        start = 0
-        reserved: list[str] = []
-        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
-            reserved.append(cmd.tokens[start])
-            start += 1
+        start = _command_start(cmd.tokens)[0]
+        reserved = cmd.tokens[:start]
         if any(tok in _CTRL_OPEN_WORDS for tok in reserved):
             ctrl_depth += 1
         tokens = cmd.tokens[start:]
@@ -2367,9 +2530,7 @@ def _command_dirs(
             while outer not in here:
                 outer = outer[:-1]
             here[scope] = here[outer]
-        start = 0
-        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
-            start += 1
+        start = _command_start(cmd.tokens)[0]
         reserved = cmd.tokens[:start]
         depth[scope] = depth.get(scope, 0) + sum(tok in _CTRL_OPEN_WORDS and tok != "{" for tok in reserved)
         if cmd.before != "&&" and scope in stopped:
@@ -2419,7 +2580,11 @@ def split_segments(
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
         run_bodies = _strip_heredoc_bodies(command) == command
-        commands = _read_commands(command, run_bodies)
+        commands = [
+            one
+            for cmd in _read_commands(command, run_bodies)
+            for one in ([cmd.without_glued(), cmd] if cmd.glued else [cmd])
+        ]
     except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
@@ -2443,13 +2608,12 @@ def split_segments(
     # what the commands so far may pass to a shell further on, and whether one
     # of them is piped into the rest of the line
     fed: list[str] = []
+    written: list[str] = []
     piped = built = False
     for number, (cmd, ssh_state, buildkit_state, dirs) in enumerate(
         zip(commands, ssh_states, buildkit_states, command_dirs, strict=True)
     ):
-        start = 0
-        while start < len(cmd.tokens) and cmd.tokens[start] in _RESERVED_WORDS:
-            start += 1
+        start = _command_start(cmd.tokens)[0]
         tokens = cmd.tokens[start:]
         if not tokens:
             continue
@@ -2485,7 +2649,11 @@ def split_segments(
         ) and (built or any(_names_guarded(text) for text in fed)):
             # `echo 'git push' | bash`: the text is run, and only a shell knows how
             seg.unparsed = True
+        scripts = [body for body in cmd.bodies if not _guarded_word(body)] if _runs_stdin(seg) else []
+        if _runs_stdin(seg) and (piped or any("<(" in tok for tok in tokens)):
+            scripts += written
         fed.append(_fed_text(tokens, cmd.bodies))
+        written += _written_texts(seg, cmd.bodies)
         if cmd.after in ("|", "|&"):
             piped = True
             built = built or (
@@ -2493,6 +2661,8 @@ def split_segments(
                 and any(re.search(r"[$`]", tok) for tok in seg.argv[1:])
             )
         segments.extend(_shell_segments(seg, _depth))
+        for script in scripts:
+            segments.extend(_script_segments(seg, script, _depth))
     return segments
 
 
@@ -2837,7 +3007,8 @@ def _shell_script(argv: list[str]) -> str | None:
     """The command line ``argv`` hands to a shell: the ``<string>`` of
     ``bash|sh|zsh [options] -c <string> …``, the arguments of ``eval`` (joined
     by spaces, as bash joins them), the action of ``trap``, and the command
-    string of ``emulate``, ``su``, ``script`` and ``watch``. None when ``argv``
+    string of ``emulate``, ``su``, ``script``, ``watch``, ``compgen`` and
+    ``mapfile``. None when ``argv``
     is not such a call (a script, an interactive shell)."""
     args = _eval_args(argv)
     if args is not None:
@@ -2855,6 +3026,8 @@ def _shell_script(argv: list[str]) -> str | None:
         return args[0] if len(args) > 1 and args[0] else None
     if argv[0] in ("emulate", "su", "script"):
         return _option_script(args, "-c", "--command") or None
+    if argv[0] in ("compgen", "mapfile", "readarray"):
+        return _option_script(args, "-C", "-C") or None
     if argv[0] == "watch":
         return " ".join(_WATCH_OPTIONS.inner(args) or args) or None
     return None
@@ -2866,7 +3039,8 @@ def _started_commands(argv: list[str]) -> list[list[str]]:
     each as its words."""
     if argv and argv[0] in _PROJECT_RUNNERS:
         command = _project_runner_command(argv)
-        return [command] if command and _names_guarded(" ".join(command[1:])) else []
+        words = " ".join(command[1:]) if command else ""
+        return [command] if command and (_names_guarded(words) or _EXPANSION_RE.search(words)) else []
     if argv[:1] == ["script"]:
         inner = _SCRIPT_OPTIONS.inner(argv[1:])
         return (
@@ -3058,13 +3232,48 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
     return out
 
 
+def _builds_a_name(script: str, depth: int) -> bool:
+    """Whether a command in ``script``, or in one it hands to a shell in turn,
+    has a name the guards cannot see: built by a glob or a brace list."""
+    if not _EXPANSION_RE.search(script):
+        return False
+    return depth >= _LEX_DEPTH or any(
+        one.untokenised or one.unparsed or _built_name(one) for one in split_segments(script, depth + 1)
+    )
+
+
+def _built_name(seg: Segment) -> bool:
+    """Whether the name of ``seg``'s command is anything but literal."""
+    return bool(seg.head) and not _LITERAL_HEAD_RE.fullmatch(seg.head) and seg.head not in ("[", "[[")
+
+
+# Commands that write out the text they are given.
+_TEXT_WRITERS = frozenset({"echo", "printf", "print"})
+# A redirection of the standard output to a file.
+_TO_FILE_RE = re.compile(r"1?>>?\|?(?!&)")
+
+
+def _written_texts(seg: Segment, bodies: list[str]) -> list[str]:
+    """The texts ``seg`` writes to its standard output as it gets them: what
+    feeds a ``cat`` / ``tee``, and the arguments of an ``echo``. A heredoc body
+    naming a guarded head is left out, since the lexer reads it as commands."""
+    if not seg.argv or any(_TO_FILE_RE.match(seg.argv[k]) for k in seg.redirections or ()):
+        return []
+    if seg.argv[0] in _TEXT_WRITERS:
+        words = [seg.argv[k] for k in _argument_indices(seg.argv, seg.redirections)][1:]
+        return [" ".join(words).replace("\\n", "\n")]
+    if seg.argv[0] in ("cat", "tee"):
+        return [*(body for body in bodies if not _guarded_word(body)), *_here_strings(seg)]
+    return []
+
+
 def _script_segments(
     seg: Segment, script: str, depth: int, dirs: tuple[str, ...] | Literal[False] | None = False
 ) -> list[Segment]:
     """The segments of ``script``, which ``seg`` hands to a shell, in the
     directories ``seg`` itself starts in unless ``dirs`` gives others."""
     if depth >= _SHELL_DEPTH:
-        if _guarded_word(script) or re.search(r"[$`]", script):
+        if _guarded_word(script) or re.search(r"[$`]", script) or _builds_a_name(script, depth):
             seg.unparsed = True
         return []
     if "SSH_AUTH_SOCK" in seg.env:
@@ -6914,12 +7123,7 @@ def dispatch(
             continue
         # Before the `uv` rule, which is keyed on the basename: `${CMD}/uv` has
         # the basename `uv`, yet the shell splits `$CMD` into words and may run `git`.
-        if (
-            seg.head
-            and not _LITERAL_HEAD_RE.fullmatch(seg.head)
-            and seg.head not in ("[", "[[")
-            and not seg.override()
-        ):
+        if _built_name(seg) and not seg.override():
             return (
                 "agent-guard[expansion]: this command's name is built by an expansion or a glob "
                 f"(`{seg.head}`), so the guards cannot see which command runs. "

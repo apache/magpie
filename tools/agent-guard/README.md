@@ -241,6 +241,10 @@ so on a `git` or `gh` command such a redirection is refused as unparsable.
 After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
 not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
 where zsh reads one redirection to a file.
+The command is checked with that word and without it, and a `#` there, a comment in bash only, is unparsable.
+zsh also ends a group at a `}` that is an argument in bash (`{ git status }`):
+a word after such a `}` (`{ … } always { … }`, `if { … } { … }`) is unparsable, a redirection aside.
+zsh takes redirections in front of a reserved word (`>log while git push; do …`), so the word after them is skipped as one.
 zsh's numeric glob (`<->`, `<1-9>`) continues its word,
 where bash reads two redirections (`a<->b` is `a`, `<-` and `>b`):
 the word before it ends as bash reads it, unless that word is a descriptor
@@ -251,8 +255,9 @@ In a command name the glob stays, as zsh reads it, so the name is no literal one
 A shell's `-c` string (`bash -c "…"`, `sh -c '…'`, `zsh -lc "…"`), or the joined arguments of `eval` (after one `--`; also behind any chain of `builtin`, `command`, `--` and `-p`; an option anywhere else in front of the string is refused), is split
 and checked like a command line of its own, and inherits the inline
 assignments written before the shell. That goes one level deep: a `-c` string
-inside a `-c` string that names `git` or `gh`, or holds an expansion, is refused (`agent-guard[wrapper]`).
-A here-string on a shell's standard input is read the same way.
+inside a `-c` string that names `git` or `gh`, holds an expansion, or runs a command whose name a glob or a brace list builds, is refused (`agent-guard[wrapper]`).
+A here-string or a heredoc on a shell's standard input is read the same way,
+and so is the text a `cat`, `tee`, `echo` or `printf` earlier on the line pipes into a shell unchanged.
 A shell, `source` or `.` that runs what a pipe or a `<( … )` gives it is refused
 when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion;
 a download piped into a shell is not something the guards can read, and passes.
@@ -289,7 +294,7 @@ the commands in its clauses, and the substitutions in its subject and patterns, 
 That check runs before the `uv` rule, which is keyed on the basename:
 `${CMD}/uv` has the basename `uv`, yet the shell splits `$CMD` into words.
 Redirections written before the command name (`>/dev/null git …`, `2>&1 git …`,
-`exec 3>&1`) are skipped, as leading `NAME=value` assignments are, so the
+`3<<EOF git …`, `exec 3>&1`) are skipped, as leading `NAME=value` assignments are, so the
 command after them is the one checked.
 So are redirections between a wrapper's options (`env 2>/dev/null -i git …`),
 since bash drops a redirection wherever it stands.
@@ -314,6 +319,8 @@ A `<<` inside quotes, a `#` comment, arithmetic (`$((…))`, `$[…]`) or a
 `${…}` expansion opens no heredoc, so the lines after it are read as commands,
 as bash reads them. The delimiter is the whole word after quote removal
 (`E"O"F` is `EOF`); a delimiter holding `$` or a backtick is not stripped.
+Under an unquoted delimiter, a line of the body that ends in a backslash is joined with the next,
+so the closing delimiter may be spelled over two lines, and a delimiter right after such a line closes nothing.
 The guard reads one command string, so a `cat` heredoc that writes a script
 which a later command runs is beyond it: the agent could write that file with
 its own file tools just as well.
