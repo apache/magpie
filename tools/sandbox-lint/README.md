@@ -231,7 +231,13 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      too, since each can run a project's build backend. No bare `Bash` allow; no `permissions.defaultMode: bypassPermissions`;
      `permissions.disableBypassPermissionsMode` set to `"disable"`, so `--dangerously-skip-permissions` cannot switch every prompt off;
      no `*` in `sandbox.network.allowedDomains`;
-     no allow rule for every `gh` command (`Bash(gh *)`);
+     no allow rule that leaves the `gh` command open, by name or by path,
+     quoted or not, in any case and with or without `.exe`:
+     every command (`Bash(gh *)`), or a group that has writing subcommands
+     (`Bash(gh pr *)`, `Bash(gh repo deploy-key *)`), so name the subcommand (`Bash(gh pr view *)`);
+     a command with nothing but reads (`Bash(gh search *)`) may stay open,
+     and a name the check does not know, an extension or alias included, counts as a group,
+     as does `gh extension exec`; no `gh` allow rule with an unbalanced quote;
      and neither `disableAllHooks` nor `sandbox.enableWeakerNestedSandbox` set.
    - Every `sandbox.excludedCommands` entry, in any layer, is on the
      exclusion allowlist (`EXCLUDED_COMMAND_ALLOWLIST`: `gh *`, `roborev *`,

@@ -794,7 +794,7 @@ See `docs/adapters/harnesses/junie.md`.
   a leading run of slashes, so `~/./.ssh` or `~//.ssh` is caught (#2406),
   and an entry with a `..` segment is refused rather than resolved (#2421).
   An absolute path under the home directory counts as its `~/` form, and an `allowRead` or `allowWrite` pattern that matches a credential path (`~/*`, `~/.s?h`) is refused.
-  It also refuses an allow rule for every `gh` command (`Bash(gh *)`), `disableAllHooks`, and `sandbox.enableWeakerNestedSandbox` (#3348).
+  It also refuses an allow rule for every `gh` command (`Bash(gh *)`) or for a group with writing subcommands (`Bash(gh pr *)`), by name or by path, `disableAllHooks`, and `sandbox.enableWeakerNestedSandbox` (#3348).
   Because that server runs outside the sandbox, it accepts a
   caller-supplied `credentials_path` only as a `.json` file directly in
   `~/.config/apache-magpie/` or in the directory of
