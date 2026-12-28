@@ -29,6 +29,8 @@ two-level mapping, inline lists, `#` comments — and rejects anything else with
 message naming the line, rather than guessing.
 """
 
+import contextlib
+import os
 import re
 import subprocess
 from collections.abc import Mapping
@@ -134,17 +136,40 @@ def parse(text: str, source: Path) -> ReviewConfig:
 
 
 def _tracked(path: Path, env: Mapping[str, str]) -> bool:
-    """Whether git tracks `path`; False where no repository's work tree holds it."""
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(path.parent), "ls-files", "--error-unmatch", "--", path.name],
-            capture_output=True,
-            env=dict(env),
-            check=False,
-        )
-    except OSError:
+    """Whether git tracks `path`; False where no repository's work tree holds it.
+
+    A file system that ignores letter case opens a tracked `Adversarial-Review.md`
+    as `path`, so every tracked name is compared as a file, not as text.
+    """
+
+    def git(*args: str) -> str | None:
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(path.parent), *args], capture_output=True, env=dict(env), check=False
+            )
+        except OSError:
+            return None
+        return os.fsdecode(proc.stdout) if proc.returncode == 0 else None
+
+    if git("ls-files", "--error-unmatch", "--", path.name) is not None:
+        return True
+    top = git("rev-parse", "--show-toplevel")
+    prefix = git("rev-parse", "--show-prefix")
+    if top is None or prefix is None:
         return False
-    return proc.returncode == 0
+    # From the top: git compares the part of a pathspec it adds itself with letter case.
+    names = git(
+        "ls-files",
+        "--full-name",
+        "-z",
+        "--",
+        f":(top,icase,literal){prefix.removesuffix(chr(10))}{path.name}",
+    )
+    for name in filter(None, (names or "").split("\0")):
+        with contextlib.suppress(OSError):
+            if os.path.samefile(Path(top.removesuffix("\n")) / name, path):
+                return True
+    return False
 
 
 def resolve(project_root: Path, env: Mapping[str, str]) -> ReviewConfig:
