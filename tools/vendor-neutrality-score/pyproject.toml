@@ -60,4 +60,5 @@ reads = [
   "plugins/*/skills/*/SKILL.md",
   "skills/*/SKILL.md",
   "tools/*/README.md",
+  "tools/hook-manager/registry.json",
 ]

@@ -34,6 +34,9 @@ else, so the same tree always yields the same score:
     of ``partial`` / ``partial-read-only`` marks a foundation that
     implements only part of its contracts; it is reported but never
     counted as a backend vendor.
+    ``tools/hook-manager/registry.json`` adds the registered hook-manager
+    adapters as separate implementations; the hook-manager README itself
+    remains an interface and is never counted as a backend.
 2.  ``skills/*/SKILL.md`` — the ``organization:`` frontmatter field
     (declared org scope) plus the skill body (scanned for the concrete
     backends it names).
@@ -326,7 +329,7 @@ def _parse_capabilities(raw: str) -> tuple[str, ...]:
 
 
 def load_tools(repo_root: Path) -> list[ToolMeta]:
-    """Read every ``tools/*/README.md`` that declares a ``contract:*`` capability."""
+    """Read contract metadata from tool READMEs and registered hook-manager adapters."""
     tools: list[ToolMeta] = []
     for readme in sorted((repo_root / "tools").glob("*/README.md")):
         text = readme.read_text(encoding="utf-8")
@@ -374,7 +377,41 @@ def load_tools(repo_root: Path) -> list[ToolMeta]:
                 coverage=coverage,
             )
         )
+    tools.extend(_load_hook_manager_adapters(repo_root))
     return tools
+
+
+def _load_hook_manager_adapters(repo_root: Path) -> list[ToolMeta]:
+    """Load each registered hook-manager adapter as one backend implementation.
+
+    The registry is optional for scorer fixtures and older trees. Each adapter
+    key identifies a distinct upstream implementation and is used as its vendor
+    label, preserving the normal distinct-vendor scoring rule.
+    """
+    registry = repo_root / "tools" / "hook-manager" / "registry.json"
+    if not registry.is_file():
+        return []
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    adapters = data.get("adapters") if isinstance(data, dict) else None
+    if not isinstance(adapters, dict):
+        raise ValueError(f"{registry}: expected an 'adapters' object")
+    results: list[ToolMeta] = []
+    for name, definition in sorted(adapters.items()):
+        if not name.strip() or "+" in name:
+            raise ValueError(
+                f"{registry}: adapter names must be non-empty strings without '+'"
+            )
+        if not isinstance(definition, dict):
+            raise ValueError(f"{registry}: adapter '{name}' must be an object")
+        results.append(
+            ToolMeta(
+                name=f"hook-manager/{name}",
+                contracts=("contract:hook-manager",),
+                kind=IMPLEMENTATION,
+                vendor=name,
+            )
+        )
+    return results
 
 
 def _split_frontmatter(text: str) -> tuple[str, str]:

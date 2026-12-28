@@ -123,6 +123,107 @@ def test_load_tools_unknown_coverage_raises(tmp_path) -> None:
         vns.load_tools(tmp_path)
 
 
+def _write_hook_manager_registry(root: Path, adapters: list[str]) -> None:
+    registry = root / "tools" / "hook-manager" / "registry.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    registry.write_text(
+        json.dumps({"adapters": {name: {} for name in adapters}}), encoding="utf-8"
+    )
+
+
+def _write_hook_manager_interface(root: Path) -> None:
+    readme = root / "tools" / "hook-manager" / "README.md"
+    readme.parent.mkdir(parents=True, exist_ok=True)
+    readme.write_text(
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        "**Kind:** interface\n**Vendor:** agnostic\n",
+        encoding="utf-8",
+    )
+
+
+def test_hook_manager_registry_adapters_count_as_implementations(tmp_path) -> None:
+    _write_hook_manager_interface(tmp_path)
+    _write_hook_manager_registry(tmp_path, ["prek", "pre-commit", "lefthook"])
+
+    tools = vns.load_tools(tmp_path)
+    result = _result(vns.score_contracts(tools), "contract:hook-manager")
+
+    assert result.interfaces == ["hook-manager"]
+    assert [tool.name for tool in result.implementations] == [
+        "hook-manager/lefthook",
+        "hook-manager/pre-commit",
+        "hook-manager/prek",
+    ]
+    assert result.vendors == ["lefthook", "pre-commit", "prek"]
+    assert result.green is True
+
+
+def test_hook_manager_interface_alone_is_not_a_backend(tmp_path) -> None:
+    _write_hook_manager_interface(tmp_path)
+    _write_hook_manager_registry(tmp_path, [])
+
+    result = _result(vns.score_contracts(vns.load_tools(tmp_path)), "contract:hook-manager")
+
+    assert result.interfaces == ["hook-manager"]
+    assert result.implementations == []
+    assert result.vendors == []
+    assert result.green is False
+    assert result.basis == "no backend implemented yet"
+
+
+def test_missing_hook_manager_registry_adds_no_implementations(tmp_path) -> None:
+    _write_hook_manager_interface(tmp_path)
+
+    result = _result(vns.score_contracts(vns.load_tools(tmp_path)), "contract:hook-manager")
+
+    assert result.interfaces == ["hook-manager"]
+    assert result.implementations == []
+    assert result.vendors == []
+
+
+def test_live_hook_manager_registry_is_counted() -> None:
+    root = vns.find_repo_root()
+    names = json.loads(
+        (root / "tools" / "hook-manager" / "registry.json").read_text(encoding="utf-8")
+    )["adapters"]
+
+    result = _result(vns.score_contracts(vns.load_tools(root)), "contract:hook-manager")
+
+    assert len(names) == 10
+    assert len(result.implementations) == len(names)
+    assert len(result.vendors) == len(names)
+    assert result.green is True
+
+
+def test_hook_manager_registry_requires_an_adapters_object(tmp_path) -> None:
+    registry = tmp_path / "tools" / "hook-manager" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text('{"adapters": []}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"adapters.*object"):
+        vns.load_tools(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("adapter_name", "definition", "message"),
+    [
+        ("prek", None, "must be an object"),
+        ("one+two", {}, "adapter names"),
+    ],
+)
+def test_hook_manager_registry_rejects_invalid_adapter_entries(
+    tmp_path, adapter_name: str, definition: object, message: str
+) -> None:
+    registry = tmp_path / "tools" / "hook-manager" / "registry.json"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        json.dumps({"adapters": {adapter_name: definition}}), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match=message):
+        vns.load_tools(tmp_path)
+
+
 def test_one_tool_with_two_vendors_turns_contract_green() -> None:
     tools = [
         _tool(

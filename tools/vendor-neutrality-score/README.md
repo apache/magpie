@@ -37,8 +37,8 @@ one vendor, and is any skill locked to a vendor with no alternative?*
   dependencies). The `dev` group pulls `pytest`.
 - **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
-- **Network:** Runs fully offline; reads `tools/*/README.md` and
-  `skills/*/SKILL.md` from the local checkout.
+- **Network:** Runs fully offline; reads the local tool READMEs,
+  `tools/hook-manager/registry.json`, and skill files.
 
 ## What it reads
 
@@ -57,6 +57,10 @@ score:
    ([coverage qualifiers](../../docs/labels-and-capabilities.md#coverage-qualifiers))
    marks a foundation that implements only part of its contracts:
    it is listed in the result but never counted as a backend vendor.
+   **`tools/hook-manager/registry.json`** supplies the hook-manager
+   implementations: each registered adapter key is a distinct implementation
+   and vendor label. The `tools/hook-manager/README.md` record remains an
+   interface and does not count as a backend.
 2. **`skills/*/SKILL.md`** — the `organization:` frontmatter field plus the
    skill body, scanned for the concrete backends it names.
 3. **The policy** in `src/vendor_neutrality_score/__init__.py`
