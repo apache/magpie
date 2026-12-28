@@ -26,7 +26,7 @@
 
 Read-only client for the GitLab REST API v4.
 
-This bridge implements a `partial` read-only foundation for repository
+The `magpie-gitlab` CLI covers repository
 metadata context under `contract:source-control`, issue listing and fetching
 under `contract:tracker`, and merge request discovery, diffs, commits, and
 CI pipeline status under `contract:change-request`.
@@ -34,10 +34,15 @@ Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
 Write operations and issue/MR mutations remain out of scope for this foundation.
 
+For `contract:source-control`, use [Git in a local checkout](source-control.md) to branch, commit and push.
+The calling skill must get explicit user confirmation for each write.
+
 ## Prerequisites
 
-- **Runtime:** Python 3.14+ via `uv`.
-- **CLIs:** `uv`.
+- **Runtime:** Python 3.14+ via `uv` for the REST client.
+- **CLIs:** `uv` for the REST client, `git` for source control.
+- **Git access:** Use SSH or HTTPS for the GitLab remote.
+  Pushing requires write access to the target project or fork.
 - **Credentials / auth:** `GITLAB_TOKEN` (Personal Access Token, OAuth Bearer token)
   or `CI_JOB_TOKEN` with API access. Tokens are optional for unauthenticated reads
   on public projects.

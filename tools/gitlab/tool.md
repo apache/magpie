@@ -20,6 +20,7 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 
 | Operation | GitLab command |
 | --- | --- |
+| Branch, stage, commit, diff, fetch and push | [Git in the local checkout](source-control.md), with explicit confirmation for each write |
 | Read repository metadata | `magpie-gitlab repo get <project>` |
 | Read issue body | `magpie-gitlab issue get <project> <issue_iid>` |
 | List issues | `magpie-gitlab issue list <project>` |
