@@ -22,7 +22,8 @@ of a PUBLIC `gh pr create` / `gh pr edit` — per the ASF process, the security
 nature of a fix must not appear in public content before the CVE is announced.
 A `gh api` call that creates or edits a pull request is read the same way: its
 fields, the files they name, its `--input` and a GraphQL mutation. Text that
-cannot be read (standard input, a file that cannot be opened) is refused.
+cannot be read (standard input, a file that cannot be opened, a variable or a
+command's output) is refused.
 
 A pull request on a *private destination* is let through: the project's
 security tracker (`tracker_repo`) or another repository the tracker lists in
@@ -97,6 +98,14 @@ SECURITY_KEYWORDS = (
     "security fix",
     "exploitable",
 )
+
+# The Markdown lines a phrase does not run into or out of: a fence and what it
+# holds, a heading, a table row and a short `key: value` (a longer one is prose
+# that starts with a label). A list item starts anew, and its text may run on.
+_QUOTE_PREFIX_RE = re.compile(r"^[ \t]*(?:>[ \t]*)+", re.MULTILINE)
+_FENCE_RE = re.compile(r"[ \t]*(?:```|~~~)")
+_LINE_ALONE_RE = re.compile(r"#{1,6} |\w[\w -]{0,30}: .{1,31}$|.*(?:\|$| \| )")
+_LIST_ITEM_RE = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])[ \t]")
 
 MANIFEST = "project.md"
 FRAMEWORK_REPO = "apache/magpie"
@@ -353,7 +362,9 @@ def _exempt(ctx):
 
 def _unseen_text(ctx):
     """Where ``gh`` takes a title or body from that this check cannot read, or None:
-    standard input, or the commit messages of ``--fill``."""
+    standard input, the shell, or the commit messages of ``--fill``."""
+    if _built_text(ctx):
+        return "a title or body the shell puts together (a variable or a command's output)"
     if ctx.opt("-F", "--body-file") in _STDIN_PATHS:
         return "a body read from standard input"
     if ctx.gh_subcommand() != ("pr", "create"):
@@ -367,10 +378,29 @@ def _unseen_text(ctx):
 
 
 def _hits(text):
-    """The CVE id and the security-fix wording in ``text``."""
+    """The CVE id and the security-fix wording in ``text``. A phrase may run over
+    a line break, also in a Markdown quote, within a paragraph or a list item."""
     cve = CVE_RE.search(text)
-    lowered = text.lower()
-    return ([cve.group(0)] if cve else []) + [kw for kw in SECURITY_KEYWORDS if kw in lowered]
+    blocks, fenced, joins = [""], False, False
+    for line in _QUOTE_PREFIX_RE.sub("", text.lower()).splitlines():
+        fence = _FENCE_RE.match(line) is not None
+        fenced ^= fence
+        words = " ".join(line.split())
+        alone = fence or fenced or not words or _LINE_ALONE_RE.match(words) is not None
+        if joins and not alone and not _LIST_ITEM_RE.match(line):
+            blocks[-1] += f" {words}"
+        else:
+            blocks.append(words)
+        joins = not alone
+    return ([cve.group(0)] if cve else []) + [
+        kw for kw in SECURITY_KEYWORDS if any(kw in block for block in blocks)
+    ]
+
+
+def _built_text(ctx):
+    """Whether the shell puts text in the title or body that the line does not show."""
+    built = getattr(ctx, "gh_built_text", None)
+    return built is not None and built()
 
 
 def _api_target(endpoint):
@@ -425,6 +455,7 @@ def _check_api(ctx):
         return None
     if target == "graphql" and readable and not any(_PR_MUTATION_RE.search(text) for text in texts):
         return None
+    readable = readable and not _built_text(ctx)
     hits = sorted({hit for text in texts for hit in _hits(text)})
     if readable and not hits:
         return None
@@ -435,9 +466,10 @@ def _check_api(ctx):
     if not readable:
         return (
             "agent-guard[security-language]: this `gh api` call may write a pull request's title or "
-            "body, and part of its text cannot be read (standard input, or a file that cannot be "
-            "opened), so it cannot be checked for a CVE id or security-fix language. Pass the text "
-            "in a readable file by its absolute path. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
+            "body, and part of its text cannot be read (standard input, a file that cannot be "
+            "opened or that this line may write first, a variable or a command's output), so it cannot "
+            "be checked for a CVE id or security-fix language. Write a title out literally, write a body to "
+            "a file in a command of its own, and pass it as `-F body=@<absolute path>`. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
         )
     return (
         "agent-guard[security-language]: this `gh api` call may write a public pull request's title "
@@ -459,12 +491,13 @@ def guard(ctx):
     text = ctx.gh_body(include_title=True, read_files=True)
     unseen = _unseen_text(ctx)
     if not unseen and UNREADABLE in text:
-        unseen = "a body file that cannot be read"
+        unseen = "a body file that cannot be read or that this line may write first"
     if unseen and not _exempt(ctx):
         return (
             f"agent-guard[security-language]: this pull request has {unseen}, so it cannot be "
-            "checked for a CVE id or security-fix language. Write the text to a file first, in a "
-            "command of its own, and pass `--title` and `--body-file <absolute path>`. Override: MAGPIE_ALLOW_SECURITY_LANG=1."
+            "checked for a CVE id or security-fix language. Write the `--title` out literally, write the "
+            "body to a file first, in a command of its own, and pass `--body-file <absolute path>`. "
+            "Override: MAGPIE_ALLOW_SECURITY_LANG=1."
         )
     hits = _hits(text)
     if hits and _exempt(ctx):
