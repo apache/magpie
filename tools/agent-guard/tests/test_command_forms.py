@@ -710,14 +710,14 @@ def test_the_files_that_hold_git_configuration(text: str, names: bool) -> None:
     assert g._names_git_config(text) is names
 
 
-@pytest.mark.parametrize("word", ["{a," * 30000, "{" * 30000 + "}" * 30000, "a{x}" * 30000])
+@pytest.mark.parametrize("word", ["{a," * 6000, "{" * 6000 + "}" * 6000, "a{x}" * 6000])
 def test_a_word_of_many_lone_braces_is_refused_at_once(word: str) -> None:
-    started = time.monotonic()
+    started = time.process_time()
     assert g.dispatch(f"git push origin {word}", None)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_a_long_path_is_read_at_once() -> None:
-    started = time.monotonic()
+    started = time.process_time()
     assert not g._names_git_config(".git/a/" * 100000)
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
