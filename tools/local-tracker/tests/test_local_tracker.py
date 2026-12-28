@@ -2795,6 +2795,38 @@ def test_git_push_refuses_a_remote_other_than_the_configured_one(
 
 
 @needs_git
+def test_git_push_goes_to_the_checked_url_and_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A remote or HEAD changed after the check changes nothing about what is pushed, or where."""
+    from magpie_local_tracker.vcs import WorkingCopy
+
+    remote, repo = _repo_with_remote(tmp_path)
+    other = tmp_path / "other.git"
+    _git(tmp_path, "init", "--bare", "-q", str(other))
+    root, msg = _tracker_in(repo, tmp_path, capsys)
+    push = WorkingCopy._push
+    checked: list[str] = []
+
+    def raced(self: WorkingCopy, target: tuple[str, str], commit: str) -> None:
+        checked.append(_git(repo, "rev-parse", "HEAD").strip())
+        _git(repo, "remote", "set-url", "origin", str(other))
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "made after the check")
+        push(self, target, commit)
+
+    monkeypatch.setattr(WorkingCopy, "_push", raced)
+    code, result = run(
+        capsys, root, "--git-push-url", str(remote), "publish", "--message-file", str(msg), "--push"
+    )
+    assert code == 0 and result["pushed"]
+    assert not _git(other, "for-each-ref")
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD").strip()
+    assert _git(remote, "rev-parse", f"refs/heads/{branch}").strip() == checked[0]
+    # As after a push by remote name: git knows what the remote holds now.
+    assert _git(repo, "rev-parse", "@{push}").strip() == checked[0]
+
+
+@needs_git
 def test_a_git_file_naming_another_repository_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
