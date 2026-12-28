@@ -25,7 +25,8 @@ convenience artefact. Nothing here rebuilds, compares or runs anything.
 import re
 from typing import Any
 
-from release_management.verify_rc.common import VerifyError, VerifyRc, comment, dq
+from release_management.shell import comment
+from release_management.verify_rc.common import VerifyError, VerifyRc, dq
 
 REPRO = "uv run --project <framework>/tools/reproducible-archive repro-archive"
 MODES = ("off", "documented-divergence", "byte-identical")  # weakest → strictest

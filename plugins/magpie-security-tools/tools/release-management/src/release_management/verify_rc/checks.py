@@ -19,7 +19,8 @@
 import re
 from typing import Any
 
-from release_management.verify_rc.common import VerifyError, VerifyRc, comment, q
+from release_management.shell import comment
+from release_management.verify_rc.common import VerifyError, VerifyRc, q
 
 _RAT_LINE = re.compile(r"^\s*!\?{5}\s+(\S.*?)\s*$")
 _RAT_HEADER = re.compile(r"unapproved licen[cs]es?\s*:?\s*$", re.IGNORECASE)

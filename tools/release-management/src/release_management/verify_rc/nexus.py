@@ -29,7 +29,8 @@ import json
 import re
 from typing import Any
 
-from release_management.verify_rc.common import VerifyRc, comment
+from release_management.shell import comment
+from release_management.verify_rc.common import VerifyRc
 from release_management.verify_rc.jvm import NAMES_PENDING, is_jvm
 
 NEXUS = "https://repository.apache.org"
