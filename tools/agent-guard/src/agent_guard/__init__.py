@@ -1255,6 +1255,14 @@ _VARIABLE_RE = re.compile(r"\$[\w{@*]")
 # A word that names what a shell runs the value of: bash's PROMPT_COMMAND
 # (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`.
 _RUN_VALUE_RE = re.compile(r"(?:-\w+)?PROMPT_COMMAND\b|(?:dis_)?(?:functions|[gs]?aliases)(?:\[|\+?=)")
+# Such a value where it is assigned: `NAME=…`, `NAME[key]=…` and `${NAME:=…}`.
+_RUN_NAME = r"(?:PROMPT_COMMAND|(?:dis_)?(?:functions|[gs]?aliases))(?:\[[^\]]*\])?"
+_RUN_ASSIGNMENT_RE = re.compile(_RUN_NAME + r"\+?=(.+)", re.DOTALL)
+_RUN_DEFAULT_RE = re.compile(r"\$\{" + _RUN_NAME + r":{0,2}=(.+)\}", re.DOTALL)
+# The variable's own value, read where it is set.
+_OWN_VALUE_RE = re.compile(r"\$PROMPT_COMMAND|\$\{PROMPT_COMMAND(?:\[[^\]$`]*\])?(?::?-)?\}")
+# A word that holds more than one word once a shell runs it.
+_SEVERAL_WORDS_RE = re.compile(r"\s|\$\{?IFS\b|\{[^{}]*,")
 
 
 class _Command:
@@ -2023,14 +2031,30 @@ def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
 
 
 def _run_values(commands: list[_Command]) -> list[str]:
-    """The words of ``commands`` that a shell may run as a command line of their
-    own: when one names PROMPT_COMMAND or zsh's ``functions``, every word that
-    holds a space."""
+    """The values in ``commands`` that a shell runs as a command line of their
+    own: what is assigned to PROMPT_COMMAND or zsh's ``functions`` and, on a line
+    that names one of them, every other word that holds several (``read
+    PROMPT_COMMAND <<< 'git push'``) or a heredoc gives it, without the variables
+    in front of a command there."""
     tokens = [tok for cmd in commands for tok in cmd.tokens]
+    values, others = list[str](), list[str]()
+    for tok in tokens:
+        if m := _RUN_ASSIGNMENT_RE.fullmatch(tok):
+            values.append(m[1])
+        elif m := _RUN_DEFAULT_RE.search(tok, 0, tok.rfind("}") + 1):
+            values.append(m[1][1:-1] if m[1][0] in "'\"" and m[1][-1] == m[1][0] else m[1])
+        elif _SEVERAL_WORDS_RE.search(tok):
+            others.append(tok.removeprefix("<<<"))
     if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
-        return []
-    # a value after `x=` or `<<<`
-    return [re.sub(r"^(?:<<<|\w+(?:\[[^\]]*\])?\+?=\(?)", "", tok) for tok in tokens if re.search(r"\s", tok)]
+        return values
+    for cmd in commands:
+        if any(_RUN_VALUE_RE.match(tok) for tok in cmd.tokens):
+            others += cmd.bodies
+    for word in others:
+        # `x=1 git push` is a command, and `x='git push'` holds one
+        for text in dict.fromkeys((word, re.sub(r"^\w+(?:\[[^\]]*\])?\+?=\(?", "", word))):
+            values.append(re.sub(r"(^|[;&|\n])[ \t]*(?:\$(?:\w+|\{\w+\})(?:\s+|$))+", r"\1 ", text))
+    return values
 
 
 def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
@@ -2042,8 +2066,10 @@ def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
     commands = lexer.run()
     for value in _run_values(commands):
         inner = _Lexer(value, run_bodies, (next(_SCOPE_IDS),))
-        # the value of a variable (`"history -a; $PROMPT_COMMAND"`) is read where it is set
-        commands.extend(cmd for cmd in inner.run() if not cmd.tokens or not cmd.tokens[0].startswith("$"))
+        # `"history -a; $PROMPT_COMMAND"` adds to the value
+        commands.extend(
+            cmd for cmd in inner.run() if len(cmd.tokens) != 1 or not _OWN_VALUE_RE.fullmatch(cmd.tokens[0])
+        )
     literals, seen = lexer.literals, set[str]()
     if not literals:
         return commands

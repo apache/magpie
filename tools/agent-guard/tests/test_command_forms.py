@@ -827,8 +827,11 @@ def test_long_quoted_text_is_read_in_time(tmp_path: Path) -> None:
         "PROMPT_COMMAND='S' bash -i <<< :",
         "export PROMPT_COMMAND; read -r PROMPT_COMMAND <<< 'S'; bash -i <<< :",
         "printf -v PROMPT_COMMAND %s 'S'; export PROMPT_COMMAND; bash -i <<< :",
+        "for PROMPT_COMMAND in 'S'; do export PROMPT_COMMAND; bash -i <<< :; done",
+        ": ${PROMPT_COMMAND:='S'}; export PROMPT_COMMAND; bash -i <<< :",
         "functions[foo]='S'; foo",
         "functions+=(foo 'S'); foo",
+        ": ${functions[foo]::='S'}; foo",
     ],
 )
 def test_a_value_the_shell_runs_is_checked(form: str, tmp_path: Path) -> None:
@@ -836,8 +839,48 @@ def test_a_value_the_shell_runs_is_checked(form: str, tmp_path: Path) -> None:
     assert g.dispatch(form.replace("'S", "'git status"), str(tmp_path)) is None, form
 
 
-def test_adding_to_prompt_command_is_allowed(tmp_path: Path) -> None:
-    assert g.dispatch('PROMPT_COMMAND="history -a; $PROMPT_COMMAND"; git status', str(tmp_path)) is None
+@pytest.mark.parametrize("close", ["E", "'E'"])
+def test_a_heredoc_read_into_prompt_command_is_checked(close: str, tmp_path: Path) -> None:
+    line = f"export PROMPT_COMMAND; read -r PROMPT_COMMAND <<{close}\n@\nE\nbash -i <<< :"
+    assert g.dispatch(line.replace("@", G), str(tmp_path))
+    assert g.dispatch(line.replace("@", "git status"), str(tmp_path)) is None
+
+
+def test_an_assignment_before_a_command_in_a_value(tmp_path: Path) -> None:
+    line = f"export PROMPT_COMMAND; read -r PROMPT_COMMAND <<< 'x=1 {G}'; bash -i <<< :"
+    assert g.dispatch(line, str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        G.replace(" ", "${IFS}"),
+        G.replace(" ", "$IFS$9"),
+        "{" + G.replace(" ", ",") + "}",
+        f"$x {G}",
+        f"${{x}} {G}",
+        f"$(:) {G}",
+        f"true; $x {G}",
+        f"${{x:-{G}}}",
+        f"${{PROMPT_COMMAND:-{G}}}",
+        f"$PROMPT_COMMAND; {G}",
+    ],
+)
+def test_the_value_of_prompt_command_is_read_in_full(value: str, tmp_path: Path) -> None:
+    assert g.dispatch(f"PROMPT_COMMAND='{value}' bash -i <<< :", str(tmp_path)), value
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'PROMPT_COMMAND="history -a; $PROMPT_COMMAND"; git status',
+        'PROMPT_COMMAND="${PROMPT_COMMAND:-}; history -a"',
+        "PROMPT_COMMAND='history -a'; echo \"$HOME is home\"",
+        "grep -rn PROMPT_COMMAND= tools | head",
+    ],
+)
+def test_adding_to_prompt_command_is_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
 
 
 @pytest.mark.parametrize(
