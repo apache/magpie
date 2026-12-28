@@ -203,10 +203,15 @@ _COPILOT_GIT_OUTSIDE_PATH = re.compile(r"[/~=]|[A-Za-z]:/|(.*/)?\.\.(/|$)")
 # Configuration keys that make a git read run a program: the fsmonitor hook, a
 # pager, an external diff, a textconv or diff driver, a clean/smudge filter, and
 # the signature check `log.showSignature` turns on with its gpg program. A driver's
-# name may be empty (`[filter ""]`).
+# name may be empty (`[filter ""]`). Also those that lead to one: another hooks
+# directory or a hook command, a partial clone, whose missing objects a read
+# fetches with the remote's own commands, and the submodule summaries, which
+# start a git in each submodule.
 _COPILOT_GIT_PROGRAM_KEY = re.compile(
     r"core\.fsmonitor|core\.pager|pager\..+|diff\.external|diff\..*\.(textconv|command)"
-    r"|filter\..*\.(clean|smudge|process)|gpg\.program|gpg\..*\.program|log\.showsignature",
+    r"|filter\..*\.(clean|smudge|process)|gpg\.program|gpg\..*\.program|log\.showsignature"
+    r"|core\.hookspath|hook\..*|extensions\.partialclone|remote\..*\.(promisor|partialclonefilter)"
+    r"|diff\.submodule|status\.submodulesummary",
     re.IGNORECASE,
 )
 # The scopes the repository, the worktree or the command line set: what an agent
@@ -214,6 +219,9 @@ _COPILOT_GIT_PROGRAM_KEY = re.compile(
 # personal `core.pager` does not turn every read into a prompt.
 _COPILOT_GIT_PLANTABLE_SCOPES = {"local", "worktree", "command"}
 _COPILOT_GIT_CONFIG_TIMEOUT = 2.0
+# The reads that compare the working tree and so look into each submodule, where
+# git follows that repository's own config and hooks.
+_COPILOT_GIT_ENTERS_SUBMODULES = {"status", "diff", "describe", "ls-files"}
 # The launch of the read-only dispatcher the allowlist accepts, word for word,
 # before ``--caller <name>``: the protected-cache launcher, the only form the
 # sandbox exclusion names.
@@ -268,8 +276,8 @@ def copilot_read_only(command: str, cwd: str | None = None) -> bool:
 
     Deliberately narrow: the answer ``allow`` skips Copilot's own prompt, so
     anything uncertain returns False and keeps the default behaviour. A ``git``
-    read also needs *cwd*, the directory it runs in, whose repository config
-    must name no program git would run.
+    read also needs *cwd*, the directory it runs in, whose repository must name
+    no program git would run.
     """
     if _COPILOT_SHELL_META.search(command):
         return False
@@ -282,7 +290,7 @@ def copilot_read_only(command: str, cwd: str | None = None) -> bool:
     if argv[0] == "gh":
         return _copilot_gh_read(argv[1:])
     if argv[0] == "git":
-        return _copilot_git_read(argv[1], argv[2:]) and _copilot_git_config_runs_nothing(cwd)
+        return _copilot_git_read(argv[1], argv[2:]) and _copilot_git_runs_nothing(argv[1], cwd)
     return _copilot_vetted_read(command, argv)
 
 
@@ -352,30 +360,37 @@ def _copilot_gh_value(option: str, value: str) -> bool:
     return True
 
 
-def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
-    """True when the repository config git reads in *cwd* sets no key that runs a program.
+def _copilot_git_runs_nothing(subcommand: str, cwd: str | None) -> bool:
+    """True when ``git <subcommand>`` in *cwd* finds no program of the repository's to run.
 
-    ``git config`` follows ``include.path`` and ``includeIf`` and runs nothing
-    itself. A missing or relative *cwd*, one outside a repository, a failure or a
-    timeout returns False.
+    That is no such key in the config git reads there, no ``post-index-change``
+    hook, which git runs when a read writes the refreshed index, and for a read
+    that looks into submodules none in the index. The calls made here follow
+    ``include.path`` and ``includeIf`` and run nothing themselves. A missing or
+    relative *cwd*, one outside a repository, a failure or a timeout returns False.
     """
     if cwd is None or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return False
     git = find_program("git", cwd)
     if git is None:
         return False
-    try:
-        done = subprocess.run(
-            [git, "-C", cwd, "config", "-z", "--show-scope", "--get-regexp", "."],
-            capture_output=True,
-            timeout=_COPILOT_GIT_CONFIG_TIMEOUT,
-            check=False,
-        )
-    except OSError, subprocess.SubprocessError:
+
+    def ask(*args: str) -> bytes | None:
+        try:
+            done = subprocess.run(
+                [git, "-C", cwd, *args],
+                capture_output=True,
+                timeout=_COPILOT_GIT_CONFIG_TIMEOUT,
+                check=False,
+            )
+        except OSError, subprocess.SubprocessError:
+            return None
+        return done.stdout if done.returncode == 0 else None
+
+    config = ask("config", "-z", "--show-scope", "--get-regexp", ".")
+    if config is None:
         return False
-    if done.returncode not in (0, 1):  # 1: no key matched at all
-        return False
-    fields = done.stdout.split(b"\0")
+    fields = config.split(b"\0")
     if b"local" not in fields[0::2]:  # not in a repository
         return False
     for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
@@ -384,6 +399,12 @@ def _copilot_git_config_runs_nothing(cwd: str | None) -> bool:
             "ascii", "replace"
         ) in _COPILOT_GIT_PLANTABLE_SCOPES and _COPILOT_GIT_PROGRAM_KEY.fullmatch(key):
             return False
+    hook = ask("rev-parse", "--git-path", "hooks/post-index-change")
+    if hook is None or os.path.lexists(os.path.join(cwd, os.fsdecode(hook.removesuffix(b"\n")))):
+        return False
+    if subcommand in _COPILOT_GIT_ENTERS_SUBMODULES:
+        entries = ask("ls-files", "-s", "-z", "--", ":(top)")
+        return entries is not None and not any(e.startswith(b"160000 ") for e in entries.split(b"\0"))
     return True
 
 
