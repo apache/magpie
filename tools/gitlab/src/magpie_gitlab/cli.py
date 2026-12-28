@@ -17,10 +17,19 @@
 
 import argparse
 import json
+import pathlib
 import sys
 
-from .client import get_project, load_config
-from .issues import get_issue, list_issues
+from .client import get_project, load_config, require_confirmation
+from .issues import (
+    close_issue,
+    comment_issue,
+    create_issue,
+    edit_issue,
+    get_issue,
+    label_issue,
+    list_issues,
+)
 from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
 
@@ -60,6 +69,33 @@ def main() -> int:
     issue_get = issue_subs.add_parser("get")
     issue_get.add_argument("project")
     issue_get.add_argument("issue_iid", type=int)
+    issue_create = issue_subs.add_parser("create")
+    issue_create.add_argument("project")
+    issue_create.add_argument("--title", required=True)
+    issue_create.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_create.add_argument("--label", action="append", dest="labels", default=None)
+    issue_create.add_argument("--yes", action="store_true")
+    issue_edit = issue_subs.add_parser("edit")
+    issue_edit.add_argument("project")
+    issue_edit.add_argument("issue_iid", type=int)
+    issue_edit.add_argument("--title", default=None)
+    issue_edit.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_edit.add_argument("--yes", action="store_true")
+    issue_label = issue_subs.add_parser("label")
+    issue_label.add_argument("project")
+    issue_label.add_argument("issue_iid", type=int)
+    issue_label.add_argument("--add-label", action="append", dest="add_labels", default=None)
+    issue_label.add_argument("--remove-label", action="append", dest="remove_labels", default=None)
+    issue_label.add_argument("--yes", action="store_true")
+    issue_comment = issue_subs.add_parser("comment")
+    issue_comment.add_argument("project")
+    issue_comment.add_argument("issue_iid", type=int)
+    issue_comment.add_argument("--body-file", type=pathlib.Path, required=True)
+    issue_comment.add_argument("--yes", action="store_true")
+    issue_close = issue_subs.add_parser("close")
+    issue_close.add_argument("project")
+    issue_close.add_argument("issue_iid", type=int)
+    issue_close.add_argument("--yes", action="store_true")
 
     # mr
     mr_p = subparsers.add_parser("mr")
@@ -111,6 +147,34 @@ def main() -> int:
                 res = list_issues(args.project, config, state=args.state, limit=args.limit)
             elif args.action == "get":
                 res = get_issue(args.project, args.issue_iid, config)
+            elif args.action == "create":
+                require_confirmation(args.yes, f"create issue in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = create_issue(
+                    args.project, config, title=args.title, description=description, labels=args.labels
+                )
+            elif args.action == "edit":
+                require_confirmation(args.yes, f"edit issue #{args.issue_iid} in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = edit_issue(
+                    args.project, args.issue_iid, config, title=args.title, description=description
+                )
+            elif args.action == "label":
+                require_confirmation(args.yes, f"update labels on issue #{args.issue_iid} in {args.project}")
+                res = label_issue(
+                    args.project,
+                    args.issue_iid,
+                    config,
+                    add_labels=args.add_labels,
+                    remove_labels=args.remove_labels,
+                )
+            elif args.action == "comment":
+                require_confirmation(args.yes, f"comment on issue #{args.issue_iid} in {args.project}")
+                body = args.body_file.read_text(encoding="utf-8")
+                res = comment_issue(args.project, args.issue_iid, config, body=body)
+            elif args.action == "close":
+                require_confirmation(args.yes, f"close issue #{args.issue_iid} in {args.project}")
+                res = close_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
                 res = list_mrs(args.project, config, state=args.state, limit=args.limit)

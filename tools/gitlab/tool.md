@@ -23,6 +23,11 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | Read repository metadata | `magpie-gitlab repo get <project>` |
 | Read issue body | `magpie-gitlab issue get <project> <issue_iid>` |
 | List issues | `magpie-gitlab issue list <project>` |
+| Create issue | `magpie-gitlab issue create <project> --title <text> [--body-file <path>] [--label <name>...] --yes` |
+| Edit issue | `magpie-gitlab issue edit <project> <issue_iid> [--title <text>] [--body-file <path>] --yes` |
+| Label issue | `magpie-gitlab issue label <project> <issue_iid> [--add-label <name>...] [--remove-label <name>...] --yes` |
+| Comment on issue | `magpie-gitlab issue comment <project> <issue_iid> --body-file <path> --yes` |
+| Close issue | `magpie-gitlab issue close <project> <issue_iid> --yes` |
 | List MRs | `magpie-gitlab mr list <project>` |
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
@@ -37,6 +42,8 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.
+- `--body-file <path>`: Read issue description or comment text from a UTF-8 file.
+- `--yes`: Required explicit confirmation flag for mutating commands (`issue create`, `issue edit`, `issue label`, `issue comment`, `issue close`).
 
 ## Confidentiality
 
