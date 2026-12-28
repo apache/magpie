@@ -3,7 +3,10 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 """List the commits on a ref that mention each open issue.
 
-Usage: issue_refs.py [--ref REF] N [N ...]
+Usage: issue_refs.py [--ref REF] [--repo OWNER/REPO] N [N ...]
+
+Bare `#N` references always count. Pass `--repo OWNER/REPO` to also count
+`OWNER/REPO#N` for the repository whose issues you are reviewing.
 
 For every issue number, prints the commits on REF (default HEAD) whose message
 names `#N`, split into those that close it by keyword (`Fixes`, `Closes`,
@@ -19,11 +22,15 @@ import re
 import subprocess
 import sys
 
-CLOSING = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s+#(\d+)\b", re.IGNORECASE)
+ISSUE_REF = re.compile(
+    r"(?P<closing>\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s+)?"
+    r"(?P<repo>\b[\w-]+/[\w.-]+)?#(?P<number>[0-9]+)\b",
+    re.IGNORECASE,
+)
 PR_IN_SUBJECT = re.compile(r"\(#(\d+)\)\s*$")
 
 
-def commits_mentioning(ref: str, number: int) -> list[dict[str, object]]:
+def commits_mentioning(ref: str, number: int, repo: str = "") -> list[dict[str, object]]:
     out = subprocess.run(
         ["git", "log", ref, "-E", f"--grep=#{number}([^0-9]|$)", "--format=%h%x1f%s%x1f%B%x1e"],
         check=True,
@@ -39,7 +46,16 @@ def commits_mentioning(ref: str, number: int) -> list[dict[str, object]]:
         pr = PR_IN_SUBJECT.search(subject)
         if pr and int(pr.group(1)) == number:
             continue  # the issue number is this commit's own PR number
-        closes = any(int(m) == number for m in CLOSING.findall(body))
+        # A commit can mention the same number in several repositories.
+        local_refs = [
+            match
+            for match in ISSUE_REF.finditer(body)
+            if match["number"] == str(number)
+            and (not match["repo"] or match["repo"].casefold() == repo.casefold())
+        ]
+        if not local_refs:
+            continue
+        closes = any(match["closing"] for match in local_refs)
         found.append(
             {"sha": sha, "subject": subject, "pr": int(pr.group(1)) if pr else None, "closes": closes}
         )
@@ -49,11 +65,14 @@ def commits_mentioning(ref: str, number: int) -> list[dict[str, object]]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--ref", default="HEAD")
+    parser.add_argument(
+        "--repo", default="", metavar="OWNER/REPO", help="also count qualified references to this repository"
+    )
     parser.add_argument("issues", nargs="+", type=int)
     args = parser.parse_args(argv)
     result = {}
     for number in args.issues:
-        commits = commits_mentioning(args.ref, number)
+        commits = commits_mentioning(args.ref, number, args.repo)
         result[str(number)] = {
             "closing": [c for c in commits if c["closes"]],
             "referencing": [c for c in commits if not c["closes"]],
