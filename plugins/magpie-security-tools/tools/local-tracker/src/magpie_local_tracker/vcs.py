@@ -791,12 +791,22 @@ class WorkingCopy:
                 ref = branch
         return (remote, ref) if remote and ref.startswith("refs/heads/") else None
 
-    def _push(self, target: tuple[str, str]) -> None:
-        """Push HEAD to exactly the checked ref: an explicit refspec, so neither
-        ``push.default=matching`` nor a remote's ``push`` refspecs nor
-        ``push.followTags`` can add other branches or tags to the push."""
-        remote, ref = target
-        self._run("git", "push", "--no-verify", "--no-follow-tags", remote, f"HEAD:{ref}")
+    def _push(self, target: tuple[str, str], commit: str) -> None:
+        """Push the checked ``commit`` to exactly the checked ref: an explicit
+        refspec, so neither ``push.default=matching`` nor a remote's ``push``
+        refspecs nor ``push.followTags`` can add other branches or tags.
+
+        It goes to the configured URL, which `_check_push_urls` compared the
+        remote with, not to the remote's name: the remote is in ``.git/config``
+        and could change after the check. Git records what a push by URL sent
+        in no remote-tracking ref, so that is done here."""
+        ref = target[1]
+        tracking = self._run("git", "rev-parse", "--symbolic-full-name", "@{push}").strip()
+        self._run(
+            "git", "push", "--no-verify", "--no-follow-tags", self.git_push_url.strip(), f"{commit}:{ref}"
+        )
+        if tracking.startswith("refs/remotes/"):
+            self._run("git", "update-ref", tracking, commit, check=False)
 
     def _check_push_urls(self, remote: str) -> None:
         """Refuse a remote that pushes anywhere but the configured ``git_push_url``.
@@ -983,12 +993,11 @@ class WorkingCopy:
                 # --push, push it now (an unknown destination was refused above).
                 commits, target = self._check_outgoing_scoped(rel_root) if push else ([], ("", ""))
                 if push and commits:
-                    self._push(target)
-                    revision = self._run("git", "rev-parse", "HEAD").strip()
+                    self._push(target, commits[0])
                     return {
                         "committed": False,
                         "pushed": True,
-                        "revision": revision,
+                        "revision": commits[0],
                         "note": "pushed earlier commits",
                     }
                 return {"committed": False, "pushed": False, "revision": None, "note": "nothing to commit"}
@@ -1006,8 +1015,9 @@ class WorkingCopy:
             revision = self._run("git", "rev-parse", "HEAD").strip()
             pushed = False
             if push:
-                _, target = self._check_outgoing_scoped(rel_root)
-                self._push(target)
+                commits, target = self._check_outgoing_scoped(rel_root)
+                if commits:
+                    self._push(target, commits[0])
                 pushed = True
             return {"committed": True, "pushed": pushed, "revision": revision}
         if self.kind == "svn":
