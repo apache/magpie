@@ -798,7 +798,7 @@ A pinned snapshot is asked on every harness: a snapshot behind the committed loc
 | **Copilot CLI** | `magpie-setup-upgrade` | the pinned snapshot: `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Pi** | `/skill:upgrade` | `pi update --extensions` | ❌ run it after updating |
 | **Goose** | `magpie:upgrade` | `goose plugin update magpie`, then the `npm ci` from [the Goose page](../adapters/harnesses/goose.md#install) | ❌ run it after updating |
-| **Grok Build** | `/magpie-setup:upgrade` | the Claude-compatible plugin update | not verified; run it after updating |
+| **Grok Build** | `/magpie-setup:upgrade` | the Claude-compatible plugin update | ❌ run it after updating |
 | **Cursor, Junie, OpenCode, Aider** (`.agents/skills/` from a pinned snapshot) | `magpie-setup-upgrade` (Aider: load its `SKILL.md` with `/read-only`) | `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Kiro** (setup snapshot, or a Kiro Power) | `setup-upgrade` for a snapshot | snapshot: `upgrade` runs `setup update`; Power in the CLI: pull or re-clone, then `kiro-cli powers install` again (no update command); Power in the IDE: **Check for updates** | snapshot: ✅ snapshot drift; Power: ❌ |
 
