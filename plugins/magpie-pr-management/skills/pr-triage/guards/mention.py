@@ -79,8 +79,8 @@ def _is_triage(text):
 def _uninspectable(what):
     return (
         f"agent-guard[mention]: the text of this {what} cannot be inspected (read from stdin, or an "
-        "unreadable file), so the guard cannot tell whether it is a triage body that @-mentions a "
-        "maintainer. Pass the text in a readable file, or override with MAGPIE_ALLOW_MENTIONS=1 for a "
+        "unreadable file or one this line may write first), so the guard cannot tell whether it is a "
+        "triage body that @-mentions a maintainer. Write the file in a command of its own, or override with MAGPIE_ALLOW_MENTIONS=1 for a "
         "deliberate exception."
     )
 
