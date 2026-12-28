@@ -94,11 +94,15 @@ class Mailbox:
             self._connection.logout()
 
     def folder_exists(self, name: str) -> bool:
+        if not name:
+            return False
         status, data = self._connection.list('""', _quote(name))
         if status != "OK" or not data:
             return False
-        quoted = _quote(name).encode()
-        return any(line is not None and quoted in (line if isinstance(line, bytes) else b"") for line in data)
+        return any(
+            listed is not None and _mailbox_name_matches(listed, name)
+            for listed in (_parse_list_mailbox(entry) for entry in data)
+        )
 
     def select(self, name: str, *, read_only: bool = True) -> None:
         status, _data = self._connection.select(_quote(name), readonly=read_only)
@@ -147,6 +151,80 @@ class Mailbox:
         if uid_match is None:
             return None
         return MessageHead(uid=int(uid_match.group(1)), raw=raw)
+
+
+_LIST_PREFIX_RE = re.compile(
+    rb'^\((?P<flags>[^)]*)\)\s+(?:"(?:\\.|[^"\\])"|NIL)\s+',
+    re.IGNORECASE,
+)
+_LITERAL_SIZE_RE = re.compile(rb"\{\d+\+?\}")
+
+
+def _unquote_imap_string(raw: bytes) -> bytes | None:
+    """Decode an RFC 3501 quoted string (``"..."`` with ``\\`` escapes), or ``None`` if malformed."""
+    if len(raw) < 2 or not raw.startswith(b'"') or not raw.endswith(b'"'):
+        return None
+    out = bytearray()
+    index = 1
+    end = len(raw) - 1
+    while index < end:
+        byte = raw[index]
+        if byte == ord("\\"):
+            if index + 1 >= end:
+                return None
+            out.append(raw[index + 1])
+            index += 2
+        elif byte == ord('"'):
+            return None
+        else:
+            out.append(byte)
+            index += 1
+    return bytes(out)
+
+
+def _parse_list_mailbox(entry: object) -> str | None:
+    """Extract the decoded mailbox name from one ``imaplib`` ``LIST`` response entry.
+
+    Per RFC 3501 section 7.2.2, a ``LIST`` entry has the form
+    ``(<flags>) <delimiter> <mailbox>``, where ``<mailbox>`` may be an unquoted
+    atom (as Dovecot, Cyrus, and Fastmail send for names like ``Drafts``), a
+    quoted string, or a literal (which ``imaplib`` returns as a
+    ``(prefix_bytes, literal_bytes)`` tuple followed by ``b""``). Returns
+    ``None`` for non-entries and for mailboxes marked ``\\NonExistent``
+    (RFC 5258 section 3.1).
+    """
+    if isinstance(entry, tuple):
+        if len(entry) != 2 or not isinstance(entry[0], bytes) or not isinstance(entry[1], bytes):
+            return None
+        header, literal = entry
+        match = _LIST_PREFIX_RE.match(header)
+        if match is None or not _LITERAL_SIZE_RE.fullmatch(header[match.end() :]):
+            return None
+        raw_name: bytes | None = literal
+    elif isinstance(entry, bytes):
+        match = _LIST_PREFIX_RE.match(entry)
+        if match is None:
+            return None
+        remainder = entry[match.end() :]
+        if not remainder:
+            return None
+        raw_name = _unquote_imap_string(remainder) if remainder.startswith(b'"') else remainder
+    else:
+        return None
+
+    if raw_name is None:
+        return None
+    flags = {flag.lower() for flag in match.group("flags").split()}
+    if b"\\nonexistent" in flags:
+        return None
+    return raw_name.decode("utf-8", errors="surrogateescape")
+
+
+def _mailbox_name_matches(listed: str, wanted: str) -> bool:
+    """Compare a listed mailbox name against ``wanted`` (RFC 3501 section 5.1: ``INBOX`` ignores case)."""
+    if wanted.upper() == "INBOX":
+        return listed.upper() == "INBOX"
+    return listed == wanted
 
 
 def _quote(value: str) -> str:
