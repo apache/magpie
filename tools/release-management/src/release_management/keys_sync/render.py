@@ -30,7 +30,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from release_management.keys_sync.check import InputError, find_key, keys_dir, listed_keys, normalise_fpr
-from release_management.shell import dq, w
+from release_management.shell import comment, dq, w
 
 PUBLIC_BLOCK = re.compile(
     r"-----BEGIN PGP PUBLIC KEY BLOCK-----\r?\n.*?\r?\n-----END PGP PUBLIC KEY BLOCK-----", re.DOTALL
@@ -236,12 +236,12 @@ def _svn(keys_url: str, workdir: str, message: str) -> tuple[str, str]:
     directory = str(derived["svn_keys_dir_url"])
     keys = f"{workdir}/KEYS"
     lines = [
-        "# 1. Check out only the KEYS-file directory (release_dist_backend=svnpubsub)",
+        "# 1. Check out only the KEYS-file directory, release_dist_backend=svnpubsub",
         f"svn checkout {w(directory)} {w(workdir)} --depth immediates",
         "",
-        f"# 2. Append the key block below to {keys}",
+        comment(f"2. Append the key block below to {keys}"),
         "",
-        "# 3. Commit (release_dist_backend=svnpubsub)",
+        "# 3. Commit, release_dist_backend=svnpubsub",
         f"svn commit {w(keys)} -m {dq(message)}",
     ]
     return "\n".join(lines), directory
@@ -261,12 +261,12 @@ def _git(
         warnings.append(warning)
     work_branch = f"keys-sync-{fingerprint[-16:].lower()}"
     lines = [
-        "# 1. Clone the repository holding KEYS (push to your fork instead if you lack write access)",
+        "# 1. Clone the repository holding KEYS, or push to your fork if you lack write access",
         f"git clone {w(f'https://github.com/{owner}/{repo}.git')} {w(workdir)}",
         f"cd {w(workdir)}",
         f"git checkout -b {w(work_branch)} {w('origin/' + branch)}",
         "",
-        f"# 2. Append the key block below to {path}",
+        comment(f"2. Append the key block below to {path}"),
         "",
         "# 3. Commit, push and open the PR for review",
         f"git add {w(path)}",
@@ -280,11 +280,12 @@ def _git(
 def _generic(keys_url: str, message: str) -> str:
     return "\n".join(
         [
-            f"# keys_file_url {_one_line(keys_url)} is neither a dist.apache.org nor a github.com URL:",
-            "# 1. Fetch the KEYS file with the project's own workflow for that location",
+            "# The keys_file_url this prints is neither a dist.apache.org nor a github.com URL:",
+            f"echo {dq(_one_line(keys_url))}",
+            "# 1. Fetch the KEYS file with the workflow the project has for that location",
             "# 2. Append the key block below to it",
-            "# 3. Publish the change under your own credentials, with the message:",
-            f"#    {_one_line(message)}",
+            "# 3. Publish the change under your own credentials, with the message this prints:",
+            f"echo {dq(_one_line(message))}",
         ]
     )
 
