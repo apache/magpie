@@ -183,6 +183,18 @@ def marketplace_context(script: Path) -> tuple[Path | None, str | None]:
     return None, None
 
 
+def _version_key(name: str) -> tuple[tuple[int, ...], bool, int, str]:
+    """Follow tools/plugin-links.sh: numeric releases outrank unknown names and their own dev builds."""
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)*)(?:\.dev([0-9]+))?", name)
+    if not match:
+        return (), False, 0, name
+    release = [int(part) for part in match[1].split(".")]
+    while len(release) > 1 and release[-1] == 0:
+        release.pop()
+    dev = match[2]
+    return tuple(release), dev is None, int(dev or 0), name
+
+
 def antigravity_plugin_dir(script: Path) -> Path | None:
     """Locate the Antigravity plugin install this script runs from.
 
@@ -287,12 +299,14 @@ def collect_rows(root: Path, script: Path) -> list[dict[str, str]]:
     marketplace, our_version = marketplace_context(script)
     if marketplace is not None:
         for plugin_dir in sorted(p for p in marketplace.iterdir() if p.is_dir()):
-            versions = sorted(v for v in plugin_dir.iterdir() if v.is_dir())
-            if not versions:
+            # Prefer the running version, then the newest cached sibling.
+            chosen = max(
+                (v for v in plugin_dir.iterdir() if v.is_dir()),
+                key=lambda v: (v.name == our_version, _version_key(v.name)),
+                default=None,
+            )
+            if chosen is None:
                 continue
-            # Prefer the version this script is running from; otherwise the
-            # highest-sorting one, since a cache keeps older versions around.
-            chosen = next((v for v in versions if v.name == our_version), versions[-1])
             rows.extend(
                 _rows_from_dir(
                     chosen / "skills",
