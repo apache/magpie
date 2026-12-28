@@ -37,12 +37,13 @@ one vendor, and is any skill locked to a vendor with no alternative?*
   dependencies). The `dev` group pulls `pytest`.
 - **CLIs:** None beyond the runtime.
 - **Credentials / auth:** None.
-- **Network:** Runs fully offline; reads `tools/*/README.md` and
-  `skills/*/SKILL.md` from the local checkout.
+- **Network:** Runs fully offline; reads `tools/*/README.md`,
+  `skills/*/SKILL.md`, and `tools/hook-manager/registry.json` from the
+  local checkout.
 
 ## What it reads
 
-Three machine-readable inputs, so the same tree always yields the same
+Four machine-readable inputs, so the same tree always yields the same
 score:
 
 1. **`tools/*/README.md`** — each contract tool declares `**Capability:**`
@@ -59,7 +60,12 @@ score:
    it is listed in the result but never counted as a backend vendor.
 2. **`skills/*/SKILL.md`** — the `organization:` frontmatter field plus the
    skill body, scanned for the concrete backends it names.
-3. **The policy** in `src/vendor_neutrality_score/__init__.py`
+3. **`tools/hook-manager/registry.json`** — each key in its `adapters`
+   object is an independent `contract:hook-manager` implementation,
+   because the adapters share one tool directory instead of declaring
+   separate READMEs. A missing registry counts no adapters; a malformed
+   registry is an error rather than a silently wrong score.
+4. **The policy** in `src/vendor_neutrality_score/__init__.py`
    (`CONTRACT_POLICY`) — which of three neutrality *classes* each contract
    belongs to. This is the only hand-maintained input.
 
