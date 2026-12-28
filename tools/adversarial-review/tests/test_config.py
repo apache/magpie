@@ -139,6 +139,39 @@ def test_a_tracked_personal_file_is_refused(tmp_path):
         resolve(tmp_path, ENV)
 
 
+@pytest.mark.parametrize("folder", ["", "sub [a]*/"])
+@pytest.mark.parametrize(
+    "tracked", [".apache-magpie-local/Adversarial-Review.md", ".Apache-Magpie-Local/adversarial-review.md"]
+)
+def test_a_tracked_personal_file_in_another_letter_case_is_refused(tmp_path, folder, tracked):
+    _git(tmp_path, "init", "-q")
+    project = tmp_path / folder
+    path = project / tracked
+    path.parent.mkdir(parents=True)
+    (project / ".apache-magpie.lock").write_text("method: local\n")
+    path.write_text("```yaml\nadversarial_review:\n  reviewers: [codex]\n```\n")
+    if not (project / ".apache-magpie-local" / "adversarial-review.md").exists():
+        pytest.skip("the file system tells letter case apart")
+    assert resolve(project, ENV).reviewers == ("codex",)
+    _git(tmp_path, "add", "-f", "-A")
+    with pytest.raises(ConfigError, match="tracks the file"):
+        resolve(project, ENV)
+
+
+def test_a_tracked_file_beside_the_personal_one_does_not_count(tmp_path):
+    """Where the file system tells letter case apart, both exist, and only the other one is tracked."""
+    _git(tmp_path, "init", "-q")
+    (tmp_path / ".apache-magpie.lock").write_text("method: local\n")
+    other = tmp_path / ".apache-magpie-local" / "Adversarial-Review.md"
+    other.parent.mkdir()
+    other.write_text("not the personal file\n")
+    _git(tmp_path, "add", "-f", ".apache-magpie-local")
+    if (other.parent / "adversarial-review.md").exists():
+        pytest.skip("the file system does not tell letter case apart")
+    _write(other.parent, "[antigravity]")
+    assert resolve(tmp_path, ENV).reviewers == ("antigravity",)
+
+
 def test_a_tracked_project_file_is_read(tmp_path):
     _git(tmp_path, "init", "-q")
     (tmp_path / ".apache-magpie.lock").write_text("method: local\n")
