@@ -2661,7 +2661,8 @@ another when several are open across worktrees and repos:
   `<repo>.<branch>/` directories (the repeated `<repo>.` prefix is
   stripped, so `cpython.gh-156021` reads `cpython/gh-156021`), Claude
   Code's own `.claude/worktrees/<name>`, or a plain `git worktree add`;
-  it is always the directory the session was launched in, and only when
+  it is always the session's project directory (where it was launched, or
+  where `/cd` or `EnterWorktree` moved it), and only when
   the session has moved to another checkout or worktree does that one
   follow in parentheses (`magpie (fix-thing)`; `<repo>` or
   `<repo>/<worktree>` for another repository);
@@ -2691,37 +2692,45 @@ load a `settings.local.json` from the home directory, so an
 `enabled` there sandboxes nothing, and the footer must not claim
 otherwise.
 
-**Linked worktrees.** Claude Code scopes the project of a linked
-git worktree to the **main checkout**: that is where `/sandbox`
-writes `enabled` and where `.claude/.cc-writes` lands, while
-`<cwd>` is the worktree's own directory. A worktree's
-`.claude/settings.local.json` normally carries only the
-per-worktree filesystem allowlist that
-[`sandbox-add-project-root.sh`](#sandbox-add-project-rootsh)
-writes — no `enabled` key at all. Walking `<cwd>` alone therefore
-falls straight through to user scope, and a session the operator
-deliberately switched *out* of the sandbox keeps rendering a green
-`[sandbox]` — the exact silent drift this line exists to prevent.
-So the walk leads with the main checkout and keeps the working-tree
-root ahead of user scope:
+**Where each project file is read.** Claude Code reads the two project
+files from different places, and the script reads them where Claude
+Code does:
 
 ```text
-<main-checkout>/.claude/settings.local.json   (linked worktree only)
-<main-checkout>/.claude/settings.json         (linked worktree only)
-<cwd>/.claude/settings.local.json
-<cwd>/.claude/settings.json
-<worktree-root>/.claude/settings.local.json
-<worktree-root>/.claude/settings.json
+<repo-root>/.claude/settings.local.json   (the main checkout, for a linked worktree)
+<launch-dir>/.claude/settings.local.json  (when it is not <repo-root>)
+<launch-dir>/.claude/settings.json
 ~/.claude/settings.json
 ```
 
-The main checkout leads rather than follows because it is the file the
-harness itself reads, so it is the only one that can describe the
-session. An `enabled` written by hand into a worktree's own settings is
-not read by Claude Code at all; preferring it for being "more specific"
-would let the line paint a green `[sandbox]` over a session that has
-none — the one thing it exists to prevent. This helper may say nothing;
-it may not say the wrong thing.
+`<launch-dir>` is the session's project directory: where Claude Code
+was launched, or where `/cd` or `EnterWorktree` moved it
+(`workspace.project_dir` in the statusLine payload). `<cwd>` is not
+read: a `cd` inside a Bash command moves it, but not the settings in
+force. The local file belongs at the repository root, but Claude Code
+still reads one left in the launch directory alongside it, and the
+root's value wins when both set a key. The committed `settings.json` is
+read from the launch directory alone, so a copy at the repository root
+does not apply to a session launched below it.
+
+**Linked worktrees.** The root `settings.local.json` is the **main
+checkout's**, which is where `/sandbox` writes `enabled` and where
+`.claude/.cc-writes` lands. A worktree's own
+`.claude/settings.local.json` normally carries only the per-worktree
+filesystem allowlist that
+[`sandbox-add-project-root.sh`](#sandbox-add-project-rootsh)
+writes — no `enabled` key at all — but one that does set it is read
+(checked live: a worktree-local `enabled: false` runs unsandboxed over a
+committed `true`). Without the main checkout, the walk would fall
+straight through to user scope, and a session the operator deliberately
+switched *out* of the sandbox would keep rendering a green `[sandbox]` —
+the exact silent drift this line exists to prevent.
+The committed `settings.json` is the worktree's own, because Claude
+Code reads the shared file from the session's working directory; a
+main-checkout copy that differs from it is not read. Checked live: a
+worktree whose committed file sets `enabled: false`, or no `enabled` at
+all, runs unsandboxed although the main checkout's file says `true`.
+This helper may say nothing; it may not say the wrong thing.
 
 The main checkout is found by comparing `git rev-parse --git-dir`
 with `--git-common-dir` — they differ in a linked worktree and

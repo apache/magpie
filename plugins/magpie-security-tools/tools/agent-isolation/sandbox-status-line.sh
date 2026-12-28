@@ -30,8 +30,9 @@
 #                                         | #<PR> <title>
 #                                         | <model>
 #
-# - <project> is the directory Claude Code was launched in
-#   (`workspace.project_dir`), for the whole session. Only when the session
+# - <project> is the session's project directory (`workspace.project_dir`):
+#   where Claude Code was launched, or where `/cd` or `EnterWorktree` last
+#   moved it. Only when the session
 #   has moved to another checkout or worktree does that one follow in
 #   parentheses; the branch and PR segments describe where it is now.
 #
@@ -72,14 +73,18 @@
 #
 # Sandbox tag reads `.sandbox.enabled` from the active settings,
 # walked in Claude Code's standard precedence order (most-specific
-# first):
-#   1. <main-checkout>/.claude/settings.local.json   (linked worktree only)
-#   2. <main-checkout>/.claude/settings.json          (linked worktree only)
-#   3. <cwd>/.claude/settings.local.json
-#   4. <cwd>/.claude/settings.json
-#   5. <worktree-root>/.claude/settings.local.json
-#   6. <worktree-root>/.claude/settings.json
-#   7. ~/.claude/settings.json
+# first). Only the project the session started in (`workspace.project_dir`)
+# is walked, then user scope:
+#   1. <repo-root>/.claude/settings.local.json
+#   2. <project>/.claude/settings.local.json   (when it is not <repo-root>)
+#   3. <project>/.claude/settings.json
+#   4. ~/.claude/settings.json
+# <project> is the launch directory. <repo-root> is its working-tree
+# root, the main checkout for a linked worktree, and <project> itself
+# outside a repository. Claude Code reads the local file at the
+# repository root, and still reads one left in the launch directory
+# alongside it, the root's value winning when both set a key; the
+# committed `settings.json` it reads from the launch directory alone.
 # `~/.claude/settings.local.json` is deliberately not in the walk:
 # Claude Code loads a `settings.local.json` only from a project's
 # `.claude/`, never from the home directory, so an `enabled: true`
@@ -92,24 +97,38 @@
 # `--bypass-permissions` are still not visible here — pair with
 # `sandbox-bypass-warn.sh` for per-call signal.
 #
-# Steps 1-2 and 5-6 are what make the tag correct inside a linked git
-# worktree. Claude Code scopes the project of a linked worktree to
-# the *main* checkout — that is where `/sandbox` writes the toggle and
-# where `.claude/.cc-writes` lands — while `<cwd>` is the worktree's
-# own directory, whose `.claude/settings.local.json` typically carries
-# only the per-worktree filesystem allowlist and no `enabled` key.
-# Walking `<cwd>` alone there falls straight through to user scope, so
-# a session the operator switched *out* of the sandbox still renders
-# green `[sandbox]` — precisely the silent drift this line exists to
-# prevent.
+# Reading the main checkout's `settings.local.json` is what makes the tag
+# correct inside a linked git worktree. Claude Code reads a linked
+# worktree's local settings from the *main* checkout — that is where
+# `/sandbox` writes the toggle and where `.claude/.cc-writes` lands —
+# while the worktree's own `.claude/settings.local.json` typically
+# carries only the per-worktree filesystem allowlist and no `enabled`
+# key. Without the main checkout the walk falls straight through to user
+# scope, so a session the operator switched *out* of the sandbox still
+# renders green `[sandbox]` — precisely the silent drift this line exists
+# to prevent.
 #
-# The main checkout is read *first* for the same reason, and it is the
-# whole point: it is the file the harness itself reads, so it is the
-# only one that can describe the session. A worktree-local `enabled`
-# set by hand is not read by Claude Code at all, and preferring it
-# because it is "more specific" would let this line paint a green
-# `[sandbox]` over a session that has none. This helper is allowed to
-# say nothing; it is not allowed to say the wrong thing.
+# The launch directory's own `settings.local.json` is read as well, after
+# the root's: Claude Code still reads one left there (checked live: in a
+# linked worktree whose committed `settings.json` says `enabled: true`,
+# with nothing in the main checkout, a worktree-local `enabled: false`
+# runs unsandboxed; and a launch subdirectory's `enabled: true`, with
+# nothing at the root, runs sandboxed). Skipping it would paint a green
+# `[sandbox]` over a session that has none. The committed `settings.json` is read from the
+# launch directory, the worktree (or a directory in it), and a
+# main-checkout or repository-root copy that differs from it is not
+# (checked live: a worktree whose committed file sets `enabled: false`,
+# or no `enabled` at all, runs unsandboxed although the main checkout's
+# sets `true`). This helper is allowed to say nothing; it is not allowed
+# to say the wrong thing.
+#
+# <cwd> is not walked. A `cd` inside a Bash command moves <cwd> but not
+# the settings in force, so a repository <cwd> moved into that way must
+# not speak for the session, in either direction. The moves that do
+# change the settings in force, `/cd` and `EnterWorktree`, move
+# `workspace.project_dir` with them (checked live: after either, the
+# payload's `cwd` and `workspace.project_dir` name the same new
+# directory), so walking `project_dir` follows those as well.
 #
 # Layout-agnostic: worktrunk's `<repo>.<branch>/` siblings,
 # `.claude/worktrees/<name>`, and plain `git worktree add` all resolve
@@ -163,8 +182,9 @@ input=$(cat)
 
 # ---------------------------------------------------------------------------
 # 0. Parse stdin once — pull out cwd, the launch directory and the model.
-#    `workspace.project_dir` is the directory Claude Code was started in and
-#    stays put for the session; `cwd` follows the session when it moves to
+#    `workspace.project_dir` is the directory Claude Code was started in,
+#    until `/cd` or `EnterWorktree` moves the session's project; a `cd`
+#    inside a Bash command leaves it put while `cwd` follows the session to
 #    another checkout or worktree. A payload without it (an older harness)
 #    falls back to <cwd>, which is the line this script always rendered.
 # ---------------------------------------------------------------------------
@@ -203,9 +223,9 @@ real=$(cd "$project_dir" 2>/dev/null && pwd -P) && project_dir=$real
 #    <dir>), `co_common` (its common git dir), `co_main` (the main checkout,
 #    set only for a *linked* worktree), `co_source` (the repository name of a
 #    linked worktree) and `co_wt` (that worktree's display name). It runs for
-#    <cwd>, whose `wt_root` and `main_root` feed the git and PR segments and
-#    the settings walk in section 5, and for the launch directory, which
-#    names the project the folder segment always shows.
+#    <cwd>, whose `wt_root` feeds the git and PR segments, and for the launch
+#    directory, which names the project the folder segment always shows and
+#    whose settings are the ones the walk in section 5 reads.
 #
 #    `--git-dir` != `--git-common-dir` is the exact test for "linked
 #    worktree" and is layout-agnostic — it holds for worktrunk's sibling
@@ -266,20 +286,21 @@ resolve_checkout() {
 
 resolve_checkout "$cwd"
 wt_root=$co_root
-main_root=$co_main
 cwd_common=$co_common
 cwd_source=$co_source
 cwd_wt=$co_wt
 
 resolve_checkout "$project_dir"
 project_root=$co_root
+project_main=$co_main
 project_common=$co_common
 project_source=$co_source
 project_wt=$co_wt
 
 # ---------------------------------------------------------------------------
 # 2. Folder (colour-coded by hash)
-#    Always the project the session was launched in. A linked worktree
+#    Always the session's project (`workspace.project_dir`): where it was
+#    launched, or where `/cd` or `EnterWorktree` moved it. A linked worktree
 #    renders as "<source>/<worktree>", each segment hash-coloured
 #    independently, so the source colour stays stable across all worktrees
 #    of the same repo.
@@ -483,18 +504,23 @@ fi
 
 # ---------------------------------------------------------------------------
 # 5. Sandbox state — green [sandbox] / yellow [sandbox-auto] / bold-red
-#    [NO SANDBOX] suffix. Walks settings.local.json + settings.json in
-#    project scope, then `~/.claude/settings.json` (user scope has no
-#    loaded `settings.local.json`). First file with `.sandbox.enabled` set
-#    (true *or* false) wins — `/sandbox` writes to project
-#    `settings.local.json`, so that is the file that flips when the user
-#    toggles in-session. In a linked worktree that project scope is the
-#    *main* checkout, not the worktree directory, so `main_root` leads the
-#    walk: without it a worktree session whose sandbox is off reads user
-#    scope instead and renders a green `[sandbox]` it has not earned, and
-#    behind `<cwd>` it would lose to a hand-written worktree file the
-#    harness never reads. `wt_root` covers the other half — a <cwd> below
-#    the working-tree root, where `<cwd>/.claude/` does not exist at all.
+#    [NO SANDBOX] suffix. Walks settings.local.json + settings.json of the
+#    project the session started in, then `~/.claude/settings.json` (user
+#    scope has no loaded `settings.local.json`). First file with
+#    `.sandbox.enabled` set (true *or* false) wins — `/sandbox` writes to
+#    project `settings.local.json`, so that is the file that flips when the
+#    user toggles in-session.
+#
+#    The project is `project_dir`, which stays put while a Bash `cd` moves
+#    <cwd>, and moves with `/cd` and `EnterWorktree`. A linked worktree's
+#    root `settings.local.json` is its *main* checkout's, not the
+#    worktree's: without it a worktree session whose sandbox is off reads
+#    user scope instead and renders a green `[sandbox]` it has not
+#    earned. The launch directory's own `settings.local.json` is read
+#    after it, because Claude Code still reads one left there, and its
+#    committed `settings.json` is the launch directory's own. A launch
+#    directory below its working-tree root takes `settings.json` from
+#    itself only. <cwd> is left out of the walk, as the header says.
 #
 #    The yellow `[sandbox-auto]` variant lights up when
 #    `.sandbox.autoAllowBashIfSandboxed` is true in the same file —
@@ -504,9 +530,17 @@ fi
 sandbox=""
 sandbox_auto=""
 default_mode=""
+# The places Claude Code reads the project files from: `settings.local.json`
+# at the repository root (a linked worktree's main checkout; the launch
+# directory itself outside a repository) and, after it, one left in the
+# launch directory; `settings.json` in the launch directory alone.
+local_dir=${project_main:-${project_root:-$project_dir}}
+launch_local=""
+[ "$project_dir" != "$local_dir" ] && launch_local=$project_dir
+json_dir=$project_dir
 # One Python start walks every candidate, in order: the launcher costs more
-# per start than python3 did, and the walk can read seven files. The same
-# walk reports the first `permissions.defaultMode` it meets (section 5b).
+# per start than python3 did. The same walk reports the first
+# `permissions.defaultMode` it meets (section 5b).
 v=$(run_launcher -c 'import json,sys
 en = au = dm = ""
 for f in sys.argv[1:]:
@@ -527,12 +561,9 @@ for f in sys.argv[1:]:
     en = "true" if e is True else ("false" if e is False else "")
     au = "true" if a is True else ("false" if a is False else "")
 print(f"{en}\t{au}\t{dm}")' \
-    "${main_root:+$main_root/.claude/settings.local.json}" \
-    "${main_root:+$main_root/.claude/settings.json}" \
-    "${cwd:+$cwd/.claude/settings.local.json}" \
-    "${cwd:+$cwd/.claude/settings.json}" \
-    "${wt_root:+$wt_root/.claude/settings.local.json}" \
-    "${wt_root:+$wt_root/.claude/settings.json}" \
+    "${local_dir:+$local_dir/.claude/settings.local.json}" \
+    "${launch_local:+$launch_local/.claude/settings.local.json}" \
+    "${json_dir:+$json_dir/.claude/settings.json}" \
     "$HOME/.claude/settings.json" 2>/dev/null)
 if [ -n "$v" ]; then
     sandbox=${v%%$'\t'*}
