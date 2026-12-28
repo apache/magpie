@@ -29,7 +29,16 @@ from pathlib import Path
 from typing import Any
 
 from release_management.cli import emit
-from release_management.prepare import archive, category_x, next_dev_version, plan, prep, prev_tag, signing
+from release_management.prepare import (
+    archive,
+    category_x,
+    manifest_paths,
+    next_dev_version,
+    plan,
+    prep,
+    prev_tag,
+    signing,
+)
 
 FAMILY = "prepare"
 
@@ -65,16 +74,14 @@ def _pair(value: str) -> tuple[str, str]:
 
 
 def _files(values: list[str]) -> list[tuple[str, str]]:
-    return [(f.split("=", 1)[0], f.split("=", 1)[1]) if "=" in f else (f, f) for f in values]
+    pairs = [(f.split("=", 1)[0], f.split("=", 1)[1]) if "=" in f else (f, f) for f in values]
+    return [copy for shown, local in pairs for copy in manifest_paths.local_copies(shown, local)]
 
 
 def _manifests(load: dict[str, Any]) -> list[str]:
     raw = (load.get("config") or {}).get("version_manifest_files") or []
-    return (
-        [str(m) for m in raw]
-        if isinstance(raw, list)
-        else [m.strip() for m in str(raw).split(",") if m.strip()]
-    )
+    entries = raw if isinstance(raw, list) else [m.strip() for m in str(raw).split(",") if m.strip()]
+    return [manifest_paths.checked(str(m)) for m in entries]
 
 
 def add_parsers(sub: Any) -> None:
@@ -273,7 +280,13 @@ def dispatch(args: argparse.Namespace) -> int:
         return _legacy(args)
     try:
         out = _run(args)
-    except (plan.RenderError, prep.RenderError, signing.RenderError, OSError) as exc:
+    except (
+        manifest_paths.EntryError,
+        plan.RenderError,
+        prep.RenderError,
+        signing.RenderError,
+        OSError,
+    ) as exc:
         emit({"ok": False, "refused": str(exc)})
         return 2
     emit(out)

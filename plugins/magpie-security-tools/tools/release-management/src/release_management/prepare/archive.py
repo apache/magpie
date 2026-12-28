@@ -32,6 +32,7 @@ import posixpath
 import re
 from typing import Any
 
+from release_management.prepare.manifest_paths import resolve
 from release_management.shell import dq, w
 
 NEVER = "ship, never excludable"
@@ -448,7 +449,7 @@ def review(
     """The bucket table, the proposed entries and their checks; `changed` makes it the drift check."""
     links = links or {}
     voters = {v.strip("/") for v in voter_inputs or set()}
-    mans = {m.strip("/") for m in manifests or set()}
+    mans = {m.strip("/") for m in resolve(manifests or set(), tracked)}
     existing = export_ignore_patterns(gitattributes)
     violations = []
     for pattern in existing:
