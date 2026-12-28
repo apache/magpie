@@ -887,6 +887,8 @@ The reference model is four layers, layered:
    checked against upstream, never a framework checkout, snapshot or
    cache: the shell rc runs it outside every sandbox, and those trees are
    agent-writable (#2387).
+   `setup-isolated-setup-verify` check 4 fails when the shell rc sources a script
+   in a checkout, a snapshot or another directory sandboxed commands can write.
    `Edit(~/.config/apache-magpie/**)` is in the user-scope deny list, the
    framework's `.claude/settings.json` and sandbox-lint's baseline.
    When sourced, the wrapper defines and aliases the supported harness
