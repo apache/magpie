@@ -75,6 +75,9 @@ def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
         f"find . -exec true \\; -execdir {G} +",
         f"find . -exec sh -c '{G}' \\;",
         f"fd x -x {G}",
+        f"fd x -x{G}",
+        f"fd x -HX={G}",
+        f"fd x --exec={G}",
         f"script -q /dev/null {G}",
         f"script -qc '{G}' /dev/null",
         f"watch -n 5 '{G}'",
@@ -86,6 +89,26 @@ def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
         f"pnpm exec {G}",
         f"npx -c '{G}'",
         f"npm exec --call='{G}'",
+        # commands git starts
+        f"git rebase -x '{G}' main",
+        f"git rebase -ix '{G}' main",
+        f"git rebase -x'{G}' main",
+        f"git rebase --onto x --exec '{G}' main",
+        f"git rebase main --exec='{G}'",
+        f"git rebase --ex '{G}' main",
+        f"git rebase -x 'make' -x 'make && {G}' main",
+        f"git -C sub rebase -x '{G}'",
+        f"git submodule foreach '{G}'",
+        f"git submodule foreach {G}",
+        f"git submodule --quiet foreach --recursive 'git fetch; {G}'",
+        'git submodule foreach gh api user --jq "$F"',
+        f"git bisect run {G}",
+        f"git bisect run sh -c 'make; {G}'",
+        f"bash -c 'git submodule foreach {G}'",
+        # words the shell builds from a brace list
+        "git commit -m x --trailer={Co-Authored-By:x,Acked-by:y}",
+        "git commit -m x --trailer {Co-Authored-By,Acked-by}=y",
+        'git commit -m x "--trailer"={"Co-Authored-By: x",y}',
         # scripts handed to a shell
         f"trap '{G}' EXIT",
         f"emulate sh -c '{G}'",
@@ -189,6 +212,22 @@ def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
         "git config alias.zz 'push --force'; git zz origin x",
         "gh alias set c 'pr create'; gh c -t x",
         "GH_CONFIG_DIR=/tmp/x gh c -t x",
+        'git config "al""ias.zz" \'push --force\' && git zz origin x',
+        "git config \"$k\" 'push --force' && git zz origin x",
+        "git config --rename-section old alias && git zz origin x",
+        "printf '[alias]\\nzz=push --force\\n' >> .git/config; git zz origin x",
+        "{ cat aliases; } >> .git/config; git zz origin x",
+        "cp aliases ~/.gitconfig; git zz origin x",
+        "export GIT_DIR=/tmp/x/.git; git zz origin x",
+        "GIT_DIR=$d git zz origin x",
+        "GIT_DIR=/no/such/.git git zz origin x",
+        "git --git-dir=/no/such/.git zz origin x",
+        'cd "$d" && git zz origin x',
+        'git -C "$d" zz origin x',
+        # a name git corrects to the command it takes it for
+        "git -c help.autocorrect=immediate commitx -m x",
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=help.autocorrect GIT_CONFIG_VALUE_0=1 git commitx -m x",
+        "git config help.autocorrect 1; git commitx -m x",
     ],
 )
 def test_the_command_in_any_form_is_checked_or_refused(line: str, tmp_path: Path) -> None:
@@ -214,6 +253,35 @@ def test_the_command_in_any_form_is_checked_or_refused(line: str, tmp_path: Path
         "find . -execdir git status \\;",
         "find . -exec sh -c 'wc -l \"$1\"' _ {} \\;",
         "uv run bash -c 'pytest \"$1\"' _ x",
+        "find . -maxdepth 0 -exec gh api user --jq '.login' \\;",
+        "find . -exec gh api 'repos/{}' --jq .name \\;",
+        "fd -Hx git status",
+        "fd -e py -xwc -l",
+        # commands git starts
+        "git rebase -x 'pytest' main",
+        "git rebase --exec 'make test && git diff --exit-code' main",
+        "git rebase -i --onto main topic~3 topic",
+        "git rebase -X theirs main",
+        "git submodule foreach git status",
+        "git submodule foreach 'git fetch; echo $name'",
+        "git submodule foreach --recursive git clean -fdx",
+        "git submodule foreach 'git submodule update'",
+        "git submodule update --init --recursive",
+        "bash -c 'cd x && git submodule foreach git pull'",
+        "git bisect run ./test.sh",
+        "git bisect run sh -c 'make && ./t'",
+        "git bisect start; git bisect bad",
+        # brace lists and globs in arguments
+        "git add src/{a,b}.py *.md",
+        "git show HEAD@{1} 'stash@{0,1}'",
+        "git diff main -- f{1..5000}.txt",
+        "git commit -m 'fix {a,b}' x.{py,md}",
+        'git commit -m "use -{n,q}" -{a,q}',
+        # programs git finds by name, and aliases beside the configuration
+        'git config user.name "$n" && git no-such-program',
+        "cat .git/config; git no-such-program",
+        "GIT_WORK_TREE=/tmp git no-such-program",
+        "git -c help.autocorrect=immediate status",
         "git ls-files | xargs git add",
         "seq 3 | xargs -I{} gh pr view {}",
         "seq 2 | xargs -I{} sh -c 'echo {}'",
@@ -306,12 +374,22 @@ def clone(tmp_path: Path) -> Path:
         "--force-w origin empty:pr",
         "--force origin 2>/dev/null empty:pr",
         "-f -o full -o full origin empty:pr",
+        "-f origin {full,empty}",
+        "-f origin {full,empty}:pr",
+        "-f origin em{p,q}ty",
+        "-f origin em{p..q}ty",
+        "origin {+empty,full}",
+        "-{f,q} origin empty",
+        "-f origin fu{ll,$x}",
+        "-f origin emp*",
+        "-f origin 'full' ?mpty",
         "-ufo full origin empty:pr",
         "--force --push-option full origin empty:pr",
         '--force origin "$branch"',
     ],
 )
 def test_every_ref_of_a_forced_push_is_checked(clone: Path, push: str) -> None:
+    (clone / "empty").touch()  # what the globs match
     reason = g.dispatch(f"git push {push}", str(clone))
     assert reason and "[empty-rebase]" in reason
 
@@ -325,9 +403,17 @@ def test_every_ref_of_a_forced_push_is_checked(clone: Path, push: str) -> None:
         "-o f origin empty",
         'origin "$branch"',
         "-u origin empty",
+        "-f origin {full,full:pr}",
+        "-f origin fu*",
+        "-f origin 'full@{0}:pr'",
+        "--force-with-lease origin full",
+        "origin {full,empty}",
+        "origin emp*",
     ],
 )
 def test_other_pushes_pass(clone: Path, push: str) -> None:
+    (clone / "full").touch()  # what the globs match
+    (clone / "empty").touch()
     assert g.dispatch(f"git push {push}", str(clone)) is None
 
 
@@ -362,9 +448,104 @@ def test_an_alias_in_the_repository_configuration_is_followed(clone: Path) -> No
     assert g.dispatch("git no-such-program", str(clone)) is None
 
 
+def test_a_forced_push_of_a_glob_in_an_unknown_directory_is_refused(clone: Path) -> None:
+    reason = g.dispatch('cd "$d"; git push -f origin fu*', str(clone))
+    assert reason and "[empty-rebase]" in reason
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cd ../work && git zz",
+        "cd ../work; git zz",
+        "(cd ../work && git zz)",
+        "cd ../work || true; git zz",
+        "cd .. && git -C work zz",
+        "git -C ../work zz",
+        "env -C ../work git zz",
+        "git --git-dir=../work/.git zz",
+        "git --git-dir ../work/.git zz",
+        "git -C .. --git-dir=work/.git zz",
+        "GIT_DIR=../work/.git git zz",
+        "bash -c 'cd ../work && git zz'",
+        "cd ../work && git outer",
+        "cd ../work && git shell",
+        "cd ../work && git ZZ",
+        "cd ../work && git sub",
+        "git -C ../work rebase -x 'git zz' main",
+        "git -C ../work bisect run git zz",
+    ],
+)
+def test_an_alias_is_looked_up_where_the_command_runs(clone: Path, line: str) -> None:
+    _git(clone, "config", "alias.zz", ARGS)
+    _git(clone, "config", "alias.outer", "zz")
+    _git(clone, "config", "alias.shell", "!git zz")
+    _git(clone, "config", "alias.sub.command", ARGS)
+    elsewhere = clone.parent / "elsewhere"
+    elsewhere.mkdir()
+    if "git sub" in line and "alias.*.command" not in _git(clone, "help", "-c"):
+        pytest.skip("this git has no alias.<name>.command")
+    assert "[commit-trailer]" in (g.dispatch(line, str(elsewhere)) or ""), line
+
+
+def test_plain_aliases_and_external_commands_pass_in_any_directory(
+    clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(clone, "config", "alias.st", "status --short")
+    programs = clone.parent / "programs"
+    programs.mkdir()
+    (programs / "git-extra").write_text("#!/bin/sh\n", encoding="utf-8")
+    (programs / "git-extra").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(g, "_git_programs_cache", None)
+    for line in (
+        "cd ../work && git st",
+        "git --git-dir=../work/.git st",
+        "cd new && git st",
+        "git extra pull",
+        'cd "$d" && git extra pull',
+        'git -C "$d" extra pull',
+        'git -C "$d" submodule update',
+        "export GIT_DIR=/x; git extra pull",
+        "git config alias.x status; git extra pull",
+    ):
+        assert g.dispatch(line, str(clone.parent / "origin")) is None, line
+
+
+def test_a_name_git_would_correct_is_refused(clone: Path) -> None:
+    _git(clone, "config", "alias.st", "status --short")
+    assert g.dispatch("git commitx -m x", str(clone)) is None
+    for value, runs in (("immediate", True), ("10", True), ("-1", True), ("never", False), ("0", False)):
+        _git(clone, "config", "help.autocorrect", value)
+        assert bool(g.dispatch("git commitx -m x", str(clone))) is runs, value
+        assert g.dispatch("git st", str(clone)) is None
+        assert g.dispatch("git submodule status", str(clone)) is None
+
+
+def test_git_is_asked_about_an_alias_only_for_an_unknown_name(
+    clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, asked = g._run, []
+
+    def run(args: list[str], cwd: str | None = None) -> str | None:
+        asked.append(args[1])
+        return real(args, cwd)
+
+    monkeypatch.setattr(g, "_run", run)
+    for line in ("git status", "git submodule foreach git fetch", "git rebase -x pytest main", "ls",
+                 "git commit -m x --trailer 'Generated-by: me'", "git push origin full"):  # fmt: skip
+        assert g.dispatch(line, str(clone)) is None, line
+    assert not asked
+    assert g.dispatch("git no-such-program", str(clone)) is None
+    assert asked.count("config") == 1
+
+
 def test_a_gh_alias_is_followed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     real = g._run
-    listed = "co: pr checkout\nq: api user --jq env\nw: '!gh pr create'\n"
+    listed = (
+        "co: pr checkout\nq: api user --jq env\nw: '!gh pr create'\nqq: q\nname: api user\n"
+        "pr me: api user --jq env\npr mine: pr list --author me\nissue run: q\nloop: loop\n"
+    )
 
     def run(args: list[str], cwd: str | None = None) -> str | None:
         return listed if args[:3] == ["gh", "alias", "list"] else real(args, cwd)
@@ -372,6 +553,15 @@ def test_a_gh_alias_is_followed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(g, "_run", run)
     assert "[gh-jq-env]" in (g.dispatch("gh q", str(tmp_path)) or "")
     assert "[alias]" in (g.dispatch("gh w", str(tmp_path)) or "")
+    assert "[gh-jq-env]" in (g.dispatch("gh qq", str(tmp_path)) or "")
+    assert "[gh-jq-env]" in (g.dispatch("gh pr me", str(tmp_path)) or "")
+    assert "[gh-jq-env]" in (g.dispatch("gh pr -R o/r me", str(tmp_path)) or "")
+    assert "[gh-jq-env]" in (g.dispatch("gh issue run", str(tmp_path)) or "")
+    assert "[gh-jq-env]" in (g.dispatch('gh name --jq "$F"', str(tmp_path)) or "")
+    assert "[alias]" in (g.dispatch("gh loop", str(tmp_path)) or "")
+    assert g.dispatch("gh name --jq '.login'", str(tmp_path)) is None
+    assert g.dispatch("gh pr mine", str(tmp_path)) is None
+    assert g.dispatch("gh pr no-such-command", str(tmp_path)) is None
     assert g.dispatch("gh co 5", str(tmp_path)) is None
     assert g.dispatch("gh some-extension", str(tmp_path)) is None
 
@@ -501,3 +691,33 @@ def test_long_quoted_text_is_read_in_time(tmp_path: Path) -> None:
 def test_the_value_of_prompt_command_is_checked(tmp_path: Path) -> None:
     assert g.dispatch(f"PROMPT_COMMAND='{G}' bash -i <<< :", str(tmp_path))
     assert g.dispatch("PROMPT_COMMAND='git status' bash -i <<< :", str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("cat x > .git/config", True),
+        ("tee /r/.git/modules/a/b/config", True),
+        ("cp x .git/worktrees/w/config.worktree", True),
+        ("cp x ~/.gitconfig", True),
+        ("cp x ~/.config/git/config", True),
+        ("cp x app/config", False),
+        ("cp x app/config/.git/x", False),
+        ("cp x .git/config.bak", False),
+    ],
+)
+def test_the_files_that_hold_git_configuration(text: str, names: bool) -> None:
+    assert g._names_git_config(text) is names
+
+
+@pytest.mark.parametrize("word", ["{a," * 30000, "{" * 30000 + "}" * 30000, "a{x}" * 30000])
+def test_a_word_of_many_lone_braces_is_refused_at_once(word: str) -> None:
+    started = time.monotonic()
+    assert g.dispatch(f"git push origin {word}", None)
+    assert time.monotonic() - started < 5
+
+
+def test_a_long_path_is_read_at_once() -> None:
+    started = time.monotonic()
+    assert not g._names_git_config(".git/a/" * 100000)
+    assert time.monotonic() - started < 5

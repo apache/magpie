@@ -22,6 +22,7 @@ same discovery path a real adopter uses."""
 import json
 import os
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -284,6 +285,7 @@ def test_commit_attribution_follows_git_dash_c(tmp_path):
         "gh api repos/a/b --jq 2>/dev/null env",
         "gh api repos/a/b -q >out env",
         "gh api repos/a/b --jq < in env",
+        "find . -maxdepth 0 -exec gh api user --jq env \\;",
     ],
 )
 def test_gh_jq_env_denied(command):
@@ -329,6 +331,10 @@ def test_gh_jq_without_env_allowed(command):
         'gh pr view 1 --json title "${X:--qenv}"',
         "gh pr view 1 --json title $(echo -q env)",
         "bash -c 'gh pr view 1 --json title --jq \"$F\"'",
+        'find . -maxdepth 0 -exec gh api user --jq "$F" \\;',
+        'find . -exec env gh api user 2>/dev/null --jq "$F" \\;',
+        'fd x -x gh api user --jq "$F"',
+        'uv run env gh api user --jq "$F"',
     ],
 )
 def test_gh_jq_filter_the_shell_builds_denied(command):
@@ -383,6 +389,79 @@ def test_commit_coauthor_in_message_file_denied(tmp_path, flag):
     msg.write_text("subject\n\nbody\n\nCo-Authored-By: a <x@y.z>\n")
     reason = dispatch(f"git commit {flag.format(path=msg.as_posix())}", cwd=str(repo))
     assert reason and "Co-Authored-By" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # git takes `=` too, blanks before the separator, and a shortened option
+        'git commit -m x --trailer "Co-Authored-By=C <a@b.c>"',
+        "git commit -m x --trailer='co-authored-by =C <a@b.c>'",
+        "git commit -m x --trailer 'Co-Authored-By : C <a@b.c>'",
+        "git commit -m x --trailer Co-Authored-By",
+        "git commit -m x --tra Co-Authored-By=C",
+        "git -c trailer.separators=':#' commit -m x --trailer 'Co-Authored-By#C <a@b.c>'",
+        "git commit -m 'x\n\nCo-Authored-By : C <a@b.c>'",
+        # a configured key
+        "git -c trailer.x.key=Co-Authored-By commit -m x --trailer 'x=C <a@b.c>'",
+        "env GIT_CONFIG_KEY_0=trailer.x.key GIT_CONFIG_VALUE_0=Co-Authored-By git commit --trailer x=C",
+        # a message on standard input
+        "printf 'x\\n\\nCo-Authored-By: C <a@b.c>\\n' | git commit -F -",
+        "echo 'Co-Authored-By: C <a@b.c>' | git commit --file=-",
+        "echo 'Co-Authored-By: C <a@b.c>' | git commit --fil /dev/stdin",
+        "{ echo x; echo; echo 'Co-Authored-By: C'; } | git commit -aF -",
+        "(echo x; echo 'Co-Authored-By: C') | env git commit -F -",
+        "printf 'x\\nCo-Authored-By: C' | tee log | git commit -F -",
+        "if true; then echo 'Co-Authored-By: C'; fi | git commit -F -",
+        "cat <<'E' | git commit -F -\nx\n\nCo-Authored-By: C\nE",
+        "git commit -F - <<'E'\nx\n\nCo-Authored-By: C\nE",
+        "git commit -F - <<< 'Co-Authored-By: C'",
+        "cat <<< 'Co-Authored-By: C' | git commit -F -",
+        "bash -c \"echo 'Co-Authored-By: C' | git commit -F -\"",
+        "git commit -F - < msg.txt",
+        "git commit -F - 0<msg.txt",
+    ],
+)
+def test_commit_coauthor_in_every_trailer_and_input_form_denied(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m x --trailer 'Generated-by: Claude Code'",
+        "git commit -m x --trailer Generated-by=x --trailer 'Refs=#1'",
+        "git commit -m x --trailer 'Note: Co-Authored-By is not used'",
+        "git commit -m x --trailer Co-Authored-By-Policy=none",
+        "git commit -m 'explain the Co-Authored-By trailer'",
+        "printf 'x\\n' | git commit -F -",
+        "sed '/^Co-Authored-By:/d' msg.txt | git commit -F -",
+        "grep -v 'Co-Authored-By:' msg.txt | git commit -F -",
+        "echo 'Co-Authored-By: C'; printf x | git commit -F -",
+        "echo 'Co-Authored-By: C' | cat && git commit -F -",
+        "echo 'Co-Authored-By: C' | git commit -m x",
+        "git commit -F - < clean.txt",
+        "git commit -F - < missing.txt",
+        'printf "%s" "$m" | git commit -F -',
+    ],
+)
+def test_commit_without_a_coauthor_trailer_allowed(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    (repo / "clean.txt").write_text("subject\n\nGenerated-by: x\n")
+    assert dispatch(command, cwd=str(repo)) is None
+
+
+def test_commit_trailer_key_from_the_repository_configuration(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "trailer.pair.key", "Co-Authored-By"], check=True)
+    for token in ("pair", "PAIR", "pa", "co"):
+        reason = dispatch(f"git commit -m x --trailer '{token}=C <a@b.c>'", cwd=str(tmp_path))
+        assert reason and "agent-guard[commit-trailer]" in reason, token
+    assert dispatch("git commit -m x --trailer 'Refs=#1'", cwd=str(tmp_path)) is None
 
 
 def test_commit_message_file_relative_to_git_dash_c(tmp_path):
@@ -588,11 +667,26 @@ def test_plain_commit_not_blocked_by_no_verify_guard():
 
 @pytest.mark.parametrize(
     "options",
-    ["-nm x", "-anm x", "-an -m x", "-sn -m x", "-vnF msg", "-m x --no-verif", "-m x --no-veri"],
+    [
+        "-nm x",
+        "-anm x",
+        "-an -m x",
+        "-sn -m x",
+        "-vnF msg",
+        "-m x --no-verif",
+        "-m x --no-veri",
+        "-m x -{n,q}",
+        "-{q,n} -m x",
+        "{-m,x,-n}",
+        "-m x --no-{edit,verify}",
+        "-m x {,-n}",
+        "-{q,{n,s}}m x",
+        "-m x f{1..5000}",  # more words than the guards expand
+    ],
 )
 def test_no_verify_guard_reads_combined_and_shortened_options(options):
     reason = dispatch(f"git commit {options}")
-    assert reason and "agent-guard[no-verify]" in reason
+    assert reason and ("agent-guard[no-verify]" in reason or "5000" in options)
 
 
 @pytest.mark.parametrize(
