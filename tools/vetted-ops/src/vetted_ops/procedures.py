@@ -56,6 +56,7 @@ from typing import TextIO
 from .body_field_format import FieldNotFoundError, extract_field, replace_field
 from .rollup_format import (
     RollupEntry,
+    breaks_entry,
     build_entry,
     build_new_rollup_body,
     find_rollup_index,
@@ -392,7 +393,17 @@ def _today() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d")
 
 
+def _refuse_broken_entry(text: str) -> None:
+    """Raise when ``text`` would not stay inside the one entry it is written as."""
+    if breaks_entry(text):
+        raise ProcedureRefused(
+            "the entry body holds an unpaired <details> tag or another entry's summary line, "
+            "so it would not stay one rollup entry; write quoted tags as &lt;details&gt;"
+        )
+
+
 def rollup_append(r: Runner, *, number: str, action: str, text: str, date: str | None = None) -> int:
+    _refuse_broken_entry(text)
     login = r.read(list(_VIEWER_ARGV)).strip()
     if not login:
         raise ProcedureRefused("could not determine the authenticated gh login")
@@ -405,6 +416,7 @@ def rollup_append(r: Runner, *, number: str, action: str, text: str, date: str |
 
 
 def rollup_amend_latest(r: Runner, *, number: str, action: str, text: str) -> int:
+    _refuse_broken_entry(text)
     rollup = _find_rollup(r, _list_comments(r, number))
     if rollup is None:
         raise ProcedureRefused(f"no rollup on {r.tracker}#{number}")
@@ -440,6 +452,13 @@ def rollup_fold(r: Runner, *, number: str, comment_id: str, action: str) -> int:
     date = str(legacy.get("created_at") or "")[:10]
     if not login or not date:
         raise ProcedureRefused(f"comment {comment_id} has no author or creation date")
+    # The comment's text goes in under its own author and date, and the comment is
+    # deleted, so text that would read as an entry by someone else is refused.
+    if breaks_entry(legacy_body):
+        raise ProcedureRefused(
+            f"comment {comment_id} holds an unpaired <details> tag or another entry's summary line, "
+            "so it would not stay one rollup entry; fold it by hand"
+        )
     entry = build_entry(date=date, user=login, action=action, body=left_trim_lines(legacy_body))
     summary, _ = _write_entry(r, number, entry)
     # Only reached when the append succeeded: a failed write raises first.

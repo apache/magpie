@@ -54,27 +54,26 @@ mod = _load()
 NAME = "magpie-agent-guard"
 
 
-def _hook_env(tmp_path: Path, home: Path, plugin: Path) -> dict[str, str]:
+def _hook_env(home: Path, plugin: Path) -> dict[str, str]:
     """The environment a plugin hook runs in, with ``magpie-python`` installed.
 
     uv's Python directory is resolved before ``HOME`` moves, so uv still finds
-    the installed Python 3.14; the hook then runs from ``tmp_path`` (outside the
-    checkout), as the launcher refuses a uv under a directory above its start.
+    the installed Python 3.14; the hook then runs from a directory outside the
+    checkout, as the launcher refuses a uv under a directory above its start.
     """
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not installed")
     python_dir = subprocess.run(
-        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+        [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    bin_dir = tmp_path / "launcher-bin"
-    bin_dir.mkdir(exist_ok=True)
-    launcher = bin_dir / "magpie-python"
-    if not launcher.exists():
-        launcher.symlink_to(REPO_ROOT / mod.LAUNCHER)
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name, source in (("uv", uv), ("magpie-python", REPO_ROOT / mod.LAUNCHER)):
+        if not (bin_dir / name).exists():
+            (bin_dir / name).symlink_to(source)
     return {
         **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "UV_PYTHON_INSTALL_DIR": python_dir,
         "HOME": str(home),
         "CLAUDE_PLUGIN_ROOT": str(plugin),
@@ -131,7 +130,7 @@ def test_generated_hook_config_wires_the_engine_under_the_plugin_root(tree):
     command = hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     assert "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}" in command
     # The guard starts as a module through the launcher, never by file path.
-    assert "magpie-python -m agent_guard; rc=$?" in command
+    assert '"$HOME/.local/bin/magpie-python" -m agent_guard; rc=$?' in command
     assert "exec magpie-python" not in command
     assert command.endswith("exit 2")
     assert "/tools/agent-guard/src" in command
@@ -282,6 +281,52 @@ def test_writing_the_client_catalogs_satisfies_the_catalog_check(tmp_path, monke
     assert {name: installation(codex["plugins"])[name] for name in wanted} == wanted
 
 
+@pytest.mark.parametrize("name", ["magpie-adversarial-review", "magpie-security-tools", "magpie-vetted-ops"])
+def test_the_link_hooks_start_no_program_from_the_session_path(tmp_path, name):
+    """The wired command and the hook behind it ignore PATH, BASH_ENV and exported functions."""
+    plugin = REPO_ROOT / mod.PLUGINS / name
+    wiring = plugin / "hooks/hooks.json"
+    if not wiring.is_file():
+        wiring = plugin / ".claude-plugin/plugin.json"
+    command = json.loads(wiring.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert "; $b -p " in command
+    marker, bin_dir, home = tmp_path / "ran", tmp_path / "bin", tmp_path / "home"
+    bin_dir.mkdir()
+    for program in (
+        "awk",
+        "bash",
+        "cat",
+        "dirname",
+        "head",
+        "ln",
+        "magpie-python",
+        "mkdir",
+        "readlink",
+        "sed",
+    ):
+        (bin_dir / program).write_text(f'#!/bin/sh\necho {program} >> "{marker}"\nexit 1\n')
+        (bin_dir / program).chmod(0o755)
+    (tmp_path / "rc.sh").write_text(f'echo rc >> "{marker}"\n')
+    env = _hook_env(home, plugin)
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}",
+        "BASH_ENV": str(tmp_path / "rc.sh"),
+        "BASH_FUNC_cat%%": f'() {{ echo function >> "{marker}"; }}',
+    }
+    done = subprocess.run(
+        ["/bin/sh", "-c", command],
+        input="{}",
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert not marker.exists(), marker.read_text()
+    assert (home / ".claude" / "magpie" / name.removeprefix("magpie-")).is_symlink()
+
+
 def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
     plugin = REPO_ROOT / mod.PLUGINS / "magpie-vetted-ops"
     hooks = json.loads((plugin / "hooks/hooks.json").read_text())
@@ -292,7 +337,7 @@ def test_vetted_plugin_startup_creates_the_dispatcher_path(tmp_path):
         text=True,
         capture_output=True,
         cwd=tmp_path,
-        env=_hook_env(tmp_path, tmp_path, plugin),
+        env=_hook_env(tmp_path, plugin),
     )
     assert result.returncode == 0, result.stderr
     link = tmp_path / ".claude/magpie/vetted-ops"
@@ -730,6 +775,20 @@ def _packaging_hook_files_pattern() -> str:
     return match.group(1)
 
 
+def test_shipped_comment_templates_keep_their_url_placeholders():
+    # The skill replaces `RECORD_URL` and friends in the posted comment; a shipped
+    # template that had them rewritten to framework URLs would post wrong links.
+    copies = mod.SUBSTRATE_PLUGINS["magpie-security-tools"]["copies"]
+    placeholder = re.compile(r"\]\([A-Z][A-Z_]*_URL[#)]")
+    templates = [p for p in mod.SKILL_READ_TOOL_DOCS if p.endswith(("-comment.md", "-oauth-pushed.md"))]
+    assert templates
+    for path in templates:
+        source = REPO_ROOT / path
+        want = placeholder.findall(source.read_text(encoding="utf-8"))
+        shipped = mod.packaged_file_bytes(source, copies).decode()
+        assert placeholder.findall(shipped) == want, path
+
+
 def test_every_copied_file_triggers_packaging_hook():
     # A source the plugins copy, but the hook pattern misses, goes stale in its
     # plugin copy whenever a commit touches only that file (#2166). Walk every
@@ -974,7 +1033,7 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
     subprocess.run(
         ["bash", hook.as_posix()],
         cwd=tmp_path,
-        env=_hook_env(tmp_path, home, plugin),
+        env=_hook_env(home, plugin),
         input="",
         text=True,
         check=True,
@@ -984,6 +1043,110 @@ def test_every_stable_magpie_path_a_skill_runs_is_linked_by_vetted_ops(tmp_path)
         assert link.is_symlink(), f"{name}: the vetted-ops hook does not link ~/.claude/magpie/{name}"
         assert link.resolve() == (plugin / "tools" / name).resolve(), name
         assert (link / "pyproject.toml").is_file(), f"{name}: the plugin does not carry the tool"
+
+
+@pytest.mark.parametrize(
+    ("plugin", "hook", "links", "cache"),
+    [
+        ("magpie-vetted-ops", mod.VETTED_OPS_LINK_HOOK, ("vetted-ops", "skill-lock"), "vetted-ops"),
+        ("magpie-security-tools", mod.SECURITY_TOOLS_LINK_HOOK, ("security-tools",), "framework"),
+        ("magpie-adversarial-review", mod.ADVERSARIAL_REVIEW_LINK_HOOK, ("adversarial-review",), None),
+    ],
+)
+def test_session_links_follow_upgrades_but_never_an_older_session(tmp_path, plugin, hook, links, cache):
+    home = tmp_path / "home"
+    home.mkdir()
+    stable = home / ".claude" / "magpie"
+    # Use the shipped hook and a cache whose directory names do not sort like its manifests.
+    shipped = REPO_ROOT / "plugins" / plugin
+    versions = ["0.9.0.dev202612141412", "0.9.0.dev202612191418", "0.9.0", "0.10.0"]
+    roots = []
+    for index, version in enumerate(versions):
+        root = tmp_path / "plugin cache" / f"install-{len(versions) - index}"
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": version}, indent=2))
+        for name in links:
+            (root / "tools" / name).mkdir(parents=True)
+        for path in (hook, mod.PLUGIN_LINKS):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shipped / path, root / path)
+        roots.append(root)
+
+    # The launcher refuses to run in an ancestor of HOME.
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def run(index):
+        return subprocess.run(
+            ["bash", str(roots[index] / hook)],
+            cwd=project,
+            env=_hook_env(home, roots[index]),
+            input="",
+            text=True,
+            check=True,
+            stderr=subprocess.PIPE,
+        ).stderr
+
+    def check_kept(stderr, expected, session):
+        # One line for each link that stays on a version nothing can vouch for.
+        kept = [stable / name for name in links]
+        if cache:
+            kept.append(home / ".cache" / "apache-magpie" / cache / "current")
+        lines = [line for line in stderr.splitlines() if "cannot check whether" in line]
+        assert len(lines) == len(kept), stderr
+        for link in kept:
+            name = link if link.parent == stable else f"/{cache}/current"
+            assert any(
+                f"{versions[expected]} is still installed; " in line
+                and f"{name} stays on it, not {versions[session]}" in line
+                for line in lines
+            ), stderr
+
+    def check(expected):
+        for name in links:
+            target = roots[expected] / "tools"
+            if name != "security-tools":
+                target /= name
+            assert (stable / name).readlink() == target
+        if cache:
+            base = home / ".cache" / "apache-magpie" / cache
+            assert (base / "current").readlink() == base / versions[expected]
+
+    for index in range(1, len(versions)):
+        run(index)
+        check(index)
+        check_kept(run(index - 1), index, index - 1)
+        check(index)
+
+    # Uninstall the newer version without deleting either cache. Another
+    # plugin at the same version must not keep this plugin pinned.
+    registry = home / ".claude" / "plugins" / "installed_plugins.json"
+    registry.parent.mkdir(parents=True)
+    installs = [
+        {"installPath": str(roots[i]), "version": versions[i], "scope": scope}
+        for i, scope in [(0, "project"), (-1, "user")]
+    ]
+    plugins = {f"{plugin}@magpie": installs, "other@magpie": [dict(installs[-1], installPath="/other")]}
+    registry.write_text("{invalid")
+    check_kept(run(0), -1, 0)
+    check(-1)
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    assert "cannot check whether" not in run(0)
+    check(-1)
+    installs.pop()
+    registry.write_text(json.dumps({"version": 2, "plugins": plugins}))
+    assert "cannot check whether" not in run(0)
+    check(0)
+
+    registry.unlink()
+    run(-1)
+    check(-1)
+    # A removed plugin or an incomplete copy must not pin a broken target.
+    shutil.rmtree(roots[-1])
+    if cache:
+        (home / ".cache" / "apache-magpie" / cache / versions[-1] / ".complete").unlink()
+    run(0)
+    check(0)
 
 
 def test_the_security_tools_plugin_ships_the_forwarder_registry():
@@ -1132,6 +1295,15 @@ def test_a_missing_codex_manifest_is_reported(codex_tree):
 def test_a_codex_manifest_left_at_an_old_version_is_reported(codex_tree):
     _rewrite(_codex_manifest(codex_tree), version="0.0.1")
     assert any("does not match the Codex manifest" in e for e in mod.check_codex_family_hooks(SHARED))
+
+
+def test_a_codex_manifest_nothing_generates_is_reported(codex_tree):
+    extra = codex_tree / "plugins" / "magpie-extra" / ".codex-plugin"
+    extra.mkdir(parents=True)
+    (extra / "plugin.json").write_text(json.dumps({"name": "magpie-extra"}), encoding="utf-8")
+    errors = mod.check_codex_family_hooks(SHARED)
+    assert len(errors) == 1
+    assert "add magpie-extra to CODEX_FAMILY_HOOKS" in errors[0]
 
 
 def test_an_altered_codex_hook_file_is_reported(codex_tree):
@@ -1378,3 +1550,31 @@ def test_materialize_family_plugins_cli(tmp_path, monkeypatch, capsys):
 
     with pytest.raises(SystemExit):
         mod.main(["--fix", "--materialize-dir", str(out)])
+
+
+def test_the_launchers_share_one_section_and_drift_is_repaired(tmp_path, monkeypatch):
+    for path in (mod.VETTED_OPS_LAUNCHER, *mod.SHARED_LAUNCHERS):
+        (tmp_path / path).parent.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / path, tmp_path / path)
+    monkeypatch.chdir(tmp_path)
+    assert mod.sync_launchers(write=False) == []
+    changed = tmp_path / mod.SHARED_LAUNCHERS[0]
+    good = changed.read_text(encoding="utf-8")
+    changed.write_text(good.replace('export UV_CACHE_DIR="$cache_real"\n', ""), encoding="utf-8")
+    [error] = mod.sync_launchers(write=False)
+    assert mod.SHARED_LAUNCHERS[0] in error and "--fix" in error
+    assert mod.sync_launchers(write=True) == []
+    assert changed.read_text(encoding="utf-8") == good
+    assert os.access(changed, os.X_OK)
+    changed.write_text("#!/bin/sh\n", encoding="utf-8")
+    [error] = mod.sync_launchers(write=True)
+    assert "markers" in error
+
+
+def test_the_packaged_launchers_are_executable():
+    for plugin, path in (
+        ("magpie-vetted-ops", mod.VETTED_OPS_LAUNCHER),
+        ("magpie-adversarial-review", mod.SHARED_LAUNCHERS[0]),
+        ("magpie-security-tools", mod.SHARED_LAUNCHERS[1]),
+    ):
+        assert os.access(REPO_ROOT / "plugins" / plugin / path, os.X_OK), path

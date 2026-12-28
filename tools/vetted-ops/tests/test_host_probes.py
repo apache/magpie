@@ -302,5 +302,24 @@ def test_the_subcommand_takes_no_options_or_parameters(argv: list[str]) -> None:
     assert cli.main_read(argv) == cli.EXIT_USAGE
 
 
-def test_the_write_entry_point_does_not_offer_it(capsys: pytest.CaptureFixture[str]) -> None:
-    assert cli.main(["host-probes"]) != cli.EXIT_OK
+def test_the_write_entry_point_does_not_offer_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], discovered
+) -> None:
+    """On `vetted-op` the operation does not exist, whatever the policy grants.
+
+    It runs against an approved policy of its own, as the other write-entry
+    tests do: discovered from the suite's working directory, the answer
+    depended on the checkout it ran in, and in the secure sandbox that walk
+    failed on the home directory before the operation was looked at.
+    """
+    workspace = tmp_path / "scratch"
+    workspace.mkdir()
+    workspace.chmod(0o700)
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        f'workspace = \'{workspace}\'\n\n[repos]\ntracker = "acme/tracker"\nupstream = "acme/product"\n\n'
+        '[callers]\n"setup-upgrade" = ["issue-view"]\n'
+    )
+    rc = discovered(cli.main, ["--caller", "setup-upgrade", "host-probes"], cfg_path)
+    assert rc != cli.EXIT_OK
+    assert "host-probes" in capsys.readouterr().err

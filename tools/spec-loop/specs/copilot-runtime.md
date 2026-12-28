@@ -57,9 +57,12 @@ machine and the other on shared cloud infrastructure.
   sourced from its user-scope copy `~/.config/apache-magpie/agent-iso.sh`,
   never from a framework checkout or cache (#2387).
 - `.github/hooks/magpie.json` - the `preToolUse` guard hook, which starts
-  the engine as `PYTHONPATH=tools/agent-guard/src magpie-python -m
-  agent_guard --copilot` and blocks with exit 2, printing the install
-  commands, when `magpie-python` is missing (#2488). A snapshot install
+  the user-staged read-only engine copy that
+  `~/.local/share/apache-magpie/copilot/agent-guard/current` names, whatever its
+  version, as `PYTHONPATH=<source> magpie-python -m agent_guard --copilot`,
+  never the checkout's `tools/agent-guard/src`, and blocks with a JSON deny when
+  no copy is staged, when `magpie-python` is missing (the reason holds the install
+  commands, #2488), or when the engine fails to run. A snapshot install
   registers the `copilot` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
   instead, which starts the user-staged read-only copy of the snapshot's
   version under `~/.local/share/apache-magpie/copilot/agent-guard/` and blocks
@@ -110,18 +113,27 @@ machine and the other on shared cloud infrastructure.
 - **Reads allowed without a prompt are matched exactly.** The
   `--copilot` hook answers allow only for one simple read-only command and
   leaves any line with a shell metacharacter, a glob character (`*`, `?`,
-  `[`) or a write-shaped `gh api` flag to Copilot's prompt; a `git` read
+  `[`) to Copilot's prompt; `gh` and `git` count only by their bare names;
+  a `gh` read skips the prompt only when its leading words are a listed
+  subcommand, every option is on that subcommand's own list and no other
+  host than `github.com` is named; a `git` read
   skips the prompt only when every option is on its subcommand's own list,
   matched by exact name so an abbreviation git would expand is prompted,
   and `ls-remote` is not among them;
   a short option with its value attached (`-n5`, `-U3`, `-L10,20`) counts
   only where the subcommand lists the option and only when the value is a
   count or a line range, so `-nfoo` or `-L:main` is prompted (#3053);
+  an option whose value is the next word is prompted when that word is missing or starts with `-`;
+  `git diff` is prompted when a word may name a path outside the working directory
+  (absolute, `~`, `=name`, or a `..` component);
   it also needs the event's absolute
-  `cwd`, where `git config` (includes followed) shows no repository,
+  `cwd`, inside a repository, where `git config` (includes followed) shows no repository,
   worktree or command-line key that runs a program (`core.fsmonitor`, a
   pager, an external diff, textconv or filter driver, `gpg.program`,
-  `log.showSignature`), the user's own global and system config aside;
+  `log.showSignature`) or leads to one (`core.hooksPath`, a hook command,
+  a partial clone, a submodule summary), the user's own global and system config aside;
+  a repository with a `post-index-change` hook is prompted, and so is
+  `git status`, `git diff`, `git describe` or `git ls-files` in one with submodules;
   `vetted-op-read`
   is allowed only in its one exact launch form, through the launcher
   (`~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller <name> <operation>`,

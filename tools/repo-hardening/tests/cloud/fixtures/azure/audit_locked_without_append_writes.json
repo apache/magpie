@@ -1,0 +1,74 @@
+{
+  "description": "The log account has no account-level immutability. The activity-log container has a Locked time-based policy without protected append writes, so Azure Monitor cannot append the logs; the vault and blob log containers allow append writes.",
+  "responses": [
+    {
+      "operation": "az-storage-account-show",
+      "params": {
+        "storage_account": "acmewidgetaudit"
+      },
+      "result": {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit",
+        "name": "acmewidgetaudit",
+        "kind": "StorageV2",
+        "location": "westeurope",
+        "resourceGroup": "rg-audit",
+        "type": "Microsoft.Storage/storageAccounts",
+        "immutableStorageWithVersioning": {
+          "enabled": false,
+          "immutabilityPolicy": null
+        }
+      }
+    },
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-activity-logs"
+      },
+      "result": {
+        "etag": "\"8d9a1b2c3d4e5f6\"",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit/blobServices/default/containers/insights-activity-logs/immutabilityPolicies/default",
+        "name": "default",
+        "type": "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies",
+        "immutabilityPeriodSinceCreationInDays": 365,
+        "state": "Locked",
+        "allowProtectedAppendWrites": false,
+        "allowProtectedAppendWritesAll": false
+      }
+    },
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-logs-auditevent"
+      },
+      "result": {
+        "etag": "\"8d9a1b2c3d4e5f7\"",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit/blobServices/default/containers/insights-logs-auditevent/immutabilityPolicies/default",
+        "name": "default",
+        "type": "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies",
+        "immutabilityPeriodSinceCreationInDays": 365,
+        "state": "Locked",
+        "allowProtectedAppendWrites": true,
+        "allowProtectedAppendWritesAll": null
+      }
+    },
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-logs-storagewrite"
+      },
+      "result": {
+        "etag": "\"8d9a1b2c3d4e5f8\"",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-audit/providers/Microsoft.Storage/storageAccounts/acmewidgetaudit/blobServices/default/containers/insights-logs-storagewrite/immutabilityPolicies/default",
+        "name": "default",
+        "type": "Microsoft.Storage/storageAccounts/blobServices/containers/immutabilityPolicies",
+        "immutabilityPeriodSinceCreationInDays": 365,
+        "state": "Locked",
+        "allowProtectedAppendWrites": null,
+        "allowProtectedAppendWritesAll": true
+      }
+    }
+  ]
+}

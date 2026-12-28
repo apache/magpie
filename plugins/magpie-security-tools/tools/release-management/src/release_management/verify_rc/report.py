@@ -144,7 +144,7 @@ def report(
     overall = verdict.get("overall")
     if overall is None:
         raise VerifyError(
-            f"the verdict is unresolved (steps still REVIEW: {verdict.get('unresolved')}); resolve them first"
+            f"the verdict is unresolved (steps still undecided: {verdict.get('unresolved')}); resolve them first"
         )
     found = dict(_pairs(findings, "--finding"))
     skip = set(verdict.get("skip_steps") or [])

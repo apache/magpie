@@ -183,6 +183,13 @@ def check_stack(config: ParsedConfig) -> list[Verdict]:
     registry. Returns one :class:`Verdict` per LLM stack entry."""
     out: list[Verdict] = []
     for entry in config.llm_stack:
+        if not entry.readable:
+            reason = (
+                "not a list entry, so it cannot be checked; write each LLM as its own `- ` line, "
+                "and put notes in an HTML comment"
+            )
+            out.append(Verdict(entry, False, reason))
+            continue
         v = _approve_by_default_rules(entry)
         if v is None:
             v = _approve_by_opt_in(entry, config.opt_in)

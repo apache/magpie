@@ -27,10 +27,12 @@ from repo_health_config import cli
 from repo_health_config.hardening import (
     DEFAULT_CHECK_INTERVAL_DAYS,
     CategoryOptOut,
+    Confirmation,
     HardeningConfig,
     OptOut,
     load,
     load_files,
+    policy_drift_warnings,
     read_block,
     validate,
 )
@@ -256,6 +258,15 @@ def test_the_template_publish_example_is_valid_once_uncommented() -> None:
         ("cloud: {azure: {tenant: contoso}}", "cloud.azure.tenant", "UUID"),
         ("cloud: {azure: {storage: ['http://plain']}}", "cloud.azure.storage[0]", "https://"),
         ("cloud: {azure: {identities: ['']}}", "cloud.azure.identities[0]", "non-empty string"),
+        ("confirm: [H-MN-06]", "confirm", "must be a mapping"),
+        ("confirm:\n  MN-06: {by: owner, date: 2026-06-01}", "confirm.MN-06", "not a measure ID"),
+        ("confirm:\n  H-MN-06: {by: owner}", "confirm.H-MN-06.date", "a date is required"),
+        ("confirm:\n  H-MN-06: {by: owner, date: soon}", "confirm.H-MN-06.date", "ISO date"),
+        ("confirm:\n  H-MN-06: {by: owner, date: 2026-06-01, until: 2026-01-01}", "confirm.H-MN-06.until", "before the confirmation date"),
+        ("confirm:\n  H-MN-06: {by: 7, date: 2026-06-01}", "confirm.H-MN-06.by", "role or handle"),
+        ("confirm:\n  H-MN-06: {by: owner, date: 2026-06-01, token: x}", "confirm.H-MN-06.token", "unknown key"),
+        ("github_enterprise: maybe", "github_enterprise", "true or false"),
+        ("owner_type: team", "owner_type", "user, organization"),
     ],
 )
 def test_each_invalid_value_is_named(block: str, key: str, words: str) -> None:
@@ -486,3 +497,287 @@ def test_personal_copy_cannot_change_the_project_type(tmp_path: Path) -> None:
     assert (loaded.config.project_type, loaded.config.review_policy, loaded.config.target_level) == ("active", "rtc", None)
     ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
     assert ignored == ["project_type", "review_policy", "target_level"]
+
+
+# --------------------------------------------------------------------------- confirmations and GitHub ownership
+
+CONFIRMED = """\
+github_enterprise: true
+owner_type: organization
+confirm:
+  H-MN-06: {by: "enterprise owner (@octo-owner)", date: 2026-06-01}
+  H-MN-07: {by: "@octo-owner", date: 2026-06-01, until: 2026-12-31}
+"""
+
+
+def test_confirmations_and_github_ownership_are_read(tmp_path: Path) -> None:
+    loaded = load(_repo(tmp_path, CONFIRMED, None))
+    assert loaded.ok, loaded.errors
+    config = loaded.config
+    assert (config.github_enterprise, config.owner_type) == (True, "organization")
+    assert config.confirm["H-MN-06"] == Confirmation("H-MN-06", "enterprise owner (@octo-owner)", date(2026, 6, 1))
+    assert config.as_dict()["confirm"] == {
+        "H-MN-06": {"by": "enterprise owner (@octo-owner)", "date": "2026-06-01", "until": None, "personal": False},
+        "H-MN-07": {"by": "@octo-owner", "date": "2026-06-01", "until": "2026-12-31", "personal": False},
+    }
+
+
+def test_confirmation_without_by_is_left_for_the_audit_to_refuse() -> None:
+    config, errors = _check("confirm:\n  H-MN-06: {date: 2026-06-01}\n")
+    assert errors == []
+    assert config.confirm["H-MN-06"].by is None
+
+
+def test_github_ownership_defaults_to_unset() -> None:
+    config, _ = validate(None)
+    assert (config.github_enterprise, config.owner_type, config.confirm) == (None, None, {})
+    assert config.as_dict()["github_enterprise"] is None
+
+
+def test_personal_confirmation_is_kept_marked_personal(tmp_path: Path) -> None:
+    personal = 'confirm:\n  H-MN-06: {by: me, date: 2026-06-01}\n  H-CL-13: {by: "@me", date: 2026-06-01}\n'
+    loaded = load(_repo(tmp_path, CONFIRMED, personal))
+    assert loaded.ok, loaded.errors
+    assert loaded.config.confirm["H-MN-06"].personal is False
+    assert loaded.config.confirm["H-MN-06"].by == "enterprise owner (@octo-owner)"
+    assert loaded.config.confirm["H-CL-13"] == Confirmation("H-CL-13", "@me", date(2026, 6, 1), personal=True)
+    assert len(loaded.warnings) == 1 and "confirm.H-MN-06: ignored" in loaded.warnings[0]
+
+
+def test_personal_copy_cannot_change_github_ownership_and_keeps_publish(tmp_path: Path) -> None:
+    committed = CONFIRMED + "publish:\n  reviewers: [alice, bob]\n"
+    loaded = load(_repo(tmp_path, committed, "github_enterprise: false\nowner_type: user\n"))
+    assert (loaded.config.github_enterprise, loaded.config.owner_type) == (True, "organization")
+    assert loaded.config.publish is not None and loaded.config.publish.reviewers == ["alice", "bob"]
+    ignored = sorted(w.split("repo_health.hardening.")[1].split(":")[0] for w in loaded.warnings)
+    assert ignored == ["github_enterprise", "owner_type"]
+
+
+# --------------------------------------------------------------------------- cloud states
+
+
+@pytest.mark.parametrize(
+    ("raw", "state"),
+    [
+        ("", "unanswered"),
+        ("cloud:\n", "unanswered"),
+        ("cloud: {}\n", "unanswered"),
+        ('cloud:\n  iac: {tool: opentofu, repository: "example/infra"}\n', "unanswered"),
+        ("cloud: none\n", "none"),
+        ('cloud:\n  aws: {accounts: ["123456789012"]}\n', "providers"),
+    ],
+)
+def test_cloud_states(raw: str, state: str) -> None:
+    config, errors = _check(raw)
+    assert errors == []
+    assert config.cloud.state == state
+    assert config.as_dict()["cloud_state"] == state
+
+
+def test_cloud_none_keeps_every_provider_unset() -> None:
+    config, _ = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    as_dict = config.as_dict()
+    assert as_dict["cloud"] == {"iac": None, "aws": None, "gcp": None, "azure": None}
+    assert as_dict["cloud_state"] == "none"
+    assert as_dict["cloud_answered"] == "2026-12-23"
+
+
+def test_cloud_answered_is_an_iso_date() -> None:
+    config, errors = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    assert errors == [] and config.cloud.answered == date(2026, 12, 23)
+    config, errors = _check("cloud: none\ncloud_answered: yesterday\n")
+    assert len(errors) == 1 and "cloud_answered" in errors[0]
+    assert _check("")[0].as_dict()["cloud_answered"] is None
+
+
+def test_cloud_other_strings_are_errors() -> None:
+    _, errors = _check("cloud: none\ncloud_answered: 2026-12-23\n")
+    assert errors == []
+    for bad in ("aws", "all"):
+        _, errors = _check(f"cloud: {bad}\n")
+        assert len(errors) == 1
+        assert errors[0].startswith("cfg.md: repo_health.hardening.cloud: must be 'none' or a mapping of providers")
+
+
+def test_aws_iam_users_mapping() -> None:
+    config, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: [ci-bot]\n")
+    assert errors == []
+    assert config.cloud.aws is not None and config.cloud.aws.iam_users == {"ci-release": ["ci-bot"]}
+    assert config.as_dict()["cloud"]["aws"]["iam_users"] == {"ci-release": ["ci-bot"]}
+    _, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: ci-bot\n")
+    assert len(errors) == 1 and "cloud.aws.iam_users" in errors[0]
+    _, errors = _check("cloud:\n  aws:\n    iam_users:\n      ci-release: [1]\n")
+    assert len(errors) == 1 and "cloud.aws.iam_users" in errors[0]
+    bare = _check("cloud:\n  aws: {sso_profile: audit}\n")[0].cloud.aws
+    assert bare is not None and bare.iam_users == {}
+
+
+def test_azure_identity_mappings() -> None:
+    uuid = "11111111-1111-1111-1111-111111111111"
+    config, errors = _check(
+        "cloud:\n  azure:\n    identities:\n"
+        f"      - {uuid}\n"
+        f"      - {{client_id: {uuid}, kind: app}}\n"
+        "      - {name: ci-mi, kind: managed-identity, resource_group: rg-ci}\n"
+    )
+    assert errors == []
+    assert config.cloud.azure is not None
+    assert config.cloud.azure.identities == [
+        uuid,
+        {"client_id": uuid, "kind": "app"},
+        {"name": "ci-mi", "kind": "managed-identity", "resource_group": "rg-ci"},
+    ]
+    assert config.as_dict()["cloud"]["azure"]["identities"][1] == {"client_id": uuid, "kind": "app"}
+    for bad, path in (
+        ("{client_id: abc, kind: app}", "cloud.azure.identities[0].client_id"),
+        ("{kind: app}", "cloud.azure.identities[0].client_id"),
+        ("{name: ci-mi, kind: managed-identity}", "cloud.azure.identities[0].resource_group"),
+        ("{client_id: " + uuid + ", kind: user}", "cloud.azure.identities[0].kind"),
+        ("{client_id: " + uuid + "}", "cloud.azure.identities[0].kind"),
+        ("{client_id: " + uuid + ", kind: app, extra: 1}", "cloud.azure.identities[0].extra"),
+        ("{name: ci-mi, kind: app}", "cloud.azure.identities[0].name"),
+        ("[1]", "cloud.azure.identities[0]"),
+        ("{name: a, kind: managed-identity, resource_group: rg-ci}", "cloud.azure.identities[0].name"),
+        ("{name: 'ci mi', kind: managed-identity, resource_group: rg-ci}", "cloud.azure.identities[0].name"),
+        ("{name: ci-mi, kind: managed-identity, resource_group: 'rg ci'}", "cloud.azure.identities[0].resource_group"),
+        ("{name: ci-mi, kind: managed-identity, resource_group: 'rg-ci.'}", "cloud.azure.identities[0].resource_group"),
+    ):
+        _, errors = _check(f"cloud:\n  azure:\n    identities: [{bad}]\n")
+        assert errors and any(path in error for error in errors), (bad, errors)
+
+
+_VAULT = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/Acme-Widget-KV"
+
+
+def test_azure_key_vaults_are_resource_ids() -> None:
+    config, errors = _check(f'cloud:\n  azure:\n    key_vaults: ["{_VAULT}"]\n')
+    assert errors == []
+    assert config.cloud.azure is not None and config.cloud.azure.key_vaults == [_VAULT]
+    assert config.as_dict()["cloud"]["azure"]["key_vaults"] == [_VAULT]
+    for bad in ("acme-widget-kv", "https://acme-widget-kv.vault.azure.net", _VAULT.replace("KeyVault", "Storage")):
+        _, errors = _check(f'cloud:\n  azure:\n    key_vaults: ["{bad}"]\n')
+        assert len(errors) == 1 and "cloud.azure.key_vaults[0]" in errors[0] and "Key Vault resource ID" in errors[0]
+    bare = _check("cloud:\n  azure: {tenant: 00000000-0000-0000-0000-000000000000}\n")[0].cloud.azure
+    assert bare is not None and bare.key_vaults == []
+
+
+def test_cloud_none_in_a_file_is_read_through_the_real_parser(tmp_path: Path) -> None:
+    path = _write(tmp_path / "c.md", _config_md("cloud: none\ncloud_answered: 2026-12-23\n"))
+    result, code = cli.run(["hardening", "--file", str(path)])
+    assert code == 0
+    assert (result["config"]["cloud_state"], result["config"]["cloud_answered"]) == ("none", "2026-12-23")
+
+
+POLICY = """\
+[cloud.aws]
+buckets = ["example-docs-live"]
+[cloud.aws.accounts]
+"123456789012" = "magpie-audit"
+"""
+
+
+def _drift(tmp_path: Path, hardening_yaml: str, policy: str = POLICY) -> list[str]:
+    config, errors = _check(hardening_yaml)
+    assert errors == []
+    return policy_drift_warnings(config.cloud, _write(tmp_path / "policy.toml", policy))
+
+
+def test_policy_drift_warns_on_a_differing_bucket(tmp_path: Path) -> None:
+    warnings = _drift(
+        tmp_path,
+        'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://other-bucket"]\n',
+    )
+    assert len(warnings) == 1
+    assert "other-bucket" in warnings[0] and "repo-health-config.md" in warnings[0] and "policy.toml" in warnings[0]
+
+
+def test_policy_drift_is_silent_when_the_policy_lists_more_storage(tmp_path: Path) -> None:
+    # The trail's log bucket goes in the policy only: the audit reads it, the project does not publish to it.
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
+    policy = POLICY.replace('["example-docs-live"]', '["example-docs-live", "example-audit-logs"]')
+    assert _drift(tmp_path, yaml, policy) == []
+    azure = 'cloud:\n  azure:\n    storage: ["https://acmelive.blob.core.windows.net/x"]\n'
+    assert _drift(tmp_path, azure, '[cloud.azure]\nstorage_accounts = ["acmelive", "acmelogs"]\n') == []
+
+
+def test_policy_drift_names_only_the_storage_the_policy_lacks(tmp_path: Path) -> None:
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live", "s3://other-bucket"]\n'
+    [warning] = _drift(tmp_path, yaml)
+    assert "other-bucket" in warning and "example-docs-live" not in warning.split("lacks", 1)[-1]
+
+
+def test_policy_drift_is_silent_when_in_step(tmp_path: Path) -> None:
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://example-docs-live"]\n'
+    assert _drift(tmp_path, yaml) == []
+    assert _drift(tmp_path, "cloud: none\n", policy="") == []
+
+
+def test_policy_drift_warns_on_account_profile_and_missing_table(tmp_path: Path) -> None:
+    assert len(_drift(tmp_path, 'cloud:\n  aws:\n    accounts: ["999999999999"]\n    sso_profile: other\n', POLICY)) == 2
+    gcp = 'cloud:\n  gcp:\n    projects: ["example-project"]\n'
+    warnings = _drift(tmp_path, gcp)
+    assert len(warnings) == 1 and "cloud.gcp" in warnings[0]
+
+
+_DRIFTING = 'cloud:\n  aws:\n    accounts: ["123456789012"]\n    sso_profile: magpie-audit\n    storage: ["s3://other-bucket"]\n'
+
+
+def test_hardening_command_reports_policy_drift(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", POLICY)
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "other-bucket" in result["warnings"][0]
+
+
+def test_hardening_command_without_a_policy_file_is_silent(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(tmp_path / "missing.toml")])
+    assert code == 0 and result["warnings"] == []
+    root = _repo(tmp_path / "proj", _DRIFTING, None)
+    result, code = cli.run(["hardening", "--project-root", str(root)])
+    assert code == 0 and result["warnings"] == []
+
+
+def test_hardening_command_with_unreadable_policy_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", "this is [not toml")
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0]
+
+
+def test_policy_drift_accepts_several_accounts_with_different_profiles(tmp_path: Path) -> None:
+    policy = POLICY + '"210987654321" = "second-profile"\n'
+    yaml = 'cloud:\n  aws:\n    accounts: ["123456789012", "210987654321"]\n    sso_profile: second-profile\n'
+    assert _drift(tmp_path, yaml, policy) == []
+    assert len(_drift(tmp_path, yaml.replace("second-profile", "unknown"), policy)) == 1
+
+
+def test_hardening_command_with_a_non_table_policy_cloud_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", 'cloud = "x"\n')
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0] and "cloud" in result["warnings"][0]
+
+
+def test_hardening_command_with_a_string_for_buckets_warns(tmp_path: Path) -> None:
+    config = _write(tmp_path / "c.md", _config_md(_DRIFTING))
+    policy = _write(tmp_path / "policy.toml", POLICY.replace('["example-docs-live"]', '"other-bucket"'))
+    result, code = cli.run(["hardening", "--file", str(config), "--vetted-ops-policy", str(policy)])
+    assert code == 0
+    assert len(result["warnings"]) == 1 and "policy.toml" in result["warnings"][0] and "buckets" in result["warnings"][0]
+
+
+def test_policy_drift_compares_key_vaults_ignoring_case(tmp_path: Path) -> None:
+    yaml = f'cloud:\n  azure:\n    key_vaults: ["{_VAULT}"]\n'
+    in_step = f'[cloud.azure]\nkey_vaults = ["{_VAULT.lower()}"]\n'
+    assert _drift(tmp_path, yaml, in_step) == []
+    warnings = _drift(tmp_path, yaml, "[cloud.azure]\nkey_vaults = []\n")
+    assert len(warnings) == 1 and "cloud.azure.key_vaults" in warnings[0] and "unset" in warnings[0]
+    other = _VAULT.replace("Acme-Widget-KV", "other-kv").lower()
+    assert len(_drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{other}"]\n')) == 1
+    # A vault the policy lists and the configuration does not is harmless: no warning.
+    assert _drift(tmp_path, yaml, f'[cloud.azure]\nkey_vaults = ["{_VAULT.lower()}", "{other}"]\n') == []
+    assert len(_drift(tmp_path, yaml, '[cloud.azure]\nkey_vaults = "x"\n')) == 1

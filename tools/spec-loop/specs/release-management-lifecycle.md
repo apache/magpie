@@ -170,8 +170,13 @@ code lands.
   Top-level build commands resolve release placeholders; custom builds emit
   their reproducibility record. Per-entry modes describe the checks actually
   run, and a failed outcome cannot propose a staging label.
+  A command value from the configuration that still carries a `<name>` token the renderer does not know is refused with the field that supplied it, and so is a `registry-staging` artefact without a `stage_command` (#3234).
   `<atr-project>` is `atr_project`, or the `<project>` slug when unset.
+  Before any of `rc-cut`, `vote-draft`, `vote-tally`, `promote`, `archive-sweep` or `keys-sync` emits an ATR command, the skill gives the RM `release-management atr-client check` to run in their own terminal on the machine where `atr` will run. The command reads `atr_client_min_commit` from pre-flight output, locates uv's `direct_url.json` receipt, requires the canonical `github.com/apache/tooling-releases-client` origin and compares its `vcs_info.commit_id` through GitHub's public compare API without ATR credentials. An `ahead` or `identical` client passes; `behind`, `diverged`, a missing client or receipt, a non-canonical receipt, an invalid baseline, a receipt without a commit, or compare HTTP 404/422 blocks. Network errors, timeouts, rate limits, server errors and other unavailable or inconclusive compares warn with a manual-check URL, while an unset, empty or placeholder baseline skips explicitly.
   When either backend is ATR, a separate leading `atr_project_check` emits `atr release list <atr-project>` and tells the RM to stop before every staging list when it fails; the agent never runs the credentialed ATR command itself. A CI-automated flow puts the same check before its tag push.
+  The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
+  a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
+  The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and
@@ -195,10 +200,13 @@ code lands.
   canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
   variable, and emits `atr vote start … --body-file <atr_body_file>` with
   the headerless `atr_vote_body` (#3172).
+  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`); without one, the draft leaves those lines out (#3313).
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
   date such as `2026-02-30` blocks (#1605).
+  A date-named wave may set `wave_tag` and one `## Release components` record per component in `release-build.md`, each with its own version, `rc_number` and `rc_tag`; the two settings go together, and duplicate names or tags and invalid tag refs block.
+  `release-rc-cut` then takes no `<rcN>`, checks that the wave tag and every component tag are free, emits them signed with one push, and builds the source archive from the wave tag; without them the single `<version>-<rcN>` tag stays (#3237).
   An ASF podling's version may carry `-incubating` after either shape
   (`2.11.0-incubating`, `2026-10-06-incubating`), so its RC tag reads
   `2.11.0-incubating-rc1` (#2805).
@@ -221,6 +229,10 @@ code lands.
   offline (`inventory`, `signatures`, `checksums`, `notice-license`,
   `binaries`, `symlinks`, `version`, `verdict`), verifying signatures in a
   throwaway `GNUPGHOME` and refusing a `KEYS` file with private-key material.
+  `verdict` gives no overall result while any step's status is not `PASS`,
+  `WARN`, `FAIL` or `SKIP`, a step still pending included (#3423).
+  A step with no result is unresolved too: `--status` alone records only the
+  steps other tools run (RAT, JVM artefacts, Nexus staging, reproducibility).
   Its `checksums` step requires the first digest of the configured set:
   `sha512` by default, `sha256` for a project that declares a SHA-256-only
   set, as ASF policy accepts either; every other staged digest is checked,
@@ -235,6 +247,8 @@ code lands.
   Its `version` step reads a `--manifest` only inside `--tree`: one that
   resolves outside it (`..`, an absolute path elsewhere, or a symlink) is
   not read and `FAIL`s, so Step 8 cannot pass on a file the RC lacks (#2424).
+  A `<word>` part stands for any name within its path segment: every match
+  is checked, and a pattern that matches no file `FAIL`s.
   Per-skill sibling scripts (#1512) under `skills/<alias>/scripts/` with
   stdlib `unittest` suites have all moved into `tools/release-management`
   beside each skill's renders: the `vote-tally` tally (formerly `tally.py`)

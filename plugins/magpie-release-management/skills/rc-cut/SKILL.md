@@ -16,7 +16,7 @@ description: |
 when_to_use: |
   "cut rc1 for <version>", "tag the release candidate", "stage the RC to
   dist/dev". Run after the prep PR merged; skip if that RC tag exists.
-argument-hint: "<version> rc<N>"
+argument-hint: "<version> [rc<N>]"
 capability: capability:resolve
 surface_hash: sha256:0478493d6304c0d0
 license: Apache-2.0
@@ -132,8 +132,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -234,7 +234,7 @@ The full list, with every key read, is in [`prerequisites.md`](prerequisites.md)
 | Selector | Resolves to |
 |---|---|
 | `<version>` (positional, required) | Release version string: a dotted version of two or more numeric parts, no `.postN` (or a calendar date `YYYY-MM-DD` for a release wave named by date), optionally suffixed `-incubating` for an ASF podling (e.g. `2.11.0`, `2.11.0-incubating`) |
-| `rc<N>` (positional, required) | RC suffix `rcN` with N ≥ 1 (e.g. `rc1`; `rc0` is rejected) |
+| `rc<N>` (positional) | RC suffix `rcN` with N ≥ 1 (e.g. `rc1`; `rc0` is rejected). Required for a single-product release; omit for a configured wave, whose components each declare their own next free RC number. |
 | `--planning-issue <url>` | Explicit planning issue URL (auto-detected if omitted) |
 | `--release-branch <branch>` | Override release branch (default from `release_branch_base` in config) |
 | `--remote <name>` | Override the git remote name pointing at the upstream repo (default from `git_upstream_remote` in config, else `origin`) |
@@ -251,8 +251,14 @@ passing the arguments as the RM typed them:
 
 ```bash
 uv run --project <framework>/tools/release-config release-config preflight \
-  --skill rc-cut <version> <rcN> [--allow-unreviewed-archive]
+  --skill rc-cut <version> [<rcN>] [--release-branch <branch>] \
+  [--allow-unreviewed-archive] > <scratch>/rc-cut-preflight.json
 ```
+
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON and do not emit the first `atr` command until the checker result comes back.
+Surface its message and warnings, and stop on any blocker in that result before every `atr` command.
+A Step 0 report without the checker result is not itself a blocker, but it does not authorize emitting an `atr` command while the checker result is absent.
 
 It covers the argument formats (the source version and RC rule in *Inputs*),
 the required `release-build.md` and `release-management-config.md` keys,
@@ -266,14 +272,13 @@ Surface `warnings` and carry on; an accepted `--allow-unreviewed-archive` is car
 Then check what the tool cannot see:
 
 1. **Planning issue found**: `--planning-issue <url>`, or a planning issue on `<upstream>` with `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
-3. **RC tag does not exist.** Read the upstream tags with
-   `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller release-rc-cut tags <version>-<rcN>`,
-   save what it printed to `<scratch>/rc-tags.txt`, and decide with
-   `uv run --project <framework>/tools/release-management release-management rc-cut tag-exists --refs <scratch>/rc-tags.txt <version>-<rcN>`.
-   The read lists every tag starting with the prefix (`rc1` also lists `rc10`); the command matches exactly.
-   If `rc_tag_exists` is `true`, block and report it.
-   If it is `null`, the saved read holds something other than `refs/tags/` lines (an error, a truncated save): block and rerun the read.
+3. **Every tag is free.** Check the conventional `<version>-<rcN>` tag, or the
+   wave and component tags, with the complete tag-availability procedure in
+   [`build-configuration.md`](build-configuration.md#step-1--load-build-configuration).
+   For a wave, this confirms each configured `rc_number` is its next free RC
+   number.
 
 If any check fails (and is not overridable), stop and surface what is missing with the exact key name or API path that failed.
 
@@ -313,7 +318,7 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 Substitute every `<…>` with its real value before running it.
 `--framework` is the framework root, quoted into every `repro-archive` command the render emits (default: the checkout the tool runs from; the render refuses when neither is known).
 
-A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend —
+A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend, or an unresolved config placeholder shaped like `<name>` —
 exits `2` with `{"ok": false, "refused": "<why>"}`. Surface `refused` as written and stop; see [`classifications/refused.md`](classifications/refused.md).
 
 ## Step 2 — Emit RC tag, build, sign, and checksum commands

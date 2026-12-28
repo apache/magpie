@@ -24,7 +24,7 @@ mcp__ponymail__save_attachments(
 The harness asks before the call; the tool refuses until `PONYMAIL_ATTACHMENT_DIRS` is set ([setup](../../../../tools/ponymail/tool.md#2-register-the-mcp-with-claude-code)).
 The directory is read-only to the agent: read the saved files, but never create, move or delete anything in it.
 When that tool is not available, or the report came only through Gmail, save each message that has attachments with
-`uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-fetch-message <messageId> --out <scratch>/<threadId>/<messageId>.eml`
+`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-fetch-message <messageId> --out <scratch>/<threadId>/<messageId>.eml`
 (the raw source, byte-exact; [adapter](../../../../tools/gmail/oauth-draft/README.md)) and pass it to `render-material` as an `eml` item, which reads its attachments in memory.
 Only when neither is set up, list the attachment names in the Step 5 proposal and in the material comment as not quoted, with the thread link.
 Never try to recover an attachment through `get_source`, `get_mbox`, `WebFetch` or a shell download: they truncate, or they bypass the tool's write rules.

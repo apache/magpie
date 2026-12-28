@@ -242,6 +242,23 @@ def test_roster_parsing_skips_comments_and_todo() -> None:
     assert [(m.handle, m.areas) for m in roster.parse_reviewer_roster(text)] == [("alice", ["src/a/"])]
 
 
+def test_roster_areas_line_may_carry_a_trailing_comment() -> None:
+    text = """## Roster
+
+- handle: alice                 # GitHub handle
+  areas:                        # list of areas / path prefixes / labels
+    - component:scheduler
+    - src/scheduler/
+  max_reviews: 3                # default: 5
+- handle: bob
+  areas: [component:ui, docs/]  # see [the docs]
+"""
+    assert [(m.handle, m.areas, m.max_reviews) for m in roster.parse_reviewer_roster(text)] == [
+        ("alice", ["component:scheduler", "src/scheduler/"], 3),
+        ("bob", ["component:ui", "docs/"], 5),
+    ]
+
+
 def test_release_trains_rotations_are_read() -> None:
     text = "## Known release-manager rotations\n\n- providers — @ana, @ben\n- `core`: @cy\n"
     found = {m.handle: m.areas for m in roster.parse_release_trains(text)}
@@ -369,3 +386,19 @@ def test_propose_prefers_the_github_directory_when_it_exists(tmp_path: Path) -> 
     args.codeowners_missing = []
     r = cli.propose(args)
     assert "needs" not in r and r["primary"]["codeowner_paths"] == 1
+
+
+def test_propose_skips_the_history_of_a_path_the_read_refuses(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, [("bob", ["component:scheduler"], 5)])
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    args = _args(tmp_path, cfg, target="pr:42", saved_dir=saved, area=[], no_codeowners=True, injection=None)
+    files = [{"path": p} for p in ("a/$(x).py", "a b.py", "-x.py", "a/b.py")]
+    (saved / "routing-pr-42.json").write_text(json.dumps({"title": "fix", "labels": [], "files": files}))
+    reads = [n for n in cli.propose(args)["needs"] if n["op"] == "commits-by-path"]
+    assert [n["params"] for n in reads] == [["a/b.py"]]
+    (saved / reads[0]["save"]).write_text("bob\n")
+    (saved / "routing-load-bob.json").write_text("[]")
+    result = cli.propose(args)
+    assert result["paths_without_history"] == 3
+    assert result["primary"]["handle"] == "bob"

@@ -217,6 +217,29 @@ repo_health:
     #       until: 2027-06-30
     opt_out: {}
 
+    # Owners' confirmations of measures the audit cannot read, keyed by
+    # measure ID: only those the catalogue marks confirmable (H-CL-13 to
+    # H-CL-15 when another team runs the logging, H-MN-06, H-MN-07).
+    # `by` is the role or handle that confirmed it, never a credential;
+    # `date` (YYYY-MM-DD) is required; `until` is optional, one year after
+    # `date` by default. A confirmed UNKNOWN row shows as PASS (confirmed).
+    # Counted only from this committed file: one in a personal-layer copy
+    # is reported as not applied.
+    # Example:
+    #   confirm:
+    #     H-MN-06:
+    #       by: "enterprise-owners"
+    #       date: 2026-12-22
+    #       until: 2027-12-22
+    confirm: {}
+
+    # Whether the owning organization is on GitHub Enterprise Cloud, which
+    # audit log streaming (H-MN-06, H-MN-07) needs. false: nothing to check.
+    github_enterprise: null
+    # user | organization: who owns the repository. user: H-MN-06 and
+    # H-MN-07 have nothing to check, as a user account has no audit log to stream.
+    owner_type: null
+
     # Whole categories the project does not apply, by prefix:
     # H-BR, H-WF, H-SC, H-CL, H-DP, H-RL, H-CC, H-MN, H-ASF.
     opt_out_categories: []
@@ -235,7 +258,10 @@ repo_health:
     # ASF only: rtc (review-then-commit) or ctr (commit-then-review); ctr lowers H-BR-01 and H-BR-06.
     review_policy: null
 
-    # Cloud providers CI reaches, checked read-only through single sign-on.
+    # Whether CI reaches a cloud, and which, checked read-only through single sign-on.
+    # Leave `cloud` out and the audit asks once whether the project
+    # uses a cloud; `cloud: none` records that it does not (and `cloud_answered`
+    # the day you said so); a mapping of providers records the ones it does.
     # A provider left out is not checked; its measures are asked as questions.
     # Example (keep only the providers you use):
     #   cloud:
@@ -250,6 +276,8 @@ repo_health:
     #       sso_profile: "magpie-audit"       # IAM Identity Center profile
     #       identities: []                    # CI roles beyond those discovered
     #       storage: ["s3://example-docs-live"]
+    #       iam_users:                        # CI identity -> its IAM user names
+    #         ci-release: ["ci-bot"]
     #     gcp:
     #       projects: ["example-project"]
     #       impersonate: "magpie-audit@example-project.iam.gserviceaccount.com"
@@ -258,9 +286,16 @@ repo_health:
     #     azure:
     #       subscriptions: ["00000000-0000-0000-0000-000000000000"]
     #       tenant: "00000000-0000-0000-0000-000000000000"
-    #       identities: []
+    #       identities:                       # a client ID, or a mapping read through the catalogue
+    #         - {client_id: "00000000-0000-0000-0000-000000000000", kind: app}
+    #         - {name: "ci-identity", kind: managed-identity, resource_group: "rg-ci"}
     #       storage: ["https://exampledocs.blob.core.windows.net/live"]
-    cloud: {}
+    #       key_vaults:                       # resource IDs, also in the policy's [cloud.azure] key_vaults
+    #         - "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-security/providers/Microsoft.KeyVault/vaults/example-kv"
+
+    # Or, when CI reaches no cloud (the day you answered, YYYY-MM-DD):
+    # cloud: none
+    # cloud_answered: 2026-12-23
 
     # Trusted publishing from signed release tags (H-RL-08 to H-RL-13), for
     # repo-hardening-apply-publish. The KEYS URL, the voted files and the build

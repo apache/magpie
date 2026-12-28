@@ -21,6 +21,7 @@
 ``vetted-op-cloud list-ops``
 ``vetted-op-cloud policy``
 ``vetted-op-cloud --caller <name> [--scope <id>] [--dry-run] <operation> [name=value …]``
+``vetted-op-cloud --caller <name> [--scope <id>] batch <plan.json> --save <name>``
 
 The catalogue is closed: every operation is a fixed argv template for `aws`,
 `gcloud` or `az`, executed without a shell. It holds read calls only, so there
@@ -37,13 +38,16 @@ is no write to refuse; an operation the catalogue does not name is refused.
 - Every call asks for JSON output. Credential material (secret values, key
   material, tokens, passwords) is removed from what is printed, and the
   operations that list credentials keep only their kind, identifier and dates.
-- The child process gets a minimal environment whose provider configuration
-  points at a dedicated folder under ``~/.config/apache-magpie/cloud/``. Proxy
+- The child process starts in ``/``, never in the caller's folder, with a minimal
+  environment whose provider configuration points at a dedicated folder under
+  ``~/.config/apache-magpie/cloud/``. Proxy
   and CA-bundle settings come from the policy only, never from the caller.
 - Before the call, a session check confirms that the active login comes from
   single sign-on (IAM Identity Center, a person's gcloud login used through
   service-account impersonation, an Entra ID login) and refuses stored keys,
   key files and client secrets, naming the login command instead.
+- ``batch`` runs a plan of such calls, each checked as a single call would be,
+  and saves their filtered outputs to one file (`cloud_batch`).
 """
 
 import argparse
@@ -62,14 +66,21 @@ from pathlib import Path
 
 from .config import Config, ConfigError, checkout_root, load
 from .home import account_home
+from .ops import ParamError
 from .policy_source import symlink_free
 
 PROG = "vetted-op-cloud"
+
+#: A runner for the `batch` operation: plan path, save name, config, caller, scope id.
+BatchRunner = Callable[[str, str, Config, str, "str | None"], int]
 
 EXIT_OK = 0
 EXIT_USAGE = 2
 EXIT_POLICY = 3
 EXIT_COMMAND = 4
+
+#: The operation name that runs a plan of reads (`cloud_batch`) instead of one read.
+BATCH = "batch"
 
 PROVIDERS = ("aws", "gcp", "azure")
 #: The CLI each provider's operations run.
@@ -131,6 +142,23 @@ _FORBIDDEN = re.compile(r"[\s;&|$`<>(){}\[\]*?!~'\"\\#%^]|[\x00-\x1f\x7f]")
 
 _AWS_NAME = r"[A-Za-z0-9+=,.@_-]"
 _GUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+#: A CloudTrail trail name: 3 to 128 characters, starting and ending with a letter or digit.
+_TRAIL_NAME = r"[A-Za-z0-9][A-Za-z0-9._-]{1,126}[A-Za-z0-9]"
+_AZ_RESOURCE_GROUP = r"[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]"
+#: The Azure resources whose diagnostic settings may be read: a Key Vault, a storage
+#: account, or a storage account's blob service. Groups: subscription, vault, storage account.
+_AZ_DIAGNOSTIC_RESOURCE = re.compile(
+    rf"/subscriptions/({_GUID})/resourceGroups/{_AZ_RESOURCE_GROUP}/providers/"
+    r"(?:Microsoft\.KeyVault/vaults/([A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9])"
+    r"|Microsoft\.Storage/storageAccounts/([a-z0-9]{3,24})(?:/blobServices/default)?)",
+    re.IGNORECASE,
+)
+#: The Key Vault branch of `_AZ_DIAGNOSTIC_RESOURCE` alone, for the policy's ``key_vaults`` entries.
+_AZ_KEY_VAULT = re.compile(
+    rf"/subscriptions/{_GUID}/resourceGroups/{_AZ_RESOURCE_GROUP}/providers/"
+    r"Microsoft\.KeyVault/vaults/[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]",
+    re.IGNORECASE,
+)
 
 #: Parameter name -> the pattern its value must match in full.
 PARAMS: dict[str, re.Pattern[str]] = {
@@ -143,6 +171,10 @@ PARAMS: dict[str, re.Pattern[str]] = {
     "version": re.compile(r"v[0-9]{1,5}"),
     "oidc_provider_arn": re.compile(r"arn:aws:iam::\d{12}:oidc-provider/[A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)*"),
     "bucket": re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]"),
+    # A trail name, or the ARN of a trail in the scope's own account (checked in `build_argv`).
+    "trail": re.compile(
+        rf"{_TRAIL_NAME}|arn:aws:cloudtrail:[a-z]{{2}}(?:-[a-z]+)+-\d:\d{{12}}:trail/{_TRAIL_NAME}"
+    ),
     # Google Cloud
     "pool": re.compile(r"[a-z0-9][a-z0-9-]{2,30}[a-z0-9]"),
     "provider": re.compile(r"[a-z0-9][a-z0-9-]{2,30}[a-z0-9]"),
@@ -151,11 +183,16 @@ PARAMS: dict[str, re.Pattern[str]] = {
     ),
     "gcs_bucket": re.compile(r"[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]"),
     # Azure
-    "resource_group": re.compile(r"[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]"),
+    "resource_group": re.compile(_AZ_RESOURCE_GROUP),
     "identity": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,127}"),
     "app_id": re.compile(_GUID),
     "assignee": re.compile(_GUID),
+    "client_id": re.compile(_GUID),
     "storage_account": re.compile(r"[a-z0-9]{3,24}"),
+    # A blob container: 3 to 63 lowercase letters, digits and single hyphens.
+    "container": re.compile(r"[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){2,62}"),
+    # A resource ID in the scope's subscription (checked in `build_argv`).
+    "resource": _AZ_DIAGNOSTIC_RESOURCE,
 }
 
 
@@ -319,6 +356,35 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         (*_AWS, "s3api", "get-object-lock-configuration", "--bucket", "{bucket}"),
         ("bucket",),
     ),
+    CloudOp(
+        "aws-s3api-get-bucket-policy",
+        "aws",
+        "resource policy of a bucket",
+        (*_AWS, "s3api", "get-bucket-policy", "--bucket", "{bucket}"),
+        ("bucket",),
+    ),
+    CloudOp(
+        "aws-cloudtrail-describe-trails",
+        "aws",
+        "CloudTrail trails visible in the region, organization and multi-region trails included",
+        (*_AWS, "cloudtrail", "describe-trails"),
+    ),
+    CloudOp(
+        "aws-cloudtrail-get-trail-status",
+        "aws",
+        "whether a trail is logging, and its last delivery and digest times and errors",
+        (*_AWS, "cloudtrail", "get-trail-status", "--name", "{trail}"),
+        ("trail",),
+        same_account=("trail",),
+    ),
+    CloudOp(
+        "aws-cloudtrail-get-event-selectors",
+        "aws",
+        "the event selectors of a trail: which management and data events it records",
+        (*_AWS, "cloudtrail", "get-event-selectors", "--trail-name", "{trail}"),
+        ("trail",),
+        same_account=("trail",),
+    ),
     # ---- Google Cloud ----------------------------------------------------
     CloudOp(
         "gcp-wif-pools-list",
@@ -408,6 +474,57 @@ _CATALOGUE: tuple[CloudOp, ...] = (
         ("gcloud", "storage", "buckets", "describe", "gs://{gcs_bucket}", *_GCP_SCOPE),
         ("gcs_bucket",),
     ),
+    CloudOp(
+        "gcp-storage-bucket-get-iam-policy",
+        "gcp",
+        "a bucket's IAM bindings, conditions included",
+        ("gcloud", "storage", "buckets", "get-iam-policy", "gs://{gcs_bucket}", *_GCP_SCOPE),
+        ("gcs_bucket",),
+    ),
+    CloudOp(
+        "gcp-logging-sinks-list",
+        "gcp",
+        "log sinks of the project: destination, filter, exclusions, writer identity",
+        ("gcloud", "logging", "sinks", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-logging-buckets-list",
+        "gcp",
+        "log buckets of the project in every location: retention and lock state",
+        ("gcloud", "logging", "buckets", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-logging-exclusions-list",
+        "gcp",
+        "the project's log exclusions",
+        ("gcloud", "logging", "exclusions", "list", *_GCP_SCOPE),
+    ),
+    CloudOp(
+        "gcp-projects-get-ancestors-iam-policy",
+        "gcp",
+        "IAM policies, audit configs included, of the project and its folders and organization",
+        (
+            "gcloud",
+            "projects",
+            "get-ancestors-iam-policy",
+            "{@project}",
+            "--impersonate-service-account={@impersonate}",
+        ),
+    ),
+    CloudOp(
+        "gcp-org-policy-describe-lifetime-extension",
+        "gcp",
+        "the effective value of the service account credential lifetime extension constraint",
+        (
+            "gcloud",
+            "resource-manager",
+            "org-policies",
+            "describe",
+            "constraints/iam.allowServiceAccountCredentialLifetimeExtension",
+            "--effective",
+            *_GCP_SCOPE,
+        ),
+    ),
     # ---- Azure -----------------------------------------------------------
     CloudOp(
         "az-identity-federated-credential-list",
@@ -452,8 +569,22 @@ _CATALOGUE: tuple[CloudOp, ...] = (
     CloudOp(
         "az-role-assignment-list",
         "azure",
-        "role assignments of a principal in the subscription",
-        ("az", "role", "assignment", "list", "--assignee", "{assignee}", "--all", *_AZ_SUB),
+        "role assignments of a principal in the subscription, with those inherited from management groups "
+        "and those of the groups it is a member of",
+        (
+            "az",
+            "role",
+            "assignment",
+            "list",
+            "--assignee",
+            "{assignee}",
+            "--all",
+            "--include-inherited",
+            # Without it, roles held through a group are left out; the CLI turns the assignee into the
+            # object ID its assignedTo() filter needs, which covers service principals too.
+            "--include-groups",
+            *_AZ_SUB,
+        ),
         ("assignee",),
     ),
     CloudOp(
@@ -473,6 +604,59 @@ _CATALOGUE: tuple[CloudOp, ...] = (
             *_AZ_SUB,
         ),
         ("storage_account", "resource_group"),
+    ),
+    CloudOp(
+        "az-monitor-diagnostic-settings-list",
+        "azure",
+        "diagnostic settings of a Key Vault, a storage account or its blob service in the subscription",
+        ("az", "monitor", "diagnostic-settings", "list", "--resource", "{resource}", *_AZ_SUB),
+        ("resource",),
+    ),
+    CloudOp(
+        "az-monitor-diagnostic-settings-subscription-list",
+        "azure",
+        "diagnostic settings of the subscription's activity log",
+        ("az", "monitor", "diagnostic-settings", "subscription", "list", *_AZ_SUB),
+    ),
+    CloudOp(
+        "az-ad-app-show",
+        "azure",
+        "an app registration's object ID, application ID and display name",
+        ("az", "ad", "app", "show", "--id", "{client_id}"),
+        ("client_id",),
+        keep_only=frozenset({"id", "appId", "displayName"}),
+    ),
+    CloudOp(
+        "az-identity-show",
+        "azure",
+        "a user-assigned managed identity: its client ID, principal ID and tenant",
+        ("az", "identity", "show", "--name", "{identity}", "--resource-group", "{resource_group}", *_AZ_SUB),
+        ("identity", "resource_group"),
+    ),
+    CloudOp(
+        "az-storage-account-show",
+        "azure",
+        "a storage account's properties, account-level immutability (immutableStorageWithVersioning) included",
+        ("az", "storage", "account", "show", "--name", "{storage_account}", *_AZ_SUB),
+        ("storage_account",),
+    ),
+    CloudOp(
+        "az-storage-container-immutability-policy-show",
+        "azure",
+        "the time-based immutability policy of a blob container: state, retention, append writes",
+        (
+            "az",
+            "storage",
+            "container",
+            "immutability-policy",
+            "show",
+            "--account-name",
+            "{storage_account}",
+            "--container-name",
+            "{container}",
+            *_AZ_SUB,
+        ),
+        ("storage_account", "container"),
     ),
 )
 
@@ -509,6 +693,9 @@ _GUID_RE = re.compile(_GUID)
 DEFAULT_AWS_REGION = "us-east-1"
 
 
+#: ``same_account`` parameters that may also be a plain name, which resolves in the profile's own
+#: account. Every other ``same_account`` parameter must be an ARN, and its account is always checked.
+NAME_OR_ARN_PARAMS = frozenset({"trail"})
 #: Parameters that name a storage target; each must be listed in the policy.
 STORAGE_PARAMS = ("bucket", "gcs_bucket", "storage_account")
 #: Provider -> the policy key that lists its storage targets, and the parameter pattern its entries match.
@@ -532,6 +719,8 @@ class Scope:
     values: Mapping[str, str]
     #: The storage targets the policy lists for this provider; empty refuses every storage operation.
     storage: frozenset[str] = frozenset()
+    #: The Key Vault resource IDs (lower-cased) the policy lists; empty refuses every vault read.
+    key_vaults: frozenset[str] = frozenset()
     #: ``https_proxy`` and ``ca_bundle`` from the policy, when it sets them.
     network: Mapping[str, str] = field(default_factory=dict)
     #: ``[cloud.<provider>] cli``: the CLI's absolute path, used instead of the ``PATH`` lookup.
@@ -564,7 +753,7 @@ def _strings(raw: dict[str, object], key: str, pattern: re.Pattern[str], where: 
 _KNOWN_KEYS = {
     "aws": {"accounts", "region", "buckets", "cli"},
     "gcp": {"projects", "impersonate", "buckets", "cli"},
-    "azure": {"subscriptions", "tenant", "storage_accounts", "cli"},
+    "azure": {"subscriptions", "tenant", "storage_accounts", "key_vaults", "cli"},
 }
 #: Keys of ``[cloud]`` itself, beside the provider tables.
 NETWORK_KEYS = ("https_proxy", "ca_bundle")
@@ -614,6 +803,9 @@ def cloud_policy(raw: object) -> dict[str, dict[str, object]]:
         tenant = "00000000-0000-0000-0000-000000000000"
         subscriptions = ["00000000-0000-0000-0000-000000000000"]
         storage_accounts = ["exampledocs"]
+        key_vaults = [
+          "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.KeyVault/vaults/example",
+        ]
     """
     if raw is None:
         return {}
@@ -674,6 +866,9 @@ def cloud_policy(raw: object) -> dict[str, dict[str, object]]:
                 except CloudError as exc:
                     raise ConfigError(f"{where}.{key}: {exc}") from None
         result[provider]["storage"] = sorted(set(storage))
+        if provider == "azure" and "key_vaults" in section:
+            vaults = _strings(section, "key_vaults", _AZ_KEY_VAULT, where)
+            result[provider]["key_vaults"] = sorted({vault.lower() for vault in vaults})
         if "cli" in section:
             cli = _string(section, "cli", _ABS_PATH, where)
             if ".." in cli.split("/"):
@@ -702,12 +897,15 @@ def select_scope(policy: dict[str, dict[str, object]], provider: str, requested:
     storage = section.get("storage", [])
     network = policy.get("network", {})
     cli = section.get("cli")
+    key_vaults = section.get("key_vaults", [])
     assert isinstance(storage, list)
+    assert isinstance(key_vaults, list)
     return Scope(
         provider,
         scope_id,
         dict(scopes[scope_id]),
         storage=frozenset(storage),
+        key_vaults=frozenset(key_vaults),
         network={k: str(v) for k, v in network.items()},
         cli=str(cli) if cli is not None else None,
     )
@@ -743,6 +941,11 @@ def build_argv(op: CloudOp, params: Mapping[str, str], scope: Scope) -> list[str
     if scope.provider != op.provider:
         raise CloudError(f"{op.name!r} is a {op.provider} operation, not {scope.provider}")
     for name in op.same_account:
+        if not params[name].startswith("arn:"):
+            if name in NAME_OR_ARN_PARAMS:
+                # A plain name (a trail) resolves in the profile's own account.
+                continue
+            raise CloudError(f"parameter {name!r} must be an ARN in the policy's account {scope.scope_id}")
         account = params[name].split(":")[4]
         if account not in ("aws", scope.values["account"]):
             raise CloudError(f"parameter {name!r} names account {account}, not the policy's {scope.scope_id}")
@@ -752,17 +955,38 @@ def build_argv(op: CloudOp, params: Mapping[str, str], scope: Scope) -> list[str
             raise CloudError(
                 f"parameter 'service_account' must be an account of project {scope.scope_id} (@{domain})"
             )
+    checked = dict(params)
+    if "resource" in params:
+        match = _AZ_DIAGNOSTIC_RESOURCE.fullmatch(params["resource"])
+        if match is None:
+            raise CloudError("parameter 'resource' is not a Key Vault or storage account resource ID")
+        subscription, vault, storage_account = match.groups()
+        if subscription.lower() != scope.values["subscription"].lower():
+            raise CloudError(
+                f"parameter 'resource' names subscription {subscription}, not the selected {scope.scope_id}"
+            )
+        if vault is not None and params["resource"].lower() not in scope.key_vaults:
+            if not scope.key_vaults:
+                raise CloudError(
+                    "the policy lists no Key Vaults ([cloud.azure] key_vaults), so Key Vault reads are refused"
+                )
+            raise CloudError(
+                f"parameter 'resource': {params['resource']!r} is not listed in [cloud.azure] key_vaults"
+            )
+        if storage_account is not None:
+            # A storage account must be a listed storage target, like the `storage_account` parameter.
+            checked["storage_account"] = storage_account.lower()
     for name in STORAGE_PARAMS:
-        if name not in params:
+        if name not in checked:
             continue
         if not scope.storage:
             raise CloudError(
                 f"the policy lists no {scope.provider} storage targets "
                 f"([cloud.{scope.provider}] {_STORAGE_KEYS[scope.provider][0]}), so storage reads are refused"
             )
-        if params[name] not in scope.storage:
+        if checked[name] not in scope.storage:
             raise CloudError(
-                f"parameter {name!r}: {params[name]!r} is not listed in "
+                f"parameter {name!r}: {checked[name]!r} is not listed in "
                 f"[cloud.{scope.provider}] {_STORAGE_KEYS[scope.provider][0]}"
             )
 
@@ -1053,6 +1277,11 @@ def cloud_env(
                 "AZURE_CONFIG_DIR": str(folder),
                 "AZURE_CORE_NO_COLOR": "true",
                 "AZURE_CORE_COLLECT_TELEMETRY": "false",
+                # Older pip-installed `az` is `python -m azure.cli` without `-P`: keep the folder
+                # it starts in off the module path (Python 3.11 and later). Not for gcloud, whose
+                # `lib/gcloud.py` imports its own modules from the script's folder, which this
+                # also takes off.
+                "PYTHONSAFEPATH": "1",
             }
         )
     return env
@@ -1094,10 +1323,17 @@ def login_command(scope: Scope, env: Mapping[str, str]) -> str:
     return f"AZURE_CONFIG_DIR={env.get('AZURE_CONFIG_DIR')} az login --tenant {scope.values['tenant']}"
 
 
+#: The folder every CLI starts in. A launcher of the form ``python -m azure.cli`` looks for
+#: that module in the folder it starts in first, so that is never the caller's.
+START_FOLDER = "/"
+
+
 def _read(binary: str, args: Iterable[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[bytes]:
+    """Run the CLI at ``binary``, without a shell, from `START_FOLDER`."""
     return subprocess.run(
         [binary, *args],
         shell=False,
+        cwd=START_FOLDER,
         env=dict(env),
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -1355,14 +1591,7 @@ AZ_ACCOUNT_SHOW = ("account", "show", "--output", "json")
 
 
 def _az_account(binary: str, env: Mapping[str, str], extra: tuple[str, ...]) -> dict[str, object]:
-    done = subprocess.run(
-        [binary, *AZ_ACCOUNT_SHOW, *extra],
-        shell=False,
-        env=dict(env),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
-    )
+    done = _read(binary, (*AZ_ACCOUNT_SHOW, *extra), env)
     if done.returncode != 0:
         raise CloudError(
             f"az account show exited {done.returncode}; log in with the policy's tenant in your own terminal "
@@ -1430,37 +1659,64 @@ def redact_stderr(raw: bytes) -> str:
     return out + "\n" if out else ""
 
 
+#: One read's result: its exit status, its filtered output (empty on failure), and its raw error output.
+ReadOutcome = tuple[int, str, bytes]
+
+
+def open_session(scope: Scope, forbidden: Iterable[Path] = ()) -> tuple[dict[str, str], str]:
+    """The environment and the CLI's absolute path for ``scope``, after its session and scope checks.
+
+    Builds the minimal environment (`cloud_env`), finds a safe CLI (`resolve_cli`),
+    confirms the login (`confirm_session`) and, for Azure, the tenant and
+    subscription (`confirm_azure_scope`). Raises `CloudError` to refuse.
+    """
+    forbidden = list(forbidden)
+    env = cloud_env(scope.provider, network=scope.network, forbidden=forbidden)
+    binary = resolve_cli(BINARIES[scope.provider], env["PATH"], scope.cli, forbidden)
+    confirm_session(scope, env, binary)
+    if scope.provider == "azure":
+        confirm_azure_scope(scope, env, binary)
+    return env, binary
+
+
+def execute(op: CloudOp, argv: list[str], scope: Scope, binary: str, env: Mapping[str, str]) -> ReadOutcome:
+    """Run the built ``argv`` with the CLI at ``binary``, without a shell, in ``env``.
+
+    The session must already be confirmed (`open_session`). A zero exit returns
+    the filtered output (`filter_output`), and output that is not JSON raises
+    `CloudError` without quoting it; a failure returns its status and raw stderr,
+    which only `redact_stderr` may turn into text for the caller.
+    """
+    if op.provider != scope.provider:
+        raise CloudError(f"{op.name!r} is a {op.provider} operation, not {scope.provider}")
+    done = _read(binary, argv[1:], env)
+    if done.returncode != 0:
+        return done.returncode, "", done.stderr
+    try:
+        out = filter_output(op, done.stdout)
+    except UnicodeDecodeError:
+        raise CloudError(f"{op.name!r} did not print UTF-8; its output is not shown") from None
+    return EXIT_OK, out, done.stderr
+
+
 def run(op: CloudOp, argv: list[str], scope: Scope, forbidden: Iterable[Path] = ()) -> int:
     """Run ``argv`` without a shell in the provider's environment and print the filtered output.
 
     The CLI runs by the absolute path `resolve_cli` found, never by its bare name.
     """
-    forbidden = list(forbidden)
-    env = cloud_env(op.provider, network=scope.network, forbidden=forbidden)
-    binary = resolve_cli(argv[0], env["PATH"], scope.cli, forbidden)
-    confirm_session(scope, env, binary)
-    if op.provider == "azure":
-        confirm_azure_scope(scope, env, binary)
-    done = subprocess.run(
-        [binary, *argv[1:]],
-        shell=False,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        sys.stderr.write(redact_stderr(done.stderr))
-        print(f"{PROG}: {argv[0]} exited {done.returncode}", file=sys.stderr)
+    env, binary = open_session(scope, forbidden)
+    try:
+        status, out, stderr = execute(op, argv, scope, binary, env)
+    except CloudError as exc:
+        print(f"{PROG}: {exc}", file=sys.stderr)
+        return EXIT_COMMAND
+    if status != 0:
+        sys.stderr.write(redact_stderr(stderr))
+        print(f"{PROG}: {argv[0]} exited {status}", file=sys.stderr)
         print(
             f"{PROG}: if the session has expired, log in again in your own terminal: {login_command(scope, env)}",
             file=sys.stderr,
         )
-        return EXIT_COMMAND
-    try:
-        out = filter_output(op, done.stdout)
-    except (CloudError, UnicodeDecodeError) as exc:
-        print(f"{PROG}: {exc}", file=sys.stderr)
         return EXIT_COMMAND
     if out:
         print(out)
@@ -1473,8 +1729,8 @@ def _list_ops() -> None:
         print(f"{op.provider:<6} {name:<46} {params}\n       {op.summary}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    """The ``vetted-op-cloud`` console script."""
+def main(argv: list[str] | None = None, *, batch: BatchRunner | None = None) -> int:
+    """Run one operation; the ``batch`` operation goes to the given runner (see `cloud_cli`)."""
     raw = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(
         prog=PROG,
@@ -1487,15 +1743,29 @@ def main(argv: list[str] | None = None) -> int:
         "--scope", help="the account, project or subscription to use, when the policy lists several"
     )
     parser.add_argument("--dry-run", action="store_true", help="print the argv that would run, then exit")
-    parser.add_argument("operation", nargs="?", help="operation name, or 'list-ops' / 'policy'")
-    parser.add_argument("params", nargs="*", help="operation parameters, as name=value")
+    parser.add_argument(
+        "--save", metavar="NAME", help="with batch only: the file under <workspace>/saved/ the reads go to"
+    )
+    parser.add_argument("operation", nargs="?", help="operation name, or 'list-ops' / 'policy' / 'batch'")
+    parser.add_argument("params", nargs="*", help="operation parameters, as name=value; for batch, the plan")
     args = parser.parse_args(raw)
+    is_batch = args.operation == BATCH
 
     if args.operation in (None, "list-ops"):
         _list_ops()
         return EXIT_OK
 
-    for option in ("--caller", "--scope"):
+    if is_batch and (args.dry_run or args.save is None or len(args.params) != 1):
+        print(
+            f"{PROG}: usage: {PROG} --caller <name> [--scope <id>] {BATCH} <plan.json> --save <name>",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not is_batch and args.save is not None:
+        print(f"{PROG}: --save is accepted only with {BATCH}", file=sys.stderr)
+        return EXIT_USAGE
+
+    for option in ("--caller", "--scope", "--save"):
         if sum(1 for a in raw if a == option or a.startswith(f"{option}=")) > 1:
             print(f"{PROG}: refused: {option} given more than once", file=sys.stderr)
             return EXIT_POLICY
@@ -1516,6 +1786,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.caller:
         print(f"{PROG}: --caller is required for any operation", file=sys.stderr)
         return EXIT_USAGE
+
+    if is_batch:
+        if batch is None:
+            print(f"{PROG}: batch is not available here", file=sys.stderr)
+            return EXIT_USAGE
+        try:
+            return batch(args.params[0], args.save, config, args.caller, args.scope)
+        except (CloudError, ConfigError, ParamError) as exc:
+            print(f"{PROG}: refused: {exc}", file=sys.stderr)
+            return EXIT_POLICY
 
     try:
         op = resolve(args.operation)

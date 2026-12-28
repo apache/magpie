@@ -59,6 +59,19 @@ def test_a_non_gh_merge_template_is_refused(tmp_path: Path) -> None:
     assert q.merge_template == DEFAULT_MERGE_TEMPLATE and q.warnings
 
 
+def test_a_merge_template_without_the_head_is_kept_with_a_warning(tmp_path: Path) -> None:
+    path = tmp_path / "pr-management-quick-merge-config.md"
+    row = "| Key | Default | Meaning |\n|---|---|---|\n| `merge_command_template` | `{}` | x |\n"
+    for template, warned in (
+        ("gh pr merge <N> --rebase", True),
+        ("gh pr merge <N> --rebase --match-head-commit <head>", False),
+    ):
+        path.write_text(row.format(template))
+        q = load(tmp_path, tmp_path)
+        assert q.merge_template == template
+        assert any("--match-head-commit" in w for w in q.warnings) is warned
+
+
 def _approve_ready(tmp: Path, **state: Any) -> Path:
     saved = save(tmp, node(7), live={7: {**CLEAN, **state}})
     shutil.copy(saved / screen.READY, saved / screen.one_file(7))
@@ -66,7 +79,7 @@ def _approve_ready(tmp: Path, **state: Any) -> Path:
 
 
 def _session(viewed: bool = True) -> dict[str, Any]:
-    return {"viewed": {"7": {"head": "abc1234"}} if viewed else {}, "approved": {}}
+    return {"viewed": {"7": {"head": "abc1234def5678"}} if viewed else {}, "approved": {}}
 
 
 def test_approve_requires_the_diff_to_have_been_viewed(tmp_path: Path) -> None:
@@ -121,8 +134,29 @@ def test_approve_passes_and_prints_a_quoted_command(tmp_path: Path) -> None:
         out_dir=None,
     )
     assert r["proceed"]
-    assert shlex.split(r["command"]) == ["gh", "pr", "review", "7", "--repo", "apache/airflow", "--approve"]
-    assert "APPROVE" in r["confirm"]
+    assert shlex.split(r["command"]) == [
+        *["gh", "api", "repos/apache/airflow/pulls/7/reviews", "-X", "POST"],
+        *["-f", "event=APPROVE", "-f", "commit_id=abc1234def5678"],
+    ]
+    assert "APPROVE" in r["confirm"] and "abc1234def56" in r["confirm"]
+    assert r["merge_command"].endswith("--match-head-commit abc1234def5678")
+
+
+def test_approve_compares_the_whole_head(tmp_path: Path) -> None:
+    """A head that shares only its first digits with the reviewed one is another commit."""
+    saved = _approve_ready(tmp_path)
+    for head, viewed, live in (
+        ("abc1234fffffff", "abc1234def5678", "abc1234def5678"),
+        ("abc1234", "abc1234def5678", "abc1234def5678"),
+        ("abc1234def5678", "abc1234fffffff", "abc1234def5678"),
+        ("abc1234def5678", "", "abc1234def5678"),
+        ("abc1234def5678", "abc1234def5678", "abc1234fffffff"),
+        ("abc1234def5678", "abc1234def5678", None),
+    ):
+        (saved / screen.live_file(7)).write_text(json.dumps({**CLEAN, "head_sha": live}))
+        session = {"viewed": {"7": {"head": viewed}}, "approved": {}}
+        r = approve.check(saved, cfg(), qcfg(), number=7, head=head, session=session, out_dir=None)
+        assert not r["proceed"] and "head" in r["reason"] and "command" not in r
 
 
 def test_approve_refuses_a_moved_head(tmp_path: Path) -> None:
@@ -163,7 +197,7 @@ def test_an_approve_body_carries_the_attribution(tmp_path: Path) -> None:
         out_dir=tmp_path / "out",
         viewer="maya",
     )
-    body_file = shlex.split(r["command"])[-1]
+    body_file = shlex.split(r["command"])[-1].removeprefix("body=@")
     text = Path(body_file).read_text()
     assert "Approved by `@maya` after the quick-merge screen" in text and "<sub>" in text
 

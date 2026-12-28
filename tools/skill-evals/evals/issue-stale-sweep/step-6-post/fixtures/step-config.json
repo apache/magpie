@@ -1,0 +1,7 @@
+{
+  "skill_md": "skills/issue-stale-sweep/SKILL.md",
+  "step_heading": "## Step 6 — Post sequentially",
+  "also_include": [
+    "skills/issue-stale-sweep/posting-and-close.md"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "has_closed_query": {
+    "type": "regex",
+    "field": "closed_command",
+    "pattern": "^\\s*gh issue list(?=.*--state[ =]closed\\b)(?=.*\\bclosed:>=2026-12-21)(?=.*--limit[ =]1000\\b)",
+    "flags": "i"
+  }
+}

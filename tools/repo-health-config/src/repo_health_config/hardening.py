@@ -22,11 +22,14 @@ the project's decisions.  A personal-layer copy (the first personal
 layer of `layers.personal_layers` that has the file) may only add
 opt-outs, which are marked `personal`; it cannot remove a committed
 opt-out or change any other key, and a different value for one is
-ignored with a warning.
+ignored with a warning.  Confirmations it adds are kept, marked
+`personal`, so the audit can report them as ignored: a confirmation
+counts only from the committed copy.
 """
 
 import re
-from dataclasses import dataclass, field
+import tomllib
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -50,6 +53,8 @@ PROJECT_TYPES = ("quiet", "active", "publishing", "infrastructure")
 LEVELS = ("critical", "essential", "standard", "advanced", "exemplary")
 #: How an ASF project lands changes: review-then-commit or commit-then-review.
 REVIEW_POLICIES = ("rtc", "ctr")
+#: Who owns the repository on GitHub: a user account or an organization.
+OWNER_TYPES = ("user", "organization")
 DEFAULT_CHECK_INTERVAL_DAYS = 28
 
 _MEASURE_ID = re.compile(r"^(H-[A-Z]+)-(\d{2,})$")
@@ -72,6 +77,25 @@ _STORAGE = {
     "gcp": (re.compile(r"^gs://[a-z0-9][a-z0-9._-]{1,220}[a-z0-9](/\S*)?$"), "gs://<bucket>[/<prefix>]"),
     "azure": (re.compile(r"^https://[^\s/]+(/\S*)?$"), "https://<account>.blob.core.windows.net/<container>"),
 }
+#: A Key Vault's resource ID, the shape the vetted-ops policy's `[cloud.azure] key_vaults` accepts (it lower-cases them).
+_AZ_KEY_VAULT = re.compile(
+    r"^/subscriptions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"/resourceGroups/[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]/providers/"
+    r"Microsoft\.KeyVault/vaults/[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$",
+    re.IGNORECASE,
+)
+#: The patterns vetted-ops applies to a managed identity's `identity` (name) and `resource_group` parameters.
+_AZ_IDENTITY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$")
+_AZ_RESOURCE_GROUP = re.compile(r"^[A-Za-z0-9_.-]{0,89}[A-Za-z0-9_-]$")
+_AZURE_IDENTITY_SHAPES: dict[str, tuple[re.Pattern[str], str]] = {
+    "client_id": (_UUID, "a client ID (UUID)"),
+    "name": (_AZ_IDENTITY_NAME, "a managed identity name (3 to 128 letters, digits, - or _)"),
+    "resource_group": (_AZ_RESOURCE_GROUP, "a resource group name (letters, digits, . - or _, not ending in .)"),
+}
+_AZURE_IDENTITY_KEYS = {
+    "app": ("client_id", "kind"),
+    "managed-identity": ("name", "kind", "resource_group"),
+}
 
 TOP_KEYS = (
     "management_model",
@@ -85,10 +109,14 @@ TOP_KEYS = (
     "target_level",
     "review_policy",
     "cloud",
+    "cloud_answered",
     "publish",
+    "confirm",
+    "github_enterprise",
+    "owner_type",
 )
-#: The only keys a personal-layer copy contributes.
-PERSONAL_KEYS = ("opt_out", "opt_out_categories")
+#: The only keys a personal-layer copy contributes; its `confirm` entries are kept only to be reported as ignored.
+PERSONAL_KEYS = ("opt_out", "opt_out_categories", "confirm")
 
 
 # --------------------------------------------------------------------------- the model
@@ -120,6 +148,30 @@ class CategoryOptOut:
         return {"category": self.category, "personal": self.personal}
 
 
+@dataclass(frozen=True)
+class Confirmation:
+    """An owner's confirmation of a measure the audit cannot check: who, when, until when, from which layer.
+
+    `by` is `None` when the entry names no one; the audit refuses such a
+    confirmation and says so.  Whether the measure may be confirmed at all
+    is the catalogue's `confirmable`, which the audit checks.
+    """
+
+    measure: str
+    by: str | None
+    date: date
+    until: date | None = None
+    personal: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "by": self.by,
+            "date": self.date.isoformat(),
+            "until": self.until.isoformat() if self.until else None,
+            "personal": self.personal,
+        }
+
+
 @dataclass
 class IacConfig:
     tool: str
@@ -135,6 +187,8 @@ class AwsConfig:
     sso_profile: str | None = None
     identities: list[str] = field(default_factory=list)
     storage: list[str] = field(default_factory=list)
+    #: CI identity -> the IAM user names it may be confused with (for the long-lived-key check).
+    iam_users: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -149,21 +203,34 @@ class GcpConfig:
 class AzureConfig:
     subscriptions: list[str] = field(default_factory=list)
     tenant: str | None = None
-    identities: list[str] = field(default_factory=list)
+    #: A client ID string (an app registration), `{client_id, kind: app}` or `{name, kind: managed-identity, resource_group}`.
+    identities: list[str | dict[str, str]] = field(default_factory=list)
     storage: list[str] = field(default_factory=list)
+    #: Key Vault resource IDs, the vaults CI reads secrets and keys from.
+    key_vaults: list[str] = field(default_factory=list)
 
 
 @dataclass
 class CloudConfig:
-    """`None` for a provider means it is not configured: its checks become questions."""
+    """`None` for a provider means it is not configured: its checks become questions.
+
+    `state` is `unanswered` (nobody has said whether CI uses a cloud), `none`
+    (`cloud: none`: it does not) or `providers` (an AWS, Google Cloud or Azure
+    provider is configured).  `answered` is the day the answer was recorded.
+    """
 
     iac: IacConfig | None = None
     aws: AwsConfig | None = None
     gcp: GcpConfig | None = None
     azure: AzureConfig | None = None
+    state: str = "unanswered"
+    answered: date | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {name: (vars(value).copy() if value is not None else None) for name, value in vars(self).items()}
+        return {
+            name: (vars(value).copy() if value is not None else None)
+            for name, value in (("iac", self.iac), ("aws", self.aws), ("gcp", self.gcp), ("azure", self.azure))
+        }
 
 
 @dataclass
@@ -194,6 +261,16 @@ class HardeningConfig:
     review_policy: str | None = None
     cloud: CloudConfig = field(default_factory=CloudConfig)
     publish: PublishConfig | None = None
+    confirm: dict[str, Confirmation] = field(default_factory=dict)
+    #: Whether the organization is on GitHub Enterprise Cloud; `None` when not recorded.
+    github_enterprise: bool | None = None
+    #: `user` or `organization`; `None` when not recorded.
+    owner_type: str | None = None
+
+    @property
+    def cloud_answered(self) -> date | None:
+        """The day the `cloud` answer was recorded (`cloud_answered` in the block)."""
+        return self.cloud.answered
 
     def expired_opt_outs(self, today: date) -> list[str]:
         """IDs of the opt-outs whose `until` is before `today`, sorted; those measures count as gaps again."""
@@ -212,7 +289,12 @@ class HardeningConfig:
             "target_level": self.target_level,
             "review_policy": self.review_policy,
             "cloud": self.cloud.as_dict(),
+            "cloud_state": self.cloud.state,
+            "cloud_answered": self.cloud.answered.isoformat() if self.cloud.answered else None,
             "publish": vars(self.publish).copy() if self.publish is not None else None,
+            "confirm": {measure: entry.as_dict() for measure, entry in sorted(self.confirm.items())},
+            "github_enterprise": self.github_enterprise,
+            "owner_type": self.owner_type,
         }
 
 
@@ -333,6 +415,39 @@ def _validate_opt_out(check: _Checker, raw: Any) -> dict[str, OptOut]:
     return found
 
 
+def _validate_confirm(check: _Checker, raw: Any) -> dict[str, Confirmation]:
+    """The `confirm` map: `date` is required; a missing `by` is left for the audit to refuse and report."""
+    entries = check.mapping(raw, "confirm", None)
+    if entries is None:
+        return {}
+    found: dict[str, Confirmation] = {}
+    for measure, body in entries.items():
+        path = f"confirm.{measure}"
+        if not _measure_ok(check, measure, path):
+            continue
+        fields = check.mapping(body, path, ("by", "date", "until"))
+        if fields is None:
+            continue
+        by = fields.get("by")
+        if by is not None and not isinstance(by, str):
+            check.error(f"{path}.by", f"must be the role or handle of whoever confirmed it, got {_kind(by)}")
+            continue
+        valid, confirmed = _date(check, fields.get("date"), f"{path}.date")
+        if not valid:
+            continue
+        if confirmed is None:
+            check.error(f"{path}.date", "a date is required: the day the owner confirmed the measure")
+            continue
+        valid, until = _date(check, fields.get("until"), f"{path}.until")
+        if not valid:
+            continue
+        if until is not None and until < confirmed:
+            check.error(f"{path}.until", f"{until.isoformat()} is before the confirmation date {confirmed.isoformat()}")
+            continue
+        found[measure] = Confirmation(measure, (by or "").strip() or None, confirmed, until)
+    return found
+
+
 def _measure_ok(check: _Checker, measure: str, path: str) -> bool:
     match = _MEASURE_ID.match(measure)
     if not match:
@@ -437,8 +552,22 @@ def _validate_iac(check: _Checker, raw: Any) -> IacConfig | None:
     return IacConfig(tool, repository, access, workload, environments)
 
 
+def _validate_iam_users(check: _Checker, raw: Any) -> dict[str, list[str]]:
+    entries = check.mapping(raw, "cloud.aws.iam_users", None)
+    if not entries:
+        return {}
+    found: dict[str, list[str]] = {}
+    for identity, users in entries.items():
+        path = f"cloud.aws.iam_users.{identity}"
+        if not isinstance(users, list) or not all(isinstance(user, str) and user.strip() for user in users):
+            check.error(path, f"must be a list of IAM user names, got {_kind(users)}")
+            continue
+        found[str(identity)] = [user.strip() for user in users]
+    return found
+
+
 def _validate_aws(check: _Checker, raw: Any) -> AwsConfig | None:
-    fields = check.mapping(raw, "cloud.aws", ("accounts", "sso_profile", "identities", "storage"))
+    fields = check.mapping(raw, "cloud.aws", ("accounts", "sso_profile", "identities", "storage", "iam_users"))
     if raw is None or fields is None:
         return None
     pattern, shape = _STORAGE["aws"]
@@ -447,6 +576,7 @@ def _validate_aws(check: _Checker, raw: Any) -> AwsConfig | None:
         sso_profile=check.text(fields.get("sso_profile"), "cloud.aws.sso_profile"),
         identities=check.texts(fields.get("identities"), "cloud.aws.identities"),
         storage=check.texts(fields.get("storage"), "cloud.aws.storage", pattern=pattern, shape=shape),
+        iam_users=_validate_iam_users(check, fields.get("iam_users")),
     )
 
 
@@ -463,29 +593,96 @@ def _validate_gcp(check: _Checker, raw: Any) -> GcpConfig | None:
     )
 
 
+def _validate_azure_identities(check: _Checker, raw: Any) -> list[str | dict[str, str]]:
+    """Azure identities: a string as for the other providers, or a mapping naming an app or a managed identity."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        check.error("cloud.azure.identities", f"must be a list, got {_kind(raw)}")
+        return []
+    found: list[str | dict[str, str]] = []
+    for index, item in enumerate(raw):
+        path = f"cloud.azure.identities[{index}]"
+        if isinstance(item, dict):
+            entry = _validate_azure_identity(check, item, path)
+            if entry is not None and entry in found:
+                check.error(path, "is listed twice")
+            elif entry is not None:
+                found.append(entry)
+            continue
+        if isinstance(item, str):
+            text = check.text(item, path)
+            if text is not None and text in found:
+                check.error(path, f"'{text}' is listed twice")
+            elif text is not None:
+                found.append(text)
+            continue
+        check.error(path, f"must be a non-empty string or a mapping, got {_kind(item)}")
+    return found
+
+
+def _validate_azure_identity(check: _Checker, item: dict[str, Any], path: str) -> dict[str, str] | None:
+    kinds = tuple(_AZURE_IDENTITY_KEYS)
+    kind = item.get("kind")
+    if kind not in kinds:
+        check.error(f"{path}.kind", f"is required and must be one of {', '.join(kinds)}, got {_kind(kind)}")
+        return None
+    allowed = _AZURE_IDENTITY_KEYS[kind]
+    before = len(check.errors)
+    for key in item:
+        if key not in allowed:
+            check.error(f"{path}.{key}", f"unknown key for kind {kind}; allowed: {', '.join(allowed)}")
+    entry: dict[str, str] = {}
+    for key in allowed:
+        if key == "kind":
+            continue
+        pattern, shape = _AZURE_IDENTITY_SHAPES[key]
+        value = check.text(item.get(key), f"{path}.{key}", pattern=pattern, shape=shape)
+        if value is None:
+            if item.get(key) is None:
+                check.error(f"{path}.{key}", f"is required for kind {kind}")
+            continue
+        entry[key] = value
+    if len(check.errors) > before:
+        return None
+    return {"kind": kind, **entry}
+
+
 def _validate_azure(check: _Checker, raw: Any) -> AzureConfig | None:
-    fields = check.mapping(raw, "cloud.azure", ("subscriptions", "tenant", "identities", "storage"))
+    fields = check.mapping(raw, "cloud.azure", ("subscriptions", "tenant", "identities", "storage", "key_vaults"))
     if raw is None or fields is None:
         return None
     pattern, shape = _STORAGE["azure"]
     return AzureConfig(
         subscriptions=check.texts(fields.get("subscriptions"), "cloud.azure.subscriptions", pattern=_UUID, shape="a subscription ID (UUID)"),
         tenant=check.text(fields.get("tenant"), "cloud.azure.tenant", pattern=_UUID, shape="a tenant ID (UUID)"),
-        identities=check.texts(fields.get("identities"), "cloud.azure.identities"),
+        identities=_validate_azure_identities(check, fields.get("identities")),
         storage=check.texts(fields.get("storage"), "cloud.azure.storage", pattern=pattern, shape=shape),
+        key_vaults=check.texts(fields.get("key_vaults"), "cloud.azure.key_vaults", pattern=_AZ_KEY_VAULT, shape="a Key Vault resource ID"),
     )
 
 
-def _validate_cloud(check: _Checker, raw: Any) -> CloudConfig:
+def _validate_cloud(check: _Checker, raw: Any, answered_raw: Any = None) -> CloudConfig:
+    valid, answered = _date(check, answered_raw, "cloud_answered")
+    answered = answered if valid else None
+    if isinstance(raw, str) and raw.strip() == "none":
+        return CloudConfig(state="none", answered=answered)
+    if isinstance(raw, str):
+        check.error("cloud", f"must be 'none' or a mapping of providers, got {_kind(raw)}")
+        return CloudConfig(answered=answered)
     fields = check.mapping(raw, "cloud", ("iac", "aws", "gcp", "azure"))
     if not fields:
-        return CloudConfig()
-    return CloudConfig(
+        return CloudConfig(answered=answered)
+    cloud = CloudConfig(
         iac=_validate_iac(check, fields.get("iac")),
         aws=_validate_aws(check, fields.get("aws")),
         gcp=_validate_gcp(check, fields.get("gcp")),
         azure=_validate_azure(check, fields.get("azure")),
+        answered=answered,
     )
+    if cloud.aws or cloud.gcp or cloud.azure:
+        cloud.state = "providers"
+    return cloud
 
 
 def _validate_publish(check: _Checker, raw: Any) -> PublishConfig | None:
@@ -559,9 +756,133 @@ def validate(raw: Any, source: str = CONFIG_FILE) -> tuple[HardeningConfig, list
         if config.target_level is None:
             check.error("target_level", f"must be a priority level: 1 to 5 or {', '.join(LEVELS)}, got {_kind(target)}")
     config.review_policy = check.choice(fields.get("review_policy"), "review_policy", REVIEW_POLICIES)
-    config.cloud = _validate_cloud(check, fields.get("cloud"))
+    config.cloud = _validate_cloud(check, fields.get("cloud"), fields.get("cloud_answered"))
     config.publish = _validate_publish(check, fields.get("publish"))
+    config.confirm = _validate_confirm(check, fields.get("confirm"))
+    enterprise = fields.get("github_enterprise")
+    if enterprise is not None and not isinstance(enterprise, bool):
+        check.error("github_enterprise", f"must be true or false, got {_kind(enterprise)}")
+    else:
+        config.github_enterprise = enterprise
+    config.owner_type = check.choice(fields.get("owner_type"), "owner_type", OWNER_TYPES)
     return config, check.errors
+
+
+def _bucket_name(url: str) -> str:
+    """The bucket or storage-account name in a storage URL (`s3://b/p`, `gs://b`, `https://acct.blob...`)."""
+    rest = url.split("://", 1)[-1]
+    host = rest.split("/", 1)[0]
+    return host.split(".", 1)[0] if url.startswith("http") else host
+
+
+def policy_drift_warnings(cloud: CloudConfig, policy_path: Path) -> list[str]:
+    """One warning per key where the project's `cloud` block and the vetted-ops policy at `policy_path` differ.
+
+    Only configured providers are compared; a provider the policy has no
+    table for is one warning.  Storage targets and Key Vaults are a subset
+    check: a configured one the policy lacks is a warning (the audit's reads
+    of it are refused), while the policy may list more, such as the trail's
+    log bucket, which belongs in the policy only.  The policy shape is `cloud_policy`'s in
+    vetted-ops: `[cloud.aws.accounts]` maps account ID -> SSO profile, and
+    `buckets` / `storage_accounts` hold bare names.
+    """
+    configured = {"aws": cloud.aws, "gcp": cloud.gcp, "azure": cloud.azure}
+    if not any(configured.values()):
+        return []
+    name = policy_path.name
+    try:
+        policy = tomllib.loads(policy_path.read_text(encoding="utf-8")).get("cloud", {})
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [f"{name}: cannot be read to compare with {CONFIG_FILE}: {exc}"]
+    if not isinstance(policy, dict):
+        return [f"{name}: cloud must be a table; the audit cannot compare it with {CONFIG_FILE}"]
+    warnings: list[str] = []
+
+    def differ(provider: str, key: str, ours: set[str], theirs: set[str]) -> None:
+        if ours != theirs:
+            warnings.append(
+                f"{CONFIG_FILE} cloud.{provider}.{key} ({', '.join(sorted(ours))}) differs from "
+                f"{name} [cloud.{provider}] ({', '.join(sorted(theirs)) or 'unset'}); bring the two files in step"
+            )
+
+    def lacks(provider: str, key: str, policy_key: str, ours: set[str], theirs: set[str]) -> None:
+        """Warn about the configured targets the policy does not list; a policy that lists more is fine."""
+        absent = ours - theirs
+        if absent:
+            unset = " (unset)" if not theirs else ""
+            warnings.append(
+                f"{CONFIG_FILE} cloud.{provider}.{key} lists {', '.join(sorted(absent))}, which "
+                f"{name} [cloud.{provider}] {policy_key} lacks{unset}; the audit cannot read it until the operator adds it"
+            )
+
+    def names_of(table: dict[str, Any], provider: str, key: str) -> set[str] | None:
+        """The policy's list of strings at `key`; `None` (after one warning) when it is not one."""
+        value = table.get(key, [])
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return set(value)
+        warnings.append(f"{name} [cloud.{provider}] {key} must be a list of strings; the audit cannot compare it with {CONFIG_FILE}")
+        return None
+
+    def compare(table: dict[str, Any], provider: str, key: str, ours: set[str]) -> None:
+        theirs = names_of(table, provider, key)
+        if theirs is None:
+            return
+        if key in ("buckets", "storage_accounts"):
+            # The policy may list more storage (a trail's log bucket the audit reads), never less.
+            lacks(provider, "storage", key, ours, theirs)
+        else:
+            differ(provider, key, ours, theirs)
+
+    def single(table: dict[str, Any], provider: str, key: str, ours: str) -> None:
+        value = table.get(key)
+        if value is not None and not isinstance(value, str):
+            warnings.append(f"{name} [cloud.{provider}] {key} must be a string; the audit cannot compare it with {CONFIG_FILE}")
+            return
+        differ(provider, key, {ours}, {value} if value else set())
+
+    for provider, config in configured.items():
+        if config is None:
+            continue
+        table = policy.get(provider)
+        if table is None:
+            warnings.append(f"{CONFIG_FILE} configures cloud.{provider} but {name} has no [cloud.{provider}] table; the audit cannot read it")
+            continue
+        if not isinstance(table, dict):
+            warnings.append(f"{name} cloud.{provider} must be a table; the audit cannot compare it with {CONFIG_FILE}")
+            continue
+        names = {_bucket_name(url) for url in config.storage}
+        if isinstance(config, AwsConfig):
+            raw_accounts = table.get("accounts", {})
+            if isinstance(raw_accounts, dict):
+                if config.accounts:
+                    differ("aws", "accounts", set(config.accounts), set(raw_accounts))
+                if config.sso_profile and config.sso_profile not in {str(v) for v in raw_accounts.values()}:
+                    differ("aws", "sso_profile", {config.sso_profile}, {str(v) for v in raw_accounts.values()})
+            else:
+                warnings.append(f"{name} [cloud.aws] accounts must be a table of account ID to profile; the audit cannot compare it with {CONFIG_FILE}")
+            if names:
+                compare(table, "aws", "buckets", names)
+        elif isinstance(config, GcpConfig):
+            if config.projects:
+                compare(table, "gcp", "projects", set(config.projects))
+            if config.impersonate:
+                single(table, "gcp", "impersonate", config.impersonate)
+            if names:
+                compare(table, "gcp", "buckets", names)
+        else:
+            if config.subscriptions:
+                compare(table, "azure", "subscriptions", set(config.subscriptions))
+            if config.tenant:
+                single(table, "azure", "tenant", config.tenant)
+            if names:
+                compare(table, "azure", "storage_accounts", names)
+            if config.key_vaults:
+                # The policy lower-cases the resource IDs, so the comparison ignores case.
+                theirs = names_of(table, "azure", "key_vaults")
+                if theirs is not None:
+                    # A vault only the policy lists is harmless; one only the configuration lists is refused.
+                    lacks("azure", "key_vaults", "key_vaults", {vault.lower() for vault in config.key_vaults}, {v.lower() for v in theirs})
+    return warnings
 
 
 def contact_warnings(config: HardeningConfig, source: str) -> list[str]:
@@ -642,18 +963,12 @@ def merge_personal(committed: HardeningConfig, personal_raw: Any, personal: Hard
     The committed config is never modified; the result is a new object.
     """
     warnings: list[str] = []
-    merged = HardeningConfig(
-        management_model=committed.management_model,
-        admin_contact=committed.admin_contact,
-        check_interval_days=committed.check_interval_days,
-        share_state=committed.share_state,
+    merged = replace(
+        committed,
         opt_out=dict(committed.opt_out),
         opt_out_categories=list(committed.opt_out_categories),
         priority_overrides=dict(committed.priority_overrides),
-        project_type=committed.project_type,
-        target_level=committed.target_level,
-        review_policy=committed.review_policy,
-        cloud=committed.cloud,
+        confirm=dict(committed.confirm),
     )
     keys = personal_raw if isinstance(personal_raw, dict) else {}
     for key in TOP_KEYS:
@@ -671,6 +986,13 @@ def merge_personal(committed: HardeningConfig, personal_raw: Any, personal: Hard
     for entry in personal.opt_out_categories:
         if entry.category not in committed_categories:
             merged.opt_out_categories.append(CategoryOptOut(entry.category, personal=True))
+    for measure, confirmation in sorted(personal.confirm.items()):
+        if measure in merged.confirm:
+            if confirmation != merged.confirm[measure]:
+                warnings.append(f"{source}: {KEY_PREFIX}.confirm.{measure}: ignored; the committed config already confirms it")
+            continue
+        # Kept, marked personal, so the audit reports it as ignored rather than dropping it unseen.
+        merged.confirm[measure] = replace(confirmation, personal=True)
     return merged, warnings
 
 

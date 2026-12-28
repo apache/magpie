@@ -19,6 +19,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -384,6 +385,87 @@ def test_check_4_fails_when_host_probes_finds_no_source_line(setup) -> None:
     write(home / ".bashrc", "export PATH=$PATH\n")
     unreadable(write(home / ".zshrc", "nothing\n"))
     probes = {"rc": {".zshrc": {"state": "read", "sources": [], "alias_claude_iso": False}}}
+    assert finding(verifier(setup, host_probes=probes), "4")["status"] == "fail"
+
+
+@pytest.mark.parametrize(
+    ("path", "why"),
+    [
+        ("/opt/magpie/tools/agent-isolation/agent-iso.sh", "in a framework checkout"),
+        ("~/code/magpie/tools/agent-isolation/claude-iso.sh", "in a framework checkout"),
+        ("~/tracker/.apache-magpie/tools/agent-isolation/agent-iso.sh", "in a framework snapshot"),
+        ("~/.cache/apache-magpie/agent-iso.sh", "sandboxed commands can write"),
+        ("${HOME}/.cache/agent-iso.sh", "sandboxed commands can write"),
+    ],
+)
+def test_check_4_fails_when_the_sourced_script_is_not_a_private_copy(setup, path: str, why: str) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", f"source {path}\n")
+    result = finding(verifier(setup), "4")
+    assert result["status"] == "fail"
+    assert f"~/.bashrc: source {path}" in result["evidence"]
+    assert why in result["evidence"][-1]
+    assert "source ~/.config/apache-magpie/agent-iso.sh instead" in result["evidence"][-1]
+
+
+def test_check_4_fails_for_a_script_in_the_project_or_an_allow_write_directory(setup) -> None:
+    root, home, _ = setup
+    write(home / ".bashrc", f"source {root}/agent-iso.sh\n")
+    assert finding(verifier(setup), "4")["status"] == "fail"
+    write(home / ".bashrc", "source ~/shared/agent-iso.sh\n")
+    assert finding(verifier(setup), "4")["status"] == "pass"
+    with_settings(setup, lambda s: s["sandbox"]["filesystem"]["allowWrite"].append("~/shared"))
+    assert finding(verifier(setup), "4")["status"] == "fail"
+
+
+def test_check_4_follows_a_link_into_a_checkout(setup) -> None:
+    _, home, _ = setup
+    script = write(home / "code" / "magpie" / "tools" / "agent-isolation" / "agent-iso.sh", "")
+    copy = home / ".config" / "apache-magpie" / "agent-iso.sh"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.symlink_to(script)
+    result = finding(verifier(setup), "4")
+    assert result["status"] == "fail"
+    assert "in a framework checkout" in result["evidence"][-1]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "~/.claude/agent-isolation/agent-iso.sh",
+        "~/.claude/scripts/agent-iso.sh",
+        "~/.claude/magpie/security-tools/agent-isolation/agent-iso.sh",
+        "~/.claude/plugins/cache/apache-magpie/magpie-security-tools/0.9.0/tools/agent-isolation/agent-iso.sh",
+    ],
+)
+def test_check_4_accepts_other_copies_outside_every_writable_directory(setup, path: str) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", f"source {path}\n")
+    assert finding(verifier(setup), "4")["status"] == "pass"
+
+
+def test_check_4_one_bad_source_line_among_good_ones_fails(setup) -> None:
+    _, home, _ = setup
+    write(home / ".zshrc", "source ~/code/magpie/tools/agent-isolation/agent-iso.sh\n")
+    result = finding(verifier(setup), "4")
+    assert result["status"] == "fail"
+    assert "~/.bashrc: source ~/.config/apache-magpie/agent-iso.sh" in result["evidence"]
+
+
+def test_check_4_is_unknown_for_a_path_it_cannot_expand(setup) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", 'source "$XDG_CONFIG_HOME/apache-magpie/agent-iso.sh"\n')
+    result = finding(verifier(setup), "4")
+    assert result["status"] == "unknown"
+    assert "cannot expand" in result["unreadable"][0]
+
+
+def test_check_4_judges_the_path_host_probes_reports(setup) -> None:
+    _, home, _ = setup
+    write(home / ".bashrc", "export PATH=$PATH\n")
+    unreadable(write(home / ".zshrc", "nothing\n"))
+    sources = ["~/tracker/.apache-magpie/tools/agent-isolation/agent-iso.sh"]
+    probes = {"rc": {".zshrc": {"state": "read", "sources": sources, "alias_claude_iso": False}}}
     assert finding(verifier(setup, host_probes=probes), "4")["status"] == "fail"
 
 
@@ -808,6 +890,20 @@ def test_check_19d_detects_prek_through_an_installed_git_hook(setup) -> None:
     root, _, _ = setup
     write(root / ".git" / "hooks" / "pre-commit", "#!/bin/sh\nexec prek hook-impl\n")
     assert "env.PREK_HOME missing" in part(finding(verifier(setup), "19"), "19d")[1]
+
+
+def test_listing_tracked_files_starts_no_fsmonitor(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    marker = tmp_path / "ran"
+    monitor = write(tmp_path / "monitor", f"#!/bin/sh\ntouch '{marker}'\n")
+    monitor.chmod(0o755)
+    write(root / "prek.toml", "")
+    for args in (["init", "-q"], ["add", "prek.toml"], ["config", "core.fsmonitor", str(monitor)]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    ctx = Context(root=root, home=tmp_path, env={}, system="Darwin", managed_dirs=())
+    assert Verifier(ctx).tracked(["prek.toml"]) is True
+    assert not marker.exists()
 
 
 def test_check_19d_the_local_file_overrides_the_project_home(setup) -> None:

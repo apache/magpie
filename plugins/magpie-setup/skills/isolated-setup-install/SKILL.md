@@ -7,7 +7,7 @@ mode: Meta
 description: >-
   Walk an adopter through the first-time install of the secure agent
   setup (sandbox, approval and clean-environment layers) for Claude
-  Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok. Interactive throughout; never runs sudo,
+  Code, Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI, Kiro CLI, OpenCode, Grok or Freehand. Interactive throughout; never runs sudo,
   edits a shell rc, or overwrites settings on its own.
 when_to_use: >-
   When the user wants the secure setup installed for the first time, or
@@ -44,8 +44,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -60,7 +60,7 @@ An installed executable or configuration directory alone does not select a runti
 For the routing below, treat that selection as the active harness.
 
 Determine the active harness from the session metadata and executable.
-When it is Codex, Antigravity, Pi, Goose, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is not Claude Code, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below. If the harness cannot be
 determined from the session or executable, stop and report that; never guess and never prompt.

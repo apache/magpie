@@ -15,8 +15,10 @@ The skill:
    [vetted-git-publish.md](vetted-git-publish.md), after the pre-push
    checks pass in the sandbox), then opens a **draft** PR from the
    fork against `<upstream>:<default-branch>` with
-   `gh pr create --web --draft` (`git-pr-create` opens no drafts), pre-filling `--title` and `--body`
-   (including the generative-AI disclosure block) so the human
+   `gh pr create --web --draft` (`git-pr-create` opens no drafts), pre-filling the body with `--body-file`
+   (a file written with the Write tool, including the generative-AI disclosure block)
+   and `--title` with a title in your own words, single-quoted and made only of letters, digits, spaces and `. , : ( ) / _ -`,
+   so the human
    reviews the title, body, and disclosure in the browser before
    submitting — per
    [`AGENTS.md` → *"Always open PRs with `gh pr create --web`"*](../../../../AGENTS.md#commit-and-pr-conventions).

@@ -208,8 +208,11 @@ jobs:
           } > "$RUNNER_TEMP/body.md"
 
           # The PR's checks start in `dispatch-checks`.
-          number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
-            --json number --jq '.[0].number // empty')
+          # `--head` also lists a fork's pull request from a branch of the same
+          # name; only the one from this repository's own branch is the bump.
+          number=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --limit 100 \
+            --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository == false)][0].number // empty')
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --repo "$REPO" --body-file "$RUNNER_TEMP/body.md"
             url=$(gh pr view "$number" --repo "$REPO" --json url --jq .url)

@@ -10,7 +10,7 @@ Run an adversarial review of a change by other models, with Apache Magpie's adve
 1. Work out the target: `$ARGUMENTS` if it is not empty (`branch`, `pr:<number>` or `diff:<path>`), otherwise `branch`.
 2. Run exactly this command, as one line with nothing chained to it, replacing <target>:
 
-   uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target <target>
+   ~/.claude/magpie/adversarial-review/launcher/adversarial-review run --target <target>
 
    Type the path exactly as shown, unquoted and with a literal `~`: that is the form
    the sandbox exclusion matches.

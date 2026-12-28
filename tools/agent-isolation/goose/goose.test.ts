@@ -98,6 +98,15 @@ test("writes outside the working folder need approve mode", () => {
 	assert.equal(decide(inside, policy, false, noGuard), null);
 });
 
+test("writes in a git directory are blocked in every mode", () => {
+	for (const approving of [true, false]) {
+		for (const path of [".git/config", ".git/hooks/pre-commit", ".git"]) {
+			const event = { tool_name: "write", tool_input: { path }, working_dir: ws };
+			assert.match(decide(event, policy, approving, noGuard) ?? "", /git directory/, path);
+		}
+	}
+});
+
 test("only a plainly foreign payload is skipped; anything else is decided", () => {
 	// Claude Code and Copilot payloads, should another host load hooks/hooks.json.
 	assert.ok(isForeignPayload({ hook_event_name: "PreToolUse", tool_name: "Write", tool_input: {}, cwd: ws }));

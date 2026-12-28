@@ -30,9 +30,9 @@ GH_API_MUTATION = "command(regex:^gh api( .*)? (-X|-f|-F|--method|--field|--raw-
 _DENY = r"""printf '%s\\n' '\{"decision": "deny", "reason": "[^'"\\\x00-\x1f]+"\}'"""
 _ENGINE = r"""(?:\$\{HOME\}|[^"$`\\\x00-\x1f])+"""
 GUARD_COMMAND = re.compile(
-    r"command -v magpie-python >/dev/null 2>&1 \|\| \{ " + _DENY + r"; exit 0; \}; "
+    r'\[ -x "\$HOME/\.local/bin/magpie-python" \] \|\| \{ ' + _DENY + r"; exit 0; \}; "
     r'\[ -f "(?P<engine>' + _ENGINE + r')/agent_guard/__init__\.py" \] \|\| \{ ' + _DENY + r"; exit 0; \}; "
-    r'PYTHONPATH="(?P=engine)" magpie-python -m agent_guard --antigravity \|\| ' + _DENY
+    r'PYTHONPATH="(?P=engine)" "\$HOME/\.local/bin/magpie-python" -m agent_guard --antigravity \|\| ' + _DENY
 )
 # Agent-writable files that would let the agent change its own permissions,
 # hooks, MCP servers, global skills and rules, or the vetted-ops grants.

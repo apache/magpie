@@ -23,7 +23,7 @@
 // Code profile is linted against — so the two profiles cannot drift apart.
 // It imports nothing from Pi, so `node --test` exercises it on its own.
 
-import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -45,6 +45,16 @@ export type CommandDecision = "deny" | "ask" | "unsandboxed" | "sandboxed";
  * packages. An agent that could write these could widen its own permissions.
  */
 export const PI_CONFIG_PATHS = ["~/.pi/agent", ".pi"];
+
+/** Where Pi keeps provider credentials after `/login`: never readable by a tool. */
+export const PI_CREDENTIAL_PATHS = ["~/.pi/agent/auth.json"];
+
+/**
+ * What a native write may touch inside a git directory: Magpie's personal
+ * layer and the clone's own ignore list. The rest (configuration, hooks,
+ * attributes, linked worktrees, submodules) belongs to git.
+ */
+const GIT_DIR_WRITABLE = /^(apache-magpie(\/|$)|info\/exclude$)/;
 
 /** A `Bash(...)` rule's pattern as an anchored regex; `*` matches anything. */
 function bashPattern(rule: string): RegExp | null {
@@ -133,14 +143,16 @@ export class Policy {
 	}
 
 	private readRules(): string[] {
-		return (this.baseline.permissions?.deny ?? [])
+		const rules = (this.baseline.permissions?.deny ?? [])
 			.map((r) => /^Read\((.*)\)$/.exec(r)?.[1])
 			.filter((r): r is string => r !== undefined);
+		return [...rules, ...PI_CREDENTIAL_PATHS];
 	}
 
 	/** Why a native read of `path` is refused, or null. Symlinks are checked by their target too. */
 	readDenied(path: string, cwd: string): string | null {
 		for (const candidate of candidates(path, cwd)) {
+			if (candidate === "/") return `${path} is the filesystem root or cannot be resolved`;
 			for (const rule of this.readRules()) {
 				if (pathMatches(rule, candidate, cwd)) return `reading ${path} is denied (Read(${rule}))`;
 			}
@@ -161,7 +173,7 @@ export class Policy {
 			for (const rule of this.readRules()) {
 				const base = expandPath(rule.split("*")[0].replace(/\/$/, "") || "/", cwd);
 				if (base === "/" || rule.startsWith("//**")) continue;
-				if (pathMatches(candidate, base, cwd)) return `searching ${path} would read ${base} (Read(${rule}))`;
+				if ([base, `${MACOS_DATA_VOLUME}${base}`].some((b) => pathMatches(candidate, b, cwd))) return `searching ${path} would read ${base} (Read(${rule}))`;
 			}
 		}
 		return null;
@@ -193,6 +205,7 @@ export class Policy {
 		const read = this.readDenied(path, cwd);
 		if (read) return read;
 		for (const candidate of candidates(path, cwd)) {
+			if (inGitDirectory(candidate, cwd)) return `writing ${path} is denied: it is part of a git directory; change it with git or from your own terminal`;
 			for (const rule of this.baseline.permissions?.deny ?? []) {
 				const m = /^Edit\((.*)\)$/.exec(rule);
 				if (m && pathMatches(m[1], candidate, cwd)) return `writing ${path} is denied (${rule})`;
@@ -238,14 +251,16 @@ export class Policy {
  * with every symlink resolved (for a file that does not exist yet, through
  * its nearest existing parent), so a link cannot reach a denied path. The
  * native realpath also returns the on-disk letter case, so `~/.SSH` on a
- * case-insensitive filesystem is checked as `~/.ssh`.
+ * case-insensitive filesystem is checked as `~/.ssh`. A path that exists but
+ * has no resolved form counts as `/`, which every check refuses or asks about.
  */
 export function candidates(path: string, cwd: string, depth = 0): string[] {
 	const literal = expandPath(path, cwd);
 	let existing = literal;
 	let rest = "";
-	while (!existsSync(existing)) {
-		// existsSync follows links: a dangling one reads as missing, yet a
+	let base: string | null;
+	while ((base = resolvedPath(existing)) === null) {
+		// Resolving follows links: a dangling one reads as missing, yet a
 		// write through it lands at its target, so follow it explicitly.
 		if (isSymlink(existing)) {
 			if (depth >= 40) return [literal, "/"]; // a link loop: treat as outside everything
@@ -258,12 +273,8 @@ export function candidates(path: string, cwd: string, depth = 0): string[] {
 		rest = rest ? join(basename(existing), rest) : basename(existing);
 		existing = parent;
 	}
-	let real: string;
-	try {
-		real = rest ? join(realpathSync.native(existing), rest) : realpathSync.native(existing);
-	} catch {
-		return [literal];
-	}
+	if (base === "") return [literal, "/"];
+	const real = rest ? join(base, rest) : base;
 	return real === literal ? [literal] : [literal, real];
 }
 
@@ -300,6 +311,63 @@ export function withReal(paths: string[]): string[] {
 		}
 	}
 	return out;
+}
+
+/** `path` with links resolved; null when it is missing or not accessible, "" when it exists but has no resolved form. */
+function resolvedPath(path: string): string | null {
+	try {
+		return usualSpelling(realpathSync.native(path));
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException).code;
+		return code !== "EACCES" && code !== "EPERM" && existsSync(path) ? "" : null;
+	}
+}
+
+/** Where macOS mounts the volume that holds `/Users`, `/private` and the like. */
+const MACOS_DATA_VOLUME = "/System/Volumes/Data";
+
+/**
+ * A resolved path without the prefixes under which macOS serves the same file
+ * a second time and which realpath keeps. A prefix is dropped only when both
+ * spellings name the same file.
+ */
+function usualSpelling(real: string): string {
+	for (const prefix of [MACOS_DATA_VOLUME, "/.nofollow"]) {
+		if (!real.startsWith(`${prefix}/`)) continue;
+		const usual = real.slice(prefix.length);
+		if (existsSync(usual) && sameFile(usual, real)) return usualSpelling(usual);
+	}
+	return real;
+}
+
+function sameFile(a: string, b: string): boolean {
+	const [x, y] = [statSync(a, { bigint: true }), statSync(b, { bigint: true })];
+	return x.dev === y.dev && x.ino === y.ino;
+}
+
+/**
+ * Whether `path` is a `.git` entry, or lies in a git directory outside the
+ * parts a tool may write. A git directory is one named `.git`, or one with the
+ * entries git itself looks for, so a bare repository, a submodule's or a linked
+ * worktree's directory counts wherever it is kept. A bare repository around
+ * the working folder does not: its linked worktrees are often kept inside it.
+ */
+function inGitDirectory(path: string, cwd: string): boolean {
+	const roots = candidates(cwd, cwd);
+	for (let dir = resolve(path); dir !== dirname(dir); dir = dirname(dir)) {
+		const has = (name: string) => existsSync(join(dir, name)) || isSymlink(join(dir, name));
+		const above = roots.some((root) => root !== dir && root.startsWith(`${dir}${sep}`));
+		if (fold(basename(dir)) === ".git" || (!above && has("HEAD") && (has("commondir") || (has("objects") && has("refs"))))) {
+			return !GIT_DIR_WRITABLE.test(relative(dir, resolve(path)).split(sep).join("/"));
+		}
+	}
+	return false;
+}
+
+/** One form for spellings that macOS and Windows filesystems treat as the same name. */
+function fold(path: string): string {
+	if (process.platform !== "darwin" && process.platform !== "win32") return path;
+	return path.normalize("NFD").toUpperCase().toLowerCase().normalize("NFC");
 }
 
 function isSymlink(path: string): boolean {
@@ -348,8 +416,8 @@ export function pathMatches(rule: string, path: string, cwd: string): boolean {
 	const expanded = expandPath(rule, cwd).split(sep).join("/");
 	// A rule's own directories may be symlinks too (macOS /var is /private/var).
 	return [expanded, realPrefix(expanded)].some((base) => {
-		if (base.includes("*")) return globRegex(base).test(target);
-		const rel = relative(base, target);
+		if (base.includes("*")) return globRegex(fold(base)).test(fold(target));
+		const rel = relative(fold(base), fold(target));
 		return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 	});
 }
@@ -365,7 +433,7 @@ function realPrefix(base: string): string {
 		dir = dirname(dir);
 	}
 	try {
-		const real = realpathSync.native(dir);
+		const real = usualSpelling(realpathSync.native(dir));
 		return real === "/" ? rest || "/" : `${real}${rest}`;
 	} catch {
 		return base;

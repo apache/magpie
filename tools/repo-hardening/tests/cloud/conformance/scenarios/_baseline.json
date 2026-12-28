@@ -50,7 +50,19 @@
           "lifecycle_owner_hint": "cloud/workload/storage.tf"
         }
       }
-    ]
+    ],
+    "audit_logging": {
+      "management_all_regions": true,
+      "log_validation": true,
+      "secret_and_key_reads_logged": true,
+      "secret_and_key_writes_logged": true,
+      "publishing_writes_logged": true,
+      "destination_immutable": true,
+      "retention_days": 365,
+      "retention_locked": true,
+      "ci_disabling_permissions": [],
+      "owner_outside_scope": null
+    }
   },
   "parameters": {
     "purpose_by_identity": {"publish": "release-publish"},
@@ -71,6 +83,9 @@
     "H-CL-05": "PASS",
     "H-CL-06": "PASS",
     "H-CL-07": "PASS",
-    "H-CL-08": "PASS"
+    "H-CL-08": "PASS",
+    "H-CL-13": "PASS",
+    "H-CL-14": "PASS",
+    "H-CL-15": "PASS"
   }
 }

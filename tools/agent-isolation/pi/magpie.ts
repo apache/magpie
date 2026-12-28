@@ -24,8 +24,9 @@
 //   (`--pi`) before it runs, and a deny blocks the call;
 // - permission rules from the Claude baseline (policy.ts): denied commands
 //   are blocked, asked ones need the user's confirmation (and are blocked
-//   when there is no UI), and native reads and writes of credential paths,
-//   Pi's own configuration and the agent's settings are refused;
+//   when there is no UI), and native reads of credential paths and native
+//   writes of those, Pi's own configuration, the agent's settings and git
+//   directories are refused;
 // - an OS sandbox for bash, through @anthropic-ai/sandbox-runtime (the engine
 //   Claude Code's sandbox uses) with the baseline's filesystem and network
 //   rules. If the sandbox cannot start, bash is refused rather than run bare.

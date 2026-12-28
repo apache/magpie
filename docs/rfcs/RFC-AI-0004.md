@@ -100,6 +100,17 @@ It is **not** a specification of any particular implementation detail (LLM cho
 1. **Public review** — comments solicited from ASF Members, non-ASF maintainers running similar agentic frameworks, and the ASF Responsible AI Initiative working group.
 2. **Pilot validation** — the six principles tested against the Apache Magpie pilot cohort (one ASF PMC running the full security-issue flow, one ASF PMC running just triage + mentoring, at least one non-ASF project).
 
+> **Note (2026-12-22): what the reference implementation does now.**
+> The text below is unchanged; in these two places the framework has moved on, and [`PRINCIPLES.md`](https://github.com/apache/magpie/blob/main/PRINCIPLES.md) is what binds it.
+>
+> - **Batched confirmations.** The *Confirmation* definition ties a confirmation to one state change, and Principle 1 lists *Bundling* as an anti-pattern.
+>   [Principle 1 of `PRINCIPLES.md`](https://github.com/apache/magpie/blob/main/PRINCIPLES.md#1-avoiding-prompt-fatigue) has similar writes gathered and confirmed once,
+>   after the agent has shown every item: each target, each change, and the text of every message.
+>   That is consequence 2's `all` over a fully listed batch. Bundling that hides items from review is still forbidden, and so are standing approvals.
+> - **Opening a pull request.** Principle 5's first `gh` rule ends the flow at the browser's *Create pull request* page.
+>   Where a project configures the framework's vetted git operations, the agent shows the exact title and body first,
+>   and the maintainer's confirmation of that one call opens the pull request; everywhere else the browser flow applies.
+
 ---
 
 ## Motivation
@@ -230,7 +241,7 @@ The reference implementation (see [`docs/setup/secure-agent-internals.md`](http
 
 1. **Pluggable backend.** The framework's skills cite no model name in their flow logic. "Use the strongest model available" / "use a fast model for this lookup step" are acceptable hints; "must be Claude Sonnet 4.5" is not.
 2. **Pluggable adapters.** Private-mailing-list, CVE-tool, release-process, and audit-finding ingest MUST live behind adapter modules. The reference implementation's `tools/<adapter>/` directories (`tools/cve-tool-vulnogram/`, `tools/gmail/`, `tools/ponymail/`) are this pattern.
-3. **Pilot diversity.** Validation runs (per the Apache Magpie [MISSION.md](https://github.com/apache/magpie/blob/main/MISSION.md)) cover at least one frontier-model backend, at least one fully-local inference setup (Ollama / vLLM / equivalent), and at least one Apache-hosted or Apache-aligned endpoint. A framework that only validates against one vendor is a vendor-locked framework that has not noticed yet. The Apache-hosted leg now has a concrete target: **LLMAO** (`llm.apache.org`), the Foundation's sanctioned-inference gateway, went live in September 2026 serving self-hosted models to committers against a personal access token. It does not yet close this milestone — tool use over its Anthropic-compatible path is broken upstream (LiteLLM routes it to vLLM's `/v1/responses` with a `tool_choice` shape vLLM rejects), and Magpie's skills are tool-driven, so plain conversation is all that currently works against it. The ASF defaults for the gateway, including its model list and known limitations, are recorded in [`organizations/ASF/organization.md`](https://github.com/apache/magpie/blob/main/organizations/ASF/organization.md).
+3. **Pilot diversity.** Validation runs (per the Apache Magpie [MISSION.md](https://github.com/apache/magpie/blob/main/MISSION.md)) cover at least one frontier-model backend, at least one fully-local inference setup (Ollama / vLLM / equivalent), and at least one Apache-hosted or Apache-aligned endpoint. A framework that only validates against one vendor is a vendor-locked framework that has not noticed yet. The Apache-hosted leg now has a concrete target: **LLMAO** (`llm.apache.org`), the Foundation's sanctioned-inference gateway, went live in September 2026 serving self-hosted models to committers against a personal access token. A December 2026 Claude Code smoke test with a committer PAT confirmed plain conversation and tool use (`Read`, `Bash`, `Skill`) over its Anthropic-compatible path ([issue 1260](https://github.com/apache/magpie/issues/1260)), so the gateway is usable for validation runs; it remains a pilot and is carved out of the approved-LLM default for private content. The ASF defaults for the gateway, including its model list and known limitations, are recorded in [`organizations/ASF/organization.md`](https://github.com/apache/magpie/blob/main/organizations/ASF/organization.md).
 4. **Privacy-LLM gating is vendor-neutral by construction.** Private content (security reports, embargoed CVE detail, PMC-private mail) flows only to LLMs the project's PMC has explicitly approved. "Approved" is per-PMC, not per-framework — the framework's contribution is the gate check, not the policy. See [`tools/privacy-llm/`](https://github.com/apache/magpie/blob/main/tools/privacy-llm/) for the reference gate.
 5. **License + IP posture.** Framework code AL2.0 / MIT. Skills AL2.0. Generated artefacts (commit messages, PR bodies, advisory drafts) inherit the maintainer's commit licence; the framework MUST NOT introduce a vendor's model-output licence by reference.
 

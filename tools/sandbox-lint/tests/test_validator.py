@@ -19,6 +19,7 @@ import copy
 import fnmatch
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from typing import Any
 import pytest
 
 from sandbox_lint import (
+    HOST_CODE_CACHE_DENY,
     _normalise,
     check_invariants,
     deep_diff,
@@ -423,7 +425,7 @@ def test_write_dispatcher_ask_rule_does_not_catch_the_read_dispatcher(baseline: 
     assert not [e for e in errors if "vetted-op-read" in e], errors
 
 
-CVE_TOOL = "uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *"
+CVE_TOOL = "~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *"
 
 
 def test_baseline_excludes_and_asks_cve_tool(baseline: dict[str, Any]) -> None:
@@ -449,7 +451,7 @@ def test_excluded_cve_tool_without_ask_is_an_invariant_error(baseline: dict[str,
 @pytest.mark.parametrize("operation", ["fetch", "push", "publish", "check", "--tool vulnogram"])
 def test_allowed_cve_tool_is_an_invariant_error(baseline: dict[str, Any], operation: str) -> None:
     weakened = copy.deepcopy(baseline)
-    rule = f"Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool {operation} *)"
+    rule = f"Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool {operation} *)"
     weakened["permissions"]["allow"].append(rule)
     errors = check_invariants(weakened)
     assert any("permissions.allow" in e and rule in e for e in errors), errors
@@ -461,7 +463,7 @@ def test_per_operation_cve_tool_asks_do_not_cover_the_exclusion(baseline: dict[s
     weakened = copy.deepcopy(baseline)
     weakened["permissions"]["ask"].remove(f"Bash({CVE_TOOL})")
     weakened["permissions"]["ask"] += [
-        f"Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool {op} *)"
+        f"Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool {op} *)"
         for op in ("allocate", "push", "publish", "fetch", "check", "setup", "which")
     ]
     errors = check_invariants(weakened)
@@ -604,7 +606,23 @@ def test_mid_rule_wildcard_in_allow_is_an_invariant_error(baseline: dict[str, An
     assert any(rule in e for e in errors), errors
 
 
-@pytest.mark.parametrize("rule", ["Bash(gh api graphql *)", "Bash(gh api *)", "Bash(gh api)"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh api graphql *)",
+        "Bash(gh api *)",
+        "Bash(gh api)",
+        "Bash(gh api*)",
+        "Bash(gh api repos*)",
+        "Bash(gh api repos/o/r/pulls *)",
+        "Bash(gh api repos/o/r/pulls:*)",
+        "Bash(gh api graphql)",
+        "Bash(/opt/homebrew/bin/gh api repos/o/r/pulls *)",
+        'Bash(gh "api" graphql *)',
+        "Bash(gh api 'graphql')",
+        "Bash(GH.exe api repos/o/r/pulls *)",
+    ],
+)
 def test_gh_api_allow_that_can_write_is_an_invariant_error(baseline: dict[str, Any], rule: str) -> None:
     weakened = copy.deepcopy(baseline)
     weakened["permissions"]["allow"].append(rule)
@@ -633,7 +651,7 @@ def test_mid_entry_wildcard_in_excluded_commands_is_an_invariant_error(
 
 def test_adversarial_review_exclusion_names_the_stable_path(baseline: dict[str, Any]) -> None:
     entries = [e for e in baseline["sandbox"]["excludedCommands"] if "adversarial-review" in e]
-    assert entries == ["uvx --from ~/.claude/magpie/adversarial-review adversarial-review *"]
+    assert entries == ["~/.claude/magpie/adversarial-review/launcher/adversarial-review *"]
 
 
 def test_catch_all_gh_ask_rule_is_an_invariant_error(baseline: dict[str, Any]) -> None:
@@ -841,6 +859,47 @@ def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], ent
     settings["sandbox"]["filesystem"]["allowRead"].append(entry)
     errors = _nested_errors(settings)
     assert any(e.startswith("sandbox.filesystem.allowRead:") and "opens" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("path", "above"),
+    [
+        ("~/.config/git/credentials", "~/.config/git"),
+        ("~/.local/share/uv/credentials", "~/.local/share/uv"),
+        ("~/.cache/huggingface/token", "~/.cache"),
+        ("~/.cache/huggingface/stored_tokens", "~/.cache"),
+    ],
+)
+def test_credentials_inside_a_readable_directory_need_a_deny(
+    baseline: dict[str, Any], path: str, above: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    assert not [e for e in check_invariants(settings) if path in e]
+    fs["denyRead"].remove(path)
+    assert [e for e in check_invariants(settings) if path in e] == [
+        (
+            f"sandbox.filesystem.denyRead: must contain {path!r}, since allowRead {above!r} "
+            "would otherwise open it (credential path)"
+        )
+    ]
+    fs["denyRead"].append(path)
+    fs["allowRead"].append(path)
+    assert any(f"opens {path!r}" in e for e in check_invariants(settings))
+
+
+def test_the_ponymail_session_directory_is_never_readable(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.ponymail-mcp/session.json")
+    assert any("~/.ponymail-mcp" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("rule", sorted(HOST_CODE_CACHE_DENY))
+def test_caches_the_host_runs_code_from_are_write_denied(baseline: dict[str, Any], rule: str) -> None:
+    assert rule in baseline["permissions"]["deny"]
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["deny"].remove(rule)
+    assert f"permissions.deny: must contain {rule!r}" in check_invariants(settings)
 
 
 def _absolute_home(path: str) -> str:
@@ -1893,3 +1952,223 @@ def test_the_host_pnpm_cache_is_denied_even_without_pnpm(baseline: dict[str, Any
     settings["permissions"]["deny"].remove("Edit(~/.cache/pnpm/**)")
     errors = check_invariants(settings, project_root=_git_repo(tmp_path / "r"))
     assert "permissions.deny: must contain 'Edit(~/.cache/pnpm/**)'" in errors, errors
+
+
+@pytest.mark.parametrize("entry", [".ssh", ".ssh/id_ed25519", ".config/gh"])
+def test_allow_read_reads_an_absolute_home_path_as_its_tilde_form(
+    baseline: dict[str, Any], entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(str(Path.home() / entry))
+    assert any("allowRead" in e and f"~/{entry}" in e for e in check_invariants(settings))
+
+
+def test_allow_read_keeps_the_docker_cli_exception_for_absolute_paths(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(str(Path.home() / ".docker/bin"))
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize(
+    "entry", ["~/*", "~/.*", "~/.s?h", "~/.[s]sh/id_ed25519", "~/**/hosts.yml", "/**", "/*/*/.ssh"]
+)
+@pytest.mark.parametrize("key", ["allowRead", "allowWrite"])
+def test_a_pattern_that_matches_a_credential_path_is_an_error(
+    baseline: dict[str, Any], key: str, entry: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"][key].append(entry)
+    assert any(f"{key}: {entry!r} is a pattern" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize("entry", ["~/code/*", "~/.cache/*/x", "/run/user/*/gnupg/", "~/.docker/bin/*"])
+def test_a_pattern_elsewhere_is_accepted(baseline: dict[str, Any], entry: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert check_invariants(settings) == []
+
+
+def test_a_read_pattern_over_the_gpg_secret_keys_is_an_error(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.gnupg/*")
+    assert any("~/.gnupg/*" in e and "private-keys-v1.d" in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh *)",
+        "Bash(gh:*)",
+        "Bash(gh)",
+        "Bash(gh*)",
+        "Bash(gh api:*)",
+        "Bash(gh a*)",
+        "Bash(gh pr*)",
+        "Bash(gh -R *)",
+        "Bash(gh -R o/r *)",
+        "Bash(gh --repo o/r:*)",
+        "Bash(gh pr *)",
+        "Bash(gh pr:*)",
+        "Bash(gh pr c*)",
+        "Bash(gh pr -R o/r *)",
+        "Bash(gh pr -R *)",
+        "Bash(gh pr --repo=o/r *)",
+        "Bash(gh issue *)",
+        "Bash(gh issue artifact *)",
+        "Bash(gh repo *)",
+        "Bash(gh repo deploy-key *)",
+        "Bash(gh repo deploy-key*)",
+        "Bash(gh repo autolink:*)",
+        "Bash(gh release *)",
+        "Bash(gh codespace ports *)",
+        "Bash(gh cs *)",
+        "Bash(gh auth *)",
+        "Bash(gh copilot *)",
+        "Bash(/opt/homebrew/bin/gh *)",
+        "Bash(/opt/homebrew/bin/gh)",
+        "Bash(/opt/homebrew/bin/gh pr *)",
+        "Bash(/usr/bin/gh release:*)",
+        "Bash(GH_REPO=o/r gh pr *)",
+        'Bash(GH_REPO="o/r x" gh pr *)',
+        'Bash("gh" pr *)',
+        "Bash('gh' *)",
+        "Bash(\\gh pr *)",
+        "Bash(g\\h p'r' *)",
+        'Bash(gh "pr" *)',
+        'Bash(gh repo "deploy-key" *)',
+        'Bash("/opt/homebrew/bin/gh" pr *)',
+        "Bash(GH pr *)",
+        "Bash(/opt/homebrew/bin/Gh pr:*)",
+        "Bash(gh.exe pr *)",
+        "Bash(GH.EXE *)",
+        'Bash("C:\\Program Files\\GitHub CLI\\gh.exe" pr *)',
+        "Bash(gh pr -R* *)",
+        "Bash(gh pr -Ro/r *)",
+        "Bash(gh project item-*)",
+        "Bash(gh project item*)",
+        "Bash(gh project field-*)",
+        "Bash(gh project l*)",
+        "Bash(gh extension exec *)",
+        "Bash(gh extension exec:*)",
+        "Bash(gh extension exec*)",
+        "Bash(gh extension exec dash *)",
+        "Bash(gh extensions exec *)",
+        "Bash(gh ext exec *)",
+    ],
+)
+def test_allowing_every_gh_command_is_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert any("permissions.allow" in e and repr(rule) in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh pr view *)",
+        "Bash(gh pr view:*)",
+        "Bash(gh pr view*)",
+        "Bash(gh pr -R o/r view *)",
+        "Bash(gh pr --repo=o/r view *)",
+        "Bash(gh search *)",
+        "Bash(gh search prs *)",
+        "Bash(gh browse *)",
+        "Bash(gh status *)",
+        "Bash(gh ruleset *)",
+        "Bash(gh attestation verify *)",
+        "Bash(gh auth status)",
+        "Bash(gh repo deploy-key list *)",
+        "Bash(gh -R o/r pr view 5)",
+        "Bash(/opt/homebrew/bin/gh pr view *)",
+        "Bash(/opt/homebrew/bin/gh search *)",
+        'Bash("gh" pr view *)',
+        "Bash(gh.exe pr view *)",
+        "Bash(gh pr -Ro/r view *)",
+        "Bash(gh project item-list*)",
+        "Bash(gh project field-list*)",
+        "Bash(gh project item-list *)",
+        "Bash(gh extension list *)",
+        "Bash(gh extension exec dash)",
+    ],
+)
+def test_a_named_gh_read_is_not_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert not any(rule in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        'Bash(gh "pr *)',
+        'Bash("gh pr view *)',
+        "Bash(gh pr view '*)",
+        "Bash(/opt/homebrew/bin/gh 'search *)",
+        "Bash(GH_REPO='o/r gh pr *)",
+        "Bash(gh pr view \\)",
+    ],
+)
+def test_a_gh_rule_with_an_unbalanced_quote_is_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert any(repr(rule) in e and "unbalanced quote" in e for e in check_invariants(settings))
+
+
+def test_an_unbalanced_quote_in_another_command_is_not_a_gh_error(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append("Bash(echo it's *)")
+    assert not any("it's" in e for e in check_invariants(settings))
+
+
+def test_the_gh_rules_the_setup_guide_recommends_are_not_errors(baseline: dict[str, Any]) -> None:
+    guide = (REPO_ROOT / "docs/setup/secure-agent-setup.md").read_text(encoding="utf-8")
+    allow = re.search(r'"permissions": \{\s*"allow": \[(.*?)\n    \]', guide, re.DOTALL)
+    assert allow is not None
+    rules = re.findall(r'"(Bash\(gh [^"]*\))"', allow.group(1))
+    assert "Bash(gh pr view *)" in rules
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"] = [*settings["permissions"]["allow"], *rules]
+    assert not [e for e in check_invariants(settings) if any(repr(rule) in e for rule in rules)]
+
+
+def test_switches_that_drop_a_whole_control_are_errors(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["disableAllHooks"] = True
+    settings["sandbox"]["enableWeakerNestedSandbox"] = True
+    errors = check_invariants(settings)
+    assert any(e.startswith("disableAllHooks") for e in errors)
+    assert any(e.startswith("sandbox.enableWeakerNestedSandbox") for e in errors)
+
+
+@pytest.mark.parametrize(
+    ("entry", "launcher"),
+    [
+        (
+            "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
+            "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
+        ),
+        ("uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *", CVE_TOOL),
+        ("uv tool run --from /home/u/.claude/magpie/security-tools/cve-tool cve-tool *", CVE_TOOL),
+    ],
+)
+def test_a_direct_uv_exclusion_names_its_launcher(
+    baseline: dict[str, Any], entry: str, launcher: str
+) -> None:
+    weakened = copy.deepcopy(baseline)
+    weakened["sandbox"]["excludedCommands"].append(entry)
+    errors = check_invariants(weakened)
+    assert any(repr(entry) in e and repr(launcher) in e and "~/.cache/uv" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("tool", ["vetted-ops", "adversarial-review", "security-tools/cve-tool"])
+def test_each_launcher_needs_the_uv_cache_deny(baseline: dict[str, Any], tool: str) -> None:
+    weakened = copy.deepcopy(baseline)
+    for rules in (weakened["permissions"]["allow"], weakened["permissions"]["ask"]):
+        rules[:] = [r for r in rules if "/launcher/" not in r]
+    excluded = weakened["sandbox"]["excludedCommands"]
+    excluded[:] = [r for r in excluded if "/launcher/" not in r or f"/{tool}/launcher/" in r]
+    rule = "Edit(~/.local/share/apache-magpie/**)"
+    assert not [e for e in check_invariants(weakened) if rule in e]
+    weakened["permissions"]["deny"].remove(rule)
+    [error] = [e for e in check_invariants(weakened) if rule in e and "launcher is configured" in e]
+    assert f"~/.claude/magpie/{tool}" in error

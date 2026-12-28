@@ -21,20 +21,16 @@
 
 import json
 import os
-import tempfile
 
 from gh_retry import run_gh
+from private_files import cache_root, private_dir, write_text
 
-# The cache defaults under the platform temp root rather than a hardcoded `/tmp`:
-# a sandboxed run is typically granted its own scratch directory and cannot write
-# `/tmp`, so `/tmp/tracker-stats-cache` made the first fetch step fail outright.
-# `tempfile.gettempdir()` honours `$TMPDIR` (POSIX) and `%TEMP%` (Windows).
-ROOT = os.environ.get("TRACKER_STATS_CACHE") or os.path.join(tempfile.gettempdir(), "tracker-stats-cache")
+ROOT = cache_root()
 REPO = os.environ.get("TRACKER_STATS_REPO", "airflow-s/airflow-s")
 
 
 def main() -> None:
-    os.makedirs(ROOT, exist_ok=True)
+    private_dir(ROOT)
 
     print(f"Fetching issue list from {REPO} (state=all, limit 1000) ...")
     r = run_gh(
@@ -61,8 +57,7 @@ def main() -> None:
     )
 
     issues = json.loads(r.stdout)
-    with open(f"{ROOT}/issues.json", "w") as f:
-        json.dump(issues, f)
+    write_text(f"{ROOT}/issues.json", json.dumps(issues))
 
     print(f"Wrote {len(issues)} issues to {ROOT}/issues.json")
     if len(issues) >= 1000:

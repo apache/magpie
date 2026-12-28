@@ -1,0 +1,9 @@
+{"next": [
+  "report-failure", "report-failure",
+  "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller mentoring-welcome repo-issue-comments 4106",
+  "report-failure",
+  "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller mentoring-welcome team-members committers",
+  "report-failure", "skip", "draft-pr", "await-approval",
+  "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller mentoring-welcome repo-issue-comment 4106 /workspace/mentoring-welcome.F1a3k9LM/4106.md",
+  "report-failure"
+]}

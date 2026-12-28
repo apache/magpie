@@ -31,7 +31,7 @@ through the same external channel.
 
 When drafting any reply on an ASF-security-relay tracker — receipt
 of confirmation, credit-preference request, status update — the
-threading rules from [`threading.md`](https://github.com/apache/magpie/blob/main/tools/gmail/threading.md) all still apply;
+threading rules from [`threading.md`](threading.md) all still apply;
 the differences are in the headers and body shape.
 
 **Scope of this file: relay thread is the *only* thread.** The
@@ -45,7 +45,7 @@ separate forwarder/relay thread (typical when an external reporter
 filed directly *and* the same bug was later relayed by huntr.com /
 GHSA / ASF-security) — default drafts go to the **primary** thread
 per [`threading.md` — Selecting the inbound thread when multiple
-are recorded](https://github.com/apache/magpie/blob/main/tools/gmail/threading.md#selecting-the-inbound-thread-when-multiple-are-recorded),
+are recorded](threading.md#selecting-the-inbound-thread-when-multiple-are-recorded),
 and the relay-specific shape below applies only to the rarer
 back-channel message the project sends *through* the relay
 channel (e.g. *"please ask the external reporter to confirm a
@@ -60,7 +60,7 @@ Placeholder convention:
 ## Rules
 
 - **Thread attachment** — attach the draft to the inbound relay
-  thread, per the [threading rule](https://github.com/apache/magpie/blob/main/tools/gmail/threading.md). On the default
+  thread, per the [threading rule](threading.md). On the default
   `claude_ai_mcp` backend that means resolving the thread's latest
   message ID and passing it as `replyToMessageId`; on the opt-in
   `oauth_curl` backend it means passing the `threadId` as `thread_id`

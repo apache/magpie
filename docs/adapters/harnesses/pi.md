@@ -41,7 +41,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 | Repository instructions | Pi loads `AGENTS.md` (and `CLAUDE.md`) natively, before project trust. |
 | Tool bridges | Skills invoke the existing `tools/*` CLI adapters through the `bash` tool; authenticated forge, tracker, workflow, and publication actions use the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | The extension sends every bash command to `magpie-python -m agent_guard --pi` before it runs; a deny blocks the call, and so does a missing launcher. See [agent-guard](../../../tools/agent-guard/README.md#pi). |
-| Permission rules | The extension derives them from the Claude Code baseline ([`expected.json`](../../../tools/sandbox-lint/expected.json)): denied commands are blocked, asked ones need confirmation, and native reads and writes of credential paths, `.env` files, agent settings and Pi's own configuration are refused. |
+| Permission rules | The extension derives them from the Claude Code baseline ([`expected.json`](../../../tools/sandbox-lint/expected.json)): denied commands are blocked, asked ones need confirmation, native reads of credential paths and `.env` files are refused, and so are native writes of those, agent settings, Pi's own configuration and git directories. |
 | Filesystem and network | Bash runs in [`@anthropic-ai/sandbox-runtime`](https://github.com/anthropics/sandbox-runtime), the engine of Claude Code's sandbox, with the baseline's `denyRead` / `allowRead` / `allowWrite` and domain allowlist. |
 | Credential isolation | The sandbox strips the baseline's credential variables (`GH_TOKEN`, cloud keys, …) from bash; `agent-iso pi` launches Pi through the generic clean-environment wrapper. |
 | Spec-loop | The `pi` profile runs `pi -p` headless; see [Spec-loop runner](#spec-loop-runner). |
@@ -87,6 +87,7 @@ agent-iso pi
 a framework checkout or pinned snapshot works too ([where the wrapper comes from](../../setup/secure-agent-setup.md#the-clean-env-wrapper)).
 
 Pi keeps provider credentials in `~/.pi/agent/auth.json` after `/login`; pass an API-key variable explicitly with `AGENT_ISO_ALLOW=<NAME> agent-iso pi` when you use one instead.
+The tools cannot read that file.
 
 ## Security model
 
@@ -104,8 +105,10 @@ change, never by bypassing the dispatcher with raw `gh`, `curl`, or `git push`.
 | Any other `gh` command outside the sandbox | Asks. |
 | Credential and export commands, such as `curl`, `gh auth token`, cloud CLIs | Denied. |
 | A command agent-guard denies (a `Co-Authored-By` trailer, `--no-verify`, …) | Denied, with the guard's reason. |
-| Native `read` / `grep` / `find` / `ls` of credential paths or `.env` files, or rooted above them | Denied, symlinks resolved. |
+| Native `read` / `grep` / `find` / `ls` of credential paths (Pi's own `~/.pi/agent/auth.json` included) or `.env` files, or rooted above them | Denied, symlinks and macOS's other spellings of a path resolved. |
+| A native file tool on a path that exists but cannot be resolved | Denied. |
 | Native `write` / `edit` of agent settings, `~/.pi/agent/` or `.pi/` | Denied. |
+| Native `write` / `edit` of a `.git` file or inside a git directory (a linked worktree's, a submodule's or a bare repository's too) | Denied, except Magpie's personal layer (`apache-magpie/`) and `info/exclude`; use git commands or your own terminal. |
 | Native `write` / `edit` outside the working folder, symlinks resolved | Asks; refused in a non-interactive run. |
 
 Deny outranks ask, which outranks allow, as in Claude Code.

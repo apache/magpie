@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "operation": "aws-cloudtrail-describe-trails",
+      "params": {},
+      "result": {
+        "trailList": [
+          {
+            "Name": "acme-audit",
+            "S3BucketName": "acme-audit-logs",
+            "IncludeGlobalServiceEvents": true,
+            "IsMultiRegionTrail": false,
+            "HomeRegion": "us-west-2",
+            "TrailARN": "arn:aws:cloudtrail:us-west-2:123456789012:trail/acme-audit",
+            "LogFileValidationEnabled": true,
+            "HasCustomEventSelectors": true,
+            "HasInsightSelectors": false,
+            "IsOrganizationTrail": false
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -85,7 +85,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          existing=$(gh issue list --repo "$REPO" --state open --search "in:title \"$TITLE\"" \
+          # Only the issue an earlier run opened: anyone can file one with this title.
+          existing=$(gh issue list --repo "$REPO" --state open --app github-actions \
+            --search "in:title \"$TITLE\"" \
             --json number,title --jq ".[] | select(.title == env.TITLE) | .number" | head -n1)
 
           if [ "$DRIFT" = "0" ]; then

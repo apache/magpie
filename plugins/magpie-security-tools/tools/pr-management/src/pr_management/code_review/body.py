@@ -19,7 +19,7 @@
 The agent writes the findings (Step 4 shape) and the summary line; everything
 else is assembled here: the section order, the blocking / major / smaller
 observations layout, the inline-comment set and its anchors, the suggested
-reviewers, the conflict and security notes, and the verbatim AI-attribution
+reviewers, the conflict note, and the verbatim AI-attribution
 footer. Handles are posted as written, so a review notifies the people it
 names; only the suggested reviewers stay backtick-quoted, since nothing is
 asked of them. `mention_scan` lists the live mentions in a draft.
@@ -244,15 +244,11 @@ def compose(
     footer_text: str,
     reviewers: list[dict[str, Any]] | None = None,
     conflict_note: str | None = None,
-    security_note: str | None = None,
 ) -> str:
     """The review body, in the template's section order; empty sections are omitted."""
     anchored = [i for i, f in enumerate(findings, start=1) if f.get("line")]
     inline_set = {anchored[k - 1] for k in inline_kept if 0 < k <= len(anchored)}
-    parts = []
-    if security_note:
-        parts.append(security_note.strip())
-    parts.append(summary.strip())
+    parts = [summary.strip()]
     if conflict_note:
         parts.append(conflict_note)
     blocking = [f for f in findings if f.get("severity") == "blocking"]

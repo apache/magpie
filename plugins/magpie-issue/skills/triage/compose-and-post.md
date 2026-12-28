@@ -96,8 +96,13 @@ contributors distrust the bot. So before the first write of the write step,
 take the skill's write lock:
 
 ```bash
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock acquire issue-triage --repo <upstream> --note "<selector or pool summary>"
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock acquire issue-triage --repo <upstream> --note "<selector or pool summary>"
 ```
+
+The lock runs inside the sandbox, which cannot read `~/.claude/magpie/`, so it
+starts from the readable copy the `magpie-vetted-ops` plugin keeps. In a
+framework checkout or a pinned snapshot, name that tree's own `tools/skill-lock`
+after `--from` instead, here and in the release below.
 
 - Exit `0` (`status: acquired`): proceed. Keep the `token` from the JSON
   result for the release below. Then, **just before each write, re-read
@@ -117,7 +122,7 @@ Release it after the recap, and **also on the stop-and-surface path** when
 a post fails, so a failed run never leaves the lock held for its lease:
 
 ```bash
-uvx --isolated --from ~/.claude/magpie/skill-lock skill-lock release issue-triage --repo <upstream> --token <token>
+uvx --isolated --from ~/.cache/apache-magpie/vetted-ops/current/skill-lock skill-lock release issue-triage --repo <upstream> --token <token>
 ```
 
 The lock is scoped to this skill and `<upstream>` only; other skills and
@@ -131,40 +136,32 @@ not close it. Details and exit codes:
 
 <!-- END MAGPIE BLOCK: write-lock-detail -->
 
-For each confirmed proposal, post one comment via the tracker's
-write API:
+Post **one comment per confirmed proposal, sequentially**, even after parallel classification.
+Before posting, check for bare maintainer names per
+[AGENTS.md](../../../../AGENTS.md#mentioning-project-maintainers-and-security-team-members).
+If replacing a name with its `@`-handle changes the approved text, show the revision and repeat Step 5.
+Use the file-writing tool for the confirmed body so that shell expansions in issue text stay literal.
+
+For **GitHub Issues**, read `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read policy` once before posting.
+If its `upstream_repo`, `<upstream>` and `<issue-tracker-project>` do not all name the same repository, release the lock and stop.
+Use the policy's absolute `workspace` as `<workspace>` and create a private directory for this run with `mktemp -d "<workspace>/issue-triage.XXXXXXXX"`.
+For each issue, write the approved text unchanged to `<N>.md` in that directory.
+Use its absolute path as `<body_file>` (quote it if needed) and the issue number without a leading `#` as `<N>`.
+The dispatcher deletes the file on success.
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller issue-triage repo-issue-comment <N> <body_file>
+```
+
+For other trackers, write the body to `/tmp/triage-<KEY>.md` and pass that file as `<tmp>` or its contents as a request payload.
 
 - **JIRA**: REST POST to
   `<issue-tracker>/rest/api/2/issue/<KEY>/comment` with the body
   in the request payload, or `<jira-cli> issue comment <KEY> --body-file <tmp>`.
-- **GitHub Issues**: `gh issue comment <N> --repo <upstream> --body-file <tmp>`.
 - **Other trackers**: project-specific; the recipe lives in
   [`<project-config>/issue-tracker-config.md`](../../../magpie-setup/templates/issue-tracker-config.md).
 
-**Use the file-via-Write-tool pattern for the body** — direct CLI
-arguments are vulnerable to shell expansion of `$(...)` when the
-body contains user-supplied text (the issue body crossed a trust
-boundary at import time). Write the body to `/tmp/triage-<KEY>.md`
-via the Write tool, then pass with `--body-file` or as a request
-payload.
-
-**Before posting, scrub the body for bare-name mentions** of
-maintainers per the rule in
-[`AGENTS.md`](../../../../AGENTS.md#mentioning-project-maintainers-and-security-team-members).
-Step 4 already uses `@`-handles, but the technical-summary
-paragraph may have absorbed a bare name from the report body —
-replace it with the corresponding `@`-handle so the tracker
-actually notifies the person.
-
-Apply **sequentially**, not in parallel — even though
-classification ran in parallel via subagents (in bulk mode), the
-apply phase is one-at-a-time so partial failures stay legible and
-the user can interrupt cleanly.
-
-After each post succeeds, capture the returned comment URL for
-the recap in Step 7.
-
-If any post call fails, stop and report the failure — do not
-retry blindly. The likely cause is a transient rate-limit or
-expired auth; the user retries the remaining items with the
-`NN,MM,...` selector.
+After each successful post, capture the returned comment URL for the Step 7 recap.
+On a preparation failure, refusal, failed post or uncertain delivery, stop, report the affected item and release the lock.
+Never retry automatically or fall back to a direct GitHub write.
+Before the user reruns the remaining items with the `NN,MM,...` selector, reconcile uncertain posts against the issue comments.

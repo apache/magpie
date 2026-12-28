@@ -121,7 +121,7 @@ Run it right after the review posted (verified as above), after refreshing `gql-
 
 `render` assembles up to five sections, in this order, omitting empty ones:
 
-1. the summary line (yours) — after the security warning, when Step 3 raised one, and with the conflict sentence right after it;
+1. the summary line (yours), with the conflict sentence right after it;
 2. blocking findings — `### Blocking — <rule> (<file:line>)`, the verbatim quoted rule, the excerpt, your explanation, an optional `suggestion` block;
 3. major findings — the same shape without the prefix;
 4. *Smaller observations* — `minor` and `nit` as bullets, with a pointer to the ones kept inline;

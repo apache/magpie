@@ -23,7 +23,7 @@ when_to_use: |
   `--skip-verify-check` with an explicit reason).
 argument-hint: "<version>-rcN [--skip-verify-check <reason>]"
 capability: capability:resolve
-surface_hash: sha256:8b482c33fe48c4c6
+surface_hash: sha256:2865216f80556d20
 license: Apache-2.0
 ---
 
@@ -143,8 +143,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -244,11 +244,14 @@ uv run --project <framework>/tools/release-config release-config preflight \
   > <scratch>/vote-draft-preflight.json
 ```
 
+Before any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command; stop on its blockers, but a missing result is not a Step 0 blocker.
+
 It covers the RC identifier format, the required config keys and the 72-hour vote-window floor.
 
 Then read what the tool cannot see:
 
 1. **Planning issue.** Either `--planning-issue <url>` was passed, or find an open planning issue on `<upstream>` labelled `release-planning` with `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Verify-rc result.** From the planning issue's most recent `release-verify-rc` comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, a later one by anyone else), its verdict (`PASS`, `PASS-WITH-WARNINGS`, `FAIL`; `none` without one) and `<version>-rcN`.
 
 and decide with the [`release-management`](../../../../tools/release-management/README.md) tool:
@@ -309,13 +312,8 @@ Under `vote_backend = atr`, `--atr-vote-mode` and `--atr-revision` are required:
 The ATR command carries `--body-file <scratch>/atr-vote-body.txt`; save the render's `atr_vote_body` (the body without `To:` / `Subject:` headers) there before the RM runs it.
 
 It renders the subject from `vote_subject_template` and the body from the default template or, with `--canned-body`, from the project's (read [`canned-body.md`](canned-body.md)).
-Every body carries the *How to verify this candidate* section: the reproducibility-record lines the planning issue provides, the fixed *Agentic path* paragraph with `/<verification_skill> <version>-rcN`,
-the *Manual path* links, and the voter-obligation sentence.
-The conditional blocks follow the facts: the SVN revision under `svnpubsub`, the convenience artefacts when the project declares any,
-the Nexus staging-repository URL when the RC carries JVM artefacts (read it from the planning issue for this RC, or from `release-build.md` when the issue does not carry it, and confirm it names this RC; never guess it),
-the ATR vote page and file-manifest links under `vote_backend = atr` (derived from `atr_platform_url`, `atr_project`, the version and `--atr-revision`; `--atr-candidate-url` overrides only the candidate link in the verify section),
-the CI-signed paragraph under `signing_mode: ci-automated`, and the `[EXPEDITED]` / `[SKIP-VERIFY]` notices
-([`overrides/expedited.md`](overrides/expedited.md), [`overrides/skip-verify.md`](overrides/skip-verify.md)).
+Every body carries the *How to verify this candidate* section, plus the conditional blocks the RC's facts call for: [what the body carries](canned-body.md#what-every-body-carries).
+When the RC carries JVM artefacts, read `--nexus-staging-repo` from the planning issue for this RC, or from `release-build.md` when the issue does not carry it, and confirm it names this RC; never guess it.
 
 A missing URL, a missing `svn_revision` under `svnpubsub`, a missing ATR platform URL, vote mode or revision, a canned body still carrying an unfilled `<...>` placeholder or an ATR `{{...}}` variable, or a window below 72 hours without `--expedited`
 makes it exit `2` with `{"ok": false, "refused": "<why>"}`: surface `refused` as written and get the missing value; never compose the body by hand.

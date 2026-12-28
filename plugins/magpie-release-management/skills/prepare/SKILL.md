@@ -140,8 +140,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -273,6 +273,7 @@ Then check what the tool cannot see:
    the verdict below decides it from the train patterns (`2.x`) and versions those lines name.
 2. **For Step 2 (`prep`):** Planning issue found and labelled `release-planning`.
    Either `--planning-issue <url>` was passed or the skill finds a `release-planning` issue on `<upstream>` matching `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 3. **For Step 14 (`post`):** Planning issue found and labelled `announced`.
 4. **`<upstream>` access.** `gh pr list --repo <upstream>` succeeds.
 5. **Drift check** — the generated pre-flight block reports snapshot drift.

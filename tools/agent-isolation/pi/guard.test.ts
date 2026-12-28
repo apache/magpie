@@ -18,30 +18,19 @@
 // Run with `node --test tools/agent-isolation/pi/guard.test.ts`;
 // tools/agent-isolation/tests/test_pi_policy.py wraps it.
 //
-// A stub magpie-python on a temporary PATH stands in for the launcher, so
+// A stub magpie-python in a temporary HOME stands in for the launcher, so
 // these tests need neither Python nor the real launcher.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-	chmodSync,
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GUARD_TIMEOUT_MS, LAUNCHER_MISSING, runGuard } from "./guard.ts";
 
-const ORIGINAL_PATH = process.env.PATH;
+const ORIGINAL_HOME = process.env.HOME;
 const GUARD_SRC = fileURLToPath(new URL("../../agent-guard/src", import.meta.url));
 const LAUNCHER = fileURLToPath(new URL("../../../plugins/magpie-setup/launcher/magpie-python", import.meta.url));
 const HOOK = fileURLToPath(new URL("../goose/hook.ts", import.meta.url));
@@ -59,30 +48,32 @@ function tempDir(prefix: string): string {
 }
 
 afterEach(() => {
-	process.env.PATH = ORIGINAL_PATH;
+	process.env.HOME = ORIGINAL_HOME;
 	for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A PATH holding only a stub magpie-python that records its call and runs `body`. */
-function stub(body: string): { path: string; log: string } {
-	const dir = tempDir("magpie-guard-stub-");
-	const log = join(dir, "call.log");
+/** A home whose installed magpie-python is a stub that records its call and runs `body`. */
+function stub(body: string): { home: string; log: string } {
+	const home = tempDir("magpie-guard-stub-");
+	const dir = join(home, ".local", "bin");
+	mkdirSync(dir, { recursive: true });
+	const log = join(home, "call.log");
 	writeFileSync(
 		join(dir, "magpie-python"),
 		`#!/bin/sh\nprintf '%s\\n' "$*" > '${log}'\nprintf '%s\\n' "$PYTHONPATH" >> '${log}'\n/bin/cat >> '${log}'\n${body}\n`,
 	);
 	chmodSync(join(dir, "magpie-python"), 0o755);
-	return { path: dir, log };
+	return { home, log };
 }
 
 function withStub(body: string): string {
-	const { path, log } = stub(body);
-	process.env.PATH = path;
+	const { home, log } = stub(body);
+	process.env.HOME = home;
 	return log;
 }
 
 test("a missing launcher denies with the install hint", () => {
-	process.env.PATH = tempDir("magpie-guard-empty-");
+	process.env.HOME = tempDir("magpie-guard-empty-");
 	for (const harness of ["pi", "goose", "opencode"] as const) {
 		const reason = runGuard(harness, "git status", "/tmp");
 		assert.equal(reason, LAUNCHER_MISSING);
@@ -90,6 +81,19 @@ test("a missing launcher denies with the install hint", () => {
 	assert.match(LAUNCHER_MISSING, /magpie-python\) is not installed/);
 	assert.match(LAUNCHER_MISSING, /uv python install 3\.14/);
 	assert.ok(LAUNCHER_MISSING.includes(`install -m 0755 ${LAUNCHER} ~/.local/bin/magpie-python`));
+});
+
+test("a launcher found only on PATH is not started", () => {
+	const { home, log } = stub("exit 0");
+	const path = process.env.PATH;
+	process.env.HOME = tempDir("magpie-guard-empty-");
+	process.env.PATH = `${join(home, ".local", "bin")}:${path}`;
+	try {
+		assert.equal(runGuard("pi", "git status", "/tmp"), LAUNCHER_MISSING);
+	} finally {
+		process.env.PATH = path;
+	}
+	assert.equal(existsSync(log), false);
 });
 
 test("exit 2 denies with the reason on stdout", () => {
@@ -218,7 +222,7 @@ test("the OpenCode plugin rejects a denied bash command with the guard reason", 
 });
 
 test("the OpenCode plugin rejects a bash command when the launcher is missing", async () => {
-	process.env.PATH = tempDir("magpie-guard-empty-");
+	process.env.HOME = tempDir("magpie-guard-empty-");
 	const plugin = await opencodePlugin("/work");
 	await assert.rejects(
 		plugin["tool.execute.before"]({ tool: "bash" }, { args: { command: "git status" } }),
@@ -310,7 +314,7 @@ test("the OpenCode V2 plugin also inspects the bash alias", async () => {
 });
 
 test("the OpenCode V2 plugin rejects a shell command when the launcher is missing", async () => {
-	process.env.PATH = tempDir("magpie-guard-empty-");
+	process.env.HOME = tempDir("magpie-guard-empty-");
 	const hook = await opencodeV2Plugin("/work");
 	await assert.rejects(
 		hook({ tool: "shell", input: { command: "git status" } }),
@@ -404,11 +408,11 @@ test("the OpenCode V2 plugin resolves guard.ts and the guard source through an i
 });
 
 test("the Goose hook blocks a shell call the guard denies", () => {
-	const { path } = stub("echo 'agent-guard[no-verify]: no'; exit 2");
+	const { home } = stub("echo 'agent-guard[no-verify]: no'; exit 2");
 	const result = spawnSync(process.execPath, [...NODE_ARGS, HOOK], {
 		input: JSON.stringify({ tool_name: "shell", tool_input: { command: "git commit --no-verify" }, working_dir: tmpdir() }),
 		encoding: "utf8",
-		env: { ...process.env, PATH: `${path}:${ORIGINAL_PATH}` },
+		env: { ...process.env, HOME: home },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	assert.deepEqual(JSON.parse(result.stdout), { decision: "block", reason: "agent-guard[no-verify]: no" });
@@ -419,7 +423,7 @@ test("the Goose hook blocks a shell call when the launcher is missing", () => {
 	const result = spawnSync(process.execPath, [...NODE_ARGS, HOOK], {
 		input: JSON.stringify({ tool_name: "shell", tool_input: { command: "git status" }, working_dir: tmpdir() }),
 		encoding: "utf8",
-		env: { ...process.env, PATH: empty },
+		env: { ...process.env, HOME: empty },
 	});
 	assert.equal(result.status, 0, result.stderr);
 	assert.deepEqual(JSON.parse(result.stdout), { decision: "block", reason: LAUNCHER_MISSING });

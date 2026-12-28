@@ -26,6 +26,7 @@ from magpie_vcs import (
     BACKENDS,
     FossilBackend,
     GitBackend,
+    JujutsuBackend,
     MercurialBackend,
     SubversionBackend,
     VCSError,
@@ -45,6 +46,7 @@ for _var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
 git_required = pytest.mark.skipif(not GitBackend.is_available(), reason="git not installed")
 hg_required = pytest.mark.skipif(not MercurialBackend.is_available(), reason="hg not installed")
 fossil_required = pytest.mark.skipif(not FossilBackend.is_available(), reason="fossil not installed")
+jj_required = pytest.mark.skipif(not JujutsuBackend.is_available(), reason="jj not installed")
 svn_required = pytest.mark.skipif(
     not SubversionBackend.is_available() or shutil.which("svnadmin") is None,
     reason="svn 1.9+ / svnadmin not installed",
@@ -57,6 +59,10 @@ def _git(repo: Path, *args: str) -> None:
 
 def _hg(repo: Path, *args: str) -> None:
     subprocess.run(["hg", *args], cwd=repo, check=True, capture_output=True)
+
+
+def _jj(repo: Path, *args: str) -> None:
+    subprocess.run(["jj", *args], cwd=repo, check=True, capture_output=True)
 
 
 def _svn(cwd: Path, *args: str) -> None:
@@ -114,6 +120,23 @@ def svn_wc(tmp_path: Path) -> Path:
     _svn(wc, "commit", "--username", "bob", "-m", "add other.txt")
     _svn(wc, "update")
     return wc
+
+
+@pytest.fixture
+def jj_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    config = tmp_path / "jjconfig.toml"
+    config.write_text('[user]\nname = "Tester"\nemail = "t@example.com"\n')
+    monkeypatch.setenv("JJ_CONFIG", str(config))
+    return config
+
+
+@pytest.fixture
+def jj_repo(tmp_path: Path, jj_config: Path) -> Path:
+    repo = tmp_path / "repo_jj"
+    subprocess.run(["jj", "git", "init", str(repo)], check=True, capture_output=True)
+    (repo / "file.txt").write_text("hello\n")
+    _jj(repo, "commit", "-m", "initial commit")
+    return repo
 
 
 # -- detection -------------------------------------------------------------
@@ -575,7 +598,7 @@ def test_cli_detect_and_status(git_repo: Path, capsys: pytest.CaptureFixture[str
 def test_cli_backends_lists_all(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["backends"]) == 0
     out = capsys.readouterr().out
-    for name in ("git", "hg", "svn", "fossil"):
+    for name in ("git", "hg", "svn", "fossil", "jj"):
         assert name in out
 
 
@@ -783,3 +806,330 @@ def test_fossil_status_conflict(fossil_checkout: Path) -> None:
     fossil("merge", "other")
     # Merge contributor hashes are not changed paths.
     assert FossilBackend(fossil_checkout).status().splitlines() == ["U alpha.txt"]
+
+
+# -- jj backend operations -------------------------------------------------
+
+
+def test_detect_jj_and_colocated_git(tmp_path: Path) -> None:
+    root = tmp_path / "jj_wc"
+    root.mkdir()
+    (root / ".jj").mkdir()
+    sub = root / "pkg"
+    sub.mkdir()
+    backend = detect_backend(sub)
+    assert isinstance(backend, JujutsuBackend)
+    assert backend.root == root
+    (root / ".git").mkdir()
+    assert isinstance(detect_backend(root), JujutsuBackend)
+    nested_git = root / "vendor" / "lib"
+    nested_git.mkdir(parents=True)
+    (nested_git / ".git").mkdir()
+    inside = detect_backend(nested_git)
+    assert isinstance(inside, GitBackend)
+    assert inside.root == nested_git
+
+
+@jj_required
+def test_jj_clean_then_dirty(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    assert backend.is_clean()
+    (jj_repo / "file.txt").write_text("changed\n")
+    assert not backend.is_clean()
+    assert backend.status().splitlines() == ["M file.txt"]
+
+
+@jj_required
+def test_jj_branch_and_commit(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    assert backend.current_branch() == ""
+    backend.create_branch("fix/thing")
+    assert backend.current_branch() == "fix/thing"
+    (jj_repo / "new.txt").write_text("x\n")
+    backend.stage(["new.txt"])
+    assert "+x" in backend.diff()
+    assert "+x" in backend.diff(cached=True)
+    backend.commit("add new.txt")
+    assert backend.is_clean()
+    assert backend.current_branch() == "fix/thing"
+    assert "add new.txt" in backend.log(max_count=1)
+    (jj_repo / "second.txt").write_text("y\n")
+    backend.commit("add second.txt")
+    assert backend.current_branch() == "fix/thing"
+    assert "add second.txt" in backend.log(max_count=1)
+
+
+@jj_required
+def test_jj_push_after_commit_uses_raw_bookmark_names(tmp_path: Path, jj_config: Path) -> None:
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    repo = tmp_path / "repo_jj"
+    subprocess.run(["jj", "git", "init", "--colocate", str(repo)], check=True, capture_output=True)
+    backend = JujutsuBackend(repo)
+    (repo / "file.txt").write_text("v1\n")
+    backend.commit("v1")
+    _jj(repo, "git", "remote", "add", "origin", str(origin))
+    _jj(repo, "bookmark", "create", "fix/thing", "-r", "@-")
+    backend.push("origin", "fix/thing")
+    (repo / "file.txt").write_text("v2\n")
+    backend.commit("v2")
+    (repo / "file.txt").write_text("v3\n")
+    backend.commit("v3")
+    backend.push("origin", "fix/thing")
+    remote_tip = subprocess.run(
+        ["git", "--git-dir", str(origin), "show", "refs/heads/fix/thing:file.txt"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert remote_tip == "v3\n"
+
+
+@jj_required
+def test_jj_changed_paths_reports_unstaged_new_file(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "new.txt").write_text("new\n")
+    (jj_repo / "file.txt").write_text("changed\n")
+    assert sorted(backend.changed_paths()) == [("added", "new.txt"), ("modified", "file.txt")]
+
+
+@jj_required
+def test_jj_commit_records_only_staged_paths(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    backend.create_branch("fix")
+    name = 'we"ird (x) | y.txt'
+    (jj_repo / name).write_text("staged\n")
+    (jj_repo / "file.txt").write_text("changed\n")
+    (jj_repo / "stray.txt").write_text("stray\n")
+    backend.stage([name])
+    # `stage` and `commit` are separate CLI calls.
+    JujutsuBackend(jj_repo).stage(["./file.txt"])
+    backend = JujutsuBackend(jj_repo)
+    cached = backend.diff(cached=True)
+    assert "+staged" in cached
+    assert "+changed" in cached
+    assert "stray" not in cached
+    assert "+staged" not in backend.diff(cached=True, paths=["file.txt"])
+    backend.commit("staged only")
+    assert backend.cat("fix", name) == "staged\n"
+    assert backend.cat("fix", "file.txt") == "changed\n"
+    with pytest.raises(VCSError):
+        backend.cat("fix", "stray.txt")
+    assert backend.changed_paths() == [("added", "stray.txt")]
+    assert (jj_repo / "stray.txt").read_text() == "stray\n"
+    assert backend.current_branch() == "fix"
+
+
+@jj_required
+def test_jj_staged_paths_do_not_outlive_their_change(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "a.txt").write_text("a\n")
+    backend.stage(["a.txt"])
+    _jj(jj_repo, "commit", "-m", "outside magpie")
+    (jj_repo / "b.txt").write_text("b\n")
+    backend.commit("add b.txt")
+    assert backend.is_clean()
+    assert backend.cat("@-", "b.txt") == "b\n"
+    (jj_repo / "c.txt").write_text("c\n")
+    backend.stage(["c.txt"])
+    backend.reset_worktree()
+    assert "c.txt" not in backend.diff(cached=True)
+    (jj_repo / "d.txt").write_text("d\n")
+    assert "+d" in backend.diff(cached=True)
+
+
+@jj_required
+def test_jj_stage_rejects_outside_path_and_commit_rejects_unchanged_path(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    with pytest.raises(VCSError, match="outside the repository"):
+        backend.stage(["../other.txt"])
+    (jj_repo / "stray.txt").write_text("stray\n")
+    backend.stage(["file.txt"])
+    with pytest.raises(VCSError, match="no changes in the staged paths"):
+        backend.commit("nothing staged")
+    assert backend.changed_paths() == [("added", "stray.txt")]
+
+
+@jj_required
+def test_jj_changed_paths_expands_renames(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    (jj_repo / "dir").mkdir()
+    (jj_repo / "y").mkdir()
+    (jj_repo / "dir" / "old.txt").write_text("one\ntwo\n")
+    (jj_repo / "y" / "file").write_text("three\nfour\n")
+    backend.commit("add files")
+    (jj_repo / "dir" / "old.txt").rename(jj_repo / "dir" / "new.txt")
+    (jj_repo / "y").rename(jj_repo / "x")
+    (jj_repo / "file.txt").unlink()
+    (jj_repo / "a => b").write_text("unrelated\n")
+    assert sorted(backend.changed_paths()) == [
+        ("added", "a => b"),
+        ("added", "dir/new.txt"),
+        ("added", "x/file"),
+        ("deleted", "dir/old.txt"),
+        ("deleted", "file.txt"),
+        ("deleted", "y/file"),
+    ]
+
+
+@jj_required
+def test_jj_current_branch_reports_ambiguous_bookmarks(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    _jj(jj_repo, "bookmark", "create", "fix", "-r", "@-")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.current_branch()
+    _jj(jj_repo, "bookmark", "create", "other", "-r", "@")
+    _jj(jj_repo, "bookmark", "create", "another", "-r", "@")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.current_branch()
+
+
+@jj_required
+def test_jj_commit_reports_ambiguous_parent_bookmarks(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    _jj(jj_repo, "bookmark", "create", "fix", "-r", "@-")
+    backend.switch("fix")
+    (jj_repo / "file.txt").write_text("changed\n")
+    with pytest.raises(VCSError, match="multiple bookmarks"):
+        backend.commit("should not commit")
+    assert "should not commit" not in backend.log(max_count=1)
+    assert not backend.is_clean()
+
+
+@jj_required
+def test_jj_stage_nothing_rejected(jj_repo: Path) -> None:
+    with pytest.raises(VCSError, match="refusing to stage nothing"):
+        JujutsuBackend(jj_repo).stage([])
+
+
+@jj_required
+def test_jj_diff_and_cat(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    (jj_repo / "file.txt").write_text("changed\n")
+    working = backend.diff()
+    assert "-hello" in working
+    assert "+changed" in working
+    assert "+changed" in backend.diff(cached=True)
+    assert "+changed" in backend.diff(base="main")
+    assert "+changed" in backend.diff(paths=["file.txt"])
+    assert backend.cat("main", "file.txt") == "hello\n"
+    with pytest.raises(VCSError):
+        backend.cat("main", "missing.txt")
+
+
+@jj_required
+def test_jj_log_filters(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tester = tmp_path / "tester.toml"
+    tester.write_text('[user]\nname = "Tester"\nemail = "t@example.com"\n')
+    alice = tmp_path / "alice.toml"
+    alice.write_text('[user]\nname = "Alice"\nemail = "alice@example.com"\n')
+    monkeypatch.setenv("JJ_CONFIG", str(tester))
+    repo = tmp_path / "repo_jj"
+    subprocess.run(["jj", "git", "init", str(repo)], check=True, capture_output=True)
+    backend = JujutsuBackend(repo)
+    (repo / "a.txt").write_text("a\n")
+    monkeypatch.setenv("JJ_TIMESTAMP", "2024-01-02T00:30:00Z")
+    backend.commit("first commit")
+    (repo / "b.txt").write_text("b\n")
+    monkeypatch.setenv("JJ_TIMESTAMP", "2024-01-02T03:30:00Z")
+    backend.commit("middle commit")
+    monkeypatch.setenv("JJ_CONFIG", str(alice))
+    _jj(repo, "metaedit", "--update-author")
+    monkeypatch.setenv("JJ_TIMESTAMP", "2024-01-02T06:00:00Z")
+    (repo / "c.txt").write_text("c\n")
+    backend.commit("latest commit")
+
+    lines = backend.log().splitlines()
+    assert len(lines) == 3
+    assert lines[0].endswith(" latest commit")
+    assert lines[1].endswith(" middle commit")
+    assert lines[2].endswith(" first commit")
+    assert backend.log(max_count=1).splitlines() == [lines[0]]
+    assert backend.log(max_count=0) == ""
+    assert backend.log(grep="middle").splitlines() == [lines[1]]
+    assert backend.log(author="Alice").splitlines() == [lines[0]]
+    assert backend.log(author="t@example.com").splitlines() == [lines[1], lines[2]]
+    assert backend.log(since="2024-01-02T04:00:00Z").splitlines() == [lines[0]]
+    assert backend.log(since="2024-01-02T03:30:00Z").splitlines() == [lines[0], lines[1]]
+    assert backend.log(paths=["b.txt"]).splitlines() == [lines[1]]
+    with pytest.raises(VCSError, match="ISO 8601"):
+        backend.log(since="2 weeks ago")
+    with pytest.raises(VCSError, match="invalid pattern"):
+        backend.log(grep="(")
+
+
+@jj_required
+def test_jj_switch_and_reset_worktree(jj_repo: Path) -> None:
+    backend = JujutsuBackend(jj_repo)
+    _jj(jj_repo, "bookmark", "create", "main", "-r", "@-")
+    assert backend.current_branch() == "main"
+    (jj_repo / ".gitignore").write_text("ignored.txt\n")
+    backend.commit("add gitignore")
+    assert backend.current_branch() == "main"
+    backend.create_branch("fix/thing")
+    assert backend.current_branch() == "fix/thing"
+    (jj_repo / "new.txt").write_text("x\n")
+    backend.commit("add new.txt")
+    backend.switch("main")
+    assert backend.current_branch() == "main"
+    assert not (jj_repo / "new.txt").exists()
+    backend.switch("fix/thing")
+    assert backend.current_branch() == "fix/thing"
+    assert (jj_repo / "new.txt").read_text() == "x\n"
+    (jj_repo / "file.txt").write_text("dirty\n")
+    (jj_repo / "untracked.txt").write_text("junk\n")
+    (jj_repo / "ignored.txt").write_text("ignored\n")
+    backend.reset_worktree()
+    assert backend.is_clean()
+    assert (jj_repo / "file.txt").read_text() == "hello\n"
+    assert not (jj_repo / "untracked.txt").exists()
+    assert (jj_repo / "ignored.txt").exists()
+
+
+@jj_required
+def test_jj_checkout_and_update(git_repo: Path, tmp_path: Path, jj_config: Path) -> None:
+    assert jj_config.is_file()
+    assert main(["--backend", "jj", "-C", str(tmp_path), "checkout", str(git_repo), "clone"]) == 0
+    clone = tmp_path / "clone"
+    assert (clone / "file.txt").read_text() == "hello\n"
+    (git_repo / "file.txt").write_text("upstream change\n")
+    _git(git_repo, "commit", "-q", "-am", "upstream change")
+    assert main(["-C", str(clone), "update"]) == 0
+    assert (clone / "file.txt").read_text() == "upstream change\n"
+
+
+@jj_required
+def test_jj_push_and_fetch(tmp_path: Path, jj_config: Path) -> None:
+    assert jj_config.is_file()
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    repo = tmp_path / "repo_jj"
+    subprocess.run(["jj", "git", "init", "--colocate", str(repo)], check=True, capture_output=True)
+    backend = JujutsuBackend(repo)
+    (repo / "file.txt").write_text("hello\n")
+    backend.commit("initial commit")
+    _jj(repo, "git", "remote", "add", "origin", str(origin))
+    _jj(repo, "bookmark", "create", "main", "-r", "@-")
+    backend.push("origin", "main")
+    assert (
+        subprocess.run(
+            ["git", "--git-dir", str(origin), "rev-parse", "--verify", "refs/heads/main"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+    backend.create_branch("fix/thing")
+    (repo / "fix.txt").write_text("fix\n")
+    backend.commit("add fix")
+    backend.push("origin", "fix/thing")
+    assert (
+        subprocess.run(
+            ["git", "--git-dir", str(origin), "rev-parse", "--verify", "refs/heads/fix/thing"],
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+    assert backend.fetch("origin", "fix/thing") is None

@@ -137,7 +137,7 @@ Use:
   - **`maildir`** (when the drafting backend resolves to it) — `maildir-draft-create` per
     [*The Maildir backend*](../../../../tools/gmail/draft-backends.md#the-maildir-backend),
     with `--in-reply-to` / `--references` from the thread's `Message-ID`s, the standard `--to` / `--cc` (it takes no Bcc: name a non-empty `security_bcc` in the proposal for the human to add),
-    `--subject "Re: <root subject>"`, and a `--body-file`.
+    `--subject-file` and `--body-file`, both written with the Write tool (the subject is `Re: <root subject>`).
 
   **Before drafting, check for an existing pending draft on the thread** with **both** detection paths
   (`mcp__claude_ai_Gmail__list_drafts` **and** `mcp__claude_ai_Gmail__get_thread` with `messageFormat: MINIMAL`, scanning for a `DRAFT` label) in

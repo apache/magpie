@@ -882,6 +882,11 @@ lists at least one source — otherwise skip this check silently
   remediation `setup skill-sources` (the fetch is
   gitignored, so a fresh clone has none — expected, same as the
   framework snapshot).
+- **Snapshot verified.** For a `git-tag` source, the `HEAD` of
+  `.apache-magpie-sources/<id>/` equals the `fetched_commit` in its
+  `.apache-magpie.sources.local.lock` block. A different commit, or no
+  block ⇒ ✗: nothing shows that this snapshot passed its check. Tell the
+  user not to use the source's skills and to run `setup skill-sources`.
 - **Source drift.** The source's committed block vs its
   `.apache-magpie.sources.local.lock` block — a mismatch ⇒ ⚠ and
   proposes `setup update`, exactly like framework drift
@@ -935,7 +940,7 @@ A static pass does not replace live verification in Antigravity.
 
 When Grok is a selected runtime, distinguish marketplace/plugin wiring from a source or pinned-snapshot project hook.
 For a marketplace install, confirm that `magpie-agent-guard` is installed and enabled and that no duplicate `.grok/hooks/magpie-agent-guard.json` was added merely to reach the executable.
-For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, starts `magpie-python -m agent_guard --grok`, and has a `PYTHONPATH` holding an existing `agent_guard` package.
+For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, matches `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, and that `~/.local/share/apache-magpie/grok/agent-guard/current` names a staged copy.
 For a pinned snapshot, confirm that its `PreToolUse` group is the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
 and that the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md) for the snapshot's version exists under `~/.local/share/apache-magpie/grok/agent-guard/`;
 print the staging command when it does not.
@@ -974,7 +979,7 @@ A static pass does not replace live verification in Goose.
 
 When `adversarial-review.md` resolves (the personal layer first, then
 `.apache-magpie-overrides/`), run the tool's `detect` in its one-line form —
-`uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect`,
+`~/.claude/magpie/adversarial-review/launcher/adversarial-review detect`,
 unquoted with a literal `~` — and compare
 it with the configured `reviewers`.
 

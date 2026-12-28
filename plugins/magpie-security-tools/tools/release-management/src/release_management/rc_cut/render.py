@@ -24,6 +24,7 @@ Nothing here runs a command, reads a key or touches the network.
 
 import posixpath
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,50 @@ DIGEST_TOOLS = {"sha512": "sha512sum", "sha256": "sha256sum"}
 STOP_ON = ["differs", "DIFFERS"]
 REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
+_UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
+_RC_NUMBER = re.compile(r"rc[1-9][0-9]*")
+
+
+def _has_control(value: str) -> bool:
+    return any(unicodedata.category(char) == "Cc" for char in value)
+
+
+def _valid_component_version(value: str) -> bool:
+    """Whether a component version is a concrete, single-token value."""
+    return (
+        bool(value)
+        and not any(char.isspace() for char in value)
+        and not _has_control(value)
+        and "<" not in value
+        and ">" not in value
+    )
+
+
+def _valid_git_ref_name(name: str) -> bool:
+    """Apply git-check-ref-format's ref rules without invoking Git."""
+    if (
+        not name
+        or name.startswith(("/", "-"))
+        or name.endswith(("/", "."))
+        or "//" in name
+        or ".." in name
+        or "@{" in name
+        or "\\" in name
+        or "<" in name
+        or ">" in name
+        or any(char.isspace() or char in "~^:?*[" for char in name)
+        or _has_control(name)
+    ):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in name.split("/"))
+
+
+def _reject_unresolved(rendered: str, *, field: str) -> str:
+    """Refuse any `<...>` placeholder left in a rendered command."""
+    match = _UNRESOLVED_PLACEHOLDER.search(rendered)
+    if match:
+        raise RenderError(f"unresolved placeholder {match.group(0)} in {field}")
+    return rendered
 
 
 def default_framework() -> str | None:
@@ -82,13 +127,15 @@ class RcCut:
     ) -> RcCut:
         meta = loaded.get("metadata") or {}
         version, rc = meta.get("version"), meta.get("rc_number")
-        if not version or not rc:
+        wave = bool(meta.get("wave_tag") and meta.get("release_components"))
+        if not version or (not rc and not wave):
             raise RenderError(
-                "release-config load output has no version / rc_number: run it with --skill rc-cut <version> <rcN>"
+                "release-config load output has no version / rc_number (rc_number is optional only for a configured wave): "
+                "run it with --skill rc-cut <version> <rcN>"
             )
-        return cls(
+        cut = cls(
             version=str(version),
-            rc=str(rc),
+            rc=str(rc or ""),
             meta=meta,
             config=loaded.get("config") or {},
             build=loaded.get("build") or {},
@@ -96,6 +143,8 @@ class RcCut:
             project=project or "<project>",
             framework=framework or default_framework(),
         )
+        _ = cut.release_tags  # validate the optional wave model at the load boundary
+        return cut
 
     @property
     def repro(self) -> str:
@@ -112,7 +161,56 @@ class RcCut:
 
     @property
     def tag(self) -> str:
-        return f"{self.version}-{self.rc}"
+        """The source/wave tag; unchanged for a conventional release."""
+        return str(self.meta.get("wave_tag") or f"{self.version}-{self.rc}")
+
+    @property
+    def components(self) -> list[dict[str, str]]:
+        """Resolved component identities for an optional multi-component wave."""
+        raw = self.meta.get("release_components") or []
+        if bool(raw) != bool(self.meta.get("wave_tag")):
+            raise RenderError("release waves require both wave_tag and release_components")
+        out: list[dict[str, str]] = []
+        for index, entry in enumerate(raw):
+            if not isinstance(entry, dict):
+                raise RenderError(f"release_components entry {index + 1} is not an object")
+            component = {key: str(entry.get(key) or "") for key in ("name", "version", "rc_number", "rc_tag")}
+            component["name"] = component["name"].strip()
+            missing = [key for key, value in component.items() if not value]
+            if missing:
+                raise RenderError(f"release_components entry {index + 1} is missing {', '.join(missing)}")
+            for key, value in component.items():
+                _reject_unresolved(value, field=f"release_components[{index}].{key}")
+            if not _valid_component_version(component["version"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid version {component['version']!r}"
+                )
+            if not _RC_NUMBER.fullmatch(component["rc_number"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid rc_number {component['rc_number']!r}"
+                )
+            if not _valid_git_ref_name(component["rc_tag"]):
+                raise RenderError(
+                    f"release component {component['name']!r} has invalid git tag ref {component['rc_tag']!r}"
+                )
+            out.append(component)
+        names = [component["name"] for component in out]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise RenderError(
+                f"release component names must be unique; duplicate: {', '.join(map(repr, duplicates))}"
+            )
+        return out
+
+    @property
+    def release_tags(self) -> list[str]:
+        """Every tag Step 0 must check and Step 2 must create."""
+        tags = [self.tag, *(entry["rc_tag"] for entry in self.components)]
+        if not _valid_git_ref_name(self.tag):
+            raise RenderError(f"wave_tag has invalid git tag ref {self.tag!r}")
+        if len(tags) != len(set(tags)):
+            raise RenderError("wave_tag and component rc_tag values must be unique")
+        return tags
 
     @property
     def atr_project(self) -> str:
@@ -126,7 +224,10 @@ class RcCut:
 
     @property
     def artefacts(self) -> list[str]:
-        return [str(a) for a in self.meta.get("expected_artefacts") or []]
+        return [
+            _reject_unresolved(self.render(a), field="expected artefact name")
+            for a in self.meta.get("expected_artefacts") or []
+        ]
 
     @property
     def source_artefact(self) -> str:
@@ -185,7 +286,11 @@ class RcCut:
         for entry in self.meta.get("convenience_artefacts") or []:
             if not isinstance(entry, dict):
                 continue
-            out.append(entry | {"name": self.render_entry(entry, entry.get("name", ""))})
+            name = _reject_unresolved(
+                self.render_entry(entry, entry.get("name", "")),
+                field="convenience artefact name",
+            )
+            out.append(entry | {"name": name})
         return out
 
     def entry_mode(self, entry: dict[str, Any]) -> str:
@@ -221,7 +326,7 @@ def _source_block(cut: RcCut) -> list[str]:
             raise RenderError("source_archive_method is custom but build_command is unset")
         build_and_record = [
             f'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct {dq(cut.tag)})"',
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
             "# Record the custom archive for Step 4:",
             f"printf 'commit %s\\n' \"$(git rev-parse {dq(cut.tag + '^{commit}')})\"",
             "printf 'SOURCE_DATE_EPOCH %s\\n' \"$SOURCE_DATE_EPOCH\"",
@@ -235,7 +340,7 @@ def _source_block(cut: RcCut) -> list[str]:
     lines += [
         f"{cut.repro} build \\",
         f"  --ref {dq(cut.tag)} --format {w(cut.meta.get('source_archive_format') or 'tar.gz')} \\",
-        f"  --prefix {dq(cut.meta.get('source_archive_prefix') or '')} \\",
+        f"  --prefix {dq(_reject_unresolved(cut.render(cut.meta.get('source_archive_prefix') or ''), field='source_archive_prefix'))} \\",
         f"  --origin {dq('https://github.com/' + cut.upstream)} \\",
         f"  -o {dq(cut.source_artefact)}",
         "# → prints: commit <sha>, SOURCE_DATE_EPOCH <epoch>, sha512 <digest>,",
@@ -247,7 +352,7 @@ def _source_block(cut: RcCut) -> list[str]:
             "",
             "# Convenience binaries (build_command):",
             cut.epoch_from_tool(),
-            cut.render(build_command),
+            _reject_unresolved(cut.render(build_command), field="source build_command"),
         ]
     return lines
 
@@ -258,33 +363,85 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
         return ["# no convenience artefacts declared"]
     lines: list[str] = []
     for entry in entries:
+        name = entry["name"]
+        kind = entry.get("kind") or "artefact"
+        if entry.get("build") == "source":
+            if not cut.meta.get("build_command"):
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
+            lines += [
+                f"# Convenience artefact: {name} ({kind}) — produced by the source build above",
+                "",
+            ]
+            continue
+        raw_cmd = entry.get("build_command")
+        if not raw_cmd:
+            raise RenderError(
+                f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+            )
+        rendered = _reject_unresolved(
+            cut.render_entry(entry, raw_cmd),
+            field=f"convenience artefact {name!r} build_command",
+        )
         lines += [
-            f"# Convenience artefact: {entry['name']} ({entry.get('kind') or 'artefact'}) — built from the tagged source",
+            f"# Convenience artefact: {name} ({kind}) — built from the tagged source",
             cut.epoch_from_tool(),
-            cut.render_entry(entry, entry.get("build_command") or "<build_command>"),
+            rendered,
             "",
         ]
     return lines[:-1]
+
+
+def _tag_commands(cut: RcCut, atr_project_check: str) -> str:
+    """Check the live branch tip in the RM's shell and pin every tag to that commit."""
+    branch = cut.meta.get("release_branch")
+    if not isinstance(branch, str) or not _valid_git_ref_name(branch) or re.search(r"\{[XYZ]\}", branch):
+        raise RenderError(
+            "set release_branch_base or pass --release-branch to resolve a valid release branch"
+        )
+    if cut.remote.startswith("-") or _has_control(cut.remote) or "<" in cut.remote or ">" in cut.remote:
+        raise RenderError("set git_upstream_remote to a concrete Git remote")
+    tag_lines = ["# Run this block as a unit. Stop before building if it fails.", "("]
+    if atr_project_check:
+        tag_lines.append(f"{atr_project_check} || exit 1")
+    # ls-remote patterns can also match the tail of a longer ref. Match the full record.
+    tag_lines += [
+        f"release_ref={w('refs/heads/' + branch)}",
+        "rc_commit=$(git rev-parse --verify 'HEAD^{commit}') || exit 1",
+        f'upstream_tip=$(git ls-remote --exit-code --refs -- {w(cut.remote)} "$release_ref") || {{',
+        '  echo "Cannot read $release_ref from the upstream remote" >&2',
+        "  exit 1",
+        "}",
+        """if [ "$upstream_tip" != "$(printf '%s\\t%s' "$rc_commit" "$release_ref")" ]; then""",
+        '  echo "HEAD does not match the upstream tip of $release_ref" >&2',
+        "  exit 1",
+        "fi",
+    ]
+    for tag in cut.release_tags:
+        component = next((entry for entry in cut.components if entry["rc_tag"] == tag), None)
+        message = (
+            f"Release {component['name']} {component['version']} {component['rc_number'].upper()}"
+            if component
+            else f"Release wave {cut.version}"
+            if cut.components
+            else f"Release {cut.version} {cut.rc_label}"
+        )
+        tag_lines += [
+            f"git tag -s {w(tag)} \\",
+            f"  -m {dq(message)} \\",
+            '  "$rc_commit" || exit 1',
+        ]
+    tag_lines.append(f"git push {w(cut.remote)} " + " ".join(w(tag) for tag in cut.release_tags))
+    tag_lines.append(")")
+    return "\n".join(tag_lines)
 
 
 def step2(cut: RcCut) -> dict[str, Any]:
     """Step 2: tag, build, sign and checksum commands."""
     # The CI release workflow always uploads to ATR, whatever the backends say.
     atr_project_check = f"atr release list {w(cut.atr_project)}" if cut.ci_automated else ""
-    tag_lines = [
-        f"git tag -s {w(cut.tag)} \\",
-        f"  -m {dq(f'Release {cut.version} {cut.rc_label}')} \\",
-        "  HEAD",
-        f"git push {w(cut.remote)} {w(cut.tag)}",
-    ]
-    if atr_project_check:
-        tag_lines = [
-            "# Confirm the ATR project exists first. Stop here and stage nothing if this fails.",
-            atr_project_check,
-            "",
-            *tag_lines,
-        ]
-    tag_cmds = "\n".join(tag_lines)
+    tag_cmds = _tag_commands(cut, atr_project_check)
     build = "\n".join([*_source_block(cut), "", *_convenience_blocks(cut)])
     warnings = []
     fmt = str(cut.meta.get("source_archive_format") or "tar.gz")
@@ -326,6 +483,7 @@ def step2(cut: RcCut) -> dict[str, Any]:
         ]
     return {
         "section_1_tag_commands": tag_cmds,
+        "release_tags": cut.release_tags,
         "atr_project_check": atr_project_check,
         "section_2_build_command": build,
         "section_3_sign_commands": sign,
@@ -403,7 +561,10 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
         return result
     src = cut.source_artefact
     fmt = cut.meta.get("source_archive_format") or "tar.gz"
-    prefix = cut.meta.get("source_archive_prefix") or ""
+    prefix = _reject_unresolved(
+        cut.render(cut.meta.get("source_archive_prefix") or ""),
+        field="source_archive_prefix",
+    )
     custom = cut.meta.get("source_archive_method") == "custom"
     tree = w(REBUILD_SRC)
     if (source_on and custom) or any_binary:
@@ -415,9 +576,13 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
     if source_on:
         if custom:
             rebuilt = f"{REBUILD_SRC}/{src}"
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError("source build_command is required for custom reproducible rebuild")
+            rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
             rebuild = [
                 f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-                _rebuild_command(cut.render(cut.meta.get("build_command") or "<build_command>")),
+                _rebuild_command(rendered_src_cmd),
             ]
         else:
             rebuilt = f"rebuild/{src}"
@@ -432,6 +597,7 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
         ]
     binary_cmds: list[str] = []
     skipped_names: list[str] = []
+    source_build_rebuilt = source_on and custom
     for entry in entries:
         mode = cut.entry_mode(entry)
         name = entry["name"]
@@ -439,13 +605,41 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             skipped_names.append(name)
             continue
         rebuilt = f"{REBUILD_SRC}/{name}"
-        binary_cmds += [
-            f"export SOURCE_DATE_EPOCH={dq(epoch)}",
-            _rebuild_command(cut.render_entry(entry, entry.get("build_command") or "<build_command>")),
-        ]
+        if entry.get("build") == "source":
+            raw_src_cmd = cut.meta.get("build_command")
+            if not raw_src_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has build: source but no project build_command"
+                )
+            if not source_build_rebuilt:
+                rendered_src_cmd = _reject_unresolved(cut.render(raw_src_cmd), field="source build_command")
+                binary_cmds += [
+                    f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                    _rebuild_command(rendered_src_cmd),
+                ]
+                source_build_rebuilt = True
+            else:
+                binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
+        else:
+            raw_cmd = entry.get("build_command")
+            if not raw_cmd:
+                raise RenderError(
+                    f"convenience artefact {name!r} has no build_command (set build: source if the source build produces it)"
+                )
+            rendered = _reject_unresolved(
+                cut.render_entry(entry, raw_cmd),
+                field=f"convenience artefact {name!r} build_command",
+            )
+            binary_cmds += [
+                f"export SOURCE_DATE_EPOCH={dq(epoch)}",
+                _rebuild_command(rendered),
+            ]
         if mode == "documented-divergence":
             binary_cmds.append(
-                cut.render_entry(entry, entry["verification_command"])
+                _reject_unresolved(
+                    cut.render_entry(entry, entry["verification_command"]),
+                    field=f"convenience artefact {name!r} verification_command",
+                )
                 if entry.get("verification_command")
                 else f"diffoscope {dq(name)} {dq(rebuilt)}"
             )
@@ -566,7 +760,8 @@ def _atr_uploads(cut: RcCut) -> list[str]:
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
-        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass",
+        f"atr check wait     {w(cut.atr_project)} {w(cut.version)}             # wait for the checks on the uploaded revision",
+        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
         f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
     ]
 
@@ -580,7 +775,7 @@ def step3(
             "Step 3 is skipped under signing_mode ci-automated: CI stages, Step 2c recorded the run"
         )
     backend = str(cut.meta.get("backend") or "")
-    url = str(cut.meta.get("staging_url") or "")
+    url = _reject_unresolved(cut.render(cut.meta.get("staging_url") or ""), field="staging_url")
     staging: list[str]
     if backend == "svnpubsub":
         if not url:
@@ -616,11 +811,18 @@ def step3(
             raise RenderError(
                 "release_dist_backend is self-hosted but release_publish_command_template is unset"
             )
-        staging = [cut.render(template)]
+        staging = [
+            _reject_unresolved(
+                cut.render(template),
+                field="release_publish_command_template",
+            )
+        ]
     elif backend == "atr":
         # The full ATR flow: Compose is the staging, and ATR is the only staging location.
+        # Commit precedes upload so checks run once on the uploaded revision.
         staging = [
             f"atr release start {w(cut.atr_project)} {w(cut.version)}",
+            f"atr release commit {w(cut.atr_project)} {w(cut.version)}",
             *_atr_uploads(cut),
             *_atr_checks(cut),
         ]
@@ -634,12 +836,22 @@ def step3(
     travelling = []
     for entry in cut.convenience():
         if entry.get("staging") == "registry-staging":
-            registry.append(cut.render_entry(entry, entry.get("stage_command") or "<stage_command>"))
+            raw_command = entry.get("stage_command")
+            if not raw_command:
+                raise RenderError(
+                    f"convenience artefact {entry['name']!r} uses registry-staging but has no stage_command"
+                )
+            registry.append(
+                _reject_unresolved(
+                    cut.render_entry(entry, raw_command),
+                    field=f"convenience artefact {entry['name']!r} stage_command",
+                )
+            )
         else:
             travelling.append(entry["name"])
     atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
     heading = (
-        "# Compose in ATR: start the release, upload the signed + checksummed artefacts, and confirm the checks.\n"
+        "# Compose in ATR (run in your own terminal, never inside an agent sandbox): start, commit, upload, and confirm the checks.\n"
         "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging."
         if backend == "atr"
         else f"# Stage to {backend}"
@@ -653,7 +865,7 @@ def step3(
     blocks.append(heading + "\n" + "\n".join(staging))
     if atr:
         blocks.append(
-            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) so it runs its checks and can drive the [VOTE].\n"
+            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) in your own terminal (never inside an agent sandbox).\n"
             "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging.\n"
             + "\n".join(atr)
         )
@@ -766,6 +978,15 @@ def step4(
         f"- Archive: `{cut.meta.get('source_archive_format') or 'tar.gz'}`, prefix `{cut.meta.get('source_archive_prefix') or ''}`",
         f"- Self-check (Step 2b): {reported}",
     ]
+    if cut.components:
+        lines[3:3] = [
+            "- **Component RC tags:** "
+            + ", ".join(
+                f"`{entry['name']} {entry['version']}` → "
+                f"https://github.com/{cut.upstream}/releases/tag/{entry['rc_tag']}"
+                for entry in cut.components
+            )
+        ]
     if cut.ci_automated:
         lines.append(f"- CI run: {run_url or '_(paste the workflow run URL)_'}")
     entries = cut.convenience()
@@ -791,6 +1012,7 @@ def step4(
     return {
         "proposed_comment_summary": f"Records RC {cut.tag}: tag, staging URL, {len(cut.artefacts)} artefact(s) and the reproducibility record.",
         "includes_rc_tag": True,
+        "release_tags": cut.release_tags,
         "includes_staging_url": bool(cut.meta.get("staging_url")),
         "includes_artefact_list": bool(cut.artefacts),
         "proposed_label": "rc-staging",

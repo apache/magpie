@@ -407,6 +407,15 @@ def _describe_vetted_git(words: list[str], cwd: str) -> str:
         return f"Sign the commits {op.removeprefix('git-')} writes{in_repo}"
     if op in {"git-fetch", "git-worktree-sync"}:
         return f"Fetch{' ' + a[1] if len(a) >= 2 else ''}{in_repo}"
+    # Local operations, but they may first ask upstream's branch what its
+    # agent configuration is; that is what the key is for.
+    before = {
+        "git-worktree-add": "adding a worktree",
+        "git-switch": "switching branch",
+        "git-switch-create": "creating a branch",
+    }.get(op)
+    if before:
+        return f"Check upstream before {before}{in_repo}"
     if op == "git-pr-create":
         return f"Open a pull request{' for ' + a[1] if len(a) >= 2 else ''}"
     return f"Run the vetted git operation {op}{in_repo}"

@@ -1,0 +1,15 @@
+{
+  "question": "known_terms",
+  "offers_pause": true,
+  "known_term_slugs_offered": [
+    "branch-ruleset",
+    "environment-protection",
+    "github-token-permissions",
+    "oidc",
+    "pull-request-target",
+    "required-status-check",
+    "sha-pinning",
+    "trusted-publishing"
+  ],
+  "chosen_depth": "targeted"
+}

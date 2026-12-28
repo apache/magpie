@@ -82,6 +82,10 @@ def test_allowed_command_is_silent(
         ".config/apache-magpie/cloud/aws/config",
         ".git-credentials",
         ".gnupg/private-keys-v1.d/x",
+        ".config/git/credentials",
+        ".local/share/uv/credentials/credentials.toml",
+        ".cache/huggingface/token",
+        ".ponymail-mcp/session.json",
     ],
 )
 def test_native_file_tool_denies_sensitive_home_paths(

@@ -5,6 +5,8 @@
 
 ## Step 6 — Apply
 
+In bulk mode with policy batching and two or more confirmed trackers, follow [`bulk.md`](bulk.md#step-6--bulk-apply) instead: the same sub-steps run as two batches, every rollup entry first and then the closing writes.
+
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.
@@ -102,11 +104,12 @@ Use the backend chosen in Step 5d:
   `maildir-draft-create` per [*The Maildir backend*](../../../../tools/gmail/draft-backends.md#the-maildir-backend)
   with `--in-reply-to` the inbound report's `Message-ID`,
   `--to <reporterEmail>`, `--cc security_cc`,
-  `--subject 'Re: <root subject>'` and `--body-file <file>`
+  `--subject-file <file>` (holding `Re: <root subject>`, written with the Write tool) and `--body-file <file>`
   (it takes no Bcc: a non-empty plan `bcc` is named in the proposal for the human to add). The printed
   draft path stands in for the `draftId`.
 
 Capture the returned `draftId`.
+In bulk batch mode, create the drafts before batch 1 so the rollup entries carry their draft IDs, per [`bulk.md`](bulk.md#step-6--bulk-apply).
 If 6a ran with a `<pending>` draft ID, GHSA comment URL or GHSA state in the *Reporter notification* line,
 rewrite `<workspace>/invalidate-<N>-rollup.md` with the real values (re-run `<sm> render-rollup` with them) and run
 

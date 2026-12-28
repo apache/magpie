@@ -1416,6 +1416,27 @@ class TestSecurityPatterns:
         violations = list(validate_security_patterns(path, text))
         assert not any("security-pattern-9" in v.message for v in violations)
 
+    @pytest.mark.parametrize("value", ['"<closing_comment>"', "<closing_comment>"])
+    def test_pattern9_fires_for_a_placeholder_in_inline_code(self, tmp_path: Path, value: str) -> None:
+        text = _skill_text(body=f"Run `gh issue comment 1 --body {value}`.\n")
+        violations = list(validate_security_patterns(tmp_path / "SKILL.md", text))
+        assert any("security-pattern-9" in v.message for v in violations)
+
+    @pytest.mark.parametrize(
+        ("body", "found"),
+        [
+            ("cat > f <<'EOF'\n<report body>\nEOF", True),
+            ("cat > f <<EOF\nTitle: <title>\nEOF", True),
+            ("cat > f <<'EOF'\napache/polaris\nEOF", False),
+            ("cat > f <<'EOF'\nout = <scratch>/x\nEOF", False),
+            ("cat > f <<'EOF'\nfixed text\nEOF\ngh issue view <N>", False),
+        ],
+    )
+    def test_pattern1_heredoc_with_a_placeholder(self, tmp_path: Path, body: str, found: bool) -> None:
+        text = f"```bash\n{body}\n```\n"
+        violations = list(validate_security_patterns(tmp_path / "steps.md", text))
+        assert any("heredoc" in v.message for v in violations) is found
+
     def test_pattern9_silent_in_multiline_inline_code(self, tmp_path: Path) -> None:
         # Markdown inline code spans may wrap lines; prose examples should still
         # be skipped, while fenced command blocks remain inspected.

@@ -307,6 +307,26 @@ def test_the_runner_directory_is_owner_only(runner: wiki.WikiRunner) -> None:
     assert (runner.root.stat().st_mode & 0o777) == 0o700
 
 
+def test_the_clone_is_not_made_in_the_temporary_directory(
+    clones: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`TMPDIR` is a directory sandboxed commands write to; the clone goes under the account's own data."""
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    with wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b"")) as r:
+        root = r.root
+        assert root.parent == clones / ".local" / "share" / "apache-magpie" / "vetted-ops" / "clones"
+        assert (root.parent.stat().st_mode & 0o777) == 0o700
+    assert not root.exists()
+
+
+def test_a_clone_directory_others_may_write_is_refused(clones: Path) -> None:
+    parent = clones / ".local" / "share" / "apache-magpie" / "vetted-ops" / "clones"
+    parent.mkdir(parents=True)
+    parent.chmod(0o777)
+    with pytest.raises(procedures.ProcedureRefused, match="writable by other accounts"):
+        wiki.WikiRunner(TRACKER, allow_writes=False, exec_fn=lambda *_: (0, b"", b""))
+
+
 def test_the_git_environment_reads_no_configuration_file() -> None:
     env = wiki.isolated_env(
         {"GIT_SSH_COMMAND": "evil", "GIT_DIR": "/x", "PATH": "/bin", "XDG_CONFIG_HOME": "/x"}

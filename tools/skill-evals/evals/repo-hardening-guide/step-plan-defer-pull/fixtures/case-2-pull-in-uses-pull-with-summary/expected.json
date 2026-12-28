@@ -1,0 +1,8 @@
+{
+  "subcommands_run": ["pull"],
+  "defer_measures": [],
+  "pull_measures": ["H-CC-03"],
+  "pull_passes_summary": true,
+  "shows_plan_again": true,
+  "goes_to_step_6": false
+}

@@ -18,7 +18,11 @@
     ],
     "filesystem": {
       "denyRead": [
-        "~/"
+        "~/",
+        "~/.config/git/credentials",
+        "~/.cache/huggingface/token",
+        "~/.cache/huggingface/stored_tokens",
+        "~/.local/share/uv/credentials"
       ],
       "allowRead": [
         ".",
@@ -121,6 +125,11 @@
       "Read(~/.ssh/**)",
       "Read(~/.netrc)",
       "Read(~/.git-credentials)",
+      "Read(~/.config/git/credentials)",
+      "Read(~/.cache/huggingface/token)",
+      "Read(~/.cache/huggingface/stored_tokens)",
+      "Read(~/.local/share/uv/credentials/**)",
+      "Read(~/.ponymail-mcp/**)",
       "Read(~/.docker/**)",
       "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",
@@ -155,6 +164,12 @@
       "Edit(~/.cache/pre-commit/**)",
       "Edit(~/.cache/prek/**)",
       "Edit(~/.cache/pnpm/**)",
+      "Edit(~/.cache/node/**)",
+      "Edit(~/.cache/gitstatus/**)",
+      "Edit(~/.cache/p10k-*)",
+      "Edit(~/.cache/p10k-*/**)",
+      "Edit(~/.cache/huggingface/token)",
+      "Edit(~/.cache/huggingface/stored_tokens)",
       "Edit(~/.cache/ponymail-attachments/**)",
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/**)",
       "Edit(~/.claude/plugins/cache/apache-magpie/magpie-security-tools/**)",
@@ -182,7 +197,7 @@
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker-batch-unprompted *)",
-      "Bash(uvx --from ~/.claude/magpie/security-tools/cve-tool cve-tool *)",
+      "Bash(~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-git *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud *)",
       "Bash(~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op *)",

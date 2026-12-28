@@ -63,6 +63,12 @@ ship in the same adopter directory and are referenced from here:
 | `project_stage` | *(optional, ASF only)* `incubating` or `top-level` |
 | `changelog_label_categories` | *(optional)* e.g. `kind/feature=Features`, `kind/bug-fix=Bug fixes`, `area/docs=Documentation` |
 
+> `version_manifest_files` lists each file that carries the version.
+> A `<word>` part of a path, as in
+> `plugins/foo-<name>/plugin.json`, stands for any name within that one
+> path segment: `release-verify-rc` checks every match, and
+> `release-prepare` counts each as a version file.
+
 > `product_name` (optional) is the human-readable name a release is
 > published under: the `<product-name>` placeholder in the `release-*`
 > skills and in the subject templates below, used in mail subjects, PR
@@ -177,12 +183,15 @@ The state-change boundaries are backend-independent.
 | `release_dist_url_template` | `https://dist.apache.org/repos/dist/<bucket>/foo/<version>/` |
 | `archive_url_template` | `https://archive.apache.org/dist/foo/` |
 | `atr_project` | *(optional; defaults to the `<project>` slug passed to the release skill)* |
+| `atr_client_min_commit` | *(optional until the ATR client has a release; 7–40 hexadecimal characters)* |
 | `atr_platform_url` | *(set when `release_vote_backend = atr` or `release_dist_backend = atr`; `https://releases.apache.org/` — the former `release-test.apache.org` redirects there. Static catalogue: `https://release-catalog.apache.org/`)* |
-| `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> <artefacts>` for `github-releases`, `aws s3 cp --recursive <local> s3://<bucket>/<version>/` for `s3`)* |
+| `release_publish_command_template` | *(`svnpubsub` default; non-ASF adopters override with backend-specific command, e.g. `gh release upload <version> dist/*` for `github-releases`, `aws s3 cp --recursive dist/ s3://foo-releases/<version>/` for `s3`)* |
 
-`<bucket>` resolves to `dev` (staging) or `release` (promoted)
-depending on the lifecycle step the skill is executing. The
-`<bucket>` semantics are `svnpubsub`-shaped; backends that have no
+In `release_dist_url_template`, `<bucket>` resolves to `dev` (staging)
+or `release` (promoted) depending on the lifecycle step the skill is
+executing.
+The `<bucket>` semantics are `svnpubsub`-shaped;
+backends that have no
 staging area (`github-releases` draft, `s3` versioned prefix) use
 the analogous draft/promote convention and document it in
 `release_publish_command_template`. When `release_vote_backend = atr`
@@ -194,6 +203,10 @@ checks + vote; promotion is still `svn mv` to the `release` bucket.
 Leave it unset for a committee with one ATR product: the release skill's `<project>` slug is used.
 Set it when one committee manages several ATR products, without changing `project_dist_name`, artefact names, tags, or commit messages.
 A project with `ci-automated` signing must re-render its release-candidate workflow after changing `atr_project`, because the slug is copied into that workflow.
+
+`atr_client_min_commit` is the oldest tooling-releases-client commit allowed before a skill emits an `atr` command.
+Until the client has released versions, set it to the commit that supplies the command surface the project supports; leave the template value unset to skip the check explicitly.
+The pre-flight reads uv's `direct_url.json` receipt and blocks a known older or unverifiable local install.
 
 An ASF podling (`project_stage: incubating`) stages and releases under
 `incubator/foo/`, which the Incubator expects for its vote. Set
@@ -210,7 +223,7 @@ An ASF podling (`project_stage: incubating`) stages and releases under
 | `keys_file_url` | `https://dist.apache.org/repos/dist/release/foo/KEYS` |
 | `keys_file_branch` | *(optional; only for a `KEYS` file in a git repository whose branch contains `/`, e.g. `release/1.x`)* |
 | `keyserver` | `keys.openpgp.org` |
-| `rm_key_fingerprint` | *(per-RM; lives in `.apache-magpie-overrides/user.md` under `release_manager.gpg_fingerprint`)* |
+| `rm_key_fingerprint` | *(per-RM; lives in the RM's `user.md` under `release_manager.gpg_fingerprint`)* |
 
 The agent never reads or stores the private key half. The
 fingerprint is the only signing-related value the skill consumes;
@@ -336,6 +349,7 @@ variants* below).
 | `announce_list` | `announce@apache.org` |
 | `announce_cc_lists` | `<dev-list>`, `<users-list>` *(e.g. `dev@foo.apache.org`, `users@foo.apache.org`)* |
 | `announce_subject_template` | `[ANNOUNCE] <product-name> <version> released` |
+| `download_page_url` | `https://foo.apache.org/download/` — the project's Download Page, which the announcement links; required unless the planning issue names it or `--download-page` is passed |
 | `site_repo` | `<site-repo>` *(e.g. `apache/foo-site`)* |
 | `site_pr_files` | `landing-pages/site/content/en/_index.md`, `landing-pages/site/content/en/announcements/<version>.md` |
 

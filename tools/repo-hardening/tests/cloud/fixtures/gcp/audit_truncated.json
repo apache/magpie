@@ -1,0 +1,19 @@
+{
+  "description": "A sink list that came back as one page of the ListSinks API response, with a page token for the rest.",
+  "responses": [
+    {
+      "operation": "gcp-logging-sinks-list",
+      "params": {},
+      "result": {
+        "sinks": [
+          {
+            "name": "_Required",
+            "destination": "logging.googleapis.com/projects/acme-widget/locations/global/buckets/_Required",
+            "filter": "LOG_ID(\"cloudaudit.googleapis.com/activity\") OR LOG_ID(\"cloudaudit.googleapis.com/system_event\")"
+          }
+        ],
+        "nextPageToken": "CiAKGjBpNDd2Nmp2Zml2cXRwYjBpOXA"
+      }
+    }
+  ]
+}

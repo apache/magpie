@@ -31,7 +31,16 @@ from typing import Any
 import pytest
 
 from release_management.cli import main
-from release_management.prepare import archive, category_x, next_dev_version, plan, prep, prev_tag, signing
+from release_management.prepare import (
+    archive,
+    category_x,
+    manifest_paths,
+    next_dev_version,
+    plan,
+    prep,
+    prev_tag,
+    signing,
+)
 
 TEMPLATE = (
     Path(__file__).resolve().parents[3] / "plugins/magpie-setup/templates/workflows/release-candidate.yml"
@@ -808,6 +817,150 @@ def test_versions_per_manifest(tmp_path: Path) -> None:
     assert next(e for e in out["files"] if e["file"] == "Chart.yaml")["already_target"] is True
 
 
+def test_versions_reads_plugin_manifests_and_the_lock_file(tmp_path: Path) -> None:
+    lock = '[[package]]\nname = "foo"\nversion = "1.0.0.dev0"\nsource = { virtual = "." }\n'
+    files = {
+        "plugin.json": '{"version": "1.0.0.dev0"}',
+        "marketplace.json": '{"plugins": [{"name": "a", "version": "1.0.0.dev0"}]}',
+        "uv.lock": lock,
+    }
+    for name, text in files.items():
+        (tmp_path / name).write_text(text)
+    out = prep.versions("1.0.0", [(name, str(tmp_path / name)) for name in files])
+    assert out["current_dev_version"] == "1.0.0.dev0" and out["needs_reading"] == []
+    (tmp_path / "marketplace.json").write_text(
+        '{"version": "1.0.0", "plugins": [{"name": "a", "version": "1.0.0.dev0"}]}'
+    )
+    out = prep.versions("1.0.0", [("marketplace.json", str(tmp_path / "marketplace.json"))])
+    assert out["files"][0]["detail"] == "versions differ: 1.0.0 (top level); 1.0.0.dev0 (plugin a)"
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "detail"),
+    [
+        ("plugin.json", '{"version": "1.2.2", "version": "1.2.3"}', "duplicate key 'version'"),
+        (
+            "marketplace.json",
+            '{"plugins": [{"name": "a", "version": "1.2.2", "version": "1.2.3"}]}',
+            "duplicate key 'version'",
+        ),
+        ("marketplace.json", '{"plugins": 5, "version": "1.2.3"}', "plugins is not a list"),
+        ("uv.lock", "package = 5\n", "package is not a list of tables"),
+        ("uv.lock", "package = [5]\n", "package is not a list of tables"),
+        ("pyproject.toml", "[project]\ndynamic = 5\n", "dynamic is not a list"),
+        ("pyproject.toml", "project = 5\n", "project is not a table"),
+        ("pyproject.toml", "[tool]\npoetry = 5\n", "poetry is not a table"),
+        ("Cargo.toml", "package = 5\n", "package is not a table"),
+    ],
+)
+def test_versions_wrong_type_or_duplicate_key_needs_reading(
+    tmp_path: Path, name: str, content: str, detail: str
+) -> None:
+    (tmp_path / name).write_text(content)
+    out = prep.versions("1.2.3", [(name, str(tmp_path / name))])
+    assert out["needs_reading"] == [name]
+    assert out["files"][0]["detail"].startswith(f"could not parse: {detail}")
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "detail"),
+    [
+        (
+            "marketplace.json",
+            '{"plugins": [{"name": "a", "version": "1.2.3"}, {"name": "b"}]}',
+            "no version for plugin b, while other plugins have one",
+        ),
+        (
+            "uv.lock",
+            '[[package]]\nname = "foo"\nversion = ["1"]\nsource = { virtual = "." }\n',
+            "no version for foo",
+        ),
+    ],
+)
+def test_versions_names_what_has_no_version(tmp_path: Path, name: str, content: str, detail: str) -> None:
+    (tmp_path / name).write_text(content)
+    assert prep.extract_version(tmp_path / name) == (None, detail)
+
+
+PATTERN = "plugins/foo-<name>/plugin.json"
+
+
+@pytest.mark.parametrize(
+    "entry", ["../<name>/V", "/x/<name>/V", "a/../<name>/V", "a//<name>/V", "<name>/V/", "`<name>/V`"]
+)
+def test_an_entry_with_a_word_part_is_a_plain_relative_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], entry: str
+) -> None:
+    message = f"a path with a <word> part is relative, without .., empty parts or backticks: {entry}"
+    with pytest.raises(manifest_paths.EntryError) as caught:
+        manifest_paths.checked(entry)
+    assert str(caught.value) == message
+    if "`" not in entry:  # backquotes only delimit an entry in the configuration file
+        with pytest.raises(manifest_paths.EntryError):
+            next_dev_version.configured_files(f"version_manifest_files: {entry}\n")
+    load = tmp_path / "load.json"
+    load.write_text(json.dumps({"config": {"version_manifest_files": [entry]}}))
+    (tmp_path / "tracked.txt").write_text("setup.cfg\n")
+    argv = ["prepare", "archive-review", "--tracked", str(tmp_path / "tracked.txt"), "--load", str(load)]
+    assert main(argv) == 2
+    assert json.loads(capsys.readouterr().out)["refused"] == message
+
+
+def test_a_literal_entry_keeps_its_spelling() -> None:
+    assert [manifest_paths.checked(e) for e in ("./a//b/", "../a", "./<x>/b")] == [
+        "./a//b/",
+        "../a",
+        "./<x>/b",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "expected"),
+    [
+        (PATTERN, "plugins/foo-a/plugin.json", True),
+        (PATTERN, "./plugins/foo-a/plugin.json", True),
+        (PATTERN, "plugins/foo-/plugin.json", False),
+        (PATTERN, "plugins/bar-a/plugin.json", False),
+        (PATTERN, "plugins/foo-a/b/plugin.json", False),
+        (PATTERN, "plugins/foo-a/plugin.json.bak", False),
+        (PATTERN, "x/plugins/foo-a/plugin.json", False),
+        ("<name>/VERSION", "../VERSION", False),
+        ("a.b/<name>", "axb/c", False),
+        ("setup.cfg", "./setup.cfg", True),
+        ("setup.cfg", "sub/setup.cfg", False),
+    ],
+)
+def test_a_word_part_of_a_manifest_path_is_any_name_within_one_segment(
+    pattern: str, path: str, expected: bool
+) -> None:
+    assert manifest_paths.matches(pattern, path) is expected
+
+
+def test_category_x_and_versions_read_every_file_a_pattern_stands_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("b", "a"):
+        (tmp_path / "plugins" / f"foo-{name}").mkdir(parents=True)
+        (tmp_path / "plugins" / f"foo-{name}" / "plugin.json").write_text('{"version": "1.0.0.dev0"}')
+    (tmp_path / "plugins" / "foo-c").mkdir()
+    shown = ["plugins/foo-a/plugin.json", "plugins/foo-b/plugin.json"]
+    monkeypatch.chdir(tmp_path)
+    for spec in (PATTERN, f"{PATTERN}={tmp_path.as_posix()}/{PATTERN}"):
+        assert main(["prepare", "category-x", "--deny", "bad-lib", spec]) == 0
+        assert json.loads(capsys.readouterr().out)["files_scanned"] == shown
+        assert main(["prepare", "versions", "--target", "1.0.0", spec]) == 0
+        assert [e["file"] for e in json.loads(capsys.readouterr().out)["files"]] == shown
+    for command in (["category-x", "--deny", "bad-lib"], ["versions", "--target", "1.0.0"]):
+        assert main(["prepare", *command, "other/<name>/plugin.json"]) == 2
+        assert "no file matches other/<name>/plugin.json" in capsys.readouterr().out
+
+
+def test_next_dev_version_takes_a_file_a_pattern_stands_for() -> None:
+    files = ["plugins/foo-a/plugin.json", "plugins/bar-a/plugin.json"]
+    out = next_dev_version.next_versions("1.0.0", ["pyproject.toml", PATTERN], files)
+    assert out["not_configured"] == ["plugins/bar-a/plugin.json"]
+
+
 def test_versions_dynamic_and_entity_guard(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\ndynamic = ["version"]\n')
     (tmp_path / "pom.xml").write_text('<!DOCTYPE x [<!ENTITY a "b">]><project/>')
@@ -1215,6 +1368,53 @@ def test_archive_review_symlink_chains_and_relays() -> None:
         {"link": "docs/link", "target": "../.claude/skills/a", "via": ".claude/skills/a"}
     ]
     assert out["stripped_symlink_targets"] == [{"link": "docs/link", "target": "../.claude/skills/a"}]
+
+
+def test_prep_pr_and_post_pr_take_the_changed_files_a_pattern_stands_for() -> None:
+    changed = ["setup.cfg", "plugins/foo-a/plugin.json", "plugins/foo-b/plugin.json"]
+    stray = "plugins/bar-a/plugin.json"
+    listed = "Files updated:\n- setup.cfg\n- plugins/foo-a/plugin.json\n- plugins/foo-b/plugin.json\n`"
+    out = prep.prep_pr(
+        version="1.0.0",
+        product_name="Apache Foo",
+        manifests=["setup.cfg", PATTERN],
+        current_version="1.0.0.dev0",
+        log=_log(),
+        previous_tag=None,
+        files=[*changed, stray],
+        archive_mode="drift",
+    )
+    assert out["files_in_scope"] == changed and out["scope_violations"] == [stray]
+    assert listed in out["pr_body"]
+    nxt = next_dev_version.next_versions("1.0.0", ["setup.cfg", PATTERN])
+    out = prep.post_pr(nxt, product_name="Apache Foo", files=[*changed, stray], next_version="1.1.0.dev0")
+    assert out["files_in_scope"] == changed and out["scope_violations"] == [stray]
+    assert listed in out["pr_body"]
+
+
+def test_scope_reads_a_pattern_only_in_a_version_manifest() -> None:
+    out = prep.prep_pr(
+        version="1.0.0",
+        product_name="Apache Foo",
+        manifests=["setup.cfg"],
+        current_version="1.0.0.dev0",
+        log=_log(),
+        previous_tag=None,
+        files=["setup.cfg", "docs/release-build.md"],
+        archive_mode="drift",
+        archive_review="confirmed-existing",
+    )
+    assert out["scope_violations"] == ["docs/release-build.md"]
+
+
+def test_archive_review_protects_a_manifest_a_pattern_stands_for() -> None:
+    out = archive.review(
+        [*TRACKED, "plugins/foo-a/plugin.json"],
+        gitattributes="/plugins/foo-a/plugin.json export-ignore\n",
+        manifests={PATTERN},
+        refs={},
+    )
+    assert [v["entry"] for v in out["violations"]] == ["/plugins/foo-a/plugin.json"]
 
 
 def test_archive_review_drift_surfaces_new_exclude_entries() -> None:

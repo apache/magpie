@@ -127,8 +127,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -232,6 +232,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
   [`<project-config>/issue-tracker-config.md`](../../../magpie-setup/templates/issue-tracker-config.md).
 - **Tracker comment-write access** for the apply phase; the skill stops
   before any apply if write credentials are missing.
+  GitHub writes need an approved vetted-ops policy.
 - **`<project-config>/project.md`** / **`<project-config>/issue-tracker-config.md`**
   populated — identifiers, `upstream_repo`, `upstream_default_branch`,
   mailing-list addresses, tracker URL, project key, auth model.
@@ -294,29 +295,29 @@ Stale sweep — thresholds: warn after <warn_days> d, close after <close_days> d
 
 ## Step 1 — Fetch candidate pool
 
-Fetch all open issues that have had **no update activity** (new comments,
-label changes, milestone changes, status changes, body edits) in the last
-`warn_days` days. The query depends on the tracker type:
+Fetch all open issues with **no update activity** (comments, or label,
+milestone, status or body changes) in the last `warn_days` days:
 
 | Tracker | Query pattern |
 |---|---|
-| GitHub Issues | `gh issue list --repo <upstream> --state open --json number,title,updatedAt,createdAt,labels,comments --limit 500` |
-| JIRA | JQL: `project = <issue-tracker-project> AND status != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
+| GitHub Issues | `gh issue list --repo <upstream> --state open --search "updated:<=YYYY-MM-DD sort:updated-asc" --json number,title,updatedAt,createdAt,labels,comments --limit 1000` |
+| JIRA | JQL: `project = <issue-tracker-project> AND statusCategory != Done AND updated <= -<warn_days>d ORDER BY updated ASC` |
 | Other | Project-specific query from `<project-config>/issue-tracker-config.md` |
 
-After the fetch, apply any label or component filter from the selector.
+The GitHub date is today minus `warn_days`, in UTC. At 1000 results,
+call the pool partial.
+
+Unless given issue numbers, drop issues with an `exclude_labels` label,
+then apply the selector's filter, else `default_component_filter`.
 
 **Echo the candidate list back to the user** and ask for confirmation
-before proceeding to Step 2. The confirmation message must include:
+before Step 2, including:
 
 - The total count of candidates.
 - The threshold pair in use.
 - The breakdown: N candidates past `close_days`, M between `warn_days`
   and `close_days`.
 - A prompt: `Proceed with sweep? [yes / cap-to-<N>:20 / cancel]`.
-
-This catches an overly broad pool and lets the maintainer reduce scope
-before the per-issue work starts.
 
 **Cap at 50 per session.** If the pool exceeds 50, tell the user and ask
 them to narrow with `stale component:`, `stale label:`, or

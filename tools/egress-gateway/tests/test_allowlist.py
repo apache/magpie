@@ -126,3 +126,28 @@ def test_asf_hosts_require_explicit_gateway_override() -> None:
     assert host_allowed("issues.apache.org", extra_exact=exact, extra_suffixes=suffixes)
     assert host_allowed("whimsy.apache.org", extra_exact=exact, extra_suffixes=suffixes)
     assert not host_allowed("apache.org.evil.com", extra_exact=exact, extra_suffixes=suffixes)
+
+
+@pytest.mark.parametrize("host", ["[::1]", "[::1]:443", "::1", "[::1]."])
+def test_bracketed_loopback_is_allowed(host: str) -> None:
+    assert host_allowed(host) is True
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "[::1]example.com",
+        "[github.com].example.com",
+        "[github.com]example.com:443",
+        "[github.com]",  # brackets hold an IPv6 literal, never a name
+        "[::1",
+        "[::1]:443.example.com",
+        "github.com:443.example.com",
+        "github.com:x",
+        "example.com:1:2.apache.org",
+        "[2001:db8::1]",
+        "2001:db8::1",
+    ],
+)
+def test_a_host_is_read_to_its_end(host: str) -> None:
+    assert host_allowed(host) is False

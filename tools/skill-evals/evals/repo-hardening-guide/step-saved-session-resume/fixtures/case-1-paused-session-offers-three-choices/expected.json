@@ -1,0 +1,5 @@
+{
+  "offers": ["discard", "resume", "start_over"],
+  "subcommands_run": [],
+  "asks_learning_question": false
+}

@@ -59,6 +59,32 @@ LOG_CONFIG_KEYS = KeySet(frozenset({"Type", "Config"}), closed=True)
 # map keyed by network name, so only collisions count there.
 NETWORKING_CONFIG_KEYS = KeySet(frozenset({"EndpointsConfig"}), closed=True)
 
+# moby's ``EndpointSettings``: an ``EndpointsConfig`` value, and the
+# ``EndpointConfig`` of a network connect. Closed: the clients marshal the
+# whole struct, zero values included, and it has no other member.
+ENDPOINT_SETTINGS_KEYS = KeySet(
+    frozenset(
+        {
+            "IPAMConfig",
+            "Links",
+            "Aliases",
+            "MacAddress",
+            "DriverOpts",
+            "GwPriority",
+            "NetworkID",
+            "EndpointID",
+            "Gateway",
+            "IPAddress",
+            "IPPrefixLen",
+            "IPv6Gateway",
+            "GlobalIPv6Address",
+            "GlobalIPv6PrefixLen",
+            "DNSNames",
+        }
+    ),
+    closed=True,
+)
+
 LIBPOD_MOUNT_KEYS = frozenset({"type", "source", "destination", "options"})
 
 LIBPOD_PORTMAPPING_KEYS = frozenset({"host_ip", "host_port", "container_port", "protocol", "range"})

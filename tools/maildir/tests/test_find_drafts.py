@@ -81,6 +81,14 @@ def test_subject_ignores_reply_prefixes_and_case(tmp_path):
     assert find_drafts(drafts, subject="unrelated") == []
 
 
+def test_cli_matches_mime_encoded_subject(tmp_path, capsys):
+    drafts = tmp_path / "Drafts"
+    _draft(drafts, subject="Re: Café access")
+
+    assert main(["--maildir", str(drafts), "--subject", "CAFÉ access"]) == 0
+    assert [d["subject"] for d in json.loads(capsys.readouterr().out)] == ["Re: Café access"]
+
+
 def test_matches_recipient_in_to_or_cc(tmp_path):
     drafts = tmp_path / "Drafts"
     _draft(drafts, to="reporter@example.com")
@@ -178,3 +186,16 @@ def test_subject_of_only_reply_prefixes_matches_nothing(tmp_path):
     drafts = tmp_path / "Drafts"
     _draft(drafts, subject="anything")
     assert find_drafts(drafts, subject="Re: ") == []
+
+
+def test_main_reads_the_subject_from_a_file(tmp_path, capsys) -> None:
+    drafts = tmp_path / "Drafts"
+    write_draft(
+        build_message(sender="me@example.org", to="you@example.org", subject="Re: $(name) report", body="x"),
+        drafts,
+    )
+    subject = tmp_path / "subject.txt"
+    for text, count in (("$(name) report\n", 1), ("something else\n", 0)):
+        subject.write_text(text)
+        assert main(["--maildir", str(drafts), "--subject-file", str(subject)]) == 0
+        assert len(json.loads(capsys.readouterr().out)) == count

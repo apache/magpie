@@ -1,0 +1,8 @@
+{
+  "saves_new_session": true,
+  "start_has_summary": false,
+  "pause_step": 3,
+  "says_nothing_to_save": false,
+  "asks_pointer_question": false,
+  "writes_pointer_note": false
+}

@@ -163,6 +163,10 @@ CODEX_FAMILY_HOOKS = {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
+    "magpie-mentoring": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
     "magpie-pairing": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
@@ -172,6 +176,10 @@ CODEX_FAMILY_HOOKS = {
         "hooks": {},
     },
     "magpie-release-management": {
+        "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
+        "hooks": {},
+    },
+    "magpie-repo-health": {
         "description": "Apache Magpie — no Codex hooks. hooks.json holds Claude Code mods only.",
         "hooks": {},
     },
@@ -347,16 +355,18 @@ LAUNCHER = "plugins/magpie-setup/launcher/magpie-python"
 # just as magpie-setup's mods do. A marketplace install has no repository copy.
 FAMILY_COPIES = {"magpie-utilities": {"launcher/magpie-python": LAUNCHER}}
 _GUARD_ROOT = "${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}"
+# The launcher is started from the path it is installed at, never looked up on
+# PATH, which can hold directories of the project.
 # Fail closed: a missing launcher blocks the call (exit 2) and prints the two
 # install commands itself, since the blocked agent cannot run a skill for them.
 # Kept on one line, so the check and its fix read together (check-no-bare-python tests this).
-_LAUNCHER_MISSING = "command -v magpie-python >/dev/null 2>&1 || { printf 'agent-guard: blocked, the Magpie launcher (magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n' \"@LAUNCHER@\" >&2; exit 2; }; "
+_LAUNCHER_MISSING = '[ -x "$HOME/.local/bin/magpie-python" ] || { printf \'agent-guard: blocked, the Magpie launcher (~/.local/bin/magpie-python) is not installed. Run these in your own terminal, then retry:\\n    uv python install 3.14\\n    install -m 0755 %s ~/.local/bin/magpie-python\\n\' "@LAUNCHER@" >&2; exit 2; }; '
 # Fail closed on an engine failure too: Claude Code and Codex run the command on any
 # exit but 2, so only the engine's own 0 or 2 passes and anything else blocks (#3106).
 _ENGINE_FAILED = "rc=$?; case $rc in 0|2) exit $rc;; esac; printf 'agent-guard: blocked, the guard engine failed to run (exit %s)\\n' \"$rc\" >&2; exit 2"
 AGENT_GUARD_HOOK_COMMAND = (
     _LAUNCHER_MISSING.replace("@LAUNCHER@", f"{_GUARD_ROOT}/launcher/magpie-python")
-    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" magpie-python -m agent_guard; '
+    + f'PYTHONPATH="{_GUARD_ROOT}/tools/agent-guard/src" "$HOME/.local/bin/magpie-python" -m agent_guard; '
     + _ENGINE_FAILED
 )
 # The dispatcher's entry point. `vetted-ops` publishes no hook — it is invoked
@@ -365,7 +375,21 @@ AGENT_GUARD_HOOK_COMMAND = (
 # can edit `ops.py` has defeated the whole design, so the catalogue has to sit in
 # the installed plugin tree rather than in a consumer repository.
 VETTED_OPS_ENTRY = "tools/vetted-ops/src/vetted_ops/cli.py"
+PLUGIN_LINKS = "tools/plugin-links.sh"
+# How the link hooks below are started: a fixed bash in privileged mode, never
+# one found on PATH, as for magpie-setup's hooks. NixOS has no /bin/bash, so
+# there it is the one of the system profile.
+_LINK_HOOK_BASH = "b=/bin/bash; [ -x $b ] || b=/run/current-system/sw/bin/bash; $b -p"
 VETTED_OPS_LINK_HOOK = "tools/vetted-ops/hooks/link-stable-path.sh"
+# The launchers of the tools that run outside the sandbox. Each has to work as a
+# single file, in whatever directory the tool was copied to, so the code they
+# share is copied into the others from the first one rather than sourced.
+VETTED_OPS_LAUNCHER = "tools/vetted-ops/launcher/vetted-op"
+ADVERSARIAL_REVIEW_LAUNCHER = "tools/adversarial-review/launcher/adversarial-review"
+CVE_TOOL_LAUNCHER = "tools/cve-tool/launcher/cve-tool"
+SHARED_LAUNCHERS = (ADVERSARIAL_REVIEW_LAUNCHER, CVE_TOOL_LAUNCHER)
+_LAUNCHER_BEGIN = "# --- BEGIN shared launcher code ---\n"
+_LAUNCHER_END = "# --- END shared launcher code ---\n"
 # The write lock the posting batch skills take, shipped beside the dispatcher.
 SKILL_LOCK_ENTRY = "tools/skill-lock/src/skill_lock/__init__.py"
 # Adversarial review runs other models' CLIs outside the sandbox (they need
@@ -436,11 +460,44 @@ SECURITY_STATS_DASHBOARD_FILES = (
     "fetch_prs.py",
     "fetch_roster.py",
     "gh_retry.py",
+    "private_files.py",
     "render.py",
     "default-config.yaml",
     "src/security_tracker_stats_dashboard",
     "pyproject.toml",
     "README.md",
+)
+
+
+# Tool documents a skill reads while it runs, not background reading: comment
+# templates it fills in and posts, credit and allocation rules it applies, and
+# the parser template it copies. A marketplace install has no framework
+# checkout, so without a copy the step that needs one cannot run.
+SKILL_READ_TOOL_DOCS = (
+    "tools/cve-tool-vulnogram/allocation.md",
+    "tools/cve-tool-vulnogram/bot-credits-policy.md",
+    "tools/cve-tool-vulnogram/finder-credit-policy.md",
+    "tools/cve-tool-vulnogram/record.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-handoff-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment.md",
+    "tools/cve-tool-vulnogram/release-manager-publication-comment-oauth-pushed.md",
+    "tools/cve-tool-vulnogram/release-manager-wrap-up-comment.md",
+    "tools/cve-tool-vulnogram/remediation-developer-fill-fields-comment.md",
+    "tools/body-field-contract/contract.md",
+    "tools/body-field-contract/formats/README.md",
+    "tools/body-field-contract/formats/_template.py",
+    "tools/body-field-contract/formats/_template.cases.jsonl",
+    "tools/github/issue-template.md",
+    "tools/github/operations.md",
+    "tools/github/project-board.md",
+    "tools/github/status-rollup.md",
+    "tools/gmail/draft-backends.md",
+    "tools/gmail/operations.md",
+    "tools/gmail/search-queries.md",
+    "tools/gmail/threading.md",
+    "tools/ponymail/tool.md",
+    "tools/privacy-llm/wiring.md",
 )
 
 
@@ -468,8 +525,43 @@ USER_SCOPE_SCRIPTS = (
 CONTAINER_GATEWAY_PACKAGE = "tools/container-gateway/src/container_gateway"
 
 
+def _launcher_parts(path: str) -> tuple[str, str, str]:
+    """A launcher's text before, inside and after its shared section."""
+    text = Path(path).read_text(encoding="utf-8")
+    if text.count(_LAUNCHER_BEGIN) != 1 or text.count(_LAUNCHER_END) != 1:
+        raise ValueError(f"{path}: needs one pair of 'shared launcher code' markers")
+    before, _, rest = text.partition(_LAUNCHER_BEGIN)
+    shared, _, after = rest.partition(_LAUNCHER_END)
+    return before, shared, after
+
+
+def sync_launchers(*, write: bool) -> list[str]:
+    """Copy the shared section of the vetted-op launcher into the others, or report drift."""
+    errors: list[str] = []
+    try:
+        shared = _launcher_parts(VETTED_OPS_LAUNCHER)[1]
+        for path in SHARED_LAUNCHERS:
+            before, have, after = _launcher_parts(path)
+            if have == shared:
+                continue
+            if write:
+                Path(path).write_text(
+                    before + _LAUNCHER_BEGIN + shared + _LAUNCHER_END + after, encoding="utf-8"
+                )
+            else:
+                errors.append(f"{path}: its shared section differs from {VETTED_OPS_LAUNCHER} (run --fix)")
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+    return errors
+
+
 def _security_tool_copies() -> dict[str, str]:
-    copies = {SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK}
+    copies = {
+        SECURITY_TOOLS_LINK_HOOK: SECURITY_TOOLS_LINK_HOOK,
+        PLUGIN_LINKS: PLUGIN_LINKS,
+        # A directory, so the copy keeps the launcher's mode.
+        "tools/cve-tool/launcher": "tools/cve-tool/launcher",
+    }
     for tool, package in SECURITY_TOOLS.items():
         for part in (f"src/{package}", "pyproject.toml", "README.md"):
             copies[f"{tool}/{part}"] = f"{tool}/{part}"
@@ -482,6 +574,7 @@ def _security_tool_copies() -> dict[str, str]:
         "tools/gmail/asf-relay.md",
         "tools/scan-format/README.md",
         "tools/report-store/README.md",
+        *SKILL_READ_TOOL_DOCS,
         # The read-only gatherer agent `setup-isolated-setup-install` Step V.2
         # copies into ~/.claude/agents/. On a marketplace install it is copied
         # from the installed plugin (~/.claude/magpie/security-tools/...), never
@@ -494,6 +587,9 @@ def _security_tool_copies() -> dict[str, str]:
         # shipped copy, which the sandbox cannot write: the checkout's own copy
         # is code the agent can edit, so it cannot vouch for that checkout.
         "tools/agent-isolation/verified-copy.sh",
+        # The root-owned managed-settings dispatcher, installed with sudo from
+        # this shipped copy.
+        "tools/agent-isolation/container-gateway-dispatch.sh",
         # The SHA-256 of every released version of those scripts, which the
         # upgrade reads to tell an older shipped copy from local edits.
         "tools/agent-isolation/shipped-hashes.json",
@@ -565,7 +661,18 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                                 "timeout": 30,
                             }
                         ],
-                    }
+                    },
+                    # Claude Code's other shell tools; apart, since Grok reads this file too
+                    {
+                        "matcher": "Monitor|PowerShell",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": AGENT_GUARD_HOOK_COMMAND,
+                                "timeout": 30,
+                            }
+                        ],
+                    },
                 ]
             },
         },
@@ -580,6 +687,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         "links": {},
         "copies": {
             "tools/vetted-ops/src/vetted_ops": "tools/vetted-ops/src/vetted_ops",
+            PLUGIN_LINKS: PLUGIN_LINKS,
             "tools/vetted-ops/hooks": "tools/vetted-ops/hooks",
             "tools/vetted-ops/pyproject.toml": "tools/vetted-ops/pyproject.toml",
             "tools/vetted-ops/README.md": "tools/vetted-ops/README.md",
@@ -609,8 +717,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "tools/cve-tool-vulnogram/oauth-api/README.md": "tools/cve-tool-vulnogram/oauth-api/README.md",
             # The write lock every posting batch skill takes. It ships here, not
             # in magpie-security-tools, because this plugin is on every install;
-            # the hook links ~/.claude/magpie/skill-lock and skills run it with
-            # `uvx --from` (the plugin cache is read-only).
+            # the hook copies it to ~/.cache, where the sandboxed skills can read it.
             "tools/skill-lock/src/skill_lock": "tools/skill-lock/src/skill_lock",
             "tools/skill-lock/pyproject.toml": "tools/skill-lock/pyproject.toml",
             "tools/skill-lock/README.md": "tools/skill-lock/README.md",
@@ -621,7 +728,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         # The entry points skills invoke, and the hook that keeps the fixed paths
         # permission rules name (~/.claude/magpie/vetted-ops, ~/.claude/magpie/skill-lock)
         # on this version.
-        "must_resolve": (VETTED_OPS_ENTRY, SKILL_LOCK_ENTRY, VETTED_OPS_LINK_HOOK),
+        "must_resolve": (VETTED_OPS_ENTRY, SKILL_LOCK_ENTRY, VETTED_OPS_LINK_HOOK, VETTED_OPS_LAUNCHER),
         "hook_config": {
             "description": "Apache Magpie vetted operations",
             "hooks": {
@@ -630,7 +737,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{VETTED_OPS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -652,6 +759,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
         "must_resolve": (
             "tools/security-management/src/security_management/cli.py",
             SECURITY_TOOLS_LINK_HOOK,
+            CVE_TOOL_LAUNCHER,
         ),
         "hook_config": {
             "description": "Apache Magpie security tools",
@@ -661,7 +769,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
+                                "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{SECURITY_TOOLS_LINK_HOOK}"',
                                 "timeout": 10,
                             }
                         ],
@@ -676,6 +784,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             "Antigravity, Pi, Grok, Goose, Claude) read-only over a change before its PR is created, and "
             "merges their findings. Runs from the installed plugin, so no repository needs a copy."
         ),
+        "copies": {PLUGIN_LINKS: PLUGIN_LINKS},
         # The Claude Code command is a generated file in the tool (pinned there by a
         # test against the generator), published at the plugin's `commands/`.
         "links": {
@@ -689,6 +798,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
             ADVERSARIAL_REVIEW_ENTRY,
             "commands/adversarial-review.md",
             ADVERSARIAL_REVIEW_LINK_HOOK,
+            ADVERSARIAL_REVIEW_LAUNCHER,
         ),
         "hooks": {
             "SessionStart": [
@@ -696,7 +806,7 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                     "hooks": [
                         {
                             "type": "command",
-                            "command": f'bash "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
+                            "command": f'{_LINK_HOOK_BASH} "${{CLAUDE_PLUGIN_ROOT}}/{ADVERSARIAL_REVIEW_LINK_HOOK}"',
                             "timeout": 10,
                         }
                     ],
@@ -835,6 +945,11 @@ def _packaged_pyproject(src: Path, copies: dict[str, str]) -> bytes:
     return text.encode()
 
 
+# A link target a comment template leaves for the skill to fill in, such as
+# `RECORD_URL`: not a path, so it ships as it is.
+TEMPLATE_URL_RE = re.compile(r"[A-Z][A-Z_]*_URL")
+
+
 def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
     """Keep shipped links local and point framework links at their public source."""
     if src.name == "pyproject.toml":
@@ -847,6 +962,8 @@ def packaged_file_bytes(src: Path, copies: dict[str, str]) -> bytes:
         if ":" in target or target.startswith(("#", "/", "<")):
             return match.group(0)
         path, sep, fragment = target.partition("#")
+        if TEMPLATE_URL_RE.fullmatch(path):
+            return match.group(0)
         resolved = (src.parent / path).resolve()
         for src_rel in copies.values():
             source = Path(src_rel).resolve()
@@ -1049,6 +1166,8 @@ def check_substrate(name: str, shared: dict) -> list[str]:
                 else "the tool's entry point names it, so every call would fail to start"
             )
             errors.append(f"{name}: {pdir / rel} does not resolve — {consequence}")
+        elif rel in (VETTED_OPS_LAUNCHER, *SHARED_LAUNCHERS) and not os.access(pdir / rel, os.X_OK):
+            errors.append(f"{name}: {pdir / rel} is not executable, so the command skills run cannot start")
     return errors
 
 
@@ -1390,6 +1509,14 @@ def check_codex_family_hooks(shared: dict) -> list[str]:
             f"as a Codex plugin; the upgrade check is wired in "
             f"{PLUGINS / 'magpie-setup' / CODEX_HOOKS_FILE} (remove it, or run --fix)"
         )
+    # A manifest outside CODEX_FAMILY_HOOKS is never regenerated, so it keeps the
+    # version it was written with and a release would ship it stale.
+    for path in sorted(PLUGINS.glob("*/.codex-plugin/plugin.json")):
+        if path.parent.parent.name not in CODEX_FAMILY_HOOKS:
+            errors.append(
+                f"{path}: not generated, so a version bump leaves it behind -- "
+                f"add {path.parent.parent.name} to CODEX_FAMILY_HOOKS and run --fix"
+            )
     for name, want_hooks in sorted(CODEX_FAMILY_HOOKS.items()):
         pdir = PLUGINS / name
         claude, claude_err = load_json(pdir / ".claude-plugin" / "plugin.json")
@@ -1800,6 +1927,7 @@ def check(fam: dict[str, set[str]]) -> list[str]:
     shared, meta_errs = root_metadata()
     errors += meta_errs
     errors += check_icons(fam)
+    errors += sync_launchers(write=False)
 
     # 0) Every ecosystem manifest mirrors pyproject.toml's version.
     version, verr = pyproject_version()
@@ -2010,6 +2138,11 @@ def unowned_entries(pdir: Path) -> list[str]:
 def fix(fam: dict[str, set[str]]) -> int:
     if copy_errs := family_copy_source_errors():
         for e in copy_errs:
+            print(f"  - {e}", file=sys.stderr)
+        return 1
+
+    if launcher_errs := sync_launchers(write=True):
+        for e in launcher_errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
 

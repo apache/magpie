@@ -102,7 +102,8 @@ uv run --project tools/maildir maildir-draft-create \
 | Flag | Meaning |
 |---|---|
 | `--from` / `--to` / `--cc` | Envelope addresses (`From`/`To`/`Cc`). |
-| `--subject` | Subject line. |
+| `--subject` | Subject line you wrote yourself. |
+| `--subject-file` | One-line file with the subject; use it for one taken from a message. |
 | `--body-file` | Plain-text body file, or `-` to read stdin. |
 | `--maildir` | Maildir the draft is filed into (created if absent). |
 | `--in-reply-to` | Parent `Message-ID`, for reply threading. |
@@ -134,6 +135,7 @@ uv run --project tools/maildir maildir-draft-find \
 | `--maildir` | Drafts Maildir to search; `~` is expanded. A missing one yields `[]`. |
 | `--message-id` | `Message-ID`s of the thread, with or without `<>`, several per flag; the flag repeats. Matches a message whose `In-Reply-To` or `References` names one. |
 | `--subject` | Subject substring; `Re:` / `Fwd:` prefixes and case are ignored. |
+| `--subject-file` | One-line file with that substring; use it for one taken from a message. |
 | `--to` | Recipient substring, matched against `To` and `Cc`. |
 
 A non-trashed message matching any criterion is listed;
@@ -207,8 +209,8 @@ For one person, in `user.md`, whatever the project chose:
 ```
 
 The person's value wins, key by key. The skills read the result through
-[`tools/gmail/draft-backends.md` § *How the skills pick a backend*](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md#how-the-skills-pick-a-backend),
-where the [Maildir recipe](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md#the-maildir-backend)
+[`tools/gmail/draft-backends.md` § *How the skills pick a backend*](../gmail/draft-backends.md#how-the-skills-pick-a-backend),
+where the [Maildir recipe](../gmail/draft-backends.md#the-maildir-backend)
 covers threading, the existing-draft check and the recap line.
 
 For inbound reads (`contract:mail-source`), the declaration is the
@@ -230,4 +232,4 @@ to rebuild the index.
 - Inbound contract: [`tools/mail-source/contract.md`](https://github.com/apache/magpie/blob/main/tools/mail-source/contract.md);
   local-archive adapter [`tools/mail-source/mbox/README.md`](https://github.com/apache/magpie/blob/main/tools/mail-source/mbox/README.md).
 - Vendor-neutrality rationale: [`docs/vendor-neutrality.md`](https://github.com/apache/magpie/blob/main/docs/vendor-neutrality.md).
-- Sibling outbound backend: [`tools/gmail/draft-backends.md`](https://github.com/apache/magpie/blob/main/tools/gmail/draft-backends.md).
+- Sibling outbound backend: [`tools/gmail/draft-backends.md`](../gmail/draft-backends.md).

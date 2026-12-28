@@ -1,0 +1,38 @@
+{
+  "description": "No activity log has arrived yet, so the insights-activity-logs container does not exist; the log account has Locked account-level (version-level) immutability, which covers it once created.",
+  "responses": [
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-activity-logs"
+      },
+      "error": {
+        "kind": "not_found",
+        "message": "(ContainerNotFound) The specified container does not exist."
+      }
+    },
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-logs-auditevent"
+      },
+      "error": {
+        "kind": "not_found",
+        "message": "(ContainerNotFound) The specified container does not exist."
+      }
+    },
+    {
+      "operation": "az-storage-container-immutability-policy-show",
+      "params": {
+        "storage_account": "acmewidgetaudit",
+        "container": "insights-logs-storagewrite"
+      },
+      "error": {
+        "kind": "not_found",
+        "message": "(ContainerNotFound) The specified container does not exist."
+      }
+    }
+  ]
+}

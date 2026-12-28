@@ -12,7 +12,7 @@ Companion to [`SKILL.md`](SKILL.md). Field list for classification and per-track
 | Tracker | Query pattern |
 |---|---|
 | GitHub Issues | `gh issue list --repo <upstream> --state open --json number,title,createdAt,updatedAt,labels,comments,assignees,milestone --limit 1000` |
-| JIRA | JQL: `project = <issue-tracker-project> AND status != Done ORDER BY created DESC` with the fields above |
+| JIRA | JQL: `project = <issue-tracker-project> AND statusCategory != Done ORDER BY created DESC` with the fields above |
 | Other | Project-specific query from `<project-config>/issue-tracker-config.md` |
 
 Also fetch issues closed in the last `since:` window (default: 7 days)
@@ -20,7 +20,10 @@ for the closed-this-week count:
 
 | Tracker | Query pattern |
 |---|---|
-| GitHub Issues | `gh issue list --repo <upstream> --state closed --json number,closedAt,labels --limit 200` filtered to `closedAt >= since` |
-| JIRA | JQL: `project = <issue-tracker-project> AND status = Done AND updated >= -7d` |
+| GitHub Issues | `gh issue list --repo <upstream> --state closed --search "closed:>=YYYY-MM-DD" --json number,closedAt,labels --limit 1000`, with the `since:` date in UTC |
+| JIRA | JQL: `project = <issue-tracker-project> AND statusCategory = Done AND resolved >= -7d` |
+
+JIRA issues closed without a resolution date are not in this count.
 
 Paginate until exhausted. Batch size of 100 is safe.
+If a `gh issue list` returns exactly `--limit` issues, report the count as partial.

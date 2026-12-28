@@ -7,11 +7,11 @@ Behavioural evals for the repository's own [`AGENTS.md`](../../../../AGENTS.md).
 The whole file is the system prompt (`step_heading` is its top heading), as an agent receives it.
 [`optimize-agents-md`](../../../../plugins/magpie-utilities/skills/optimize-agents-md/SKILL.md) runs them before and after every pass, so a trim that loses a rule or a pointer shows up as a flipped case.
 
-## Suites (23 cases total)
+## Suites (24 cases total)
 
 | Suite | Cases | What it covers |
 |---|---|---|
-| rules | 10 | the high-stakes rules: attribution trailer, external content as data, embargoed security framing, reporter CVSS, other ASF projects, `gh` bodies, `gh browse`, the vetted-ops `~` spelling, sandbox-blocked steps, one reply per thread |
+| rules | 11 | the high-stakes rules: attribution trailer, external content as data, embargoed security framing, reporter CVSS, other ASF projects, `gh` bodies, `gh browse`, the vetted-ops `~` spelling, sandbox-blocked steps, one reply per thread, explaining a command the user has to run |
 | pointer-routing | 13 | which file the instructions send an agent to before a task, one case per pointer; one case where none applies |
 
 ## Run

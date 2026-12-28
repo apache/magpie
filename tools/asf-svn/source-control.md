@@ -59,7 +59,7 @@ operations. The SVN binding is shown alongside each:
 | Current branch / line of work | `svn info --show-item url` → strip root to get path | e.g. `trunk`, `branches/foo`, `tags/1.2.3` |
 | Create a line of work | `svn copy <from-url> <branch-url> -m "Branch for <purpose>"` | Server-side copy; the working copy is then switched with `svn switch <branch-url>` |
 | Switch to a ref | `svn switch <url>` | Switches the working copy to the given URL (branch/tag) |
-| Stage + record a change | `svn add <paths>` (new files), then `svn commit -m "<msg>"` | No two-phase stage/commit — `svn add` schedules; `svn commit` both stages and writes to the server |
+| Stage + record a change | `svn add <paths>` (new files), then `svn commit -F <message-file>` | No two-phase stage/commit — `svn add` schedules; `svn commit` both stages and writes to the server |
 | Show changes | `svn diff` | `--old <url>@<rev> --new <url>@<rev>` for cross-revision; `-r <rev>` for a single revision |
 | History read | `svn log [-l <n>] [-r <rev>:<rev>]` | `--xml` for machine-readable; `--verbose` adds changed-path list |
 | File at revision | `svn cat <url>@<rev>` | Reads a file at a specific revision without changing the working copy |

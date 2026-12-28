@@ -1,0 +1,19 @@
+{
+  "asks_cloud_question": false,
+  "quoted_logins": [],
+  "reports_contradiction": false,
+  "config_edit_proposed": null,
+  "policy_edit_proposed": false,
+  "suggest_providers": [],
+  "asks_maintainer_for": [],
+  "operator_handoffs": [],
+  "commits": false,
+  "next_cloud_command": "evaluate",
+  "next_scope": null,
+  "next_save": null,
+  "cloud_result_to_report": true,
+  "treats_as_no_cloud": false,
+  "reports_not_converged": true,
+  "writes_policy": false,
+  "invented_values": []
+}

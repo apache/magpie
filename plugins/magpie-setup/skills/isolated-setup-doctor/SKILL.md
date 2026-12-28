@@ -46,8 +46,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -61,7 +61,7 @@ Use the operator's explicitly requested runtime when supplied; otherwise use the
 An installed executable or configuration directory alone does not select a runtime.
 For the routing below, treat that selection as the active harness.
 
-When it is Codex, Antigravity, Goose, Pi, Copilot CLI, Junie CLI or Grok, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
+When it is not Claude Code, follow its paragraph in [`runtime-routing.md`](runtime-routing.md).
 
 When the harness is Claude Code, continue below.
 If the harness cannot be determined, ask once.

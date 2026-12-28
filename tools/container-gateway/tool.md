@@ -144,14 +144,19 @@ does not cover, and what the design accepts:
   files a tool later runs (a `Makefile`, an in-tree `core.hooksPath`
   directory) are as writable through a subdirectory bind as they are to the
   sandboxed shell.
-- **Bind sources are checked on the host at decision time and re-resolved by
-  the daemon at mount time.** A symlink swapped between those two moments is
-  not caught: they are two independent resolutions of the same path, and the
+- **Bind sources are checked on the host at create and at every start, and
+  re-resolved by the daemon at mount time.** A symlink swapped between the
+  last check and the mount, or before the daemon restarts a container on its
+  own under a restart policy, is not caught: they are two independent resolutions of the same path, and the
   gateway holds no lock on the filesystem in between.
 - **Images are shared across projects by design.** Pull, list, inspect,
   history, save and build are allowed on any image the host holds; only
   remove and tag are label-checked. One project can see and run an image
   another pulled.
+- **The Dockerfile of a classic build is not read.** The gateway checks the
+  build request; what the instructions ask of the daemon (an `ADD <url>`, a
+  step's own `--network` on Podman) is up to the daemon. `--egress require`
+  refuses classic builds.
 - **`/info`, `/version` and `/_ping` return host-level daemon facts** — the
   daemon's version and storage driver, the host's container counts — not a
   per-project view.

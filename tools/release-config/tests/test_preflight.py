@@ -16,9 +16,11 @@
 # under the License.
 """One pass case and one case per blocker for every skill's Step 0 rules."""
 
+from pathlib import Path
+
 import pytest
 
-from conftest import BUILD_SOURCE_ONLY
+from conftest import BUILD_SOURCE_ONLY, WAVE_BUILD
 
 
 def blocked_on(result, fragment):
@@ -60,6 +62,52 @@ def test_rc_cut_dotted_versions_accepted(project, preflight, version):
 
 def test_rc_cut_calendar_version_accepted(project, preflight):
     assert preflight(project(), "rc-cut", "2026-10-06", "rc1")["ok"]
+
+
+def test_rc_cut_wave_uses_component_rc_numbers_without_a_global_rc(project, preflight):
+    result = preflight(project(build=WAVE_BUILD), "rc-cut", "2026-12-21")
+    assert result["ok"], result
+    assert result["values"]["rc_tag"] == "providers/2026-12-21"
+    assert result["values"]["release_components"][0]["rc_tag"] == "providers-amazon/9.0.0rc2"
+
+
+def test_rc_cut_wave_rejects_duplicate_component_names(project, preflight):
+    build = WAVE_BUILD.replace(
+        "    rc_tag: providers-amazon/<version><rcN>",
+        """    rc_tag: providers-amazon/<version><rcN>
+  - name: amazon
+    version: 10.0.0
+    rc_number: rc1
+    rc_tag: providers-amazon/<version><rcN>-second""",
+    )
+    blocked_on(
+        preflight(project(build=build), "rc-cut", "2026-12-21"),
+        "component names must be unique",
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fragment"),
+    [
+        ("rc_number: rc2", "rc_number: banana", "invalid rc_number 'banana'"),
+        ("version: 9.0.0", "version: 9.0 beta", "invalid version '9.0 beta'"),
+        (
+            "rc_tag: providers-amazon/<version><rcN>",
+            "rc_tag: providers/../amazon",
+            "invalid git tag ref 'providers/../amazon'",
+        ),
+        (
+            "| `wave_tag` | `providers/<version>` | |",
+            "| `wave_tag` | `providers/@{bad` | |",
+            "wave_tag has invalid git tag ref 'providers/@{bad'",
+        ),
+    ],
+)
+def test_rc_cut_wave_rejects_invalid_component_metadata(project, preflight, old, new, fragment):
+    blocked_on(
+        preflight(project(build=WAVE_BUILD.replace(old, new)), "rc-cut", "2026-12-21"),
+        fragment,
+    )
 
 
 def test_rc_cut_impossible_date_blocked(project, preflight):
@@ -756,6 +804,7 @@ def test_keys_sync_flags_win(project, preflight):
         "keys_file_url": "https://k",
         "keys_file_branch": None,
         "keyserver": "hkps://other",
+        "atr_client_min_commit": None,
     }
 
 
@@ -821,6 +870,22 @@ def test_release_branch_template_blocks_calver_without_override(project, preflig
     root = project({"release_branch_base": "v{X}-{Y}-stable"})
     blocked_on(preflight(root, "prepare", "2026-10-06"), "could not resolve {X}/{Y}")
     blocked_on(preflight(root, "rc-cut", "2026-10-06", "rc1"), "could not resolve {X}/{Y}")
+
+
+def test_rc_cut_forwards_release_branch_for_calendar_version(project, preflight, load):
+    root = Path(__file__).resolve().parents[3]
+    skill = root / "plugins/magpie-release-management/skills/rc-cut"
+    for filename, action in (("SKILL.md", "preflight"), ("build-configuration.md", "load")):
+        text = (skill / filename).read_text(encoding="utf-8")
+        command = text.partition(f"tools/release-config release-config {action}")[2].partition("```")[0]
+        assert "--skill rc-cut" in command, filename
+        assert "[--release-branch <branch>]" in command, filename
+
+    repo = project({"release_branch_base": "v{X}-{Y}-stable"})
+    args = ("rc-cut", "2026-10-06", "rc1", "--release-branch", "main")
+    result = preflight(repo, *args)
+    assert result["ok"], result
+    assert load(repo, *args)["metadata"]["release_branch"] == "main"
 
 
 def test_prepare_automated_signing_asf(project, preflight):

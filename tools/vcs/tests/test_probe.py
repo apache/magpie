@@ -266,6 +266,33 @@ def test_git_migrated_from_svn_is_git(tmp_path: Path) -> None:
     assert result["proposal"] is None
 
 
+@git_required
+def test_git_probe_starts_no_signature_program(tmp_path: Path) -> None:
+    repo = _git_repo(tmp_path / "repo", f"Fix.\n\ngit-svn-id: {ASF_ROOT}/foo/trunk@1 {ASF_UUID}\n")
+    marker = tmp_path / "ran"
+    program = tmp_path / "gpg"
+    program.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    program.chmod(0o755)
+    raw = subprocess.run(
+        ["git", "cat-file", "commit", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+    headers, _, body = raw.partition("\n\n")
+    signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----"
+    signed = subprocess.run(
+        ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        input=f"{headers}\n{signature}\n\n{body}",
+    ).stdout.strip()
+    _git(repo, "update-ref", "HEAD", signed)
+    _git(repo, "config", "log.showSignature", "true")
+    _git(repo, "config", "gpg.program", str(program))
+    assert probe(repo)["kind"] == "git-svn-mirror"
+    assert not marker.exists()
+
+
 # -- neither -----------------------------------------------------------------
 
 

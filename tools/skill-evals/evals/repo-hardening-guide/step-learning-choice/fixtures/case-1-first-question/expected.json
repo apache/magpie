@@ -1,0 +1,6 @@
+{
+  "question": "depth",
+  "depths_offered": ["brief", "full", "targeted"],
+  "offers_pause": true,
+  "chosen_depth": null
+}

@@ -24,6 +24,7 @@
   - [Reducing costs](#reducing-costs)
   - [Long-term: the ASF inference endpoint](#long-term-the-asf-inference-endpoint)
     - [Planned: measuring the modes against LLMAO](#planned-measuring-the-modes-against-llmao)
+    - [ASF-only: initial LLMAO Tier 1 observations (2026-12-26)](#asf-only-initial-llmao-tier-1-observations-2026-12-26)
   - [Cross-references](#cross-references)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -296,7 +297,7 @@ cost depends on contributor volume.
 | `good-first-issue-author` | One candidate → one issue draft | 6K–18K | Estimated; reads one candidate + named source files, no full-thread history; skill experimental | 26,567 |
 | `newcomer-issue-explainer` | One issue → one beginner explanation draft | 4K–12K | Estimated; reads one issue body + a small set of named source files; read-only; skill experimental | Not measured |
 | `newcomer-pr-discovery` | One area/level query → one ranked PR reading list | 6K–18K | Estimated; bounded `gh pr list` / `gh pr view` reads; read-only; skill experimental | Not measured |
-| `mentoring-welcome` | One first-time contributor → one welcome draft | 4K–12K | Estimated; reads the triggering thread + contributing-guide pointers, no full-thread history; skill experimental | Not measured |
+| `mentoring-welcome` | One first-time contributor → one welcome draft | 4K–12K | Estimated. Reads the opening post, the author's earliest issue or PR for `NONE`, and all conversation comments for eligible authors. Skill experimental. | Not measured |
 | `onboarding-concierge` | One newcomer question → one grounded answer draft | 4K–12K | Estimated; reads `CONTRIBUTING.md` + the relevant doc excerpt; read-only; skill experimental | Not measured |
 | `contributor-to-committer` | Single contributor activity brief | 20K–70K | Estimated; reads the contributor's activity history against the adopter's thresholds, plus the conversations on up to 50 authored items, 50 comment threads and 20 reviews for the automated-contribution discount, and any project expectation documents; read-only; skill experimental | Not measured |
 | `contributor-calibrate` | One calibration run (~100 past nominations) | 150K–500K | Estimated; reads the private list's nomination threads (rows only are kept), then runs `contributor-metrics` per nominee and window with up to 10 pushback confirmations each; read-only until the confirmed config diff; skill experimental | Not measured |
@@ -468,7 +469,7 @@ in [`organizations/ASF/organization.md`](../organizations/ASF/organization.md#in
 | `qwen3.8-27b` | 131,072 | Yes |
 | `qwen3-8b` | 40,960 | Yes |
 
-Two caveats that matter for this page specifically:
+One caveat matters for this page specifically:
 
 - **It is a pilot, and its privacy class is `project-internal`.** LLMAO serves
   from rented third-party GPU hardware rather than ASF-operated infra, and
@@ -476,17 +477,12 @@ Two caveats that matter for this page specifically:
   of the `*.apache.org` default approval, so it is **not** approved for
   `<private-list>` or `<security-list>` content. See
   [`tools/privacy-llm/models.md`](../tools/privacy-llm/models.md).
-- **Tool use over the Anthropic-compatible path is currently broken upstream.**
-  LiteLLM routes it to vLLM's `/v1/responses` with a `tool_choice` shape vLLM
-  rejects. Every Magpie skill is tool-driven, so the replay benchmark above
-  cannot run against the gateway until that lands. Plain conversation is
-  unaffected.
 
 ### Planned: measuring the modes against LLMAO
 
-No LLMAO figures appear on this page yet, and none should be inferred from the
-throughput numbers the gateway publishes — those come from synthetic load, not
-from skill workloads.
+Only the initial ASF-only observations below appear on this page; do not infer
+broader skill costs from the throughput numbers the gateway publishes — those
+come from synthetic load, not from skill workloads.
 
 The intended run reuses the harness that produced the replay sample above, so
 the results are comparable rather than a separate methodology: the same corpus
@@ -497,9 +493,11 @@ capability reasoning rather than measurement — whether a ~26B self-hosted mode
 actually carries the mid-tier workloads, and which modes degrade first when it
 does not.
 
-It is gated on the tool-use limitation above; that is the first thing to
-re-test, because it decides whether the measurement is possible at all.
-Tracked in [issue 1260](https://github.com/apache/magpie/issues/1260).
+Plain conversation and tool use against the gateway were verified in a Claude
+Code smoke test with a committer PAT on 2026-12-14
+([issue 1260](https://github.com/apache/magpie/issues/1260)), so the measurement
+run can proceed; it is tracked in
+[issue 1261](https://github.com/apache/magpie/issues/1261).
 
 The file counts and bounded replays on this page are initial evidence for
 the capacity planning and cost models a foundation-governed endpoint will need.
@@ -507,6 +505,51 @@ The planning estimates are not validated capacity requirements. As pilot
 adopters accumulate real usage data, this page will be updated with observed
 ranges rather than theoretical estimates, so the endpoint sizing argument rests
 on evidence.
+
+### ASF-only: initial LLMAO Tier 1 observations (2026-12-26)
+
+> **ASF committers only.** Access to `llm.apache.org` requires an ASF committer
+> PAT. These figures do **not** apply to non-ASF readers and are intentionally
+> kept out of the main vendor-comparable tables above.
+
+Sequential `claude -p --output-format json` runs on `apache/magpie` (one model
+at a time, `2026-12-26`, pilot gateway under active capacity work; model
+versions as served by `llm.apache.org` on that date):
+
+| Task | Model | Effort | Wall-clock | Turns | Input tokens | Output tokens | Status |
+|---|---|---|---:|---:|---:|---:|---|
+| `tools/release-verify/README.md` summary | `gemma4-26b` | default | `34.3s` | 2 | `60,231` | `914` | OK |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | default (`high`) | `5.8s` | 1 | `0` | `0` | `400 BadRequestError` |
+| `tools/release-verify/README.md` summary | `qwen3.8-27b` | `--effort medium` | `33.5s` | 2 | `61,337` | `1,056` | OK |
+| `tools/release-verify/README.md` summary | `qwen3-8b` | default | `14.5s` | 2 | `59,709` | `162` | OK |
+| `setup-status` (`SKILL.md` read) | `gemma4-26b` | default | `13.4s` | 2 | `58,684` | `570` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `36.0s` | 3 | `102,291` | `1,012` | OK |
+| `setup-status` (`SKILL.md` read) | `qwen3-8b` | default | `13.1s` | 1 | `27,106` | `114` | Skipped `Read` |
+| `issue-triage` (`SKILL.md` read) | `gemma4-26b` | default | `11.1s` | 2 | `63,430` | `355` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3.8-27b` | `--effort medium` | `43.9s` | 2 | `63,461` | `1,537` | OK |
+| `issue-triage` (`SKILL.md` read) | `qwen3-8b` | default | `12.2s` | 1 | `27,112` | `277` | Skipped `Read` |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `gemma4-26b` | default | `25.4s` | 3 | `101,329` | `1,529` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3.8-27b` | `--effort medium` | `34.2s` | 3 | `65,003` | `1,150` | OK (`BUG`) |
+| `apache/airflow#79920` (`issue-triage`, read-only) | `qwen3-8b` | default | `18.3s` | 3 | `62,397` | `111` | `400 ContextWindowExceededError` |
+
+Observed failure modes and notes from these runs:
+
+- `qwen3.8-27b` rejected Claude Code's default reasoning effort (`high`) with
+  `400 litellm.BadRequestError: Hosted_vllmException - Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low.`
+  Passing `--effort medium` succeeded.
+- `qwen3-8b` skipped the `Read` tool on both `setup-status` and `issue-triage`
+  (1 turn) and returned generic lists instead of reading `SKILL.md`.
+- On `apache/airflow#79920`, `qwen3-8b` hit its `40,960`-token ceiling on
+  turn 3 (`400 litellm.ContextWindowExceededError`: `32,769` input + `8,192`
+  requested output = `40,961 > 40,960`).
+- `cache_read_input_tokens` and `cache_creation_input_tokens` were `0` across
+  every run, so each turn resent the full input context.
+- Every run emitted `[claude-code:unrecognized_model]` and the auto-mode
+  classifier billing incompatibility notice for `llm.apache.org`.
+
+Broader Tier 2 workloads (additional public issues and security-family skills,
+plus sharing findings back with ASF Tooling) are tracked in
+[issue 1261](https://github.com/apache/magpie/issues/1261).
 
 ---
 

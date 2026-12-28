@@ -16,25 +16,30 @@
 # specific language governing permissions and limitations
 # under the License.
 """
-Commit the working tree's changes through GitHub's `createCommitOnBranch`.
+Commit the working tree's changes through GitHub's API, signed by GitHub.
 
 Why not `git commit` + `git push`: a commit made by a workflow with `git` is
 unsigned, and a branch that requires signatures rejects it. Commits created
-through this mutation are signed by GitHub itself and show as **Verified**,
-with no key material anywhere in CI.
+through its API are signed by GitHub itself and show as **Verified**, with no
+key material anywhere in CI.
 
-The mutation takes file *contents*, not a diff, so this collects the changed
-paths from `git status --porcelain` and sends each one base64-encoded.
-Deletions are sent as deletions. Nothing is staged and nothing is pushed —
-the commit is created server-side on a branch that must already exist.
+`createCommitOnBranch` takes file *contents* and nothing else: an existing
+file keeps its mode, a new one always becomes a plain `100644` file. So a
+change with a new executable, a changed mode or a symlink goes through the REST
+Git API instead (tree, commit, then the branch), which takes modes and is
+signed by GitHub too when a workflow's token creates the commit. Either way the
+tree GitHub made must be the one the working tree has, or this fails.
+
+The real index is left alone and nothing is pushed: the commit is created
+server-side on a branch that must already exist.
 
 Usage:
 
     gh-signed-commit.py --branch <name> --message-file <path> [--repo owner/name]
 
-`--repo` defaults to `GITHUB_REPOSITORY`. The branch's current tip is read
-back from the remote and sent as `expectedHeadOid`, so a concurrent push
-makes the mutation fail rather than silently clobber.
+`--repo` defaults to `GITHUB_REPOSITORY`. The branch's tip must be the commit
+that is checked out, so a concurrent push makes the call fail rather than
+silently clobber.
 """
 
 import argparse
@@ -43,7 +48,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 #: The mutation. `fileChanges` carries whole file contents; GitHub computes the
 #: tree, and signs the commit with its own key.
@@ -51,16 +58,38 @@ MUTATION = """
 mutation ($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) {
     commit {
-      oid
       url
+      tree {
+        oid
+      }
     }
   }
 }
 """
 
 
+#: Git's mode for a path that is not in a tree.
+ABSENT = "000000"
+REGULAR = "100644"
+EXECUTABLE = "100755"
+SUBMODULE = "160000"
+
+
 class CommitError(RuntimeError):
     """Raised when the working tree or the arguments cannot produce a commit."""
+
+
+class Change(NamedTuple):
+    """One path that differs between `HEAD` and the working tree."""
+
+    path: str
+    old_mode: str
+    new_mode: str
+    blob: str
+
+    @property
+    def deleted(self) -> bool:
+        return self.new_mode == ABSENT
 
 
 def split_message(text: str) -> tuple[str, str]:
@@ -78,56 +107,47 @@ def split_message(text: str) -> tuple[str, str]:
     return headline.strip(), body.lstrip("\n")
 
 
-def status_porcelain(root: Path) -> str:
+def collect_changes(root: Path) -> tuple[str, list[Change]]:
     """
-    Run `git status` with `--untracked-files=all` so untracked directories expand to files.
+    Return the working tree as a git tree id, and what it changes from `HEAD`.
 
-    Git's default (`--untracked-files=normal`) collapses a brand-new untracked
-    directory into a single `?? path/to/dir/` record, which cannot be read as
-    file bytes for `createCommitOnBranch`.
+    The tree is written through a temporary index, so ignored files stay out,
+    new directories expand to their files, and the real index is left alone.
+    A rename is a deletion and an addition, because neither API has renames.
     """
-    return _run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=root)
+    with tempfile.TemporaryDirectory() as scratch:
+        env = os.environ | {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        _run(["git", "read-tree", "HEAD"], cwd=root, env=env)
+        _run(["git", "add", "--all"], cwd=root, env=env)
+        tree = _run(["git", "write-tree"], cwd=root, env=env).strip()
+    raw = _run(["git", "diff-tree", "-r", "-z", "--no-renames", "--no-abbrev", "HEAD", tree], cwd=root)
+    fields = raw.split("\0")[:-1]
+    changes = []
+    for meta, path in zip(fields[::2], fields[1::2], strict=True):
+        old_mode, new_mode, _, blob, _ = meta.removeprefix(":").split()
+        if new_mode == SUBMODULE:
+            raise CommitError(f"cannot commit the submodule or nested repository {path!r}")
+        changes.append(Change(path, old_mode, new_mode, blob))
+    return tree, changes
 
 
-def collect_changes(root: Path, porcelain: str) -> tuple[list[str], list[str]]:
-    """
-    Split `git status --porcelain=v1 -z --untracked-files=all` output into changed and deleted paths.
+def mutation_keeps_mode(change: Change) -> bool:
+    """Whether `createCommitOnBranch` gives this path the mode it has in the working tree."""
+    if change.deleted:
+        return True
+    if change.new_mode == REGULAR:
+        return change.old_mode in (ABSENT, REGULAR)
+    return change.new_mode == EXECUTABLE and change.old_mode == EXECUTABLE
 
-    Renames are reported by git as a rename record carrying both paths; they
-    are decomposed into a deletion of the old path and an addition of the new
-    one, because the mutation has no rename concept.
-    """
-    fields = [f for f in porcelain.split("\0") if f]
-    changed: list[str] = []
-    deleted: list[str] = []
-    index = 0
-    while index < len(fields):
-        entry = fields[index]
-        index += 1
-        if len(entry) < 4:
-            raise CommitError(f"unparsable git status entry: {entry!r}")
-        status, path = entry[:2], entry[3:]
-        if status[0] in ("R", "C"):
-            # A rename/copy record is followed by its source path.
-            if index >= len(fields):
-                raise CommitError(f"rename entry {entry!r} has no source path")
-            source = fields[index]
-            index += 1
-            if status[0] == "R":
-                deleted.append(source)
-            changed.append(path)
-            continue
-        if "D" in status:
-            deleted.append(path)
-        else:
-            changed.append(path)
-    for path in changed:
-        if path.endswith("/") or (root / path).is_dir():
-            raise CommitError(
-                f"cannot commit directory path {path!r} "
-                "(expected individual files from `git status --untracked-files=all`)"
-            )
-    return sorted(set(changed)), sorted(set(deleted))
+
+def read_blob(root: Path, change: Change) -> bytes:
+    """Return the content git stores for the path: a symlink's is its target."""
+    result = subprocess.run(
+        ["git", "cat-file", "blob", change.blob], cwd=root, capture_output=True, check=False
+    )
+    if result.returncode != 0:
+        raise CommitError(f"cannot read {change.path!r}: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
 
 
 def build_payload(
@@ -167,11 +187,82 @@ def build_payload(
     }
 
 
-def _run(args: list[str], *, cwd: Path | None = None, stdin: str | None = None) -> str:
-    result = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, text=True, check=False)
+def _run(
+    args: list[str], *, cwd: Path | None = None, stdin: str | None = None, env: dict[str, str] | None = None
+) -> str:
+    result = subprocess.run(
+        args, cwd=cwd, input=stdin, env=env, capture_output=True, text=True, encoding="utf-8", check=False
+    )
     if result.returncode != 0:
         raise CommitError(f"{' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
+
+
+def _api(endpoint: str, payload: dict, *, method: str = "POST") -> dict:
+    return json.loads(_run(["gh", "api", "-X", method, endpoint, "--input", "-"], stdin=json.dumps(payload)))
+
+
+def _check_tree(made: str, expected: str) -> None:
+    if made != expected:
+        raise CommitError(f"GitHub made tree {made}, but the working tree is {expected}")
+
+
+def commit_through_mutation(
+    root: Path, repo: str, branch: str, head: str, message: str, tree: str, changes: list[Change]
+) -> str:
+    """Commit with `createCommitOnBranch` and return the commit's URL."""
+    headline, body = split_message(message)
+    payload = build_payload(
+        repo=repo,
+        branch=branch,
+        expected_head_oid=head,
+        headline=headline,
+        body=body,
+        additions=[(c.path, read_blob(root, c)) for c in changes if not c.deleted],
+        deletions=[c.path for c in changes if c.deleted],
+    )
+    commit = _api("graphql", payload)["data"]["createCommitOnBranch"]["commit"]
+    _check_tree(commit["tree"]["oid"], tree)
+    return commit["url"]
+
+
+def commit_through_git_api(
+    root: Path, repo: str, branch: str, head: str, message: str, tree: str, changes: list[Change]
+) -> str:
+    """
+    Commit with the REST Git API, which takes file modes, and return the commit's URL.
+
+    The branch moves last, and only forward: a tree that differs, a commit
+    GitHub did not sign or a concurrent push leaves it where it was.
+    """
+    entries: list[dict[str, str | None]] = []
+    for change in changes:
+        entry: dict[str, str | None] = {"path": change.path, "type": "blob"}
+        if change.deleted:
+            entry |= {"mode": change.old_mode, "sha": None}
+        else:
+            entry["mode"] = change.new_mode
+            content = read_blob(root, change)
+            try:
+                # In the tree call itself: one request, however many files.
+                entry["content"] = content.decode("utf-8")
+            except UnicodeDecodeError:
+                blob = {"content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}
+                entry["sha"] = _api(f"repos/{repo}/git/blobs", blob)["sha"]
+        entries.append(entry)
+    base_tree = _run(["git", "rev-parse", "HEAD^{tree}"], cwd=root).strip()
+    made = _api(f"repos/{repo}/git/trees", {"base_tree": base_tree, "tree": entries})
+    _check_tree(made["sha"], tree)
+    headline, body = split_message(message)
+    # No author or committer: GitHub signs a bot's commit only without them.
+    commit = _api(
+        f"repos/{repo}/git/commits",
+        {"message": f"{headline}\n\n{body}".strip(), "tree": tree, "parents": [head]},
+    )
+    if not commit["verification"]["verified"]:
+        raise CommitError(f"GitHub did not sign {commit['sha']}: {commit['verification']['reason']}")
+    _api(f"repos/{repo}/git/refs/heads/{branch}", {"sha": commit["sha"], "force": False}, method="PATCH")
+    return commit["html_url"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -193,30 +284,25 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--repo is required when GITHUB_REPOSITORY is unset")
 
     root = Path(_run(["git", "rev-parse", "--show-toplevel"]).strip())
-    headline, body = split_message(args.message_file.read_text(encoding="utf-8"))
-    changed, deleted = collect_changes(root, status_porcelain(root))
-    if not changed and not deleted:
+    message = args.message_file.read_text(encoding="utf-8")
+    split_message(message)
+    tree, changes = collect_changes(root)
+    if not changes:
         print("gh-signed-commit: working tree is clean; nothing to commit")
         return 0
 
-    additions = [(path, (root / path).read_bytes()) for path in changed]
-    head = args.expected_head_oid or _run(
+    tip = args.expected_head_oid or _run(
         ["gh", "api", f"repos/{args.repo}/git/ref/heads/{args.branch}", "--jq", ".object.sha"]
     )
-    payload = build_payload(
-        repo=args.repo,
-        branch=args.branch,
-        expected_head_oid=head.strip(),
-        headline=headline,
-        body=body,
-        additions=additions,
-        deletions=deleted,
+    head = _run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    if tip.strip() != head:
+        raise CommitError(f"{args.branch} is at {tip.strip()}, but {head} is checked out")
+    commit = (
+        commit_through_mutation
+        if all(mutation_keeps_mode(change) for change in changes)
+        else commit_through_git_api
     )
-    out = _run(
-        ["gh", "api", "graphql", "--input", "-", "--jq", ".data.createCommitOnBranch.commit.url"],
-        stdin=json.dumps(payload),
-    )
-    print(out.strip())
+    print(commit(root, args.repo, args.branch, head, message, tree, changes))
     return 0
 
 

@@ -414,7 +414,125 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Plan for drift
         run: tofu -chdir=cloud/workload plan -lock=false -detailed-exitcode
+```
+
+## H-CL-13: Record administrative and identity operations in all regions
+
+Layer: access
+Target: cloud/access/h-cl-13-admin-logs.tf
+Format: hcl
+
+Google Cloud always writes the Admin Activity and System Event audit logs, and the `_Required` sink routes them to the `_Required` bucket, whose retention nobody can change; no resource is needed for them.
+The audit reports a GAP only when the `_Required` sink is disabled or one of its exclusions names these logs.
+Ask the project administrator to undo that change from their own session, and keep the CI service accounts off the roles the H-CL-15 recipe lists, which can change sinks and exclusions.
+The draft holds only these notes for the reviewer.
+Where the organization runs the logging centrally, for example through an aggregated sink at the folder or organization, confirm it with whoever runs it and record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+# Nothing to declare: Google Cloud writes the Admin Activity and System Event
+# audit logs for every project and routes them through the _Required sink to
+# the _Required bucket, which keeps them for 400 days and cannot be changed.
+#
+# If the audit reports a GAP, the _Required sink was disabled or given an
+# exclusion that names cloudaudit.googleapis.com/activity or
+# cloudaudit.googleapis.com/system_event. Undo that from an administrator
+# session; no CI service account should hold a role that can change sinks.
+```
+
+## H-CL-14: Record secret, key and publishing writes
+
+Layer: access
+Target: cloud/access/h-cl-14-data-access.tf
+Format: hcl
+
+Turn on the Data Access audit logs: `DATA_READ` and `DATA_WRITE` for Secret Manager and Cloud KMS, and `DATA_WRITE` for Cloud Storage.
+Exempt no CI service account through `exempted_members`, or the audit reports a GAP.
+Cloud Storage `DATA_WRITE` covers every bucket of the project, not only the publishing buckets; writes to publishing storage are usually rare, which keeps the volume low.
+Data Access logs are billed as Cloud Logging ingestion beyond the free allotment, and are kept by the H-CL-15 recipe's locked bucket.
+The `_Default` sink also keeps them for 30 days, so they are stored and paid for twice.
+The check needs only the one locked copy: once the H-CL-15 sink routes them, a `google_logging_project_exclusion` with the filter `LOG_ID("cloudaudit.googleapis.com/data_access")`, which applies to the `_Default` sink only, avoids paying twice.
+Never add that exclusion before the H-CL-15 sink is in place, or the logs reach no bucket at all.
+Each `google_project_iam_audit_config` is authoritative for its service; never combine it with `google_project_iam_policy`, which would replace it.
+An administrator applies this file through single sign-on.
+An audit configuration set on the folder or organization (`google_folder_iam_audit_config`, `google_organization_iam_audit_config`) also counts; confirm it with its owner as the H-CL-13 recipe describes.
+
+```hcl
+locals {
+  data_access_audit_logs = {
+    "secretmanager.googleapis.com" = ["DATA_READ", "DATA_WRITE"]
+    "cloudkms.googleapis.com"      = ["DATA_READ", "DATA_WRITE"]
+    "storage.googleapis.com"       = ["DATA_WRITE"]
+  }
+}
+
+resource "google_project_iam_audit_config" "data_access" {
+  for_each = local.data_access_audit_logs
+  project  = var.gcp_project_id
+  service  = each.key
+
+  dynamic "audit_log_config" {
+    for_each = each.value
+    content {
+      log_type = audit_log_config.value
+    }
+  }
+}
+```
+
+## H-CL-15: Keep audit logs where CI cannot change them
+
+Layer: access
+Target: cloud/access/h-cl-15-log-bucket.tf
+Format: hcl
+
+The Admin Activity and System Event logs already sit, locked, in the `_Required` bucket.
+Route every Data Access log of the project to a log bucket with a locked retention, through a sink whose filter names this project's `data_access` log.
+The lock is irreversible: a locked bucket's retention cannot be changed at all, and the bucket can be deleted only once it is empty.
+A retention set too long cannot be undone, and one set too short cannot be extended either, only replaced by routing to a new locked bucket.
+Apply the bucket first with `audit_log_bucket_locked = false`, check that the sink delivers and the retention is right, then set it to `true` in a second reviewed change; the audit passes only once it is locked.
+Locking cannot be undone, and the retention can then never change.
+The retention is the project's choice and has no default; keep the logs at least a year, because attacks are often found months after they began.
+No CI service account may hold a role on the project that can change sinks, log buckets or exclusions, or the project's IAM policy, which can switch the Data Access logs off: `roles/owner`, `roles/editor`, `roles/logging.admin`, `roles/logging.configWriter`, `roles/resourcemanager.projectIamAdmin`, `roles/iam.securityAdmin` or `roles/resourcemanager.organizationAdmin`.
+The access layer keeps them out of the CI service accounts' bindings, such as the apply service account's `apply_project_roles`, so the workload layer CI applies can never grant them back.
+These measures stop CI identities, not an administrator session, which can still stop or redirect the logging; a separate log-archive project that the project's own administrators cannot change is the next step.
+An administrator applies this file through single sign-on.
+Where the logs are routed to another project, or by an aggregated sink of the folder or organization, confirm the locked copy with its owner and record the confirmation in the `confirm` map of the `repo_health.hardening` block in the committed `repo-health-config.md`.
+
+```hcl
+variable "audit_log_retention_days" {
+  description = "Days the Data Access logs are kept; a locked bucket's retention cannot be changed."
+  type        = number
+  validation {
+    condition     = var.audit_log_retention_days >= 1 && var.audit_log_retention_days <= 3650
+    error_message = "Cloud Logging accepts 1 to 3650 days."
+  }
+}
+
+variable "audit_log_bucket_locked" {
+  description = "false for the first apply, true once checked; locking cannot be undone and fixes the retention for good."
+  type        = bool
+}
+
+resource "google_logging_project_bucket_config" "audit_log" {
+  project        = var.gcp_project_id
+  location       = "global"
+  bucket_id      = "audit-data-access"
+  retention_days = var.audit_log_retention_days
+  locked         = var.audit_log_bucket_locked
+}
+
+resource "google_logging_project_sink" "data_access" {
+  name        = "audit-data-access"
+  project     = var.gcp_project_id
+  destination = "logging.googleapis.com/${google_logging_project_bucket_config.audit_log.id}"
+  filter      = "logName = \"projects/${var.gcp_project_id}/logs/cloudaudit.googleapis.com%2Fdata_access\""
+}
+
+# Keep these roles out of every CI service account's project bindings:
+# roles/owner, roles/editor, roles/logging.admin, roles/logging.configWriter,
+# roles/resourcemanager.projectIamAdmin, roles/iam.securityAdmin and
+# roles/resourcemanager.organizationAdmin.
 ```

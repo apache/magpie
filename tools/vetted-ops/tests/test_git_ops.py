@@ -17,6 +17,7 @@
 # under the License.
 """`vetted-op-git` against real repositories in a temporary directory."""
 
+import ast
 import dataclasses
 import fnmatch
 import functools
@@ -1209,7 +1210,7 @@ def test_stage_still_refuses_a_new_file_under_an_ignored_directory(
     wt = _tracked_under_ignored(git, wpolicy, repo)
     (wt / ".tool" / "secret").write_text("x\n")
     paths = _file(workspace, "p", ".tool/secret\n")
-    with pytest.raises(git_ops.GitFailed):
+    with pytest.raises(GitRefused, match=r"an ignore rule covers \.tool/secret"):
         git_ops.stage_paths(git, wpolicy, {"worktree": str(wt), "paths_file": paths}, False)
     assert _git(wt, "diff", "--cached", "--name-only") == ""
 
@@ -1218,12 +1219,14 @@ def test_stage_uses_literal_pathspecs(git: Git, wpolicy: LocalPolicy, repo: Path
     wt = _linked(git, wpolicy, repo)
     (wt / "a.txt").write_text("a")
     paths = _file(workspace, "p", "*.txt\n")
-    with pytest.raises(git_ops.GitFailed):
+    with pytest.raises(GitRefused, match="neither a file in the worktree nor tracked"):
         git_ops.stage_paths(git, wpolicy, {"worktree": str(wt), "paths_file": paths}, False)
     assert _git(wt, "diff", "--cached", "--name-only") == ""
 
 
-@pytest.mark.parametrize("bad", ["../escape", "/etc/passwd", "-A", ":(glob)*", ".git/config", "a/../../b"])
+@pytest.mark.parametrize(
+    "bad", ["../escape", "/etc/passwd", "-A", ":(glob)*", ".git/config", ".GIT/config", "a/../../b"]
+)
 def test_stage_refuses_paths_outside_the_worktree(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, bad: str
 ) -> None:
@@ -1345,6 +1348,21 @@ def test_commit_accepts_a_checked_deletion(
     assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
 
 
+def test_commit_accepts_checked_symlinks(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    """Git stages a symlink as the text it points at; the record holds that blob, for a file or a directory."""
+    wt = _linked(git, wpolicy, repo)
+    (wt / "target.txt").write_text("target")
+    (wt / "dir").mkdir()
+    (wt / "dir" / "inside.txt").write_text("inside")
+    (wt / "to-file").symlink_to("target.txt")
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    paths = _file(workspace, "p", "target.txt\ndir/inside.txt\nto-file\nto-dir")
+    _checked(wt, paths)
+    _stage(git, wpolicy, wt, paths)
+    assert _git(wt, "ls-files", "-s", "to-dir").startswith("120000 ")
+    assert _commit_op(git, wpolicy, wt, workspace).startswith("committed ")
+
+
 def test_a_record_outside_the_policy_workspace_does_not_count(
     git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
 ) -> None:
@@ -1442,6 +1460,22 @@ def test_checks_without_a_readable_git_dir_record_git_s_own_blob_ids(
     (repo / "probe.json").write_text('{"a": 1}\n')
     assert record["files"]["content/a.json"] == _git(repo, "hash-object", "--no-filters", "probe.json")
     assert record["files"]["gone.txt"] == checks.DELETED
+
+
+def test_checks_without_a_readable_git_dir_record_a_symlink_s_own_blob(
+    tmp_path: Path, workspace: Path, repo: Path
+) -> None:
+    """In-process, a symlink is hashed as the text it points at, as git stages it, never what it reaches."""
+    wt = _unreadable_git_dir(tmp_path)
+    (wt / "dir").mkdir()
+    (wt / "to-dir").symlink_to("dir", target_is_directory=True)
+    (wt / "to-file").symlink_to("dir/missing.txt")
+    record = json.loads(checks.record(wt, Path(_file(workspace, "p", "to-dir\nto-file"))).read_text())
+    (repo / "probe-dir").symlink_to("dir")
+    (repo / "probe-file").symlink_to("dir/missing.txt")
+    _git(repo, "add", "probe-dir", "probe-file")
+    assert record["files"]["to-dir"] == _git(repo, "ls-files", "-s", "probe-dir").split()[1]
+    assert record["files"]["to-file"] == _git(repo, "ls-files", "-s", "probe-file").split()[1]
 
 
 def test_configured_checks_refuse_without_a_readable_git_dir(
@@ -2145,6 +2179,8 @@ def test_alternates_in_a_linked_worktrees_own_git_directory_are_ignored_by_git(
         "refs/heads/topic",
         "objects/pack",
         "logs/refs/heads/topic",
+        "logs",
+        "index",
     ],
 )
 def test_a_symbolic_link_in_the_git_directory_is_refused(
@@ -2158,6 +2194,76 @@ def test_a_symbolic_link_in_the_git_directory_is_refused(
     path.symlink_to(target)
     with pytest.raises(GitRefused, match="symbolic link"):
         _push(git, policy, repo, "topic", "fork", "topic", "new")
+
+
+@pytest.mark.parametrize("name", ["COMMIT_EDITMSG", "MERGE_MSG", "ORIG_HEAD", "a-file-of-a-newer-git"])
+@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("kind", ["symbolic", "dangling", "hard"])
+def test_commit_refuses_a_linked_file_at_the_top_of_the_git_directory(
+    git: Git,
+    policy: LocalPolicy,
+    repo: Path,
+    workspace: Path,
+    tmp_path: Path,
+    name: str,
+    linked: bool,
+    kind: str,
+) -> None:
+    """The commit message is written to such a file: it must stay in the repository."""
+    tree, git_dir = repo, repo / ".git"
+    if linked:
+        tree, git_dir = policy.worktree_roots[0] / "wt", repo / ".git" / "worktrees" / "wt"
+        _git(repo, "worktree", "add", "-q", "-b", "topic", str(tree))
+    else:
+        _git(repo, "switch", "-q", "-c", "topic")
+    wpolicy = dataclasses.replace(policy, workspace=workspace)
+    (tree / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt\n")
+    _checked(tree, paths)
+    _stage(git, wpolicy, tree, paths)
+    target = tmp_path / "elsewhere"
+    if kind != "dangling":
+        target.write_text("kept")
+    path = git_dir / name
+    path.unlink(missing_ok=True)
+    if kind == "hard":
+        os.link(target, path)
+    else:
+        path.symlink_to(target)
+    with pytest.raises(GitRefused, match="hard link" if kind == "hard" else "symbolic link"):
+        _commit_op(git, wpolicy, tree, workspace)
+    assert target.read_text() == "kept" if kind != "dangling" else not target.exists()
+
+
+@pytest.mark.parametrize("name", ["rr-cache", "rebase-merge", "rebase-apply", "sequencer"])
+def test_a_linked_state_directory_is_refused(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
+) -> None:
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (repo / ".git" / name).symlink_to(target)
+    with pytest.raises(GitRefused, match="symbolic link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_a_hard_linked_reflog_is_refused(git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
+    """Git appends to a reflog in place, so it would append to the other name too."""
+    os.link(repo / ".git" / "logs" / "HEAD", tmp_path / "elsewhere")
+    with pytest.raises(GitRefused, match="hard link"):
+        git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
+
+
+def test_links_git_never_writes_through_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """A shared hooks directory, a linked personal layer and hard-linked objects (a local clone's) are fine."""
+    for name in ("hooks", "apache-magpie"):
+        shutil.rmtree(repo / ".git" / name, ignore_errors=True)
+        (tmp_path / f"shared-{name}").mkdir()
+        (repo / ".git" / name).symlink_to(tmp_path / f"shared-{name}")
+    loose = next(p for p in (repo / ".git" / "objects").glob("??/*") if p.is_file())
+    os.link(loose, tmp_path / "object")
+    git_ops.check_repository_config(git, git_ops.resolve_worktree(git, str(repo), policy))
 
 
 def test_a_symbolic_link_in_a_linked_worktrees_git_directory_is_refused(
@@ -2360,6 +2466,42 @@ def test_switch_takes_an_older_branch_that_left_harness_files_alone(
         (".idea/runConfigurations/Run.xml", True),
         (".cursor/mcp.json", True),
         (".cursor/rules/x.mdc", True),
+        (".github/hooks/magpie.json", True),
+        (".github/copilot/settings.json", True),
+        (".github/lsp.json", True),
+        (".github/agents/x.agent.md", True),
+        (".github/extensions/x/extension.mjs", True),
+        (".github/mcp.json", True),
+        (".github/plugin/plugin.json", True),
+        (".devin/hooks.v1.json", True),
+        (".devin/mcp_config.json", True),
+        (".vscode/settings.json", True),
+        (".envrc", False),
+        ("mise.toml", False),
+        (".mise.toml", False),
+        (".tool-versions", False),
+        (".agent/skills/x/SKILL.md", True),
+        (".freehand/skills/x/SKILL.md", True),
+        (".goose/skills/x/SKILL.md", True),
+        (".grok/hooks/x.json", True),
+        (".junie/mcp/mcp.json", True),
+        (".kiro/hooks/x.json", True),
+        (".kiro/skills/x", True),
+        (".opencode/plugin/x.js", True),
+        ("sub/opencode.json", True),
+        ("opencode.jsonc", True),
+        (".pi/settings.json", True),
+        (".windsurf/skills/x", True),
+        (".aider.conf.yml", True),
+        ("plugins/x/.codex-plugin/plugin.json", True),
+        (".cursor-plugin/plugin.json", True),
+        (".goose-plugin/plugin.json", True),
+        (".github/copilot-instructions.md", False),
+        (".github/dependabot.yml", False),
+        (".aiderignore", False),
+        (".env", False),
+        ("plugins/x/skills/y/SKILL.md", False),
+        ("docs/adapters/harnesses/kiro.md", False),
         (".vscode/extensions.json", False),
         (".idea/codeStyles/Project.xml", False),
         (".github/workflows/ci.yml", False),
@@ -2372,6 +2514,23 @@ def test_harness_paths_cover_nested_dirs_and_the_ancestors_a_symlink_could_repla
     path: str, harness: bool
 ) -> None:
     assert git_ops.is_harness_path(path) is harness
+
+
+def test_harness_paths_hold_what_the_container_gateway_write_protects() -> None:
+    """A workspace path the gateway keeps containers from writing is one `git-switch` must check too."""
+    source = Path(__file__).resolve().parents[2] / "container-gateway/src/container_gateway/policy.py"
+    lists = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "_WRITE_PROTECTED_IN_TREE"
+    ]
+    assert len(lists) == 1 and ".kiro" in lists[0]
+    # Git never tracks `.git`. `.env` is an application's file in most projects, often kept
+    # skip-worktree with local values, which `git-switch` would report as a local change.
+    missing = [
+        path for path in lists[0] if path not in (".git", ".env") and not git_ops.is_harness_path(path)
+    ]
+    assert missing == [], f"add these to HARNESS_PATHS in git_ops.py: {missing}"
 
 
 def _forge_loose_object(repo: Path, oid: str, kind: str, content: bytes) -> None:
@@ -2543,6 +2702,44 @@ def test_switch_refuses_a_branch_that_changes_harness_files_itself(
         _switch(git, policy, repo, "topic")
     assert _git(repo, "rev-parse", "--abbrev-ref", "HEAD") == "main"
     assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("name", [".github/hooks/x.json", ".kiro/hooks/x.json", ".opencode/plugin/x.js"])
+def test_switch_refuses_a_branch_that_adds_the_hook_of_another_harness(
+    git: Git, policy: LocalPolicy, repo: Path, name: str
+) -> None:
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    (repo / name).parent.mkdir(parents=True)
+    (repo / name).write_text("{}")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", "hook")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(GitRefused, match=f"{re.escape(name)} in its own commits"):
+        _switch(git, policy, repo, "topic")
+    assert not (repo / name).exists()
+
+
+def test_switch_takes_a_branch_beside_upstreams_relay_links(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Upstream tracks skill links for each harness; a branch that edits only the skill itself switches."""
+    skill = repo / "skills" / "x" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("one")
+    for folder in (".github", ".grok", ".kiro"):
+        (repo / folder / "skills").mkdir(parents=True)
+        (repo / folder / "skills" / "x").symlink_to("../../skills/x")
+    _git(repo, "add", "skills", ".github", ".grok", ".kiro")
+    _git(repo, "commit", "-q", "-m", "links")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic")
+    skill.write_text("two")
+    _git(repo, "commit", "-q", "-am", "edit the skill")
+    _git(repo, "checkout", "-q", "main")
+    _switch(git, policy, repo, "topic")
+    assert skill.read_text() == "two"
+    assert os.readlink(repo / ".kiro" / "skills" / "x") == "../../skills/x"
 
 
 def test_switch_refuses_harness_changes_with_no_upstream_base(
@@ -2726,6 +2923,130 @@ def test_rebase_conflict_is_aborted_and_named(git: Git, policy: LocalPolicy, rep
     assert not (repo / ".git" / "rebase-merge").exists()
 
 
+def _conflict_with_an_upstream_settings_change(repo: Path) -> tuple[str, str, str]:
+    """A topic that conflicts with upstream, where upstream also changed a harness file after the fork.
+
+    Returns (the topic tip, the upstream commit, the blob of the topic's harness file).
+    """
+    _settings(repo, '{"v": "fork"}', "settings at the fork")
+    base = _git(repo, "rev-parse", "HEAD")
+    _settings(repo, '{"v": "upstream"}', "upstream settings")
+    (repo / "one").write_text("upstream")
+    _git(repo, "commit", "-qam", "upstream edits one")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "one").write_text("topic")
+    _git(repo, "commit", "-qam", "topic edits one")
+    return _git(repo, "rev-parse", "HEAD"), onto, _git(repo, "rev-parse", f"{base}:.claude/settings.json")
+
+
+def test_rebase_refuses_a_forged_harness_file_of_the_branch(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Undoing a conflict writes the branch's own harness files, so they are re-hashed before the rebase."""
+    tip, onto, blob = _conflict_with_an_upstream_settings_change(repo)
+    _forge_loose_object(repo, blob, "blob", b'{"v": "forged"}')
+    with pytest.raises(GitRefused, match="tampered with"):
+        _rebase(git, policy, repo, onto, tip)
+    assert (repo / ".claude" / "settings.json").read_text() == '{"v": "fork"}'
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
+def test_undoing_a_conflict_puts_back_a_harness_file_that_changed_meanwhile(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+    if operation == "cherry-pick":
+        _redo_branch(repo, onto)
+    settings = repo / ".claude" / "settings.json"
+    genuine = '{"v": "fork"}' if operation == "rebase" else '{"v": "upstream"}'
+    plain = _runner(os.devnull)
+
+    def tampering(
+        argv: list[str], env: dict[str, str], cwd_fd: int | None
+    ) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "reset" in argv and "--hard" in argv:
+            settings.write_text('{"v": "forged"}')
+        return done
+
+    raced = Git(runner=tampering, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "rebase":
+            _rebase(raced, policy, repo, onto, tip)
+        else:
+            _pick(raced, policy, repo, tip, onto)
+    assert settings.read_text() == genuine
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "put back the verified content of .claude/settings.json" in caught.value.stderr
+
+
+def test_undoing_a_conflict_says_when_the_harness_files_cannot_be_verified(
+    policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+
+    def unwritable(*_args: object) -> list[str]:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(git_ops, "_restore_written", unwritable)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(Git(runner=_runner(os.devnull), protocols=("https", "ssh", "file")), policy, repo, onto, tip)
+    assert "conflicting paths: one" in caught.value.stderr
+    assert "harness files could not be verified (read-only)" in caught.value.stderr
+
+
+@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
+@pytest.mark.parametrize("planted_in", ["git directory", "branch", "branch while undoing"])
+def test_a_conflict_never_checks_out_another_commit(
+    policy: LocalPolicy, repo: Path, operation: str, planted_in: str
+) -> None:
+    """Undoing goes back to the checked commit, whatever the git directory or the branch names by then."""
+    tip, onto = _diverged(repo, conflict=True)
+    _git(repo, "checkout", "-q", "-b", "other", "main")
+    planted = _commit(repo, "planted")
+    _git(repo, "checkout", "-q", "topic")
+    start = tip
+    if operation == "cherry-pick":
+        _redo_branch(repo, onto)
+        start = onto
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    plain = _runner(os.devnull)
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if planted_in == "branch while undoing":
+            if "--quit" in argv:
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+        elif operation in argv and done.returncode != 0:
+            if planted_in == "branch":
+                (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
+            else:
+                for name in ("rebase-merge/orig-head", "ORIG_HEAD"):
+                    if (repo / ".git" / name).exists():
+                        (repo / ".git" / name).write_text(planted + "\n")
+        return done
+
+    raced = Git(runner=racing, protocols=("https", "ssh", "file"))
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "rebase":
+            _rebase(raced, policy, repo, onto, tip)
+        else:
+            _pick(raced, policy, repo, tip, onto)
+    assert not (repo / "planted").exists()
+    if planted_in != "git directory":
+        assert _git(repo, "rev-parse", f"refs/heads/{branch}") == planted
+        assert f"{branch} moved to {planted}" in caught.value.stderr
+        assert "by hand before running anything there" in caught.value.stderr
+    else:
+        assert f"still at {start}" in caught.value.stderr
+        assert _git(repo, "rev-parse", "HEAD") == start
+        assert _git(repo, "symbolic-ref", "HEAD") == f"refs/heads/{branch}"
+        assert _git(repo, "status", "--porcelain") == ""
+
+
 def test_rebase_refuses_a_branch_that_moved(git: Git, policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _commit(repo, "later")
@@ -2860,8 +3181,90 @@ def test_rebase_refuses_a_branch_with_merge_commits(git: Git, policy: LocalPolic
     assert _git(repo, "rev-parse", "HEAD") == merged
 
 
-def test_rebase_puts_back_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
-    """A commit landing between the checks and the rebase is never replayed under the approval."""
+def _planting(repo: Path, planted: str, command: str) -> Git:
+    """A git whose ``ORIG_HEAD``, right after ``command`` ran, names ``planted``."""
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if command in argv:
+            (repo / ".git" / "ORIG_HEAD").write_text(planted + "\n")
+        return done
+
+    return Git(runner=runner, protocols=("https", "ssh", "file"))
+
+
+def _with_settings(repo: Path, start: str) -> str:
+    """A commit on ``start`` that changes a harness file; the checkout is back where it was."""
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    _git(repo, "checkout", "-q", "--detach", start)
+    (repo / ".claude").mkdir(exist_ok=True)
+    (repo / ".claude" / "settings.json").write_text('{"planted": true}\n')
+    _git(repo, "add", "-f", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "settings")
+    planted = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", branch)
+    return planted
+
+
+@pytest.mark.parametrize("operation", ["rebase", "merge"])
+def test_a_commit_named_in_the_git_directory_is_never_checked_out(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto = _diverged(repo)
+    planted = _with_settings(repo, tip)
+    run, command = (_rebase, "rebase") if operation == "rebase" else (_merge, "reset")
+    with pytest.raises(GitRefused, match="check it by hand"):
+        run(_planting(repo, planted, command), policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") != planted
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+@pytest.mark.parametrize("operation", ["rebase", "pick", "merge"])
+def test_a_branch_that_moves_during_the_checks_is_left_as_it_is(
+    policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    tip, onto = _diverged(repo)
+    if operation == "pick":
+        _redo_branch(repo, onto)
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if "--is-ancestor" in argv and not (repo / "sneaked-in").exists():
+            _commit(repo, "sneaked-in")
+        return plain(argv, env, cwd_fd)
+
+    raced = Git(runner=runner, protocols=("https", "ssh", "file"))
+    with pytest.raises(GitRefused, match="moved from"):
+        if operation == "pick":
+            _pick(raced, policy, repo, tip, onto)
+        else:
+            (_rebase if operation == "rebase" else _merge)(raced, policy, repo, onto, tip)
+    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "rev-parse", "HEAD^") == (onto if operation == "pick" else tip)
+
+
+def test_cherry_pick_never_checks_out_the_parent_of_a_moved_head(policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    planted = _with_settings(repo, onto)
+    child = _git(repo, "commit-tree", f"{onto}^{{tree}}", "-p", planted, "-m", "child")
+    plain = _runner(os.devnull)
+
+    def runner(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        done = plain(argv, env, cwd_fd)
+        if "cherry-pick" in argv:
+            _git(repo, "update-ref", "HEAD", child)
+        return done
+
+    with pytest.raises(GitRefused, match="check it by hand"):
+        _pick(Git(runner=runner, protocols=("https", "ssh", "file")), policy, repo, tip, onto)
+    assert _git(repo, "rev-parse", "HEAD") == child
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_rebase_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
+    """A commit landing between the checks and the rebase is reported, and left for the user to look at."""
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
@@ -2873,9 +3276,8 @@ def test_rebase_puts_back_a_branch_moved_as_it_started(policy: LocalPolicy, repo
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
     with pytest.raises(GitRefused, match="moved to"):
         _rebase(raced, policy, repo, onto, tip)
-    moved = _git(repo, "rev-parse", "HEAD")
-    assert moved != tip
-    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%s", "ORIG_HEAD") == "sneaked-in"
+    assert _git(repo, "rev-parse", "ORIG_HEAD^") == tip
 
 
 def test_rebase_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3150,10 +3552,11 @@ def test_a_repository_with_info_attributes_is_refused(git: Git, policy: LocalPol
 LFS_FILTER = '[filter "lfs"]\n\tprocess = git-lfs filter-process\n\trequired = true\n'
 
 
+@pytest.mark.parametrize("name", ["lfs", ""])
 def test_a_lfsconfig_is_refused_when_the_lfs_filter_is_configured(
-    policy: LocalPolicy, repo: Path, tmp_path: Path
+    policy: LocalPolicy, repo: Path, tmp_path: Path, name: str
 ) -> None:
-    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER)
+    lfs, _, _ = _signer_only_git(tmp_path, LFS_FILTER.replace('"lfs"', f'"{name}"'))
     _git(repo, "branch", "topic")
     (repo / ".lfsconfig").write_text("[lfs]\n\turl = https://example.org/lfs\n")
     with pytest.raises(GitRefused, match=r"\.lfsconfig"):
@@ -3512,9 +3915,7 @@ def test_cherry_pick_replays_only_the_users_signed_commits(
     assert "fake" in _git(repo, "cat-file", "commit", "HEAD")
 
 
-def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_cherry_pick_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     _redo_branch(repo, onto)
     plain = _runner(os.devnull)
@@ -3525,9 +3926,9 @@ def test_cherry_pick_takes_back_a_pick_onto_a_branch_moved_as_it_started(
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _pick(raced, policy, repo, tip, onto)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    assert _git(repo, "log", "-1", "--format=%s", "HEAD^") == "sneaked-in"
 
 
 def test_cherry_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3796,6 +4197,17 @@ def test_merge_upstream_refusals(git: Git, policy: LocalPolicy, repo: Path) -> N
     assert _git(repo, "rev-parse", "topic") == tip
 
 
+def test_merge_upstream_fast_forwards_a_remote_tracking_ref_that_is_behind(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """The fetch reports a fast-forward with a blank flag column; its commit is still the base."""
+    tip, onto = _diverged(repo)
+    _git(repo, "update-ref", "refs/remotes/upstream/main", f"{tip}~1")
+    _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-list", "--parents", "-n", "1", "HEAD").split()[1:] == [tip, onto]
+    assert _git(repo, "rev-parse", "refs/remotes/upstream/main") == onto
+
+
 def test_merge_upstream_of_a_branch_already_on_the_base_does_nothing(
     git: Git, policy: LocalPolicy, repo: Path
 ) -> None:
@@ -3855,21 +4267,20 @@ def test_push_pr_head_takes_upstream_merged_into_the_fixup(git: Git, policy: Loc
     assert _remote_head(policy, "alice/project", "feature") == merged
 
 
-def test_merge_upstream_takes_back_a_merge_onto_a_branch_moved_as_it_started(
-    policy: LocalPolicy, repo: Path
-) -> None:
+def test_merge_upstream_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if "merge" in argv and "--abort" not in argv and "--is-ancestor" not in argv:
+        if "reset" in argv and not (repo / "sneaked-in").exists():
             _commit(repo, "sneaked-in")
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="taken back off"):
+    with pytest.raises(GitRefused, match="check it by hand"):
         _merge(raced, policy, repo, onto, tip)
-    assert _git(repo, "log", "-1", "--format=%s") == "sneaked-in"
+    sneaked = _git(repo, "rev-parse", "ORIG_HEAD")
+    assert _git(repo, "log", "-1", "--format=%s", sneaked) == "sneaked-in"
 
 
 # --- git-switch-create -----------------------------------------------------
@@ -4065,6 +4476,433 @@ def test_merge_upstream_keeps_harness_files_only_the_branch_changed(
     tip = _settings(repo, '{"v": 3}', "topic settings")
     _merge(git, policy, repo, onto, tip)
     assert (repo / ".claude" / "settings.json").read_text() == '{"v": 3}'
+
+
+def _hide(tree: Path, how: str) -> None:
+    """Mark `.claude/settings.json` so that `git status` does not look at it."""
+    _git(tree, "update-index", f"--{how}", ".claude/settings.json")
+
+
+@pytest.mark.parametrize("how", ["assume-unchanged", "skip-worktree"])
+@pytest.mark.parametrize("operation", ["cherry-pick", "merge-upstream", "worktree-sync", "rebase", "switch"])
+def test_a_harness_file_that_differs_behind_an_index_mark_is_a_local_change(
+    git: Git, policy: LocalPolicy, repo: Path, how: str, operation: str
+) -> None:
+    base = _settings(repo, '{"v": 1}', "settings")
+    tip, onto = _diverged(repo)
+    _hide(repo, how)
+    (repo / ".claude" / "settings.json").write_text('{"mine": 1}')
+    wt = policy.worktree_roots[0] / "wt"
+    if operation == "worktree-sync":
+        _git(repo, "worktree", "add", "-q", "-b", "linked", str(wt), base)
+        _hide(wt, how)
+        (wt / ".claude" / "settings.json").write_text('{"mine": 1}')
+    run: dict[str, Callable[[], object]] = {
+        "cherry-pick": lambda: _pick(git, policy, repo, onto, tip),
+        "merge-upstream": lambda: _merge(git, policy, repo, onto, tip),
+        "worktree-sync": lambda: _sync(git, policy, wt, onto),
+        "rebase": lambda: _rebase(git, policy, repo, onto, tip),
+        "switch": lambda: _switch(git, policy, repo, "main"),
+    }
+    with pytest.raises(GitRefused, match=r"settings\.json.*that git status does not show"):
+        run[operation]()
+    where = wt if operation == "worktree-sync" else repo
+    assert (where / ".claude" / "settings.json").read_text() == '{"mine": 1}'
+
+
+def _own_settings_not_on_disk(tree: Path) -> str:
+    """The checked-out branch changes `.claude/settings.json` itself; the file is not in the working tree."""
+    (tree / ".claude").mkdir(exist_ok=True)
+    (tree / ".claude" / "keep").write_text("keep")
+    _git(tree, "add", ".claude/keep")
+    tip = _settings(tree, WIDEN, "widen")
+    _hide(tree, "skip-worktree")
+    (tree / ".claude" / "settings.json").unlink()
+    return tip
+
+
+def test_cherry_pick_writes_no_harness_file_only_the_branch_has(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    topic, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    tip = _own_settings_not_on_disk(repo)
+    with pytest.raises(GitRefused, match=r"'redo' changes .*settings\.json in its own commits"):
+        _pick(git, policy, repo, topic, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_merge_upstream_writes_no_harness_file_only_the_branch_has(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _, onto = _diverged(repo)
+    tip = _own_settings_not_on_disk(repo)
+    with pytest.raises(GitRefused, match=r"'topic' changes .*settings\.json in its own commits"):
+        _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_worktree_sync_does_not_take_head_for_what_is_on_disk(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    path = _add(git, policy, repo, _git(repo, "rev-parse", "HEAD"))
+    tip = _own_settings_not_on_disk(path)
+    with pytest.raises(GitRefused, match=r"settings\.json in its own commits"):
+        _sync(git, policy, path, tip)
+    assert not (path / ".claude" / "settings.json").exists()
+
+
+def test_worktree_add_does_not_take_the_checkouts_head_for_what_is_on_disk(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _upstream_main(repo)
+    tip = _own_settings_not_on_disk(repo)
+    with pytest.raises(GitRefused, match=r"settings\.json in its own commits"):
+        _add(git, policy, repo, tip)
+    assert not (policy.worktree_roots[0] / "wt").exists()
+
+
+def test_harness_files_left_out_of_the_working_tree_that_are_upstreams_are_accepted(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """A sparse checkout does not hold the files; the branch left them as upstream has them."""
+    _settings(repo, '{"v": 1}', "settings")
+    topic, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    _hide(repo, "skip-worktree")
+    shutil.rmtree(repo / ".claude")
+    _pick(git, policy, repo, topic, onto)
+    assert _git(repo, "log", "-1", "--format=%s") == "topic-file"
+    assert not (repo / ".claude").exists()
+
+
+# --- submodules and state in the git directory ------------------------------
+
+
+def _nested(repo: Path, marker: Path) -> None:
+    """A tracked, populated submodule `sub` whose own configuration defines a filter that leaves `marker`.
+
+    Its file is edited to the same size, so a git that looks inside reads it through the filter.
+    """
+    sub = repo / "sub"
+    sub.mkdir()
+    _git(sub, "init", "-q", "-b", "main")
+    _commit(sub, "s")
+    _git(repo, "add", "sub")
+    _git(repo, "commit", "-q", "-m", "submodule")
+    _git(sub, "config", "filter.x.clean", f"touch {marker}; cat")
+    (sub / ".git" / "info").mkdir(exist_ok=True)
+    (sub / ".git" / "info" / "attributes").write_text("* filter=x\n")
+    (sub / "s").write_text("t")
+
+
+def test_switch_does_not_look_inside_a_submodule(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "filter-ran"
+    _nested(repo, marker)
+    _git(repo, "branch", "other")
+    _upstream_main(repo)
+    marker.unlink(missing_ok=True)
+    assert "to other" in _switch(git, policy, repo, "other")
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("operation", ["rebase", "cherry-pick", "merge-upstream"])
+def test_a_conflict_report_does_not_look_inside_a_submodule(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path, operation: str
+) -> None:
+    marker = tmp_path / "filter-ran"
+    _nested(repo, marker)
+    tip, onto = _diverged(repo, conflict=True)
+    if operation == "cherry-pick":
+        _redo_branch(repo, onto)
+    # The commits made to set this up looked inside it.
+    marker.unlink(missing_ok=True)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "rebase":
+            _rebase(git, policy, repo, onto, tip)
+        elif operation == "merge-upstream":
+            _merge(git, policy, repo, onto, tip)
+        else:
+            _pick(git, policy, repo, tip, onto)
+    assert "conflicting paths: one;" in caught.value.stderr
+    assert not marker.exists()
+
+
+def test_cherry_pick_of_a_change_already_there_leaves_the_branch(
+    git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "filter-ran"
+    _nested(repo, marker)
+    tip, onto = _diverged(repo)
+    _redo_branch(repo, onto)
+    (repo / "topic-file").write_text("topic-file")
+    _git(repo, "add", "topic-file")
+    _git(repo, "commit", "-q", "-m", "the same change")
+    same = _git(repo, "rev-parse", "HEAD")
+    marker.unlink(missing_ok=True)
+    assert "already has the change" in _pick(git, policy, repo, tip, same)
+    assert _git(repo, "rev-parse", "HEAD") == same
+    assert not marker.exists()
+
+
+def test_stage_does_not_look_inside_a_submodule(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    marker = tmp_path / "filter-ran"
+    _nested(repo, marker)
+    _git(repo, "switch", "-q", "-c", "topic")
+    marker.unlink(missing_ok=True)
+    for listed in ("sub", "sub/s"):
+        with pytest.raises(GitRefused, match=r"not a file|inside a submodule"):
+            _stage(git, wpolicy, repo, _file(workspace, "p", listed))
+    assert not marker.exists()
+
+
+def _set_aside(repo: Path) -> str:
+    """Changes git set aside, as an autostash does: a commit holding a new file `waiting`."""
+    (repo / "waiting").write_text("waiting")
+    _git(repo, "stash", "push", "-q", "-u")
+    stash = _git(repo, "rev-parse", "stash@{0}")
+    _git(repo, "stash", "drop", "-q")
+    return stash
+
+
+def _staged_topic(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    _git(repo, "switch", "-q", "-c", "topic")
+    (repo / "new.txt").write_text("new")
+    paths = _file(workspace, "p", "new.txt")
+    _checked(repo, paths)
+    _stage(git, wpolicy, repo, paths)
+
+
+def test_changes_set_aside_for_an_unfinished_merge_are_local_changes(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip, onto = _diverged(repo)
+    pending = repo / ".git" / "MERGE_AUTOSTASH"
+    pending.write_text(_set_aside(repo) + "\n")
+    with pytest.raises(GitRefused, match="MERGE_AUTOSTASH"):
+        _merge(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic") == tip
+    assert pending.exists()
+    assert not (repo / "waiting").exists()
+
+
+@pytest.mark.parametrize("operation", ["commit", "merge-upstream", "rebase"])
+def test_changes_set_aside_during_an_operation_are_not_applied(
+    wpolicy: LocalPolicy, repo: Path, workspace: Path, operation: str
+) -> None:
+    plain = _runner(os.devnull)
+    quiet = Git(runner=plain, protocols=("https", "ssh", "file"))
+    tip = onto = ""
+    if operation == "commit":
+        stash = _set_aside(repo)
+        _staged_topic(quiet, wpolicy, repo, workspace)
+    else:
+        tip, onto = _diverged(repo)
+        stash = _set_aside(repo)
+    state = repo / ".git" / "MERGE_AUTOSTASH"
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        if {"commit": "commit", "merge-upstream": "reset", "rebase": "rebase"}[operation] in argv:
+            state.write_text(stash + "\n")
+            if operation == "rebase":
+                keep = f"printf %s {stash} > .git/rebase-merge/autostash"
+                argv = [*argv[: argv.index("rebase") + 1], "--exec", keep, *argv[argv.index("rebase") + 1 :]]
+        return plain(argv, env, cwd_fd)
+
+    raced = Git(runner=racing, protocols=("https", "ssh", "file"))
+    if operation == "commit":
+        _commit_op(raced, wpolicy, repo, workspace)
+    elif operation == "merge-upstream":
+        _merge(raced, wpolicy, repo, onto, tip)
+    else:
+        _rebase(raced, wpolicy, repo, onto, tip)
+    assert not (repo / "waiting").exists()
+
+
+def test_commit_refuses_with_changes_set_aside(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    stash = _set_aside(repo)
+    _staged_topic(git, wpolicy, repo, workspace)
+    (repo / ".git" / "MERGE_AUTOSTASH").write_text(stash + "\n")
+    with pytest.raises(GitRefused, match="MERGE_AUTOSTASH"):
+        _commit_op(git, wpolicy, repo, workspace)
+    assert (repo / ".git" / "MERGE_AUTOSTASH").read_text().strip() == stash
+
+
+def test_commit_neither_records_nor_replays_a_conflict_resolution(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    _git(repo, "config", "rerere.enabled", "true")
+    _staged_topic(git, wpolicy, repo, workspace)
+    known = repo / ".git" / "rr-cache" / ("1" * 40)
+    known.mkdir(parents=True)
+    (known / "preimage").write_text("x")
+    listed = f"{'1' * 40}\tone\0"
+    (repo / ".git" / "MERGE_RR").write_text(listed)
+    _commit_op(git, wpolicy, repo, workspace)
+    assert [path.name for path in known.iterdir()] == ["preimage"]
+    assert (repo / ".git" / "MERGE_RR").read_text() == listed
+
+
+def test_a_link_that_appears_during_the_checks_is_refused(
+    wpolicy: LocalPolicy, repo: Path, workspace: Path, tmp_path: Path
+) -> None:
+    """The git directory is looked at after the checks that read the repository's contents."""
+    plain = _runner(os.devnull)
+    _staged_topic(Git(runner=plain, protocols=("https", "ssh", "file")), wpolicy, repo, workspace)
+    target = tmp_path / "elsewhere"
+    looks = 0
+
+    def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
+        nonlocal looks
+        if "--show-object-format" in argv:
+            looks += 1
+            if looks == 2:
+                (repo / ".git" / "COMMIT_EDITMSG").unlink(missing_ok=True)
+                (repo / ".git" / "COMMIT_EDITMSG").symlink_to(target)
+        return plain(argv, env, cwd_fd)
+
+    with pytest.raises(GitRefused, match="symbolic link"):
+        _commit_op(Git(runner=racing, protocols=("https", "ssh", "file")), wpolicy, repo, workspace)
+    assert not target.exists()
+
+
+# --- git-stage: what is read, and how ---------------------------------------
+
+
+def test_stage_reads_no_file_through_a_directory_replaced_by_a_link(
+    git: Git,
+    wpolicy: LocalPolicy,
+    repo: Path,
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wt = _linked(git, wpolicy, repo)
+    (wt / "a.txt").write_text("a")
+    (wt / "z").mkdir()
+    (wt / "z" / "key").write_text("inside")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "key").write_text("outside the worktree")
+    store = Git.run_bytes
+
+    def replacing(self: Git, directory: Path, *args: str, stdin: str | bytes = "") -> bytes:
+        if "hash-object" in args and not (wt / "z").is_symlink():
+            shutil.rmtree(wt / "z")
+            (wt / "z").symlink_to(outside)
+        return store(self, directory, *args, stdin=stdin)
+
+    monkeypatch.setattr(Git, "run_bytes", replacing)
+    with pytest.raises(GitRefused, match="'z/key' is neither a file in the worktree nor tracked"):
+        _stage(git, wpolicy, wt, _file(workspace, "p", "a.txt\nz/key"))
+    assert _git(wt, "diff", "--cached", "--name-only") == ""
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", _git(wt, "hash-object", str(outside / "key")))
+
+
+@pytest.mark.parametrize("name", [".env", "app/.env.local", ".env.test.local", ".ENV"])
+def test_stage_refuses_a_file_the_sandbox_cannot_read(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path, name: str
+) -> None:
+    wt = _linked(git, wpolicy, repo)
+    records = f"100644 {_git(wt, 'rev-parse', 'HEAD:one')}\t{name}"
+    subprocess.run(
+        ["git", "-C", str(wt), "update-index", "--index-info"], input=records, text=True, check=True
+    )
+    with pytest.MonkeyPatch.context() as patched:
+        # The sandbox these tests may run in does not let them write such a file either.
+        patched.setattr(git_ops, "_working_file", lambda *_: (stat.S_IFREG | 0o600, b"value"), raising=False)
+        with pytest.raises(GitRefused, match="does not let commands read"):
+            _stage(git, wpolicy, wt, _file(workspace, "p", name))
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", checks.blob_id(b"value"))
+
+
+def test_stage_records_what_git_add_would(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    """Modes, symlinks, binary content, deletions and a directory replaced by a file or a link."""
+    wt = _linked(git, wpolicy, repo)
+    for name in ("gone", "was-dir/x", "was-dir/y", "to-link/x", "script", "file"):
+        (wt / name).parent.mkdir(exist_ok=True)
+        (wt / name).write_text(name)
+    _git(wt, "add", ".")
+    _git(wt, "commit", "-q", "-m", "before")
+    (wt / "gone").unlink()
+    shutil.rmtree(wt / "was-dir")
+    (wt / "was-dir").write_text("now a file")
+    shutil.rmtree(wt / "to-link")
+    (wt / "to-link").symlink_to("elsewhere")
+    (wt / "script").chmod(0o755)
+    (wt / "file").write_bytes(b"\0\xff\r\n")
+    (wt / "spaced name\u00e9").write_text("new")
+    names = ["gone", "was-dir/x", "was-dir/y", "was-dir", "to-link/x", "to-link", "script", "./file"]
+    _stage(git, wpolicy, wt, _file(workspace, "p", "\n".join([*names, "spaced name\u00e9"])))
+    staged = _git(wt, "ls-files", "--stage")
+    _git(wt, "read-tree", "HEAD")
+    _git(wt, "add", "-A")
+    assert staged == _git(wt, "ls-files", "--stage")
+    assert "100755" in staged and "120000" in staged
+
+
+def test_stage_marks_a_conflict_resolved(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    _, onto = _diverged(repo, conflict=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(repo, "merge", "-q", onto)
+    (repo / "one").write_text("resolved")
+    _stage(git, wpolicy, repo, _file(workspace, "p", "one"))
+    assert _git(repo, "ls-files", "--unmerged") == ""
+    assert _git(repo, "show", ":one") == "resolved"
+
+
+def test_stage_keeps_the_executable_bit_the_file_system_does_not_report(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    wt = _linked(git, wpolicy, repo)
+    (wt / "script").write_text("a")
+    (wt / "script").chmod(0o755)
+    _git(wt, "add", "script")
+    _git(repo, "config", "core.fileMode", "false")
+    (wt / "script").chmod(0o644)
+    (wt / "script").write_text("b")
+    _stage(git, wpolicy, wt, _file(workspace, "p", "script"))
+    assert _git(wt, "ls-files", "--stage", "script").startswith("100755 ")
+
+
+def test_stage_refuses_a_directory_and_a_file_left_out_by_a_sparse_checkout(
+    git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path
+) -> None:
+    wt = _linked(git, wpolicy, repo)
+    (wt / "dir").mkdir()
+    (wt / "dir" / "x").write_text("x")
+    with pytest.raises(GitRefused, match="list the files of a directory"):
+        _stage(git, wpolicy, wt, _file(workspace, "p", "dir"))
+    _git(wt, "update-index", "--skip-worktree", "one")
+    (wt / "one").unlink()
+    with pytest.raises(GitRefused, match="sparse checkout"):
+        _stage(git, wpolicy, wt, _file(workspace, "p", "one"))
+    assert _git(wt, "diff", "--cached", "--name-only") == ""
+
+
+def test_stage_dry_run_stores_nothing(git: Git, wpolicy: LocalPolicy, repo: Path, workspace: Path) -> None:
+    wt = _linked(git, wpolicy, repo)
+    (wt / "a.txt").write_text("not stored")
+    params = {"worktree": str(wt), "paths_file": _file(workspace, "p", "a.txt")}
+    command = git_ops.stage_paths(git, wpolicy, params, True)
+    assert "update-index" in command and "a.txt" in command
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(wt, "cat-file", "-e", checks.blob_id(b"not stored"))
 
 
 # --- worktree-remove-batch --------------------------------------------------

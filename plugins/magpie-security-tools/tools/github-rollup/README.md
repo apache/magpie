@@ -54,7 +54,7 @@ Every skill that updates a `<tracker>` issue (import receipt,
 sync passes, CVE allocation, dedupe, fix-PR announcements) folds
 its status update into one rollup comment per tracker. The
 existing recipe in
-[`tools/github/status-rollup.md`](https://github.com/apache/magpie/blob/main/tools/github/status-rollup.md)
+[`tools/github/status-rollup.md`](../github/status-rollup.md)
 walks the agent through: fetch the comment, concatenate
 `<old body>` + ruler + new entry, PATCH the comment. That loops
 the full rollup body — which grows monotonically and is the
@@ -104,7 +104,7 @@ growing the canonical one.
 Only a comment written by a trusted author can be the rollup: the
 authenticated `gh` user, or a collaborator of the repository (the
 security-team roster, see
-[`operations.md`](https://github.com/apache/magpie/blob/main/tools/github/operations.md#collaborator-lookup-security-team-roster)).
+[`operations.md`](../github/operations.md#collaborator-lookup-security-team-roster)).
 A marker line in a comment by anyone else is ignored by every
 subcommand, so a commenter outside the roster cannot plant a comment that
 `append`, `amend-latest`, `list` or `latest` would then use.
@@ -133,7 +133,7 @@ legacy comment's own date and author, every line is left-trimmed, and
 the legacy comment is deleted only after the append succeeded.
 Refuses (exit 4) when the comment is the rollup itself. Which comments
 are foldable, and the action label to use, is the caller's decision —
-see [`status-rollup.md`](https://github.com/apache/magpie/blob/main/tools/github/status-rollup.md#migrating-legacy-comments-into-a-rollup).
+see [`status-rollup.md`](../github/status-rollup.md#migrating-legacy-comments-into-a-rollup).
 `--dry-run` supported.
 
 ### `list <issue>`

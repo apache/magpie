@@ -136,8 +136,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -351,10 +351,11 @@ Present the full proposal and ask the maintainer to confirm one of:
 - `none` / `cancel` — remove any temporary session artifacts (`.magpie-issue-candidates-<target>.json` and `.magpie-issue-decision-<target>.json`) and bail without applying anything.
 - Free-form edits — regenerate the specified comment and re-confirm.
 
-After confirmation, apply the confirmed actions **sequentially**:
+After confirmation, write each confirmed comment to its own file in the session scratch directory with the Write tool,
+then apply the confirmed actions **sequentially**:
 
 1. `gh issue comment <duplicate> --repo <issue-tracker-project>
-   --body "<closing_comment>"`
+   --body-file <closing-comment-file>`
 2. `gh issue edit <duplicate> --repo <issue-tracker-project>
    --add-label duplicate`
 3. `gh issue close <duplicate> --repo <issue-tracker-project>
@@ -364,7 +365,7 @@ After confirmation, apply the confirmed actions **sequentially**:
    semantic.)*
 4. If cross-reference was confirmed:
    `gh issue comment <kept> --repo <issue-tracker-project>
-   --body "<cross_ref_comment>"`
+   --body-file <cross-reference-file>`
 
 Apply steps 1–3 only after step 1 succeeds. If step 1 fails, stop
 and ask the maintainer how to proceed — do not guess. A partial

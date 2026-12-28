@@ -69,10 +69,10 @@ def parse_reviewer_roster(text: str) -> list[Member]:
             continue
         if current is None:
             continue
-        if re.match(r"^\s+areas:\s*$", line):
+        if re.match(r"^\s+areas:\s*(?:#.*)?$", line):
             in_areas = True
             continue
-        inline = re.match(r"^\s+areas:\s*\[(.*)\]\s*$", line)
+        inline = re.match(r"^\s+areas:\s*\[([^\]]*)\]\s*(?:#.*)?$", line)
         if inline:
             current.areas.extend(a.strip().strip("'\"") for a in inline.group(1).split(",") if a.strip())
             in_areas = False

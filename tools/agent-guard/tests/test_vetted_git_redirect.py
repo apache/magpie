@@ -116,6 +116,9 @@ def ask(root, home, command, tool_input=None, cwd=None, managed_dirs=()):
         ("git checkout -b topic", "git-switch-create"),
         ("git checkout -B topic upstream/main", "git-switch-create"),
         ("git checkout --orphan fresh", "git-switch-create"),
+        # a redirection is no file to restore
+        ("git checkout feature 2>/dev/null", "git-switch "),
+        ("git checkout --detach feature >/dev/null 2>&1", "git-switch "),
     ],
 )
 def test_branch_moving_commands_are_asked_about(tmp_path, command, op):

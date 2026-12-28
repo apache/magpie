@@ -19,6 +19,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -57,6 +58,18 @@ def _git_config(repo: Path, key: str, value: str) -> None:
         "gh issue list --repo apache/magpie",
         "gh search issues foo",
         "gh api repos/apache/magpie/pulls/1",
+        "gh api /repos/apache/magpie/pulls --paginate --jq .number",
+        "gh api repos/apache/magpie --header 'Accept: application/vnd.github+json'",
+        "gh auth status",
+        "gh auth status --active",
+        "gh pr view https://github.com/apache/magpie/pull/12 --comments",
+        "gh pr view 12 -R apache/magpie --json=title,body -q .title",
+        "gh pr list --repo github.com/apache/magpie -L5 --search 'is:open label:x'",
+        "gh pr list -H some-branch",
+        "gh repo view apache/magpie",
+        "gh repo view magpie",
+        "gh run view 12 --log-failed",
+        "gh search prs --repo apache/magpie --merged -- -label:x",
         "git status",
         "git log --oneline -5",
         "git log --oneline -n 5",
@@ -89,6 +102,44 @@ def test_read_only_commands_are_allowed(command: str, repo: Path) -> None:
         "gh api repos/a/b/issues -X POST",
         "gh api graphql -f query=x",
         "gh auth token",
+        # an option that is not on the subcommand's list
+        "gh auth status --show-token",
+        "gh auth status -t",
+        "gh auth status -at",
+        "gh auth status --active=true",
+        "gh auth status --hostname example.com",
+        "gh pr view 1 --web",
+        "gh pr view 1 -cw",
+        "gh api repos/a/b --hostname example.com",
+        "gh api repos/a/b --method GET",
+        "gh api -iXPOST repos/a/b/issues",
+        "gh api -ifbody=x repos/a/b/issues",
+        "gh api repos/a/b --header 'X-Other: x'",
+        # the subcommand is the leading words
+        "gh pr -b view close 123",
+        "gh pr -b view merge 123 --admin",
+        "gh --repo a/b pr view 1",
+        "gh pr",
+        "gh api",
+        # an option in the place of a value, or a missing value
+        "gh pr view 1 --json --web",
+        "gh pr view 1 --json",
+        "gh pr view 1 -R=a/b",
+        # another host
+        "gh api https://example.com/repos/a/b",
+        "gh api //example.com/repos/a/b",
+        "gh api /graphql",
+        "gh api repos/a/b repos/a/c",
+        "gh pr view 1 --repo example.com/a/b",
+        "gh pr view https://example.com/a/b/pull/1",
+        "gh repo view example.com/a/b",
+        "gh repo view git@example.com:a/b",
+        # a filter that reads the environment
+        "gh pr view 1 --json title --jq env.HOME",
+        "gh api repos/a/b --jq=env",
+        # a program named by path
+        "./gh pr view 1",
+        "tools/gh pr view 1",
         "git push origin main",
         "git -c core.pager=evil log",
         "git diff --output=/tmp/x",
@@ -118,8 +169,94 @@ def test_read_only_commands_are_allowed(command: str, repo: Path) -> None:
         "gh pr view [1]",
     ],
 )
-def test_other_commands_are_not_allowed(command: str) -> None:
-    assert not copilot.copilot_read_only(command)
+def test_other_commands_are_not_allowed(command: str, repo: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+# The options of the listed git reads that take the next word as their value.
+_GIT_REVISION_VALUES = [
+    "--max-count", "--skip", "--since", "--until", "--after", "--before", "--author", "--grep",
+]  # fmt: skip
+_GIT_SEPARATE_VALUES = {
+    "diff": ["--diff-filter"],
+    "log": [*_GIT_REVISION_VALUES, "-n", "--committer", "--date", "--diff-filter"],
+    "show": ["--date", "--diff-filter"],
+    "blame": ["-L", "--date"],
+    "describe": ["--match", "--exclude"],
+    "rev-list": [*_GIT_REVISION_VALUES, "-n", "--committer"],
+    "shortlog": [*_GIT_REVISION_VALUES, "--group"],
+}
+
+
+@pytest.mark.parametrize("tail", ["", " --", " -- --output=out.txt", " -s"])
+@pytest.mark.parametrize(
+    ("subcommand", "option"),
+    [(subcommand, option) for subcommand, options in _GIT_SEPARATE_VALUES.items() for option in options],
+)
+def test_a_git_option_without_a_plain_value_prompts(
+    subcommand: str, option: str, tail: str, repo: Path
+) -> None:
+    assert not copilot.copilot_read_only(f"git {subcommand} {option}{tail}", str(repo))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git log --grep fix --author me -n 5 -- README.md",
+        "git log --grep=-- --since 2.weeks",
+        "git log main..feature --date short",
+        "git log -- ../README.md",
+        "git show HEAD~1:../README.md",
+        "git blame -L 10,20 --date short README.md",
+        "git describe --tags --match v1",
+        # for shortlog these are flags
+        "git shortlog -n -s HEAD",
+        "git shortlog --committer -s HEAD",
+        "git shortlog --group author --grep fix HEAD -- README.md",
+    ],
+)
+def test_git_reads_with_option_values_are_allowed(command: str, repo: Path) -> None:
+    assert copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff ~/a ~/b",
+        "git diff ~someone/a b",
+        "git diff /dev/null ~/a",
+        "git diff /a /b",
+        "git diff README.md ../a",
+        "git diff a/../../b c",
+        "git diff a ..",
+        "git diff --stat -- /a /b",
+        "git diff --diff-filter /a ../b",
+        "git diff =a =b",
+        "git diff C:/a C:/b",
+    ],
+)
+def test_git_diff_of_a_path_outside_the_directory_prompts(command: str, repo: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff main..feature",
+        "git diff ..feature",
+        "git diff main...feature -- docs/a.md docs/b.md",
+        "git diff HEAD~2 HEAD~1",
+        "git diff HEAD:a.md b.md",
+        "git diff --diff-filter AM HEAD",
+    ],
+)
+def test_git_diff_inside_the_repository_is_allowed(command: str, repo: Path) -> None:
+    assert copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize("command", ["git diff a b", "git status"])
+def test_a_git_read_outside_a_repository_prompts(command: str, tmp_path: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(tmp_path))
 
 
 _VETTED_READ = "~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read"
@@ -257,7 +394,14 @@ def test_git_reads_in_a_clean_repository_are_allowed(command: str, repo: Path) -
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_repository_config_naming_a_program_prompts(command: str, key: str, value: str, repo: Path) -> None:
@@ -267,7 +411,14 @@ def test_a_repository_config_naming_a_program_prompts(command: str, key: str, va
 
 @pytest.mark.parametrize(
     ("key", "value"),
-    [("core.fsmonitor", "true"), ("diff.external", "x"), ("diff.x.textconv", "cat")],
+    [
+        ("core.fsmonitor", "true"),
+        ("diff.external", "x"),
+        ("diff.x.textconv", "cat"),
+        ("diff..textconv", "cat"),
+        ("diff..command", "x"),
+        ("filter..clean", "cat"),
+    ],
 )
 @pytest.mark.parametrize("command", ["git status", "git diff"])
 def test_a_key_from_an_included_file_prompts(
@@ -277,6 +428,63 @@ def test_a_key_from_an_included_file_prompts(
     subprocess.run(["git", "config", "--file", str(included), key, value], check=True)
     _git_config(repo, "include.path", str(included))
     assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("core.hooksPath", "hooks"),
+        ("hook.x.command", "x"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.partialCloneFilter", "blob:none"),
+        ("diff.submodule", "log"),
+        ("status.submoduleSummary", "true"),
+    ],
+)
+@pytest.mark.parametrize("command", ["git status", "git show HEAD"])
+def test_a_repository_config_that_leads_to_a_program_prompts(
+    command: str, key: str, value: str, repo: Path
+) -> None:
+    """A hook, a fetch of a missing object, or a git started in a submodule."""
+    _git_config(repo, key, value)
+    assert not copilot.copilot_read_only(command, str(repo))
+
+
+@pytest.mark.parametrize("command", ["git status", "git diff", "git describe --dirty"])
+def test_a_repository_with_an_index_hook_prompts(
+    command: str, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git runs `post-index-change` when it writes the refreshed index."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)  # a personal core.hooksPath would replace the folder
+    (repo / "sub").mkdir()
+    hooks = repo / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\n")
+    assert copilot.copilot_read_only(command, str(repo))
+    (hooks / "post-index-change").symlink_to("missing")
+    assert not copilot.copilot_read_only(command, str(repo))
+    assert not copilot.copilot_read_only(command, str(repo / "sub"))
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("git status", False),
+        ("git diff", False),
+        ("git describe --dirty", False),
+        ("git ls-files -m", False),
+        ("git log --oneline -n 5", True),
+        ("git rev-parse HEAD", True),
+    ],
+)
+def test_a_read_that_enters_submodules_prompts(command: str, allowed: bool, repo: Path) -> None:
+    """git reads a submodule with that repository's own config and hooks."""
+    link = "160000,1111111111111111111111111111111111111111,module"
+    subprocess.run(["git", "-C", str(repo), "update-index", "--add", "--cacheinfo", link], check=True)
+    (repo / "sub").mkdir()
+    for cwd in (repo, repo / "sub"):
+        assert copilot.copilot_read_only(command, str(cwd)) is allowed
 
 
 def test_log_show_signature_prompts_for_git_log(repo: Path) -> None:
@@ -298,6 +506,11 @@ def test_the_users_own_global_config_does_not_prompt(
     subprocess.run(["git", "config", "--file", str(personal), "core.pager", "less"], check=True)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(personal))
     assert copilot.copilot_read_only("git status", str(repo))
+
+
+@pytest.mark.parametrize("command", ["./git status", "tools/git status", "/usr/bin/git status"])
+def test_git_named_by_a_path_prompts(command: str, repo: Path) -> None:
+    assert not copilot.copilot_read_only(command, str(repo))
 
 
 @pytest.mark.parametrize("cwd", [None, "relative/dir", "/no/such/directory"])

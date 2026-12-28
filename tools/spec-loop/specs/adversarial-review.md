@@ -91,6 +91,7 @@ before the PR is created, through one shared block.
   `--project-root`: `mode` (`on-pr-create`, `on-demand`, `off`), `reviewers`,
   `timeout_minutes`, per-backend `models`.
   `--reviewers` on the command line overrides the list.
+  A personal-layer file the git repository or Subversion working copy tracks, under whatever spelling the file system opens it, is a configuration error, not a personal choice, and so is one where either cannot tell.
   Template: `plugins/magpie-setup/templates/adversarial-review.md`
   (`projects/_template/` is a link to that directory), pinned parseable by a
   test.
@@ -206,10 +207,11 @@ before the PR is created, through one shared block.
   `run` removes every `GIT_*` variable from its environment once, at the start,
   so every git call and every reviewer works on `--repo-dir` itself, and adds
   `GIT_CONFIG_*` pins (`core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
-  `protocol.*`, `submodule.recurse`) and `GIT_NO_LAZY_FETCH=1`, so no program
+  `protocol.*`, `submodule.recurse`, `diff.submodule`) and `GIT_NO_LAZY_FETCH=1`, so no program
   `--repo-dir`'s git config names runs, for the tool or a reviewer.
-  `--target branch` diffs with `--no-ext-diff` and `--no-textconv`, and refuses
-  a `--base` that starts with `-`.
+  `--target branch` diffs with `--no-ext-diff`, `--no-textconv` and
+  `--submodule=short`, so a changed submodule shows as its old and new commit,
+  and refuses a `--base` that starts with `-`.
   With `antigravity` among the reviewers to run, it refuses a `--repo-dir` that
   is a subdirectory of a work tree rather than its top, because agy may take
   the whole work tree as its workspace.
@@ -218,13 +220,12 @@ before the PR is created, through one shared block.
   limit is not set by the tool.
 - **One invocation spelling.** In Claude Code every generated command, the
   shared block and code review's copy invoke
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`,
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`,
   unquoted with a literal `~`, the only form the sandbox exclusion matches
   (#1578).
   That path is a fixed link the plugin's `SessionStart` hook
-  (`tools/adversarial-review/hooks/link-stable-path.sh`) points at the
-  installed version each session; it only ever replaces a symlink, never a
-  real file or directory.
+  (`tools/adversarial-review/hooks/link-stable-path.sh`) advances on upgrade.
+  It preserves a newer working link and leaves real files and directories alone.
   The exclusion therefore needs no `*` where the version sits, which would
   also match `uv` options spliced in at that position.
   Tests pin each copy to the exclusion pattern.
@@ -269,7 +270,7 @@ before the PR is created, through one shared block.
   command without opening a PR.
 - **Standalone resolution.** Like `tools/vetted-ops`, the project declares no
   workspace `dev` group, because it runs as
-  `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`, where
+  `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`, where
   the workspace root does not exist.
 
 ## Out of scope

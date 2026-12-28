@@ -9,6 +9,7 @@
   - [`role_flags`](#role_flags)
   - [`environment`](#environment)
   - [`security_issue_sync`](#security_issue_sync)
+  - [`release_manager`](#release_manager)
   - [`tools`](#tools)
     - [`ponymail`](#ponymail)
     - [`apache-projects`](#apache-projects)
@@ -58,6 +59,23 @@ apply to your setup; the skills skip any block that is missing or marked
 - `do_not_ping: []` — GitHub handles of people who are away, for now.
   `security-issue-sync` never `@`-mentions them in a nudge and never names them in its bulk state-summary email.
   Personal and temporary, so it lives here and never in committed project config.
+
+## `release_manager`
+
+Only if you act as release manager. Uncomment and fill in what applies;
+keep the block's indentation, which the release skills parse.
+
+```yaml
+release_manager:
+  # apache_id: jdoe
+  # gpg_fingerprint: 0123456789ABCDEF0123456789ABCDEF01234567
+```
+
+- `apache_id` — `release-promote` looks you up in the approver roster
+  with it (ASF projects only).
+- `gpg_fingerprint` — the full fingerprint of your release signing key,
+  which `release-keys-sync`, `release-rc-cut` and `release-promote` use.
+  Never put the private key or its passphrase here.
 
 ## `tools`
 

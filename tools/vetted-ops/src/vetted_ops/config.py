@@ -356,6 +356,39 @@ def _svn_repos_root(raw: dict[str, object]) -> str:
     return value.rstrip("/")
 
 
+#: An scp-style ``user@host.tld:path`` push URL.
+_SCP_LIKE = re.compile(r"(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9.-]+\.[A-Za-z]{2,}:(?!/)\S+")
+
+
+def _git_push_url(raw: dict[str, object]) -> str:
+    """The optional ``git_push_url`` of a local-files tracker.
+
+    An https or ssh URL with a host and a path, or the scp-style form; no
+    whitespace, query, fragment or password.
+    """
+    if "git_push_url" not in raw:
+        return ""
+    value = _one_line(raw, "git_push_url")
+    try:
+        parts = urllib.parse.urlsplit(value)
+        ok = (
+            parts.scheme in ("https", "ssh")
+            and bool(parts.hostname)
+            and (parts.port is None or parts.port > 0)
+            and parts.password is None
+            and bool(parts.path.strip("/"))
+            and not any(c.isspace() or c in "?#" for c in value)
+        )
+    except ValueError:
+        ok = False
+    if not ok and ("://" in value or not _SCP_LIKE.fullmatch(value)):
+        raise ConfigError(
+            "[tracker] git_push_url must be the tracker's push URL "
+            f"(https://, ssh:// or user@host:path; no query, fragment or password), got {value!r}"
+        )
+    return value.rstrip("/")
+
+
 def _tracker_backend(raw: object) -> TrackerBackend | None:
     """
     Validate the optional ``[tracker]`` table.
@@ -392,6 +425,7 @@ def _tracker_backend(raw: object) -> TrackerBackend | None:
             project=project,
             root=_absolute_dir(raw, "root"),
             svn_repos_root=_svn_repos_root(raw),
+            git_push_url=_git_push_url(raw),
         )
     url = _one_line(raw, "jira_url")
     if not url.startswith("https://"):

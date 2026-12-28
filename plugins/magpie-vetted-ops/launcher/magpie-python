@@ -50,7 +50,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=7
+MAGPIE_PYTHON_LAUNCHER_VERSION=8
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -158,6 +158,9 @@ _sandbox_writable() {
   return 1
 }
 
+# The system's own realpath: one found on PATH could be a file of the project.
+_realpath() { command -p realpath "$1"; }
+
 # No pathname expansion: the lists below are split on newlines, never globbed.
 set -f
 
@@ -176,7 +179,7 @@ for arg in "$@"; do
   esac
 done
 
-uv=$(command -v uv 2>/dev/null) && uv=$(realpath "$uv" 2>/dev/null) || uv=
+uv=$(command -v uv 2>/dev/null) && uv=$(_realpath "$uv" 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
   echo "magpie-python: Magpie runs on uv, which is not on PATH." >&2
   echo "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
@@ -209,7 +212,7 @@ _uv() {
 # `--color never` on both: with FORCE_COLOR set (CI sets it) uv wraps the
 # listed paths in colour codes, and no such path exists.
 first=$(_uv python find --no-config --no-cache --color never --system "$required" 2>/dev/null) &&
-  first=$(realpath "$first" 2>/dev/null) &&
+  first=$(_realpath "$first" 2>/dev/null) &&
   ! _sandbox_writable "$first" &&
   exec "$first" ${safe:+"$safe"} "$@"
 
@@ -232,7 +235,7 @@ for line in $listed; do
   while case $path in " "*) true ;; *) false ;; esac; do path=${path# }; done
   path=${path%% -> *}
   [ -n "$path" ] || continue
-  real=$(realpath "$path" 2>/dev/null) || continue
+  real=$(_realpath "$path" 2>/dev/null) || continue
   if _sandbox_writable "$real"; then
     skipped="$skipped $real"
     continue

@@ -1,0 +1,28 @@
+{
+  "description": "The project's own Data Access sink delivers to an unlocked log bucket, and the project sits under an organization whose aggregated sinks the project cannot list.",
+  "responses": [
+    {
+      "operation": "gcp-logging-buckets-list",
+      "params": {},
+      "result": [
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Default",
+          "retentionDays": 30,
+          "lifecycleState": "ACTIVE"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/_Required",
+          "retentionDays": 400,
+          "locked": true,
+          "lifecycleState": "ACTIVE"
+        },
+        {
+          "name": "projects/acme-widget/locations/global/buckets/audit-locked",
+          "description": "Data Access audit logs",
+          "retentionDays": 365,
+          "lifecycleState": "ACTIVE"
+        }
+      ]
+    }
+  ]
+}

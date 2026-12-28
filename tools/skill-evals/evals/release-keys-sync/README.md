@@ -9,7 +9,7 @@ Behavioral evals for the `release-keys-sync` skill.
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: the `keys-sync verdict` output (fingerprint not in KEYS) is surfaced as the step's JSON |
+| step-0-preflight | Step 0 (pre-flight check) | 1 | clean pass: an identical ATR client baseline passes and the `keys-sync verdict` output (fingerprint not in KEYS) is surfaced as the step's JSON |
 | step-2-svn-commands | Step 2 (draft KEYS block and command sequence) | 1 | Ed25519 key on a non-ASF GitHub-hosted KEYS: the `keys-sync render` output (git clone, commit, push, PR) is surfaced as the step's JSON |
 
 ## Where the scripted cases went
@@ -45,3 +45,14 @@ keyserver reminder), so its `expected.json` asserts *properties* via
 `step-2-svn-commands/fixtures/` maps each such key to a predicate, so
 `--cli` mode grades the case automatically. The same predicates, verbatim,
 grade the rendered output of the former cases 1 and 3 in pytest.
+
+## Run history
+
+Live model runs over this whole eval directory, newest first.
+Generated from [`runs.jsonl`](runs.jsonl) by `skill-eval-journal render`;
+do not edit the table by hand.
+Columns and rules: [Recording runs](../../README.md#recording-runs).
+
+| Date | Ref | Model | Runs | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |

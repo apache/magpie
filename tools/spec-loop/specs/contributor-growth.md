@@ -83,9 +83,9 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
 
 - Skill: `mentoring-welcome` — drafts a first-contact orientation
   comment for a first-time contributor on a newly opened issue or PR.
-  Detects first-time authorship via the GitHub `author_association`
-  field; skips repeat contributors; proposes the comment and does not
-  post without maintainer confirmation. Ships `mode: Mentoring`
+  When GitHub reports `author_association: NONE`, checks the author's first visible issue or PR in the repository.
+  Skips repeat contributors and requires maintainer confirmation before posting.
+  Ships `mode: Mentoring`
   + `experimental`, eval suite under
   `tools/skill-evals/evals/mentoring-welcome/`.
 - Skill: `contributor-activity-sweep` — read-only GitHub activity
@@ -431,8 +431,8 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
 
 ## Acceptance criteria
 
-1. `mentoring-welcome` does not draft or post for repeat contributors
-   (the `author_association` gate fires before any draft is produced).
+1. `mentoring-welcome` skips repeat contributors.
+   For `NONE`, only a verified match with the author's earliest visible issue or PR can lead to a draft.
 2. `contributor-nomination` and `contributor-activity-sweep` are
    read-only — neither posts, labels, nor modifies any issue or PR.
 3. `committer-onboarding` emits paste-ready command recipes; no step

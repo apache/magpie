@@ -129,8 +129,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -213,6 +213,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
   for the auth model.
 - **Tracker comment-write access** for the apply phase — the skill
   stops before any apply if write credentials are missing.
+  GitHub writes need an approved vetted-ops policy.
 - **`<project-config>/project.md`** and
   **`<project-config>/scope-labels.md`** populated — identifiers,
   `upstream_repo` / `upstream_default_branch`, mailing lists,
@@ -266,8 +267,8 @@ as `tracker_type`.
 
 | Tracker | Default-pool query source |
 |---|---|
-| JIRA | `default_jql` field in `issue-tracker-config.md` |
-| GitHub Issues | `default_search` field in `issue-tracker-config.md` |
+| JIRA | the *triage pool* JQL under *Default query templates* in `issue-tracker-config.md` |
+| GitHub Issues | the *triage pool* search under *Default query templates* in `issue-tracker-config.md` |
 | Bugzilla / GitLab / other | project-specific query in `issue-tracker-config.md` |
 
 For explicit-key selectors (`triage <KEY>`), take the key verbatim

@@ -279,7 +279,7 @@ def test_step_7_review_plan_cases(capsys, tmp_path, case, data, run_, notice):
     if run_:
         assert out["title_passed"] == REVIEW["title"] and out["body_file_passed"] == REVIEW["body_file"]
         assert out["command"].startswith(
-            "uvx --from ~/.claude/magpie/adversarial-review adversarial-review run "
+            "~/.claude/magpie/adversarial-review/launcher/adversarial-review run "
         )
 
 

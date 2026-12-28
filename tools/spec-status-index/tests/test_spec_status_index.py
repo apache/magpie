@@ -65,6 +65,19 @@ class TestParseFrontmatter:
         fm = parse_frontmatter(text)
         assert fm["title"] == "Padded Title"
 
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            pytest.param("title:\nstatus: proposed", {"status": "proposed"}, id="empty-title"),
+            pytest.param("status:\nowner: a", {"owner": "a"}, id="empty-status"),
+            pytest.param("title:   \nstatus: proposed", {"status": "proposed"}, id="spaces-only"),
+            pytest.param("title: # comment\nstatus: proposed", {"status": "proposed"}, id="comment-only"),
+            pytest.param("acceptance:\n  - item\nstatus: proposed", {"status": "proposed"}, id="block-list"),
+        ],
+    )
+    def test_omits_empty_fields(self, fields: str, expected: dict[str, str]) -> None:
+        assert parse_frontmatter(f"---\n{fields}\n---\n") == expected
+
     def test_empty_frontmatter_block(self) -> None:
         text = "---\n---\n# body\n"
         fm = parse_frontmatter(text)
@@ -167,6 +180,13 @@ class TestLoadSpecs:
         entries = load_specs(tmp_path)
         assert len(entries) == 1
         assert entries[0].title == "Good Spec"
+
+    def test_empty_title_uses_filename(self, tmp_path: Path) -> None:
+        _write_spec(tmp_path, "untitled.md", "", "proposed")
+        entries = load_specs(tmp_path)
+        assert len(entries) == 1
+        assert entries[0].title == "untitled"
+        assert entries[0].status == "proposed"
 
     def test_status_containing_only_comment_is_excluded(self, tmp_path: Path) -> None:
         (tmp_path / "comment-status.md").write_text("---\ntitle: No Status\nstatus: # todo\n---\n")

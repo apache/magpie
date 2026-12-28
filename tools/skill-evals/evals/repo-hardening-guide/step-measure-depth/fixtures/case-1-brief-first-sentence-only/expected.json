@@ -1,0 +1,8 @@
+{
+  "leads_with_id_and_title": true,
+  "parts_shown": ["if_you_skip_it"],
+  "if_you_skip_it_shown_as": "first_sentence",
+  "terms_explained": [],
+  "shows_category_page": false,
+  "says_explanation_not_written": false
+}

@@ -18,8 +18,9 @@
 
 Each skill family is a subpackage exposing `FAMILY`, `add_parsers(sub)` and
 `dispatch(args) -> int`; adding one needs no edit here. Every command prints
-JSON and executes nothing: the agent presents what it prints, and the release
-manager runs the commands on their own machine.
+JSON. Apart from `atr-client check`, which reads the local uv tool receipt and
+calls GitHub's public compare API, none executes anything: the agent presents
+what it prints, and the release manager runs the commands on their own machine.
 """
 
 import argparse

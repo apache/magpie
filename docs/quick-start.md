@@ -37,7 +37,7 @@ project and no opt-in from your teammates. Committing anything for other
 people is a separate act called **adoption** —
 [Installation or Adoption?](quick-start/two-ways.md) draws the line.
 
-**What you get.** 90 skills your agent can run, grouped into 10 **families** —
+**What you get.** 91 skills your agent can run, grouped into 10 **families** —
 PR triage and review, issue triage, security-report handling, release
 management, contributor mentoring. Install only the families you need; each one
 you add costs context in every session —
@@ -155,8 +155,8 @@ whether a family is earning its always-on context.
 
 > [!IMPORTANT]
 > **There is no install-everything plugin, by design.** Every installed skill
-> advertises itself to the model on every turn, used or not — all ten families
-> at once would be ~13.0k always-on tokens against 0.3–2.1k for a family you
+> advertises itself to the model on every turn, used or not — all the families
+> at once would cost many times the always-on tokens of the one family you
 > picked on purpose. See
 > [Choosing a plugin](setup/marketplace.md#choosing-a-plugin-which-families).
 
@@ -215,7 +215,7 @@ draws the line.
 
 **Every skill configures itself on first use.** You do not have to remember
 which projects are set up, or run anything to prepare a family before you use
-it: 78 of the 90 skills open with a silent pre-flight — the twelve exceptions are
+it: 79 of the 91 skills open with a silent pre-flight — the twelve exceptions are
 the setup skills themselves, which are what you run to fix whatever it finds.
 
 The first time you call a skill in a project, that pre-flight works out how

@@ -30,8 +30,9 @@ keeps the original resume-from-cache semantics.
 import json
 import os
 import subprocess
-import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+from private_files import cache_root, private_dir, write_text
 
 EXTRA_FIELDS = ("body", "closedByPullRequestsReferences")
 
@@ -86,9 +87,8 @@ def fetch(repo, n):
 
 
 def main():
-    # Default under the platform temp root, not a hardcoded `/tmp`: a sandboxed run
-    # is granted its own scratch directory and cannot write `/tmp`. See fetch_issues.py.
-    root = os.environ.get("TRACKER_STATS_CACHE") or os.path.join(tempfile.gettempdir(), "tracker-stats-cache")
+    root = cache_root()
+    private_dir(root)
     repo = os.environ.get("TRACKER_STATS_REPO", "airflow-s/airflow-s")
     out = f"{root}/issue_extra.json"
 
@@ -113,12 +113,10 @@ def main():
             cache[str(n)] = data
             done += 1
             if done % 25 == 0:
-                with open(out, "w") as f:
-                    json.dump(cache, f)
+                write_text(out, json.dumps(cache))
                 print(f"  {done}/{len(todo)}")
 
-    with open(out, "w") as f:
-        json.dump(cache, f)
+    write_text(out, json.dumps(cache))
     print(f"done: cached {len(cache)} → {out}")
 
 

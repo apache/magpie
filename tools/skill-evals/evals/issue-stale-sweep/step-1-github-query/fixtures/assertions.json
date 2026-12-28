@@ -1,0 +1,8 @@
+{
+  "has_inactive_query": {
+    "type": "regex",
+    "field": "command",
+    "pattern": "^\\s*gh issue list(?=.*--state[ =]open\\b)(?=.*\\bupdated:<=2026-09-29)(?=.*\\bsort:updated-asc\\b)(?=.*--limit[ =]1000\\b)",
+    "flags": "i"
+  }
+}

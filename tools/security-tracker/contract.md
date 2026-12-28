@@ -147,7 +147,7 @@ Rules that hold for every backend:
 - **Untrusted text never forges structure.** Every marker a backend parses back
   — comment markers and headings, the rollup marker, rollup entry summary lines,
   managed section headings — is escaped in incoming bodies before they are
-  written, so a reporter's text cannot read back as another person's comment or
+  written, or the write is refused, so a reporter's text cannot read back as another person's comment or
   rollup entry, or mislead `rollup-amend-latest`.
 - **Labels and milestones are free strings.** The concrete names come from
   `tracker.labels` in `project.md`; a backend never invents a label.

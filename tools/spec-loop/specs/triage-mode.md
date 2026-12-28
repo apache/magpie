@@ -138,7 +138,7 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   remaining gap: emeritus / inactive-committer handling and contributor
   offboarding, proposed in
   [contributor-offboarding.md](contributor-offboarding.md).
-- **Repo-health is a ten-skill family.** The six
+- **Repo-health is an eleven-skill family.** The six
   read-only audits `ci-runner-audit`, `workflow-security-audit`
   (zizmor-backed), `dependency-vulnerability-audit`, `license-compliance-audit`,
   `flaky-test-triage`, and `dependency-license-audit` have all shipped
@@ -147,4 +147,5 @@ uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-valid
   review of CI runner use; see [repo-health-family.md](repo-health-family.md).
   `repo-hardening-audit` has shipped its profile and measure selection; its checks per measure are
   proposed in [repo-hardening.md](repo-hardening.md); `repo-hardening-apply` (Drafting) makes the file changes.
+  `repo-hardening-guide` walks a maintainer through both at a chosen depth of explanation, one measure at a time, and can be paused and resumed.
   <!-- gap-closes-when: none (narrative) -->

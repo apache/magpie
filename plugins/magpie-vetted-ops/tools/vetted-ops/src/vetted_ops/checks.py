@@ -93,19 +93,25 @@ def content_id(worktree: Path, path: str, *, in_process: bool = False) -> str:
     ``in_process`` computes it without git, for a worktree whose git directory
     the sandbox cannot read. A SHA-256 repository then gets ids that never
     match, so `git-commit` refuses: the fallback can only fail closed.
+
+    A symlink is staged as the text it points at, so that text is what is
+    hashed: `git hash-object <path>` would follow the link, and fails on one
+    to a directory.
     """
     full = worktree / path
     if not os.path.lexists(full):
         return DELETED
+    link = os.fsencode(os.readlink(full)) if os.path.islink(full) else None
     if in_process:
-        return blob_id(full.read_bytes())
+        return blob_id(full.read_bytes() if link is None else link)
+    source = ["--", path] if link is None else ["--stdin"]
     done = subprocess.run(
-        ["git", "-C", str(worktree), "hash-object", "--no-filters", "--", path],
+        ["git", "-C", str(worktree), "hash-object", "--no-filters", *source],
+        input=link,
         capture_output=True,
-        text=True,
         check=True,
     )
-    return done.stdout.strip()
+    return done.stdout.decode("ascii").strip()
 
 
 def read_paths(paths_file: Path) -> list[str]:

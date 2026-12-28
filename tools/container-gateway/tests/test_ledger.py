@@ -188,8 +188,10 @@ def test_load_archive_inspector_verifies_docker_oci_and_rejects_tampered() -> No
     insp_oci = ledger.LoadArchiveInspector()
     insp_oci.feed(oci_tar)
     insp_oci.finish()
-    assert insp_oci.verified_image_ids == frozenset({id_a})
-    assert insp_oci.tag_to_ids == {"localhost/oci:v1": frozenset({id_a})}
+    _, manifest = _blob({"schemaVersion": 2, "config": {"digest": id_a, "size": len(cfg_a)}})
+    manifest_a = f"sha256:{hashlib.sha256(manifest).hexdigest()}"
+    assert insp_oci.verified_image_ids == frozenset({id_a, manifest_a})
+    assert insp_oci.tag_to_ids == {"localhost/oci:v1": frozenset({id_a, manifest_a})}
 
     # 3. Tampered digest claim in manifest.json fails verification.
     fake_id = "c" * 64
@@ -214,6 +216,69 @@ def test_load_archive_inspector_verifies_docker_oci_and_rejects_tampered() -> No
     insp_corrupt.feed(gzip.compress(b"not a tar archive at all"))
     insp_corrupt.finish()
     assert insp_corrupt.verified_image_ids == frozenset()
+
+
+def _tar(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tf.addfile(info, io.BytesIO(content))
+    return buf.getvalue()
+
+
+def _blob(content: dict[str, object]) -> tuple[str, bytes]:
+    raw = json.dumps(content).encode()
+    return f"sha256:{hashlib.sha256(raw).hexdigest()}", raw
+
+
+def _path(digest: str) -> str:
+    return f"blobs/sha256/{digest.split(':', 1)[1]}"
+
+
+def _buildx_load_files(nested: bool) -> tuple[dict[str, bytes], str, str, str]:
+    """What ``buildx build --load`` uploads, and its config, manifest and index digests."""
+    config_id, config = _blob({"architecture": "arm64", "os": "linux", "rootfs": {"diff_ids": []}})
+    manifest_id, manifest = _blob({"schemaVersion": 2, "config": {"digest": config_id}})
+    index_id, index = _blob({"schemaVersion": 2, "manifests": [{"digest": manifest_id}]})
+    top = {
+        "digest": index_id if nested else manifest_id,
+        "annotations": {"io.containerd.image.name": "docker.io/library/app:dev"},
+    }
+    files = {
+        _path(config_id): config,
+        _path(manifest_id): manifest,
+        "index.json": json.dumps({"schemaVersion": 2, "manifests": [top]}).encode(),
+        "manifest.json": json.dumps([{"Config": _path(config_id), "RepoTags": ["app:dev"]}]).encode(),
+    }
+    if nested:
+        files[_path(index_id)] = index
+    return files, config_id, manifest_id, index_id
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_load_archive_inspector_accepts_the_ids_of_docker_s_containerd_store(nested: bool) -> None:
+    """That store names an image by its manifest or index digest, not by its config digest."""
+    files, config_id, manifest_id, index_id = _buildx_load_files(nested)
+    ids = {config_id, manifest_id, index_id} if nested else {config_id, manifest_id}
+    insp = ledger.LoadArchiveInspector()
+    insp.feed(_tar(files))
+    insp.finish()
+    assert insp.verified_image_ids == ids
+    assert insp.tag_to_ids["app:dev"] == ids
+
+
+@pytest.mark.parametrize("missing", ["config", "manifest"])
+def test_load_archive_inspector_ignores_an_index_it_cannot_follow_to_a_config(missing: str) -> None:
+    files, config_id, manifest_id, _ = _buildx_load_files(nested=True)
+    del files["manifest.json"]
+    del files[_path(config_id if missing == "config" else manifest_id)]
+    insp = ledger.LoadArchiveInspector()
+    insp.feed(_tar(files))
+    insp.finish()
+    assert insp.verified_image_ids == frozenset()
+    assert insp.tag_to_ids == {}
 
 
 def test_default_ledger_path_checks_excluded_roots_and_symlinks(tmp_path: Path) -> None:

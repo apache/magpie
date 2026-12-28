@@ -16,7 +16,7 @@ source: >
   tools/jira-patch/, tools/forwarder-relay/, tools/github-body-field/,
   tools/github-rollup/, tools/gitlab/, tools/chat/, tools/chat-slack/,
   tools/chat-discord/, tools/forgejo/, tools/discourse/, tools/fossil/, tools/asf-nexus/, tools/typed-decision/,
-  tools/asf-security-dash/.
+  tools/asf-security-dash/, tools/report-store/.
 acceptance:
   - Project-specific integrations live behind adapter modules, not
     hardcoded into skills.
@@ -60,6 +60,7 @@ by swapping the adapter, not the skill.
   with `in_reply_to` is refused (#2051). The security import, sync and
   invalidate reply steps pass the PonyMail / recorded `Message-ID` when no
   Gmail thread exists.
+  The `oauth-draft-*` commands run from the installed `magpie-security-tools` plugin (`~/.claude/magpie/security-tools/gmail/oauth-draft`), never from `<framework>`, which sandboxed commands can write; the docs add no sandbox exclusion for them (#3394).
   The MCP server's `setup_credentials` accepts `client_secrets_path`, like
   every `credentials_path`, only as a `.json` file directly in
   `~/.config/apache-magpie/` (or `$GMAIL_OAUTH_CREDENTIALS`' directory),
@@ -193,6 +194,14 @@ by swapping the adapter, not the skill.
   value, or a switched or externals item under the tracker; `publish`
   commits only the changed paths under the tracker folder, named in
   `--targets`, and nothing when there are none (#2697).
+  On Git, `publish --push` compares every push URL of the branch's remote
+  with `--git-push-url` (from vetted-ops' policy key `[tracker]
+  git_push_url`) before it stages anything, and refuses (exit `4`; `3`
+  through vetted-ops) on a mismatch or a missing value.
+  A git step is refused when a `gitdir:` file names a git directory that does
+  not list the folder as its linked worktree, or a `.git` directory uses
+  another common directory; `publish` and `move` refuse a repository nested in
+  the folder they add or move.
   Git runs with none of the caller's `GIT_*` variables, `HOME` set to the
   account's home, and replace refs and grafts off; a git step is refused
   when the common or a linked worktree's git directory has
@@ -278,7 +287,10 @@ by swapping the adapter, not the skill.
   user, and refuses with exit 4 when that entry's action differs, so another
   writer's entry is never overwritten), `fold` (moves one legacy bot comment
   into the rollup with its own date and author, then deletes it; refuses to
-  fold the rollup itself), `list`, and `latest`.
+  fold the rollup itself, or text that would not stay one entry: an unpaired
+  `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
+  `append` and `amend-latest` refuse such a body too, with exit 4 and before
+  any `gh` call, as do `rollup-append` and `rollup-amend-latest` in vetted-ops.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
   An existing rollup is found by the canonical
   `<!-- apache-magpie: status-rollup v<N> -->` marker, preferred when a
@@ -340,6 +352,12 @@ by swapping the adapter, not the skill.
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
+- `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
+  `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
+  Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:
+  a report built from a private source goes only to a `private` store, and otherwise stays a local file.
+  The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
+  the operations are in [vetted-command-surface.md](vetted-command-surface.md).
 - `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
@@ -348,7 +366,9 @@ by swapping the adapter, not the skill.
   printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
-  `JobToken`; `GITLAB_INSTANCE_URL` defaults to `https://gitlab.com`.
+  `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
+  defaults to `CI_SERVER_URL` when the token is `CI_JOB_TOKEN` and to
+  `https://gitlab.com` without a token.
   Redirects that change origin or downgrade HTTPS to HTTP are refused so
   the token cannot leak.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
@@ -439,9 +459,14 @@ by swapping the adapter, not the skill.
   active VCS backend, so skills call the abstract operation
   and the backend is detected from the working copy or forced with
   `--backend`/`$MAGPIE_VCS`.
-  `git`, `hg`, `fossil`, and `svn` are complete backends; `svn` maps the
-  operations onto the centralized model — no staging area (`commit` records
-  every working-copy change), `fetch` a no-op, `push` refused (#602).
+  `git`, `hg`, `fossil`, `svn`, and `jj` (Jujutsu) are complete backends;
+  `svn` maps the operations onto the centralized model — no staging area
+  (`commit` records every working-copy change), `fetch` a no-op, `push`
+  refused (#602). `jj` snapshots the working copy into `@` (`stage`
+  remembers its paths and `commit` records only those, or all of `@` when
+  none were staged, and starts a new change), models
+  branches as bookmarks that advance with commits, and `update` fetches
+  then rebases onto `trunk()` (#603).
   The `svn` backend needs Subversion 1.9+ (an older `svn` reports as
   unavailable) and runs every call `--non-interactive`, so a missing
   credential fails instead of prompting; on `svn` a change goes public at
@@ -609,10 +634,11 @@ by swapping the adapter, not the skill.
    privacy/credential handling, operations, and config keys.
 5. Mail-adapter tests prove private fetched content crosses the
    Privacy-LLM/redaction boundary before model-facing skill context.
-6. `magpie-vcs` drives Git, Mercurial, Fossil, and Subversion working
-   copies through the same abstract operations; on Subversion `fetch` is a
-   no-op, `push` and `diff --cached` are refused, and every `svn` call is
-   non-interactive (#1609).
+6. `magpie-vcs` drives Git, Mercurial, Fossil, Subversion, and Jujutsu
+   working copies through the same abstract operations; on Subversion
+   `fetch` is a no-op, `push` and `diff --cached` are refused, and every
+   `svn` call is non-interactive (#1609); on Jujutsu `commit`
+   records only the staged paths, branches are bookmarks, and `update` rebases onto `trunk()` (#603).
 7. The drafting backend is Gmail or Maildir: the person's
    `tools.mail_create.backend` in `user.md`, else the project's
    `mail_create.backend` in `project.md`, else `gmail`. Every security

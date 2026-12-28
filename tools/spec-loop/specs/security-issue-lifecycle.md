@@ -131,7 +131,7 @@ publication, with a human gate and an audit-log entry at every step.
   `pr-open-fallback.md` (its Step 9 publication backstop now sits in
   `implementation-plan.md` §5c, which Step 5 always reads);
   `issue-triage` `inputs.md` and `non-github-queue.md`;
-  `issue-deduplicate` `without-secure-setup.md`; `issue-import-from-md`
+  `issue-deduplicate` `without-secure-setup.md` and `batch-apply.md`; `issue-import-from-md`
   `credited-handle.md`; `issue-import-from-pr` `duplicate-hit.md`,
   `scope-outcomes.md` and `reporter-credit-rationale.md`; and
   `issue-import-via-forwarder` `standalone.md`, `bot-credit.md`,
@@ -275,6 +275,9 @@ publication, with a human gate and an audit-log entry at every step.
   recap. The root-cause judgement, the headline and analysis, and any
   merged summary or widened versions stay with the model.
   `shared.numbered` is the numbered-proposal reply grammar both skills use.
+  For `security-issue-import`, `shared.grammar` reads the Step 6 reply:
+  one go word accepts the default (import) for every importable candidate,
+  and an empty reply, or one of symbols only (`?`, an emoji), is `ambiguous`, so nothing is created or drafted until the user answers (#3283).
   For `security-issue-fix` it maps `magpie-vcs fix-flow` onto the flow,
   checks every public surface (branch, title, body, commit message,
   newsfragment, comments) against the 5c forbidden terms through
@@ -410,7 +413,9 @@ publication, with a human gate and an audit-log entry at every step.
   entry point only. Gmail drafts and public comments stay one confirmation
   each, and the batch entry point refuses them by name.
   `security-issue-triage` Step 6 posts two or more confirmed proposals as one manifest from `<sm> post-plan` (`batch-post.md`), and `security-issue-import` posts its rejections-ledger records and cross-thread comments as one manifest from `<sm> comment-plan`; with one item, or under `each`, both return the single calls (#2825, #2826).
+  `security-issue-invalidate` bulk mode runs two manifests from `<sm> batch-plan` when two or more trackers are confirmed: every rollup entry first, then each tracker's closing comment, labels, close and board archive; the reporter drafts are created before them, one by one (#3073).
   `post-plan` takes only positive issue numbers; `comment-plan` also takes Jira and local-files tracker IDs and refuses a body file outside the workspace, a `..` path or a file listed twice; a batch is capped at 200 entries, and a stopped batch is read back before resuming with its resume command, so nothing posts twice.
+  `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, and the CVE JSON and any retraction after the batch.
   GitHub advisory receipts and fold-ins stay single calls.
   A batch that stops mid-way keeps its manifest as
   `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
@@ -441,7 +446,7 @@ publication, with a human gate and an audit-log entry at every step.
   kept identical to `tools/` by `tools/dev/check-family-plugins.py`.
   Its SessionStart hook (`security-management/hooks/link-framework-path.sh`)
   copies them once per plugin version to
-  `~/.cache/apache-magpie/framework/<version>` and points `current` at it,
+  `~/.cache/apache-magpie/framework/<version>` and advances `current` on upgrade,
   so `<framework>` on a marketplace install is
   `~/.cache/apache-magpie/framework/current` and every
   `uv run --project <framework>/tools/<tool>` works unchanged.
@@ -566,6 +571,8 @@ publication, with a human gate and an audit-log entry at every step.
   `gh pr create` / `gh pr edit`, not a replacement: it covers a subset of
   the list and never sees the commit message, branch name, or
   newsfragment (#1444).
+  It reads a `gh api` call that creates or edits a pull request the same way.
+  It refuses a title or body it cannot read: standard input, a file it cannot open, or `--fill`.
 - **Subversion projects fix through a private patch, then a gated
   commit.** `security-issue-fix` picks its flow with
   `magpie-vcs fix-flow --declared <Tools enabled → Source control>`:
@@ -652,6 +659,10 @@ publication, with a human gate and an audit-log entry at every step.
   exact operation (#2057): a POST to an advisory's comments endpoint maps to
   `advisory-comment`, a PATCH to `issues/comments/<id>` to `comment-update`
   and a POST to `issues/<N>/comments` to `issue-comment`.
+  A `gh api` edit of an issue is looked up on GitHub, to tell an issue from a
+  pull request, only when its endpoint is a plain
+  `repos/<owner>/<repo>/issues/<N>` path; any other spelling is checked as a
+  pull request edit (#3503).
   The reason adds that the calling skill needs the operation in its
   `[callers]` list in the adopter's vetted-ops config, which is a
   maintainer's change.

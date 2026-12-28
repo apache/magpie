@@ -43,6 +43,10 @@ triage history back into the document.
 
 ## Where it lives
 
+- Contract: `tools/security-model/` (`contract:security-model`), with two implementations:
+  `tools/security-model-built-in/`, where the Magpie skills do the work themselves following the rubric by URL,
+  and `tools/security-model-alpha-omega/`, backed by the Alpha-Omega threat-model plugin, which runs only under Claude Code.
+  An action the chosen implementation does not provide falls back to `built-in`.
 - Skills: `security-model-prepare` (Drafting), `security-model-verify`
   (Triage), `security-model-update` (Drafting), at
   `plugins/magpie-security/skills/model-{prepare,verify,update}/SKILL.md`

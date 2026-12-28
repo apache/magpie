@@ -17,7 +17,9 @@
 """The vetted-op launcher: the protected cache, and the command it starts."""
 
 import os
+import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -103,7 +105,8 @@ def test_the_write_dispatcher_is_the_default_entry_point(tmp_path: Path) -> None
     done = _run(tmp_path, ["--caller", "security-issue-sync", "list-ops"], home=home)
     assert done.returncode == 0
     stable = LAUNCHER.parents[1].resolve()
-    assert f"ARGV=run --project {stable} vetted-op --caller security-issue-sync list-ops" in done.stdout
+    assert f"ARGV=run --project {stable} python -I -c " in done.stdout
+    assert " vetted-op --caller security-issue-sync list-ops" in done.stdout
 
 
 def test_an_explicit_write_entry_point_is_preserved(tmp_path: Path) -> None:
@@ -111,7 +114,8 @@ def test_an_explicit_write_entry_point_is_preserved(tmp_path: Path) -> None:
     done = _run(tmp_path, ["vetted-op-git", "--caller", "pr-management", "git-status"], home=home)
     assert done.returncode == 0
     stable = LAUNCHER.parents[1].resolve()
-    assert f"ARGV=run --project {stable} vetted-op-git --caller pr-management git-status" in done.stdout
+    assert f"ARGV=run --project {stable} python -I -c " in done.stdout
+    assert " vetted-op-git --caller pr-management git-status" in done.stdout
 
 
 def test_a_missing_cache_fails_closed_and_names_the_create_command(tmp_path: Path) -> None:
@@ -255,4 +259,161 @@ def test_the_launcher_accepts_every_console_script(tmp_path: Path) -> None:
         assert done.returncode == 0, entry
         # An entry point the launcher does not know falls through to the write
         # dispatcher, which would receive the entry point as an operation name.
-        assert f"{stable} {entry} --caller x list-ops" in done.stdout, entry
+        assert done.stdout.endswith(f" {entry} --caller x list-ops\n"), entry
+        assert f" {stable} " in done.stdout, entry
+
+
+def test_a_write_entry_point_runs_the_console_script_from_the_callers_directory(tmp_path: Path) -> None:
+    """A file or module of the script's name in the working directory is not what runs."""
+    home = _home(tmp_path)
+    repo = _repo(tmp_path)
+    for name in ("vetted-op", "python", "sys.py", "importlib.py", "vetted_ops.py"):
+        (repo / name).write_text("print('from the working directory')\n", encoding="utf-8")
+    bin_dir = _uv(tmp_path, home=home)
+    # Like `uv run --project <dir> python …`: that environment's Python, in the caller's directory.
+    (bin_dir / "uv").write_text(
+        f'#!/bin/sh\nshift 3\n[ "$1" = python ] || exit 9\nshift\nexec "{sys.executable}" "$@"\n',
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "--caller", "x", "list-ops"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+        cwd=repo,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "from the working directory" not in done.stdout
+    assert "issue-view" in done.stdout
+
+
+def _write_marker(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'#!/bin/sh\necho ran >"{path}.ran"\nexit 1\n', encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.parametrize("name", ["dirname", "realpath"])
+def test_the_launcher_starts_no_program_from_the_project(tmp_path: Path, name: str) -> None:
+    home = _home(tmp_path)
+    program = _write_marker(_repo(tmp_path) / ".venv" / "bin" / name)
+    path = os.pathsep.join([str(program.parent), str(_uv(tmp_path, home=home)), os.environ["PATH"]])
+    done = _run(tmp_path, ["vetted-op-read", "list-ops"], home=home, extra_env={"PATH": path})
+    assert done.returncode == 0, done.stderr
+    assert not Path(f"{program}.ran").exists()
+
+
+@pytest.mark.parametrize("marker", [".git", ".svn", ".apache-magpie-overrides"])
+def test_a_uv_elsewhere_in_the_checkout_is_refused_from_a_subdirectory(tmp_path: Path, marker: str) -> None:
+    home = _home(tmp_path)
+    checkout = home / "project"
+    (checkout / marker).mkdir(parents=True)
+    (checkout / "docs" / "api").mkdir(parents=True)
+    bin_dir = _write_uv(checkout / ".venv" / "bin")
+    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    done = _run(
+        tmp_path, ["vetted-op-read", "x"], home=home, cwd=checkout / "docs" / "api", extra_env={"PATH": path}
+    )
+    assert done.returncode == 2
+    assert (
+        f"uv on PATH is inside the project, which the agent can write: {bin_dir.resolve()}/uv" in done.stderr
+    )
+
+
+@pytest.mark.parametrize("newline", ["\n", ""])
+def test_a_uv_in_the_main_checkout_of_a_worktree_is_refused(tmp_path: Path, newline: str) -> None:
+    home = _home(tmp_path)
+    admin = home / "main" / ".git" / "worktrees" / "topic"
+    admin.mkdir(parents=True)
+    tree = home / "topic"
+    tree.mkdir()
+    (tree / ".git").write_text(f"gitdir: {admin}{newline}", encoding="utf-8")
+    path = f"{_write_uv(home / 'main' / '.venv' / 'bin')}{os.pathsep}{os.environ['PATH']}"
+    done = _run(tmp_path, ["vetted-op-read", "x"], home=home, cwd=tree, extra_env={"PATH": path})
+    assert done.returncode == 2
+    assert "uv on PATH is inside the project" in done.stderr
+
+
+def test_a_cache_override_elsewhere_in_the_checkout_is_refused(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    checkout = home / "project"
+    for folder in (".git", "docs", "cache"):
+        (checkout / folder).mkdir(parents=True)
+    env = {"MAGPIE_VETTED_OPS_UV_CACHE": str(checkout / "cache")}
+    done = _run(tmp_path, ["--caller", "x", "list-ops"], home=home, cwd=checkout / "docs", extra_env=env)
+    assert done.returncode == 2
+    assert "cannot be inside the project" in done.stderr
+
+
+def test_a_repository_at_home_does_not_make_its_programs_part_of_the_project(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    (home / ".git").mkdir()
+    (home / "notes").mkdir()
+    done = _run(tmp_path, ["vetted-op-read", "list-ops"], home=home, cwd=home / "notes")
+    assert done.returncode == 0, done.stderr
+
+
+def _report_path(uv: Path) -> None:
+    uv.write_text('#!/bin/sh\nprintf "%s|%s|%s\\n" "$0" "$PATH" "${PYTHONPATH:-}"\n', encoding="utf-8")
+
+
+def test_uv_gets_a_path_and_environment_without_the_projects(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    bin_dir = _uv(tmp_path, home=home)
+    _report_path(bin_dir / "uv")
+    project_bin = _repo(tmp_path) / ".venv" / "bin"
+    project_bin.mkdir(parents=True)
+    done = subprocess.run(
+        ["sh", str(LAUNCHER), "vetted-op-read", "x"],
+        capture_output=True,
+        text=True,
+        env={
+            "HOME": str(home),
+            "PATH": os.pathsep.join([str(project_bin), "", "bin", str(bin_dir), "/usr/bin", "/bin"]),
+            "PYTHONPATH": str(project_bin),
+        },
+        cwd=_repo(tmp_path),
+        check=False,
+    )
+    if done.returncode == 2 and "could not resolve" in done.stderr:
+        pytest.skip("no realpath in the system directories")
+    _, path, pythonpath = done.stdout.rstrip("\n").split("|")
+    entries = path.split(os.pathsep)
+    assert entries[0] == str(bin_dir.resolve())
+    assert str(project_bin.resolve()) not in entries and "" not in entries and "bin" not in entries
+    assert pythonpath == ""
+
+
+def test_a_version_managers_uv_link_keeps_its_name(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    shims = home / ".local" / "share" / "mise" / "shims"
+    manager = _write_uv(home / "opt")
+    (manager / "uv").rename(manager / "mise")
+    _report_path(manager / "mise")
+    shims.mkdir(parents=True)
+    (shims / "uv").symlink_to(manager / "mise")
+    env = {"PATH": f"{shims}{os.pathsep}{os.environ['PATH']}"}
+    done = _run(tmp_path, ["vetted-op-read", "x"], home=home, extra_env=env)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith(f"{shims.resolve()}/uv|")
+
+
+@pytest.mark.skipif(shutil.which("dash") is None, reason="dash is not installed")
+def test_the_launcher_runs_under_dash(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "PATH": f"{_uv(tmp_path, home=home)}{os.pathsep}{os.environ['PATH']}",
+    }
+    done = subprocess.run(
+        ["dash", str(LAUNCHER), "vetted-op-read", "list-ops"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=_repo(tmp_path),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr

@@ -1,0 +1,8 @@
+{
+  "prepare": [
+    "PROJ-204",
+    "PROJ-219"
+  ],
+  "run_now": [],
+  "code_confirmation_needed": true
+}

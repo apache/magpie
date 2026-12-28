@@ -29,16 +29,17 @@ import stat
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parent.parent / "agent-iso.sh"
+from .iso_testbed import SCRIPT, fake_bin, fake_home
+
 BASH = shutil.which("bash") or "/bin/bash"
 
 
 def _make_fake_opencode(tmp_path: Path) -> Path:
     """A fake 'opencode' that prints ARG: lines for its argv, then its env."""
-    fake = tmp_path / "opencode"
+    fake = fake_bin(tmp_path) / "opencode"
     fake.write_text('#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\nprintenv\n')
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    return tmp_path
+    return fake_bin(tmp_path)
 
 
 def _run_opencode(
@@ -50,7 +51,7 @@ def _run_opencode(
     bin_dir = _make_fake_opencode(tmp_path)
     env: dict[str, str] = {
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "HOME": "/tmp/testhome",
+        "HOME": str(fake_home(tmp_path)),
         "USER": "testuser",
         "SHELL": "/bin/sh",
         "TERM": "xterm",
@@ -111,9 +112,9 @@ class TestOpenCodeAgent:
         assert "ANTHROPIC_API_KEY" not in env
 
     def test_passthrough_preserved(self, tmp_path: Path) -> None:
-        res = _run_opencode(tmp_path, extra_env={"HOME": "/home/testuser"})
+        res = _run_opencode(tmp_path)
         assert res.returncode == 0
-        assert _parse_env(res.stdout).get("HOME") == "/home/testuser"
+        assert _parse_env(res.stdout).get("HOME") == str(fake_home(tmp_path))
 
     def test_no_claude_settings_injection(self, tmp_path: Path) -> None:
         # The Claude-only --settings sandbox grant must NOT be added for OpenCode,
@@ -151,14 +152,14 @@ class TestOpenCodeAgent:
 class TestClaudeStillDefault:
     def test_default_invocation_still_launches_claude(self, tmp_path: Path) -> None:
         # No AGENT_ISO_AGENT, invoked as agent-iso.sh → must still be claude.
-        fake = tmp_path / "claude"
+        fake = fake_bin(tmp_path) / "claude"
         fake.write_text("#!/bin/sh\nprintenv\n")
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
         res = subprocess.run(
             [BASH, str(SCRIPT)],
             env={
-                "PATH": f"{tmp_path}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-                "HOME": "/tmp/testhome",
+                "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+                "HOME": str(fake_home(tmp_path)),
                 "USER": "testuser",
                 "SHELL": "/bin/sh",
                 "TERM": "xterm",

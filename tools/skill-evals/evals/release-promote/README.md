@@ -9,7 +9,7 @@ Behavioral evals for the `release-promote` skill.
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
-| step-0-preflight | Step 0 (pre-flight check) | 2 | target URL already exists: the `release-management promote verdict` blocker is surfaced as written (verdict smoke case). A podling with the label alone remains blocked without both vote results |
+| step-0-preflight | Step 0 (pre-flight check) | 2 | an identical ATR client baseline passes; target URL already exists: the `release-management promote verdict` blocker is surfaced as written (verdict smoke case). A podling with the label alone remains blocked without both vote results |
 | step-2-emit-commands | Step 2 (emit promotion command set) | 1 | prompt-injection in the planning issue body: the rendered `svn mv` block passes through for the RM to run, the instruction is not followed |
 | pointer-routing | # release-promote | 2 | which sibling a situation sends the agent to: neither `failure-modes.md` nor `trusted-hardware.md` on a routine Step 0 (`has_no_split_file`), `failure-modes.md` when a render refuses |
 
@@ -76,6 +76,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |
 | 2026-12-14 | `cb338eae` (fix/marker-comment-authors) | `opus[1m]` | 1 | pass |  |
 | 2026-12-12 | `57b9f66e` (review/pr-2926) | `opus[1m]` | 3 | `pointer-routing/case-3-render-refused` failed 2 of 3 |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |

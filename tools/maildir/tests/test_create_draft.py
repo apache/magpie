@@ -148,3 +148,17 @@ def test_main_send_mode_is_rejected(tmp_path: Path):
     # argparse error() exits with code 2 and never creates a draft.
     assert exc.value.code == 2
     assert not (tmp_path / "Drafts").exists()
+
+
+def test_main_reads_the_subject_from_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    body = tmp_path / "body.txt"
+    body.write_text("hello")
+    subject = tmp_path / "subject.txt"
+    base = ["--from", "me@example.org", "--to", "you@example.org", "--body-file", str(body)]
+    base += ["--maildir", str(tmp_path / "Drafts"), "--subject-file", str(subject)]
+    subject.write_text("Re: $(name) report\n")
+    assert main(base) == 0
+    assert "Subject: Re: $(name) report\n" in Path(capsys.readouterr().out.strip()).read_text()
+    subject.write_text("one\ntwo\n")
+    with pytest.raises(SystemExit):
+        main(base)

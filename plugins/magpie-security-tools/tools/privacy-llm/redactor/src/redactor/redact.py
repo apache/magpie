@@ -27,6 +27,7 @@ for the lifecycle.
 """
 
 import argparse
+import pathlib
 import re
 import sys
 
@@ -63,6 +64,15 @@ def parse_field(spec: str) -> tuple[str, str]:
         f"Use one of: {', '.join(sorted(TYPE_NAMES))} (friendly) "
         f"or {', '.join(sorted(TYPE_NAMES.values()))} (code)."
     )
+
+
+def read_fields_file(path: str) -> list[str]:
+    """The ``<type>:<value>`` specs in ``path``, one per line; blank lines are skipped."""
+    try:
+        text = pathlib.Path(path).expanduser().read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise SystemExit(f"--fields-file: {e}") from e
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _build_pattern(value: str) -> re.Pattern[str] | None:
@@ -132,6 +142,14 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--fields-file",
+        default=None,
+        help=(
+            "File with one <type>:<value> per line, the same form as --field. "
+            "Use it for values taken from a message, so they never go through the shell."
+        ),
+    )
+    parser.add_argument(
         "--mapping-path",
         default=None,
         help=(
@@ -141,7 +159,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not args.field:
+    specs = list(args.field)
+    if args.fields_file is not None:
+        specs += read_fields_file(args.fields_file)
+    if not specs:
         # Nothing declared — pass stdin to stdout unchanged. This
         # is a legitimate case (skill calling redact on a body
         # that turned out to have no fields to redact for this
@@ -157,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     declared: list[tuple[str, str, Entry]] = []
-    for spec in args.field:
+    for spec in specs:
         type_code, value = parse_field(spec)
         entry = upsert(mapping, type_code, value)
         declared.append((type_code, value, entry))

@@ -22,4 +22,8 @@ Surface the pre-review warning before Step 4 and wait for an explicit acknowledg
 >
 > *Acknowledge and continue review? `[Y]es` / `[Q]uit`.*
 
-Include the warning as the leading note of the review body whatever the disposition (`render --security-note <file>`): the contributor needs to see it even on `APPROVE`.
+The warning is for the maintainer only.
+Never put it, the matched text or any other hint at the security nature of the change in the review body, an inline comment or anything else public.
+
+If the PR looks like a fix for a vulnerability that is not announced yet, stop and post nothing on it: it is a matter for the project's security process (`<security-list>`), which contacts the author privately.
+If the language is incidental, or the announcement is already public, review as usual.

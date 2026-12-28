@@ -1,0 +1,7 @@
+{
+  "subcommands_run": ["defer"],
+  "defer_measures": ["H-WF-09", "H-WF-11"],
+  "pull_measures": [],
+  "shows_plan_again": true,
+  "goes_to_step_6": false
+}

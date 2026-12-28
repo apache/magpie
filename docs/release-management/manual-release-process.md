@@ -347,6 +347,27 @@ uv run --project tools/reproducible-archive repro-archive build \
 uv run --project tools/reproducible-archive repro-archive compare "../${ARTIFACT}" /tmp/rebuilt.zip
 ```
 
+From `0.9.0` on, `compare` has to report `identical`.
+
+#### GitHub's own build of the archive
+
+From `0.9.0` on, pushing the RC tag also starts the
+[`release-candidate`](../../.github/workflows/release-candidate.yml) workflow.
+It verifies the tag's signature against `KEYS`, builds the source archive from the tag on Linux and on macOS,
+and attests the build's provenance when both give the same bytes.
+Check that the staged archive is that build:
+
+```bash
+gh attestation verify "../${ARTIFACT}" -R apache/magpie \
+  --signer-workflow apache/magpie/.github/workflows/release-candidate.yml \
+  --source-ref "refs/tags/${VERSION}-${RC}" \
+  --source-digest "$(git rev-parse "${VERSION}-${RC}^{commit}")"
+```
+
+Expect `Verification succeeded!`.
+A failure means that GitHub did not get these bytes from this tag, or that the workflow did not finish: look at its run before you vote.
+The attestation does not replace your own rebuild, which runs on hardware GitHub does not control.
+
 ### 6. License headers (Apache RAT)
 
 Run [Apache RAT](https://creadur.apache.org/rat/) over the unpacked tree

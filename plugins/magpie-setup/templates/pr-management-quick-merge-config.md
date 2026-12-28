@@ -131,7 +131,7 @@ core/security/build change after only a skim. When unsure, add the path here.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `merge_command_template` | `gh pr merge <N> --squash --repo <repo>` | The **copy-paste command the skill prints** next to each candidate for the maintainer to run *themselves*. The skill never executes it — it is presentation only (see [`SKILL.md` Golden rule 1](../../../skills/pr-management-merge-candidates/SKILL.md#golden-rules)). Set the merge method (`--squash` / `--merge` / `--rebase`) to your project's convention. |
+| `merge_command_template` | `gh pr merge <N> --squash --repo <repo> --match-head-commit <head>` | The **copy-paste command the skill prints** next to each candidate for the maintainer to run *themselves*. The skill never executes it — it is presentation only (see [`SKILL.md` Golden rule 1](../../../skills/pr-management-merge-candidates/SKILL.md#golden-rules)). Set the merge method (`--squash` / `--merge` / `--rebase`) to your project's convention. `<head>` is the screened commit; keep `--match-head-commit <head>` so that a later push is not merged unseen. |
 
 ## Approve action
 

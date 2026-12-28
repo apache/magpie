@@ -20,6 +20,8 @@ import io
 import pathlib
 import textwrap
 
+import pytest
+
 from checker import check
 from checker.config import LLMEntry, OptInEntry, ParsedConfig, parse_config
 
@@ -718,3 +720,57 @@ def test_is_valid_hostname_rules():
     assert check._is_valid_hostname("user@example.com") is False
     assert check._is_valid_hostname("example.com/v1") is False
     assert check._is_valid_hostname("example.com#frag") is False
+
+
+# -- every line of the stack section counts -----------------------------
+
+
+def _stack_run(monkeypatch, tmp_path: pathlib.Path, *lines: str) -> tuple[int, str]:
+    body = "\n".join(["## Currently configured LLM stack", "", *lines, "", "## Next section", "", "text"])
+    path = tmp_path / "privacy-llm.md"
+    path.write_text(body, encoding="utf-8")
+    rc, _, err = _run(monkeypatch, ["--config", str(path)])
+    return rc, err
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "* Other at https://api.example.com/v1",
+        "+ Other at https://api.example.com/v1",
+        "2. Other at https://api.example.com/v1",
+        "2) Other at https://api.example.com/v1",
+        "Other at https://api.example.com/v1",
+        "Other API",
+        "| Other | https://api.example.com/v1 |",
+        "  and Other at https://api.example.com/v1",
+        "- Local at http://127.0.0.1:11434/ and Other at https://api.example.com/v1",
+        "- Claude Code through HTTPS://api.example.com/v1",
+        "- (none besides Other at https://api.example.com/v1)",
+        "(none) but Other API",
+    ],
+)
+def test_an_llm_in_any_shape_of_line_is_checked(monkeypatch, tmp_path: pathlib.Path, line: str):
+    rc, err = _stack_run(monkeypatch, tmp_path, "- Claude Code", line)
+    assert rc == 1
+    assert "\u2717" in err
+
+
+def test_a_line_that_is_no_list_entry_says_how_to_write_it(monkeypatch, tmp_path: pathlib.Path):
+    rc, err = _stack_run(monkeypatch, tmp_path, "- Claude Code", "", "Our stack is small.")
+    assert rc == 1
+    assert "HTML comment" in err
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("* Claude Code (the agent running framework skills)",),
+        ("- Claude Code (the agent", "  running framework skills)"),
+        ("- Local at http://127.0.0.1:11434/", "  (model: llama3.1:8b)", "- Claude Code"),
+        ("- Claude Code", "", "(none \u2014 Claude Code is the only LLM)"),
+        ("### Agents", "", "- Claude Code", "<!-- - Other at https://api.example.com -->"),
+    ],
+)
+def test_ordinary_stacks_stay_approved(monkeypatch, tmp_path: pathlib.Path, lines: tuple[str, ...]):
+    assert _stack_run(monkeypatch, tmp_path, *lines) == (0, "")

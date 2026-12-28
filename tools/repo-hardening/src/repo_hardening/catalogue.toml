@@ -31,6 +31,9 @@
 #                    rules change what the measure is worth
 #   ctr_priority     optional: the priority under the asf profile when the project
 #                    works commit-then-review (review_policy: ctr)
+#   confirmable      optional: true when an owner may confirm the measure by hand
+#                    (repo_health.hardening.confirm); only a measure whose first
+#                    check_kind is E may be confirmable
 #   detect           what the check reads
 #   zizmor_audits    zizmor audits that cover the measure (may be empty)
 #   routes           asf / self-admin / delegated: how the change is made
@@ -815,6 +818,60 @@ asf = "Workflow PR"
 self-admin = "Workflow PR"
 delegated = "Workflow PR"
 
+[[measure]]
+id = "H-CL-13"
+category = "CL"
+title = "Every cloud account, project or subscription that CI or the maintainers use records administrative, write and identity operations in all regions"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+priority = 3
+detect = "AWS: a multi-region CloudTrail trail that logs read and write management events, with log file validation on and KMS events not excluded. Google Cloud: the effective audit configuration, to confirm no exclusion drops the Admin Activity and System Event logs. Azure: a diagnostic setting on the subscription's activity log that sends every category to storage"
+zizmor_audits = []
+confirmable = true
+origin = "Magpie"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-14"
+category = "CL"
+title = "Reads and writes of secrets and keys, and writes to storage that receives published content, are recorded"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+priority = 4
+detect = "AWS: CloudTrail data events, write-only, for the publishing buckets. Google Cloud: the effective Data Access audit configuration (DATA_READ and DATA_WRITE for Secret Manager and Cloud KMS, DATA_WRITE for Cloud Storage), routed to a locked log bucket. Azure: resource logs (AuditEvent) for each Key Vault, and storage write logs for the publishing storage accounts"
+zizmor_audits = []
+confirmable = true
+origin = "Magpie"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
+[[measure]]
+id = "H-CL-15"
+category = "CL"
+title = "The audit logs land in storage that the logged identities cannot change or delete, under a retention period they cannot shorten"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+priority = 3
+detect = "AWS: S3 Object Lock in compliance mode with a default retention and versioning on the trail's bucket, and CI identity permissions to delete, change the bucket or alter the trail. Google Cloud: a locked retention period on the log bucket, and CI identity permissions over log sinks, buckets, exclusions and project IAM. Azure: version-level immutability on the log storage account or a locked time-based policy on the container, and CI identity permissions over diagnostic settings and the policy"
+zizmor_audits = []
+confirmable = true
+origin = "Magpie"
+
+[measure.routes]
+asf = "Infrastructure code"
+self-admin = "Infrastructure code"
+delegated = "Infrastructure code"
+
 # --- H-DP: dependencies -----------------------------------------------------
 
 [[measure]]
@@ -1231,6 +1288,42 @@ origin = "new"
 asf = "Workflow PR"
 self-admin = "Workflow PR"
 delegated = "Workflow PR"
+
+[[measure]]
+id = "H-MN-06"
+category = "MN"
+title = "The organization audit log is kept beyond GitHub's default retention by streaming it to storage that cannot be edited"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+priority = 4
+detect = "The organization's audit log streaming configuration and its destination's immutability; not readable by the audit, so it is confirmed by the enterprise owner"
+zizmor_audits = []
+confirmable = true
+origin = "Magpie"
+
+[measure.routes]
+asf = "Ask ASF Infra"
+self-admin = "Enterprise settings (enterprise owner)"
+delegated = "Ask the enterprise owner"
+
+[[measure]]
+id = "H-MN-07"
+category = "MN"
+title = "The audit log stream includes Git events and token and secret access events, with source IP addresses where GitHub offers them"
+check_kind = ["E"]
+needs_admin = false
+applies_to = "all"
+priority = 5
+detect = "The event categories of the audit log stream (Git events, API request events, token and secret lifecycle events) and whether source IP disclosure is on; not readable by the audit, so it is confirmed by the enterprise owner"
+zizmor_audits = []
+confirmable = true
+origin = "Magpie"
+
+[measure.routes]
+asf = "Ask ASF Infra"
+self-admin = "Enterprise settings (enterprise owner)"
+delegated = "Ask the enterprise owner"
 
 # --- H-ASF: ASF repositories only -------------------------------------------
 

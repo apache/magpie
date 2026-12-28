@@ -20,7 +20,8 @@
 whether the maintainer may submit it: approvals enabled, the diff viewed this
 session (when required), the head unchanged since the screen, every Stage-1
 gate still green, the branch still not conflicting. It prints the exact
-`gh pr review` command; the maintainer confirms and the agent runs it.
+command that approves the viewed commit; the maintainer confirms and the
+agent runs it.
 """
 
 import datetime as dt
@@ -118,9 +119,9 @@ def check(
             or [{"op": "gql-pr-express-one", "params": [str(number)], "save": screen.one_file(number)}],
         )
     pr, files = fresh[0]
-    if not pr.head_sha.startswith(head[:7]) and not head.startswith(pr.head_sha[:7]):
+    if not screen.same_head(head, pr.head_sha):
         return refuse(f"the head moved ({head[:7]} → {pr.head_sha[:7]}) since the screen — re-screen this PR")
-    if viewed and not pr.head_sha.startswith(str(viewed.get("head", ""))[:7]):
+    if viewed and not screen.same_head(str(viewed.get("head", "")), pr.head_sha):
         return refuse("the diff you viewed is not the current head — view it again")
     action_required = ci.load_action_required(saved / screen.ACTION_REQUIRED)
     gate, why = screen.stage1(pr, cfg, action_required)
@@ -132,9 +133,13 @@ def check(
     if drop:
         return refuse(f"the change is no longer an express-lane candidate: {why}")
     live = json.loads((saved / screen.live_file(number)).read_text(encoding="utf-8"))
+    if not screen.same_head(str(live.get("head_sha") or ""), pr.head_sha):
+        return refuse("the live state is for another head — re-read the PR and view its diff again")
     if live.get("mergeable") is False or str(live.get("mergeable_state")).lower() == "dirty":
         return refuse("the branch now conflicts — nothing to approve into")
     repo = cfg.upstream_repo or ""
+    if not screen.REPO.match(repo):
+        return refuse(f"upstream_repo {repo!r} in project.md is not an owner/name slug")
     body_file = None
     if qcfg.approve_body:
         if out_dir is None:
@@ -154,9 +159,10 @@ def check(
         note = f"the repo requires {required} approvals; this adds 1 ({approvals + 1} of {required})"
     result.update(
         proceed=True,
-        command=screen.approve_command(number, repo, body_file),
-        confirm=f"Submit an APPROVE review on #{number}? This is your maintainer review of this change. [y/N]",
+        command=screen.approve_command(number, repo, pr.head_sha, body_file),
+        confirm=f"Submit an APPROVE review on #{number} at {pr.head_sha[:12]}? "
+        "This is your maintainer review of this change. [y/N]",
         note=note,
-        merge_command=screen.merge_command(qcfg.merge_template, number, repo),
+        merge_command=screen.merge_command(qcfg.merge_template, number, repo, pr.head_sha),
     )
     return result

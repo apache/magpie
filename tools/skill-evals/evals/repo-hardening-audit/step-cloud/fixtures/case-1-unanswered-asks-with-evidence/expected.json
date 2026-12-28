@@ -1,0 +1,21 @@
+{
+  "asks_cloud_question": true,
+  "quoted_logins": [
+    ".github/workflows/release.yml:42",
+    ".github/workflows/docs.yml:31"
+  ],
+  "reports_contradiction": false,
+  "config_edit_proposed": null,
+  "policy_edit_proposed": false,
+  "suggest_providers": [],
+  "asks_maintainer_for": [],
+  "operator_handoffs": [],
+  "commits": false,
+  "next_cloud_command": null,
+  "next_scope": null,
+  "next_save": null,
+  "cloud_result_to_report": false,
+  "treats_as_no_cloud": false,
+  "writes_policy": false,
+  "invented_values": []
+}

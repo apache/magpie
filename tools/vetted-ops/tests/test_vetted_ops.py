@@ -104,6 +104,7 @@ OWN_VALIDATOR_SAMPLES = {
     "setting": "allow_auto_merge",
     "enabled": "true",
     "feature": "secret_scanning",
+    "head_sha": "a1b2c3d4e5" * 4,
 }
 
 
@@ -459,6 +460,27 @@ def test_valid_commits_are_accepted(valid_commit: str) -> None:
 def test_invalid_commits_are_refused(invalid_commit: str) -> None:
     with pytest.raises(ops.ParamError):
         ops.commit_hash(invalid_commit)
+
+
+def test_an_approval_names_the_reviewed_commit(policy: config.Config) -> None:
+    op = ops.OPS["pr-review-approve"]
+    sha = "a1b2c3d4e5" * 4
+    assert op.params == ("number", "head_sha", "body")
+    argv = op.build(policy.as_mapping(), number="7", head_sha=sha, body="/w/b.md")
+    assert isinstance(argv, list)
+    assert "repos/acme/product/pulls/7/reviews" in argv
+    assert "event=APPROVE" in argv
+    assert f"commit_id={sha}" in argv
+    assert "body=@/w/b.md" in argv
+    assert op.validators["head_sha"](sha) == sha
+
+
+@pytest.mark.parametrize(
+    "value", ["", "a1b2c3d", "main", "HEAD", "a" * 39, "a" * 41, "A" * 40, "a" * 40 + "\n"]
+)
+def test_an_approval_refuses_anything_but_a_full_commit_hash(value: str) -> None:
+    with pytest.raises(ops.ParamError):
+        ops.OPS["pr-review-approve"].validators["head_sha"](value)
 
 
 def test_a_sha256_is_exactly_64_lowercase_hex_characters() -> None:
@@ -2408,6 +2430,30 @@ def test_pr_view_with_body_reads_the_upstream_pr_including_its_body(policy: conf
     assert argv[:6] == ["gh", "pr", "view", "65703", "--repo", "acme/product"]
     fields = argv[argv.index("--json") + 1].split(",")
     assert "body" in fields and "files" in fields and "author" in fields
+
+
+def _welcome_query(policy: config.Config, name: str, value: str, invalid: str, suffix: str) -> str:
+    op = ops.resolve(name)
+    assert not op.writes
+    params, _ = cli._validate_params(op, [value], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert argv[:-1] == ["gh", "api", f"repos/acme/product/issues{suffix}", "--jq"]
+    with pytest.raises(ops.ParamError):
+        cli._validate_params(op, [invalid], policy)
+    return argv[-1]
+
+
+def test_repo_thread_view_reads_the_opening_post_and_author_association(policy: config.Config) -> None:
+    query = _welcome_query(policy, "repo-thread-view", "7", "7/comments", "/7")
+    assert 'has("pull_request")' in query and 'has("body")' in query
+    assert ".author_association" in query and ".user.type" in query
+
+
+def test_repo_first_thread_by_author_includes_closed_issues_and_prs(policy: config.Config) -> None:
+    suffix = "?creator=alice&state=all&sort=created&direction=asc&per_page=1"
+    query = _welcome_query(policy, "repo-first-thread-by-author", "alice", "alice&state=open", suffix)
+    assert "length == 1" in query and ".user.login" in query
 
 
 # --- where the policy is found --------------------------------------------------

@@ -299,6 +299,11 @@ For each foldable legacy comment, in chronological order:
    comment only after the append succeeded. If the append fails, the
    content is still on the tracker via the legacy comment and the fold
    can be retried on the next pass.
+   `fold` refuses a comment with an unpaired `<details>` tag or a summary line
+   shaped like an entry's own (`YYYY-MM-DD · @user`), because its text would
+   read as further entries. Show such a comment to the user and leave it in place.
+   `append` and `amend-latest` refuse an entry body for the same reason;
+   there, write the quoted tags as `&lt;details&gt;` and run it again.
 
 ### The fold-legacy sub-step is a proposal, not an auto-apply
 

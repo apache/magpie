@@ -26,7 +26,11 @@
 #
 # A maintainer running from a checkout may point MAGPIE_VETTED_OPS_UV_CACHE at
 # another directory, but not inside the project or a sandbox-writable root.
-# The launcher refuses a `uv` on PATH in either place for the same reason.
+# The launcher refuses a `uv` on PATH in either place for the same reason, and
+# takes such directories off the PATH it hands on. Until then it starts no
+# program, only shell builtins. "The project" is the working directory, the
+# checkout it is in and that checkout's main one (`vetted_ops/programs.py`
+# applies the same rule).
 # The permission rule matches the bare launcher command line, so a launch that
 # sets the variable in front of it runs inside the sandbox and fails there.
 
@@ -44,18 +48,70 @@ case $entry in
     ;;
 esac
 
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 2
+# What the shared code below needs: the name its messages use, the directory of
+# the cache under ~/.local/share/apache-magpie, and the development override.
+tool=vetted-op
+cache_tool=vetted-ops
+cache_override_name=MAGPIE_VETTED_OPS_UV_CACHE
+cache_override=${MAGPIE_VETTED_OPS_UV_CACHE:-}
+
+# --- BEGIN shared launcher code ---
+# tools/dev/check-family-plugins.py --fix copies this section into the launchers of
+# adversarial-review and cve-tool. Change it here, in tools/vetted-ops/launcher/vetted-op.
+case $0 in
+  */*) here=${0%/*}/ ;;
+  *) here=. ;;
+esac
+here=$(CDPATH= cd -- "$here" && pwd -P) || exit 2
 stable=$(CDPATH= cd -- "$here/.." && pwd -P) || exit 2
 project=$(pwd -P) || exit 2
 
 home=${HOME:-}
 if [ -z "$home" ]; then
-  echo "vetted-op: HOME is not set" >&2
+  echo "$tool: HOME is not set" >&2
   exit 2
 fi
 if ! home_real=$( { CDPATH= cd -- "$home" && pwd -P; } 2>/dev/null ); then
   home_real=$home
 fi
+
+# The outermost checkout the working directory is in, and the main checkout when
+# that is a linked worktree. A repository at the home directory or above it
+# (dotfiles) does not count: every program under the home would be inside it.
+checkout=$project
+main_checkout=$project
+dir=$project
+while [ -n "$dir" ]; do
+  case $home_real/ in
+    "$dir"/*) break ;;
+  esac
+  if [ -e "$dir/.git" ] || [ -e "$dir/.svn" ] || [ -e "$dir/.apache-magpie-overrides" ]; then
+    checkout=$dir
+    git_file=
+    if [ -f "$dir/.git" ]; then
+      IFS= read -r git_file <"$dir/.git" || :
+    fi
+    case $git_file in
+      "gitdir: "*/.git/worktrees/*)
+        git_file=${git_file#gitdir: }
+        main=$( { CDPATH= cd -- "$dir" && CDPATH= cd -- "${git_file%/.git/worktrees/*}" && pwd -P; } 2>/dev/null ) || main=$dir
+        case $home_real/ in
+          "$main"/*) ;;
+          *) main_checkout=$main ;;
+        esac
+        ;;
+    esac
+  fi
+  dir=${dir%/*}
+done
+
+# in_project <path>: true when the path is inside the project.
+in_project() {
+  case $1 in
+    "$project" | "$project"/* | "$checkout" | "$checkout"/* | "$main_checkout" | "$main_checkout"/*) return 0 ;;
+  esac
+  return 1
+}
 
 # sandbox_writable <path>: true when a sandboxed command can write the path:
 # inside the project, under uv's cache directories, or under a temporary
@@ -64,9 +120,7 @@ fi
 # sits under a temporary directory.
 sandbox_writable() {
   sw_path=$1
-  case $sw_path in
-    "$project" | "$project"/*) return 0 ;;
-  esac
+  if in_project "$sw_path"; then return 0; fi
   for sw_writable in "$home/.cache" "${XDG_CACHE_HOME:-}"; do
     [ -n "$sw_writable" ] || continue
     [ -d "$sw_writable" ] || continue
@@ -97,30 +151,28 @@ EOF
   return 1
 }
 
-protected="$home/.local/share/apache-magpie/vetted-ops/uv-cache/current"
-cache=${MAGPIE_VETTED_OPS_UV_CACHE:-$protected}
+protected="$home/.local/share/apache-magpie/$cache_tool/uv-cache/current"
+cache=${cache_override:-$protected}
 
 # Resolve the cache path once, without creating anything.
 if ! cache_real=$( { CDPATH= cd -- "$cache" && pwd -P; } 2>/dev/null ); then
   cache_real=
 fi
 
-if [ -n "${MAGPIE_VETTED_OPS_UV_CACHE:-}" ]; then
+if [ -n "$cache_override" ]; then
   if [ -z "$cache_real" ]; then
-    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE does not name a directory: $cache" >&2
+    echo "$tool: $cache_override_name does not name a directory: $cache" >&2
     exit 2
   fi
   # The override is a development escape hatch. Refuse a path a sandboxed
   # command can write: the project, uv's cache under home, and temporary
   # directories.
-  case $cache_real in
-    "$project" | "$project"/*)
-      echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside the project: $cache_real" >&2
-      exit 2
-      ;;
-  esac
+  if in_project "$cache_real"; then
+    echo "$tool: $cache_override_name cannot be inside the project: $cache_real" >&2
+    exit 2
+  fi
   if sandbox_writable "$cache_real"; then
-    echo "vetted-op: MAGPIE_VETTED_OPS_UV_CACHE cannot be inside a sandbox-writable directory: $cache_real" >&2
+    echo "$tool: $cache_override_name cannot be inside a sandbox-writable directory: $cache_real" >&2
     exit 2
   fi
 fi
@@ -130,51 +182,107 @@ if [ -z "$cache_real" ] || [ ! -d "$cache_real" ] || [ ! -w "$cache_real" ]; the
   # whether or not it exists, so a mkdir would change nothing: say where the
   # command ran instead.
   if [ -n "${SANDBOX_RUNTIME:-}" ]; then
-    echo "vetted-op: this command ran inside the sandbox, which cannot reach the protected uv cache: $cache" >&2
+    echo "$tool: this command ran inside the sandbox, which cannot reach the protected uv cache: $cache" >&2
     echo "Creating the directory does not help. Run the command on a line of its own, spelled as the skill gives it, so its sandbox exclusion applies." >&2
+    echo "If it already is, the settings may still name an older form of it: run /magpie-setup:upgrade, which shows the lines to replace." >&2
     exit 2
   fi
-  echo "vetted-op: the protected uv cache is missing or not writable: $cache" >&2
+  echo "$tool: the protected uv cache is missing or not writable: $cache" >&2
   echo "Create it in your own terminal, then retry:" >&2
   echo "    mkdir -p \"$protected\"" >&2
   exit 2
 fi
 
+# The default path can lead elsewhere through a link on the way. The code uv
+# starts comes from this directory, so it must be the user's own, and nowhere a
+# sandboxed command can write.
+if [ ! -O "$cache_real" ] || sandbox_writable "$cache_real"; then
+  echo "$tool: the protected uv cache leads to a directory that is not yours or that a sandboxed command can write: $cache_real" >&2
+  echo "Replace the link on the way to $cache with a directory of your own, then retry." >&2
+  exit 2
+fi
+
 uv=$(command -v uv 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
-  echo "vetted-op: Magpie runs on uv, which is not on PATH." >&2
+  echo "$tool: Magpie runs on uv, which is not on PATH." >&2
   echo "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
   exit 2
 fi
-uv=$(realpath "$uv" 2>/dev/null) || uv=
+
+# Hand on, and use from here, a PATH without the directories a sandboxed command
+# can write: uv looks for Python on it, and the dispatcher for gh and git.
+safe_path=
+path_left=${PATH:-}:
+while [ -n "$path_left" ]; do
+  path_dir=${path_left%%:*}
+  path_left=${path_left#*:}
+  case $path_dir in
+    /*) ;;
+    *) continue ;;
+  esac
+  path_dir=$( { CDPATH= cd -- "$path_dir" && pwd -P; } 2>/dev/null ) || continue
+  if sandbox_writable "$path_dir"; then continue; fi
+  case :$safe_path: in
+    *:"$path_dir":*) ;;
+    *) safe_path=${safe_path:+$safe_path:}$path_dir ;;
+  esac
+done
+PATH=${safe_path:-/usr/bin:/bin}
+export PATH
+
+uv_link=$uv
+uv=$(realpath "$uv_link" 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
-  echo "vetted-op: could not resolve the uv on PATH" >&2
+  echo "$tool: could not resolve the uv on PATH" >&2
   exit 2
 fi
-case $uv in
-  "$project" | "$project"/*)
-    echo "vetted-op: the uv on PATH is inside the project, which the agent can write: $uv" >&2
-    echo "Put a uv installed outside the project first on PATH, then retry." >&2
-    exit 2
-    ;;
-esac
+if in_project "$uv"; then
+  echo "$tool: the uv on PATH is inside the project, which the agent can write: $uv" >&2
+  echo "Put a uv installed outside the project first on PATH, then retry." >&2
+  exit 2
+fi
 if sandbox_writable "$uv"; then
-  echo "vetted-op: the uv on PATH is inside a sandbox-writable directory: $uv" >&2
+  echo "$tool: the uv on PATH is inside a sandbox-writable directory: $uv" >&2
   echo "Put a uv installed outside the project and the sandbox-writable roots first on PATH, then retry." >&2
   exit 2
 fi
 
+# A version manager such as mise links uv to its own program, which acts by the
+# name it is started with, so start that link from its directory on the safe PATH.
+case $uv in
+  */uv) ;;
+  *)
+    uv=$(command -v uv 2>/dev/null) || uv=
+    if [ -z "$uv" ] || [ "$(realpath "$uv")" != "$(realpath "$uv_link")" ]; then
+      echo "$tool: the uv on PATH is a link inside the project or a sandbox-writable directory: $uv_link" >&2
+      echo "Put a uv installed outside the project and the sandbox-writable roots first on PATH, then retry." >&2
+      exit 2
+    fi
+    ;;
+esac
+
 export UV_CACHE_DIR="$cache_real"
+# None of these may choose the code or the environment uv and Python load here.
+unset PYTHONHOME PYTHONPATH PYTHONPYCACHEPREFIX PYTHONUSERBASE \
+  UV_ENV_FILE UV_NO_CACHE UV_PROJECT UV_PROJECT_ENVIRONMENT UV_WORKING_DIR UV_WORKING_DIRECTORY VIRTUAL_ENV
+# --- END shared launcher code ---
 
 # The read dispatchers and the helpers run from a wheel, as they did with
 # `uvx --from`; the write dispatchers use the project environment, as they did
-# with `uv run --project`.
+# with `uv run --project`. That environment's Python loads the console script by
+# name: given the script's name itself, `uv run` first looks for a file or
+# directory of that name in the working directory, which has to stay the
+# caller's, for the policy lookup and relative paths.
 case $entry in
   vetted-op-read | vetted-op-checks | vetted-op-cloud | vetted-op-approve | \
     vetted-ops-codex-rules)
     exec "$uv" tool run --from "$stable" "$entry" "$@"
     ;;
   *)
-    exec "$uv" run --project "$stable" "$entry" "$@"
+    exec "$uv" run --project "$stable" python -I -c 'import sys
+from importlib.metadata import entry_points
+sys.argv = sys.argv[1:]
+[script] = entry_points(group="console_scripts", name=sys.argv[0])
+sys.exit(script.load()())' "$entry" "$@"
     ;;
 esac

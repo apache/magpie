@@ -308,7 +308,7 @@ error, and two skills that probe or verify the setup on demand.
 - Applying a settings widening from a skill. Every fix is the
   operator's edit, and the doctor says so explicitly.
 - Non-Claude harnesses: the doctor and verify route Codex, Antigravity,
-  Goose, Pi, Copilot CLI, Junie CLI and Grok to their adapters before the
+  Goose, Pi, Copilot CLI, Junie CLI, Grok, Kiro CLI and OpenCode to their adapters before the
   Claude-specific probes; the hook is a Claude Code `PostToolUse` contract.
 
 ## Acceptance criteria

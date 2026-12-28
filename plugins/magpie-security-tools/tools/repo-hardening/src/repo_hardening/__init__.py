@@ -154,13 +154,22 @@ def _is_str_list(value: object) -> bool:
 
 def _check_fields(label: str, entry: dict[str, Any]) -> list[Problem]:
     problems = [Problem(label, f"missing required field '{f}'") for f in REQUIRED_FIELDS if f not in entry]
-    known = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS)
+    known = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS) | {"confirmable"}
     problems += [Problem(label, f"unknown field '{f}'") for f in sorted(set(entry) - known)]
     for field in ("id", "category", "title", "detect", "origin", "applies_to"):
         if field in entry and (not isinstance(entry[field], str) or not entry[field].strip()):
             problems.append(Problem(label, f"'{field}' must be a non-empty string"))
     if "needs_admin" in entry and not isinstance(entry["needs_admin"], bool):
         problems.append(Problem(label, "'needs_admin' must be true or false"))
+    if "confirmable" in entry:
+        if not isinstance(entry["confirmable"], bool):
+            problems.append(Problem(label, "'confirmable' must be true or false"))
+        elif entry["confirmable"]:
+            kinds = entry.get("check_kind")
+            if not _is_str_list(kinds) or not kinds or kinds[0] != "E":
+                problems.append(
+                    Problem(label, "'confirmable' fits only a measure whose first check_kind is E")
+                )
     return problems
 
 
@@ -265,10 +274,95 @@ def _check_wording(label: str, entry: dict[str, Any]) -> list[Problem]:
     ]
 
 
+# The optional "Why it matters" section of a measure page, which the hardening
+# guide shows at three depths: its four parts, in this order, each a paragraph
+# opening with its bold label and a whole sentence on the same line (the guide
+# shows that first sentence alone at the shorter depths).
+WHY_HEADING = "## Why it matters"
+WHY_LABELS = ("What it is.", "What it protects.", "If you skip it.", "Before you turn it on.")
+_LABEL_RE = re.compile(r"^\*\*([^*]+)\*\*(.*)$")
+_SENTENCE_END_RE = re.compile(r"[.!?][)\"'`*_]*$")
+_COMMENT_OPEN = "<!--"
+_COMMENT_CLOSE = "-->"
+
+
+def _why_paragraphs(text: str) -> list[list[str]] | None:
+    """The paragraphs of the page's "Why it matters" section; ``None`` when there is none.
+
+    HTML comments (such as the ``<!-- asf-only -->`` markers), on one line or several, are left out,
+    and a fenced code block, blank lines included, stays inside the paragraph it opens in.
+    """
+    lines = [line.strip() for line in text.splitlines()]
+    if WHY_HEADING not in lines:
+        return None
+    paragraphs: list[list[str]] = []
+    current: list[str] = []
+    in_fence = False
+    in_comment = False
+    for line in lines[lines.index(WHY_HEADING) + 1 :]:
+        if in_comment:
+            # Inside an HTML comment that opened on an earlier line: skip up to its close.
+            in_comment = _COMMENT_CLOSE not in line
+            continue
+        if line.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            current.append(line)
+            continue
+        if in_fence:
+            # A '#' line in a code block is not a heading; the block belongs to the paragraph it is in.
+            current.append(line)
+            continue
+        if line.startswith("#"):
+            break
+        if line.startswith(_COMMENT_OPEN):
+            # A comment line, such as an asf-only marker; one that does not close here runs on.
+            in_comment = _COMMENT_CLOSE not in line[len(_COMMENT_OPEN) :]
+            continue
+        if line:
+            current.append(line)
+        elif current:
+            paragraphs.append(current)
+            current = []
+    if current:
+        paragraphs.append(current)
+    return paragraphs
+
+
+def _check_why_section(label: str, page: Path) -> list[Problem]:
+    paragraphs = _why_paragraphs(page.read_text(encoding="utf-8"))
+    if paragraphs is None:
+        return []
+    found: list[tuple[str, str]] = []
+    for index, paragraph in enumerate(paragraphs):
+        match = _LABEL_RE.match(paragraph[0])
+        if match:
+            found.append((match.group(1), match.group(2).strip()))
+        elif index == 0:
+            found.append(("(text before the first part)", ""))
+    expected = ", ".join(f"**{part}**" for part in WHY_LABELS)
+    if [part for part, _ in found] != list(WHY_LABELS):
+        got = ", ".join(f"**{part}**" for part, _ in found) or "none"
+        return [
+            Problem(
+                label,
+                f"{page}: '{WHY_HEADING}' must hold exactly the parts {expected}, in that order; found {got}",
+            )
+        ]
+    return [
+        Problem(
+            label,
+            f"{page}: in '{WHY_HEADING}', **{part}** must open with a whole sentence on its own line",
+        )
+        for part, rest in found
+        if not rest or not _SENTENCE_END_RE.search(rest)
+    ]
+
+
 def validate_document(doc: dict[str, Any], pages_dir: Path | None = None) -> list[Problem]:
     """Validate a parsed catalogue; return every problem found, empty when valid.
 
-    With *pages_dir*, also require ``<pages_dir>/<ID>.md`` for every measure.
+    With *pages_dir*, also require ``<pages_dir>/<ID>.md`` for every measure,
+    and check the format of each page's ``## Why it matters`` section where it has one.
     """
     problems: list[Problem] = []
     if doc.get("version") != 1:
@@ -290,8 +384,12 @@ def validate_document(doc: dict[str, Any], pages_dir: Path | None = None) -> lis
             seen.add(ident)
         for check in (_check_fields, _check_id, _check_values, _check_routes, _check_wording):
             problems += check(label, entry)
-        if pages_dir is not None and isinstance(ident, str) and not (pages_dir / f"{ident}.md").is_file():
-            problems.append(Problem(label, f"missing page {pages_dir / f'{ident}.md'}"))
+        if pages_dir is not None and isinstance(ident, str):
+            page = pages_dir / f"{ident}.md"
+            if page.is_file():
+                problems += _check_why_section(label, page)
+            else:
+                problems.append(Problem(label, f"missing page {page}"))
     return problems
 
 

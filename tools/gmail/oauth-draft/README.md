@@ -58,47 +58,44 @@ project's own test/lint workflow.
 
 ## Run
 
-From the framework's root (this repository when running standalone;
-the `.apache-magpie/` snapshot path inside an adopting tracker repo):
+Run the scripts from the installed `magpie-security-tools` plugin:
+`~/.claude/magpie/security-tools` is the link its `SessionStart` hook keeps pointed at the plugin's own `tools/`.
 
 ```bash
-uv run --project tools/gmail/oauth-draft oauth-draft-create \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
   --thread-id <gmail-threadId> \
   --to reporter@example.com \
   --cc security@<project>.apache.org \
-  --subject "Re: <root subject>" \
+  --subject-file /path/to/subject.txt \
   --body-file /path/to/body.txt
 ```
 
-Skill files and framework docs reference the same invocation via the
-`<framework>` placeholder so the path resolves in either context:
+The subject and the body are read from files, so text from a message never goes through the shell.
+`--subject` takes a subject you wrote yourself.
 
-```bash
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-create ...
-```
-
-`<framework>` substitutes to `.apache-magpie/` in
-adopting projects and to `.` (the repository root) in framework
-standalone — see the placeholder convention in
-[`AGENTS.md`](../../../AGENTS.md#placeholder-convention-used-in-skill-files).
+These scripts hold the Gmail token and run outside the sandbox, so never run them from `<framework>`:
+on a marketplace install that is the copy under `~/.cache/apache-magpie/framework/`, and on a pinned install a folder of the project, and sandboxed commands can write both.
+Without the plugin the link does not exist.
+Then run `uv run --project <checkout>/tools/gmail/oauth-draft oauth-draft-create ...` yourself, in your own terminal,
+with `<checkout>` a clone of the framework that no agent session can write.
 
 The other two scripts follow the same shape:
 
 ```bash
 # Bulk mark-as-read (dry-run by default; add --execute to actually modify)
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-mark-read \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
   --query 'label:apache-security in:spam is:unread'
 
 # Add --execute after reviewing the dry-run output
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-mark-read \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
   --query 'label:apache-security in:spam is:unread' --execute
 
 # Resolve the root Message-ID of one or more threads (TSV, or --json)
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-message-id \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-message-id \
   19e9d09a31ff6bdd 19dda947a5d6ca88
 
 # Save one message (by Gmail message id) to a file, body never printed
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-fetch-message \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-fetch-message \
   19e9d09a31ff6bdd --out <scratch>/scan.eml
 ```
 
@@ -111,9 +108,8 @@ Per-flag help: `oauth-draft-create --help`,
 The sandbox denies the credentials file and blocks the Google API
 hosts, so a sandboxed command cannot use the token without a prompt
 (see [`secure-agent-setup.md`](../../../docs/setup/secure-agent-setup.md#the-frameworks-own-claudesettingsjson)).
-Approve each run, or add a per-machine `sandbox.excludedCommands`
-entry with your framework checkout's absolute path to user-scope or
-`settings.local.json` settings, never a wildcard path. For drafting
+Approve each run of the command above, or run it in your own terminal;
+do not add a `sandbox.excludedCommands` entry for it. For drafting
 alone, the [MCP server](#mcp-server) needs neither: Claude Code starts
 it outside the sandbox.
 
@@ -136,7 +132,7 @@ for `security@<project>.apache.org` triage.
    the other two scripts expect:
 
    ```bash
-   uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-setup \
+   uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-setup \
      /path/to/client_secrets.json
    ```
 
@@ -156,7 +152,7 @@ for `security@<project>.apache.org` triage.
 4. **Smoke-test** by running a dry-run thread search:
 
    ```bash
-   uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-mark-read \
+   uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
      --query 'in:inbox is:unread' --max 3
    ```
 
@@ -193,11 +189,11 @@ LDAP-only list subscription, a different account), there is no
 for example from the PonyMail archive (`mcp__ponymail__get_email`):
 
 ```bash
-uv run --project <framework>/tools/gmail/oauth-draft oauth-draft-create \
+uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
   --in-reply-to '<report-message-id@example.org>' \
   --references '<root@example.org> <report-message-id@example.org>' \
   --to reporter@example.com \
-  --subject "Re: <root subject>" \
+  --subject-file /path/to/subject.txt \
   --body-file /path/to/body.txt
 ```
 

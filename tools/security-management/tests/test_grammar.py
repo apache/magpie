@@ -76,10 +76,17 @@ def test_case_3_cancel() -> None:
     }
 
 
-def test_no_reply_imports_but_confirms_no_non_import_action() -> None:
-    plan = parse_reply("", [*THREE[:1], {"n": 2, "importable": False}])
+@pytest.mark.parametrize("reply", ["", "  \n ", ";"])
+def test_an_empty_reply_confirms_nothing(reply: str) -> None:
+    plan = parse_reply(reply, [*THREE[:1], {"n": 2, "importable": False}])
+    assert plan["action"] == "ambiguous" and plan["ambiguous_tokens"] == ["(empty reply)"]
+    assert plan["import_items"] == [] and plan["non_import_confirmed"] == []
+
+
+def test_a_deviation_alone_imports_the_rest_but_confirms_no_non_import_action() -> None:
+    plan = parse_reply("skip 1", [*THREE[:2], {"n": 3, "importable": False}])
     assert plan["action"] == "import"
-    assert plan["import_items"] == [1]
+    assert plan["import_items"] == [2]
     assert plan["non_import_confirmed"] == []
 
 
@@ -182,3 +189,27 @@ def test_cancel_wins_over_everything_else() -> None:
     plan = parse_reply("skip 1\ncancel", THREE)
     assert plan["action"] == "cancel"
     assert plan["skip_items"] == []
+
+
+@pytest.mark.parametrize(
+    "reply", ["?", "??", "...", "-", "\U0001f44e", "\U0001f44d", "\u2753", "?\n\U0001f44e"]
+)
+def test_a_reply_of_symbols_only_imports_nothing(reply: str) -> None:
+    plan = parse_reply(reply, THREE)
+    assert plan["action"] == "ambiguous"
+    assert plan["import_items"] == []
+    assert plan["non_import_confirmed"] == []
+    assert plan["ambiguous_tokens"]
+
+
+def test_a_symbol_beside_a_directive_holds_everything() -> None:
+    plan = parse_reply("\U0001f44e skip 1", THREE)
+    assert plan["action"] == "ambiguous"
+    assert plan["import_items"] == []
+
+
+@pytest.mark.parametrize("reply", ["- skip 1", "* skip 1", "(skip 1)", "go!", "ok."])
+def test_plain_punctuation_around_a_reply_changes_nothing(reply: str) -> None:
+    plan = parse_reply(reply, THREE)
+    assert "action" in plan
+    assert plan["import_items"] == ([2, 3] if "skip" in reply else [1, 2, 3])

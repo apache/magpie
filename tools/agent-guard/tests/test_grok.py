@@ -239,9 +239,9 @@ def test_default_invocation_routes_claude_payload_by_shape(
 
 
 def test_project_hook_template_runs_grok_adapter_end_to_end(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
-    """The setup template must invoke this adapter, not the tool command."""
+    """The setup template must invoke this adapter, from the staged engine, not the tool command."""
     repo_root = Path(agent_guard.__file__).resolve().parents[4]
     hook_file = repo_root / "plugins" / "magpie-setup" / "templates" / "grok-agent-guard-hook.json"
 
@@ -257,9 +257,18 @@ def test_project_hook_template_runs_grok_adapter_end_to_end(
     handler = handlers[0]
     assert handler["type"] == "command"
     assert handler["timeout"] == 30
-    assert "magpie-python -m agent_guard --grok; rc=$?" in handler["command"]
-    assert "exec magpie-python" not in handler["command"]
-    assert handler["command"].endswith("exit 2")
+    assert '"$HOME/.local/bin/magpie-python" -m agent_guard --grok); rc=$?' in handler["command"]
+    assert "GROK_WORKSPACE_ROOT" not in handler["command"]
+    assert 'exec "$HOME' not in handler["command"]
+
+    home = tmp_path / "home"
+    home.mkdir()
+    subprocess.run(
+        ["/bin/sh", str(repo_root / "tools" / "agent-guard" / "stage-engine.sh"), "grok"],
+        env={**os.environ, "HOME": str(home)},
+        capture_output=True,
+        check=True,
+    )
 
     event = _captured_event(
         command="git commit -m 'x\\n\\nCo-Authored-By: A <a@b.c>'",
@@ -270,7 +279,7 @@ def test_project_hook_template_runs_grok_adapter_end_to_end(
         handler["command"],
         shell=True,
         cwd=repo_root,
-        env=launcher_env({**os.environ, "GROK_WORKSPACE_ROOT": str(repo_root)}),
+        env=launcher_env({**os.environ, "HOME": str(home), "GROK_WORKSPACE_ROOT": str(repo_root)}),
         input=json.dumps(event),
         text=True,
         capture_output=True,

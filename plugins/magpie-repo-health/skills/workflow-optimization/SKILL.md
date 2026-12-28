@@ -125,8 +125,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -205,11 +205,12 @@ For the busiest pull request workflow, fetch the jobs of one recent successful r
 
 ```bash
 gh api "repos/<owner/repo>/actions/runs/<run-id>/jobs" \
-  --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at]|@tsv'
+  --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at,(.conclusion//"")]|@tsv'
 magpie-python <framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/summarize_runs.py --jobs jobs.tsv
 ```
 
 This shows how long each job runs against how long it waited for a runner.
+Skipped jobs never got a runner, so they are listed as `skipped` and left out of the job count, the median and the short-job count.
 Many jobs that run for a minute or two after a long wait point to consolidation and smaller runners, not to faster tests.
 
 For each workflow that fails repeatedly, read one failed run with `gh run view <run-id> --repo <owner/repo> --log-failed`.

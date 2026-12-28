@@ -61,6 +61,8 @@ health without navigating the tracker issue-by-issue.
   else the fetch scripts' default; before #1444 the skill ignored the
   configured value, so it could judge freshness from a directory the
   fetch never wrote.
+  A cache older than `tracker_stats_refresh_hours` (default 24) makes the skill propose a fresh fetch,
+  and `tracker_stats_output` is the output path when none is given; both live in `security-tracker-stats.md` (#3255).
   That default is `<tempfile.gettempdir()>/tracker-stats-cache` (honouring
   `$TMPDIR` / `%TEMP%`), not a hardcoded `/tmp` a sandboxed run cannot
   write, and the default output path moved with it (#1752).
@@ -73,9 +75,13 @@ health without navigating the tracker issue-by-issue.
   it wrote.
 - **Runs from a marketplace install.** The tool ships in the
   `magpie-security-tools` plugin, so the skill's
-  `bash <framework>/tools/security-tracker-stats-dashboard/run.sh` works
+  `bash ~/.claude/magpie/security-tools/security-tracker-stats-dashboard/run.sh` works
   without a framework checkout (#1787; see
   [security-issue-lifecycle.md](security-issue-lifecycle.md)).
+  The user runs it from a terminal, since it starts `gh` as a child process.
+- **Private files.** The cache directory must be a real directory of the user's and is made mode 700;
+  every cache file and the page are written to a new mode 600 file and renamed into place.
+  `TRACKER_STATS_PY=uv-yaml` uses `uv tool run`, which reads no configuration of the current directory.
 - **One list call, not one read per issue (#1443).**
   `fetch_issues.py` requests `body` and `closedByPullRequestsReferences`
   in its `gh issue list --state all --limit 1000` call, and

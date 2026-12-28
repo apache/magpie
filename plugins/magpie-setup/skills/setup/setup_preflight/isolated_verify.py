@@ -100,6 +100,10 @@ _SOURCE_RE = re.compile(
 )
 _ALIAS_RE = re.compile(r"""^\s*alias\s+claude=["']?claude-iso\b""", re.MULTILINE)
 PINNED = Path("tools/agent-isolation/pinned-versions.toml")
+#: The one copy the setup guide tells the shell rc to source.
+WRAPPER_COPY = "~/.config/apache-magpie/agent-iso.sh"
+#: The installed plugins: the only place where a `tools/agent-isolation/` directory is not a checkout's.
+PLUGIN_ROOTS = ("~/.claude/plugins", "~/.claude/magpie")
 #: Linux sandbox primitives and the command that prints each one's version.
 PRIMITIVES = (("bubblewrap", ("bwrap", "--version")), ("socat", ("socat", "-V")))
 #: Absolute dev-tool paths `sandbox-add-project-root.sh` adds beside the project root.
@@ -306,7 +310,7 @@ class Verifier:
     def expand(self, text: str) -> Path:
         if text == "~" or text.startswith("~/"):
             text = str(self.ctx.home) + text[1:]
-        text = text.replace("$HOME", str(self.ctx.home))
+        text = text.replace("${HOME}", str(self.ctx.home)).replace("$HOME", str(self.ctx.home))
         return Path(text)
 
     def sourced_scripts(self) -> list[tuple[str, str]]:
@@ -469,6 +473,27 @@ class Verifier:
             result["unreadable"] = [self.show(scripts)]
         return result
 
+    def wrapper_source(self, path: str) -> tuple[str, str]:
+        """`(status, why)` for the script an rc file sources: it must be a copy no agent's work changes.
+
+        Both the path as written and the one it resolves to count, so a link into a checkout is one too.
+        """
+        forms = self.forms(path)
+        if any("$" in form for form in forms):
+            return "unknown", "the path uses a variable this check cannot expand"
+        plugins = {form for root in PLUGIN_ROOTS for form in self.forms(root)}
+        for form in sorted(forms):
+            parent = Path(form).parent
+            if ".apache-magpie" in parent.parts:
+                return "fail", "in a framework snapshot"
+            in_tree = parent.parts[-2:] == PINNED.parent.parts
+            if in_tree and not any(_within(form, root) for root in plugins):
+                return "fail", "in a framework checkout"
+            for label, root in self.sandbox_writable():
+                if _within(form, root):
+                    return "fail", f"in a directory sandboxed commands can write ({label})"
+        return "pass", ""
+
     def check_4(self) -> dict:
         sourced = self.sourced_scripts()
         evidence = [f"~/{rc}: source {path}" for rc, path in sourced]
@@ -480,7 +505,15 @@ class Verifier:
         if sourced:
             if not any(line.startswith("note:") for line in evidence):
                 evidence.append("note: alias claude='claude-iso' not set (optional)")
-            return self.result("4", "pass", evidence)
+            parts = [("pass", line) for line in evidence]
+            for rc, path in sourced:
+                status, why = self.wrapper_source(path)
+                if status != "pass":
+                    parts.append((status, f"~/{rc}: {path}: {why}; source {WRAPPER_COPY} instead"))
+            result = self.combine("4", parts)
+            if result["status"] == "unknown":
+                result["unreadable"] = [text for status, text in parts if status == "unknown"]
+            return result
         unseen = [
             f"~/{name} ({state})"
             for name, state in self.rc_state.items()
@@ -927,9 +960,9 @@ class Verifier:
 
     def tracked(self, names: Iterable[str]) -> bool | None:
         """Whether git tracks a file of one of these names anywhere; `None` when git cannot say."""
-        out = self.ctx.run(
-            ["git", "-C", str(self.ctx.root), "ls-files", "--", *(f":(glob)**/{name}" for name in names)]
-        )
+        # `ls-files` reads the index, which would start an fsmonitor the project's own config names.
+        git = ["git", "-C", str(self.ctx.root), "-c", "core.fsmonitor=false"]
+        out = self.ctx.run([*git, "ls-files", "--", *(f":(glob)**/{name}" for name in names)])
         return None if out is None else bool(out.strip())
 
     def uses_prek(self) -> bool:

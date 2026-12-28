@@ -69,8 +69,9 @@ the remaining items are per-tracker. Each tracker gets:
    - a recent merged/open PR touches the same file + function the
      report cites and its title/body matches the vulnerability
      class (e.g. "fix XSS in …", "escape … input", "validate
-     …"), found via `gh search prs --repo <upstream> -- <path>
-     <vuln-keyword>` (≤ 2 calls per tracker, mirrors the Step 4
+     …"), found via `gh search prs --repo <upstream> -- '<path>'
+     <vuln-keyword>`, only for a path made of letters, digits and `. _ / -`
+     that does not start with `-` (≤ 2 calls per tracker, mirrors the Step 4
      `@`-mention routing budget);
    - the *PR with the fix* body field is empty but a sibling
      tracker's PR — surfaced by Step 2's cross-reference search —

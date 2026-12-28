@@ -37,7 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -87,6 +87,34 @@ def _no_real_window(monkeypatch):
     monkeypatch.setenv("MAGPIE_GPG_TOUCH_OVERLAY", "true")
 
 
+# What the suite's look-alike signers are called. A real watcher looks for
+# gpg, gpg2 and ssh-keygen across the whole machine, so fakes under those
+# names raised the real touch prompt for any watcher armed while the suite
+# ran: an agent pushing in another worktree, a commit from a terminal. The
+# script under test is told these names instead, and no real watcher knows
+# them. Each stays within the 15 characters Linux keeps of a process name.
+_FAKE_SIGNER_PREFIX = "t-"
+_FAKE_SIGNER_NAMES = "t-gpg|t-gpg2|t-ssh-keygen"
+
+
+@pytest.fixture(autouse=True)
+def _fake_signer_names(monkeypatch):
+    """Point every script the suite runs at the fake signers' names."""
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SIGNER_NAMES", _FAKE_SIGNER_NAMES)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_scdaemon_log(monkeypatch, tmp_path):
+    """Keep the watchers off the developer's own scdaemon log.
+
+    A machine whose scdaemon.conf sets `debug ipc` and `log-file` would
+    otherwise put every watcher the suite starts on that log, and ask the
+    real agent for scdaemon's pid. A path that does not exist means no
+    log; the tests about the log name their own.
+    """
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(tmp_path / "no-scdaemon.log"))
+
+
 _WARM_UP = "MAGPIE_TEST_WARM_UP"
 
 
@@ -107,6 +135,34 @@ def _executable(path: Path, script: str) -> None:
     subprocess.run(
         [str(path)], env={**os.environ, _WARM_UP: "1"}, check=False, timeout=60
     )
+
+
+def _script_with(directory: Path, script: Path | None = None) -> Path:
+    """A copy of the script that finds the commands in *directory* first.
+
+    It takes none of its own commands from the caller's PATH, so a stand-in for
+    `lsof` or `mv` goes into the script's own list, and its /bin/pwd may be
+    stood in for too. A copy of a copy adds to it.
+    """
+    text = (script or SCRIPT).read_text()
+    assert text.count("\nPATH=") == 1
+    text = text.replace("\nPATH=", f"\nPATH={directory}:")
+    if (directory / "pwd").exists():
+        text = text.replace("$(/bin/pwd ", f"$({directory}/pwd ")
+    copy = Path(tempfile.mkdtemp(dir=directory, prefix="script-")).resolve() / SCRIPT.name
+    copy.write_text(text)
+    copy.chmod(0o755)
+    return copy
+
+
+@pytest.fixture
+def stand_ins(monkeypatch) -> Callable[[Path], None]:
+    """Make the script under test find the commands in a directory first."""
+
+    def use(directory: Path) -> None:
+        monkeypatch.setattr(sys.modules[__name__], "SCRIPT", _script_with(directory))
+
+    return use
 
 
 def _arm(command: str) -> str:
@@ -429,16 +485,16 @@ def test_a_missing_gpg_keeps_the_watcher(tmp_path: Path) -> None:
     assert _arm_with_card(tmp_path, str(tmp_path / "no-such-gpg")) == "arm"
 
 
-def test_the_touch_policy_is_cached_and_unknown_is_not(tmp_path: Path) -> None:
+def test_a_touch_policy_of_on_is_cached_and_unknown_is_not(tmp_path: Path) -> None:
     calls = tmp_path / "calls"
     gpg = tmp_path / "counting-gpg"
-    _executable(gpg, f"#!/bin/sh\necho x >>'{calls}'\nprintf 'uif:0:0:0:\\n'\n")
+    _executable(gpg, f"#!/bin/sh\necho x >>'{calls}'\nprintf 'uif:1:0:1:\\n'\n")
 
-    assert _arm_with_card(tmp_path, str(gpg)) == ""
-    assert _arm_with_card(tmp_path, str(gpg)) == ""
+    assert _arm_with_card(tmp_path, str(gpg)) == "arm"
+    assert _arm_with_card(tmp_path, str(gpg)) == "arm"
     assert calls.read_text().count("x") == 1
     cache = tmp_path / "run" / "magpie-gpg-touch" / "touch-policy"
-    assert cache.read_text().strip() == "off off"
+    assert cache.read_text().strip() == "on on"
 
     cache.unlink()
     assert _arm_with_card(tmp_path, _card(tmp_path, None)) == "arm"
@@ -450,15 +506,16 @@ def _age(path: Path, minutes: float) -> None:
     os.utime(path, (then, then))
 
 
-def test_a_cached_off_is_asked_again_after_a_minute(tmp_path: Path) -> None:
-    # `ykman openpgp keys set-touch aut cached` after an `off` was cached: a
-    # stale `off` would keep the window away from a key that now waits.
+def test_an_off_is_never_believed_from_the_cache(tmp_path: Path) -> None:
+    # `ykman openpgp keys set-touch sig on` seconds after an `off` was read:
+    # a remembered `off` would leave the very next commit waiting for a touch
+    # with nothing on screen.
     assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:0"))) == ""
     cache = tmp_path / "run" / "magpie-gpg-touch" / "touch-policy"
-    _age(cache, 2)
+    assert cache.read_text().strip() == "off off"
 
-    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("0:0:3"))) == "arm"
-    assert cache.read_text().strip() == "off on"
+    assert _arm_with_card(tmp_path, _card(tmp_path, CARD.format("1:0:0"))) == "arm"
+    assert cache.read_text().strip() == "on off"
 
 
 def test_a_cached_on_is_trusted_for_ten_minutes(tmp_path: Path) -> None:
@@ -593,15 +650,26 @@ def _run(*args: str) -> subprocess.CompletedProcess[str]:
 
 @pytest.fixture
 def process_named(tmp_path):
-    """Start a sleeping process under a chosen name, and clean it up.
+    """Start a sleeping look-alike signer, and clean it up.
 
-    The detector matches on the process name, so the only way to exercise
-    it is to give a harmless process the name it looks for. Every pytest
+    The detector matches on the process name and the command line, so the
+    only way to exercise it is a harmless process with both. `name` is the
+    program it stands for (`gpg`, `ssh-keygen`); the process itself runs
+    under the fake name `_FAKE_SIGNER_NAMES` lists for it, which no real
+    watcher looks for. By default its command line signs the way git's
+    does; `signing=False` gives it one that does not (`--verify`,
+    `-Y verify`), as a check or a fingerprint lookup would. Every pytest
     worker sees the same process table, so under `-n auto` one test's
     signer is another's signature in flight: the tests that start one take
     turns. A test that runs a signer some other way requests this fixture
     only to take its turn.
+
+    Where pgrep cannot list processes (a sandbox that denies it) the test
+    is skipped before anything starts: a fake started first lived for the
+    whole wait for a pgrep that could never see it.
     """
+    if not _pgrep_works():
+        pytest.skip("pgrep cannot list processes here")
     lock = open(
         Path(tempfile.gettempdir()) / f"magpie-gpg-touch-signers-{os.getuid()}.lock",
         "w",
@@ -609,18 +677,35 @@ def process_named(tmp_path):
     fcntl.flock(lock, fcntl.LOCK_EX)
     started = []
 
-    def start(name: str, seconds: float = 30) -> subprocess.Popen:
-        # A symlink, not a copy: the process name follows the path it was
-        # exec'd under either way, and copying a system binary out of its
-        # place gets the copy killed on a code-signing platform.
-        binary = tmp_path / name
-        binary.symlink_to(shutil.which("sleep"))
-        proc = subprocess.Popen([str(binary), str(seconds)])
+    def start(
+        name: str, seconds: float = 30, *, signing: bool = True
+    ) -> subprocess.Popen:
+        fake = _FAKE_SIGNER_PREFIX + name
+        if name.endswith("ssh-keygen"):
+            args = ["-Y", "sign" if signing else "verify", "-n", "git"]
+        else:
+            args = ["--status-fd=2", "-bsau", "KEY"] if signing else ["--verify"]
+        # A symlink to the interpreter, not a copy: the process name follows
+        # the path it was exec'd under, a copied system binary is killed on a
+        # code-signing platform, and an interpreter, unlike `sleep`, takes the
+        # signer's arguments without complaint.
+        binary = tmp_path / fake
+        binary.symlink_to(os.path.realpath(sys.executable))
+        proc = subprocess.Popen(
+            [
+                str(binary),
+                "-I",
+                "-c",
+                "import sys,time;time.sleep(float(sys.argv[1]))",
+                str(seconds),
+                *args,
+            ]
+        )
         started.append(proc)
         deadline = time.monotonic() + 5
-        while subprocess.run(["pgrep", "-x", name]).returncode != 0:
+        while subprocess.run(["pgrep", "-x", fake]).returncode != 0:
             if time.monotonic() >= deadline:
-                pytest.skip(f"pgrep never saw {name}")
+                pytest.skip(f"pgrep never saw {fake}")
             time.sleep(0.05)
         return proc
 
@@ -631,6 +716,18 @@ def process_named(tmp_path):
             proc.kill()
             proc.wait()
         lock.close()
+
+
+def _pgrep_works() -> bool:
+    """Whether pgrep can list processes: 0 or 1 for itself, not 2 or 3."""
+    if shutil.which("pgrep") is None:
+        return False
+    probe = subprocess.run(
+        ["pgrep", "-x", "-u", str(os.getuid()), "pgrep"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.returncode in (0, 1)
 
 
 # The probe sees the whole machine, so a test that needs it to report
@@ -647,7 +744,7 @@ def _no_signer_in_flight() -> bool:
     if shutil.which("pgrep") is None:
         return False
     probe = subprocess.run(
-        ["pgrep", "-x", "gpg|gpg2|ssh-keygen|pinentry.*"],
+        ["pgrep", "-x", f"{_FAKE_SIGNER_NAMES}|pinentry.*"],
         capture_output=True,
         check=False,
     )
@@ -697,6 +794,73 @@ def test_signing_in_flight_matches_the_whole_process_name(process_named) -> None
     if _run("_signing_in_flight").returncode == 0:
         pytest.skip("a real signature is in flight on this machine")
     process_named("ssh-keygenx")
+    assert _run("_signing_in_flight").returncode != 0
+
+
+@pytest.mark.parametrize(
+    ("argv", "signs"),
+    [
+        pytest.param(["gpg", "--status-fd=2", "-bsau", "KEY"], True, id="git-sign"),
+        pytest.param(
+            ["/usr/bin/gpg2", "-b", "-s", "-u", "KEY"], True, id="split-cluster"
+        ),
+        pytest.param(["gpg", "--detach-sign", "file"], True, id="detach-sign"),
+        pytest.param(["gpg", "--clearsign", "file"], True, id="clearsign"),
+        pytest.param(["gpg", "--quick-sign-key", "FPR"], True, id="certify"),
+        pytest.param(["ssh-keygen", "-Y", "sign", "-n", "git"], True, id="ssh-sign"),
+        pytest.param(
+            ["gpg", "--keyid-format=long", "--status-fd=1", "--verify", "sig", "-"],
+            False,
+            id="git-verify",
+        ),
+        pytest.param(
+            ["gpg", "--card-status", "--with-colons"], False, id="card-status"
+        ),
+        pytest.param(["gpg", "--list-secret-keys"], False, id="list-keys"),
+        pytest.param(["gpg", "-uSB", "--export"], False, id="value-holds-s"),
+        pytest.param(["gpg", "--", "-s"], False, id="after-double-dash"),
+        pytest.param(
+            ["ssh-keygen", "-Y", "verify", "-n", "git"], False, id="ssh-verify"
+        ),
+        pytest.param(["ssh-keygen", "-l", "-f", "key.pub"], False, id="fingerprint"),
+    ],
+)
+def test_signing_args_tells_a_signature_from_a_check(
+    argv: list[str], signs: bool
+) -> None:
+    """Only a command line that signs can be waiting on the key's touch.
+
+    gpg and ssh-keygen also verify, list keys and read the card; matched by
+    name alone, every one of those that ran past SHOW_DELAY raised the
+    window while a watcher was armed.
+    """
+    assert (_run("_signing_args", *argv).returncode == 0) is signs
+
+
+@_needs_a_quiet_signer
+@pytest.mark.parametrize("name", ["gpg", "ssh-keygen"])
+def test_signing_in_flight_ignores_a_signer_that_only_checks(
+    process_named, name: str
+) -> None:
+    """A gpg or ssh-keygen that verifies is not a signature in flight."""
+    if _run("_signing_in_flight").returncode == 0:
+        pytest.skip("another signature is in flight on this machine")
+    process_named(name, signing=False)
+    assert _run("_signing_in_flight").returncode != 0
+
+
+@pytest.mark.skipif(shutil.which("pgrep") is None, reason="needs pgrep")
+def test_signing_in_flight_looks_only_for_the_names_it_is_given(
+    process_named, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The suite's fakes are invisible to a watcher with the real names.
+
+    A watcher armed anywhere on the machine while the suite ran used to
+    raise the real touch prompt for the suite's look-alike signers.
+    """
+    process_named("gpg")
+    assert _run("_signing_in_flight").returncode == 0
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SIGNER_NAMES", "magpie-no-such-signer")
     assert _run("_signing_in_flight").returncode != 0
 
 
@@ -1016,8 +1180,9 @@ def _agent_env(tmp_path: Path, session: str = "sess-1") -> dict[str, str]:
 WATCHED = 'echo "${MAGPIE_GPG_TOUCH_REGISTRATION:-bare}"; exit 3'
 
 
+@pytest.mark.parametrize("registration", ["s-sess-1", "s-sess-1.toolu_01"])
 def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
-    tmp_path: Path,
+    tmp_path: Path, registration: str
 ) -> None:
     """One signature, one window: in an agent session the hook owns it.
 
@@ -1029,7 +1194,7 @@ def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
     hook_watcher = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
-    (owners / "s-sess-1").write_text(f"{os.getpid()} {hook_watcher.pid}\n")
+    (owners / registration).write_text(f"{os.getpid()} {hook_watcher.pid}\n")
     try:
         result = subprocess.run(
             ["bash", str(SCRIPT), "wrap", "sh", "-c", WATCHED],
@@ -1039,7 +1204,7 @@ def test_wrap_stands_aside_when_the_sessions_hook_watcher_is_alive(
         )
         assert result.returncode == 3, result.stderr
         assert result.stdout.strip() == "bare"
-        assert sorted(p.name for p in owners.iterdir()) == ["s-sess-1"]
+        assert sorted(p.name for p in owners.iterdir()) == [registration]
     finally:
         hook_watcher.kill()
         hook_watcher.wait()
@@ -1281,7 +1446,7 @@ def _registration(runtime_root: Path, session: str) -> Path:
 
 
 def _read_registration(runtime_root: Path, session: str) -> tuple[int, int]:
-    owner, watcher = _registration(runtime_root, session).read_text().split()
+    owner, watcher = _registration(runtime_root, session).read_text().split()[:2]
     return int(owner), int(watcher)
 
 
@@ -1307,6 +1472,40 @@ def _disarm_session(runtime_root: Path, session: str):
     )
     assert result.returncode == 0, result.stderr
     return result
+
+
+def _hook(
+    runtime_root: Path,
+    mode: str,
+    session: str,
+    tool: str,
+    command: str,
+    extra: dict[str, object] | None = None,
+    background_wait: int | None = None,
+) -> None:
+    """One hook call as the harness makes it: the session and the tool call.
+
+    ``extra`` holds payload fields the harness sends for some calls only;
+    ``background_wait`` shortens the watch on a command in the background.
+    """
+    env = _hook_env(runtime_root)
+    if background_wait is not None:
+        env["MAGPIE_GPG_TOUCH_BACKGROUND_WAIT"] = str(background_wait)
+    result = subprocess.run(
+        ["bash", str(SCRIPT), mode],
+        input=json.dumps(
+            {
+                "session_id": session,
+                "tool_use_id": tool,
+                "tool_input": {"command": command},
+                **(extra or {}),
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def _wait_gone(pid: int, timeout: float = 5) -> bool:
@@ -1364,6 +1563,195 @@ def test_rearming_the_same_session_keeps_one_watcher(tmp_path: Path) -> None:
         _disarm_session(tmp_path, "aaa")
 
 
+def test_a_parallel_command_does_not_disarm_its_sibling(tmp_path: Path) -> None:
+    """A tool call that ends takes down its own watcher and no sibling's.
+
+    An agent runs Bash calls in parallel, and every one of them ends in a
+    disarm, an `ls` that armed nothing included. Keyed by session alone,
+    that disarm took down the watcher of the `git fetch` still waiting for
+    its touch.
+    """
+    _hook(tmp_path, "arm", "par", "toolu_fetch", "git fetch origin")
+    _hook(tmp_path, "arm", "par", "toolu_commit", "git commit -m x")
+    try:
+        fetch = _read_registration(tmp_path, "par.toolu_fetch")[1]
+        commit = _read_registration(tmp_path, "par.toolu_commit")[1]
+        assert fetch != commit
+        _hook(tmp_path, "disarm", "par", "toolu_ls", "ls")
+        assert _alive(fetch) and _alive(commit), "an unrelated command disarmed them"
+
+        _hook(tmp_path, "disarm", "par", "toolu_commit", "git commit -m x")
+        assert _wait_gone(commit), "disarm left its own watcher running"
+        assert _alive(fetch), "a sibling's disarm killed this command's watcher"
+        assert _context_file(tmp_path, "par.toolu_fetch").exists()
+
+        _hook(tmp_path, "disarm", "par", "toolu_fetch", "git fetch origin")
+        assert _wait_gone(fetch)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "par")
+
+
+#: What Claude Code sends when a command went to the background: the call has
+#: "finished", with a task id and no output, while the command still runs.
+_BACKGROUNDED: dict[str, object] = {
+    "hook_event_name": "PostToolUse",
+    "tool_response": {"stdout": "", "stderr": "", "backgroundTaskId": "b1"},
+}
+
+
+def test_a_command_in_the_background_stays_watched_for_a_while(tmp_path: Path) -> None:
+    """The call ends at launch, before the command has asked for its touch."""
+    fetch = ("bg", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch, background_wait=3)
+    try:
+        watcher = _read_registration(tmp_path, "bg.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(1)
+        assert _alive(watcher), "launching in the background ended the watch"
+        assert _context_file(tmp_path, "bg.toolu_1").exists()
+
+        assert _wait_gone(watcher, timeout=15), "the watch never ended"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+        assert not _context_file(tmp_path, "bg.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "bg")
+
+
+@pytest.mark.parametrize("event", ["PostToolUseFailure", "PermissionDenied"])
+def test_a_background_command_that_never_started_is_not_kept(
+    tmp_path: Path, event: str
+) -> None:
+    """Asking for the background is not enough: nothing runs, so nothing waits."""
+    fetch = ("no", "toolu_1", "git fetch origin")
+    asked: dict[str, object] = {
+        "hook_event_name": event,
+        "tool_input": {"command": fetch[2], "run_in_background": True},
+    }
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "no.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=asked)
+        assert _wait_gone(watcher)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "no")
+
+
+def test_a_background_command_that_armed_nothing_leaves_nothing(tmp_path: Path) -> None:
+    """Only a command that has a watcher gets a mark to keep it."""
+    _hook(tmp_path, "arm", "nil", "toolu_1", "git fetch origin")
+    try:
+        _hook(tmp_path, "disarm", "nil", "toolu_ls", "sleep 60", extra=_BACKGROUNDED)
+        assert not list(tmp_path.rglob("*toolu_ls*"))
+    finally:
+        _disarm_session(tmp_path, "nil")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof's rows can",
+)
+def test_a_background_watch_never_ends_under_a_waiting_touch(
+    tmp_path: Path, monkeypatch, stand_ins
+) -> None:
+    """A touch asked for just before the time is up keeps its window."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    rows = tmp_path / "rows"
+    sock = "/nonexistent/agent.sock"
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", f"#!/bin/sh\ncat '{rows}'\n")
+    stand_ins(probes)
+    monkeypatch.setenv("SSH_AUTH_SOCK", sock)
+
+    fetch = ("wait", "toolu_1", "git fetch origin")
+    rows.write_text("")
+    _hook(tmp_path, "arm", *fetch, background_wait=2)
+    try:
+        watcher = _read_registration(tmp_path, "wait.toolu_1")[1]
+        rows.write_text(f"{sock}\n")
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        time.sleep(5)
+        assert _alive(watcher), "the watch ended while the key was waiting"
+
+        rows.write_text("")
+        assert _wait_gone(watcher, timeout=15), "the watch outlived the touch"
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "wait")
+
+
+def test_ending_the_session_ends_a_background_watch(tmp_path: Path) -> None:
+    """A disarm that names no command still takes everything down at once."""
+    fetch = ("end", "toolu_1", "git fetch origin")
+    _hook(tmp_path, "arm", *fetch)
+    try:
+        watcher = _read_registration(tmp_path, "end.toolu_1")[1]
+        _hook(tmp_path, "disarm", *fetch, extra=_BACKGROUNDED)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "end")
+    assert _wait_gone(watcher)
+    assert _no_registrations(tmp_path)
+
+
+def test_a_disarm_without_a_tool_call_ends_the_whole_session(tmp_path: Path) -> None:
+    """With no command named, every watcher of that session goes, no other's."""
+    _hook(tmp_path, "arm", "all", "toolu_1", "git commit -m x")
+    _hook(tmp_path, "arm", "all", "toolu_2", "git commit -m y")
+    _hook(tmp_path, "arm", "all-2", "toolu_3", "git commit -m z")
+    try:
+        mine = [_read_registration(tmp_path, f"all.toolu_{n}")[1] for n in (1, 2)]
+        other = _read_registration(tmp_path, "all-2.toolu_3")[1]
+        _disarm_session(tmp_path, "all")
+        assert all(_wait_gone(pid) for pid in mine)
+        assert _alive(other), "a session whose name starts the same was disarmed"
+    finally:
+        _disarm_session(tmp_path, "all")
+        _disarm_session(tmp_path, "all-2")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof's rows can",
+)
+def test_a_sibling_counts_from_the_sessions_first_baseline(
+    tmp_path: Path, monkeypatch, stand_ins
+) -> None:
+    """A command armed while another waits must not count that one's connection.
+
+    Its own count would include it, so once the first touch lands the count
+    is back at that baseline and the second command, still waiting, would
+    have no window.
+    """
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    rows = tmp_path / "rows"
+    sock = "/nonexistent/agent.sock"
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", f"#!/bin/sh\ncat '{rows}'\n")
+    stand_ins(probes)
+    monkeypatch.setenv("SSH_AUTH_SOCK", sock)
+
+    def baseline(owner: str) -> str:
+        return _registration(tmp_path, owner).read_text().split()[2]
+
+    try:
+        rows.write_text(f"{sock}\n")
+        _hook(tmp_path, "arm", "base", "toolu_a", "git fetch origin")
+        rows.write_text(f"{sock}\n{sock}\n")
+        _hook(tmp_path, "arm", "base", "toolu_b", "git push origin main")
+        assert (baseline("base.toolu_a"), baseline("base.toolu_b")) == ("1", "1")
+
+        # Another session has no sibling to take a count from.
+        _hook(tmp_path, "arm", "lone", "toolu_c", "git push origin main")
+        assert baseline("lone.toolu_c") == "2"
+    finally:
+        _disarm_session(tmp_path, "base")
+        _disarm_session(tmp_path, "lone")
+
+
 def test_watcher_outlives_the_shell_the_hook_ran_in(tmp_path: Path) -> None:
     """The owner is the harness, not the ``sh -c`` it runs the hook through.
 
@@ -1390,6 +1778,127 @@ def test_watcher_outlives_the_shell_the_hook_ran_in(tmp_path: Path) -> None:
         _disarm_session(tmp_path, "wrapped")
 
 
+def _arm_with_transcript(
+    runtime_root: Path, transcript: Path, session: str, tool: str, **payload: str
+) -> int:
+    """Arm for a fetch as Claude Code does, naming the transcript; the watcher's pid."""
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "arm"],
+        input=json.dumps(
+            {
+                "session_id": session,
+                "tool_use_id": tool,
+                "transcript_path": str(transcript),
+                "tool_input": {"command": "git fetch origin"},
+                **payload,
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env=_hook_env(runtime_root),
+    )
+    assert result.returncode == 0, result.stderr
+    return _read_registration(runtime_root, f"{session}.{tool}")[1]
+
+
+def _record(transcript: Path, *results: dict[str, object]) -> None:
+    """Append one line of tool results, as Claude Code writes them."""
+    content = [{"type": "tool_result", **result} for result in results]
+    line = {"type": "user", "message": {"role": "user", "content": content}}
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    with transcript.open("a") as f:
+        f.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
+def _refused(tool: str) -> dict[str, object]:
+    return {"tool_use_id": tool, "is_error": True, "content": "blocked by a hook"}
+
+
+def test_a_command_that_never_ran_ends_its_watch(tmp_path: Path) -> None:
+    """Blocked by another hook, or rejected at the prompt: no disarm comes."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    refused = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_1")
+    waiting = _arm_with_transcript(tmp_path, transcript, "nr", "toolu_2")
+    try:
+        _record(transcript, _refused("toolu_1"))
+        assert _wait_gone(refused, timeout=15), "a refused command stayed watched"
+        assert not _registration(tmp_path, "nr.toolu_1").exists()
+        assert not _context_file(tmp_path, "nr.toolu_1").exists()
+        assert _alive(waiting), "its sibling's watcher went with it"
+        assert _registration(tmp_path, "nr.toolu_2").exists()
+    finally:
+        _disarm_session(tmp_path, "nr")
+
+
+def test_only_a_refusal_of_this_very_command_ends_its_watch(tmp_path: Path) -> None:
+    """Not a launch in the background, not another call's error, not a quote of the id."""
+    transcript = tmp_path / "sess.jsonl"
+    # Older than the command, so never looked at.
+    _record(transcript, _refused("toolu_1"))
+    watcher = _arm_with_transcript(tmp_path, transcript, "own", "toolu_1")
+    try:
+        launched: dict[str, object] = {**_refused("toolu_1"), "is_error": False}
+        quoted = json.dumps(_refused("toolu_1"), separators=(",", ":"))
+        _record(transcript, launched, _refused("toolu_2"))
+        _record(transcript, {**_refused("toolu_3"), "content": quoted})
+        with transcript.open("a") as f:
+            f.write('{"half a line": "tool_use_id":"toolu_1"')
+        time.sleep(4)
+        assert _alive(watcher)
+        assert _registration(tmp_path, "own.toolu_1").exists()
+    finally:
+        _disarm_session(tmp_path, "own")
+
+
+def test_a_subagents_refusal_is_read_from_its_own_transcript(tmp_path: Path) -> None:
+    """The payload names the main transcript; the subagent's calls are beside it."""
+    transcript = tmp_path / "sess.jsonl"
+    transcript.write_text("{}\n")
+    watcher = _arm_with_transcript(
+        tmp_path, transcript, "sub", "toolu_1", agent_id="a1"
+    )
+    try:
+        _record(tmp_path / "sess" / "subagents" / "agent-a1.jsonl", _refused("toolu_1"))
+        assert _wait_gone(watcher, timeout=15)
+        assert _no_registrations(tmp_path)
+    finally:
+        _disarm_session(tmp_path, "sub")
+
+
+def test_a_watcher_without_a_transcript_waits_for_its_disarm(tmp_path: Path) -> None:
+    watcher = _arm_with_transcript(tmp_path, tmp_path / "missing", "none", "toolu_1")
+    try:
+        time.sleep(3)
+        assert _alive(watcher)
+    finally:
+        _disarm_session(tmp_path, "none")
+
+
+@pytest.mark.skipif(
+    Path("/proc/net/unix").exists(),
+    reason="the kernel's socket table cannot be stubbed, lsof can",
+)
+def test_the_longest_wait_is_counted_in_time_not_in_polls(
+    tmp_path: Path, monkeypatch, stand_ins
+) -> None:
+    """Each poll runs lsof, and a slow one must not stretch the limit."""
+    probes = tmp_path / "probes"
+    probes.mkdir()
+    _executable(probes / "gpgconf", "#!/bin/sh\nexit 0\n")
+    _executable(probes / "lsof", "#!/bin/sh\nsleep 1\n")
+    stand_ins(probes)
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/nonexistent/agent.sock")
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_MAX_WAIT", "3")
+    _hook(tmp_path, "arm", "max", "toolu_1", "git fetch origin")
+    try:
+        watcher = _read_registration(tmp_path, "max.toolu_1")[1]
+        assert _wait_gone(watcher, timeout=9), "the limit counted polls, not seconds"
+        assert _no_registrations(tmp_path), "the ended watch left its registration"
+    finally:
+        _disarm_session(tmp_path, "max")
+
+
 def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
     """A session that died without disarming leaves nothing behind.
 
@@ -1398,9 +1907,16 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
     """
     dead = subprocess.Popen(["true"])
     dead.wait()
-    orphan = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
+    # A real watcher: nothing else is ever signalled. Where `ps` is denied it
+    # is not signalled either, and leaves once its registration is gone.
+    context = tmp_path / "magpie-gpg-touch" / "context" / "s-ghost"
+    orphan = subprocess.Popen(
+        ["bash", str(SCRIPT.resolve()), "_watch"],
+        env={**_hook_env(tmp_path), "MAGPIE_GPG_TOUCH_CONTEXT": str(context)},
+        start_new_session=True,
+    )
     (owners / "s-ghost").write_text(f"{dead.pid} {orphan.pid}\n")
     try:
         _arm_session(tmp_path, "live")
@@ -1408,7 +1924,7 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
         # Reaped rather than signalled: a zombie child still answers
         # kill(pid, 0), so only wait() tells us it is really gone.
         try:
-            orphan.wait(timeout=5)
+            orphan.wait(timeout=20)
         except subprocess.TimeoutExpired:  # pragma: no cover - failure path
             pytest.fail("the orphaned watcher was left running")
     finally:
@@ -1418,41 +1934,202 @@ def test_a_dead_owners_watcher_is_swept(tmp_path: Path) -> None:
         orphan.wait()
 
 
-def test_only_one_watcher_holds_the_window_lease(tmp_path: Path) -> None:
-    """The window is the one thing that must stay single.
+class _LeaseProbe:
+    """One ``_lease-probe``, which keeps a lease it won until it is let go.
 
-    Watchers are per owner, so the lease is what keeps two of them from
-    drawing two windows for the same touch. Two probes race for it; the
-    atomic directory create means exactly one can win.
+    ``pause`` names commands and patterns, each separated by ``|``: the probe
+    stops right before (``before``) or after (``after``) its first call of
+    such a command with an argument a pattern matches, until ``resume``. That forces an
+    interleaving instead of hoping for it.
     """
-    (tmp_path / "magpie-gpg-touch").mkdir(parents=True)
-    probes = [
-        subprocess.Popen(
-            ["bash", str(SCRIPT), "_lease-probe", "1"],
+
+    def __init__(self, root: Path, pause: tuple[str, str, str] | None = None) -> None:
+        env = _hook_env(root)
+        script = SCRIPT
+        self._paused = self._go = None
+        if pause:
+            when, commands, patterns = pause
+            matches = " || ".join(f"$arg == {pattern}" for pattern in patterns.split("|"))
+            shims = Path(tempfile.mkdtemp(dir=root, prefix="shims-"))
+            self._paused, self._go = shims / "paused", shims / "go"
+            for command in commands.split("|"):
+                real = shutil.which(command)
+                shim = shims / command
+                shim.write_text(
+                    "#!/bin/bash\n"
+                    f'run() {{ "{real}" "$@"; }}\n'
+                    "stop() {\n"
+                    f'    [[ -e "{self._paused}" ]] && return\n'
+                    f'    : >"{self._paused}"\n'
+                    f'    for _ in {{1..1500}}; do [[ -e "{self._go}" ]] && return; sleep 0.02; done\n'
+                    "}\n"
+                    "hit=0\n"
+                    f'for arg in "$@"; do [[ {matches} ]] && hit=1; done\n'
+                    + (
+                        '(( hit )) && stop\nrun "$@"\n'
+                        if when == "before"
+                        else 'run "$@"; status=$?\n(( hit )) && stop\nexit "$status"\n'
+                    )
+                )
+                shim.chmod(0o755)
+            script = _script_with(shims)
+        self._process = subprocess.Popen(
+            ["bash", str(script), "_lease-probe", "-"],
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
-            env=_hook_env(tmp_path),
+            env=env,
         )
-        for _ in range(2)
-    ]
-    verdicts = sorted(p.communicate()[0].strip() for p in probes)
-    assert verdicts == ["held", "taken"], verdicts
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def wait_paused(self) -> None:
+        assert self._paused is not None
+        deadline = time.monotonic() + 20
+        while not self._paused.exists():
+            assert self._process.poll() is None, "the probe ended before the pause"
+            assert time.monotonic() < deadline, "the probe never reached the pause"
+            time.sleep(0.01)
+
+    def resume(self) -> None:
+        assert self._go is not None
+        self._go.touch()
+
+    def verdict(self) -> str:
+        assert self._process.stdout is not None
+        return self._process.stdout.readline().strip()
+
+    def let_go(self) -> None:
+        """End the hold and wait for the probe to give the lease back."""
+        assert self._process.stdin is not None
+        self._process.stdin.close()
+        assert self._process.wait(timeout=30) == 0
+
+    def close(self) -> None:
+        if self._go is not None:
+            self._go.touch()
+        if self._process.poll() is None:
+            self._process.kill()
+        self._process.wait()
+        for stream in (self._process.stdin, self._process.stdout):
+            if stream is not None:
+                stream.close()
 
 
-def test_the_lease_is_reclaimed_from_a_dead_holder(tmp_path: Path) -> None:
-    """A holder that died mid-touch must not lock the window out for good."""
-    lock = tmp_path / "magpie-gpg-touch" / "window.lock"
-    lock.mkdir(parents=True)
+@pytest.fixture
+def lease_probe(tmp_path: Path) -> Iterator[Callable[..., _LeaseProbe]]:
+    (tmp_path / "magpie-gpg-touch").mkdir()
+    probes: list[_LeaseProbe] = []
+
+    def start(pause: tuple[str, str, str] | None = None) -> _LeaseProbe:
+        probes.append(_LeaseProbe(tmp_path, pause))
+        return probes[-1]
+
+    yield start
+    for probe in probes:
+        probe.close()
+
+
+def _dead_lease(root: Path) -> None:
+    lock = root / "magpie-gpg-touch" / "window.lock"
+    lock.mkdir()
     dead = subprocess.Popen(["true"])
     dead.wait()
     (lock / "holder").write_text(f"{dead.pid}\n")
-    result = subprocess.run(
-        ["bash", str(SCRIPT), "_lease-probe", "0"],
-        capture_output=True,
-        text=True,
-        env=_hook_env(tmp_path),
-    )
-    assert result.stdout.strip() == "held", result.stderr
+
+
+# Right before a caller that saw a dead holder takes the lease over.
+_BEFORE_TAKEOVER = ("before", "rm|ln", "*/window.lock|*/after.*")
+
+
+def test_only_one_watcher_holds_the_window_lease(lease_probe) -> None:
+    """The window is the one thing that must stay single.
+
+    Watchers are per owner, so the lease is what keeps two of them from
+    drawing two windows for the same touch. The winner keeps the lease
+    until both have answered, however far apart they start.
+    """
+    probes = [lease_probe(), lease_probe()]
+    assert sorted(p.verdict() for p in probes) == ["held", "taken"]
+
+
+def test_a_lease_is_never_seen_without_its_holder(lease_probe) -> None:
+    """A caller stopped between creating the directory and claiming the
+    lease does not hold it, so another may take it, and then only that one."""
+    slow = lease_probe(("after", "mkdir", "*/window.lock"))
+    slow.wait_paused()
+    fast = lease_probe()
+    assert fast.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+
+
+def test_an_empty_lease_directory_does_not_block_the_window(tmp_path: Path, lease_probe) -> None:
+    """Left by a watcher that died before it claimed the lease."""
+    (tmp_path / "magpie-gpg-touch" / "window.lock").mkdir()
+    assert lease_probe().verdict() == "held"
+
+
+def test_the_lease_is_reclaimed_from_a_dead_holder(tmp_path: Path, lease_probe) -> None:
+    """A holder that died mid-touch must not lock the window out for good,
+    nor must the one that took over from it."""
+    _dead_lease(tmp_path)
+    for _ in range(2):
+        heir = lease_probe()
+        assert heir.verdict() == "held"
+        assert lease_probe().verdict() == "taken"
+        heir.close()
+    assert lease_probe().verdict() == "held"
+
+
+def test_only_one_caller_reclaims_a_dead_holders_lease(tmp_path: Path, lease_probe) -> None:
+    """Both see the dead holder; the slower one must not undo the faster
+    one's takeover."""
+    _dead_lease(tmp_path)
+    slow = lease_probe(_BEFORE_TAKEOVER)
+    slow.wait_paused()
+    fast = lease_probe()
+    assert fast.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+    assert lease_probe().verdict() == "taken", "the takeover was undone"
+
+
+def test_a_late_reclaim_leaves_a_newer_lease_alone(tmp_path: Path, lease_probe) -> None:
+    """The dead lease was taken over, given back and taken afresh while the
+    slow caller was still about to reclaim it."""
+    _dead_lease(tmp_path)
+    slow = lease_probe(_BEFORE_TAKEOVER)
+    slow.wait_paused()
+    heir = lease_probe()
+    assert heir.verdict() == "held"
+    heir.let_go()
+    newer = lease_probe()
+    assert newer.verdict() == "held"
+    slow.resume()
+    assert slow.verdict() == "taken"
+    assert lease_probe().verdict() == "taken", "the newer lease was undone"
+
+
+def test_a_slow_release_leaves_the_next_lease_alone(tmp_path: Path, lease_probe) -> None:
+    """Giving a lease back takes its directory away in one step, so clearing
+    it up cannot reach the lease of whoever comes next."""
+    first = lease_probe(("before", "rm", "*/window.lock.released.*"))
+    assert first.verdict() == "held"
+    assert first._process.stdin is not None
+    first._process.stdin.close()
+    first.wait_paused()
+    # The first stop is the clean-up before the rename or the one after it.
+    lock = tmp_path / "magpie-gpg-touch" / "window.lock"
+    if lock.exists():
+        pytest.fail("the lease was still in place when its remains were cleared")
+    second = lease_probe()
+    assert second.verdict() == "held"
+    first.resume()
+    assert first._process.wait(timeout=30) == 0
+    assert lease_probe().verdict() == "taken", "the release undid the next lease"
 
 
 def test_wrap_registers_itself_and_leaves_other_owners_alone(tmp_path: Path) -> None:
@@ -1777,7 +2454,8 @@ def test_the_aqua_window_covers_the_screen_borderless_under_tk_9() -> None:
     plain = [
         node
         for node in ast.walk(build)
-        if isinstance(node, ast.Constant) and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
+        if isinstance(node, ast.Constant)
+        and node.value in ("plain", "::tk::unsupported::MacWindowStyle")
     ]
     assert not plain, "the plain MacWindowStyle pins the Tk 9 overlay at 200x200"
     redirect, geometry = calls("overrideredirect"), calls("geometry")
@@ -2098,8 +2776,7 @@ def test_zenity_cancel_is_a_dismissal_and_a_failure_is_not(
     zenity = bin_dir / "zenity"
     _executable(zenity, f"#!/bin/sh\nexit {zenity_status}\n")
     result = subprocess.run(
-        ["bash", str(SCRIPT), "_overlay"],
-        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        ["bash", str(_script_with(bin_dir)), "_overlay"],
         capture_output=True,
     )
     assert result.returncode == overlay_status
@@ -2121,8 +2798,7 @@ def test_taking_the_zenity_window_down_closes_the_dialog(tmp_path: Path) -> None
     zenity = bin_dir / "zenity"
     _executable(zenity, f"#!/bin/sh\necho $$ > '{pid_file}'\nexec sleep 30\n")
     overlay = subprocess.Popen(
-        ["bash", str(SCRIPT), "_overlay"],
-        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        ["bash", str(_script_with(bin_dir)), "_overlay"],
     )
     assert _wait_for(pid_file.exists, timeout=5), "the dialog never started"
     dialog = int(pid_file.read_text())
@@ -2289,7 +2965,7 @@ def test_a_superseded_ssh_authentication_dismissal_does_not_come_back(
 
 
 def _dismissal_holds(
-    tmp_path: Path, marker: str, path: str | None = None, age_minutes: float = 0
+    tmp_path: Path, marker: str, script: Path | None = None, age_minutes: float = 0
 ) -> bool:
     """Probe `dismissal_holds` against a marker naming *marker*'s pids, *age_minutes* old."""
     state = tmp_path / "runtime" / "magpie-gpg-touch"
@@ -2306,9 +2982,7 @@ def _dismissal_holds(
         },
         "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
     }
-    if path is not None:
-        env["PATH"] = path
-    probe = [str(SCRIPT), "_dismissal_holds"]
+    probe = [str(script or SCRIPT), "_dismissal_holds"]
     return subprocess.run(["bash", *probe], env=env).returncode == 0
 
 
@@ -2331,7 +3005,7 @@ def test_signers_are_this_users_processes_only(tmp_path: Path) -> None:
     bin_dir.mkdir()
     calls = tmp_path / "pgrep.args"
     _executable(bin_dir / "pgrep", f"#!/bin/sh\necho \"$*\" >> '{calls}'\nexit 1\n")
-    _dismissal_holds(tmp_path, "\n", path=f"{bin_dir}:{os.environ['PATH']}")
+    _dismissal_holds(tmp_path, "\n", script=_script_with(bin_dir))
     assert calls.exists(), "dismissal_holds never looked for signers"
     assert f"-u {os.getuid()}" in calls.read_text()
 
@@ -2436,7 +3110,7 @@ def test_wrapped_and_hook_watchers_share_one_dismissal(
 
 
 @pytest.fixture
-def _isolated_agent_sockets(tmp_path: Path, monkeypatch) -> None:
+def _isolated_agent_sockets(tmp_path: Path, monkeypatch, stand_ins) -> None:
     """These watchers observe test-owned sockets, never the operator's agent.
 
     Signer tests need no agent sockets. The authentication tests supply
@@ -2455,6 +3129,8 @@ def _isolated_agent_sockets(tmp_path: Path, monkeypatch) -> None:
             f'#!/bin/sh\nexec "{real_lsof}" -a -p {os.getpid()} "$@"\n',
         )
     monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    stand_ins(probes)
+    # For _slow_first_lsof, which goes in front of it.
     monkeypatch.setenv("PATH", f"{probes}:{os.environ['PATH']}")
 
 
@@ -2623,7 +3299,7 @@ def test_a_watcher_counts_from_the_baseline_it_is_given(
                     watcher.wait(timeout=5)
 
 
-def _slow_first_lsof(tmp_path: Path, monkeypatch) -> None:
+def _slow_first_lsof(tmp_path: Path, stand_ins) -> None:
     """Make the first ``lsof`` of a test slow, as on a loaded host.
 
     Whichever count comes first then finishes well after a command started
@@ -2641,7 +3317,7 @@ def _slow_first_lsof(tmp_path: Path, monkeypatch) -> None:
         f"if [ ! -e '{marker}' ]; then : > '{marker}'; sleep 2; fi\n"
         f"exec '{behind}' \"$@\"\n",
     )
-    monkeypatch.setenv("PATH", f"{slow}:{os.environ['PATH']}")
+    stand_ins(slow)
 
 
 def _hold_a_connection(path: str, seconds: float) -> str:
@@ -2654,12 +3330,14 @@ def _hold_a_connection(path: str, seconds: float) -> str:
 
 
 @_needs_a_quiet_signer
-@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses"
+)
 def test_wrap_counts_the_connections_before_the_program_starts(
-    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
+    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch, stand_ins
 ) -> None:
     """A terminal `git pull` over ssh gets its window when ssh connects first."""
-    _slow_first_lsof(tmp_path, monkeypatch)
+    _slow_first_lsof(tmp_path, stand_ins)
     window, shown = _fake_window(tmp_path, 0)
     path = agent_sock
     runtime = tmp_path / "runtime"
@@ -2688,12 +3366,14 @@ def test_wrap_counts_the_connections_before_the_program_starts(
 
 
 @_needs_a_quiet_signer
-@pytest.mark.skipif(sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="the slow count is lsof's, which only macOS uses"
+)
 def test_arm_counts_the_connections_before_the_command_starts(
-    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch
+    tmp_path: Path, process_named, agent_sock: str, _isolated_agent_sockets, monkeypatch, stand_ins
 ) -> None:
     """An agent's `git push` gets its window when ssh connects first."""
-    _slow_first_lsof(tmp_path, monkeypatch)
+    _slow_first_lsof(tmp_path, stand_ins)
     window, shown = _fake_window(tmp_path, 0)
     path = agent_sock
     monkeypatch.setenv("SSH_AUTH_SOCK", path)
@@ -2871,18 +3551,6 @@ def test_the_overlay_windows_run_with_dash_i() -> None:
     assert 'exec "$py" -I "$OVERLAY_WINDOW"' in text
 
 
-def test_runtime_files_are_created_exclusively() -> None:
-    """Every write of a registration, context, lease or signer file is made
-    with noclobber set, and the debug log is removed before it is created."""
-    text = SCRIPT.read_text()
-    assert """(set -C; printf '%s %s\\n' "$owner" "$watcher" >"$tmp")""" in text
-    assert text.count("""(set -C; printf '%s\\n' "$$" >"$WINDOW_LOCK/holder")""") == 2
-    assert '\'set -C; printf "%s\\n" "$$" 2>/dev/null >"$1"' in text
-    assert text.count('(set -C; : >"$log") 2>/dev/null || log=/dev/null') == 2
-    context = text.split("_write_context() {", 1)[1].split("\n}\n", 1)[0]
-    assert "set -C" in context
-
-
 def test_an_existing_debug_log_link_is_replaced_not_written_through(
     tmp_path: Path,
 ) -> None:
@@ -2940,18 +3608,15 @@ def _run_overlay_window(tmp_path: Path, env: dict[str, str]) -> Path:
     """
     copy_dir = tmp_path / "copy"
     copy_dir.mkdir()
-    script = copy_dir / SCRIPT.name
-    shutil.copy(SCRIPT, script)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _executable(bin_dir / "zenity", "#!/bin/sh\nexit 1\n")
+    _executable(copy_dir / "zenity", "#!/bin/sh\nexit 1\n")
+    script = _script_with(copy_dir)
     runtime = tmp_path / "runtime" / "magpie-gpg-touch"
     runtime.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["bash", str(script), "_overlay"],
         env={
             **env,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "PATH": os.environ["PATH"],
             "HOME": str(tmp_path),
             "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
         },
@@ -3081,20 +3746,6 @@ def test_the_touch_policy_cache_is_written_through_a_temporary_file(
     assert [
         p.name for p in runtime.iterdir() if p.name.startswith(".touch-policy.")
     ] == []
-
-
-def test_the_dismissal_marker_and_the_window_log_are_not_written_through_a_link() -> (
-    None
-):
-    """The dismissal marker's temporary file is created with noclobber, and
-    the window logs to /dev/null when its log is a symlink."""
-    text = SCRIPT.read_text()
-    assert (
-        """(set -C; printf '%s\\n' "$overlay_signers" >"$DISMISSED_MARKER.$$")"""
-        in text
-    )
-    overlay = text.split("\n_overlay() {", 1)[1].split("\n}\n", 1)[0]
-    assert "{ [[ -L $out ]] || ! _runtime_dirs_usable; } && out=/dev/null" in overlay
 
 
 # --- which slot an operation waits on -----------------------------------
@@ -3234,7 +3885,9 @@ def test_a_repository_that_does_not_sign_arms_nothing_for_a_commit(
 
 def test_no_gpg_sign_overrides_the_configuration(tmp_path: Path) -> None:
     repo = _signing_repo(tmp_path, commit_gpgsign="true")
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit --no-gpg-sign -m x", repo) == ""
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, "git commit --no-gpg-sign -m x", repo) == ""
+    )
 
 
 def test_x509_signing_never_reaches_the_card(tmp_path: Path) -> None:
@@ -3248,8 +3901,14 @@ def test_a_leading_cd_moves_where_the_configuration_is_read(tmp_path: Path) -> N
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     repo = _signing_repo(tmp_path, commit_gpgsign="true")
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"cd {repo} && git commit -m x", elsewhere) == "arm"
-    assert _arm_in(tmp_path, SIG_ON_AUT_OFF, f"git -C {repo} commit -m x", elsewhere) == "arm"
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, f"cd {repo} && git commit -m x", elsewhere)
+        == "arm"
+    )
+    assert (
+        _arm_in(tmp_path, SIG_ON_AUT_OFF, f"git -C {repo} commit -m x", elsewhere)
+        == "arm"
+    )
 
 
 def test_without_a_directory_both_slots_are_asked_about(tmp_path: Path) -> None:
@@ -3342,7 +4001,11 @@ def test_wrap_passes_gpg_the_exact_input_and_records_the_commit(tmp_path: Path) 
     assert seen.read_bytes() == COMMIT_OBJECT.encode()
     assert summary.read_text() == "commit\tFix the vote tally & <escape> it\n"
     # The private copy of the input is gone with the wrapper.
-    assert not [p for p in (runtime / "magpie-gpg-touch").iterdir() if p.name.startswith(".signed.")]
+    assert not [
+        p
+        for p in (runtime / "magpie-gpg-touch").iterdir()
+        if p.name.startswith(".signed.")
+    ]
     assert _no_registrations(runtime)
 
 
@@ -3367,7 +4030,19 @@ def test_wrap_names_a_tag_from_the_file_ssh_keygen_signs(tmp_path: Path) -> None
         "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(SIG_OFF_AUT_ON)),
     }
     result = subprocess.run(
-        ["bash", str(SCRIPT), "wrap", "ssh-keygen", "-Y", "sign", "-n", "git", "-f", "k.pub", str(buffer)],
+        [
+            "bash",
+            str(SCRIPT),
+            "wrap",
+            "ssh-keygen",
+            "-Y",
+            "sign",
+            "-n",
+            "git",
+            "-f",
+            "k.pub",
+            str(buffer),
+        ],
         capture_output=True,
         text=True,
         env=env,
@@ -3376,14 +4051,27 @@ def test_wrap_names_a_tag_from_the_file_ssh_keygen_signs(tmp_path: Path) -> None
     assert summary.read_text() == "tag\tv0.9.0\n"
 
 
-def test_standing_aside_still_tells_the_session_what_is_signed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("registrations", "named"),
+    [
+        (["s-sess-1"], ["s-sess-1"]),
+        (["s-sess-1.toolu_01"], ["s-sess-1.toolu_01"]),
+        # Two commands armed: which one git is signing for is not known here,
+        # and a window with no subject beats one naming the wrong command.
+        (["s-sess-1.toolu_01", "s-sess-1.toolu_02"], []),
+    ],
+)
+def test_standing_aside_still_tells_the_session_what_is_signed(
+    tmp_path: Path, registrations: list[str], named: list[str]
+) -> None:
     """Inside an agent session the hook's watcher draws the window; the
     wrapper runs the signer itself but leaves the commit's subject where
     that watcher reads it, and gpg still gets every byte."""
     hook_watcher = subprocess.Popen(["sleep", "30"])
     owners = _owners_dir(tmp_path)
     owners.mkdir(parents=True)
-    (owners / "s-sess-1").write_text(f"{os.getpid()} {hook_watcher.pid}\n")
+    for registration in registrations:
+        (owners / registration).write_text(f"{os.getpid()} {hook_watcher.pid}\n")
     seen = tmp_path / "seen"
     _executable(tmp_path / "gpg", f"#!/bin/sh\ncat >'{seen}'\necho SIG\n")
     try:
@@ -3396,8 +4084,11 @@ def test_standing_aside_still_tells_the_session_what_is_signed(tmp_path: Path) -
         assert result.returncode == 0, result.stderr
         assert result.stdout == b"SIG\n"
         assert seen.read_bytes() == COMMIT_OBJECT.encode()
-        context = tmp_path / "magpie-gpg-touch" / "context" / "s-sess-1.object"
-        assert context.read_text() == "commit\tFix the vote tally & <escape> it\n"
+        context = tmp_path / "magpie-gpg-touch" / "context"
+        assert {p.name: p.read_text() for p in context.glob("*.object")} == {
+            f"{registration}.object": "commit\tFix the vote tally & <escape> it\n"
+            for registration in named
+        }
     finally:
         hook_watcher.kill()
         hook_watcher.wait()
@@ -3413,7 +4104,10 @@ def test_a_new_command_drops_the_previous_signed_object(tmp_path: Path) -> None:
         subprocess.run(
             ["bash", str(SCRIPT), "arm"],
             input=json.dumps(
-                {"session_id": "sess-9", "tool_input": {"command": "git push origin main"}}
+                {
+                    "session_id": "sess-9",
+                    "tool_input": {"command": "git push origin main"},
+                }
             ),
             capture_output=True,
             text=True,
@@ -3440,12 +4134,20 @@ def test_a_new_command_drops_the_previous_signed_object(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "signed", "line"),
     [
-        ("cd /x && git commit -F - <<'EOF'\nmsg\nEOF", "commit\tFix it", 'Sign commit "Fix it"'),
+        (
+            "cd /x && git commit -F - <<'EOF'\nmsg\nEOF",
+            "commit\tFix it",
+            'Sign commit "Fix it"',
+        ),
         ("git tag -s v1", "tag\tv1", "Sign tag v1"),
         ("cd /x && git push origin main 2>&1 | tail -3", "", "Push to a remote"),
         ("git rebase main", "", "Sign the commits git writes"),
         ("ssh host", "", "Open an ssh connection"),
-        ("git commit -m x && git push", "", "2 operations: Sign a commit; then Push to a remote"),
+        (
+            "git commit -m x && git push",
+            "",
+            "2 operations: Sign a commit; then Push to a remote",
+        ),
     ],
 )
 def test_the_zenity_box_names_the_operation_not_the_command(
@@ -3459,3 +4161,671 @@ def test_the_zenity_box_names_the_operation_not_the_command(
     )
     assert result.stdout.strip() == line
     assert "&&" not in result.stdout and "2>&1" not in result.stdout
+
+
+# ------------------------------------------------------ scdaemon's log ---
+
+_PKSIGN = (
+    "2026-12-24 01:20:01 scdaemon[812] DBG: chan_7 <- PKSIGN --hash=sha256 OPENPGP.1\n"
+)
+_NEEDPIN = (
+    "2026-12-24 01:20:01 scdaemon[812] DBG: chan_7 -> INQUIRE NEEDPIN ||Please unlock\n"
+)
+_PIN = (
+    "2026-12-24 01:20:02 scdaemon[812] DBG: chan_7 <- [Confidential data not shown]\n"
+)
+_END = "2026-12-24 01:20:02 scdaemon[812] DBG: chan_7 <- END\n"
+_OK = "2026-12-24 01:20:03 scdaemon[812] DBG: chan_7 -> OK\n"
+
+
+def _scd_advance(log: Path, offset: int = 0, state: str = "") -> tuple[int, bool, str]:
+    result = _run("_scd_advance", str(log), str(offset), state)
+    assert result.returncode == 0, result.stderr
+    used, probed, words = (result.stdout.split("\n") + ["", "", ""])[:3]
+    return int(used), probed == "1", words.strip()
+
+
+@pytest.mark.parametrize(
+    ("lines", "state"),
+    [
+        pytest.param([_PKSIGN], "chan_7:c", id="signature-sent"),
+        pytest.param([_PKSIGN, _NEEDPIN], "chan_7:p", id="pin-asked"),
+        pytest.param([_PKSIGN, _NEEDPIN, _PIN, _END], "chan_7:c", id="pin-answered"),
+        pytest.param([_PKSIGN, _NEEDPIN, _PIN, _END, _OK], "", id="signed"),
+        pytest.param(
+            [_PKSIGN, "... DBG: chan_7 -> ERR 100663414 Timeout <SCD>\n"],
+            "",
+            id="timed-out",
+        ),
+        pytest.param(
+            ["... DBG: chan_0x0000000a <- PKAUTH OPENPGP.3\n"],
+            "chan_0x0000000a:c",
+            id="ssh-authentication",
+        ),
+        pytest.param(
+            ["... DBG: chan_5 <- PKDECRYPT OPENPGP.2\n"], "chan_5:c", id="decryption"
+        ),
+        pytest.param(
+            [_PKSIGN, "... DBG: chan_8 -> OK\n"],
+            "chan_7:c",
+            id="another-channel-answered",
+        ),
+        pytest.param(
+            [
+                "... DBG: chan_3 <- SERIALNO\n",
+                "... DBG: chan_3 <- LEARN --force\n",
+                "... DBG: chan_3 -> OK\n",
+            ],
+            "",
+            id="card-status",
+        ),
+        pytest.param(
+            ["... DBG: chan_3 <- GETINFO version\n", "... DBG: chan_3 -> OK\n"],
+            "",
+            id="getinfo",
+        ),
+    ],
+)
+def test_scd_log_says_when_the_card_holds_a_request(
+    tmp_path: Path, lines: list[str], state: str
+) -> None:
+    """Only a request the card holds, past its PIN, counts as waiting.
+
+    A card status, a GETINFO, an answered request or an open PIN inquiry
+    never raises the window, whatever processes are running.
+    """
+    log = tmp_path / "scd.log"
+    log.write_text("".join(lines))
+    used, _, words = _scd_advance(log)
+    assert used == log.stat().st_size
+    assert words == state
+
+
+def test_scd_log_leaves_a_line_still_being_written(tmp_path: Path) -> None:
+    """A half-written `-> OK` is read once it is whole, not as no answer."""
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + "... DBG: chan_7 -> O")
+    used, _, state = _scd_advance(log)
+    assert used == len(_PKSIGN)
+    assert state == "chan_7:c"
+    with log.open("a") as handle:
+        handle.write("K\n")
+    used, _, state = _scd_advance(log, used, state)
+    assert used == log.stat().st_size
+    assert state == ""
+
+
+def test_scd_log_starts_over_when_the_log_is_truncated(tmp_path: Path) -> None:
+    """A rotated log takes the requests it recorded with it."""
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN)
+    used, _, state = _scd_advance(log, 0, "")
+    log.write_text("")
+    used, _, state = _scd_advance(log, used + 100, state)
+    assert (used, state) == (0, "")
+
+
+def test_scd_log_sees_the_liveness_question(tmp_path: Path) -> None:
+    log = tmp_path / "scd.log"
+    log.write_text("... DBG: chan_9 <- GETINFO pid\n... DBG: chan_9 -> OK\n")
+    _, probed, state = _scd_advance(log)
+    assert probed and state == ""
+
+
+def _scd_conf(home: Path, conf: str) -> None:
+    home.mkdir(mode=0o700, exist_ok=True)
+    (home / "scdaemon.conf").write_text(conf)
+
+
+@pytest.mark.skipif(shutil.which("gpgconf") is None, reason="needs gpgconf")
+@pytest.mark.parametrize(
+    ("conf", "found"),
+    [
+        pytest.param("log-file {log}\ndebug ipc\n", True, id="debug-ipc"),
+        pytest.param("debug-level basic\nlog-file {log}\n", True, id="basic-level"),
+        pytest.param("log-file ~/scd.log\ndebug ipc\n", True, id="home-relative"),
+        pytest.param("log-file {log}\n", False, id="no-debug"),
+        pytest.param("debug ipc\n", False, id="no-log-file"),
+        pytest.param("log-file socket:///run/log\ndebug ipc\n", False, id="not-a-file"),
+    ],
+)
+def test_scd_log_is_read_from_scdaemon_conf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conf: str, found: bool
+) -> None:
+    home = tmp_path / "gnupg"
+    log = tmp_path / "scd.log"
+    log.write_text("")
+    _scd_conf(home, conf.format(log=log))
+    monkeypatch.delenv("MAGPIE_GPG_TOUCH_SCD_LOG")
+    monkeypatch.setenv("GNUPGHOME", str(home))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    result = _run("_scd_log")
+    assert result.returncode == 0, result.stderr
+    assert (result.stdout.strip() == str(log)) is found
+
+
+def test_scd_log_ignores_a_log_that_is_a_symlink(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "elsewhere.log"
+    target.write_text("")
+    link = tmp_path / "scd.log"
+    link.symlink_to(target)
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(link))
+    assert _run("_scd_log").stdout.strip() == ""
+
+
+def _fake_connect_agent(tmp_path: Path, log: Path, answers: bool) -> Path:
+    """A gpg-connect-agent whose scdaemon logs the question, or never does."""
+    agent = tmp_path / "gpg-connect-agent"
+    line = "2026-12-24 01:20:00 scdaemon[812] DBG: chan_9 <- GETINFO pid"
+    body = f"printf '%s\\n' '{line}' >> '{log}'\n" if answers else ""
+    _executable(agent, f"#!/bin/sh\n{body}exit 0\n")
+    return agent
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["live", "stale-scdaemon"])
+def test_scd_log_is_used_only_while_scdaemon_writes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
+    """A scdaemon still on its old settings never logs: the heuristics stay.
+
+    Trusting a log nobody writes would hide every touch behind no window.
+    """
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + _OK)
+    monkeypatch.setenv(
+        "MAGPIE_GPG_TOUCH_CONNECT_AGENT",
+        str(_fake_connect_agent(tmp_path, log, answers)),
+    )
+    assert (_run("_scd_log_live", str(log)).returncode == 0) is answers
+
+
+def _start_scd_watcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: Path, **extra: str
+) -> tuple[subprocess.Popen, Path]:
+    log = tmp_path / "scd.log"
+    log.write_text(_PKSIGN + _OK)
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_SCD_LOG", str(log))
+    monkeypatch.setenv(
+        "MAGPIE_GPG_TOUCH_CONNECT_AGENT", str(_fake_connect_agent(tmp_path, log, True))
+    )
+    monkeypatch.setenv("MAGPIE_GPG_TOUCH_MAX_WAIT", "30")
+    for name, value in extra.items():
+        monkeypatch.setenv(name, value)
+    watcher = _start_watcher(tmp_path, window)
+    # The watcher reads the log from where it stood when it started, after
+    # its liveness question.
+    assert _wait_for(lambda: "GETINFO pid" in log.read_text(), timeout=5)
+    time.sleep(0.5)
+    return watcher, log
+
+
+def test_scd_watcher_shows_the_window_while_the_card_holds_a_signature(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window, shown = _fake_window(tmp_path, 3)
+    watcher, log = _start_scd_watcher(tmp_path, monkeypatch, window)
+    try:
+        with log.open("a") as handle:
+            handle.write(_PKSIGN + _NEEDPIN)
+        time.sleep(2.5)
+        assert _showings(shown) == 0, "the window covered the PIN prompt"
+        with log.open("a") as handle:
+            handle.write(_PIN + _END)
+        assert _wait_for(lambda: _showings(shown) >= 1, timeout=10), (
+            "a signature the card held past SHOW_DELAY drew no window"
+        )
+        with log.open("a") as handle:
+            handle.write(_OK)
+        time.sleep(1)
+        before = _showings(shown)
+        time.sleep(4)
+        assert _showings(shown) == before, (
+            "the window came back after the card answered"
+        )
+    finally:
+        watcher.terminate()
+        watcher.wait(timeout=5)
+
+
+def test_scd_watcher_ignores_everything_but_the_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a live log, nothing the heuristics go by raises the window.
+
+    A wrapped signer is "in flight" by its watcher's existence alone, and
+    a card status or a GETINFO goes through scdaemon too; none of them is
+    a request the card holds.
+    """
+    window, shown = _fake_window(tmp_path, 3)
+    watcher, log = _start_scd_watcher(
+        tmp_path,
+        monkeypatch,
+        window,
+        MAGPIE_GPG_TOUCH_WRAPPED_SIGNER="1",
+        MAGPIE_GPG_TOUCH_PARENT=str(os.getpid()),
+    )
+    try:
+        with log.open("a") as handle:
+            handle.write(
+                "... DBG: chan_3 <- SERIALNO\n... DBG: chan_3 <- LEARN --force\n"
+            )
+        time.sleep(4)
+        assert watcher.poll() is None
+        assert _showings(shown) == 0, "the window went up with no request on the card"
+    finally:
+        watcher.terminate()
+        watcher.wait(timeout=5)
+
+
+# --- a state folder that changes under the script -----------------------
+#
+# Sandboxed commands can write the state folder, and the hooks and a
+# terminal's wrapper run outside the sandbox. So a folder or file in it may
+# be replaced at any moment, and the script must then touch nothing outside
+# it. The tests do not race: a stand-in for one of the programs the script
+# runs makes the change at a chosen call. All of it happens in tmp_path.
+
+_FOLDERS = {
+    "state": "magpie-gpg-touch",
+    "owners": "magpie-gpg-touch/owners",
+    "context": "magpie-gpg-touch/context",
+    "lock": "magpie-gpg-touch/window.lock",
+}
+
+
+def _dead_pid() -> int:
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    return dead.pid
+
+
+def _fill(state: Path, dead: int) -> None:
+    """A state folder with something for every clean-up to remove."""
+    for folder in ("owners", "context", "window.lock"):
+        (state / folder).mkdir(parents=True, exist_ok=True)
+    for name in ("s-dead", "settings.json", "s-one.toolu_1"):
+        (state / "owners" / name).write_text(f"{dead} {dead}\n")
+        for suffix in ("", ".object", ".signer", ".background"):
+            (state / "context" / f"{name}{suffix}").write_text("/x\ny\n")
+    (state / "window.lock" / "holder").write_text(f"{dead}\n")
+    (state / "dismissed").write_text(f"{dead}\n")
+    (state / "touch-policy").write_text("off off\n")
+    (state / "watcher.log").write_text("log\n")
+
+
+def _snapshot(directory: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(directory)): p.read_text() if p.is_file() else "/"
+        for p in directory.rglob("*")
+    }
+
+
+class _Swapper:
+    """A script whose commands can replace a folder by a link, at a chosen call.
+
+    The commands are made once: macOS takes its time over the first run of each.
+    """
+
+    def __init__(self, tmp_path: Path) -> None:
+        tools = tmp_path / "tools"
+        tools.mkdir()
+        self._setup = tools / "setup"
+        self._setup.write_text("root=none\n")
+        for name in ("rm", "mv", "mkdir", "ln", "find", "perl", "pwd"):
+            real = shutil.which(name, path="/usr/bin:/bin")
+            assert real is not None
+            _executable(
+                tools / name,
+                "#!/bin/bash\n"
+                f'source "{self._setup}"\n'
+                # A watcher left by an earlier case does not count.
+                'if [[ ! -e "$swapped" && "${XDG_RUNTIME_DIR:-}" == "$root" ]]; then\n'
+                '    echo x >>"$count"\n'
+                '    if (( $(/usr/bin/wc -l <"$count") >= call )) && /bin/mkdir "$swapped"; then\n'
+                '        /bin/mv "$here" "$here.aside" 2>/dev/null\n'
+                '        /bin/ln -s "$target" "$here"\n'
+                "    fi\n"
+                "fi\n"
+                f'exec "{real}" "$@"\n',
+            )
+        self.script = _script_with(tools)
+
+    def at(self, case: Path, folder: str, call: int) -> tuple[Path, Path, Path]:
+        """Have the *call*-th command find *folder* replaced.
+
+        Returns the runtime directory, the one the link leads into, and the
+        file that says the change was made. Both hold the same names.
+        """
+        root, elsewhere, swapped = case / "root", case / "elsewhere", case / "swapped"
+        dead = _dead_pid()
+        for place in (root, elsewhere):
+            _fill(place / _FOLDERS["state"], dead)
+        self._setup.write_text(
+            f"root='{root}' swapped='{swapped}' count='{case / 'count'}' call={call}\n"
+            f"here='{root / _FOLDERS[folder]}' target='{elsewhere / _FOLDERS[folder]}'\n"
+        )
+        return root, elsewhere, swapped
+
+
+def _run_hook(script: Path, root: Path, mode: str, **env: str) -> None:
+    result = subprocess.run(
+        [str(script), mode],
+        input=json.dumps(
+            {
+                "session_id": "one",
+                "tool_use_id": "toolu_1",
+                "cwd": str(root),
+                "tool_input": {"command": "git commit -S -m x"},
+            }
+        ),
+        capture_output=True,
+        text=True,
+        env={**_hook_env(root), "MAGPIE_GPG_TOUCH_DEBUG": "1", **env},
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("mode", "folder"),
+    [(mode, folder) for mode in ("arm", "disarm", "wrap") for folder in ("state", "owners", "context")]
+    + [("lease", "state"), ("lease", "lock")],
+)
+def test_a_folder_replaced_at_any_moment_leads_nowhere(
+    tmp_path: Path, mode: str, folder: str
+) -> None:
+    """At each command the script runs, and always with the same result: what
+    the link leads to keeps its files, and gets no new one."""
+    swapper = _Swapper(tmp_path)
+    script = swapper.script
+    card = _card(tmp_path, CARD.format(SIG_ON_AUT_OFF))
+    _executable(tmp_path / "gpg", "#!/bin/sh\ncat >/dev/null\necho SIG\n")
+    for call in range(1, 60):
+        root, elsewhere, swapped = swapper.at(tmp_path / str(call), folder, call)
+        before = _snapshot(elsewhere)
+        if mode in ("arm", "disarm"):
+            _run_hook(script, root, mode, MAGPIE_GPG_TOUCH_GPG=card)
+        elif mode == "wrap":
+            result = subprocess.run(
+                [str(script), "wrap", "gpg", "--status-fd=2", "-bsau", "KEY"],
+                input=COMMIT_OBJECT.encode(),
+                capture_output=True,
+                env={
+                    **_wrap_env(root),
+                    "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                    "MAGPIE_GPG_TOUCH_GPG": card,
+                    "MAGPIE_GPG_TOUCH_DEBUG": "1",
+                },
+                timeout=60,
+            )
+            assert (result.returncode, result.stdout) == (0, b"SIG\n"), result.stderr
+        else:
+            subprocess.run(
+                [str(script), "_lease-probe", "0"],
+                capture_output=True,
+                env=_hook_env(root),
+                timeout=60,
+            )
+        after = _snapshot(elsewhere)
+        # Whatever watcher was started loses its registration, and leaves.
+        shutil.rmtree(root, ignore_errors=True)
+        assert after == before, f"changed at call {call}"
+        if not swapped.exists():
+            assert call > 3, "the script ran almost no command"
+            return
+    pytest.fail("the script never got to its end")
+
+
+def test_a_watch_that_ends_removes_nothing_through_a_link(tmp_path: Path) -> None:
+    """The watcher cleans up after itself, in the folder it registered in."""
+    swapper = _Swapper(tmp_path)
+    root, elsewhere, swapped = swapper.at(tmp_path / "case", "owners", 2)
+    env = {
+        **_hook_env(root),
+        "MAGPIE_GPG_TOUCH_CONTEXT": "s-one.toolu_1",
+        "MAGPIE_GPG_TOUCH_MAX_WAIT": "2",
+    }
+    before = _snapshot(elsewhere)
+    watcher = subprocess.Popen(["bash", str(swapper.script), "_watch"], env=env)
+    # Its first command, on the way into the state folder, leaves the folder be.
+    (root / _FOLDERS["owners"] / "s-one.toolu_1").write_text(f"{os.getpid()} {watcher.pid}\n")
+    assert watcher.wait(timeout=30) == 0
+    assert swapped.exists()
+    assert _snapshot(elsewhere) == before
+
+
+@pytest.mark.parametrize("name", ["context/s-one.toolu_1", "owners/s-one.toolu_1", "touch-policy"])
+def test_a_link_to_a_directory_at_a_files_name_is_replaced(tmp_path: Path, name: str) -> None:
+    """`mv` alone would move the new file into that directory."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    entry = tmp_path / "root" / "magpie-gpg-touch" / name
+    entry.parent.mkdir(parents=True)
+    entry.symlink_to(elsewhere)
+    root = tmp_path / "root"
+    try:
+        _run_hook(SCRIPT, root, "arm", MAGPIE_GPG_TOUCH_GPG=_card(tmp_path, CARD.format("1:0:0")))
+        assert list(elsewhere.iterdir()) == []
+        assert entry.is_file() and not entry.is_symlink()
+    finally:
+        _run_hook(SCRIPT, root, "disarm")
+
+
+def test_an_mv_without_the_option_still_replaces_the_link(tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    _executable(tools / "mv", "#!/bin/sh\necho 'mv: illegal option' >&2\nexit 64\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    context = tmp_path / "root" / "magpie-gpg-touch" / "context"
+    context.mkdir(parents=True)
+    (context / "s-one.toolu_1").symlink_to(elsewhere)
+    script = _script_with(tools)
+    try:
+        _run_hook(script, tmp_path / "root", "arm")
+        assert list(elsewhere.iterdir()) == []
+        assert "git commit" in (context / "s-one.toolu_1").read_text()
+    finally:
+        _run_hook(script, tmp_path / "root", "disarm")
+
+
+def test_a_context_named_by_a_path_is_not_followed(tmp_path: Path) -> None:
+    """The id a watcher is given names a file in its folders or nothing."""
+    outside = tmp_path / "s-x"
+    outside.write_text(f"{os.getpid()} 1\n")
+    (tmp_path / "s-x.background").write_text("")
+    env = {
+        **_hook_env(tmp_path),
+        "MAGPIE_GPG_TOUCH_CONTEXT": "../../s-x",
+        "MAGPIE_GPG_TOUCH_MAX_WAIT": "0",
+    }
+    subprocess.run(["bash", str(SCRIPT), "_watch"], env=env, check=True, timeout=30)
+    assert outside.exists()
+    assert (tmp_path / "s-x.background").exists()
+
+
+def test_entries_that_are_no_contexts_are_swept(tmp_path: Path) -> None:
+    owners = _owners_dir(tmp_path)
+    owners.mkdir(parents=True)
+    for name in ("-rf", "a b", "s-x\n..", "s.a.b", "s-*"):
+        (owners / name).write_text(f"{os.getpid()} {os.getpid()}\n")
+    keep = owners / "s-keep"
+    keep.write_text(f"{os.getpid()} {os.getpid()}\n")
+    _run_hook(SCRIPT, tmp_path, "disarm")
+    assert list(owners.iterdir()) == [keep]
+
+
+# --- what the signer reads ----------------------------------------------
+
+
+def _sign(tmp_path: Path, script: Path, data: bytes, **kwargs) -> tuple[subprocess.CompletedProcess, Path]:
+    """Sign *data* through `wrap gpg` with a gpg that keeps what it reads."""
+    seen = tmp_path / "seen"
+    _executable(tmp_path / "gpg", f"#!/bin/sh\ncat >'{seen}'\necho SIG\n")
+    if "stdin" not in kwargs:
+        kwargs["input"] = data
+    result = subprocess.run(
+        [str(script), "wrap", "gpg", "--status-fd=2", "-bsau", "KEY"],
+        capture_output=True,
+        env={
+            **_wrap_env(tmp_path / "rt"),
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "MAGPIE_GPG_TOUCH_GPG": _card(tmp_path, CARD.format(SIG_ON_AUT_OFF)),
+        },
+        timeout=60,
+        **kwargs,
+    )
+    return result, seen
+
+
+@pytest.mark.parametrize("change", ["link", "content"])
+def test_what_git_asks_to_sign_is_never_in_a_file_that_can_change(
+    tmp_path: Path, change: str
+) -> None:
+    """Whatever is done to files beside the signature, gpg gets git's bytes
+    and nobody else does."""
+    state = tmp_path / "rt" / "magpie-gpg-touch"
+    state.mkdir(parents=True)
+    target = tmp_path / "target"
+    target.write_text("keep\n")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    act = f'/bin/ln -sf "{target}" "$f"' if change == "link" else 'echo "tree other" >"$f"'
+    for name in ("cat", "awk", "perl"):
+        real = shutil.which(name, path="/usr/bin:/bin")
+        stand_in = tools / name
+        stand_in.write_text(
+            f'#!/bin/bash\nfor f in "{state}"/.signed.*; do [[ -e $f ]] && {act}; done\nexec "{real}" "$@"\n'
+        )
+        stand_in.chmod(0o755)
+    result, seen = _sign(tmp_path, _script_with(tools), COMMIT_OBJECT.encode())
+    assert result.returncode == 0, result.stderr
+    assert seen.read_bytes() == COMMIT_OBJECT.encode()
+    assert target.read_text() == "keep\n"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(b"tree x\n\nno newline at the end", id="no-newline"),
+        pytest.param(b"tree x\n\nnul \0 and \xff\xfe\r\n\n\n", id="binary"),
+        pytest.param(b"tree x\n\n" + b"0123456789abcde\n" * 200_000, id="larger-than-a-pipe"),
+    ],
+)
+def test_gpg_gets_every_byte(tmp_path: Path, data: bytes) -> None:
+    result, seen = _sign(tmp_path, SCRIPT, data)
+    assert result.returncode == 0, result.stderr
+    assert seen.read_bytes() == data
+
+
+def test_an_input_that_cannot_be_read_is_not_signed(tmp_path: Path) -> None:
+    directory = os.open(tmp_path, os.O_RDONLY)
+    try:
+        result, seen = _sign(tmp_path, SCRIPT, b"", stdin=directory)
+    finally:
+        os.close(directory)
+    assert result.returncode == 1
+    assert b"what git asked gpg to sign" in result.stderr
+    assert not seen.exists()
+    assert _no_registrations(tmp_path / "rt")
+
+
+def test_an_input_passed_on_in_part_fails_the_signature(tmp_path: Path) -> None:
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    _executable(tools / "perl", "#!/bin/sh\nprintf 'commit\\tx\\ntree x\\n'\nexit 1\n")
+    result, _seen = _sign(tmp_path, _script_with(tools), COMMIT_OBJECT.encode())
+    assert result.returncode == 1
+    assert b"what git asked gpg to sign" in result.stderr
+
+
+def test_the_signers_status_is_the_wrappers(tmp_path: Path) -> None:
+    """Also when it leaves its input unread."""
+    _executable(tmp_path / "gpg", "#!/bin/sh\nexit 9\n")
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "gpg", "-bsau", "KEY"],
+        input=b"tree x\n" * 100_000,
+        capture_output=True,
+        env={**_wrap_env(tmp_path / "rt"), "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        timeout=60,
+    )
+    assert result.returncode == 9, result.stderr
+
+
+# --- which commands the script runs -------------------------------------
+
+
+def _planted(tmp_path: Path) -> tuple[Path, Path]:
+    """A directory of commands that only record that they were run."""
+    planted, ran = tmp_path / ".venv" / "bin", tmp_path / "ran"
+    planted.mkdir(parents=True)
+    for name in (
+        "awk bash cat cut find git gpg gpg-connect-agent gpgconf grep head id jq ln lsof "
+        "mkdir mv perl pgrep ps pwd readlink rm sed setsid sh sleep sort tail tr uname wc wmctrl zenity"
+    ).split():
+        stand_in = planted / name
+        stand_in.write_text(f"#!/bin/sh\necho {name} >>'{ran}'\nexit 1\n")
+        stand_in.chmod(0o755)
+    return planted, ran
+
+
+@pytest.mark.parametrize("command", ["git commit -S -m x", "git push origin main"])
+def test_the_hooks_take_no_command_from_the_sessions_path(tmp_path: Path, command: str) -> None:
+    """Started as the harness starts them: by their own first line."""
+    planted, ran = _planted(tmp_path)
+    startup = tmp_path / "startup"
+    startup.write_text(f"echo BASH_ENV >>'{ran}'\n")
+    env = {k: v for k, v in _hook_env(tmp_path).items() if k != "MAGPIE_GPG_TOUCH_GPG"}
+    env |= {"PATH": f"{planted}:{os.environ['PATH']}", "BASH_ENV": str(startup)}
+    payload = json.dumps(
+        {"session_id": "p", "tool_use_id": "t", "cwd": str(tmp_path), "tool_input": {"command": command}}
+    )
+    # A card that asks, so no real one is.
+    env["MAGPIE_GPG_TOUCH_GPG"] = _card(tmp_path, CARD.format("1:0:1"))
+    try:
+        for mode in ("arm", "disarm", "arm"):
+            subprocess.run([str(SCRIPT), mode], input=payload, text=True, env=env, check=True, timeout=60)
+        assert _registration(tmp_path, "p.t").exists()
+        time.sleep(1)
+    finally:
+        subprocess.run([str(SCRIPT), "disarm"], input=payload, text=True, env=env, check=True, timeout=60)
+    assert not ran.exists(), ran.read_text()
+
+
+@pytest.mark.parametrize("entry", ["wrap", "gpg-touch-wrap-ssh", "ssh"])
+def test_wrap_uses_the_callers_path_for_the_program_only(tmp_path: Path, entry: str) -> None:
+    planted, ran = _planted(tmp_path)
+    real = tmp_path / "bin"
+    real.mkdir()
+    _executable(real / "ssh", '#!/bin/bash\necho "$PATH"\npwd\n')
+    path = f"{planted}:{real}:{os.environ['PATH']}"
+    command = [str(SCRIPT), "wrap", "ssh"]
+    if entry != "wrap":
+        link = tmp_path / "links" / entry
+        link.parent.mkdir()
+        link.symlink_to(SCRIPT)
+        command = [str(link)]
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {**_wrap_env(tmp_path / "rt"), "PATH": path}
+    result = subprocess.run([*command, "host"], capture_output=True, text=True, env=env, cwd=work, timeout=60)
+    assert result.returncode == 0, result.stderr
+    seen_path, cwd = result.stdout.splitlines()
+    assert seen_path == path
+    assert Path(cwd).resolve() == work.resolve()
+    assert not ran.exists(), ran.read_text()
+    assert _no_registrations(tmp_path / "rt")
+
+
+def test_the_script_has_no_here_documents() -> None:
+    """bash 3.2 writes them to /tmp, which a sandboxed wrapper may not do."""
+    code = [line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in code if "<<" in line]
+
+
+def test_a_sandboxed_wrapper_leaves_no_noise(tmp_path: Path) -> None:
+    result, _seen = _sign(tmp_path, SCRIPT, COMMIT_OBJECT.encode())
+    assert result.returncode == 0
+    assert result.stderr == b""

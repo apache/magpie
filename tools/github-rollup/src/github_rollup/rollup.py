@@ -136,7 +136,7 @@ def parse_summary_line(summary: str) -> RollupEntry | None:
     `YYYY-MM-DD · @handle · <Action>` shape — the caller can keep
     the entry as raw text without failing the whole parse.
     """
-    parts = [p.strip() for p in summary.split("·")]
+    parts = [p.strip() for p in summary.split("·", maxsplit=2)]
     if len(parts) != 3:
         return None
     date, user, action = parts
@@ -215,6 +215,30 @@ def build_entry(*, date: str, user: str, action: str, body: str) -> str:
     body_stripped = body.strip()
     summary = f"{date} · {user} · {action}"
     return f"<details><summary>{summary}</summary>\n\n{body_stripped}\n\n{_CLOSE_TAG}"
+
+
+# A `<details>` tag, open or close, in any spelling HTML reads as one.
+_DETAILS_TAG_RE = re.compile(r"<(/?)details(?=[\s/>]|$)", re.IGNORECASE)
+_SUMMARY_TEXT_RE = re.compile(r"<summary(?=[\s/>])[^>]*>(.*?)(?:</summary|$)", re.IGNORECASE | re.DOTALL)
+# How an entry's summary starts: its date, then its `@user`.
+_ENTRY_SUMMARY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\s*·\s*@")
+
+
+def breaks_entry(body: str) -> bool:
+    """True when ``body``, put into one entry, would not stay inside it.
+
+    That is a body whose ``<details>`` tags do not pair up (a close too many
+    ends the entry early, an open too many swallows the next one), or one with
+    a ``<summary>`` in the shape of an entry's own, which readers take for
+    another entry with its own date and user. Other ``<details>`` blocks are
+    fine: legacy comments fold long output away in them.
+    """
+    depth = 0
+    for match in _DETAILS_TAG_RE.finditer(body):
+        depth += -1 if match.group(1) else 1
+        if depth < 0:
+            return True
+    return depth != 0 or any(_ENTRY_SUMMARY_RE.search(text) for text in _SUMMARY_TEXT_RE.findall(body))
 
 
 def build_new_rollup_body(entry: str, tracker_name: str = "") -> str:

@@ -44,6 +44,8 @@ declare module 'claude-code' {
       } | null;
       issueSweepProgressState: {
         skill: 'issue-triage' | 'issue-stale-sweep' | 'issue-backlog-stats' | (string & {});
+        skillInferredFromList?: boolean;
+        finalNoticeIssueNumber?: number;
         total: number;
         evaluated: number;
         remaining: number;

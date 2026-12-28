@@ -37,6 +37,7 @@
   - [Tracker backends](#tracker-backends)
   - [Git operations the sandbox blocks](#git-operations-the-sandbox-blocks)
   - [Cloud reads through `vetted-op-cloud`](#cloud-reads-through-vetted-op-cloud)
+    - [A plan of reads: `batch`](#a-plan-of-reads-batch)
   - [Wiring it into settings](#wiring-it-into-settings)
     - [Codex native rules](#codex-native-rules)
   - [Tests](#tests)
@@ -162,9 +163,10 @@ written as though it does. Concretely: allowlisting `vetted-op *` on the strengt
 of a read-only caller name grants **every** operation in the catalogue, because
 the next invocation can name a different caller.
 
-Under Claude Code, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no skill invoked in the session (back to the last slash command that starts one) names in its own files.
-The agent chooses its own `Skill` calls, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
-It allows whenever it cannot tell which skill is running, and other harnesses are not checked, so the policy still limits the agent as a whole and the rest of this section stands.
+Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule reads the session transcript and refuses a `--caller` that no running skill names in its own files.
+In Claude Code the running skills are those invoked in the session back to the last slash command that starts one; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
+The agent chooses its own skill invocation, so the rule catches an accidental caller swap, not a deliberate one: the per-caller split is still not an authorisation boundary.
+It allows whenever it cannot tell which skill is running, and other harnesses do not enforce per-caller scoping, so the policy still limits the agent as a whole and the rest of this section stands.
 
 What *can* be bound is the **entry point**, because a permission rule keys on the
 command and argv cannot change which binary is running. The entry points have distinct permissions:
@@ -288,6 +290,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            # Step 1b: upstream PRs that mention the tracker, and the
                            # fixing PR's state and milestone.
                            "repo-pr-search", "pr-view",
+                           # Before `fix released`: whether the fix is on the release branch.
+                           "repo-file",
                            # The release-plan store: the plan's release manager and
                            # cut date, and the tracker added to it (a confirmed write);
                            # with the upstream-issue backend, the public planning
@@ -403,7 +407,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-pr-search", "repo-code-search", "cr-path-commits",
                            "repo-file", "repo-file-text",
                            # Rejections ledger: find the ledger issue, and the threads it already records.
-                           "issue-list-label", "issue-comments-contain"]
+                           "issue-list-label", "issue-comments-contain",
+                           # After a stopped batch: whether an unknown rollup entry was posted.
+                           "issue-comments"]
 "security-issue-import-from-scan" = [
                            # Step B: the open-tracker list, the duplicate and precedent
                            # searches, and their follow-up reads.
@@ -478,7 +484,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                 # item 6: regenerate the kept tracker's JSON block.
                                 "issue-view", "collaborators", "issue-edit-body",
                                 # The dropped tracker's reporter material, carried over.
-                                "issue-comments", "issue-comment"]
+                                "issue-comments", "issue-comment",
+                                # items 4 and 5: the `duplicate` label and the close, in a batch.
+                                "issue-add-label", "issue-close"]
 "dependency-vulnerability-audit"      = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "pr-management-triage"  = ["pr-list", "pr-view", "pr-checks", "gql-pr-liveness",
                            "gql-pr-triage-open", "gql-pr-triage-label", "gql-pr-triage-author",
@@ -496,8 +504,6 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                                "pr-search-reviewed-by", "pr-search-team-review-requested",
                                "commits-by-path", "repo-file", "label-list",
                                "gql-pr-review-threads", "team-members", "gql-pr-liveness", "gql-cr-open", "gql-cr-pr", "gql-cr-pr-stack", "cr-codeowners-github", "cr-codeowners-root", "cr-codeowners-docs", "cr-pr-template", "cr-viewer-commits", "cr-commit-files", "cr-path-commits", "cr-commit-pulls",
-                               "pr-review-approve",
-                               "pr-review-request-changes", "pr-review-comment",
                                "runs-at-head", "workflow-approve", "run-rerun",
                                # The head commit's check runs, read before an APPROVE to confirm real CI
                                # ran there (code-review disposition's secondary check, #2072).
@@ -541,10 +547,9 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                       "pr-search-review-requested",
                       "repo-file"]
 "issue-triage"          = ["repo-issue-view", "repo-issue-comments", "repo-issue-list",
-                           "repo-issue-add-label", "repo-issue-remove-label",
                            "repo-issue-comment"]
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
-                           "repo-issue-close", "repo-issue-reopen"]
+                           "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
 # Public Discussions archive reads.
 "mail-archive" = [
@@ -559,7 +564,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "release-verify-rc"     = ["release-list", "release-view", "tags", "repo-file"]
 "release-rc-cut"        = ["tags", "repo-issue-comment"]
 "contributor-nomination" = ["user-profile", "pr-list", "repo-issue-list"]
-"mentoring-welcome"     = ["repo-issue-view", "repo-issue-comment", "pr-view"]
+"mentoring-welcome"     = ["repo-thread-view", "repo-first-thread-by-author",
+                           "repo-issue-comments", "team-members", "repo-issue-comment"]
 # Repository settings (see "Repository settings"): the reads for the audit,
 # the writes for the apply step, which run through `vetted-op` behind confirmation.
 "repo-hardening-audit"  = ["ruleset-list", "ruleset-get", "branch-protection-get",
@@ -587,9 +593,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-delete-fork-branch"]
 ```
 
-`mentoring-welcome` needs no operation of its own: it works on upstream issues
-and PRs, which the issue and PR families already cover. A family earns new
-operations only when it has a shape the catalogue lacks.
+`mentoring-welcome` reads the opening post and author association with `repo-thread-view`.
+For `NONE`, `repo-first-thread-by-author` returns the author's earliest visible issue or PR in the upstream repository, including closed threads.
 
 **A second policy, for the security records site.** A project that publishes its
 security records to a site repository through pull requests
@@ -881,6 +886,14 @@ The plugin's session hook publishes a directory per installed version under
 A missing or unwritable cache fails closed with the directory to create; the launcher never falls back to `~/.cache/uv`.
 A maintainer running from a checkout may set `MAGPIE_VETTED_OPS_UV_CACHE` to another directory, but not inside the project or a sandbox-writable root.
 The launcher imposes the same check on the `uv` it resolves from `PATH`.
+"The project" is the working directory, the checkout it is in and, for a linked worktree, the main checkout.
+A repository at the home directory itself (dotfiles) does not count.
+
+The dispatcher looks up `gh`, `git` and `uv` the same way.
+The launcher and the dispatcher take the project, `~/.cache`, `$XDG_CACHE_HOME`, the temporary directories and relative entries off `PATH`, for themselves and for every program they start.
+Homebrew, `/usr/local/bin`, `~/.local/bin`, Nix profiles, and mise and asdf shims stay.
+When a program is only in a directory that was taken off, for example a project's `.venv/bin`, the operation is refused with the path that was found: install the program outside the project and retry.
+The launcher also unsets the variables that would point uv or Python at other code or another environment, such as `PYTHONPATH`, `UV_PROJECT_ENVIRONMENT` and `VIRTUAL_ENV`.
 
 The skills, the permission rules and the sandbox exclusions all name this launcher, and nothing else: the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms are no longer allowed or excluded.
 Because the rules match the bare launcher command line, a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of it runs inside the sandbox and fails there.
@@ -1357,9 +1370,13 @@ prompts. `vetted-op` can run the same operations, but only inside the sandbox.
   so a concurrent entry by someone else is never overwritten,
   and refuses when the latest entry holds a nested `<details>` block
   or an earlier entry is missing its `</details>`.
+- `rollup-append` and `rollup-amend-latest` refuse a body with an unpaired `<details>` tag
+  or a `date · @user` summary line, which would not stay one entry; write quoted tags as `&lt;details&gt;`.
 - `rollup-fold` keeps the legacy comment's date and author, left-trims its lines,
   refuses the rollup itself and a comment belonging to another issue, and deletes
   the legacy comment only after the append succeeded.
+  It also refuses a comment with an unpaired `<details>` tag or a `date · @user` summary line,
+  which would not stay one entry.
 - `body-field-set` refuses when the field is absent or appears more than once, and
   writes nothing when the value is unchanged.
 - Only a one-line summary reaches stderr. On stdout, `body-field-get` prints the one value, and `rollup-append` / `rollup-amend-latest` print the rollup comment's URL (`…#issuecomment-<id>`) so a caller can link to it without reading the rollup.
@@ -1410,7 +1427,7 @@ so these operations clone it, and the write commits and pushes.
   (read as [`vetted-op-git`](#git-operations-the-sandbox-blocks) reads it), built from the policy's tracker;
   no parameter reaches a URL, and the runner refuses a clone or push naming any other remote, the other transport's included.
 - **A closed set of git commands.** Every command goes through `WikiRunner` ([`wiki.py`](src/vetted_ops/wiki.py)),
-  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only temporary directory,
+  the counterpart of the procedures' runner: `git clone --depth 1` into a fresh owner-only directory under `~/.local/share/apache-magpie/vetted-ops/clones/`, which sandboxed commands cannot write,
   `rev-parse` there, `add -- reports/report-<name>.md`, `commit --no-verify -m "Update report <name>"`,
   `push --no-verify -- <wiki> HEAD:refs/heads/<default branch>`, and `git -C / config --get` for the few
   user settings below. Anything else is refused, and so are add, commit and push from a read operation.
@@ -1622,6 +1639,7 @@ of its `gh` builder, and the skills keep calling the same operations:
 [tracker]
 platform = "local-files"                                  # github (default) | local-files | jira
 root     = "/abs/path/to/the/repo/security/reports"       # the tracker folder
+git_push_url = "https://git.example.org/acme/tracker.git" # required for `tracker-publish` in a Git working copy
 # svn_repos_root = "https://svn.example.org/repos/private" # required for an SVN working copy
 
 # platform = "jira"
@@ -1646,7 +1664,8 @@ The guarantees above carry over, because the translation lives in reviewed code
   `~/.claude/magpie/vetted-ops` link instead. A policy can be
   picked with `--config`, so a policy that could name code would let whoever
   writes one run code through the allowlisted read entry point; a `project` key
-  is therefore refused. The argv is `uv run --project <that dir> <script>`
+  is therefore refused. The argv is `uv run --directory <that dir> <script>`,
+  so uv looks for the script there and not in the caller's working directory,
   followed by the target and the translated subcommand.
 - **An SVN tracker names its repository.** When the tracker folder is in an SVN
   working copy, `svn_repos_root` is the repository root URL that working copy
@@ -1654,6 +1673,14 @@ The guarantees above carry over, because the translation lives in reviewed code
   passed to the backend as `--svn-repos-root`, and `tracker-publish` and
   `issue-close` on a folder-per-state tracker refuse (exit `3`) when the working
   copy's root differs or the key is not set. Git trackers ignore it.
+- **A Git tracker names the URL it is pushed to.** When the tracker folder is in
+  a Git working copy, `git_push_url` is the URL its branch must push to (what
+  `git remote get-url --push <remote>` prints; `https://`, `ssh://` or
+  `user@host:path`, with no password). It is passed to the backend as
+  `--git-push-url`, and `tracker-publish` refuses (exit `3`), before it commits
+  anything, when a push URL of the remote differs or the key is not set. The
+  refusal shows the remote's current URL: check that it is the tracker's
+  repository before you copy it into the policy. SVN trackers ignore it.
 - **The target is not addressable.** The tracker folder, or the Jira URL,
   project and security level, come from the policy, exactly as `[repos] tracker`
   does for `gh`.
@@ -1730,15 +1757,15 @@ command, and every step is still confirmed by the user:
 | `git-delete-fork-branch` | `checkout branch expected` | Deletes `branch` on the policy's `fork` (never upstream, never a protected branch) once its pull request has merged: the forge (`gh api repos/<upstream>/pulls?head=<fork owner>:<branch>&state=closed`) must report a merged pull request against the upstream repository whose head is that branch at exactly `expected`. A squash or rebase merge leaves the branch out of the base's history, so the forge's answer is the check. The deletion is leased on `expected`, so a branch pushed to since the merge is kept. |
 | `git-push-pr-head` | `worktree branch number head_repo head_branch expected` | The maintainer-fixup push: fast-forwards `head_branch` of `head_repo`, the head of upstream pull request `number`, from `expected` (its full SHA) to local `branch`'s commit. The caller names the destination so the confirmation shows it, and the forge (`gh api repos/<upstream>/pulls/<number>`) must report that same head. Refused unless the pull request is open against the upstream repository, its head is still `expected`, `branch` adds at most 10 commits on top of `expected` and none of them is a merge, except one of the upstream `pr_base` (fetched by the operation; see `git-merge-upstream`), whose upstream commits do not count towards the 10 (so no other local history goes along, and nothing of the contributor's is rewritten), and the head branch is not protected; a head in a contributor's fork also needs the author to allow edits from maintainers, and one on the upstream repository an `upstream_push` glob. Leased on `expected`, `--no-verify`; run the pre-push checks in the sandbox first. |
 | `git-worktree-sync` | `worktree commit` | Moves a clean linked worktree's branch to `commit` with `git reset --keep`, and prints the commit it was on. The main checkout moves only on `pr_base`, only as a fast-forward, and only to a commit in upstream's history as the policy's upstream URL reports it during the call: that brings it up to date without leaving the sandbox. When the move changes the vetted-ops policy, the result says so, and the operations refuse until `vetted-op-approve` approves it again. |
-| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and one that moves while the rebase starts is put back where it was. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it aborts, leaves the branch where it was, and names the conflicting paths: start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
-| `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it aborts and names the conflicting paths; a pick that landed on a branch or tip that moved after the checks is taken back off. |
-| `git-merge-upstream` | `worktree onto expected pr` | Merges `onto`, a full SHA on the upstream `pr_base` (fetched by the operation, as for `git-rebase`), into the clean topic branch checked out in `worktree` (never a protected one), at `expected`: for a branch whose history must stay as it is, such as a contributor's pull request. The merge commit has a fixed message (`Merge <upstream> <pr_base> into <branch>`) and is signed per the user's configuration. When that signs commits, the commits the merge vouches for must already carry the user's good signature: with `pr` set to `none` (the user's own branch), every commit not on upstream; with `pr` a pull request number, only the commits on top of that pull request's head, which the forge must report as open against the upstream repository and the branch must build on. The contributor's own commits are theirs, already published, and never carry the user's signature. No recorded resolution, stash, editor, merge log or hook takes part. On a conflict it aborts and names the conflicting paths; a merge that landed on a branch or tip that moved after the checks is taken back off. A contributor's branch then goes back with `git-push-pr-head`. |
-| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' skill directories, `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Editor task, run and MCP configurations (`.vscode/tasks.json`, `.vscode/mcp.json`, `.idea/runConfigurations`, `.cursor/`) count as such files too, since what they name runs outside the sandbox. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
+| `git-rebase` | `worktree onto expected` | Rebases the clean topic branch checked out in `worktree` (never a protected one) onto `onto`, a full SHA on the upstream `pr_base`: the operation fetches `pr_base` itself, from the policy's URL, and checks `onto` against the commit that fetch returned, never against a remote-tracking ref a sandboxed fetch could also write, and reaches it from that commit through parent links re-hashed against their names, as `git-switch` does, `onto`'s own commit object included, so a forged object or history in the agent-writable `.git` does not count. `expected` is the branch's current full SHA, so a branch that moved after the user approved the call is refused, and so is one that moves during the checks, with nothing changed. One that moves in the instant the rebase starts is refused with the commit it was at, for the user to check and put back. A branch with merge commits over `onto` is refused, since a rebase would flatten them. Signing follows the user's global git configuration, and when that signs commits, every commit replayed must already carry the user's good signature (`%G?` is `G`, verified here, outside the sandbox): one made through `git-commit` or signed by the user, never one the agent committed unsigned in the sandbox. A user who does not sign gets no signature from the rebase and no such check. No recorded resolution (`rerere`), stash, editor or hook takes part. On a conflict it goes back to `expected`, never to a commit named in the git directory, checks the harness files that wrote as after any other command, and names the conflicting paths (a branch that moved meanwhile is left for the user to check): start a fresh branch on `onto`, replay the commits one by one with `git-cherry-pick`, and make the one that conflicts again in the sandbox and commit it with `git-commit`. |
+| `git-cherry-pick` | `worktree commit expected` | Replays one plain (non-merge) `commit` onto the clean topic branch checked out in `worktree` (never a protected one), at `expected`: the way to finish a rebase that conflicted, one commit at a time. Signing follows the user's global git configuration, and when that signs commits, `commit` must already carry the user's good signature, so an unsigned commit the agent made in the sandbox is never signed. No recorded resolution, editor or hook takes part. On a conflict it goes back to `expected`, as `git-rebase` does, and names the conflicting paths; a pick that landed on a branch or tip that moved after the checks is refused and left for the user to check. A commit whose change the branch already has leaves the branch where it is, and the result says so. |
+| `git-merge-upstream` | `worktree onto expected pr` | Merges `onto`, a full SHA on the upstream `pr_base` (fetched by the operation, as for `git-rebase`), into the clean topic branch checked out in `worktree` (never a protected one), at `expected`: for a branch whose history must stay as it is, such as a contributor's pull request. The merge commit has a fixed message (`Merge <upstream> <pr_base> into <branch>`) and is signed per the user's configuration. When that signs commits, the commits the merge vouches for must already carry the user's good signature: with `pr` set to `none` (the user's own branch), every commit not on upstream; with `pr` a pull request number, only the commits on top of that pull request's head, which the forge must report as open against the upstream repository and the branch must build on. The contributor's own commits are theirs, already published, and never carry the user's signature. No recorded resolution, stash, editor, merge log or hook takes part. On a conflict it aborts and names the conflicting paths; a merge that landed on a branch or tip that moved after the checks is refused and left for the user to check. The merge is computed in the object store (`git merge-tree`), committed (`git commit-tree`) and then checked out (`git reset --keep`), so a conflict never touches the working tree and no merge state is left in the git directory. A contributor's branch then goes back with `git-push-pr-head`. |
+| `git-switch` | `worktree branch` | Switches a clean working tree (the main checkout or a linked worktree) to an existing local `branch`, with no hook. In the sandbox a switch fails half-way: the harness keeps `.claude/` settings, hooks and skills, the other harnesses' workspace configuration (their hooks, plugins, settings and skills, such as `.github/hooks/`, `.kiro/` and `opencode.json`; the full list is `HARNESS_PATHS` in [`git_ops.py`](src/vetted_ops/git_ops.py)), `.mcp.json`, plugin manifests and the vetted-ops policy read-only (plus the policy's `harness_paths`), so git updates everything else and leaves those as local changes. Editor task, run and MCP configurations (`.vscode/tasks.json`, `.vscode/mcp.json`, `.vscode/settings.json`, `.idea/runConfigurations`, `.cursor/`) count as such files too, since what they name runs outside the sandbox. Out here it can write them, so `branch` must not have changed any of them in its own commits: its version of every such file must be upstream's from where it left `pr_base`. Any branch that left them alone switches, however old. The upstream commit is asked of the policy's upstream URL during the call, never read from a local ref, the fork point must be reached from it through re-hashed parent links, and both trees are walked through objects re-hashed against their names (non-canonical tree modes refused), so neither a moved ref nor a forged object or history in the agent-writable `.git` counts. A branch checked out in another worktree is refused. Paths match at any depth, as a case-insensitive file system sees them (`.Claude/` is `.claude/`), and an entry that replaces a parent directory (a `.github` symlink) counts too. It checks out the commit it checked, detached, requires the index's harness entries to be the verified ones, hashes every harness file it wrote and puts back the verified content of any that differs, and attaches `branch` only if the branch still points there. |
 | `git-switch-create` | `worktree branch` | Creates a new topic `branch` (never a protected or an existing one) at upstream's `pr_base` as the policy's upstream URL reports it during the call, never a local ref, and switches the clean working tree to it with every check of `git-switch`; its harness files are upstream's, so nothing of the branch's own is there to refuse. A branch it could not switch to is deleted again. The way to start a change, or a fresh branch to finish a conflicting rebase on, in the main checkout. |
 | `git-worktree-add` | `checkout path branch start` | Creates a linked worktree at `path`, directly inside a `worktree_roots` directory, on a new `branch` at `start`. |
 | `git-worktree-remove` | `worktree` | Removes a linked worktree that has no changes (never `--force`). |
 | `git-worktree-remove-batch` | `list_file` | Removes the linked worktrees listed, one path per line, in a workspace file (at most 50), each as `git-worktree-remove` does. The whole list is checked first: an empty or oversized list, a duplicate, or an entry that is not a linked worktree of a policy checkout removes nothing. A worktree with changes is then kept while the rest still go, and the operation fails at the end with one line per worktree and `removed N of M`. A separate name, so a policy grants it on its own. |
-| `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file), with `--literal-pathspecs`: no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. A tracked file is staged with `add -u`, so an ignore rule covering its directory (such as a global excludes file listing `.codex`) does not refuse it; a new file that an ignore rule covers is still refused. At most 500 paths per call. |
+| `git-stage` | `worktree paths_file` | Stages exactly the relative paths listed, one per line, in `paths_file` (a workspace file): a listed path is a name, so no glob or `:(magic)` widens the set, and nothing outside the worktree or under `.git` is accepted. Each path is a file, a symlink or a tracked path that is gone (staged as a deletion); a directory, a submodule included, is refused, so its files are listed one by one. Each file is opened one directory at a time from the worktree's own descriptor, never through a symlink, stored with `git hash-object` and entered in the index by its object name, so git opens no listed path by name; the mode, the user's line-ending settings and a conflict's resolution come out as with `git add`. A tracked file is staged even when an ignore rule covers its directory (such as a global excludes file listing `.codex`); a new file that an ignore rule covers is refused. So is a file named `.env`, `.env.local` or `.env.*.local`: the sandbox does not let commands read those, and a staged file's content is readable in the object store. The whole list is checked before the index changes. At most 500 paths per call. |
 | `git-commit` | `worktree message_file` | Commits what is staged on the current branch (never a protected one, never `--amend`), message from `message_file` (a workspace file), with `--no-verify`. Signing follows the user's global git configuration. Refused unless `vetted-op-checks` passed every staged path, with the content it is staged with, in the sandbox: no hook runs out here, and nothing goes in unchecked. |
 | `git-fetch` | `checkout branch` | Fetches upstream `branch` into `refs/remotes/<upstream_remote>/<branch>` from the URL built from the policy, never from a remote the repository configures; no tags, no submodules. |
 | `git-pr-create` | `checkout branch title body_file` | Opens a pull request from `<fork owner>:<branch>` against `pr_base` of the upstream repository (`gh api … /pulls`). The `title` is a command-line parameter, so the confirmation the user approves shows the exact title that will be published; the body comes from a workspace file. Refuses a protected head branch, and any title or body holding a term the publication guard never lets out before disclosure (the list is generated from `magpie_vcs.publication.DEFAULT_TERMS`), except those the policy's `[git] published_terms` names: only a published record's identifier (`CVE id`, `CVE`), in a site repository's policy, and only when the forge's compare of the pushed branch against `pr_base` (`gh api …/compare/<pr_base>...<fork owner>:<branch>`, its head the local branch's commit) lists every changed file under `[git] published_paths`; otherwise the normal scan applies. When the policy's upstream is the framework repository itself (`apache/magpie`), the framework's own skill, tool and file names (`FRAMEWORK_IDENTIFIERS`, such as `generate-cve-json`) are cut out before the scan and the bare word `CVE` / `CVEs` (`FRAMEWORK_ALLOWED_TERMS`) is let through; a CVE id, security-fix framing and every other term are still refused. |
@@ -1748,10 +1775,16 @@ since what it writes lands outside the sandbox.
 `git-worktree-sync` and `git-worktree-add` take a commit whose harness files are the ones already checked out
 (in the worktree, or in the main checkout for a new worktree) or upstream's where the commit left `pr_base`,
 asked of the policy's URL as for `git-switch`; a commit that changed them in its own history is refused.
+Already checked out means that `HEAD` has the same entries and the files on disk hold that content:
+the files are read and compared, since neither a ref nor the index says what is on disk.
+`git-cherry-pick` and `git-merge-upstream` ask the same of the branch they act on,
+so a harness file the branch changed in its own commits and that is not on disk as the branch has it refuses the operation.
 `git-cherry-pick` refuses a commit that changes a harness file, and `git-rebase` a branch any of whose replayed commits does,
 even one a later commit takes back, since each replayed commit is written in turn.
 `git-merge-upstream` refuses only a harness file both the branch and upstream changed:
 the merge would write it with content neither side has; a file only one side changed ends up as that side has it.
+In every operation that needs a clean working tree, a harness file marked assume-unchanged or skip-worktree in the index
+that is on disk with other content counts as a local change, although `git status` does not report it.
 After the command, the index's harness entries must be the verified ones, and the files written are hashed again
 and put back where they differ (for a new worktree, which is reached only through its descriptor, the index is checked).
 
@@ -1830,9 +1863,11 @@ pr_base = "main"
 # The forge pushes and pull requests go to. Default: github.com.
 host = "github.com"
 # Files that steer the agent outside the sandbox, added to git-switch's built-in
-# list (.claude, .agents, .codex, .gemini, .cursor, .github/skills, .mcp.json,
-# .vscode/mcp.json, .vscode/tasks.json, .idea/runConfigurations, .claude-plugin,
-# the vetted-ops policy layers): git-switch writes only upstream's version of them.
+# list (HARNESS_PATHS in git_ops.py: the known workspace configuration of agent harnesses,
+# such as .claude, .codex, .github/hooks and .kiro, .mcp.json, editor settings, tasks and
+# run configurations, plugin manifests, the vetted-ops policy layers): git-switch writes
+# only upstream's version of them. Not in it: .env (add it here when Aider reads a tracked
+# one), and shell tools' files (.envrc, mise.toml, .tool-versions).
 harness_paths = ["tools/agent-settings.template.json"]
 # Never-publish terms git-pr-create lets through: only "CVE id" and "CVE", and only in the
 # policy of a site repository whose pull requests add records already public. Default: none.
@@ -1912,11 +1947,21 @@ What makes running git unsandboxed acceptable here:
   repository with `.git/info/grafts` (it rewrites the history git reports)
   or `.git/objects/info/alternates` (git would read objects from another
   store, and a push could send them) is refused, and so is one with a
-  symbolic link anywhere under the `objects`, `refs`, `logs` or `reftable`
-  directory of its git directory: git follows such a link when it writes
-  objects, refs or reflogs. The check runs with the configuration check, so a link
-  created between that check and the git command is not caught, as for
-  grafts.
+  link git could write through: a symbolic or hard link at the top of its git
+  directory (`COMMIT_EDITMSG`, `index`, `HEAD`, …), a symbolic link anywhere
+  under `objects`, `refs`, `logs`, `reftable`, `rr-cache` or the state
+  directories of a rebase or cherry-pick, or a hard-linked reflog. A linked
+  `hooks` directory is fine, since no repository hook runs.
+  The check is the last step of the configuration check, and a rebase, a
+  cherry-pick and a merge repeat it after verifying signatures; a link
+  created between it and the git command is not caught, as for grafts.
+- **No state left in the git directory is acted on.** `rerere` is off on every
+  call, whatever the configuration says, so `git-commit` neither records nor
+  replays a conflict resolution. Changes git set aside for an unfinished merge
+  (`MERGE_AUTOSTASH`) are uncommitted changes: `git-commit` and every operation
+  that needs a clean working tree refuse until you finish or abort that merge.
+  Git applies such changes by running `git stash`, and every call pins a value
+  that stops that command, so none that appear during an operation are written.
 - **Pinned on every call**, so a key added between that check and the command
   cannot take effect: no file-system monitor, no automatic gc or maintenance,
   only `https` and `ssh` transports, `core.sshCommand` set to the user's global
@@ -1933,8 +1978,10 @@ What makes running git unsandboxed acceptable here:
   leaves in any repository its commands or hooks run in, do not count), or `filter=lfs`
   in a `.gitattributes` in the index, `HEAD` or a commit the operation checks out,
   since a file would be staged whole and a push would not upload its objects.
-  Submodules are not entered (`submodule.recurse=false`, and the clean-tree
-  check passes `--ignore-submodules=dirty`), and a partial clone fetches no
+  Submodules are not entered (`submodule.recurse=false`, the clean-tree
+  check passes `--ignore-submodules=dirty`, conflicting paths are read from the
+  index, and a switch is `--quiet`, since git would look inside each submodule
+  to list the local changes it kept), and a partial clone fetches no
   missing object (`GIT_NO_LAZY_FETCH=1`). A push sends the one ref, never
   tags (`--no-follow-tags`), and
   `GIT_ALLOW_PROTOCOL` limits transports whatever the configuration says.
@@ -1985,6 +2032,7 @@ vetted-op-cloud list-ops                     # the catalogue
 vetted-op-cloud policy                       # the [cloud] scopes, as JSON
 vetted-op-cloud --caller <name> [--scope <id>] <operation> [name=value …]
 vetted-op-cloud --caller <name> <operation> [name=value …] --dry-run   # print argv, run nothing
+vetted-op-cloud --caller <name> [--scope <id>] batch <plan.json> --save <name>   # a plan of reads, saved to one file
 ```
 
 Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or validation, `4` the provider CLI failed or printed something other than JSON.
@@ -2002,6 +2050,7 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
   An AWS ARN must name the selected account (or `aws`, for AWS managed policies), and a Google Cloud service account must belong to the selected project (`@<project>.iam.gserviceaccount.com`).
   Before any `az` call, `az account show` must name the policy's tenant for the active account, and `az account show --subscription <id>` the selected subscription in that tenant; `az ad` commands take neither a tenant nor a subscription, so this check is what pins them.
   A bucket or storage account must be listed in the provider's `buckets` or `storage_accounts`; a provider without that list refuses every storage read.
+  A Key Vault whose diagnostic settings are read must be listed by full resource ID in `key_vaults`; without that list every Key Vault read is refused.
 - **Credential material never printed.**
   Every call asks for JSON output, and output that does not parse as JSON is not shown.
   Fields that hold secret values, key material, tokens or passwords (`SecretAccessKey`, `SessionToken`, `privateKeyData`, `secretText`, `hint`, `password`, names ending in `Token` or `Secret`, and `key` or `value` inside a list of credentials) are removed at any depth.
@@ -2010,6 +2059,9 @@ Exit codes are those of `vetted-op`: `0` ok, `2` usage, `3` refused by policy or
 - **A dedicated configuration, a minimal environment.**
   The child process gets `HOME`, the safe entries of `PATH` (see below), the locale, and its provider's configuration location under `~/.config/apache-magpie/cloud/`: `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` in `aws/`, `CLOUDSDK_CONFIG` as `gcloud/`, `AZURE_CONFIG_DIR` as `azure/`.
   No provider credential variable, profile selection or other configuration path reaches it, and the AWS CLI's instance metadata lookup is turned off.
+  It starts in `/`, never in the caller's folder, so what a call does does not depend on where it is made; `az` also gets `PYTHONSAFEPATH=1`.
+  A CLI that is a version manager's shim (pyenv, asdf) therefore needs its version pinned at home level, since the project's pin file is no longer seen.
+  A mise shim is a link to `mise` itself and does not work here, because the CLI runs by its real path: put the CLI's own folder on `PATH`.
 - **The CLI from a safe location only.**
   The child's `PATH` keeps only directories that, by their real path, are owned by root or you, are writable by no one else (nor is any directory above them), and lie outside the workspace, the checkout, the temporary directories, `~/.cache` and `~/.claude`; every other entry is dropped, so neither the CLI nor a program it starts through `PATH` (gcloud's and az's Python) comes from a location an agent may write.
   The CLI is looked up on that `PATH`, its file is checked the same way (a regular executable file, by its real path), and it runs by that absolute path.
@@ -2052,6 +2104,7 @@ buckets = ["example-docs-live"]
 tenant = "00000000-0000-0000-0000-000000000000"
 subscriptions = ["00000000-0000-0000-0000-000000000000"]
 storage_accounts = ["exampledocs"]
+key_vaults = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ci/providers/Microsoft.KeyVault/vaults/example-vault"]
 
 [callers]
 repo-hardening-audit = ["aws-iam-list-roles", "aws-iam-get-role", "gcp-wif-pools-list", "az-role-assignment-list"]
@@ -2061,15 +2114,59 @@ A provider the table leaves out cannot be called, a storage target it does not l
 
 | Provider | Operations |
 |---|---|
-| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration` |
-| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe` |
-| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-role-assignment-list`, `az-storage-blob-service-properties-show` |
+| AWS | `aws-iam-list-oidc-providers`, `aws-iam-get-oidc-provider`, `aws-iam-list-roles`, `aws-iam-get-role`, `aws-iam-list-attached-role-policies`, `aws-iam-list-role-policies`, `aws-iam-get-role-policy`, `aws-iam-get-policy`, `aws-iam-get-policy-version`, `aws-iam-list-access-keys`, `aws-iam-get-access-key-last-used`, `aws-s3api-get-bucket-versioning`, `aws-s3api-get-bucket-lifecycle-configuration`, `aws-s3api-get-object-lock-configuration`, `aws-s3api-get-bucket-policy`, `aws-cloudtrail-describe-trails`, `aws-cloudtrail-get-trail-status`, `aws-cloudtrail-get-event-selectors` (a trail name, or the ARN of a trail in the scope's own account) |
+| Google Cloud | `gcp-wif-pools-list`, `gcp-wif-providers-list`, `gcp-wif-provider-describe`, `gcp-service-accounts-list`, `gcp-service-account-get-iam-policy`, `gcp-service-account-keys-list` (user-managed keys only), `gcp-project-get-iam-policy`, `gcp-storage-bucket-describe`, `gcp-storage-bucket-get-iam-policy` (a listed bucket), `gcp-logging-sinks-list`, `gcp-logging-buckets-list`, `gcp-logging-exclusions-list`, `gcp-projects-get-ancestors-iam-policy` (the IAM bindings and audit configs of the project and of its folders and organization), `gcp-org-policy-describe-lifetime-extension` (the effective value of the service account credential lifetime extension constraint) |
+| Azure | `az-identity-federated-credential-list`, `az-ad-app-federated-credential-list`, `az-ad-app-credential-list`, `az-ad-app-certificate-list`, `az-ad-app-show`, `az-identity-show`, `az-role-assignment-list`, `az-storage-blob-service-properties-show`, `az-monitor-diagnostic-settings-list` (a Key Vault listed in `key_vaults`, or a listed storage account or its blob service in that subscription), `az-monitor-diagnostic-settings-subscription-list`, `az-storage-account-show` (a listed storage account; returns the whole account object, network rules included, but no access keys), `az-storage-container-immutability-policy-show` |
 
 `vetted-op-cloud list-ops` prints each operation with its parameters.
 The secure setup excludes this dispatcher from the sandbox and prompts for each call, including reads.
 Its [agent-guard PreToolUse hook](../agent-guard/README.md#guards) refuses direct provider commands and requires the installed dispatcher to run alone in the current checkout, without a directory or policy override.
 For example, to inspect the catalogue run `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud list-ops`.
 Keep the provider folders and the dedicated cloud folder in both the file tool and sandbox deny rules.
+
+### A plan of reads: `batch`
+
+`batch` runs many reads for one confirmation and keeps their outputs out of the caller's context.
+A plan names operations and their parameters exactly as single calls take them, all of one provider and one scope:
+
+```json
+{"version": 1, "provider": "aws", "scope": "123456789012",
+ "reads": [{"op": "aws-iam-list-roles", "params": {}},
+           {"op": "aws-iam-get-role", "params": {"role": "ci-release"}}]}
+```
+
+- **Nothing a single call could not do.**
+  Before anything runs, every entry passes the checks of a single call: the catalogue lookup, the caller's grant, parameter validation, the scope from the policy (`--scope` as for one call), and the argv builder with its account and storage checks.
+  An entry of another provider is refused.
+  The plan's `scope` must be the account, project or subscription the call selects (the `--scope` given, or the policy's only one); a plan without one, or for another, is refused.
+  The first invalid entry refuses the whole plan, naming it (`entry 2: …`), and nothing runs.
+  A plan holds at most 500 reads (`MAX_READS` in [`cloud_batch.py`](src/vetted_ops/cloud_batch.py)), and a plan file that is not well formed is refused without quoting it.
+- **The save target is checked first.**
+  The reads go to `<workspace>/saved/<name>` through the same `save_output` as `vetted-op-read --save`: the `saved/` directory must exist and hold its marker file, and the name is one path component.
+  A save that would be refused is refused before the first read.
+- **One session check.**
+  The CLI is found and the session confirmed once, before the first read (for Azure, the tenant and subscription too).
+- **Outputs saved, never printed.**
+  Each read's output is filtered as for a single call and written to the saved file only.
+  Stdout carries one line per read, `{"op": …, "ok": …, "code": …}`, and a last line, `{"saved": "<path>", "reads": <n>, "failed": <n>}`.
+- **A failed read does not stop the batch.**
+  It is saved with its exit status, the provider's error code, and its redacted error output.
+  The error code is read from the raw error output before redaction cuts it: for AWS the `X` of `An error occurred (X)`, for Google Cloud the status word gcloud prints (`PERMISSION_DENIED`, `NOT_FOUND`) or a `status` or `reason` field, for Azure the `Code` of `ERROR: (Code)`.
+  A read that exits 0 with output that is not JSON is saved as a failure with exit `0`, no code, and the dispatcher's own message.
+  When any failure shows an expired or missing login (an error code such as `ExpiredToken` or `UNAUTHENTICATED`, or the CLI's own "log in again" text), stderr ends with the same `log in again in your own terminal: <login command>` line a single call prints.
+
+The saved file:
+
+```json
+{"version": 1, "provider": "aws", "scope": "123456789012",
+ "reads": [{"op": "aws-iam-list-roles", "params": {}, "ok": true, "output": {"Roles": []}},
+           {"op": "aws-iam-get-role", "params": {"role": "ci-release"}, "ok": false,
+            "exit": 254, "code": "NoSuchEntity", "stderr": "An error occurred (NoSuchEntity) …"}]}
+```
+
+Its `scope` is the plan's, which is the scope the reads ran under.
+`output` is `null` when the CLI printed nothing.
+`batch` exits `0` when the file was written, failed reads included, `3` when the plan, the policy, the session or the save target refuses it, and `2` on a usage error (no plan, no `--save`, or `--dry-run`); `--save` is accepted only with `batch`.
 
 ## Wiring it into settings
 
@@ -2173,8 +2270,10 @@ What `none` gives up is in [the batch design note](../../docs/designs/2026-11-26
 
 Every rule names the fixed path `~/.claude/magpie/vetted-ops`, not the
 versioned plugin-cache directory. The plugin's `SessionStart` hook
-([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at
-the installed version each session, so an upgrade changes no rule. Do not glob
+([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances that path on upgrade.
+A session pinned to an older version leaves the newer link and the sandbox copy at
+`~/.cache/apache-magpie/vetted-ops/current` in place.
+Do not glob
 the version instead (`…/magpie-vetted-ops/*/tools/vetted-ops …`): a `*` also
 matches spaces, so it approves a command with extra `uv` options spliced in at
 that position (`--with <any package>`, a second `--from`), and the exclusion

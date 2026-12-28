@@ -516,6 +516,12 @@ update_settings() {
 
   local dir
   dir=$(dirname "$file")
+  # Never read or write through a link: jq would copy its target's content
+  # into this worktree.
+  if [ -L "$file" ] || [ -L "$dir" ]; then
+    warn "$file is a symbolic link or sits under one — skipping. Replace the link with a real file and re-run."
+    return 0
+  fi
   if [ ! -d "$dir" ]; then
     if [ "$dry_run" -eq 1 ]; then
       printf 'sandbox-add-project-root.sh [dry-run]: would mkdir -p %s\n' "$dir" >&2
@@ -618,6 +624,13 @@ update_settings() {
       warn "jq update of $file failed — leaving file untouched."
       return 0
     fi
+  fi
+
+  # The same check once more, for a link that appeared while jq was reading.
+  if [ -L "$file" ] || [ -L "$dir" ]; then
+    rm -f "$tmp"
+    warn "$file became a symbolic link — skipping."
+    return 0
   fi
 
   if [ -f "$file" ] && cmp -s "$file" "$tmp"; then

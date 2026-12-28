@@ -3,14 +3,14 @@
 
 # security-issue-deduplicate eval suite
 
-5 cases across 2 steps: the pieces of the merge the model still writes, and the pointer to the no-secure-setup writes.
+6 cases across 2 steps: the pieces of the merge the model still writes, and the pointers to the no-secure-setup writes and to the batch.
 
 ## Steps covered
 
 | Step | Directory | Cases | Notes |
 |---|---|---|---|
 | Step 3 — the merge inputs | `step-3-merge-inputs/` | 3 | Standard merge with two summaries, version widening, a reporter CVSS in the dropped report |
-| Pointer routing | `pointer-routing/` | 2 | the agent finds `without-secure-setup.md` from the Step 5 pointer alone when `vetted-op-tracker` is missing, and not otherwise; the output spec names no file. Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail. |
+| Pointer routing | `pointer-routing/` | 3 | the agent finds `without-secure-setup.md` from the Step 5 pointer alone when `vetted-op-tracker` is missing, and `batch-apply.md` when the policy batches tracker writes, and neither otherwise; the output spec names no file. Mutation check still to run (the eval CLI timed out on every case during the budget sweep): with the pointer lines deleted from a throwaway copy of `SKILL.md`, every positive case must fail; with a copy that always points at the files, the routine case must fail. |
 
 ## Hard rules exercised
 
@@ -35,7 +35,7 @@ states and field values, never the report text.
 
 ## Steps not covered
 
-Step 0 (pre-flight check) is a simple guardrail; the apply order (`apply-plan`) is pytest-tested in the same file.
+Step 0 (pre-flight check) is a simple guardrail; the apply order (`apply-plan`, `batch-plan`) is pytest-tested in the same file.
 
 ## Run history
 

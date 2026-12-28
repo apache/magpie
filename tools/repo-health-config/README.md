@@ -64,6 +64,9 @@ uv run --project <framework>/tools/repo-health-config repo-health-config hardeni
 - `--today YYYY-MM-DD` sets the date opt-out expiry is judged on; the default is today in UTC.
   An opt-out holds through its `until` day and is listed in `expired_opt_outs` from the day after.
 - `--file <path>` checks one file as the committed copy, with no personal layer; use it on the template or a draft.
+- `--vetted-ops-policy <path>` names the vetted-ops policy the `cloud` block is compared with (default: `.apache-magpie-overrides/tools/vetted-ops/config.toml` under the project root), read only; each difference is a `warnings` line.
+  Accounts, projects, subscriptions, the SSO profile, the impersonated account and the tenant must match.
+  Storage targets and Key Vaults are a subset check: a configured one the policy lacks is a warning, while the policy may list more, such as the trail's log bucket, which belongs in the policy only.
 - The exit code is 0 for a valid config, 1 when `errors` is not empty, and 2 for a usage error.
 
 Each error names the file and the full key, for example `.apache-magpie-overrides/repo-health-config.md: repo_health.hardening.opt_out.H-BR-08.reason: a reason is required: …`.
@@ -76,6 +79,7 @@ From Python, `repo_health_config.hardening.load(project_root)` returns the same 
 - The committed copy is `.apache-magpie-overrides/repo-health-config.md`: an opt-out there is a reviewed project decision.
 - The personal copy is `repo-health-config.md` in the first personal layer that has one, resolved as every other Magpie config file is (`layers.py`, a copy of `setup_preflight/layers.py`): `.apache-magpie-local/` in an adopted repository, `<git-common-dir>/apache-magpie/` otherwise.
 - The personal copy may only add opt-outs and category opt-outs, which are marked `"personal": true`.
+  A `confirm` entry it adds is kept, marked `"personal": true`, only so the audit reports it as ignored: a confirmation counts only from the committed copy.
   It cannot remove a committed opt-out, and any other key it sets to a different value is ignored with a warning.
   A personal copy with errors adds nothing.
 

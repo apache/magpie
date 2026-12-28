@@ -211,11 +211,6 @@ inference:
       tools: true
       reasoning_on_by_default: true
   known_limitations:
-    # Tool use over the Anthropic-compatible path is broken upstream:
-    # LiteLLM routes it to vLLM's /v1/responses with a tool_choice shape
-    # vLLM rejects. Plain conversation is unaffected. Magpie skills are
-    # tool-driven, so they cannot run against this gateway until it lands.
-    - anthropic_tool_use_broken
     # spend_usd reports 0.00 for self-hosted models — no cost map yet, so
     # budget-based routing decisions cannot be made from gateway data.
     - budgets_do_not_meter_self_hosted
@@ -244,6 +239,13 @@ closer together than their parameter counts suggest (~128 tok/s for
 concurrency, where `qwen3.8-27b` reaches 20+ simultaneous requests and
 `gemma4-26b` reaches 4. All published figures come from synthetic load;
 recorded real usage is still only a few hundred requests.
+
+Verified 2026-12-14 with a committer PAT from Claude Code using
+`gemma4-26b`: plain conversation and tool use (`Read`, `Bash`, `Skill`)
+worked end to end, including an `issue-triage` pass over three open
+`apache/magpie` issues ([issue 1260](https://github.com/apache/magpie/issues/1260)).
+Claude Code's server-side Auto mode safety check is not passed through, so
+actions fall back to manual approval prompts.
 
 Source: Andrew Musselman, *"llmao progress Sep 14"*,
 `discuss@rai.apache.org`, 2026-09-14.

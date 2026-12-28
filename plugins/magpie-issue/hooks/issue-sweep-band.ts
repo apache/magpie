@@ -51,13 +51,7 @@ export function computeRemainingCount(total: number, evaluated: number): number 
   return Math.max(0, Math.floor(total) - Math.floor(evaluated));
 }
 
-/**
- * Extracts issue number from a command string accommodating options and flags
- * in arbitrary positions before or after the positional argument.
- */
-export function extractIssueNumberFromCommand(command: string): number | null {
-  if (typeof command !== 'string' || !command.trim()) return null;
-
+function commandTokens(command: string) {
   // Split into tokens handling single and double quotes
   const tokenRegex = /[^\s"']+|"([^"]*)"|'([^']*)'/g;
   const rawTokens: { text: string; isQuoted: boolean }[] = [];
@@ -71,6 +65,57 @@ export function extractIssueNumberFromCommand(command: string): number | null {
       rawTokens.push({ text: match[0], isQuoted: false });
     }
   }
+  return rawTokens;
+}
+
+const VETTED_LAUNCHER = /^\s*(?:~|\/[^\s;&|]+)\/\.claude\/magpie\/vetted-ops\/launcher\/vetted-op\s+(?:(vetted-op(?:-read)?)\s+)?/;
+
+function vettedIssueCommand(command: string) {
+  const launcher = command.match(VETTED_LAUNCHER);
+  if (!launcher) return null;
+  const tail = command.slice(launcher[0].length).replace(/^--caller=/, '--caller ');
+  const args = commandTokens(tail).map(token => token.text);
+  if (args[0] !== '--caller') return null;
+  const [, caller, operation, id, value] = args;
+  if (caller !== 'issue-triage' && caller !== 'issue-stale-sweep') return null;
+  if (!id || !/^[0-9]{1,10}$/.test(id) || !Number(id)) return null;
+  if (launcher[1] === 'vetted-op-read') {
+    if (caller !== 'issue-stale-sweep' || operation !== 'repo-issue-view' || args.length !== 4) return null;
+    return { caller, number: Number(id), disposition: null } as const;
+  }
+  if (args.length !== 5) return null;
+  if (operation === 'repo-issue-comment' && value && !value.startsWith('-')) {
+    return { caller, number: Number(id), disposition: 'nudged' } as const;
+  }
+  if (caller === 'issue-stale-sweep' && operation === 'repo-issue-close' && value === 'not planned') {
+    return { caller, number: Number(id), disposition: 'closed' } as const;
+  }
+  return null;
+}
+
+/**
+ * Checks whether a completed sweep can still track this command.
+ */
+export function isIssueSweepFollowup(command: string, current: IssueSweepProgressState): boolean {
+  const { finalNoticeIssueNumber } = current;
+  if (VETTED_LAUNCHER.test(command)) {
+    const action = vettedIssueCommand(command);
+    if (!action || action.caller !== current.skill) return false;
+    return finalNoticeIssueNumber
+      ? action.number === finalNoticeIssueNumber && action.disposition !== 'nudged'
+      : current.processedIssues.includes(action.number);
+  }
+  if (finalNoticeIssueNumber && extractIssueNumberFromCommand(command) !== finalNoticeIssueNumber) return false;
+  return /\bgh\s+issue\s+(?:view|edit|close|comment|reopen)\b/i.test(command);
+}
+
+/**
+ * Extracts the target number from a vetted issue operation or a gh issue command.
+ */
+export function extractIssueNumberFromCommand(command: string): number | null {
+  if (typeof command !== 'string' || !command.trim()) return null;
+  if (VETTED_LAUNCHER.test(command)) return vettedIssueCommand(command)?.number ?? null;
+  const rawTokens = commandTokens(command);
 
   // Find where 'gh', [optional global flags], 'issue', '<subcmd>' are located
   let ghSeen = false;
@@ -332,27 +377,46 @@ export function processIssueCommand(
   current: IssueSweepProgressState | null
 ): IssueSweepProgressState | null | undefined {
   if (typeof command !== 'string' || !command.trim()) return undefined;
+  if (VETTED_LAUNCHER.test(command)) {
+    const write = vettedIssueCommand(command);
+    if (!current || !write?.disposition) return undefined;
+    if (!current.skillInferredFromList && current.skill !== write.caller) return undefined;
+    if (current.status === 'completed' && !current.processedIssues.includes(write.number)) return undefined;
+    const sweep = current.skillInferredFromList
+      ? { ...current, skill: write.caller, skillInferredFromList: false }
+      : current;
+    const updated = recordDisposition(sweep, write.number, write.disposition);
+    if (updated.status === 'completed' && write.caller === 'issue-stale-sweep' && write.disposition === 'nudged') {
+      updated.finalNoticeIssueNumber = write.number;
+    }
+    return updated;
+  }
+
+  const lock = command.match(/^\s*uvx\s+.*?\bskill-lock\s+(acquire|release)\s+(issue-triage|issue-stale-sweep)\b/);
+  const writer = lock?.[2];
+  if (lock?.[1] === 'release') {
+    return current && (current.skillInferredFromList || current.skill === writer) ? null : undefined;
+  }
+  if (writer && current?.skillInferredFromList) return { ...current, skill: writer, skillInferredFromList: false };
+  if (writer && current?.skill === writer) return undefined;
 
   // Initialize state on issue triage / stale-sweep skill invocation or candidate listing
   const isListCommand = /\bgh\s+issue\s+list\b/i.test(command);
-  const isSweepInvocation = /\b(?:issue-triage|issue-stale-sweep|issue-backlog-stats|issue(?:\s+|-)triage)\b/i.test(command);
+  const isSweepInvocation = !command.includes('--caller') && !/^\s*mktemp\s/.test(command) &&
+    /\b(?:issue-triage|issue-stale-sweep|issue-backlog-stats|issue(?:\s+|-)triage)\b/i.test(command);
 
-  if (isListCommand || (!current && isSweepInvocation)) {
+  if (writer || isListCommand || (!current && isSweepInvocation)) {
     // Check if command specifies a limit flag (e.g. --limit 500, --limit=500, -L 50, -L=50)
     const limitMatch = command.match(/(?:--limit|-L)(?:=|\s+)([0-9]+)\b/i);
     const candidateLimit = limitMatch && limitMatch[1] ? parseInt(limitMatch[1], 10) : 10;
-    const initialTotal = Math.max(1, candidateLimit);
+    const initialTotal = writer && current ? current.total : Math.max(1, candidateLimit);
 
-    let detectedSkill: 'issue-triage' | 'issue-stale-sweep' | 'issue-backlog-stats' = 'issue-triage';
-    if (/\bstale\b/i.test(command)) {
-      detectedSkill = 'issue-stale-sweep';
-    } else if (/\bbacklog-stats\b/i.test(command)) {
-      detectedSkill = 'issue-backlog-stats';
-    }
-
-    if (!current) {
+    if (!current || writer) {
+      const detectedSkill = /\bstale\b/i.test(command) ? 'issue-stale-sweep'
+        : /\bbacklog-stats\b/i.test(command) ? 'issue-backlog-stats' : 'issue-triage';
       return {
-        skill: detectedSkill,
+        skill: writer ?? detectedSkill,
+        skillInferredFromList: !writer && isListCommand,
         total: initialTotal,
         evaluated: 0,
         dispositions: { labeled: 0, nudged: 0, closed: 0, duplicate: 0, other: 0 },
@@ -379,62 +443,40 @@ export function processIssueCommand(
   if (!current) return undefined;
 
   const issueNum = extractIssueNumberFromCommand(command);
+  if (!issueNum) return undefined;
+  if (/\bgh\s+issue\s+view\b/i.test(command) && current.currentIssue?.number !== issueNum) {
+    return { ...current, currentIssue: { number: issueNum }, updatedAt: new Date().toISOString() };
+  }
+  if (/\bgh\s+issue\s+edit\b/i.test(command) && /--add-label\b/i.test(command)) {
+    return recordDisposition(current, issueNum, 'labeled');
+  }
+  if (/\bgh\s+issue\s+close\b/i.test(command)) return recordDisposition(current, issueNum, 'closed');
+  if (/\bgh\s+issue\s+comment\b/i.test(command)) return recordDisposition(current, issueNum, 'nudged');
+  return undefined;
+}
+
+function recordDisposition(
+  current: IssueSweepProgressState,
+  issueNum: number,
+  disposition: 'labeled' | 'closed' | 'nudged'
+): IssueSweepProgressState {
   const processedIssues: number[] = Array.isArray(current.processedIssues) ? [...current.processedIssues] : [];
-  const updated: IssueSweepProgressState = {
+  const updated = {
     ...current,
     dispositions: { ...current.dispositions },
     processedIssues,
+    renderCount: 0,
     updatedAt: new Date().toISOString(),
   };
-
-  // gh issue view updates currentIssue focus
-  if (/\bgh\s+issue\s+view\b/i.test(command) && issueNum) {
-    if (!current.currentIssue || current.currentIssue.number !== issueNum) {
-      updated.currentIssue = { number: issueNum };
-      return updated;
-    }
+  updated.dispositions[disposition] += 1;
+  delete updated.finalNoticeIssueNumber;
+  if (!processedIssues.includes(issueNum)) {
+    processedIssues.push(issueNum);
+    updated.evaluated = Math.max(updated.evaluated + 1, processedIssues.length);
+    updated.remaining = computeRemainingCount(updated.total, updated.evaluated);
+    if (updated.remaining === 0) updated.status = 'completed';
   }
-
-  // Label disposition
-  if (/\bgh\s+issue\s+edit\b/i.test(command) && /--add-label\b/i.test(command) && issueNum) {
-    updated.dispositions.labeled += 1;
-    if (!processedIssues.includes(issueNum)) {
-      processedIssues.push(issueNum);
-      updated.processedIssues = processedIssues;
-      updated.evaluated = Math.max(updated.evaluated + 1, processedIssues.length);
-      updated.remaining = computeRemainingCount(updated.total, updated.evaluated);
-      if (updated.remaining === 0) updated.status = 'completed';
-    }
-    return updated;
-  }
-
-  // Close disposition
-  if (/\bgh\s+issue\s+close\b/i.test(command) && issueNum) {
-    updated.dispositions.closed += 1;
-    if (!processedIssues.includes(issueNum)) {
-      processedIssues.push(issueNum);
-      updated.processedIssues = processedIssues;
-      updated.evaluated = Math.max(updated.evaluated + 1, processedIssues.length);
-      updated.remaining = computeRemainingCount(updated.total, updated.evaluated);
-      if (updated.remaining === 0) updated.status = 'completed';
-    }
-    return updated;
-  }
-
-  // Comment (nudge / triage proposal) disposition
-  if (/\bgh\s+issue\s+comment\b/i.test(command) && issueNum) {
-    updated.dispositions.nudged += 1;
-    if (!processedIssues.includes(issueNum)) {
-      processedIssues.push(issueNum);
-      updated.processedIssues = processedIssues;
-      updated.evaluated = Math.max(updated.evaluated + 1, processedIssues.length);
-      updated.remaining = computeRemainingCount(updated.total, updated.evaluated);
-      if (updated.remaining === 0) updated.status = 'completed';
-    }
-    return updated;
-  }
-
-  return undefined;
+  return updated;
 }
 
 /**

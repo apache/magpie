@@ -241,8 +241,8 @@ The skills handle pre-disclosure CVE content, so an agent with open access to `~
 **Golden rule — launch vetted operations with the literal `~` path, never an expanded one.**
 Run the dispatchers exactly as the skills spell them:
 `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read …` (or `vetted-op-tracker`, `vetted-op`)
-and `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …`.
-The launcher points uv at a protected cache the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
+and `~/.claude/magpie/adversarial-review/launcher/adversarial-review …`.
+Each launcher points uv at a protected cache the sandbox cannot write, so a sandboxed command cannot change the environment the dispatcher runs.
 Never substitute `/Users/<you>/…`, `/home/<you>/…` or `$HOME/…`, and never fall back to a checkout path such as `tools/vetted-ops`.
 The sandbox exclusions name only the `~` spelling, so an expanded path runs sandboxed and fails;
 a checkout path runs code the agent can edit, which must never leave the sandbox.
@@ -310,7 +310,7 @@ A tool that detects the stop prints these steps itself, so every skill shows the
   Otherwise, and for a draft or a base other than the policy's `pr_base`, open it with `gh pr create --web`,
   pre-filling `--title` and `--body-file` (including the Gen-AI disclosure block) so they only need to review, not edit.
 - **Open a GitHub page for the human with `gh browse`, never `open <url>`.** The sandbox blocks
-  macOS `open` (error `-10822`), while `gh` runs outside it and `gh browse` is allowed without a prompt
+  macOS `open` (error `-10822`), while `gh` runs outside it and `gh browse` asks the human first
   ([Agent settings](CONTRIBUTING.md#agent-settings)).
   Use `gh browse <PR-or-issue-number> -R <repo>`, `gh browse <path> -R <repo>` for a file, and
   `gh browse <commit-SHA> -R <repo>` for a commit. Run it as a bare command: a pipe, `$(…)` or a
@@ -488,6 +488,12 @@ URL formats and self-check: [Linking tracker issues and PRs](docs/editorial-guid
 ### Mentioning project maintainers and security-team members
 
 On GitHub, refer to maintainers and security-team members by `@handle` and flag bare names to the user; roster and caveats: [Mentioning project maintainers and security-team members](docs/editorial-guidelines.md#mentioning-project-maintainers-and-security-team-members).
+
+### Asking the user to run something
+
+When a step is the user's to run, explain how to run it, never only name the command:
+where to run it, the full command line, what they will see, and how to check that it worked.
+Details: [Asking the user to run something](docs/editorial-guidelines.md#asking-the-user-to-run-something).
 
 ## Reusable skills
 

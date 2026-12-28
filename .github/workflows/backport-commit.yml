@@ -25,8 +25,16 @@
 #
 #   backport         ->  `git cherry-pick -x` onto a branch from the target's
 #                        tip, committed signed through GitHub's API, and the
-#                        pull request opened ready against the target
+#                        pull request opened ready against the target, in the
+#                        milestone of the version the target releases next
 #   dispatch-checks  ->  start its required checks (`dispatch-pr-ci.yml`)
+#
+# That version is the target's own `project.version` in `pyproject.toml`
+# without its dev suffix (`0.9.1.dev…` -> milestone `0.9.1`): nothing else to
+# keep in step. After each release of a line, its `vX-Y-test` moves to the
+# next patch's dev version (`.apache-magpie-overrides/release-announce-draft.md`).
+# With no open milestone of that title the PR opens without one, and the run
+# says so.
 #
 # The commit goes through `tools/dev/gh-signed-commit.py`, as the dev-version
 # bump's does: GitHub signs it, and no credential is left on disk. The helper
@@ -73,6 +81,8 @@ jobs:
       contents: write
       # Opening the backport PR, and commenting on the merged one.
       pull-requests: write
+      # Setting the backport PR's milestone, which goes through the Issues API.
+      issues: write
     outputs:
       url: ${{ steps.open.outputs.url }}
     steps:
@@ -112,6 +122,17 @@ jobs:
           # so the job never needs the checkout's credentials on disk.
           persist-credentials: false
           fetch-depth: 1
+
+      - name: Read the version the target releases next
+        id: upcoming
+        run: |
+          set -euo pipefail
+          # Read before the pick, so it is the target's version, not the pick's.
+          version=$(sed -n -E 's/^version = "([^"]+)"$/\1/p' pyproject.toml | head -n 1)
+          milestone=$(grep -o -E '^[0-9]+\.[0-9]+\.[0-9]+' <<< "$version" || true)
+          [[ -n "$milestone" ]] \
+            || echo "::warning::No X.Y.Z version in the target's pyproject.toml ($version): no milestone"
+          echo "milestone=$milestone" >> "$GITHUB_OUTPUT"
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
@@ -227,6 +248,7 @@ jobs:
           BRANCH: ${{ steps.validate.outputs.branch }}
           ACTOR: ${{ github.actor }}
           EVENT: ${{ github.event_name }}
+          MILESTONE: ${{ steps.upcoming.outputs.milestone }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -253,6 +275,53 @@ jobs:
             --title "$title" --body-file "$RUNNER_TEMP/body.md")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"
+
+          # The milestone of the version the target releases next, on the
+          # backport and on the merged pull request: both ship in it. The PR is
+          # open already, so a milestone that cannot be set only warns.
+          set_milestone() {
+            local issue=$1 set_to
+            # GitHub drops a milestone it may not set without an error, so
+            # check the one the response carries.
+            set_to=$(gh api -X PATCH "repos/$REPO/issues/$issue" -F "milestone=$number" \
+              --jq '.milestone.title // ""' || true)
+            if [[ "$set_to" == "$MILESTONE" ]]; then
+              echo "Milestone of #$issue: \`$MILESTONE\`." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Could not set milestone $MILESTONE on #$issue"
+              echo "Could not set milestone \`$MILESTONE\` on #$issue: set it by hand." \
+                >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          if [[ -n "$MILESTONE" ]]; then
+            open=$(gh api "repos/$REPO/milestones?state=open&per_page=100" \
+              --jq '.[] | [.title, .number] | @tsv' || true)
+            number=$(awk -F '\t' -v m="$MILESTONE" '$1 == m { print $2; exit }' <<< "$open")
+            if [[ -z "$number" ]]; then
+              echo "::warning::No open milestone $MILESTONE: set the milestones of $url and #$PR by hand"
+              echo "No open milestone \`$MILESTONE\`: set the milestones of $url and #$PR by hand." \
+                >> "$GITHUB_STEP_SUMMARY"
+            else
+              set_milestone "${url##*/}"
+              if [[ -n "$PR" ]]; then
+                # A fix backported to several lines keeps the earliest release
+                # that ships it, whatever order the runs finish in: the merged
+                # pull request keeps an open milestone of an earlier version.
+                # A closed one is released already, and a later one (`main`'s)
+                # gives way to the earlier release.
+                current=$(gh api "repos/$REPO/issues/$PR" --jq '.milestone.title // ""' || true)
+                if [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$current" != "$MILESTONE" ]] \
+                    && awk -F '\t' -v m="$current" '$1 == m { found = 1 } END { exit !found }' <<< "$open" \
+                    && [[ "$(printf '%s\n%s\n' "$current" "$MILESTONE" | sort -V | head -n 1)" == "$current" ]]; then
+                  echo "#$PR keeps its milestone \`$current\`, an earlier release that ships it." \
+                    >> "$GITHUB_STEP_SUMMARY"
+                else
+                  set_milestone "$PR"
+                fi
+              fi
+            fi
+          fi
+
           if [[ -n "$PR" ]]; then
             echo "Backported to \`$TARGET\` in $url." > "$RUNNER_TEMP/done.md"
             gh pr comment "$PR" --repo "$REPO" --body-file "$RUNNER_TEMP/done.md"

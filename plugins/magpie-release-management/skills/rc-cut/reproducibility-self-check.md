@@ -22,7 +22,7 @@ When it runs, every build command runs in a fresh checkout of the RC tag, never 
 under `git-archive`, `repro-archive build` reads the tag itself and writes `rebuild/<artefact>`;
 under `custom`, `build_command` runs in `rebuild/src`.
 Build blocks preserve inline comments and heredocs, and stop if the rebuild checkout cannot be entered.
-`binary_check_commands` run each convenience artefact's `build_command` in `rebuild/src`, with `<version>` rendered as that artefact's own `version`, and compare by its `reproducibility` mode
+`binary_check_commands` run each convenience artefact's `build_command` in `rebuild/src` (or the project-level `build_command` once for `build: source` entries, when the source rebuild did not already run it), with `<version>` rendered as that artefact's own `version`, and compare by its `reproducibility` mode
 (`byte-identical` compares bytes, `documented-divergence` runs its `verification_command`, by default `diffoscope`); an `off` artefact gets no command, only a `SKIP` line in `text`.
 
 `binary_check_modes` reports each artefact's effective mode; `binary_check_mode` reports the active mode, `mixed` when active modes differ, or `off` when no binary check runs.

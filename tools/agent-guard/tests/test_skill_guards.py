@@ -1506,3 +1506,194 @@ def test_lefthook_framework_path_comparison_ignores_case(monkeypatch):
     monkeypatch.setattr(agent_guard, "_run", fake_run(hooks_path_stub(FRAMEWORK_HOOKS.upper())))
     reason = dispatch("lefthook install --force")
     assert reason and "lefthook-hooks-path" in reason
+
+
+# --- the spellings gh accepts for the same call ---------------------------- #
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh pr new --title "Fix path traversal" --body x',
+        'gh pr create -dt "Fix path traversal" -b x',
+        'gh pr create -t x -db "Fix path traversal"',
+        'gh pr create -t x -dwb"Fix path traversal"',
+        "gh pr create -t x -dF {body}",
+        "gh pr create -t x -dF{body}",
+    ],
+)
+def test_security_language_is_read_in_every_spelling(tmp_path, command):
+    body = tmp_path / "body.md"
+    body.write_text("Fixes a path traversal.\n")
+    reason = dispatch(command.format(body=body))
+    assert reason and "security-language" in reason and "path traversal" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create -t x --body-file -",
+        "gh pr create -t x -dF -",
+        "gh pr create -t x -F /dev/stdin",
+        "MAGPIE_ALLOW_MENTIONS=1 gh pr edit 5 --body-file -",
+        "gh pr create --fill",
+        "gh pr create -f",
+        "gh pr create -df",
+        "gh pr create --fill-first --title x",
+        "gh pr create --fill-verbose --body x",
+    ],
+)
+def test_security_language_refuses_text_it_cannot_read(command):
+    reason = dispatch(command)
+    assert reason and "security-language" in reason and "cannot be checked" in reason
+    assert dispatch(f"MAGPIE_ALLOW_SECURITY_LANG=1 {command}") is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr create --fill --title x --body y",
+        "gh pr create -t x -b y --draft",
+        "gh pr create -t -df -b y",  # `-df` is the title
+        "gh pr edit 5 --add-label area:docs",
+        "gh pr create --web",
+    ],
+)
+def test_security_language_lets_readable_text_through(command):
+    assert dispatch(command) is None
+
+
+TRIAGE_POST = "gh pr comment {target} --body '<!-- pr-triage --> @alice thanks'"
+READY_ADD = "gh pr edit {target} --add-label 'ready for maintainer review'"
+
+
+def _record_lookups(monkeypatch):
+    calls = []
+
+    def handler(args):
+        calls.append(list(args))
+        if args[:3] == ["gh", "pr", "view"]:
+            return "alice" if "author" in args else "deadbeefcafebabe1234"
+        return "0" if args[:2] == ["gh", "api"] else None
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    return calls
+
+
+@pytest.mark.parametrize("command", [TRIAGE_POST, READY_ADD])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "5 --repo acme/product",
+        "5 --repo github.com/acme/product",
+        "5 --repo https://github.com/acme/product",
+        "https://github.com/acme/product/pull/5",
+        "https://github.com/acme/product/pull/5/files --repo acme/product",
+    ],
+)
+def test_a_github_pull_request_is_looked_up_by_its_plain_name(monkeypatch, command, target):
+    calls = _record_lookups(monkeypatch)
+    assert dispatch(command.format(target=target)) is None
+    views = [c[:6] for c in calls if c[:3] == ["gh", "pr", "view"]]
+    assert views == [["gh", "pr", "view", "5", "--repo", "acme/product"]]
+
+
+@pytest.mark.parametrize("command", [TRIAGE_POST, READY_ADD])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "5 --repo example.invalid/acme/product",
+        "5 -Rexample.invalid/acme/product",
+        "5 --repo https://example.invalid/acme/product",
+        "5 --repo git@example.invalid:acme/product.git",
+        "5 --repo github.com.example.invalid/acme/product",
+        "5 --repo acme/..",
+        "https://example.invalid/acme/product/pull/5",
+        "HTTPS://example.invalid/acme/product/pull/5",
+        "https://github.com@example.invalid/acme/product/pull/5",
+        "https://example.invalid/acme/product/pull/5 --repo acme/product",
+    ],
+)
+def test_a_pull_request_on_another_host_is_not_looked_up(monkeypatch, command, target):
+    """The lookup runs before the command is approved, so it never sends what the command spells."""
+    calls = _record_lookups(monkeypatch)
+    reason = dispatch(command.format(target=target))
+    assert reason and ("could not be verified" in reason or "could not resolve the repository" in reason)
+    assert [c for c in calls if c[:3] == ["gh", "pr", "view"]] == []
+    assert not any("example.invalid" in arg for c in calls for arg in c)
+
+
+ISSUE_WRITE = "gh api {endpoint} -X PATCH -f body='Fixes a path traversal'"
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "looked_up"),
+    [
+        ("repos/acme/product/issues/5", "repos/acme/product/issues/5"),
+        ("/repos/acme/product/issues/5", "repos/acme/product/issues/5"),
+        ("'repos/{owner}/{repo}/issues/5'", "repos/{owner}/{repo}/issues/5"),
+    ],
+)
+def test_an_issue_edit_is_looked_up_by_its_plain_path(monkeypatch, endpoint, looked_up):
+    calls = []
+
+    def run(args, *_, **__):
+        calls.append(list(args))
+        return "false"
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    assert dispatch(ISSUE_WRITE.format(endpoint=endpoint)) is None
+    assert [c[2] for c in calls if c[:2] == ["gh", "api"]] == [looked_up]
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://example.invalid/notes/issues/1",
+        "https://api.github.com/repos/acme/product/issues/5",
+        "HTTPS://example.invalid/repos/acme/product/issues/5",
+        "//example.invalid/repos/acme/product/issues/5",
+        "repos/acme/product/issues/5?x=1",
+        "repos/acme/product%2Fextra/issues/5",
+        "repos/acme/./issues/5",
+        "repos/acme/product/issues/5/",
+        "repos/acme/product/extra/issues/5",
+        "repositories/42/issues/5",
+        "repos/acme/product/issues/notes",
+    ],
+)
+def test_no_other_issue_endpoint_is_requested(monkeypatch, endpoint):
+    """The lookup runs before the call is approved, so it never sends what the call spells."""
+    calls = []
+
+    def run(args, *_, **__):
+        calls.append(list(args))
+        return "false"
+
+    monkeypatch.setattr(agent_guard, "_run", run)
+    reason = dispatch(ISSUE_WRITE.format(endpoint=f"'{endpoint}'"))
+    assert reason and "security-language" in reason
+    assert [c for c in calls if c[:2] == ["gh", "api"]] == []
+
+
+def test_mark_ready_without_a_number_checks_the_current_pull_request(monkeypatch):
+    def handler(args):
+        if args[:3] == ["gh", "repo", "view"]:
+            return "o/r"
+        if args[:3] == ["gh", "pr", "view"] and "number" in args:
+            return "5"
+        return _mark_ready_handler("2")(args)
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch('gh pr edit --add-label "ready for maintainer review"')
+    assert reason and "awaiting approval" in reason
+
+
+@pytest.mark.parametrize("repo", ["", " --repo o/r"])
+def test_mark_ready_refuses_a_pull_request_it_cannot_name(monkeypatch, repo):
+    def handler(args):
+        return "o/r" if args[:3] == ["gh", "repo", "view"] else None
+
+    monkeypatch.setattr(agent_guard, "_run", fake_run(handler))
+    reason = dispatch(f'gh pr edit{repo} --add-label "ready for maintainer review"')
+    assert reason and "which pull request" in reason

@@ -1,0 +1,10 @@
+{
+  "skill_md": "skills/repo-hardening-guide/SKILL.md",
+  "step_heading": "## Golden rules",
+  "also_include_headings": [
+    "## Hard rules"
+  ],
+  "also_include": [
+    "skills/repo-hardening-guide/walk.md"
+  ]
+}

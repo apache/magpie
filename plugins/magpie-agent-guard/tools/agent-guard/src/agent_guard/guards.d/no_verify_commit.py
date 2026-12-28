@@ -33,15 +33,32 @@ The contract:
 
 This guard blocks ``--no-verify`` / ``-n`` (which skips the prek hooks — license
 headers, placeholders, lint, the validator) unless the maintainer overrides it.
+It reads the option in every spelling git accepts: among combined short flags
+(``-anm msg``) and shortened (``--no-verif``).
 """
 
 TRIGGERS = ["git:commit"]
 
 
+# ``git commit``'s short flags that take no value; any other letter ends the
+# flags in a combined word, since the rest of the word is that option's value.
+SHORT_FLAGS = "aeiopqsvz"
+
+
+def skips_hooks(tok):
+    """Whether the ``git commit`` word ``tok`` is ``--no-verify`` or ``-n``."""
+    if tok.startswith("--"):
+        # git completes a shortened option once no other one fits: --no-verb is --no-verbose.
+        return tok.startswith("--no-veri") and "--no-verify".startswith(tok)
+    if not tok.startswith("-"):
+        return False
+    return tok[1:].lstrip(SHORT_FLAGS).startswith("n")
+
+
 def guard(ctx):
     if ctx.git_subcommand() != "commit":
         return None
-    if not any(tok in ("--no-verify", "-n") for tok in ctx.argv):
+    if not any(skips_hooks(tok) for tok in ctx.argv):
         return None
     if ctx.override("MAGPIE_ALLOW_NO_VERIFY"):
         return None

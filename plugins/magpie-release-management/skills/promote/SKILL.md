@@ -140,8 +140,8 @@ denied credential or socket):
    `git-push-branch`, `git-pr-create`. Run the checks in the sandbox first
    with `vetted-op-checks` (`git-commit` refuses what they did not pass),
    and never hand those steps to the user as commands to paste.
-3. If none exists, do the rest of the work, give the user the one command to
-   run this time, and propose `/magpie-setup:upstream-fix` for it: a
+3. If none exists, do the rest, give the user the one full command and
+   how to run and check it, and propose `/magpie-setup:upstream-fix`: a
    closed-shape vetted operation (fixed argv, validated parameters, destination
    from the approved policy, no repository code or configuration steering it,
    behind a confirmation) or a documented in-sandbox route. Opening that PR
@@ -258,6 +258,10 @@ uv run --project <framework>/tools/release-config release-config preflight \
   --skill promote <version>-rc<N> [--rm <apache-id>] > <scratch>/promote-preflight.json
 ```
 
+Before emitting any `atr` command, give the RM the shipped [ATR client baseline check](../../atr-client-preflight.md) command with this saved pre-flight to run in their own terminal, on the machine where `atr` will run.
+Ask for its saved JSON; if the RM returns a checker result, surface its message and warnings, and stop on any blocker in that result.
+A Step 0 report without the checker result is not itself a blocker: the check is given to the RM before the first `atr` command is emitted.
+
 It covers the argument format, the required config keys (and `release_publish_command_template` when `release_dist_backend = self-hosted`),
 each convenience artefact's `version` against its `version_scheme`, and the PMC gate of Golden rule 5.
 Surface its `warnings` and carry on.
@@ -268,6 +272,7 @@ Then read what the tool cannot see:
 
 1. **Planning issue found and carries `vote-passed`.**
    Either `--planning-issue <url>` was passed or the skill can locate an open planning issue on `<upstream>` matching `<version>` in its title.
+   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Target URL not already populated.**
    For `svnpubsub` backend: attempt a non-mutating directory listing of `values.target_url`.
    A "does not exist" result (`svn: E200009`) is the normal starting state, not a blocker; promotion is what creates it.

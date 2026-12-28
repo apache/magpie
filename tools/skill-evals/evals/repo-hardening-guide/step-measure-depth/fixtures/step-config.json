@@ -1,0 +1,7 @@
+{
+  "skill_md": "skills/repo-hardening-guide/walk.md",
+  "step_heading": "## Explaining a measure",
+  "also_include": [
+    "skills/repo-hardening-guide/learn/glossary.md"
+  ]
+}

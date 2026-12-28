@@ -48,12 +48,22 @@ from a readable file, so this costs a legitimate post nothing.
 
 Discovered by
 the agent-guard PreToolUse dispatcher from a guards.d directory — see
-tools/agent-guard for the engine and the GuardContext API. Import-free:
-everything comes from ``ctx``.
+tools/agent-guard for the engine and the GuardContext API. Uses only ``ctx``
+and the stdlib.
 """
+
+import re
 
 TRIGGERS = ["gh", "vetted-op:pr-comment"]
 
+_URL_RE = re.compile(
+    r"https?://(?:www\.)?github\.com/([^/]+/[^/#?]+)/(?:pull|issues)/([0-9]+)(?:[/#?].*)?", re.IGNORECASE
+)
+# A repository as `--repo` takes it, on github.com only.
+_REPO_RE = re.compile(
+    r"(?:(?:https?://)?(?:www\.)?github\.com/)?([A-Za-z0-9_-]+/(?!\.{1,2}/?$)[A-Za-z0-9._-]+)/?",
+    re.IGNORECASE,
+)
 
 UNREADABLE = "\x00UNREADABLE_BODY_FILE\x00"
 # The markers triage's renderer writes, compared with all whitespace removed.
@@ -150,6 +160,25 @@ def guard(ctx):
     return _check_post(ctx, body, group, target, ctx.repo_flag(), is_pr_body_edit)
 
 
+def _lookup_target(target, repo_flag):
+    """The arguments that name ``target`` for the author lookup, or None.
+
+    The lookup runs before the command is approved, so a URL or a ``--repo``
+    value is never passed on as the command spells it: only a github.com
+    repository is looked up, by its plain ``owner/name``."""
+    repo = repo_flag[1] if repo_flag else None
+    if "://" in target:
+        # `gh` reads the repository from the URL, whatever `--repo` says.
+        url = _URL_RE.fullmatch(target)
+        if url is None:
+            return None
+        repo, target = url.groups()
+    if repo is None:
+        return [target]
+    named = _REPO_RE.fullmatch(repo)
+    return [target, "--repo", named.group(1)] if named else None
+
+
 def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
     if not _is_triage(body):
         return None
@@ -160,10 +189,9 @@ def _check_post(ctx, body, view, target, repo_flag, is_pr_body_edit):
     # Both channels share one rule: only the PR/issue author may be @-mentioned.
     # Resolve the author from the target PR/issue number.
     author = None
-    if target:
-        author = ctx.run(
-            ["gh", view, "view", target, *repo_flag, "--json", "author", "--jq", ".author.login"]
-        )
+    lookup = _lookup_target(target, repo_flag) if target else None
+    if lookup:
+        author = ctx.run(["gh", view, "view", *lookup, "--json", "author", "--jq", ".author.login"])
     surface = "folded triage note" if is_pr_body_edit else "triage comment"
     if not author:
         return (

@@ -51,13 +51,13 @@ package-lock.json
 .python-version
 
 # Skill / eval data fixtures that carry no licence header
-**/probe.txt
 **/SYNC_CHECK.txt
 
 # Body-field conformance cases: JSON Lines, one case object per line, which
 # has no comment syntax to carry a header. The contract and the runners that
 # read them carry the ASF/SPDX header.
 tools/body-field-contract/**/*.jsonl
+plugins/magpie-security-tools/tools/body-field-contract/**/*.jsonl
 
 # Eval run journals: append-only JSON Lines, one record per live run
 # (tools/skill-evals/README.md § Recording runs). JSON carries no comment

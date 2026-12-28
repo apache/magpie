@@ -213,7 +213,7 @@ harness-neutral when it is `agnostic` or supports two or more harnesses.
 | `mode:Mentoring` | Agentic Mentoring — teaching-register issue/PR interventions + good-first-issue authoring |
 | `mode:Drafting` | Agentic Drafting — agent-authored fix, human-reviewed PR |
 | `mode:Pairing` | Agentic Pairing — developer-side dev-cycle skills with mentorship intrinsic |
-| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped auto-merge (off until Triage/Mentoring/Drafting run 2 quarters) |
+| `mode:Autonomous` | Agentic Autonomous — narrowly-scoped fix-and-merge, every merge confirmed by a maintainer (off until Triage/Mentoring/Drafting/Pairing run 2 quarters) |
 | `mode:cross-cutting` | Spans multiple modes |
 | `mode:platform` | Substrate / infra — not a mode (sandbox, CI, validators) |
 
@@ -247,6 +247,7 @@ Capabilities for every skill currently in
 | `license-compliance-audit` | `capability:triage` |
 | `flaky-test-triage` | `capability:triage` |
 | `repo-hardening-audit` | `capability:triage` |
+| `repo-hardening-guide` | `capability:triage` *(walks a maintainer through the audit's findings by priority and proposes a disposition per measure; every change is handed to `repo-hardening-apply`)* |
 | `repo-hardening-apply` | `capability:fix` |
 | `reviewer-routing` | `capability:triage` *(scores the configured reviewer roster on area match, git-history familiarity, and open-review load; proposes a primary reviewer plus optional backup — read-only, propose-then-confirm)* |
 | `pr-management-merge-candidates` | `capability:triage` + `capability:review` *(screens the ready-for-review queue for trivial, all-gates-green PRs — triage; submits the maintainer's approve on per-PR confirmation — review)* |
@@ -407,7 +408,7 @@ or a contract-free mix of substrates (e.g. `tools/spec-inventory` is
 | [`tools/symlink-lint`](../tools/symlink-lint/) | `substrate:framework-dev` | Self-adoption symlink hygiene — rejects cyclic symlinks, misdirected skill relays (canonical/relay target-correctness), and incomplete self-adoption symlink sets |
 | [`tools/pilot-report-validator`](../tools/pilot-report-validator/) | `substrate:framework-dev` | Adopter pilot-report validator — required frontmatter keys, no unfilled placeholders, valid profile, and required body sections; counterpart to `spec-validator` for `docs/pilot-report-template.md` |
 | [`tools/skill-reconciler-diff`](../tools/skill-reconciler-diff/) | `substrate:framework-dev` | Deterministic structural diff between two skill trees — parses frontmatter, section headings, step inventory, placeholders, support files, and safety-baseline clauses into a JSON diff object for the `skill-reconciler` skill |
-| [`tools/vcs`](../tools/vcs/) | `contract:source-control` | Backend-dispatching implementation of the source-control (VCS) capability ([`tools/github/source-control.md`](../tools/github/source-control.md)); complete Git, Mercurial (Hg), Fossil, and Subversion (SVN) backends |
+| [`tools/vcs`](../tools/vcs/) | `contract:source-control` | Backend-dispatching implementation of the source-control (VCS) capability ([`tools/github/source-control.md`](../tools/github/source-control.md)); complete Git, Mercurial (Hg), Fossil, Subversion (SVN), and Jujutsu (jj) backends |
 | [`tools/sourcehut`](../tools/sourcehut/) | `contract:tracker` + `contract:source-control` + `contract:mail-archive` | SourceHut (sr.ht) forge bridge: todo.sr.ht, lists.sr.ht, builds.sr.ht, and git/hg repository reads |
 | [`tools/hook-manager`](../tools/hook-manager/) | `contract:hook-manager` | Contract for git-hook managers under the secure agent setup: the install-target and home rules, and the registry of adapters (including prek, overcommit, lefthook, captainhook and husky) that the hook-manager shim, the whole-user dispatcher and `sandbox-lint` are generated from |
 | [`tools/sbom-pipeline`](../tools/sbom-pipeline/) | `contract:sbom-pipeline` | Contract for SBOM generation in a project's build: the format, subject, component, assembly, reproducibility and distribution rules, the pipeline operations and conformance checks, and the per-ecosystem adapters (Maven, Gradle, JS, Python, Go, Rust; all planned) |

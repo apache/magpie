@@ -9,6 +9,7 @@
   - [Prerequisites](#prerequisites)
   - [How to use](#how-to-use)
   - [Commands](#commands)
+    - [`atr-client`](#atr-client)
     - [`rc-cut`](#rc-cut)
     - [`verify-rc`](#verify-rc)
     - [`vote-draft`](#vote-draft)
@@ -39,10 +40,11 @@ paste-ready command blocks, mail drafts, planning-issue comments;
 for `release-verify-rc` it also classifies the output of each check the voter ran,
 for `release-archive-sweep` it applies the retention rule, for `release-audit-report` it renders and validates the audit record,
 and for `release-keys-sync` it decides from [`release-verify list-keys`](../release-verify/README.md) output whether the RM's key is already in `KEYS`.
-The agent presents the output and keeps only the judgement; the release manager runs every command on their own machine.
+The agent presents the output and keeps only the judgement; the release manager runs every rendered release command on their own machine.
 
-**It runs nothing.**
-No command here invokes `git`, `gpg`, `svn`, `gh`, `aws` or `atr`, reads a key, sends mail, posts a comment, opens a PR, applies a label, casts a vote or touches the network.
+**It runs no release command.**
+No command here invokes `git`, `gpg`, `svn`, `gh`, `aws` or `atr`, reads a key, sends mail, posts a comment, opens a PR, applies a label or casts a vote.
+The one network read is `atr-client check`'s public GitHub compare request; it uses no ATR credential.
 A render that would emit something a skill must refuse (a `dist/release/` staging target, an MD5 or SHA-1 digest, an unconfigured backend)
 exits `2` with `{"ok": false, "refused": "<why>"}` instead of printing a block.
 
@@ -52,9 +54,9 @@ For an ASF project that records `project_stage: incubating` in `release-manageme
 ## Prerequisites
 
 - **Runtime:** Python 3.14+, stdlib only; run with `uv run --project <framework>/tools/release-management`.
-- **CLIs:** None. It reads files the agent saved: `release-config load` output, and text the release manager pasted back.
+- **CLIs:** `uv` for `atr-client check`'s tool-directory lookup; renders need none and read only files the agent saved.
 - **Credentials / auth:** None.
-- **Network:** None; it never opens a connection.
+- **Network:** only `atr-client check` reaches `api.github.com`; every render remains offline.
 
 ## How to use
 
@@ -71,20 +73,42 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
 `--framework` is the framework root, quoted into every `repro-archive` command a block carries;
 it defaults to the checkout the tool runs from, and a render that needs it refuses when neither is known.
-No rendered command carries a bare `<placeholder>` where the shell would read a redirect.
+Config-derived commands may use only the placeholders the renderer knows:
+`<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
+Release-specific values outside that set must already be concrete in the output of `release-config load`.
+The renderer refuses an unresolved token shaped like `<name>` in an artefact name, archive prefix, build or verification command, staging URL, or staging command; shell redirects with spaces such as `command < input > output` are unaffected.
+
+For a date-named multi-component wave, `release-build.md` may declare a
+`wave_tag` and a `release_components` list. The release identifier remains
+the ATR version and dist folder; the wave tag is the source ref; and every
+component supplies its own version, next free `rc_number`, and rendered
+`rc_tag`. With no wave fields, the renderer continues to use the single
+`<version>-<rcN>` tag exactly as before.
 
 ## Commands
+
+### `atr-client`
+
+| Command | Prints |
+|---|---|
+| `check --preflight F [--tools-dir D] [--receipt F]` | The installed uv tool receipt, canonical origin, commit and relationship to `values.atr_client_min_commit`: `ahead` / `identical` pass; `behind` / `diverged`, a missing client or receipt, a non-canonical or unverifiable receipt, an invalid baseline and compare HTTP 404/422 block. Network errors, timeouts, rate limits, server errors and other unavailable or inconclusive compares warn with a manual-check URL; an unset, empty or placeholder baseline skips explicitly. Receipt blockers include the force-upgrade command. The path overrides make receipt discovery injectable for deterministic tests. |
 
 ### `rc-cut`
 
 | Command | Prints |
 |---|---|
 | `tag-exists --refs <file> <version>-<rcN>` | `rc_tag_exists`: whether `refs/tags/<version>-<rcN>` is among the refs the `tags` read printed. Exact match only, so `rc1` is not found among `rc10`. An empty read is `false`; a read holding any line that is not a `refs/tags/` ref is `null`, with a `blocker`. |
-| `render --step 2` | Sections 1–4: signed tag and push, the source build (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one block per convenience artefact, one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
+| `render --step 2` | Sections 1–4: signed tag(s) and one push (the conventional RC tag, or the wave tag plus every component RC tag), the source build from the conventional/wave tag (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one build block per independently built convenience artefact (`build: source` entries are already produced by the project build and get no second build), one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
 | `render --step 2b [--skip-repro-check] [--epoch N]` | The reproducibility self-check: a detached worktree of the RC tag at `rebuild/src` where every build command runs, source lint, rebuild and `compare --require-identical`; one rebuild-and-compare block per convenience artefact by its own `reproducibility` mode, rendered with its own `version`; then the worktree's removal. Skipped when the source check is off and no artefact resolves to a mode other than `off`, or on `--skip-repro-check` unless `ci-automated` makes it mandatory. |
 | `render --step 2c` | The CI-signed trigger sequence and the trusted-hardware hand-off (`ci-automated` only). |
 | `render --step 3 [--asf-id ID]` | A leading `atr_project_check` when either backend is ATR, then backend-shaped `staging_commands` (`svnpubsub`, which requires `--asf-id`; `atr`, the Compose upload; `github-releases`, `s3`, `self-hosted`), the `atr_upload_commands` block when `vote_backend` is `atr` under another dist backend (never a Finish/publish), and each `registry-staging` artefact's `stage_command`, rendered with its own `version`. The text says to stop before all staging if the check fails; every project-bearing ATR command uses `atr_project`, or the `--project` slug when it is unset. |
 | `render --step 4 [--record F] [--self-check S] [--convenience-outcome NAME=RESULT …] [--run-url U] [--allow-unreviewed-archive [WHY]]` | The planning-issue comment: RC id, tag and staging URLs, artefacts, the reproducibility record parsed from what `repro-archive build` printed (first occurrence of each key; `sha512` only as 128 hex digits), convenience artefacts with their own outcome (`skipped` when their reproducibility is `off`, else `unreported`, unless given), the override line and the `rc-staging` label. `record_missing` names what the release manager has not pasted back yet, including `self_check` under `ci-automated`. |
+
+Run the entire Step 2 tag block in the release checkout. It compares local `HEAD` with
+the live tip of `metadata.release_branch` on `git_upstream_remote` (default `origin`).
+Set `release_branch_base` or pass `--release-branch` to `release-config load`.
+An unreadable or mismatched branch stops the block before signing. All tags in a wave
+use the same verified commit. If the block fails, stop before building.
 
 Custom builds print a reproducibility record after building: the tagged commit, epoch, SHA-512 checksum, and archive and repository SWHIDs.
 Rebuild blocks preserve shell comments and heredocs and stop if the checkout cannot be entered.
@@ -94,6 +118,7 @@ Refusals, in code rather than prose:
 
 - **`dist/release/`** — a `svnpubsub` staging URL is normalised (`//`, `.`, `..`) and refused unless it sits under `/repos/dist/dev/` (the promotion-path denylist).
 - **MD5 / SHA-1** — a `digest_set` naming either is refused, as is any digest other than `sha512` / `sha256`.
+- **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
 - **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).
@@ -169,6 +194,9 @@ The verdict and final render each check both electorates, distinct threads, proj
 
 `--preflight` is what `release-config preflight --skill prepare …` printed; `--load` what `release-config load --skill prepare …` printed;
 `--prs` what `gh pr list --json number,title,url,labels,mergedAt` printed.
+A `<word>` part of a `version_manifest_files` entry, as in `plugins/foo-<name>/plugin.json`, is any name within that one path segment:
+`versions` and `category-x` read every file on disk that such a `LOCAL` path stands for,
+and `next-dev-version`, `prep-pr`, `post-pr` and `archive-review` match the paths they are given against it.
 Formerly skill-local scripts: `prev-tag`, `category-x` and `next-dev-version` print what `prev_tag.py`, `category_x.py` and `next_dev_version.py` printed, and exit `2` with `{"error"}` on bad input.
 
 | Command | Prints |

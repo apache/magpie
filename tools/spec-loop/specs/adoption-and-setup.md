@@ -461,12 +461,12 @@ committed version with drift detection.
   its rules propose `/magpie-setup:upgrade` and never write the launcher;
   when the launcher is missing the pre-flight command cannot start at all,
   and the block's rules send the user to `/magpie-setup:upgrade` (#2477).
-  The shipped launcher is version 7 (`LAUNCHER_VERSION` in
+  The shipped launcher is version 8 (`LAUNCHER_VERSION` in
   `python_runtime.py`, kept equal to the script's
   `MAGPIE_PYTHON_LAUNCHER_VERSION` by a test): it asks uv with
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
-  installed (#2656).
+  installed (#2656); it resolves paths with the system's own `realpath`.
   Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
   it keeps every sandbox-writable directory on its list under the name it was given,
   prints no `pwd` error, and refuses with exit 2 when the launch directory itself does not resolve to an absolute path;
@@ -549,6 +549,8 @@ committed version with drift detection.
   them silently.
 - **One committed skill, no submodules, no vendored framework copies.**
   The snapshot lives in a gitignored `.apache-magpie/`.
+  The one committed skill, `magpie-setup`, is copied out of it as real files (`cp -RL`):
+  `skills/setup` is a symlink there, and a copied link would point at nothing (#3239).
 - **`.agents/skills/` is the canonical home** for framework-skill
   symlinks (the path shared by Codex, Cursor, Antigravity, Copilot, Pi, Goose, …);
   every other agent dir (`.claude/skills/`, `.github/skills/`, holdouts)
@@ -584,6 +586,10 @@ committed version with drift detection.
   upstream and compare it with the committed `commit` anchor: a moved
   tag stops them with both commits named, as `skill-sources` does for a
   trusted source; only a deliberate `bump-committed` re-pins.
+  A trusted source is fetched beside its live snapshot and swapped in only
+  when the check passes; after a failed check the live snapshot stays only
+  when the local lock records it as fetched and verified, and is unlinked
+  and removed otherwise.
   `method: local` is adopted with no drift (#1614), and a repo with no lock
   shows nothing.
   Any error is a silent no-op; the `check-upgrade.sh` command hook stays
@@ -631,6 +637,10 @@ committed version with drift detection.
   (the statusLine payload has no permission mode, and the status line runs
   outside the Bash sandbox, so `ps` can read it). A mode switched on
   in-session is not visible to it; the settings hook covers that.
+  Its dirty check runs `git status` under a configuration the script writes, holding only the settings that decide how files and the index are read.
+  It shows `?` instead of a clean tree when that check fails, or when the repository's own config names a filter command, `core.fsmonitor`, `core.hooksPath` or an include (#3384).
+  It copies a setting only when its whole value is letters and digits, and reads a key with an empty value as false, as git does (#3501).
+  The script takes its programs from fixed system and package-manager directories, and `magpie-python` from `~/.local/bin`, whatever `PATH` the session has; a missing program drops only its own segment (#3457).
 - **The session-start command hook runs only code the sandbox cannot
   rewrite** (#1791, #1794).
   `check-upgrade.sh` prints `Apache Magpie updated (<old> -> <new>)` (or a
@@ -656,6 +666,13 @@ committed version with drift detection.
   sits elsewhere (#1788), and drops a repository-level `core.hooksPath`
   pointing at the repo's own `.git/hooks` when the whole-user git-hook
   dispatcher is installed, only reporting any other value (#1792).
+- **A snapshot's source is checked before it is fetched or reused**
+  (`setup_preflight.snapshot_source`): `install` and `update` stop for a
+  confirmation when the committed lock's `url` is not the `apache/magpie`
+  repository or its release area, and never use a snapshot the repository
+  itself carries, or an existing one that is an `svn-zip` or lies outside a git repository. Before a floor command is
+  proposed, the pre-flight likewise checks which repository the name
+  `apache-magpie` is defined as.
 - **An `svn-zip` lock may carry `sha512:`** (#1596), the released zip's
   digest `locks.md` documents; `setup_preflight` accepts it only on
   `method: svn-zip`, rejects it on any other method and reports an empty
@@ -667,8 +684,8 @@ committed version with drift detection.
   A framework checkout or pinned snapshot gets exactly one Magpie-owned
   project hook, `.grok/hooks/magpie-agent-guard.json`, derived from
   `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, which starts
-  the guard as `PYTHONPATH=… magpie-python -m agent_guard --grok` and blocks
-  with exit 2 when the launcher is missing (#2488) or the engine exits with anything but 0 or 2 (#3106); a pinned snapshot uses
+  the staged guard engine that `current` names for Grok, never the checkout's own, as `magpie-python -m agent_guard --grok`, and blocks
+  with exit 2 when no copy is staged, the launcher is missing (#2488) or the engine exits with anything but 0 or 2 (#3106); a pinned snapshot uses
   the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json` instead.
 - **Staged guard engine on snapshot installs.** Every snapshot-install guard
   registration (the Claude Code `settings.local.json` hook, Codex, Copilot
@@ -708,6 +725,15 @@ committed version with drift detection.
   `verify` 8h.1 checks the wiring with `grok inspect --json`, warns on no
   guard or a duplicate one, and asks the operator for one allowed and one
   denied shell command as the live check.
+- **Kiro guard without a snapshot.** The Kiro hook
+  (`plugins/magpie-setup/templates/kiro-agent-guard-hook.json`, matcher
+  `shell`) has no snapshot version to match, so it loads the copy that
+  `~/.local/share/apache-magpie/kiro/agent-guard/current` names, staged by
+  `tools/agent-guard/stage-engine.sh kiro` from a clone of the release tag or
+  the SHA-512-verified source archive
+  (`docs/setup/staged-guard-engine.md#kiro-without-a-snapshot`);
+  `MAGPIE_AGENT_GUARD_SRC` overrides it; a missing launcher, no engine, or an
+  engine exit other than 0 or 2 blocks with exit 2 (#3087).
 - **Overrides are agent-readable Markdown** under
   `.apache-magpie-overrides/`, consulted at runtime and merged before
   default behaviour ([pairing/correctability is the model]).

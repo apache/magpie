@@ -285,6 +285,7 @@ same directory; the behaviour is unchanged.
   checkout — so only a reviewed, merged change widens what may be mentioned.
   For `pr-comment`, read the rendered file under the selected policy's workspace
   and check the author and allowlist against that policy's upstream.
+  The author is looked up on github.com only; a post that names another host is refused.
   For direct `gh` writes the target must be explicit and unambiguous (`--repo` in any spelling,
   including attached `-R`, and/or a PR or issue URL selector, all agreeing,
   or a plain `repos/OWNER/REPO/…` endpoint); arguments are parsed by flag
@@ -352,6 +353,12 @@ same directory; the behaviour is unchanged.
   `=` form, and CSV lists with or without double quotes) through
   `GuardContext.opts()`, so the ready label cannot slip past bundled with
   another label (#1525).
+  A `gh pr edit` without a number is checked on the current branch's pull request,
+  and refused when that cannot be found.
+  `gh issue edit --add-label`, which takes pull request numbers, and a `gh api` write
+  to `…/issues/<N>` or `…/issues/<N>/labels` are checked the same way; a number that is an issue passes.
+  A pull request URL names the repository, and a `--repo` that names another is refused.
+  Only a github.com repository is looked up; one on another host is refused.
 - **Triage writes its labels through `vetted-op-label`.**
   The ready, suspicious-changes and quality-violations labels are added and removed with the unprompted label dispatcher,
   which refuses guarded labels; when it is not installed or wired, or refuses a label as guarded,
@@ -442,6 +449,9 @@ same directory; the behaviour is unchanged.
   Stage-2 triviality screen on the fresh file list, and refuses when either
   regressed, the head moved, the diff was not viewed at that head this
   session, approvals are disabled, or the branch now conflicts.
+  Heads are compared as full SHAs; the approval names the viewed commit
+  (`commit_id`) and the printed default merge command pins it
+  (`--match-head-commit`).
   Gate G7 blocks on any request for changes that still stands; a later push
   does not dismiss it, only the reviewer can.
   An optional `approve_body` ends with the triage-style `<sub>` credit line
@@ -671,6 +681,10 @@ same directory; the behaviour is unchanged.
   with inline threads, pinned to the head it was drafted against
   (`commit_id`), and prints
   `gh api repos/<repo>/pulls/<N>/reviews -X POST --input <payload>` (#2355).
+- **A disclosure warning never reaches the pull request.**
+  When `pr-management-code-review` finds language that may disclose a vulnerability, the warning is for the maintainer only:
+  neither it nor the matched text goes into the review body or an inline comment, and `code-review render` has no option that would add it.
+  A pull request that looks like a fix for a vulnerability not announced yet stops the review with nothing posted, and goes to the project's security process (#3260).
 - **Adversarial second read in code review.** `pr-management-code-review`
   offers two paths at Step 5 of `review-flow.md`.
   The tool path — `with-reviewers:codex,copilot`, or a resolved

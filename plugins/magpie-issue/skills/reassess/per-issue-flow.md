@@ -107,15 +107,23 @@ control* substitutes that tool's working-tree-status binding.)
 For N > 5 candidates, the per-issue loop can fan out via read-only
 subagents. The pattern:
 
-1. **Orchestrator** spawns one subagent per candidate in a single
-   message, with the candidate's tracker key + the campaign scratch
-   path.
-2. Each **subagent** is read-only — it invokes
-   [`issue-reproducer`](../reproducer/SKILL.md) but does
-   **not** post anything, does not write outside its assigned
-   `<scratch>/<KEY>/` directory, and does not classify the nature
-   (that stays in the orchestrator's context).
-3. Each subagent returns:
+1. **Prepare.** The orchestrator spawns one subagent per candidate
+   in a single message, with the candidate's tracker key + the
+   campaign scratch path. Each **subagent** is read-only — it takes
+   [`issue-reproducer`](../reproducer/SKILL.md) up to and including
+   Step 5 and stops there. It runs no reproducer, does **not** post
+   anything, does not write outside its assigned `<scratch>/<KEY>/`
+   directory, and does not classify the nature (that stays in the
+   orchestrator's context). It returns the path and SHA-256 of each
+   file to run, the exact command, and the Step 5.5 callouts.
+2. **Confirm.** The orchestrator itself runs Step 5.5 with the
+   operator, reading each file from disk rather than from a
+   subagent's message. One prompt may cover several candidates only
+   when it shows every file verbatim with its command; the operator
+   can confirm some and decline others.
+3. **Run.** For the confirmed candidates only, subagents continue
+   from Step 6 with the confirmed SHA-256 and command.
+   Each returns:
    - The path to its evidence package.
    - The reproducer's `classification` and `runtime_ms`.
    - The reproducer's draft `nature`.
@@ -130,6 +138,8 @@ bulk-mode rules):
 - Subagents are read-only on the tracker. Even if a subagent's
   prompt accidentally suggests posting, it must refuse and surface
   the request to the orchestrator.
+- Subagents never run a reproducer or probe the operator has not
+  confirmed, and never ask for or assume that confirmation themselves.
 - Subagents do not classify the nature; the campaign-level view
   (cross-issue patterns) is what makes nature judgement stable.
 - The orchestrator runs Step 4–6 of `SKILL.md` (aggregation, report

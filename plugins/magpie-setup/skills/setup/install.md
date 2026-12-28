@@ -721,8 +721,8 @@ How it differs from a remote adoption:
    `.apache-magpie.lock`, and `.gitignore`.
 
 8. **Vetted operations from the checkout.** The skills start every vetted
-   operation from `~/.claude/magpie/vetted-ops` (and the batch-write lock from
-   `~/.claude/magpie/skill-lock`); on a marketplace install the
+   operation from `~/.claude/magpie/vetted-ops` (and older skills the batch-write
+   lock from `~/.claude/magpie/skill-lock`); on a marketplace install the
    `magpie-vetted-ops` plugin's session hook links them into the plugin
    cache. In the framework checkout they run from the checkout's own
    `tools/` instead, so a change to vetted-ops is what the next call runs.
@@ -740,9 +740,10 @@ How it differs from a remote adoption:
    and this code is the agent's to edit. So agent-guard asks before every
    launch through such a link, `vetted-op-read` included
    ([`agent-guard` → vetted-ops-source](../../../../tools/agent-guard/README.md#guards)),
-   and the plugin's hook leaves the link alone. `vetted-op-checks` runs
-   inside the sandbox and starts in-tree:
-   `uv run --project tools/vetted-ops vetted-op-checks …`.
+   and the plugin's hook leaves the link alone. `vetted-op-checks` and the
+   batch-write lock run inside the sandbox and start in-tree:
+   `uv run --project tools/vetted-ops vetted-op-checks …` and
+   `uvx --isolated --from tools/skill-lock skill-lock …`.
    [`setup verify` → 11b](verify.md#11b-vetted-ops-source) reports which
    source is in use.
 
@@ -814,8 +815,42 @@ The skill at this point can either:
   not yet exist.
 
 For a SUBSEQUENT adoption (committed lock present), skip the
-prompt entirely — re-use the method/url/ref from the
-committed lock.
+prompt — re-use the method/url/ref from the committed lock,
+once the check below has passed.
+
+### Check the source before fetching
+
+**With a committed lock, run this before Step 3 fetches anything
+or reuses a snapshot**:
+
+```bash
+PYTHONPATH=<trusted-installed-setup-package-parent> magpie-python -P -m setup_preflight.snapshot_source --project-root <repo-root>
+```
+
+The package is the installed `magpie-setup` plugin's own or the per-user
+checker's, never one inside the project, `<snapshot-dir>/` included.
+
+Exit `0` → go on. Exit `3` → stop at each finding:
+
+| `code` | What to do |
+|---|---|
+| `other-source` | Name the `url`, say that its skills become this agent's instructions, and fetch only after the user confirms that source in so many words. |
+| `bad-ref` | Stop. The lock has to be fixed first. |
+| `committed-snapshot` | Stop, and use nothing from `<snapshot-dir>/`: the repository supplied it, setup did not fetch it. Its maintainers remove it from the repository first. |
+| `unknown-snapshot` | Stop and report what git says; do not reuse the snapshot. |
+| `unchecked-snapshot` | Do not reuse it. Fetch the snapshot again beside it, verify it and swap it in, as [`update.md` Step 3](update.md#step-3--fetch-the-new-snapshot-beside-the-old-one) and Step 4 do. |
+
+Exit `2` → stop: the lock is missing or malformed. A package too old
+to have the module → [refresh it](update.md#refresh-the-pre-flight-checker)
+first. No package outside the project, as on a contributor's first
+snapshot install → show the user the lock's `method`, `url` and `ref`,
+and whether `git ls-files -- ':(icase).apache-magpie'` lists anything (then it is
+`committed-snapshot`), and go on only after they confirm the source.
+The lock is a committed file in whatever
+repository was opened, so the same boundary applies as for a
+marketplace ([`locks.md`](locks.md#url-is-a-security-boundary)).
+A FRESH run with a `from:` other than `apache/magpie` needs no
+second question: the user has just named it.
 
 ## Step 3 — Fetch the snapshot (if not already on disk)
 
@@ -842,7 +877,9 @@ clone fails with `operation not permitted`. Only the local
 propose a sandbox bypass to the operator before cloning.
 
 If `<snapshot-dir>/` already exists with content, skip the
-fetch — the recipe ran first and left the snapshot in place.
+fetch — the recipe ran first and left the snapshot in place —
+unless [the source check](#check-the-source-before-fetching)
+said not to reuse it.
 A skipped fetch still gets the anchor check: for `git-tag`
 (SUBSEQUENT), resolve the existing snapshot's commit
 (`git -C <snapshot-dir> rev-parse HEAD`) and compare it with the
@@ -876,7 +913,7 @@ logic for a *new* framework version.
 
    ```bash
    rm -rf .agents/skills/magpie-setup
-   cp -r .apache-magpie/skills/setup \
+   cp -RL .apache-magpie/skills/setup \
          .agents/skills/magpie-setup
    ```
 
@@ -1227,7 +1264,7 @@ fetched_at:       <ISO-8601 timestamp>
 ## Step 6b — Copy the vetted operations out of the snapshot
 
 The skills start every vetted operation from `~/.claude/magpie/vetted-ops`
-(and the batch-write lock from `~/.claude/magpie/skill-lock`). A marketplace
+(and older skills the batch-write lock from `~/.claude/magpie/skill-lock`). A marketplace
 install gets them from the `magpie-vetted-ops` plugin; a pinned snapshot
 carries them in `<snapshot-dir>/tools/`, which the agent can edit, and the
 dispatchers run outside the sandbox. So they run from a copy under
@@ -1245,9 +1282,10 @@ cp -R <snapshot-dir>/tools/skill-lock ~/.claude/magpie/skill-lock
 The copy is as trustworthy as the snapshot at the moment it is made: run it
 right after the fetch, before anything else has worked in the tree. The
 `magpie-vetted-ops` plugin's hook, if that plugin is also installed, leaves
-a real directory there alone. `vetted-op-checks` runs inside the sandbox and
-starts from the snapshot itself:
-`uv run --project <snapshot-dir>/tools/vetted-ops vetted-op-checks …`.
+a real directory there alone. `vetted-op-checks` and the batch-write lock run
+inside the sandbox and start from the snapshot itself:
+`uv run --project <snapshot-dir>/tools/vetted-ops vetted-op-checks …` and
+`uvx --isolated --from <snapshot-dir>/tools/skill-lock skill-lock …`.
 
 ## Step 7 — `.gitignore` entries (FRESH only)
 
@@ -1444,10 +1482,10 @@ list".
 If `<project-config>/skill-sources.md` (the adopter trust list)
 exists and lists any source, run the
 [`skill-sources`](skill-sources.md) sub-action now as a content
-pass: fetch + verify each trusted source into
+pass: fetch + verify each trusted source, swap what passed into
 `.apache-magpie-sources/<id>/`, write both source locks, and
 create the canonical + relay `magpie-<name>` symlinks for the
-skills each source `provides` — the same wiring Step 8 does for
+skills each such source `provides` — the same wiring Step 8 does for
 framework skills, just targeting the source snapshots. Nothing is
 fetched if the trust list is absent or empty (the common case);
 this step is then a no-op.
@@ -2182,13 +2220,13 @@ Four passes, in this order:
      trust decision in Codex.
 
    Follow the [Codex guard and vetted-operation install contract](https://magpie.apache.org/docs/adapters/harnesses/codex/#install) as well.
-   Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the checkout's engine.
+   Merge the native `PreToolUse` registration: in adopters, the `codex` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`, which loads the staged guard engine (staged first, as above); in local self-adoption, the framework's own `.codex/config.toml` entry, which loads the [copy the operator staged last](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#the-framework-checkout).
    Ask the operator to review the definition in `/hooks`; do not grant hook trust on their behalf.
    For marketplace installs use the `magpie-agent-guard` and `magpie-vetted-ops` plugins instead of adding a duplicate project hook.
    Vetted-operation native rules are rendered per machine from the installed stable path and reviewed before installation in user scope — only where the sandbox is configured; without it, skip them and let every vetted operation keep its prompt.
 
    For a marketplace-owned guard, omit the project hook and use `sandbox-lint --codex <repo-root>/.codex --guard-from-plugin`; verify plugin registration and trust separately in `/hooks`.
-   For a snapshot install, lint confirms that the hook loads the staged copy and that the copy for the snapshot's version exists; for the framework checkout, that the checkout's engine exists.
+   For a snapshot install, lint confirms that the hook loads the staged copy and that the copy for the snapshot's version exists; for the framework checkout, only that the hook loads the staged copy.
 
    Validate the merged result with `sandbox-lint --codex
    <repo-root>/.codex`. Both files are committed adopter
@@ -2215,7 +2253,8 @@ Four passes, in this order:
    For a framework checkout or pinned snapshot, install exactly one Magpie-owned project hook at
    `<repo-root>/.grok/hooks/magpie-agent-guard.json`.
    Create `.grok/hooks/` when absent, but never treat that directory as Magpie-owned and never modify or remove unrelated files already present there.
-   For a framework checkout, use the committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json` as is.
+   For a framework checkout, use the committed `plugins/magpie-setup/templates/grok-agent-guard-hook.json` as is;
+   it loads the engine the operator [stages for Grok](https://magpie.apache.org/docs/setup/staged-guard-engine/#the-framework-checkout) in their own terminal, and blocks until they do.
    For a pinned snapshot, write `{"hooks": {"PreToolUse": [<grok entry>]}}` with the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`,
    which loads the staged guard engine (staged first, as above) and never the snapshot's own engine.
 

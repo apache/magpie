@@ -5,6 +5,20 @@
 
 Each workflow secret belongs to the environment that gates its use, and unused organisation grants should be detached.
 
+## Why it matters
+
+**What it is.** Every secret a workflow uses is stored in the deployment environment of the job that uses it, not at repository level, and organisation secrets the repository does not use are detached.
+
+**What it protects.** Your secrets, from the workflows and branches that have no use for them.
+
+**If you skip it.** A repository secret is available to every workflow on every branch, so anyone who can push a branch, or get any workflow to run their code, can read it and send it away.
+
+**Before you turn it on.** The job that uses a secret must name its environment, so the workflow change and the settings change land together.
+Reusable workflows should declare and pass each secret explicitly rather than use `secrets: inherit`.
+An admin adds the environment copy, and deletes the repository copy only after each workflow that uses it has run once from the environment.
+
+## How it is checked
+
 - **GitHub API** Compare `secret-names` and `environment-secret-names` with the names referenced by each job and its selected environment.
   Ask an admin to confirm organisation grants that the repository lists cannot show.
 

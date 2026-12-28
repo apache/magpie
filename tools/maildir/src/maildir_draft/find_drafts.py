@@ -33,6 +33,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from maildir_draft.create_draft import read_subject
+from maildir_draft.read_archive import _header_text
+
 _REPLY_PREFIX = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.IGNORECASE)
 
 
@@ -89,7 +92,7 @@ def find_drafts(
             continue
         threading = _ids(msg.get("In-Reply-To")) | _ids(msg.get("References"))
         recipients = f"{msg.get('To', '')} {msg.get('Cc', '')}".lower()
-        msg_subject = str(msg.get("Subject", ""))
+        msg_subject = _header_text(msg, "Subject")
         matched = not any_criterion or (
             bool(wanted_ids & threading)
             or (wanted_subject is not None and wanted_subject in _normalise_subject(msg_subject))
@@ -125,11 +128,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Message-IDs of the thread, with or without <>; several per flag, and the flag repeats. "
         "Matches a message whose In-Reply-To or References names one.",
     )
-    parser.add_argument(
+    subject = parser.add_mutually_exclusive_group()
+    subject.add_argument(
         "--subject", default=None, help="Subject substring (reply prefixes and case ignored)."
     )
+    subject.add_argument("--subject-file", default=None, help="Path to a one-line file with that substring.")
     parser.add_argument("--to", default=None, help="Recipient address substring, matched against To and Cc.")
     args = parser.parse_args(argv)
+    if args.subject_file is not None:
+        try:
+            args.subject = read_subject(args.subject_file)
+        except (OSError, ValueError) as e:
+            parser.error(str(e))
 
     json.dump(
         find_drafts(args.maildir, message_ids=args.message_id, subject=args.subject, to=args.to),

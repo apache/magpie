@@ -19,7 +19,7 @@
 // type stripping); tools/agent-isolation/tests/test_pi_policy.py wraps it.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -111,6 +111,125 @@ test("native writes of agent and Pi configuration are refused", () => {
 	assert.ok(policy.writeDenied("~/.pi/agent/settings.json", cwd));
 	assert.ok(policy.writeDenied("~/.ssh/config", cwd));
 	assert.equal(policy.writeDenied("src/app.py", cwd), null);
+});
+
+test("Pi's stored provider credentials are not readable, and the rest of its directory is", () => {
+	assert.ok(policy.readDenied("~/.pi/agent/auth.json", cwd));
+	assert.ok(policy.readDenied(join(homedir(), ".pi", "agent", "auth.json"), cwd));
+	for (const root of ["~/.pi", "~/.pi/agent", "~/.pi/agent/auth.json"]) assert.ok(policy.treeDenied(root, cwd), root);
+	assert.ok(policy.sandboxConfig(cwd).filesystem.denyRead.includes(join(homedir(), ".pi", "agent", "auth.json")));
+	assert.equal(policy.readDenied("~/.pi/agent/settings.json", cwd), null);
+	assert.equal(policy.readDenied("~/.pi/agent/git/github.com/apache/magpie/README.md", cwd), null);
+	assert.equal(policy.treeDenied("~/.pi/agent/git", cwd), null);
+});
+
+/** A directory with the entries git recognises a git directory by. */
+function gitDirectory(path: string): string {
+	for (const dir of ["objects", "refs", "hooks"]) mkdirSync(join(path, dir), { recursive: true });
+	writeFileSync(join(path, "HEAD"), "ref: refs/heads/main\n");
+	return path;
+}
+
+test("native writes in a git directory are refused, the personal layer excepted", () => {
+	const ws = mkdtempSync(join(tmpdir(), "magpie-pi-git-"));
+	gitDirectory(join(ws, ".git"));
+	symlinkSync(join(ws, ".git"), join(ws, "link"));
+	for (const path of [
+		".git",
+		".git/config",
+		".git/config.worktree",
+		".git/hooks/pre-commit",
+		".git/info/attributes",
+		".git/modules/lib/config",
+		".git/worktrees/w/config.worktree",
+		".git/apache-magpie/../config",
+		".git/apache-magpie/nested/.git/config",
+		"vendor/lib/.git",
+		"vendor/lib/.git/hooks/post-checkout",
+		"link/config",
+	]) {
+		assert.match(policy.writeDenied(path, ws) ?? "", /git directory/, path);
+	}
+	for (const path of [".git/apache-magpie/user.md", ".git/info/exclude", ".gitignore", ".github/workflows/ci.yml", "src/git/config"]) {
+		assert.equal(policy.writeDenied(path, ws), null, path);
+	}
+	assert.ok(policy.writeDenied(".git/apache-magpie/tools/vetted-ops/config.toml", ws));
+	assert.equal(policy.readDenied(".git/config", ws), null);
+});
+
+test("a git directory kept elsewhere is recognised by its content", () => {
+	const root = mkdtempSync(join(tmpdir(), "magpie-pi-gitdir-"));
+	const store = gitDirectory(join(root, "store"));
+	const sub = gitDirectory(join(store, "modules", "lib"));
+	const admin = join(store, "worktrees", "ws");
+	const ws = join(root, "ws");
+	mkdirSync(admin, { recursive: true });
+	mkdirSync(ws);
+	writeFileSync(join(admin, "HEAD"), "ref: refs/heads/topic\n");
+	writeFileSync(join(admin, "commondir"), "../..\n");
+	writeFileSync(join(ws, ".git"), `gitdir: ${admin}\n`);
+	for (const path of [
+		join(ws, ".git"),
+		join(admin, "config.worktree"),
+		join(store, "config"),
+		join(store, "hooks", "pre-commit"),
+		join(sub, "config"),
+		join(sub, "hooks", "new", "file"),
+	]) {
+		assert.match(policy.writeDenied(path, ws) ?? "", /git directory/, path);
+	}
+	assert.equal(policy.writeDenied(join(store, "apache-magpie", "user.md"), ws), null);
+	assert.equal(policy.writeDenied(join(sub, "apache-magpie", "user.md"), ws), null);
+	assert.equal(policy.writeDenied(join(root, "notes.md"), ws), null);
+	// A linked worktree kept inside the bare repository is an ordinary working folder.
+	const inside = join(store, "main");
+	mkdirSync(inside);
+	writeFileSync(join(inside, ".git"), `gitdir: ${admin}\n`);
+	assert.equal(policy.writeDenied("src/app.py", inside), null);
+	assert.match(policy.writeDenied(".git", inside) ?? "", /git directory/);
+	assert.match(policy.writeDenied("config", store) ?? "", /git directory/);
+});
+
+const onMacOS = { skip: process.platform !== "darwin" };
+
+test("macOS's other spellings of a path are checked as the usual one", onMacOS, () => {
+	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "magpie-pi-alias-")));
+	mkdirSync(join(root, "secret"));
+	writeFileSync(join(root, "secret", "key"), "x");
+	writeFileSync(join(root, "open.txt"), "x");
+	const rules = new Policy({ permissions: { deny: [`Read(${root}/secret/**)`, "Edit(settings.json)"] } });
+	assert.ok(existsSync(`/System/Volumes/Data${root}`));
+	for (const prefix of ["/System/Volumes/Data", "/system/volumes/data", "/.nofollow", "/.nofollow/System/Volumes/Data"]) {
+		if (!existsSync(prefix + root)) continue; // `/.nofollow` depends on the macOS release
+		assert.ok(rules.readDenied(`${prefix}${root}/secret/key`, root), prefix);
+		assert.ok(rules.writeDenied(`${prefix}${root}/secret/new`, root), prefix);
+		assert.ok(rules.writeDenied(`${prefix}${root}/settings.json`, root), prefix);
+		assert.ok(rules.treeDenied(`${prefix}${root}`, root), prefix);
+		assert.equal(rules.readDenied(`${prefix}${root}/open.txt`, root), null, prefix);
+		assert.equal(candidates(`${prefix}${root}/open.txt`, root).at(-1), join(root, "open.txt"));
+	}
+	for (const above of ["/System", "/System/Volumes", "/System/Volumes/Data"]) assert.ok(rules.treeDenied(above, root), above);
+});
+
+test("a path that exists but cannot be resolved is refused", onMacOS, () => {
+	const root = mkdtempSync(join(tmpdir(), "magpie-pi-inode-"));
+	writeFileSync(join(root, "file"), "x");
+	const file = statSync(join(root, "file"));
+	const dir = statSync(root);
+	const byInode = `/.vol/${file.dev}/${file.ino}`;
+	assert.ok(existsSync(byInode));
+	assert.ok(policy.readDenied(byInode, root));
+	assert.ok(policy.writeDenied(byInode, root));
+	assert.ok(policy.treeDenied(`/.vol/${dir.dev}/${dir.ino}`, root));
+	assert.ok(policy.writeDenied(`/.vol/${dir.dev}/${dir.ino}/new`, root));
+});
+
+test("letter case and Unicode form do not matter where the filesystem ignores them", onMacOS, () => {
+	assert.ok(policy.writeDenied(".PI/settings.json", cwd));
+	assert.ok(policy.writeDenied(".claude/Settings.json", cwd));
+	assert.ok(policy.writeDenied("sub/.GIT/config", cwd));
+	assert.ok(pathMatches("//**/.env", "/x/.ENV", cwd));
+	assert.ok(pathMatches("/x/caf\u00e9/**", "/x/cafe\u0301/key", cwd));
 });
 
 test("a symlink cannot reach a denied path", () => {

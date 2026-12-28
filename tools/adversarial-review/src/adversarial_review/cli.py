@@ -300,7 +300,7 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     # and with the GIT_PINS no program --repo-dir's git config names runs.
     env = pinned_git_env(env)
     try:
-        cfg = config.resolve(Path(args.project_root))
+        cfg = config.resolve(Path(args.project_root), env)
         me = resolve_self(args.self_name, env)
         requested = _parse_reviewers(args.reviewers) if args.reviewers else list(cfg.reviewers)
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
@@ -384,7 +384,10 @@ def cmd_detect(args: argparse.Namespace, env: Mapping[str, str]) -> int:
 
 def main(argv: Sequence[str] | None = None, env: Mapping[str, str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    environ: Mapping[str, str] = os.environ if env is None else env
+    environ = dict(os.environ if env is None else env)
+    # The launcher points uv at a cache only this tool's own start may use. A
+    # reviewer CLI that runs uv must not write there.
+    environ.pop("UV_CACHE_DIR", None)
     if args.command == "detect":
         return cmd_detect(args, environ)
     if args.command == "run":

@@ -404,8 +404,9 @@ npm install -g --no-save @anthropic-ai/claude-code@latest
 # sandbox / permissions.deny / permissions.ask / allowedDomains
 # blocks into your tracker repo's `.claude/settings.json`.
 
-# 3. The clean-env wrapper. Source `agent-iso.sh` from your rc
-# file, optionally alias `claude=claude-iso`.
+# 3. The clean-env wrapper. Copy `agent-iso.sh` to
+# `~/.config/apache-magpie/`, source the copy from your rc file,
+# optionally alias `claude=claude-iso`.
 
 # 4. User-scope hooks. Copy `sandbox-bypass-warn.sh` and
 # `sandbox-status-line.sh` into `~/.claude/scripts/`, wire

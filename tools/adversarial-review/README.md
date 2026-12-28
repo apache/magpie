@@ -44,19 +44,24 @@ The package itself is stdlib-only.
 Always as one line, so the one sandbox exclusion matches:
 
 ```text
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review detect
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --base origin/main --title "<PR title>" --body-file <body.md>
-uvx --from ~/.claude/magpie/adversarial-review adversarial-review run --target pr:123 --repo owner/name
+~/.claude/magpie/adversarial-review/launcher/adversarial-review detect
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --base origin/main --title "<PR title>" --body-file <body.md>
+~/.claude/magpie/adversarial-review/launcher/adversarial-review run --target pr:123 --repo owner/name
 ```
 
 Spell the path exactly so, with the literal `~`: the agent-guard [`vetted-ops-spelling`](../agent-guard/README.md#guards) guard refuses an expanded home path or a checkout path.
-`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) points that path at the installed version every session, so the sandbox exclusion names a fixed path instead of a wildcard where the version sits.
+`~/.claude/magpie/adversarial-review` is a stable link: the plugin's `SessionStart` hook ([`hooks/link-stable-path.sh`](hooks/link-stable-path.sh)) advances it on upgrade and keeps it in place when a project loads an older version.
+The sandbox exclusion can therefore name a fixed path.
 A `*` there would also match spaces, letting a command with extra `uv` options spliced in at that position (`--with <any package>`, a second `--from`) run outside the sandbox.
 Other harnesses use the installed plugin directory, for example `~/.claude/plugins/cache/apache-magpie/magpie-adversarial-review/<version>/tools/adversarial-review`.
 
 With `--target pr:<N>`, pass `--repo` whenever `--repo-dir` is not a checkout of the PR's repository, such as an exported PR head: without it, `gh` infers the repository from the git remotes of `--repo-dir`, and an export has none.
 
 `run` reads the reviewer list from `adversarial-review.md` (`.apache-magpie-local/` first, then `.apache-magpie-overrides/`, under `--project-root`), or from `--reviewers codex,copilot`.
+A `.apache-magpie-local/adversarial-review.md` the repository tracks is an error: it is not your personal choice, and a project's reviewers belong in `.apache-magpie-overrides/`.
+The same holds for a Subversion working copy that versions it.
+So is one where git or Subversion fails to say whether it is tracked, such as in a repository git does not trust (`safe.directory`) or a working copy without `svn` on `PATH`.
+A file that neither a git repository nor a Subversion working copy holds is accepted; no other version control system is asked.
 The model running the harness is skipped; `--self none` turns that off.
 
 Each reviewer has 8 minutes by default (`timeout_minutes`), below the 10-minute cap harnesses put on one shell call, so the harness never kills the tool before the tool's own timeout does.
@@ -142,5 +147,5 @@ Reviewers can read files with their read-only tools, and that is the residual ri
 ## Sandbox
 
 The reviewer CLIs need network access and their own credentials (`~/.codex`, `~/.copilot`, `~/.gemini/antigravity-cli`, `~/.pi/agent`, `~/.grok`, `~/.config/goose`, `~/.claude`), which the reference sandbox denies.
-The single-line `uvx --from ~/.claude/magpie/adversarial-review adversarial-review …` form is what the sandbox exclusion names; `setup` installs it.
+The single-line `~/.claude/magpie/adversarial-review/launcher/adversarial-review …` form is what the sandbox exclusion names; `setup` installs it.
 The tool writes nothing to the repository: the brief and the schema live in a temporary directory that is removed afterwards.

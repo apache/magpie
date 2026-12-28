@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from setup_preflight import layers
+from setup_preflight import repo_hardening as rh
 from setup_preflight import repo_health_state as rhs
 
 NOW = datetime(2026, 12, 12, 15, 40, tzinfo=UTC)
@@ -518,3 +519,187 @@ def test_schedule_end_to_end(project: Path) -> None:
         True,
         rhs.DUE_INPUTS_CHANGED,
     )
+
+
+# --- the hardening guide block ----------------------------------------------------
+
+
+def _guide_block(**overrides: object) -> dict:
+    block: dict = {
+        "status": "paused",
+        "started_at": "2026-12-12T15:00:00Z",
+        "learning": {"depth": "targeted", "known_terms": ["sha-pinning"]},
+        "pointer": "memory",
+        "profile": "asf",
+        "project_type": "library",
+        "target_level": 3,
+        "review_policy": "rtc",
+        "audit_checked_at": "2026-12-12T15:30:00Z",
+        "plan": [
+            {"id": "H-BR-01", "level": 1, "status": "applied", "note": "done", "at": "2026-12-12T15:35:00Z"},
+            {"id": "H-CL-02", "level": 2, "status": "pending", "new": True},
+        ],
+        "later": ["H-RL-01"],
+    }
+    block.update(overrides)
+    return block
+
+
+def test_guide_absent_reads_none() -> None:
+    assert rhs.guide(rhs.empty_state()) is None
+
+
+def test_record_guide_roundtrip(tmp_path: Path) -> None:
+    state = rhs.record_guide(rhs.empty_state(), _guide_block(), NOW)
+    path = tmp_path / "state.json"
+    rhs.save_file(path, state)
+    loaded = rhs.guide(rhs.load_file(path))
+    assert loaded == {**_guide_block(), "updated_at": "2026-12-12T15:40:00Z"}
+
+
+def test_guide_rejects_unknown_status() -> None:
+    with pytest.raises(rhs.StateError, match=r"hardening_guide\.status"):
+        rhs.record_guide(rhs.empty_state(), _guide_block(status="dormant"), NOW)
+
+
+def test_guide_rejects_bad_item_status() -> None:
+    plan = [{"id": "H-BR-01", "level": 1, "status": "done"}]
+    with pytest.raises(rhs.StateError, match=r"hardening_guide\.plan"):
+        rhs.record_guide(rhs.empty_state(), _guide_block(plan=plan), NOW)
+
+
+def test_guide_rejects_unknown_key() -> None:
+    with pytest.raises(rhs.StateError, match="bogus"):
+        rhs.record_guide(rhs.empty_state(), _guide_block(bogus=1), NOW)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"learning": {"depth": "deep", "known_terms": []}},
+        {"learning": {"depth": "full", "known_terms": "x"}},
+        {"pointer": "cloud"},
+        {"target_level": 6},
+        {"target_level": True},
+        {"review_policy": "other"},
+        {"later": "H-RL-01"},
+        {"plan": [{"id": "H-X", "level": 9, "status": "pending"}]},
+        {"plan": [{"id": "H-X", "level": 1, "status": "pending", "new": "yes"}]},
+        {"plan": [{"id": "H-X", "level": 1, "status": "pending", "extra": 1}]},
+        {"plan": [{"id": "H-X", "level": 1, "status": "pending", "pinned": "yes"}]},
+        {"deferred": "H-RL-01"},
+        {"deferred": [1]},
+        {"step": 0},
+        {"step": 8},
+        {"step": True},
+        {"step": "3"},
+    ],
+)
+def test_guide_rejects_bad_values(overrides: dict) -> None:
+    with pytest.raises(rhs.StateError, match="hardening_guide"):
+        rhs.record_guide(rhs.empty_state(), _guide_block(**overrides), NOW)
+
+
+def test_guide_accepts_deferred_step_and_pinned() -> None:
+    plan = [{"id": "H-BR-08", "level": 5, "status": "pending", "pinned": True}]
+    block = _guide_block(plan=plan, deferred=["H-RL-01"], step=6)
+    state = rhs.record_guide(rhs.empty_state(), block, NOW)
+    assert rhs.guide(state) == {**block, "updated_at": "2026-12-12T15:40:00Z"}
+
+
+def test_guide_accepts_a_session_saved_before_the_audit() -> None:
+    block = _guide_block(
+        profile=None,
+        project_type=None,
+        target_level=None,
+        review_policy=None,
+        audit_checked_at=None,
+        plan=[],
+        later=[],
+        deferred=[],
+        pointer="unasked",
+        step=3,
+    )
+    state = rhs.record_guide(rhs.empty_state(), block, NOW)
+    saved = rhs.guide(state)
+    assert saved is not None
+    assert saved["plan"] == []
+
+
+def test_record_check_keeps_guide() -> None:
+    state = rhs.record_guide(rhs.empty_state(), _guide_block(), NOW)
+    updated = rhs.record_check(state, {"H-BR-01": "PASS"}, "2", FP, NOW)
+    assert rhs.guide(updated) == rhs.guide(state)
+
+
+def test_clear_guide_removes_block() -> None:
+    state = rhs.record_guide(rhs.empty_state(), _guide_block(), NOW)
+    cleared = rhs.clear_guide(state)
+    assert rhs.guide(cleared) is None
+    assert "hardening_guide" not in cleared
+    assert rhs.guide(state) is not None, "the input is not modified"
+
+
+def test_legacy_state_file_has_no_guide(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    rhs.save_file(path, _state(results={"H-BR-01": "PASS"}))
+    loaded = rhs.load_file(path)
+    assert rhs.guide(loaded) is None
+    rhs.save_file(path, loaded)
+    assert rhs.GUIDE_KEY not in rhs.load_file(path)
+
+
+@pytest.mark.parametrize("missing", ["plan", "status"])
+def test_guide_missing_required_key_is_an_error(missing: str) -> None:
+    block = _guide_block()
+    del block[missing]
+    state = {**rhs.empty_state(), "hardening_guide": block}
+    with pytest.raises(rhs.StateError, match=missing):
+        rhs.validate_guide(block)
+    with pytest.raises(rhs.StateError, match=missing):
+        rhs.guide(state)
+
+
+def _future_guide_file(project: Path) -> Path:
+    path = rhs.state_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    block = _guide_block(future_key=1, plan=[{"id": "H-BR-01", "level": 1, "status": "pending", "later": 2}])
+    state = {**_state(results={"H-BR-01": "GAP"}), "hardening_guide": block}
+    path.write_text(json.dumps(state), encoding="utf-8")
+    return path
+
+
+def test_an_unknown_guide_key_does_not_stop_load_record_check_or_save(project: Path) -> None:
+    _future_guide_file(project)
+    state = rhs.load(project)
+    updated = rhs.record_check(state, {"H-BR-01": "PASS"}, "2", FP, NOW)
+    rhs.save(project, updated)
+    reloaded = rhs.load(project)
+    assert reloaded["hardening"]["results"] == {"H-BR-01": "PASS"}
+    assert reloaded["hardening_guide"]["future_key"] == 1, "the guide block is kept as it was"
+    with pytest.raises(rhs.StateError, match="future_key"):
+        rhs.guide(reloaded)
+
+
+def test_an_unknown_guide_key_does_not_make_the_check_unreadable_when_due(project: Path) -> None:
+    overrides = project / ".apache-magpie-overrides"
+    overrides.mkdir(exist_ok=True)
+    (overrides / "repo-health-config.md").write_text(
+        "# Repo health\n\n```yaml\nrepo_health:\n  hardening:\n    check_interval_days: 28\n```\n",
+        encoding="utf-8",
+    )
+    _future_guide_file(project)
+    facts = rh.due(project, NOW)
+    assert facts is not None
+    assert facts["reason"] != rh.DUE_STATE_UNREADABLE
+
+
+def test_clear_guide_drops_a_malformed_block() -> None:
+    state = {**rhs.empty_state(), "hardening_guide": {"status": "dormant"}, "other": {"kept": True}}
+    cleared = rhs.clear_guide(rhs.validate(state))
+    assert "hardening_guide" not in cleared and cleared["other"] == {"kept": True}
+
+
+def test_a_guide_block_that_is_not_an_object_still_fails_load() -> None:
+    with pytest.raises(rhs.StateError, match="not an object"):
+        rhs.validate({**rhs.empty_state(), "hardening_guide": []})

@@ -71,8 +71,9 @@ The pattern is `/plugin install magpie-<family>@apache-magpie`.
 `magpie-security-tools` carries the framework tools the family skills run (`<framework>/tools/<tool>`); every family that runs one needs it, whatever its name says. Confirm what
 landed with `/plugin`.
 
-To track a released version instead of `main`, add the marketplace from a tag:
-`/plugin marketplace add apache/magpie@0.2.0`.
+To follow releases instead of `main`, add the marketplace at a release ref:
+`/plugin marketplace add apache/magpie@stable`.
+The refs, and when each one exists, are in [Stable and development channels](marketplace.md#stable-and-development-channels).
 
 **Turn auto-update on — it is off by default here.** Claude Code enables
 auto-update for its own official marketplaces, but *third-party* marketplaces,
@@ -113,7 +114,7 @@ the rest in plain language and the setup skill runs the installs for you:
 
 > install the Magpie families for PR review and release management
 
-or call it by name — `/magpie-setup:install`. Both take you through the same
+or call it by name — `/magpie-setup:setup install`. Both take you through the same
 picker and the same install. The commands above are the bootstrap, needed only
 because nothing is installed yet to hear the request.
 
@@ -158,7 +159,7 @@ Grok Build reads Claude-compatible marketplaces, plugins, and hooks.
 When `magpie-agent-guard` is installed from the Apache Magpie marketplace, Grok can use the plugin's bundled `PreToolUse` hook and executable directly.
 Do not create an `.apache-magpie/` snapshot or a second project hook merely to reach the marketplace-installed guard.
 
-The plugin hook uses the existing `Bash` matcher.
+Grok uses the plugin's `Bash` hook entry.
 The shared dispatcher selects the Grok adapter automatically from Grok's camelCase hook payload shape.
 
 Verify the loaded hook with:

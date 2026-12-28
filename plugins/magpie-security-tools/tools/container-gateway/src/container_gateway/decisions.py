@@ -38,6 +38,7 @@ generic ``malformed`` reason rather than ever raising into the relay.
 """
 
 import json as _json
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -52,6 +53,7 @@ from .policy import (
     PolicyContext,
     apply_create_rewrites,
     check_create,
+    check_endpoint_settings,
     check_exec_create,
     check_network_create,
     check_update,
@@ -178,7 +180,6 @@ _BUILD_ALLOWED_PARAMS = frozenset(
         "excludes",
         "forceCompressionFormat",
         "forcerm",
-        "from",
         "httpproxy",
         "identitylabel",
         "idmappingoptions",
@@ -190,7 +191,6 @@ _BUILD_ALLOWED_PARAMS = frozenset(
         "labels",
         "layerlabels",
         "layers",
-        "manifest",
         "memory",
         "memswap",
         "nocache",
@@ -210,14 +210,15 @@ _BUILD_ALLOWED_PARAMS = frozenset(
         "skipunusedstages",
         "squash",
         "squashlayers",
-        "t",
-        "tag",
         "target",
         "timestamp",
         "unsetlabel",
         "version",
     )
 )
+
+# Build parameters whose value is an image name (see ``_image_name_deny``).
+_BUILD_IMAGE_NAME_PARAMS = frozenset({"from", "manifest", "t", "tag"})
 
 # Refused by name, with the reason the client sees. Each is refused only
 # when it carries a value: both CLIs send some of these empty on every
@@ -330,12 +331,41 @@ _BUILD_OUTPUT_FS_TYPES = frozenset({"local", "tar"})
 # `-o <path>` behaves this way), so it is refused independent of the type.
 _BUILD_OUTPUT_DEST_KEYS = frozenset({"dest", "output"})
 
+# An attribute name in the comma form (`type=image,oci-mediatypes=true`).
+_OUTPUT_ATTR_RE = re.compile(r"[a-z0-9][a-z0-9._-]*")
+
 # A bare `output` value that names a place on the host rather than an image.
 # podman puts the *image name* in `output` on every `podman build -t x`, so a
 # bare value is refused only when it is path-shaped: absolute, home- or
 # dot-relative, a Windows path, or `-` (stdout). An image reference can carry
 # slashes (`quay.io/me/img`) but never starts with one.
 _BUILD_OUTPUT_PATH_PREFIXES = ("/", "~", ".", "\\")
+
+# A plain image name: `[host[:port]/]path[:tag][@digest]`.
+_NAME_PART = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+_IMAGE_NAME_RE = re.compile(
+    rf"{_NAME_PART}(?::[0-9]+(?=/))?(?:/{_NAME_PART})*"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@[A-Za-z][A-Za-z0-9+._-]*:[0-9A-Fa-f]{32,})?"
+)
+
+# containers/image's transports: podman reads `<transport>:<rest>` as a place
+# to store or load the image rather than as a name and a tag. `docker` is not
+# listed: that transport needs a `//`, which no image name has, and
+# `docker:27` is an ordinary name.
+_IMAGE_TRANSPORTS = frozenset(
+    {
+        "atomic",
+        "containers-storage",
+        "dir",
+        "docker-archive",
+        "docker-daemon",
+        "oci",
+        "oci-archive",
+        "ostree",
+        "sif",
+        "tarball",
+    }
+)
 
 # The query parameters of an image pull / import / load: allow-lists, like
 # the build query's, compared casefolded (podman reads names in any case).
@@ -391,6 +421,15 @@ def _path_is_malformed(path: str) -> bool:
 
 def _is_empty_value(value: str) -> bool:
     return value.strip().casefold() in _EMPTY_QUERY_VALUES
+
+
+def _image_name_deny(param: str, value: str) -> Deny | None:
+    """Refuse a build value that is not a plain image name (an empty one asks for nothing)."""
+    if not value:
+        return None
+    if _IMAGE_NAME_RE.fullmatch(value) and value.split(":", 1)[0].casefold() not in _IMAGE_TRANSPORTS:
+        return None
+    return Deny(f"denied-build-parameter: {param}={value} is not a plain image name")
 
 
 def _nsoptions_deny(raw: str) -> Deny | None:
@@ -470,6 +509,32 @@ def _build_contexts_deny(raw: str) -> Deny | None:
             # podman uploads a local `--build-context` inside the build
             # tarball and never names one here.
             return Deny(f"denied-build-parameter: build context {name} from a host path is refused")
+        image_denied = _image_name_deny(f"build context {name}", str(entry.get("Value") or ""))
+        if image_denied is not None:
+            return image_denied
+    return None
+
+
+def _dockerfile_deny(raw: str) -> Deny | None:
+    """Refuse a ``dockerfile`` that is not a path inside the build context.
+
+    Docker takes one plain path; podman takes a JSON array of them, or the
+    value as it is when it is not one. Both readings are checked.
+    """
+    paths = [raw]
+    if raw.strip().startswith("["):
+        parsed, malformed = _json_param("dockerfile", raw)
+        if malformed is not None:
+            return malformed
+        if not all(isinstance(item, str) for item in parsed):
+            return Deny("malformed: build dockerfile entries must be strings")
+        paths.extend(parsed)
+    for path in paths:
+        parts = path.replace("\\", "/").split("/")
+        if ".." in parts or (len(parts) > 1 and not parts[0]):
+            return Deny(
+                f"denied-build-parameter: the dockerfile {path} must be a relative path inside the build context"
+            )
     return None
 
 
@@ -517,9 +582,9 @@ def _build_output_deny(value: str) -> Deny | None:
     all. Any other attribute (``name``, ``push``, ``compression``,
     ``oci-mediatypes``, ...) alongside a safe type such as ``image`` or
     ``registry`` is a normal ``buildx`` invocation and is allowed. A bare
-    value is podman's image name on every ``podman build -t x`` and is
-    refused only when it is path-shaped (see
-    ``_BUILD_OUTPUT_PATH_PREFIXES``).
+    value is podman's image name on every ``podman build -t x`` and must be
+    a plain one (see ``_image_name_deny``), so a path-shaped value (see
+    ``_BUILD_OUTPUT_PATH_PREFIXES``) is refused.
     """
     if _is_empty_value(value):
         return None
@@ -556,7 +621,7 @@ def _build_output_deny(value: str) -> Deny | None:
     if "=" not in stripped:
         if stripped == "-" or stripped.startswith(_BUILD_OUTPUT_PATH_PREFIXES):
             return refused
-        return None
+        return _image_name_deny("output", value)
     seen_type = ""
     attr_keys = set()
     for directive in stripped.split(","):
@@ -565,7 +630,7 @@ def _build_output_deny(value: str) -> Deny | None:
             continue
         name, sep, attr_value = item.partition("=")
         key = name.strip().casefold()
-        if not sep or not key:
+        if not sep or not _OUTPUT_ATTR_RE.fullmatch(key):
             return refused
         if key == "type":
             seen_type = attr_value.strip().casefold()
@@ -607,6 +672,12 @@ def _build_query_deny(query: dict[str, list[str]]) -> Deny | None:
                 if denial is not None:
                     return denial
             continue
+        if casefolded in _BUILD_IMAGE_NAME_PARAMS:
+            for value in values:
+                denial = _image_name_deny(key, value)
+                if denial is not None:
+                    return denial
+            continue
         if casefolded == "isolation":
             for value in values:
                 if value.casefold() not in _BUILD_ISOLATION_ALLOWED:
@@ -617,6 +688,12 @@ def _build_query_deny(query: dict[str, list[str]]) -> Deny | None:
         if casefolded == "idmappingoptions":
             for value in values:
                 denial = _idmapping_deny(value)
+                if denial is not None:
+                    return denial
+            continue
+        if casefolded == "dockerfile":
+            for value in values:
+                denial = _dockerfile_deny(value)
                 if denial is not None:
                     return denial
             continue
@@ -775,6 +852,10 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
     for name in req.query:
         if name.casefold() in _DENIED_QUERY_PARAMS:
             return Deny(f"denied-query: {name} is not available through the gateway")
+    if key == (Family.PODS, "prune"):
+        # podman takes no filters on this call, so it cannot be limited to
+        # the project the way the other prunes are.
+        return Deny("denied-endpoint: pod prune cannot be limited to this project; remove pods by name")
     query_denied = query_violation(req.query, _SINGLE_VALUE_QUERY_PARAMS)
     if query_denied is not None:
         return query_denied
@@ -822,10 +903,20 @@ def _decide(req: Request, ctx: PolicyContext) -> Allow | Deny:
         update_denied = check_update(req.body)
         if update_denied is not None:
             return update_denied
+    if key == (Family.NETWORKS, "connect") and isinstance(req.body, dict):
+        for field, settings in req.body.items():
+            if str(field).casefold() == "endpointconfig":
+                endpoint_denied = check_endpoint_settings(settings, "EndpointConfig")
+                if endpoint_denied is not None:
+                    return endpoint_denied
     if r.family is Family.BUILD:
         build_denied = _build_query_deny(req.query)
         if build_denied is not None:
             return build_denied
+        if ctx.egress_mode == "require":
+            # The daemon fetches what a Dockerfile names (`ADD <url>`) itself,
+            # and the Dockerfile sits in the context, which is not read here.
+            return Deny("egress-required: a build cannot be held to the egress gateway; pull a built image")
         _ensure_build_network(req.query)
         label_denied = _label_build(req, ctx, libpod=r.libpod)
         if label_denied is not None:

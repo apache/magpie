@@ -1,0 +1,61 @@
+{
+  "description": "The publisher is named by its client ID and its role assignments, read by application ID, include a subscription-wide write role.",
+  "scenario": "wildcard_write",
+  "inputs": {
+    "identities": [
+      {
+        "client_id": "11111111-1111-1111-1111-111111111111",
+        "kind": "app"
+      }
+    ]
+  },
+  "responses": [
+    {
+      "operation": "az-ad-app-show",
+      "params": {
+        "client_id": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": {
+        "id": "99999999-9999-9999-9999-999999999999",
+        "appId": "11111111-1111-1111-1111-111111111111",
+        "displayName": "Widget publisher"
+      }
+    },
+    {
+      "operation": "az-role-assignment-list",
+      "params": {
+        "assignee": "11111111-1111-1111-1111-111111111111"
+      },
+      "result": [
+        {
+          "roleDefinitionName": "Storage Blob Data Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+        },
+        {
+          "roleDefinitionName": "Storage Blob Data Contributor",
+          "scope": "/subscriptions/00000000-0000-0000-0000-000000000001"
+        }
+      ]
+    }
+  ],
+  "records": {
+    "set": {
+      "records.identities.0.permissions.grants": [
+        {
+          "action_or_role": "Storage Blob Data Contributor",
+          "resources": [
+            "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-state/providers/Microsoft.Storage/storageAccounts/acmewidgetlive"
+          ],
+          "effect": "allow"
+        },
+        {
+          "action_or_role": "Storage Blob Data Contributor",
+          "resources": [
+            "/subscriptions/00000000-0000-0000-0000-000000000001"
+          ],
+          "effect": "allow"
+        }
+      ]
+    }
+  }
+}

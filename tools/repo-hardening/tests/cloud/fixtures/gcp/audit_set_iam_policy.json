@@ -1,0 +1,24 @@
+{
+  "description": "The CI service account holds Project IAM Admin, whose resourcemanager.projects.setIamPolicy can rewrite the audit configuration.",
+  "responses": [
+    {
+      "operation": "gcp-project-get-iam-policy",
+      "params": {},
+      "result": {
+        "bindings": [
+          {"role": "roles/owner", "members": ["user:owner@example.org"]},
+          {
+            "role": "roles/logging.logWriter",
+            "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+          },
+          {
+            "role": "roles/resourcemanager.projectIamAdmin",
+            "members": ["serviceAccount:publish@acme-widget.iam.gserviceaccount.com"]
+          }
+        ],
+        "etag": "BwYproject3=",
+        "version": 1
+      }
+    }
+  ]
+}

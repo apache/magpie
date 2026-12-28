@@ -18,9 +18,9 @@
 
 # Apache Magpie — reproducer evidence-package layout
 
-Directory layout used by [`issue-reproducer`](../skills/issue-reproducer/SKILL.md)
+Directory layout used by [`issue-reproducer`](../plugins/magpie-issue/skills/reproducer/SKILL.md)
 when writing per-issue evidence packages, and consumed by
-[`issue-reassess-stats`](../skills/issue-reassess-stats/SKILL.md)
+[`issue-reassess-stats`](../plugins/magpie-issue/skills/reassess-stats/SKILL.md)
 for campaign-level aggregation.
 
 ## Campaign directory layout
@@ -48,7 +48,7 @@ Substitute:
 
 ## Optional probe files
 
-When a [cross-family probe](../skills/issue-reproducer/probe-templates.md)
+When a [cross-family probe](../plugins/magpie-issue/skills/reproducer/probe-templates.md)
 was run alongside the reproducer, also persist:
 
 ```text
@@ -80,5 +80,5 @@ introduces moving targets.
   reproducer is executed.
 - [`reassess-pool-defaults.md`](reassess-pool-defaults.md) — named
   pools that surface candidates for evidence packages.
-- [`issue-reproducer/verdict-composition.md`](../skills/issue-reproducer/verdict-composition.md) —
+- [`issue-reproducer/verdict-composition.md`](../plugins/magpie-issue/skills/reproducer/verdict-composition.md) —
   the `verdict.json` schema.

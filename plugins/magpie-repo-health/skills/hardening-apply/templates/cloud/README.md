@@ -5,6 +5,7 @@
 
 Starting points for the cloud resources CI depends on, as Terraform or OpenTofu code,
 for the configuration-as-code measures H-CL-09 to H-CL-12 and the trust measures H-CL-01 to H-CL-08.
+The audit-logging measures H-CL-13 to H-CL-15 have no template here: `repo-hardening-apply-cloud` drafts them into the access layer from the [provider recipes](../../recipes/cloud/).
 Magpie drafts from these templates and never runs `plan` or `apply`.
 
 ## Layout

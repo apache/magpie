@@ -848,7 +848,6 @@ def _render(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         )
     elif pr.mergeable == "UNKNOWN":
         conflict = "GitHub has not yet computed whether this branch merges cleanly with its base."
-    security_note = Path(args.security_note).read_text(encoding="utf-8") if args.security_note else None
     text = review_body.compose(
         summary=summary,
         findings=findings,
@@ -856,7 +855,6 @@ def _render(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         footer_text=footer_text,
         reviewers=suggested,
         conflict_note=conflict,
-        security_note=security_note,
     )
     args.out_dir.mkdir(parents=True, exist_ok=True)
     body_file = args.out_dir / f"review-body-{args.pr}.md"
@@ -1113,7 +1111,6 @@ def add_parsers(sub: Any) -> None:
     )
     ren.add_argument("--inline", choices=("on", "off"), default="on")
     ren.add_argument("--reviewers", default=None, help="the reviewers command's output")
-    ren.add_argument("--security-note", default=None)
     ren.add_argument("--permission", type=_permission_arg, default=None)
     ren.add_argument(
         "--auto-merge",

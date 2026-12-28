@@ -129,7 +129,8 @@ def without_git_variables(env: Mapping[str, str]) -> dict[str, str]:
 #: Configuration every git run under the tool's environment gets over the
 #: repository's own, the tool's and the reviewers' alike: no program the
 #: config names runs (fsmonitor, hooks, an ssh command), only the https and
-#: ssh transports are allowed, and submodules are not recursed into.
+#: ssh transports are allowed, submodules are not recursed into, and a diff
+#: shows a changed submodule as its old and new commit.
 GIT_PINS = (
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
@@ -138,6 +139,7 @@ GIT_PINS = (
     ("protocol.https.allow", "always"),
     ("protocol.ssh.allow", "always"),
     ("submodule.recurse", "false"),
+    ("diff.submodule", "short"),
 )
 
 
@@ -194,7 +196,12 @@ def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = N
     if not base or base.startswith("-"):
         raise InputError(f"--base {base!r}: expected a ref, not an option")
     return _run(
-        "git", repo_dir, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", f"{base}...HEAD"], env
+        "git",
+        repo_dir,
+        # --submodule=short: git does not pass the two flags before it on to
+        # the diff it would otherwise run inside a changed submodule.
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", f"{base}...HEAD"],
+        env,
     )
 
 

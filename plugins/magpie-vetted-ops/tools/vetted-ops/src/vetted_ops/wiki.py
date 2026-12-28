@@ -240,6 +240,26 @@ def user_env(environ: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def clone_parent() -> Path:
+    """The directory temporary clones are made in, created on first use.
+
+    Beside the launcher's protected uv cache, not in the temporary directory:
+    git reads the clone's own configuration while it runs here, outside the
+    sandbox, so the clone lives where sandboxed commands cannot write.
+    """
+    parent = account_home() / ".local" / "share" / "apache-magpie" / "vetted-ops" / "clones"
+    try:
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        found = os.lstat(parent)
+    except OSError as exc:
+        raise ProcedureRefused(f"cannot create {str(parent)!r} for the clone: {exc.strerror}") from None
+    if not stat.S_ISDIR(found.st_mode) or (os.name == "posix" and found.st_uid != os.getuid()):
+        raise ProcedureRefused(f"{str(parent)!r} is not a directory of yours")
+    if os.name == "posix" and found.st_mode & 0o022:
+        raise ProcedureRefused(f"{str(parent)!r} is writable by other accounts; run chmod 700 on it")
+    return parent
+
+
 def isolated_env(environ: dict[str, str] | None = None, transport: str = "ssh") -> dict[str, str]:
     """As :func:`user_env`, with no system or global configuration read at all, and one transport."""
     env = user_env(environ)
@@ -276,7 +296,7 @@ class WikiRunner:
     operation — reachable through ``vetted-op-read`` — cannot add, commit or
     push even if its procedure tried to, nor run ``gh`` at all: the store check
     (:meth:`check_store`) is reachable only from the write path. The runner owns a fresh temporary
-    directory (mode 0700, from ``tempfile.mkdtemp``); the clone goes in its
+    directory (mode 0700, made by ``tempfile.mkdtemp`` in :func:`clone_parent`); the clone goes in its
     ``wiki`` subdirectory, and every git command after the clone runs there.
     """
 
@@ -301,7 +321,7 @@ class WikiRunner:
         self.dry_run = dry_run
         self._exec = exec_fn or subprocess_exec
         self._out = out
-        self.root = Path(tempfile.mkdtemp(prefix="vetted-ops-wiki-"))
+        self.root = Path(tempfile.mkdtemp(prefix="wiki-", dir=clone_parent()))
         self.clone_dir = self.root / "wiki"
         #: Every call that passed the checks, in order, as (kind, argv).
         self.calls: list[tuple[str, list[str]]] = []

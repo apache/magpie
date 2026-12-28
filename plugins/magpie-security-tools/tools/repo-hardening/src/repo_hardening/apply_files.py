@@ -129,8 +129,16 @@ _PLAIN_SHELLS = frozenset({"", "bash", "sh"})
 # -- the checkout with pending edits -------------------------------------------------
 
 
+def _is_crlf(text: str) -> bool:
+    """Whether every line of *text* ends in CRLF; a file with mixed endings is edited as it is."""
+    return "\n" in text and text.count("\r\n") == text.count("\n")
+
+
 class Tree(Repo):
-    """A checkout read through :class:`Repo`, with the recipes' pending edits laid over it."""
+    """A checkout read through :class:`Repo`, with the recipes' pending edits laid over it.
+
+    Recipes see a CRLF file with LF endings; :meth:`changed` gives the CRLF back.
+    """
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
@@ -141,7 +149,8 @@ class Tree(Repo):
     def read(self, rel: str) -> str | None:
         if rel in self.changes:
             return self.changes[rel]
-        return super().read(rel)
+        text = super().read(rel)
+        return text.replace("\r\n", "\n") if text and _is_crlf(text) else text
 
     def put(self, rel: str, text: str) -> None:
         if rel not in self.original:
@@ -177,11 +186,13 @@ class Tree(Repo):
 
     def changed(self) -> dict[str, tuple[str | None, str]]:
         """Path to ``(text before, text after)`` for every file whose text differs."""
-        return {
-            rel: (self.original.get(rel), text)
-            for rel, text in sorted(self.changes.items())
-            if self.original.get(rel) != text
-        }
+        result: dict[str, tuple[str | None, str]] = {}
+        for rel, text in sorted(self.changes.items()):
+            before = self.original.get(rel)
+            after = text.replace("\n", "\r\n") if before and _is_crlf(before) else text
+            if before != after:
+                result[rel] = (before, after)
+        return result
 
 
 # -- line edits ----------------------------------------------------------------------
@@ -1401,7 +1412,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     files = list(changed)
     diff = unified_diff(tree)
     if args.diff:
-        args.diff.write_text(diff, encoding="utf-8")
+        args.diff.write_text(diff, encoding="utf-8", newline="\n")
     texts = drafts(outcomes, files, profile)
     if args.drafts_dir:
         args.drafts_dir.mkdir(parents=True, exist_ok=True)

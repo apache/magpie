@@ -1227,7 +1227,13 @@ def extract_headings(text: str) -> set[str]:
 # multi-line shell scripts) and the equals-sign form (common in one-liners).
 # Using ``--body-file`` instead avoids shell-injection risk from unquoted
 # or attacker-controlled content.
-_BODY_INLINE_RE = re.compile(r'--body[\s=]["\']')
+_BODY_INLINE_RE = re.compile(r'--body[\s=](?:["\']|<[A-Za-z])')
+# The same in an inline code span, only when a placeholder is passed: prose may still name `--body '...'`.
+_BODY_PLACEHOLDER_RE = re.compile(r'--body[\s=](["\']?)<[^>"\']+>\1')
+_NEGATED_EXAMPLE_RE = re.compile(r"\b(?:never|not|don't|instead of)\b[^.\n]*$", re.IGNORECASE)
+_HEREDOC_RE = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)^[ \t]*\2[ \t]*$", re.MULTILINE | re.DOTALL)
+# `<scratch>` and `<workspace>` are paths the agent picks, not text from outside.
+_HEREDOC_PLACEHOLDER_RE = re.compile(r"<(?!(?:scratch|workspace|framework)>)[^<>\n]*[A-Za-z][^<>\n]*>")
 
 _FENCED_CODE_RE = re.compile(r"^ {0,3}```[\s\S]*?^ {0,3}```", re.MULTILINE)
 _DOUBLE_BACKTICK_RE = re.compile(r"``[\s\S]+?``")
@@ -1495,7 +1501,8 @@ def validate_security_patterns(path: Path, text: str) -> Iterable[Violation]:
     **Patterns 1/2** *(all skill .md files)*: ``-f field='<placeholder>'``
     and ``-F field=<placeholder>`` pass dynamic values as inline shell
     arguments; use ``-F field=@/tmp/<file>`` instead.  Static values (no ``<>``
-    placeholder) are not flagged.
+    placeholder) are not flagged.  A heredoc whose body holds a placeholder is
+    flagged too: write that file with the Write tool.
 
     All violations are **SOFT** — advisory, surfaced as warnings without
     failing the run unless ``--strict`` is passed.
@@ -1536,7 +1543,11 @@ def validate_security_patterns(path: Path, text: str) -> Iterable[Violation]:
     inline_spans = _inline_only_code_spans(text)
 
     for m in _BODY_INLINE_RE.finditer(text):
-        if any(s <= m.start() < e for s, e in inline_spans):
+        span = next((s for s, e in inline_spans if s <= m.start() < e), None)
+        if span is not None and (
+            not _BODY_PLACEHOLDER_RE.match(text, m.start())
+            or _NEGATED_EXAMPLE_RE.search(text[max(0, span - 60) : span])
+        ):
             continue
         line_no = text[: m.start()].count("\n") + 1
         yield Violation(
@@ -1547,6 +1558,19 @@ def validate_security_patterns(path: Path, text: str) -> Iterable[Violation]:
             f"(see write-skill/security-checklist.md § Pattern 9)",
             category=SECURITY_PATTERN_CATEGORY,
         )
+
+    for block in _FENCED_CODE_RE.finditer(text):
+        for m in _HEREDOC_RE.finditer(block.group()):
+            if not _HEREDOC_PLACEHOLDER_RE.search(m.group(3)):
+                continue
+            line_no = text[: block.start() + m.start()].count("\n") + 1
+            yield Violation(
+                path,
+                line_no,
+                "security-pattern-1: a heredoc body holds a placeholder — write the file with the "
+                "Write tool instead (see write-skill/security-checklist.md § Patterns 1-2)",
+                category=SECURITY_PATTERN_CATEGORY,
+            )
 
     for m in _FIELD_PLACEHOLDER_RE.finditer(text):
         if any(s <= m.start() < e for s, e in inline_spans):

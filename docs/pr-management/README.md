@@ -23,7 +23,7 @@
 > Apache-Software-Foundation-specific assumptions baked in.
 
 Maintainer-facing PR-queue management for projects with a public
-contributor PR queue. Nine skills that compose into a complete
+contributor PR queue. The skills compose into a complete
 triage + review + mentoring + hygiene pass:
 
 1. **Agentic Triage** — sweep open PRs, classify against the project's
@@ -64,6 +64,10 @@ triage + review + mentoring + hygiene pass:
    table. Drafts one rolling `COMMENT` on the lowest open layer and
    names the layers that deserve a `code-review` pass. Never
    approves.
+10. **Shepherd** — get your own open PRs to merge: re-run timed-out
+    CI, fix real failures on the branch, rebase stale branches, and
+    repair a red default branch. Every push, post and merge is
+    proposed first.
 
 Why a framework skill family? These skills were originally
 maintained inside one ASF project's developer-tooling repo as
@@ -105,6 +109,7 @@ Use `/magpie-pr-management:pr-triage` to classify the open queue and propose nex
 | [`pre-first-pr-check`](../../plugins/magpie-pr-management/skills/pre-first-pr-check/SKILL.md) | Pre-flight a contributor's first PR against project conventions before it reaches a human reviewer. |
 | [`reviewer-routing`](../../plugins/magpie-pr-management/skills/reviewer-routing/SKILL.md) | Suggest the best-fit reviewer(s) for a new PR based on path ownership, recent review history, and current load. |
 | [`pr-management-stack-review`](../../plugins/magpie-pr-management/skills/stack-review/SKILL.md) | Review a GitHub stacked pull request as one unit — chain, file-by-layer matrix, removed-definition seams, narrative drift, code by tier with a coverage table. One rolling `COMMENT` on the lowest open layer; never approves; hands each layer to `pr-management-code-review`. |
+| [`pr-management-shepherd`](../../plugins/magpie-pr-management/skills/shepherd/SKILL.md) | Get a maintainer's own open PRs to merge: re-run timed-out CI, fix failures, rebase, repair a red default branch; every push, post and merge is proposed first. |
 
 ## Cross-references
 

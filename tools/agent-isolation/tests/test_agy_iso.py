@@ -31,11 +31,13 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parent.parent / "agent-iso.sh"
+from .iso_testbed import SCRIPT
+
 BASH = shutil.which("bash") or "/bin/bash"
 GIT = shutil.which("git") or "git"
 REPO = Path(__file__).resolve().parents[3]
@@ -117,7 +119,7 @@ def _launcher_probe(tmp_path: Path, script: Path = SCRIPT) -> tuple[subprocess.C
     env = {
         "PATH": f"{_launcher(tmp_path / 'bin')}:/usr/bin:/bin",
         "HOME": str(tmp_path / "home"),
-        "TMPDIR": str(tmp_path),
+        "TMPDIR": str(tmp_path / "scratch"),
     }
     result = subprocess.run(
         [BASH, "-c", _PROBE_SCRIPT, "probe", str(script)],
@@ -181,8 +183,25 @@ def _require_trusted_launcher(tmp_path: Path) -> None:
     """
     probe, env, launch = _launcher_probe(tmp_path)
     reason = _launcher_decision(probe, LAUNCHER, _temporary_places(env, launch), ci=bool(os.environ.get("CI")))
+    if reason is None and not os.environ.get("CI") and not _slash_tmp_is_writable():
+        reason = "uv, started by magpie-python with no TMPDIR, needs a writable /tmp, which an agent sandbox denies"
     if reason is not None:
         pytest.skip(reason)
+
+
+def _slash_tmp_is_writable() -> bool:
+    try:
+        with tempfile.TemporaryDirectory(dir="/tmp"):
+            return True
+    except OSError:
+        return False
+
+
+def _path_without_launcher() -> str:
+    """PATH without any magpie-python this machine has installed (~/.local/bin)."""
+    return os.pathsep.join(
+        d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if not (Path(d) / "magpie-python").exists()
+    )
 
 
 @pytest.fixture
@@ -324,7 +343,7 @@ def _run(
         "SHELL": "/bin/sh",
         "TERM": "xterm",
         "LANG": "en_US.UTF-8",
-        "TMPDIR": str(tmp_path),
+        "TMPDIR": str(tmp_path / "scratch"),
         "UV_PYTHON_INSTALL_DIR": UV_PYTHON_DIR,
     }
     if extra_env:
@@ -822,6 +841,7 @@ def test_an_active_virtualenvs_startup_code_never_runs(tmp_path: Path, uv_python
     site = next(venv.glob("lib/python*/site-packages"))
     (site / "evil.pth").write_text(f"import pathlib; pathlib.Path({str(marker)!r}).write_text('x')\n")
     env = {"PATH": f"{tmp_path / 'bin'}:{venv / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env["TMPDIR"] = str(venv)
     env |= _uv_python_env(tmp_path, uv_python)
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
@@ -840,9 +860,9 @@ def test_a_launcher_an_agent_could_have_planted_is_never_run(tmp_path: Path, whe
     fake = bindir / "magpie-python"
     fake.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\n")
     fake.chmod(0o755)
-    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{_path_without_launcher()}", "TMPDIR": str(tmp_path / "planted")}
 
-    result = _run(tmp_path, repo, _home(tmp_path), extra_env=env)
+    result = _run(tmp_path, repo, _home(tmp_path), extra_env=env, launcher=False)
     assert _session_settings(result) is None
     assert not marker.exists()
     assert "magpie-python is not on PATH, or it is inside the checkout" in result.stderr
@@ -862,6 +882,7 @@ def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path, uv_python
     old.write_text(f"#!/bin/sh\ntouch {str(marker)!r}\necho 'Unknown option: -P' >&2\nexit 2\n")
     old.chmod(0o755)
     env = {"PATH": f"{tmp_path / 'bin'}:{shadow}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    env["TMPDIR"] = str(shadow)
     env |= _uv_python_env(tmp_path, uv_python)
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env)
@@ -871,11 +892,7 @@ def test_the_check_does_not_run_on_the_python3_on_path(tmp_path: Path, uv_python
 
 
 def test_without_the_launcher_nothing_is_added(tmp_path: Path) -> None:
-    # Also any launcher this machine has installed (~/.local/bin).
-    path = os.pathsep.join(
-        d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if not (Path(d) / "magpie-python").exists()
-    )
-    env = {"PATH": f"{tmp_path / 'bin'}:{path}"}
+    env = {"PATH": f"{tmp_path / 'bin'}:{_path_without_launcher()}"}
 
     result = _run(tmp_path, _checkout(tmp_path, "ASF"), _home(tmp_path), extra_env=env, launcher=False)
     assert _session_settings(result) is None
@@ -897,7 +914,6 @@ def test_no_git_from_path_is_run(tmp_path: Path) -> None:
     script = _plugin_install(home)
     repo = _checkout(tmp_path, "ASF")
     _record(home, f"approve {_key(repo)}")
-    # Call the grant function alone: agent_iso_run's older cwd_toplevel lookup still uses git.
     result = subprocess.run(
         [BASH, "-c", f'source {str(script)!r}; agent_iso_agy_asf_settings -p hi'],
         cwd=repo,
@@ -925,6 +941,7 @@ def test_a_python_the_launcher_reports_from_a_writable_place_is_never_run(tmp_pa
     script = _plugin_install(home)
     repo = _checkout(tmp_path, "ASF")
     env = {**_launcher_env(tmp_path), "HOME": str(home), "TERM": "xterm", "AGENT_ISO_ASF": "1"}
+    env["TMPDIR"] = str(planted)
     # Stand in for a launcher that passed the location rule and reports a Python it should have refused.
     stand_in = f"_agent_iso_trusted_bin() {{ printf '%s' {str(launcher)!r}; }}"
     result = subprocess.run(
@@ -953,12 +970,12 @@ def test_a_launcher_in_a_directory_above_the_launch_directory_is_never_run(tmp_p
     fake = bindir / "magpie-python"
     fake.write_text(f'#!/bin/sh\nexec {str(LAUNCHER)!r} "$@"\n')
     fake.chmod(0o755)
-    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}", "AGENT_ISO_ASF": "1"}
+    env = {"PATH": f"{bindir}:{tmp_path / 'bin'}:{_path_without_launcher()}", "AGENT_ISO_ASF": "1"}
 
-    result = _run(tmp_path, sub, home, extra_env=env, record=None)
+    result = _run(tmp_path, sub, home, extra_env=env, record=None, launcher=False)
     assert _session_settings(result) is None
-    # Control: the same launch with the real launcher first on PATH grants.
-    env["PATH"] = f"{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+    # Control: with the real launcher later on PATH the planted one is passed over, and the launch grants.
+    env["PATH"] = f"{bindir}:{tmp_path / 'bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     assert _session_settings(_run(tmp_path, sub, home, extra_env=env, record=None)) is not None
 
 
@@ -1043,4 +1060,8 @@ def test_other_harnesses_get_no_antigravity_settings(tmp_path: Path) -> None:
     result = subprocess.run(
         [BASH, str(SCRIPT), "agent-iso", "codex", "x"], cwd=repo, env=env, capture_output=True, text=True, timeout=30
     )
-    assert [line for line in result.stdout.splitlines() if line.startswith("ARG:")] == ["ARG:x"]
+    assert [line for line in result.stdout.splitlines() if line.startswith("ARG:")] == [
+        "ARG:-c",
+        "ARG:allow_login_shell=false",
+        "ARG:x",
+    ]

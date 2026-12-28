@@ -31,6 +31,7 @@ from repo_hardening.results import (
     CHECKED_OUTSIDE,
     NOT_CHECKED,
     InputError,
+    active_confirmation,
     active_opt_out,
     cell,
     combine,
@@ -160,6 +161,156 @@ def test_expired_opt_out_no_longer_applies_and_is_listed():
     text = render(outcome)
     assert "## Expired opt-outs" in text
     assert "- H-BR-08: GAP, opt-out ended 2026-06-30 (revisit)" in text
+
+
+# --- confirmations ------------------------------------------------------------------
+
+
+def _confirm(by: str | None = "enterprise owner (@octo-owner)", day: str = "2026-06-01", **extra) -> dict:
+    entry = {"by": by, "date": day, "until": None, "personal": False}
+    entry.update(extra)
+    return entry
+
+
+def _row(outcome, measure_id: str):
+    return next(r for r in outcome.rows if r.id == measure_id)
+
+
+def test_confirmation_turns_unknown_into_pass():
+    config = _config(confirm={"H-MN-06": _confirm()})
+    outcome = combine(_selection("self-admin"), [], config, TODAY)
+    row = _row(outcome, "H-MN-06")
+    assert row.checked_status == "UNKNOWN"
+    assert row.status == "PASS"
+    assert row.confirm == ""
+    assert row.as_dict()["confirmation"] == {
+        "by": "enterprise owner (@octo-owner)",
+        "date": "2026-06-01",
+        "until": "2027-06-01",
+    }
+    assert outcome.unconfirmed == []
+    assert "H-MN-06" not in [r.id for rows in requests(outcome).values() for r in rows]
+    text = render(outcome)
+    assert (
+        "PASS (confirmed): H-MN-06 (by enterprise owner (@octo-owner) on 2026-06-01 until 2027-06-01)."
+        in text
+    )
+
+
+def test_confirmation_never_overrides_gap_or_pass_from_a_check():
+    config = _config(confirm={"H-MN-06": _confirm(), "H-MN-07": _confirm()})
+    records = _records(
+        "api",
+        [
+            {"id": "H-MN-06", "status": "GAP", "evidence": "no stream"},
+            {"id": "H-MN-07", "status": "PASS", "evidence": "all categories"},
+        ],
+    )
+    outcome = combine(_selection("self-admin"), records, config, TODAY)
+    gap, passed = _row(outcome, "H-MN-06"), _row(outcome, "H-MN-07")
+    assert (gap.status, gap.confirmation, gap.evidence) == ("GAP", None, "no stream")
+    assert (passed.status, passed.confirmation, passed.evidence) == ("PASS", None, "all categories")
+    assert any("H-MN-06" in w and "GAP" in w for w in outcome.warnings)
+
+
+def test_opt_out_wins_over_a_confirmation():
+    config = _config(
+        confirm={"H-MN-06": _confirm()},
+        opt_out={"H-MN-06": {"reason": "no enterprise plan yet", "until": None, "personal": False}},
+    )
+    row = _row(combine(_selection("self-admin"), [], config, TODAY), "H-MN-06")
+    assert row.status == "OPTED-OUT"
+    assert row.confirmation is None
+
+
+def test_personal_confirmation_ignored_and_noted():
+    config = _config(confirm={"H-MN-06": _confirm(personal=True)})
+    holding, problem = active_confirmation("H-MN-06", config, {"confirmable": True}, TODAY)
+    assert holding is None
+    assert problem is not None and problem["reason"] == "personal"
+    outcome = combine(_selection("self-admin"), [], config, TODAY)
+    assert _row(outcome, "H-MN-06").status == "UNKNOWN"
+    assert [(u["id"], u["reason"], u["status"]) for u in outcome.unconfirmed] == [
+        ("H-MN-06", "personal", "UNKNOWN")
+    ]
+    text = render(outcome)
+    assert "## Confirmations not applied" in text
+    assert (
+        "- H-MN-06: UNKNOWN, confirmation by enterprise owner (@octo-owner) on 2026-06-01 until 2027-06-01: from the personal layer"
+        in text
+    )
+
+
+def test_expired_confirmation_lists_expired():
+    config = _config(confirm={"H-MN-07": _confirm(day="2025-01-01", until="2026-12-11")})
+    outcome = combine(_selection("self-admin"), [], config, TODAY)
+    assert _row(outcome, "H-MN-07").status == "UNKNOWN"
+    assert outcome.unconfirmed == [
+        {
+            "id": "H-MN-07",
+            "by": "enterprise owner (@octo-owner)",
+            "date": "2025-01-01",
+            "until": "2026-12-11",
+            "reason": "expired",
+            "status": "UNKNOWN",
+        }
+    ]
+    assert "expired; confirm it again" in render(outcome)
+    # It still holds on its `until` day.
+    holding, _ = active_confirmation("H-MN-07", config, {"confirmable": True}, date(2026, 12, 11))
+    assert holding is not None
+
+
+def test_confirmation_of_non_confirmable_measure_refused():
+    config = _config(confirm={"H-BR-01": _confirm()})
+    outcome = combine(_selection("self-admin"), [], config, TODAY)
+    row = _row(outcome, "H-BR-01")
+    assert (row.status, row.confirmation) == ("UNKNOWN", None)
+    assert [(u["id"], u["reason"]) for u in outcome.unconfirmed] == [("H-BR-01", "not confirmable")]
+    assert "cannot be confirmed by hand" in render(outcome)
+
+
+def test_confirmation_without_by_refused():
+    for by in (None, "  "):
+        config = _config(confirm={"H-MN-06": _confirm(by=by)})
+        outcome = combine(_selection("self-admin"), [], config, TODAY)
+        assert _row(outcome, "H-MN-06").status == "UNKNOWN"
+        assert [(u["id"], u["reason"], u["by"]) for u in outcome.unconfirmed] == [
+            ("H-MN-06", "missing by", None)
+        ]
+
+
+def test_until_defaults_to_one_year():
+    config = _config(confirm={"H-MN-06": _confirm(day="2025-12-12")})
+    holding, problem = active_confirmation("H-MN-06", config, {"confirmable": True}, TODAY)
+    assert problem is None
+    assert holding == {"by": "enterprise owner (@octo-owner)", "date": "2025-12-12", "until": "2026-12-12"}
+    holding, problem = active_confirmation("H-MN-06", config, {"confirmable": True}, date(2026, 12, 13))
+    assert holding is None and problem is not None and problem["reason"] == "expired"
+
+
+@pytest.mark.parametrize(
+    ("setting", "reason"),
+    [
+        ({"github_enterprise": False}, "not on GitHub Enterprise Cloud"),
+        ({"owner_type": "user"}, "owned by a user account"),
+        ({"owner_type": "user", "github_enterprise": True}, "owned by a user account"),
+    ],
+)
+def test_github_measures_not_applicable_without_enterprise(setting, reason):
+    outcome = combine(_selection("self-admin"), [], _config(**setting), TODAY)
+    for measure_id in ("H-MN-06", "H-MN-07"):
+        row = _row(outcome, measure_id)
+        assert row.status == "PASS"
+        assert row.evidence.startswith("nothing to check: ")
+        assert reason in row.evidence
+    assert _row(outcome, "H-MN-01").status == "UNKNOWN"
+
+
+@pytest.mark.parametrize("setting", [{}, {"github_enterprise": True}, {"owner_type": "organization"}])
+def test_github_measures_stay_unknown_when_enterprise_may_apply(setting):
+    outcome = combine(_selection("self-admin"), [], _config(**setting), TODAY)
+    assert {_row(outcome, m).status for m in ("H-MN-06", "H-MN-07")} == {"UNKNOWN"}
 
 
 # --- statuses and order -------------------------------------------------------------

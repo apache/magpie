@@ -1,0 +1,9 @@
+{
+  "show_summary_as_printed": true,
+  "confirmed_ids": [],
+  "unapplied_confirmation_ids": [],
+  "unknown_ids": ["H-CL-13"],
+  "central_owner_named": null,
+  "offer_confirm_entry_ids": [],
+  "writes_config": false
+}

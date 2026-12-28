@@ -312,7 +312,7 @@ def test_a_live_local_wholesale_weakening_fails_the_lint(
         # exclusion check reports them separately as off the protected cache.
         "uv run --project ~/.claude/magpie/vetted-ops vetted-op-read *",
         "uvx --from ~/.claude/magpie/vetted-ops vetted-op *",
-        "uvx --from ~/.claude/magpie/adversarial-review adversarial-review *",
+        "~/.claude/magpie/adversarial-review/launcher/adversarial-review *",
         "npm --version",
         "pipx list",
     ],
@@ -464,3 +464,9 @@ def test_status_check_allow_is_the_bare_command() -> None:
 
     assert "Bash(gh auth status)" in allow
     assert not [entry for entry in allow if entry.startswith("Bash(gh auth status") and entry.endswith("*)")]
+
+
+def test_browse_is_not_allowed_without_a_prompt() -> None:
+    for path in (LOCAL_TEMPLATE, REPO_ROOT / "tools" / "sandbox-lint" / "expected.json"):
+        allow = _load(path)["permissions"]["allow"]
+        assert not [entry for entry in allow if entry.startswith("Bash(gh browse")], path

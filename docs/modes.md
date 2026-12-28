@@ -59,7 +59,7 @@ Autonomous* (the renamed former *Auto-merge*).
 
 | Mode | Purpose | Status | Skill count |
 |---|---|---|---|
-| **Triage** | *(Agentic Triage)* Issues, security reports, PRs: spot, classify, route, surface duplicates. Every output is a suggestion the human signs off on. | stable (security) / experimental (pr-management, issue-management, contributor-nomination, repo-health, release-management) | 41 |
+| **Triage** | *(Agentic Triage)* Issues, security reports, PRs: spot, classify, route, surface duplicates. Every output is a suggestion the human signs off on. | stable (security) / experimental (pr-management, issue-management, contributor-nomination, repo-health, release-management) | 42 |
 | **Mentoring** | *(Agentic Mentoring)* Joins issue and PR threads in a teaching register: clarifying questions, pointers to project conventions, paired examples from prior PRs, hand-off to a human when scope exceeds the agent. Also authors net-new good first issues, curates the existing backlog, explains filed issues to newcomers, and surfaces pull requests worth studying to lower onboarding latency. | experimental | 8 |
 | **Drafting** | *(Agentic Drafting)* Agent drafts a fix for a well-scoped problem and opens a PR; every PR is reviewed and merged by a human committer. | stable (security-only); experimental (issue-management, audit-findings, repository hardening, release-management family, pr-management shepherd) | 14 |
 | **Pairing** | *(Agentic Pairing)* Developer-side dev-cycle skills with mentorship intrinsic — multi-agent review pipelines, self-review and pre-flight patterns, scoped fix drafting under the developer's driver's seat. | experimental | 3 |
@@ -116,6 +116,7 @@ do not act without human review.
 | [`license-compliance-audit`](../plugins/magpie-repo-health/skills/license-compliance-audit/SKILL.md) | Read-only license-compliance audit: LICENSE presence, NOTICE completeness when required, and SPDX-header consistency across source files; proposes remedies for maintainer review. | experimental |
 | [`flaky-test-triage`](../plugins/magpie-repo-health/skills/flaky-test-triage/SKILL.md) | Read-only flaky-test detection from CI run history: per-job failure-rate analysis over a configurable window, separating intermittent (flaky) from deterministic failures. | experimental |
 | [`repo-hardening-audit`](../plugins/magpie-repo-health/skills/hardening-audit/SKILL.md) | Read-only audit of how a GitHub repository is set up against the repository-hardening catalogue, covering file, GitHub API, workflow and cloud checks, opt-outs, a prioritised summary and recorded state; picks the management profile on every run (`asf` only from `organization: ASF`, otherwise the GitHub API admin check) and checks the measures that apply to it. | experimental |
+| [`repo-hardening-guide`](../plugins/magpie-repo-health/skills/hardening-guide/SKILL.md) | Guided, resumable path through repository hardening: asks how much explanation the maintainer wants, confirms the project type and target level, plans the audit's open measures by priority, and walks them one at a time, handing the chosen ones to `repo-hardening-apply`; can be paused at any question and resumed from the state file. | experimental |
 | [`release-verify-rc`](../plugins/magpie-release-management/skills/verify-rc/SKILL.md) | Read-only pre-flight on a staged RC: signatures against project KEYS, checksums, license headers (Apache RAT), NOTICE/LICENSE diff, no prohibited binaries, version-string consistency. Doubles as an Agentic Pairing-mode skill voters run in their own dev loop. | experimental |
 | [`release-vote-tally`](../plugins/magpie-release-management/skills/vote-tally/SKILL.md) | Fetch the approval signal for an RC, classify each reply (+1 / 0 / -1) binding vs non-binding against the configured roster, produce the tally summary, and draft the `[RESULT] [VOTE]` email. Conservative on ambiguous votes, refuses to count. | experimental |
 | [`release-archive-sweep`](../plugins/magpie-release-management/skills/archive-sweep/SKILL.md) | Scan `dist/release/<project>/`, identify releases past retention, propose the `svn mv` sequence to `archive.apache.org`. | experimental |
@@ -153,7 +154,7 @@ choices were reviewable independently from the runtime behaviour.
 |---|---|---|
 | [`pr-management-thread-mentor`](../plugins/magpie-pr-management/skills/thread-mentor/SKILL.md) | Draft a teaching-register comment on a single GitHub issue or PR thread; waits for maintainer confirmation before posting. | experimental |
 | [`good-first-issue-author`](../plugins/magpie-mentoring/skills/good-first-issue-author/SKILL.md) | Draft one net-new good first issue from a supplied gap or small task (suitability gate + readiness checklist); waits for maintainer confirmation before filing. | experimental |
-| [`mentoring-welcome`](../plugins/magpie-mentoring/skills/welcome/SKILL.md) | Draft a first-contact orientation comment for a first-time contributor on a newly opened issue or PR; detects first-time authorship via `author_association`, drafts a welcome with contributing-guide link and expected next steps; waits for maintainer confirmation before posting. | experimental |
+| [`mentoring-welcome`](../plugins/magpie-mentoring/skills/welcome/SKILL.md) | Draft a first-contact orientation comment for a first-time contributor on a newly opened issue or PR; checks the author's first visible issue or PR for `NONE`, drafts a welcome with contributing-guide link and expected next steps; waits for maintainer confirmation before posting. | experimental |
 | [`contributor-to-committer`](../plugins/magpie-contributor-growth/skills/contributor-to-committer/SKILL.md) | Read-only brief showing a contributor's GitHub activity next to the adopter's committer/PMC reference levels as plain numbers with the difference; surfaces information only — no ranking, status, or readiness verdict, the PMC decides. | experimental |
 | [`good-first-issue-sweep`](../plugins/magpie-mentoring/skills/good-first-issue-sweep/SKILL.md) | Sweep the open issue backlog for existing issues that could be labelled as good first issues; scores each against the G1–G7 suitability rubric and classifies as READY / NEAR-MISS / SKIP; proposes labels only after explicit maintainer confirmation. | experimental |
 | [`onboarding-concierge`](../plugins/magpie-contributor-growth/skills/onboarding-concierge/SKILL.md) | Answer a newcomer's "how do I contribute here" question by grounding the response in `CONTRIBUTING.md` and the project's own docs; classifies the question (setup / workflow / first-issue), retrieves the relevant excerpt, and drafts a concise answer; hands off to a human for design, security, or out-of-scope questions. | experimental |
@@ -275,11 +276,11 @@ load-bearing parts of the workflow.
 **Status: off. Deliberately not implemented.**
 
 [`MISSION.md` § Agentic Autonomous](../MISSION.md#technical-scope) holds
-auto-merge off until Agentic Triage, Agentic Mentoring, Agentic Drafting, and Agentic Pairing
+the mode off until Agentic Triage, Agentic Mentoring, Agentic Drafting, and Agentic Pairing
 have been running for two quarters and contributor-sentiment
 data says the project is healthier, not just faster.
-Security-class changes are explicitly **out** of Agentic Autonomous — no
-auto-merge ever touches anything embargoed or CVE-tagged.
+Security-class changes are explicitly **out** of Agentic Autonomous:
+it never touches anything embargoed or CVE-tagged.
 
 Autonomous here means the analysis and the proposal, not the decision:
 the agent finds, prepares, checks and proposes the merges, and a maintainer
