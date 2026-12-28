@@ -28,11 +28,12 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
+| List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
 
 ## Options and flags
 
-- `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
+- `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.

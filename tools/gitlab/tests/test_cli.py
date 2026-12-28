@@ -84,6 +84,20 @@ def test_cli_mr_pipelines(mock_urlopen, mock_env, monkeypatch, capsys):
     assert res[0]["status"] == "success"
 
 
+def test_cli_mr_discussions(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response([{"id": "d1", "notes": [{"body": "nit"}]}, {"id": "d2"}])
+    monkeypatch.setattr(
+        "sys.argv", ["magpie-gitlab", "mr", "discussions", "group/project", "5", "--limit", "1"]
+    )
+
+    assert main() == 0
+
+    captured = capsys.readouterr()
+    res = json.loads(captured.out)
+    assert len(res) == 1
+    assert res[0]["id"] == "d1"
+
+
 def test_cli_pipeline_status(mock_urlopen, mock_env, monkeypatch, capsys):
     mock_urlopen.return_value = build_mock_response({"id": 55, "status": "running"})
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "pipeline", "status", "group/project", "55"])

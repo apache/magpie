@@ -368,7 +368,7 @@ by swapping the adapter, not the skill.
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
   Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
-  `mr diff` / `mr commits` / `mr pipelines`, and `pipeline status`, all
+  `mr diff` / `mr commits` / `mr pipelines` / `mr discussions`, and `pipeline status`, all
   printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
