@@ -350,9 +350,7 @@ def _load_registry_tool(
     try:
         payload = json.loads(reg_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' is not valid JSON: {exc}"
-        ) from exc
+        raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' is not valid JSON: {exc}") from exc
     if not isinstance(payload, dict):
         raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' must be a JSON object")
     adapters = payload.get("adapters")
