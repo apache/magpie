@@ -480,9 +480,9 @@ One caveat matters for this page specifically:
 
 ### Planned: measuring the modes against LLMAO
 
-No LLMAO figures appear on this page yet, and none should be inferred from the
-throughput numbers the gateway publishes — those come from synthetic load, not
-from skill workloads.
+Only the initial ASF-only observations below appear on this page; do not infer
+broader skill costs from the throughput numbers the gateway publishes — those
+come from synthetic load, not from skill workloads.
 
 The intended run reuses the harness that produced the replay sample above, so
 the results are comparable rather than a separate methodology: the same corpus
@@ -498,6 +498,13 @@ Code smoke test with a committer PAT on 2026-12-14
 ([issue 1260](https://github.com/apache/magpie/issues/1260)), so the measurement
 run can proceed; it is tracked in
 [issue 1261](https://github.com/apache/magpie/issues/1261).
+
+The file counts and bounded replays on this page are initial evidence for
+the capacity planning and cost models a foundation-governed endpoint will need.
+The planning estimates are not validated capacity requirements. As pilot
+adopters accumulate real usage data, this page will be updated with observed
+ranges rather than theoretical estimates, so the endpoint sizing argument rests
+on evidence.
 
 ### ASF-only: initial LLMAO Tier 1 observations (2026-12-26)
 
@@ -543,13 +550,6 @@ Observed failure modes and notes from these runs:
 Broader Tier 2 workloads (additional public issues and security-family skills,
 plus sharing findings back with ASF Tooling) are tracked in
 [issue 1261](https://github.com/apache/magpie/issues/1261).
-
-The file counts and bounded replays on this page are initial evidence for
-the capacity planning and cost models a foundation-governed endpoint will need.
-The planning estimates are not validated capacity requirements. As pilot
-adopters accumulate real usage data, this page will be updated with observed
-ranges rather than theoretical estimates, so the endpoint sizing argument rests
-on evidence.
 
 ---
 
