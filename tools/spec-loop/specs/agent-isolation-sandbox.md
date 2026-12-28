@@ -169,8 +169,8 @@ See `docs/adapters/harnesses/junie.md`.
   whose owner process is gone is swept by the next `arm`. Never two
   windows for one signature: inside an agent session (`CLAUDECODE=1`)
   the wrapper only runs the program and the hook's watcher shows the
-  window, and across contexts the window is leased by a hard link that
-  appears with its holder's pid already in it, so only one watcher draws
+  window, and across contexts the window is leased by a symbolic link that
+  appears with its holder's pid as its text, so only one watcher draws
   it, and only one can take over the lease of a watcher that died (#3492). The window says what the touch is for and the
   directory it happens in, so a touch is never given to the wrong one of
   two waiting contexts: `arm` records the command and directory from the
