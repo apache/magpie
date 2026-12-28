@@ -8,6 +8,7 @@ Suggest the matching follow-up skill without invoking it:
 
 - ✗ on checks 1 / 2 / 3 / 4 → `setup-isolated-setup-install` (missing install pieces).
   For a missing `denyRead` home entry, name the settings file to add it to.
+  For a check 4 source line that names a checkout, a snapshot or another writable path, the user installs the copy and changes the line in their shell rc themselves ([The clean-env wrapper](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-clean-env-wrapper)), then opens a new terminal.
 - ✗ on check 6 (`sandbox.enabled` set only in `~/.claude/settings.local.json`) → the operator moves `sandbox.enabled` into `~/.claude/settings.json` and any per-host `sandbox` entries into the project's `.claude/settings.local.json` (settings changes are never applied from a skill), then starts a new session.
   This replaces the check 1 route above for the same missing `sandbox.enabled`: nothing needs installing.
 - **Unchecked — no framework checkout** on 10a, 13c or check 5's `bubblewrap`/`socat` pins, or ⚠ on check 5 because the `claude-code` floor could not be read without a checkout → not a failure, but check 5 stays a warn until then; re-run `setup-isolated-setup-verify` with the path of the user's `magpie` clone, cloning one first if they have none ([install item 2](../isolated-setup-install/SKILL.md)).

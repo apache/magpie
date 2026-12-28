@@ -170,7 +170,7 @@ agent-iso junie [junie-args]
 # approve mode, through the installed Magpie Goose plugin's launcher:
 agent-iso goose session
 # Or directly without sourcing:
-bash /path/to/magpie/tools/agent-isolation/agent-iso.sh agent-iso codex [codex-args]
+bash ~/.config/apache-magpie/agent-iso.sh agent-iso codex [codex-args]
 
 # Periodically (or via /schedule weekly), check for upgrade candidates:
 bash /path/to/magpie/tools/agent-isolation/check-tool-updates.sh

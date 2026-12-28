@@ -40,7 +40,11 @@ A missing `sandbox-error-hint.sh` is ⚠ (not ✗), for the same reason as check
 ## Check 4 — claude-iso sourced
 
 `claude-iso` shell function defined and sourced.
-The grep pattern is the source line in `~/.bashrc` / `~/.zshrc`, at the start of a line or after `&&`, `||`, `;` or `then` (the guarded `[ -f … ] && . …` form counts); its presence alone decides this check (✓ when present).
+The grep pattern is the source line in `~/.bashrc` / `~/.zshrc`, at the start of a line or after `&&`, `||`, `;` or `then` (the guarded `[ -f … ] && . …` form counts); no source line is ✗.
+Then look at the path each line names, as written and with symlinks resolved.
+It is ✗ when the script is in a framework checkout (a `tools/agent-isolation/` directory outside `~/.claude/plugins/` and `~/.claude/magpie/`), in an `.apache-magpie/` snapshot, or in any directory sandboxed commands can write (a project root, `~/.cache/`, a temporary directory, an `allowWrite` entry): the login shell must read a copy that only the user changes.
+Name the path and the copy to source instead, `~/.config/apache-magpie/agent-iso.sh` ([The clean-env wrapper](https://magpie.apache.org/docs/setup/secure-agent-setup/#the-clean-env-wrapper)).
+Any other path is ✓.
 When the sandbox denies an rc file, `vetted-op-read host-probes` reports the paths its source lines name (`rc`), and the checker takes them through `--host-probes`.
 A sourced script that is missing from `~/.claude/scripts/` is check 3's finding, not this one's.
 Check whether `alias claude='claude-iso'` is set; report it as a note (the doc makes it optional).

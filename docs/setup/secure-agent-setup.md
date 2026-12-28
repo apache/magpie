@@ -1770,9 +1770,8 @@ Layer 0 — strip credential-shaped env vars from the parent shell
 before invoking `claude` — is implemented by
 [`tools/agent-isolation/agent-iso.sh`](../../tools/agent-isolation/agent-iso.sh).
 
-There are two ways to make `claude-iso` available on your shell; the
-wrapper behaviour is identical either way. **Under the secure setup, use
-the global install.** Your shell rc file sources the script outside every
+To make `claude-iso` available on your shell, install one global copy of
+the script and source that. Your shell rc file sources the script outside every
 sandbox, at each login, so the copy it reads must be one no agent can
 change: a framework checkout, a pinned snapshot inside your tracker repo
 and `~/.cache/apache-magpie/framework/` are all writable to the agents
