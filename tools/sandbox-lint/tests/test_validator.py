@@ -19,6 +19,7 @@ import copy
 import fnmatch
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -616,6 +617,10 @@ def test_mid_rule_wildcard_in_allow_is_an_invariant_error(baseline: dict[str, An
         "Bash(gh api repos/o/r/pulls *)",
         "Bash(gh api repos/o/r/pulls:*)",
         "Bash(gh api graphql)",
+        "Bash(/opt/homebrew/bin/gh api repos/o/r/pulls *)",
+        'Bash(gh "api" graphql *)',
+        "Bash(gh api 'graphql')",
+        "Bash(GH.exe api repos/o/r/pulls *)",
     ],
 )
 def test_gh_api_allow_that_can_write_is_an_invariant_error(baseline: dict[str, Any], rule: str) -> None:
@@ -2002,19 +2007,128 @@ def test_a_read_pattern_over_the_gpg_secret_keys_is_an_error(baseline: dict[str,
         "Bash(gh -R *)",
         "Bash(gh -R o/r *)",
         "Bash(gh --repo o/r:*)",
+        "Bash(gh pr *)",
+        "Bash(gh pr:*)",
+        "Bash(gh pr c*)",
+        "Bash(gh pr -R o/r *)",
+        "Bash(gh pr -R *)",
+        "Bash(gh pr --repo=o/r *)",
+        "Bash(gh issue *)",
+        "Bash(gh issue artifact *)",
+        "Bash(gh repo *)",
+        "Bash(gh repo deploy-key *)",
+        "Bash(gh repo deploy-key*)",
+        "Bash(gh repo autolink:*)",
+        "Bash(gh release *)",
+        "Bash(gh codespace ports *)",
+        "Bash(gh cs *)",
+        "Bash(gh auth *)",
+        "Bash(gh copilot *)",
+        "Bash(/opt/homebrew/bin/gh *)",
+        "Bash(/opt/homebrew/bin/gh)",
+        "Bash(/opt/homebrew/bin/gh pr *)",
+        "Bash(/usr/bin/gh release:*)",
+        "Bash(GH_REPO=o/r gh pr *)",
+        'Bash(GH_REPO="o/r x" gh pr *)',
+        'Bash("gh" pr *)',
+        "Bash('gh' *)",
+        "Bash(\\gh pr *)",
+        "Bash(g\\h p'r' *)",
+        'Bash(gh "pr" *)',
+        'Bash(gh repo "deploy-key" *)',
+        'Bash("/opt/homebrew/bin/gh" pr *)',
+        "Bash(GH pr *)",
+        "Bash(/opt/homebrew/bin/Gh pr:*)",
+        "Bash(gh.exe pr *)",
+        "Bash(GH.EXE *)",
+        'Bash("C:\\Program Files\\GitHub CLI\\gh.exe" pr *)',
+        "Bash(gh pr -R* *)",
+        "Bash(gh pr -Ro/r *)",
+        "Bash(gh project item-*)",
+        "Bash(gh project item*)",
+        "Bash(gh project field-*)",
+        "Bash(gh project l*)",
+        "Bash(gh extension exec *)",
+        "Bash(gh extension exec:*)",
+        "Bash(gh extension exec*)",
+        "Bash(gh extension exec dash *)",
+        "Bash(gh extensions exec *)",
+        "Bash(gh ext exec *)",
     ],
 )
 def test_allowing_every_gh_command_is_an_error(baseline: dict[str, Any], rule: str) -> None:
     settings = copy.deepcopy(baseline)
     settings["permissions"]["allow"].append(rule)
-    assert any("permissions.allow" in e and rule in e for e in check_invariants(settings))
+    assert any("permissions.allow" in e and repr(rule) in e for e in check_invariants(settings))
 
 
-@pytest.mark.parametrize("rule", ["Bash(gh pr view *)", "Bash(gh search *)", "Bash(gh -R o/r pr view 5)"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Bash(gh pr view *)",
+        "Bash(gh pr view:*)",
+        "Bash(gh pr view*)",
+        "Bash(gh pr -R o/r view *)",
+        "Bash(gh pr --repo=o/r view *)",
+        "Bash(gh search *)",
+        "Bash(gh search prs *)",
+        "Bash(gh browse *)",
+        "Bash(gh status *)",
+        "Bash(gh ruleset *)",
+        "Bash(gh attestation verify *)",
+        "Bash(gh auth status)",
+        "Bash(gh repo deploy-key list *)",
+        "Bash(gh -R o/r pr view 5)",
+        "Bash(/opt/homebrew/bin/gh pr view *)",
+        "Bash(/opt/homebrew/bin/gh search *)",
+        'Bash("gh" pr view *)',
+        "Bash(gh.exe pr view *)",
+        "Bash(gh pr -Ro/r view *)",
+        "Bash(gh project item-list*)",
+        "Bash(gh project field-list*)",
+        "Bash(gh project item-list *)",
+        "Bash(gh extension list *)",
+        "Bash(gh extension exec dash)",
+    ],
+)
 def test_a_named_gh_read_is_not_an_error(baseline: dict[str, Any], rule: str) -> None:
     settings = copy.deepcopy(baseline)
     settings["permissions"]["allow"].append(rule)
     assert not any(rule in e for e in check_invariants(settings))
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        'Bash(gh "pr *)',
+        'Bash("gh pr view *)',
+        "Bash(gh pr view '*)",
+        "Bash(/opt/homebrew/bin/gh 'search *)",
+        "Bash(GH_REPO='o/r gh pr *)",
+        "Bash(gh pr view \\)",
+    ],
+)
+def test_a_gh_rule_with_an_unbalanced_quote_is_an_error(baseline: dict[str, Any], rule: str) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append(rule)
+    assert any(repr(rule) in e and "unbalanced quote" in e for e in check_invariants(settings))
+
+
+def test_an_unbalanced_quote_in_another_command_is_not_a_gh_error(baseline: dict[str, Any]) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"].append("Bash(echo it's *)")
+    assert not any("it's" in e for e in check_invariants(settings))
+
+
+def test_the_gh_rules_the_setup_guide_recommends_are_not_errors(baseline: dict[str, Any]) -> None:
+    guide = (REPO_ROOT / "docs/setup/secure-agent-setup.md").read_text(encoding="utf-8")
+    allow = re.search(r'"permissions": \{\s*"allow": \[(.*?)\n    \]', guide, re.DOTALL)
+    assert allow is not None
+    rules = re.findall(r'"(Bash\(gh [^"]*\))"', allow.group(1))
+    assert "Bash(gh pr view *)" in rules
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["allow"] = [*settings["permissions"]["allow"], *rules]
+    assert not [e for e in check_invariants(settings) if any(repr(rule) in e for rule in rules)]
 
 
 def test_switches_that_drop_a_whole_control_are_errors(baseline: dict[str, Any]) -> None:
