@@ -37,17 +37,17 @@ The tree's own git configuration names no program this check runs.  Before any
 other git call, `_filter_drivers` lists the configuration (`git config` runs
 nothing) and the check reports nothing when the repository's part of it,
 included files and `config.worktree` too, defines a filter driver or a partial
-clone.  `_git_env` then switches off what is left: fsmonitor, hooks, every
-filter driver and every transport.  No git call changes more than the index's
-cached file timestamps, which `git diff` refreshes.  Any git failure, or a tree
-that is not a git checkout, reports nothing.
+clone.  `_git_env` then switches off what is left: fsmonitor, hooks and every
+transport.  The working tree is compared with the base here, not by `git diff`,
+which would start a filter driver configured after the listing.  No git call
+changes anything.  Any git failure, or a tree that is not a git checkout,
+reports nothing.
 """
 
 import hashlib
 import os
 import re
 import subprocess
-from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from .core import Finding, _merged_personal_map
@@ -119,12 +119,14 @@ _TREE_KEY_ENDS_CHECK = re.compile(
     re.I | re.S,
 )
 
+#: One `git ls-tree -z` record: `<mode> <type> <object>\t<path>`.
+_TREE_ENTRY = re.compile(r"[0-7]+ [a-z]+ (?P<oid>[0-9a-f]+)\t(?P<name>.+)", re.S)
 _FRONTMATTER = re.compile(r"^---\n(.*?)\n---\n", re.S)
 _PREFLIGHT = re.compile(r"<!-- BEGIN MAGPIE PREFLIGHT.*?<!-- END MAGPIE PREFLIGHT -->\n?", re.S)
 
 
-def _git_env(filters: Iterable[str] = ()) -> dict[str, str]:
-    """The environment of every git call: `_GIT_PINS`, no transport, and `filters` switched off.
+def _git_env() -> dict[str, str]:
+    """The environment of every git call: `_GIT_PINS`, and no transport.
 
     The caller's own `GIT_*` variables are dropped: they can name a program or
     another repository.  `GIT_NO_LAZY_FETCH` stops the fetch of a missing object;
@@ -137,18 +139,14 @@ def _git_env(filters: Iterable[str] = ()) -> dict[str, str]:
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_TERMINAL_PROMPT": "0",
     }
-    pins = list(_GIT_PINS)
-    for name in filters:
-        pins += [(f"filter.{name}.{var}", "") for var in ("clean", "smudge", "process")]
-        pins.append((f"filter.{name}.required", "false"))
-    for i, (key, value) in enumerate(pins):
+    for i, (key, value) in enumerate(_GIT_PINS):
         env[f"GIT_CONFIG_KEY_{i}"] = key
         env[f"GIT_CONFIG_VALUE_{i}"] = value
-    env["GIT_CONFIG_COUNT"] = str(len(pins))
+    env["GIT_CONFIG_COUNT"] = str(len(_GIT_PINS))
     return env
 
 
-def _git(root: Path, *args: str, filters: Iterable[str] = ()) -> str | None:
+def _git(root: Path, *args: str) -> str | None:
     try:
         done = subprocess.run(
             ["git", "--no-pager", "-C", str(root), *args],
@@ -157,7 +155,7 @@ def _git(root: Path, *args: str, filters: Iterable[str] = ()) -> str | None:
             errors="surrogateescape",
             timeout=10,
             check=False,
-            env=_git_env(filters),
+            env=_git_env(),
         )
     except OSError, ValueError, subprocess.SubprocessError:
         return None
@@ -244,13 +242,38 @@ def _base(root: Path) -> str | None:
     return None
 
 
-def _changed(root: Path, base: str, filters: frozenset[str]) -> list[str]:
-    # A submodule has its own configuration, and git would run `git status` in it.
-    options = ("--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-renames")
-    tracked = _git(root, "diff", *options, "--name-only", "-z", base, filters=filters) or ""
-    untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard") or ""
-    names = {n for n in (tracked + untracked).split("\0") if n}
-    return sorted(n for n in names if _kind(n))
+def _same_blob(path: Path, oid: str) -> bool:
+    """Whether the file at `path` holds the blob `oid`, as it is or with LF line endings."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    algorithm = "sha1" if len(oid) == 40 else "sha256"
+    return any(
+        hashlib.new(algorithm, b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
+        == oid
+        for content in (raw, raw.replace(b"\r\n", b"\n"))
+    )
+
+
+def _changed(top: Path, base: str) -> list[str]:
+    """The skill and instruction files whose content differs from `base`, untracked ones included."""
+    committed = _git(top, "ls-tree", "-r", "-z", "--full-tree", base)
+    listed = _git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    if committed is None or listed is None:
+        return []
+    blobs: dict[str, str] = {}
+    for record in filter(None, committed.split("\0")):
+        entry = _TREE_ENTRY.fullmatch(record)
+        if entry is None:
+            return []
+        blobs[entry["name"]] = entry["oid"]
+    names = {
+        name
+        for name in listed.split("\0")
+        if name and _kind(name) and (top / name).is_file() and not (top / name).is_symlink()
+    }
+    return sorted(name for name in names if name not in blobs or not _same_blob(top / name, blobs[name]))
 
 
 def _measure(kind: str, text: str) -> dict[str, int]:
@@ -291,7 +314,7 @@ def oversized(
     if not top:
         return []
     files: list[dict[str, object]] = []
-    changed = _changed(root, base, filters)
+    changed = _changed(Path(top), base)
     filtered = _filtered(Path(top), changed, filters)
     for name in changed:
         path = Path(top) / name
