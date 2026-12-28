@@ -100,6 +100,7 @@ import argparse
 import dataclasses
 import errno
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -2453,19 +2454,49 @@ def merge_upstream(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: bool
 #: outside the sandbox, and harnesses keep many of them read-only in it, which
 #: is also why a branch switch inside the sandbox fails half-way. `git-switch`
 #: writes them, so it only ever writes a version that came from upstream. A
-#: project adds its own with `[git] harness_paths`.
+#: project adds its own with `[git] harness_paths`. Each harness's page in
+#: `docs/adapters/harnesses/` names its paths; a test checks that every one the
+#: container gateway write-protects is here. Instruction files (`AGENTS.md`,
+#: `.goosehints`) are ordinary content, and so is `.env`, an application's file
+#: in most projects: one that tracks it for Aider lists it in `harness_paths`.
+#: Shell tools' files are left out too: `.envrc` (direnv asks again when it
+#: changes), `mise.toml` and `.tool-versions` (tool versions, changed often).
 HARNESS_PATHS = (
     ".claude",
     ".agents",
     ".codex",
     ".gemini",
     ".cursor",
+    ".agent",  # Antigravity, legacy spelling
+    ".freehand",
+    ".goose",
+    ".grok",
+    ".junie",
+    ".kiro",
+    ".opencode",
+    "opencode.json",
+    "opencode.jsonc",
+    ".pi",
+    ".windsurf",
+    ".devin",  # Windsurf's successor
+    ".aider.conf.yml",  # its lint-cmd and test-cmd run commands
     ".github/skills",
+    ".github/hooks",  # Copilot CLI, like the entries below
+    ".github/copilot",
+    ".github/agents",  # an agent's `mcp-servers` name commands
+    ".github/extensions",
+    ".github/lsp.json",
+    ".github/mcp.json",
+    ".github/plugin",
     ".mcp.json",
     ".vscode/mcp.json",
+    ".vscode/settings.json",  # approvals: its agent can take auto-approve rules from here
     ".vscode/tasks.json",
     ".idea/runConfigurations",
     ".claude-plugin",
+    ".codex-plugin",
+    ".cursor-plugin",
+    ".goose-plugin",
     ".apache-magpie-overrides/tools/vetted-ops",
     ".apache-magpie-local/tools/vetted-ops",
     # A Subversion working copy's personal layer; a tree can carry `.svn` as plain files.
@@ -2484,6 +2515,12 @@ def _path_key(path: str) -> str:
     return "".join(c for c in composed if unicodedata.category(c) != "Cf").casefold()
 
 
+@functools.lru_cache
+def _harness_keys(extra: tuple[str, ...]) -> tuple[str, ...]:
+    """The `_path_key` of every harness path; a tree walk asks for them once per file."""
+    return tuple(_path_key(h) for h in (*HARNESS_PATHS, *extra))
+
+
 def is_harness_path(path: str, extra: Sequence[str] = ()) -> bool:
     """Whether ``path`` is, is inside, or stands in for a directory of a harness path, at any depth.
 
@@ -2492,7 +2529,7 @@ def is_harness_path(path: str, extra: Sequence[str] = ()) -> bool:
     entry), because a symlink there would redirect every harness path below it.
     ``extra`` are the policy's `harness_paths`.
     """
-    keys = [_path_key(h) for h in (*HARNESS_PATHS, *extra)]
+    keys = _harness_keys(tuple(extra))
     parts = _path_key(path).split("/")
     for start in range(len(parts)):
         tail = "/".join(parts[start:])
