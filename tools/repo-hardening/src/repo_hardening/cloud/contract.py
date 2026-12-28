@@ -380,33 +380,28 @@ class _Findings:
 
 
 def _identity_states(snapshot: CloudSnapshot, findings: _Findings) -> tuple[IdentityRecords, ...]:
-    if isinstance(snapshot.identities, Unknown):
-        findings.unknown.append(f"CI identities ({snapshot.identities.reason})")
-        return ()
-    if not snapshot.identities:
-        findings.unknown.append("no CI identities were discovered")
-        return ()
-    return snapshot.identities
-
-
-def _require_every_identity_known(snapshot: CloudSnapshot, findings: _Findings) -> None:
-    """Record UNKNOWN when "no CI identity can" would rest on identities nobody looked at.
+    """The discovered identities, recording UNKNOWN for those nobody looked at.
 
     Discovery finds federated identities only, so an empty result or a
-    configured identity it left out may mean a long-lived credential.
+    configured identity it left out may mean a long-lived credential: a
+    statement about every CI identity never rests on the rest of them.
     """
-    _identity_states(snapshot, findings)
+    if isinstance(snapshot.identities, Unknown):
+        findings.unknown.append(f"CI identities ({snapshot.identities.reason})")
+    elif not snapshot.identities:
+        findings.unknown.append("no CI identities were discovered")
     if snapshot.undiscovered_identities:
         findings.unknown.append(
-            "permissions of the configured CI identities discovery did not find ("
+            "the configured CI identities discovery did not find ("
             + ", ".join(snapshot.undiscovered_identities)
             + ")"
         )
     if snapshot.undiscovered_identities or snapshot.identities == ():
         findings.confirmations.append(
             "find the identity CI signs in with, such as one using a long-lived credential, "
-            "and check its permissions by hand"
+            "and check its credentials, trust and permissions by hand"
         )
+    return () if isinstance(snapshot.identities, Unknown) else snapshot.identities
 
 
 def _identity_id(state: IdentityRecords, findings: _Findings) -> str | None:
@@ -727,9 +722,10 @@ def _actions_overlap(first: str, second: str) -> bool:
     return False
 
 
-def _deny_covers(action: str, denied: str) -> bool:
-    """Return whether a case-insensitive deny pattern covers every action the action pattern matches.
+def _deny_covers(action: str, denied: str, *, case_sensitive: bool = False) -> bool:
+    """Return whether a deny pattern covers every action the action pattern matches.
 
+    Actions compare without case; pass ``case_sensitive`` for resource names, which do not.
     Both are provider globs with the semantics of :func:`_actions_overlap`:
     ``*`` is any run, ``?`` one character, brackets are literals. A ``*`` in
     the action pattern is covered only by a ``*`` in the deny, and a ``?`` only
@@ -737,8 +733,8 @@ def _deny_covers(action: str, denied: str) -> bool:
     never counts as covering a wider pattern. The check errs towards "not
     covered": a GAP, never a false PASS.
     """
-    normalized_action = action.casefold()
-    normalized_denied = denied.casefold()
+    normalized_action = action if case_sensitive else action.casefold()
+    normalized_denied = denied if case_sensitive else denied.casefold()
     pending = [(0, 0)]
     seen: set[tuple[int, int]] = set()
     while pending:
@@ -958,7 +954,7 @@ def _h_cl_06(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
             elif findings.field(value, f"{state.target}: {gap}") and value is not expected:
                 findings.gaps.append(f"{state.target}: {gap}")
         if False in (protection.ci_can_delete_versions, protection.ci_can_change_protection):
-            _require_every_identity_known(snapshot, findings)
+            _identity_states(snapshot, findings)
         retention = protection.retention_days
         if retention is None:
             findings.unknown.append(f"{state.target}: provider does not record retention")
@@ -1269,7 +1265,7 @@ def _h_cl_15(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
                     "a CI identity can disable or redirect the audit log (" + ", ".join(permissions) + ")"
                 )
             else:
-                _require_every_identity_known(snapshot, findings)
+                _identity_states(snapshot, findings)
         retention = logging.retention_days
         if _managed_elsewhere(logging, findings):
             return ""
@@ -1298,7 +1294,8 @@ def _h_cl_15(snapshot: CloudSnapshot, _parameters: EvaluationParameters) -> dict
         kept = "with no expiry" if isinstance(retention, Unbounded) else f"for {retention} days"
         return (
             f"the audit logs land in immutable storage, kept {kept} under a locked retention, "
-            "and no CI identity can disable or redirect them"
+            "and no CI identity can disable or redirect them (not judged: identities of other accounts or "
+            "projects, SAML provider changes, and identities in a resource group CI can change)"
         )
 
     return _audit_measure("H-CL-15", snapshot, decide)
