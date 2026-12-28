@@ -1261,8 +1261,8 @@ _VARIABLE_RE = re.compile(r"\$[\w{@*]")
 # only starts with the name (`git commit -m "functions[x] isn't …"`); zsh sets
 # all of `functions` from a list only, so no space follows that `=`.
 _RUN_VALUE_RE = re.compile(
-    r"(?:-\w+)?PROMPT_COMMAND(?:\Z|\[|\+?=)"
-    r"|(?:dis_)?(?:functions|[gs]?aliases)(?:\[(?:\S*\Z|.*\](?:\Z|\+?=))|\+?=(?!\s))",
+    r"(?:-\w+)?PROMPT_COMMAND(?:\Z|[\[?]|\+?=)"
+    r"|(?:dis_)?(?:functions|[gs]?aliases)(?:\[(?:\S*\Z|.*\](?:\Z|\?|\+?=))|\+?=(?!\s))",
     re.DOTALL,
 )
 # Such a value where it is assigned: `NAME=…`, `NAME[key]=…` and `${NAME:=…}`.
