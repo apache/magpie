@@ -1597,3 +1597,35 @@ def test_azure_no_subscription_selected_is_unknown() -> None:
     assert isinstance(logging.publishing_writes_logged, Unknown)
     assert isinstance(logging.destination_immutable, Unknown)
     assert isinstance(logging.ci_disabling_permissions, Unknown)
+
+
+@pytest.mark.parametrize(
+    ("role", "scope", "expected"),
+    [
+        ("Managed Identity Contributor", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Managed Identity Operator", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Azure Red Hat OpenShift Federated Credential", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Azure Red Hat OpenShift Machine API Operator", f"{SUB}/resourceGroups/rg-apps", "UNKNOWN"),
+        ("Contributor", "OTHER", "UNKNOWN"),
+        ("Identity Tamer", "OTHER", "UNKNOWN"),
+        ("Reader", "OTHER", "PASS"),
+        ("Contributor", f"{SUB}/resourceGroups/rg-apps", "PASS"),
+    ],
+)
+def test_azure_role_on_another_managed_identity_is_unknown(role: str, scope: str, expected: str) -> None:
+    other = f"{SUB}/resourceGroups/rg-apps/providers/Microsoft.ManagedIdentity/userAssignedIdentities/admin"
+    runner = RecordedRunner()
+    runner.set(ROLE_ASSIGNMENTS, _grant((role, other if scope == "OTHER" else scope)), assignee=ASSIGNEE)
+    assert _audit_statuses(runner)["H-CL-15"] == expected
+
+
+def test_configured_azure_app_without_federated_credential_does_not_pass_hcl01() -> None:
+    extra = {"id": "app-secret-only", "display_name": "ci-secret", "scope": SUB, "assignee": "sp-secret"}
+    runner = RecordedRunner()
+    runner.set("az-ad-app-federated-credential-list", [], app_id="app-secret-only")
+    snapshot = collect_snapshot(
+        _adapter(runner, identities=(*runner.inputs["identities"], extra)), REPO, PUBLISHING
+    )
+    result = evaluate_measure("H-CL-01", snapshot)
+    assert result["status"] == "UNKNOWN"
+    assert "ci-secret" in result["evidence"]
