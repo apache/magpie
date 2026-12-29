@@ -198,6 +198,10 @@ def test_load_tools_reads_registry_adapters(tmp_path) -> None:
         ("registry.json", json.dumps({"adapters": {}})),
         ("registry.json", json.dumps({"adapters": {"agnostic": {}}})),
         ("registry.json", json.dumps({"adapters": {"a+b": {}}})),
+        ("registry.json", json.dumps({"adapters": {"prek": "prek"}})),
+        ("registry.json", json.dumps({"adapters": {"prek": None}})),
+        ("registry.json", json.dumps({"adapters": {"prek": {}, "Prek": {}}})),
+        ("registry.json", json.dumps({"adapters": {"prek": {}, " prek ": {}}})),
     ],
 )
 def test_load_tools_rejects_bad_registry(tmp_path, registry_decl: str, registry_body: str | None) -> None:
