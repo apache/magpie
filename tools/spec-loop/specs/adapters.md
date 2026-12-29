@@ -327,6 +327,12 @@ by swapping the adapter, not the skill.
   On Cloud, `pr status` fetches the pull request first and reports its
   state and source commit alongside the `/statuses` build checks, matching
   the Data Center payload (#1526).
+  For an open Data Center pull request `pr status` also runs the read-only merge test and reports `mergeable`;
+  if that test fails, the checks are still returned and `mergeable` stays `unknown`.
+  `pr get` reports `checks: null`, because it does not read builds,
+  and never the contract's `none`, which means the backend has no CI.
+  `pr discussion` counts unresolved inline review threads,
+  and reports `null` when a Data Center server omits the thread state.
   Confirmed same-repository pull-request creation
   (`pr create --source <branch> --target <branch> --title <title> [--body-file <path>]`, #2149),
   pull-request comment, approve/unapprove, and

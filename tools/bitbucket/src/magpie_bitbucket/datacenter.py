@@ -533,8 +533,10 @@ def get_pull_request_task(config: BitbucketConfig, pull_request_id: str, task_id
 
 def get_pull_request_merge_checks(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
     """Fetch read-only merge-check context for a Bitbucket Data Center pull request."""
-    merge_status = get_pull_request_merge_status(config, pull_request_id)
     status = get_pull_request_status(config, pull_request_id)
+    merge_status = status.get("merge")
+    if not isinstance(merge_status, dict):
+        merge_status = get_pull_request_merge_status(config, pull_request_id)
     reviews = get_pull_request_reviews(config, pull_request_id)
 
     pull_request = status.get("pull_request")
@@ -553,7 +555,7 @@ def get_pull_request_merge_checks(config: BitbucketConfig, pull_request_id: str)
 
 
 def get_pull_request_status(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
-    """Fetch build statuses for the source commit of a Bitbucket Data Center pull request."""
+    """Fetch build statuses, and the merge test of an open pull request, from Data Center."""
     pull_request = get_pull_request(config, pull_request_id)
     commit = _pull_request_source_commit(pull_request)
     commit_id = quote_path(commit)
@@ -583,6 +585,14 @@ def get_pull_request_status(config: BitbucketConfig, pull_request_id: str) -> di
             break
 
         start = next_start
+
+    if pull_request.get("state") == "OPEN":
+        try:
+            combined["merge"] = get_pull_request_merge_status(config, pull_request_id)
+        except BitbucketError as exc:
+            # The builds are still valid without the merge test, so mergeable
+            # stays "unknown" and the reason is kept in the raw payload.
+            combined["merge_error"] = str(exc)
 
     return combined
 

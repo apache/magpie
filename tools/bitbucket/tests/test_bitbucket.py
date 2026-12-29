@@ -1446,7 +1446,7 @@ def test_normalize_cloud_pull_request() -> None:
     assert result["source"] == "fix-docs"
     assert result["target"] == "main"
     assert result["mergeable"] == "unknown"
-    assert result["checks"] == "none"
+    assert result["checks"] is None
     assert result["diff"] is None
     assert result["commits"] is None
     assert result["labels"] == ["bitbucket", "read-only", "partial-change-request"]
@@ -1620,7 +1620,7 @@ def test_normalize_cloud_pull_request_discussion() -> None:
     assert result["comments"][0]["deleted"] is False
     assert result["comments"][0]["inline"] == {"path": "README.md", "to_line": 10}
     assert result["participants"] == ["Alice"]
-    assert result["unresolved_count"] is None
+    assert result["unresolved_count"] == 1
 
 
 def test_normalize_datacenter_pull_request_discussion() -> None:
@@ -1661,6 +1661,131 @@ def test_normalize_datacenter_pull_request_discussion() -> None:
     assert result["comments"][0]["inline"] == {"path": "tests/test_bitbucket.py", "to_line": 42}
     assert result["participants"] == ["Bob"]
     assert result["unresolved_count"] is None
+
+
+def _cloud_thread(comment_id: int, **extra: Any) -> dict[str, Any]:
+    return {"id": comment_id, "content": {"raw": "x"}, "inline": {"path": "a.py", "to": 1}, **extra}
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([], 0),
+        ([_cloud_thread(1)], 1),
+        ([_cloud_thread(1, resolution={"type": "comment_resolution"})], 0),
+        ([_cloud_thread(1), _cloud_thread(2, parent={"id": 1}), _cloud_thread(3, parent={"id": 2})], 1),
+        ([_cloud_thread(1, resolution={}), _cloud_thread(2, parent={"id": 1})], 0),
+        ([{"id": 1, "content": {"raw": "LGTM"}}], 0),
+        ([_cloud_thread(1, deleted=True)], 0),
+        ([_cloud_thread(1, deleted=True), _cloud_thread(2, parent={"id": 1})], 1),
+        ([_cloud_thread(1, pending=True)], 0),
+        ([_cloud_thread(1, parent={"id": 2}), _cloud_thread(2, parent={"id": 1})], 2),
+    ],
+)
+def test_cloud_unresolved_count(values: list[dict[str, Any]], expected: int) -> None:
+    result = pull_request_discussion("cloud", {"pull_request_id": "7", "values": values})
+
+    assert result["unresolved_count"] == expected
+
+
+def _datacenter_thread(comment_id: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "action": "COMMENTED",
+        "comment": {"id": comment_id, "text": "x", **extra},
+        "commentAnchor": {"path": "a.py", "line": 1},
+    }
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([], 0),
+        ([_datacenter_thread(1, threadResolved=False)], 1),
+        ([_datacenter_thread(1, threadResolved=True)], 0),
+        ([_datacenter_thread(1, threadResolved=False, state="PENDING")], 0),
+        ([_datacenter_thread(1, threadResolved=False, comments=[{"id": 2, "text": "reply"}])], 1),
+        ([_datacenter_thread(1, threadResolved=False), _datacenter_thread(1, threadResolved=False)], 1),
+        ([{"action": "COMMENTED", "comment": {"id": 1, "text": "LGTM", "threadResolved": False}}], 0),
+        # A server that does not report thread state must not read as "0 unresolved".
+        ([_datacenter_thread(1)], None),
+    ],
+)
+def test_datacenter_unresolved_count(values: list[dict[str, Any]], expected: int | None) -> None:
+    result = pull_request_discussion("datacenter", {"pull_request_id": "9", "values": values})
+
+    assert result["unresolved_count"] == expected
+
+
+def test_datacenter_comment_uses_the_activity_anchor() -> None:
+    result = pull_request_discussion(
+        "datacenter", {"values": [_datacenter_thread(1, comments=[{"id": 2, "text": "reply"}])]}
+    )
+
+    assert result["comments"][0]["inline"] == {"path": "a.py", "to_line": 1}
+    assert result["comments"][1]["inline"] is None
+
+
+@pytest.mark.parametrize(
+    ("merge", "expected"),
+    [
+        ({"canMerge": True, "conflicted": False}, "clean"),
+        ({"canMerge": False, "conflicted": True}, "conflicting"),
+        ({"canMerge": False, "conflicted": False}, "unknown"),
+    ],
+)
+@patch("urllib.request.build_opener")
+def test_datacenter_status_reports_mergeable_for_an_open_pull_request(
+    mock_build_opener: MagicMock,
+    merge: dict[str, Any],
+    expected: str,
+    datacenter_env: None,
+) -> None:
+    opener = mock_opener(
+        mock_build_opener,
+        {"id": 9, "state": "OPEN", "fromRef": {"latestCommit": "def456"}},
+        {"values": [], "isLastPage": True},
+        merge,
+    )
+
+    result = pull_request_status("datacenter", datacenter.get_pull_request_status(load_config(), "9"))
+
+    assert opener.open.call_args.args[0].full_url.endswith("/pull-requests/9/merge")
+    assert result["mergeable"] == expected
+
+
+def test_datacenter_status_keeps_checks_when_the_merge_test_fails(datacenter_env: None) -> None:
+    pages = [
+        {"id": 9, "state": "OPEN", "fromRef": {"latestCommit": "def456"}},
+        {"values": [{"key": "build", "state": "SUCCESSFUL"}], "isLastPage": True},
+    ]
+    with (
+        patch("magpie_bitbucket.datacenter.get_json", side_effect=pages),
+        patch(
+            "magpie_bitbucket.datacenter.get_pull_request_merge_status",
+            side_effect=BitbucketError("HTTP 409"),
+        ),
+    ):
+        result = pull_request_status("datacenter", datacenter.get_pull_request_status(load_config(), "9"))
+
+    assert result["checks"] == "passing"
+    assert result["mergeable"] == "unknown"
+    assert result["raw"]["merge_error"] == "HTTP 409"
+
+
+def test_datacenter_merge_checks_reuse_the_merge_test_from_status(datacenter_env: None) -> None:
+    merge = {"canMerge": True, "conflicted": False}
+    with (
+        patch("magpie_bitbucket.datacenter.get_pull_request_merge_status") as get_merge,
+        patch(
+            "magpie_bitbucket.datacenter.get_pull_request_status",
+            return_value={"pull_request": {"id": 9}, "values": [], "merge": merge},
+        ),
+        patch("magpie_bitbucket.datacenter.get_pull_request_reviews", return_value={"values": []}),
+    ):
+        result = datacenter.get_pull_request_merge_checks(load_config(), "9")
+
+    get_merge.assert_not_called()
+    assert result["merge"] == merge
 
 
 @patch("magpie_bitbucket.cloud.get_pull_request_discussion")
