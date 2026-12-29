@@ -103,6 +103,8 @@ def pick(
     ci_outdated_query: bool = False,
     secondary_ci_verified: bool = True,
     secondary_ci_reason: str | None = None,
+    threads_read: int | None = None,
+    threads_total: int | None = None,
 ) -> dict[str, Any]:
     resolve_first = resolve_first or []
     counts = Counter(str(f.get("severity") or "").lower() for f in findings)
@@ -170,6 +172,8 @@ def pick(
         ci_action = "trigger or wait for real CI on head commit, then re-run disposition"
     if unresolved_threads:
         gates.append(f"{unresolved_threads} unresolved review thread(s)")
+    if threads_read is not None and threads_total is not None and threads_total > threads_read:
+        gates.append(f"only {threads_read} of {threads_total} review threads were read")
     if other_changes_requested:
         gates.append(
             "standing CHANGES_REQUESTED from " + ", ".join(f"`{m}`" for m in other_changes_requested)

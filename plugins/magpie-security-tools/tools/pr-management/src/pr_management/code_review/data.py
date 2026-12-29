@@ -113,6 +113,10 @@ class PR:
     head_commits: tuple[dict[str, Any], ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def threads_truncated(self) -> bool:
+        return self.threads_total > len(self.thread_details)
+
 
 def _contexts(rollup: dict[str, Any]) -> tuple[Context, ...]:
     found: list[Context] = []

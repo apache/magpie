@@ -408,7 +408,9 @@ def _context(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
         f"  Author: {pr.author} ({pr.association})",
         f"  Base:   {pr.base}  •  Head: {pr.head_sha[:8]}"
         + (f"  •  Stack: #{stack.get('number')} of {stack.get('size')}" if stack else ""),
-        f"  {_ci_line(pr, real)}  •  Threads: {pr.unresolved_threads} unresolved  •  Reviews: {len(pr.reviews)}",
+        f"  {_ci_line(pr, real)}  •  Threads: {pr.unresolved_threads} unresolved"
+        + (f" ({len(pr.thread_details)} of {pr.threads_total} read)" if pr.threads_truncated else "")
+        + f"  •  Reviews: {len(pr.reviews)}",
         f"  {_merge_line(pr)}",
         f"  Files:  {pr.changed_files} changed  +{pr.additions} \u2212{pr.deletions}",
         f"  Labels: {', '.join(pr.labels) or '—'}",
@@ -657,6 +659,8 @@ def _decide(
         "ci_state": pr.rollup_state,
         "real_ci": selectors.real_ci(pr, cfg),
         "unresolved_threads": pr.unresolved_threads - len(resolve_first),
+        "threads_read": len(pr.thread_details),
+        "threads_total": pr.threads_total,
         "other_changes_requested": disposition.other_changes_requested(list(pr.reviews), viewer, pr.author),
         "unanswered_question": args.unanswered_question,
         "ci_diff_caused": args.ci_diff_caused,

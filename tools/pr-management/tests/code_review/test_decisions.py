@@ -886,3 +886,49 @@ def test_secondary_ci_verified_permits_approval() -> None:
     result = _pick_findings([], secondary_ci_verified=True)
     assert result["disposition"] == "APPROVE"
     assert not result["approval_gates"]
+
+
+def test_truncated_review_threads_block_approval_and_auto_merge() -> None:
+    # #3677: a PR with 62 threads where only the first 50 were read must never APPROVE.
+    result = _pick_findings(
+        [],
+        unresolved_threads=0,
+        threads_read=50,
+        threads_total=62,
+        auto_merge_allowed=True,
+        viewer_can_enable_auto_merge=True,
+    )
+    assert result["disposition"] == "COMMENT"
+    assert result["auto_merge"]["eligible"] is False
+    assert any("50 of 62 review threads" in g for g in result["approval_gates"])
+
+
+def test_complete_review_threads_permit_approval() -> None:
+    result = _pick_findings([], unresolved_threads=0, threads_read=62, threads_total=62)
+    assert result["disposition"] == "APPROVE"
+    assert not result["approval_gates"]
+
+
+def test_truncated_threads_keep_unresolved_count_gate() -> None:
+    result = _pick_findings([], unresolved_threads=2, threads_read=50, threads_total=62)
+    assert result["disposition"] == "COMMENT"
+    assert any("2 unresolved review thread(s)" in g for g in result["approval_gates"])
+    assert any("50 of 62 review threads" in g for g in result["approval_gates"])
+
+
+def test_from_node_flags_truncated_review_threads() -> None:
+    node = {
+        "number": 1676,
+        "title": "Many threads",
+        "url": "https://github.com/apache/magpie/pull/1676",
+        "headRefOid": "abc123",
+        "reviewThreads": {
+            "totalCount": 62,
+            "nodes": [{"id": f"t{i}", "isResolved": True} for i in range(50)],
+        },
+    }
+    pr = data.from_node(node)
+    assert pr.threads_total == 62
+    assert len(pr.thread_details) == 50
+    assert pr.threads_truncated is True
+    assert pr.unresolved_threads == 0
