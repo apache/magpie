@@ -27,8 +27,16 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
+| Normalize MR discussions for `get_discussion(id)` | `magpie-gitlab mr normalize-discussions < discussions.json` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
+
+The normalizer reads a single MR's discussion array and skips system notes.
+It returns `comments` in input order with `author` (username), `date` (`created_at`), `body` and `kind` (`comment`).
+Missing values become `null`.
+`participants` lists distinct usernames in sorted order.
+`unresolved_count` counts each thread once if any user note has `resolvable: true` and `resolved: false`.
+Standalone comments (`individual_note: true`) are excluded from that count.
 
 ## Options and flags
 

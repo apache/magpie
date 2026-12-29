@@ -380,6 +380,9 @@ by swapping the adapter, not the skill.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
+  `mr normalize-discussions` reads one MR's discussion array from stdin offline.
+  It maps user notes to `get_discussion` comments and unique participants,
+  counting each unresolved, resolvable thread once and excluding standalone comments from the count.
   No write or mutation operations exist.
   Offline tests mock every HTTP response.
 - `tools/discourse/` (`magpie-discourse`) — partial, read-only Discourse

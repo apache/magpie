@@ -20,6 +20,7 @@ import json
 import sys
 
 from .client import get_project, load_config
+from .discussions import normalize_mr_discussions
 from .issues import get_issue, list_issues
 from .merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
@@ -83,6 +84,7 @@ def main() -> int:
     mr_commits.add_argument("project")
     mr_commits.add_argument("mr_iid", type=int)
     mr_commits.add_argument("--limit", type=positive_int, default=None)
+    mr_subs.add_parser("normalize-discussions", help="Read one MR's GitLab discussions JSON from stdin")
     mr_pipelines = mr_subs.add_parser("pipelines")
     mr_pipelines.add_argument("project")
     mr_pipelines.add_argument("mr_iid", type=int)
@@ -98,6 +100,10 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if args.command == "mr" and args.action == "normalize-discussions":
+            print(json.dumps(normalize_mr_discussions(json.load(sys.stdin)), indent=2))
+            return 0
+
         config = load_config()
         res = None
         if args.command == "repo" and args.action == "get":

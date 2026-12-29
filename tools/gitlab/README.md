@@ -92,6 +92,15 @@ export GITLAB_AUTH_SCHEME="Bearer"
 
 See [tool.md](tool.md) for the full operations catalogue and contract mapping.
 
+`mr normalize-discussions` runs offline without credentials.
+It reads one merge request's [GitLab discussions](https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items)
+from standard input and prints the [`get_discussion(id)` result](../change-request/README.md#get_discussionid-to-discussion).
+Combine all pages into one JSON array first, since the counts cover only the supplied discussions.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
+```
+
 ## Usage
 
 List open issues for a project:
