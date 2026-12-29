@@ -153,6 +153,14 @@ ALLOWED_READ_SUBPATHS = {
     "~/.docker/cli-plugins",
 }
 
+# Standard platform home parent roots. Refusing both regardless of the linting
+# host's HOME ensures Linux CI catches ``/Users`` for macOS contributors and
+# macOS hosts catch ``/home`` for Linux contributors.
+STANDARD_HOME_PARENTS = (
+    "/home",
+    "/Users",
+)
+
 # Read-only vetted ops must never prompt: bulk skills call the read
 # dispatcher from background gatherer agents, which cannot surface a prompt,
 # so a prompt there is a silent denial. These invariants apply whenever the
@@ -902,15 +910,23 @@ def _tilde_form(path: str) -> str:
 
 
 def _is_home_ancestor(path: str) -> bool:
-    """Whether normalised ``path`` is a strict ancestor of ``~`` (excluding ``/``).
+    """Whether ``path`` is a standard home parent or strict ancestor of ``~``.
 
     Opening ``/Users`` on macOS or ``/home`` on Linux re-opens ``~/`` and every
     credential inside it, while remaining outside ``_tilde_form``'s rewrite.
+    Both standard platform home parents are always refused regardless of the
+    linting host's ``HOME``; ``/`` is excluded here because
+    ``FORBIDDEN_ALLOW_READ`` and ``FORBIDDEN_ALLOW_WRITE`` already forbid it.
     """
-    home = _normalise(os.path.expanduser("~"))
-    if home in ("", "/", "~") or path in ("", "/"):
+    normalised = _normalise(path)
+    if normalised in ("", "/"):
         return False
-    return path != home and _under(home, path)
+    if normalised in STANDARD_HOME_PARENTS:
+        return True
+    home = _normalise(os.path.expanduser("~"))
+    if home in ("", "/", "~"):
+        return False
+    return normalised != home and _under(home, normalised)
 
 
 def _allowed_read_subpath(path: str) -> bool:
@@ -1191,6 +1207,12 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                             f"permissions.additionalDirectories: {entry!r} opens credentials in {credential_dir}"
                         )
                         break
+                else:
+                    if _is_home_ancestor(expanded):
+                        errors.append(
+                            f"permissions.additionalDirectories: {entry!r} is an ancestor of '~/' "
+                            "(opens credentials)"
+                        )
 
     # uv's interpreters, tool venvs and credentials, which uv runs outside the
     # sandbox for hooks, MCP servers and the excluded uvx / uv run commands: a

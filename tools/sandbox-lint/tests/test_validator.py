@@ -2233,6 +2233,66 @@ def test_allow_read_keeps_non_ancestor_siblings_of_home(
     assert check_invariants(settings) == []
 
 
+@pytest.mark.parametrize(
+    ("home", "rejected"),
+    [
+        ("/home/runner", "/Users"),
+        ("/home/runner", "/Users/"),
+        ("/home/runner", "/Users/."),
+        ("/home/runner", "//Users"),
+        ("/Users/alice", "/home"),
+        ("/Users/alice", "/home/"),
+        ("/Users/alice", "/home/."),
+        ("/Users/alice", "//home"),
+        ("/", "/Users"),
+        ("/", "/home"),
+    ],
+)
+def test_standard_home_parents_are_rejected_regardless_of_host_home(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, home: str, rejected: str
+) -> None:
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+
+    read_only = copy.deepcopy(baseline)
+    read_only["sandbox"]["filesystem"]["allowWrite"] = []
+    read_only["sandbox"]["filesystem"]["allowRead"].append(rejected)
+    read_errors = check_invariants(read_only)
+    assert any("allowRead" in e and "ancestor of '~/'" in e for e in read_errors), read_errors
+
+    writable = copy.deepcopy(baseline)
+    writable["sandbox"]["filesystem"]["allowRead"].append(rejected)
+    writable["sandbox"]["filesystem"]["allowWrite"].append(rejected)
+    write_errors = check_invariants(writable)
+    assert any("allowWrite" in e and "ancestor of '~/'" in e for e in write_errors), write_errors
+
+    extra_dir = copy.deepcopy(baseline)
+    extra_dir["permissions"]["additionalDirectories"] = [rejected]
+    extra_errors = check_invariants(extra_dir)
+    assert any("additionalDirectories" in e and "ancestor of '~/'" in e for e in extra_errors), extra_errors
+
+
+@pytest.mark.parametrize(
+    ("home", "allowed"),
+    [
+        ("/home/runner", "/Users/other"),
+        ("/home/runner", "/Users2"),
+        ("/home/runner", "/home/other"),
+        ("/Users/alice", "/home/other"),
+        ("/Users/alice", "/home2"),
+        ("/Users/alice", "/Users/bob"),
+    ],
+)
+def test_non_ancestor_siblings_under_standard_home_parents_pass(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, home: str, allowed: str
+) -> None:
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(allowed)
+    assert check_invariants(settings) == []
+
+
 @pytest.mark.parametrize("entry", ["~/.freehand", "~/.freehand/auth.json", "~/.free*"])
 def test_freehand_dir_is_forbidden_in_allow_read_and_write(baseline: dict[str, Any], entry: str) -> None:
     read_settings = copy.deepcopy(baseline)
