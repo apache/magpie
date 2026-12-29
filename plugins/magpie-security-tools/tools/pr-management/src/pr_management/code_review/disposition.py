@@ -86,6 +86,8 @@ def pick(
     real_ci: bool,
     unresolved_threads: int,
     other_changes_requested: list[str],
+    threads_read: int | None = None,
+    threads_total: int | None = None,
     unanswered_question: bool,
     ci_diff_caused: bool = False,
     mergeable: str | None = None,
@@ -170,6 +172,10 @@ def pick(
         ci_action = "trigger or wait for real CI on head commit, then re-run disposition"
     if unresolved_threads:
         gates.append(f"{unresolved_threads} unresolved review thread(s)")
+    if threads_total is not None and threads_read is not None and threads_total > threads_read:
+        gates.append(
+            f"{threads_total - threads_read} of {threads_total} review threads were not read"
+        )
     if other_changes_requested:
         gates.append(
             "standing CHANGES_REQUESTED from " + ", ".join(f"`{m}`" for m in other_changes_requested)
