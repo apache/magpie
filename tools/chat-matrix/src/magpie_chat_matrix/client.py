@@ -21,6 +21,7 @@
 import http.client
 import ipaddress
 import json
+import math
 import os
 import ssl
 import urllib.error
@@ -200,20 +201,34 @@ def get_json(
     return parsed
 
 
+def _seconds(count: int) -> str:
+    return "1 second" if count == 1 else f"{count} seconds"
+
+
+def _retry_hint(exc: urllib.error.HTTPError, body: object) -> str:
+    """Say how long to wait after a 429, rounded up so the hint never suggests retrying early."""
+    header = (exc.headers.get("Retry-After") or "").strip() if exc.headers else ""
+    if header.isascii() and header.isdigit():
+        return _seconds(int(header))
+    retry_ms = body.get("retry_after_ms") if isinstance(body, dict) else None
+    if isinstance(retry_ms, int | float) and not isinstance(retry_ms, bool) and 0 <= retry_ms < float("inf"):
+        return _seconds(math.ceil(retry_ms / 1000))
+    return "a while"
+
+
 def _http_error_message(exc: urllib.error.HTTPError) -> str:
     """Describe an HTTP error, keeping the homeserver's own error code and text when it sends them."""
     message = f"Matrix request failed with HTTP {exc.code}"
     try:
         body = json.loads(exc.read().decode("utf-8"))
     except OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError:
-        return message
+        body = None
+    if exc.code == 429:
+        # Matrix 1.10 moved the wait to the Retry-After header; older servers send it in the body.
+        return f"{message} (rate limited; retry after {_retry_hint(exc, body)})"
     if not isinstance(body, dict):
         return message
     errcode, error = body.get("errcode"), body.get("error")
-    if exc.code == 429:
-        retry_ms = body.get("retry_after_ms")
-        hint = f"{retry_ms / 1000:.0f} seconds" if isinstance(retry_ms, int | float) else "a while"
-        return f"{message} (rate limited; retry after {hint})"
     if exc.code == 401:
         return f"{message} ({errcode}): the access token is missing, wrong or expired"
     details = ": ".join(str(part) for part in (errcode, error) if part)

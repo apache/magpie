@@ -48,6 +48,7 @@ It is read-only: it sends only `GET` requests to the homeserver's client-server 
 
 The adapter is a small client on Python's standard library, as [Choosing an implementation](../../docs/adapters/authoring.md#choosing-an-implementation) recommends for an HTTP API.
 The trade-off is that it speaks only the unencrypted client-server API: it cannot read an encrypted room, and it does not look up a homeserver from a user ID (`.well-known` discovery), so `MATRIX_HOMESERVER_URL` must be the client API base URL.
+It does not use the homeserver's own search (`/search`), which is a `POST`: `search_messages` walks each room's history with `GET` requests instead, at the cost described under [Operations](#operations).
 It has been run against Synapse (alone, and two servers sharing a room) and Conduit; other homeservers (Dendrite, conduwuit) still need a live check.
 The [behavioral evals](../skill-evals/evals/chat-matrix/README.md) grade how an agent reads this document: which command it picks, and what it does with a failed, incomplete or unconfirmed result.
 It has also been run under `agent-iso` inside the sandbox runtime with the repository's sandbox settings, on macOS, but not yet from a live agent session.

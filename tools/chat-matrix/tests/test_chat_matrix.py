@@ -62,9 +62,12 @@ class FakeResponse(io.BytesIO):
         self.close()
 
 
-def http_error(code: int, body: Any = None) -> urllib.error.HTTPError:
-    payload = b"" if body is None else json.dumps(body).encode("utf-8")
-    return urllib.error.HTTPError(BASE, code, "error", Message(), io.BytesIO(payload))
+def http_error(code: int, body: Any = None, headers: dict[str, str] | None = None) -> urllib.error.HTTPError:
+    payload = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode("utf-8")
+    message = Message()
+    for name, value in (headers or {}).items():
+        message[name] = value
+    return urllib.error.HTTPError(BASE, code, "error", message, io.BytesIO(payload))
 
 
 NOT_FOUND = {"errcode": "M_NOT_FOUND", "error": "Event not found."}
@@ -258,8 +261,21 @@ def test_redirects_are_refused() -> None:
             http_error(403, {"errcode": "M_FORBIDDEN", "error": "Not in room"}),
             "HTTP 403: M_FORBIDDEN: Not in room",
         ),
-        (http_error(429, {"errcode": "M_LIMIT_EXCEEDED", "retry_after_ms": 2500}), "retry after 2 seconds"),
+        (http_error(429, {"errcode": "M_LIMIT_EXCEEDED", "retry_after_ms": 2500}), "retry after 3 seconds"),
+        (http_error(429, {"errcode": "M_LIMIT_EXCEEDED", "retry_after_ms": 200}), r"retry after 1 second\)"),
+        (http_error(429, {"errcode": "M_LIMIT_EXCEEDED"}, {"Retry-After": "7"}), "retry after 7 seconds"),
+        (
+            http_error(429, {"errcode": "M_LIMIT_EXCEEDED", "retry_after_ms": 2500}, {"Retry-After": "7"}),
+            "retry after 7 seconds",
+        ),
+        (http_error(429, b"<html>busy</html>", {"Retry-After": "7"}), "retry after 7 seconds"),
+        (
+            http_error(429, {"retry_after_ms": 2500}, {"Retry-After": "Wed, 30 Dec 2026 07:28:00 GMT"}),
+            "retry after 3 seconds",
+        ),
         (http_error(429, {"errcode": "M_LIMIT_EXCEEDED"}), "retry after a while"),
+        (http_error(429, b"<html>busy</html>"), "retry after a while"),
+        (http_error(429, {"retry_after_ms": True}), "retry after a while"),
         (http_error(500), "HTTP 500"),
         (http_error(502, ["not", "an", "object"]), "HTTP 502"),
         (urllib.error.URLError("refused"), "Failed to connect"),
