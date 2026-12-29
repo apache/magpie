@@ -5882,19 +5882,100 @@ def test_cloud_post_pull_request_review_reports_partial_failure(
     assert "before retrying" in str(exc.value)
 
 
-def test_datacenter_post_pull_request_review_unsupported(
+@pytest.mark.parametrize(
+    ("verdict", "status"),
+    [("approve", "APPROVED"), ("request-changes", "NEEDS_WORK")],
+)
+@patch("urllib.request.build_opener")
+def test_datacenter_post_pull_request_review_resolves_user_then_body_then_verdict(
+    mock_build_opener: MagicMock,
+    verdict: str,
+    status: str,
     datacenter_env: None,
 ) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request post-review writes are not supported",
+    opener = mock_opener(
+        mock_build_opener,
+        {"id": 301, "text": "Review body.", "author": {"displayName": "Reviewer"}},
+        {"user": {"slug": "reviewer"}, "status": status},
+    )
+
+    with patch("magpie_bitbucket.datacenter._current_user_slug", return_value="reviewer") as slug:
+        result = datacenter.post_pull_request_review(load_config(), "9", verdict, "Review body.")
+
+    slug.assert_called_once()
+    requests = [call.args[0] for call in opener.open.call_args_list]
+    base = "https://bitbucket.example.test/rest/api/1.0/projects/MAGPIE/repos/magpie/pull-requests/9"
+    assert [(request.get_method(), request.full_url) for request in requests] == [
+        ("POST", f"{base}/comments"),
+        ("PUT", f"{base}/participants/reviewer"),
+    ]
+    assert json.loads(requests[0].data) == {"text": "Review body."}
+    assert json.loads(requests[1].data) == {"status": status}
+    assert result["verdict"] == verdict
+    assert result["participant"]["status"] == status
+
+
+@patch("urllib.request.build_opener")
+def test_datacenter_post_pull_request_review_comment_only_posts_the_body(
+    mock_build_opener: MagicMock,
+    datacenter_env: None,
+) -> None:
+    opener = mock_opener(mock_build_opener, {"id": 301, "text": "A question."})
+
+    result = datacenter.post_pull_request_review(load_config(), "9", "comment", "A question.")
+
+    assert opener.open.call_count == 1
+    assert opener.open.call_args.args[0].full_url.endswith("/pull-requests/9/comments")
+    assert result["comment"]["id"] == 301
+    assert result["participant"] is None
+
+
+def test_datacenter_post_pull_request_review_user_lookup_failure_writes_nothing(
+    datacenter_env: None,
+) -> None:
+    with (
+        patch(
+            "magpie_bitbucket.datacenter._current_user_slug",
+            side_effect=BitbucketError("could not resolve authenticated user"),
+        ),
+        patch("magpie_bitbucket.datacenter.create_pull_request_comment") as mock_comment,
+        pytest.raises(BitbucketError, match="could not resolve authenticated user"),
     ):
-        datacenter.post_pull_request_review(
-            load_config(),
-            "9",
-            "approve",
-            "LGTM.",
-        )
+        datacenter.post_pull_request_review(load_config(), "9", "approve", "LGTM.")
+
+    mock_comment.assert_not_called()
+
+
+def test_datacenter_post_pull_request_review_rejects_invalid_verdict_before_request(
+    datacenter_env: None,
+) -> None:
+    with (
+        patch("magpie_bitbucket.datacenter._current_user_slug") as mock_slug,
+        patch("magpie_bitbucket.datacenter.create_pull_request_comment") as mock_comment,
+        pytest.raises(BitbucketError, match="Unsupported pull request review verdict"),
+    ):
+        datacenter.post_pull_request_review(load_config(), "9", "dismiss", "Review body.")
+
+    mock_slug.assert_not_called()
+    mock_comment.assert_not_called()
+
+
+def test_datacenter_post_pull_request_review_reports_partial_failure(
+    datacenter_env: None,
+) -> None:
+    with (
+        patch("magpie_bitbucket.datacenter._current_user_slug", return_value="reviewer"),
+        patch(
+            "magpie_bitbucket.datacenter.create_pull_request_comment",
+            return_value={"pull_request_id": "9", "comment": {"id": 301, "text": "LGTM."}},
+        ) as mock_comment,
+        patch("magpie_bitbucket.datacenter.write_request", side_effect=BitbucketError("HTTP 409")),
+        pytest.raises(BitbucketError, match="review body was posted") as exc,
+    ):
+        datacenter.post_pull_request_review(load_config(), "9", "approve", "LGTM.")
+
+    mock_comment.assert_called_once()
+    assert "before retrying" in str(exc.value)
 
 
 def test_normalize_posted_pull_request_review() -> None:
@@ -6008,33 +6089,32 @@ def test_cli_pr_review_rejects_empty_body_before_write(
     mock_post_review.assert_not_called()
 
 
-@patch("magpie_bitbucket.client.urllib.request.build_opener")
-def test_cli_pr_review_datacenter_fails_without_request(
-    mock_build_opener: MagicMock,
+@patch("magpie_bitbucket.datacenter.post_pull_request_review")
+def test_cli_pr_review_datacenter(
+    mock_post_review: MagicMock,
     datacenter_env: None,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     body_file = tmp_path / "review.md"
     body_file.write_text("LGTM.", encoding="utf-8")
+    mock_post_review.return_value = {
+        "pull_request_id": "9",
+        "verdict": "approve",
+        "comment": {"id": 301, "text": "LGTM.", "author": {"displayName": "Alice"}},
+        "participant": {"user": {"slug": "alice"}, "status": "APPROVED"},
+    }
 
-    exit_code = package_main(
-        [
-            "pr",
-            "review",
-            "9",
-            "--verdict",
-            "approve",
-            "--body-file",
-            str(body_file),
-        ]
-    )
+    exit_code = main(["pr", "review", "9", "--verdict", "approve", "--body-file", str(body_file)])
 
-    assert exit_code == 1
-    mock_build_opener.assert_not_called()
-
-    stderr = capsys.readouterr().err
-    assert "post-review writes are not supported" in stderr
+    assert exit_code == 0
+    mock_post_review.assert_called_once_with(load_config(), "9", "approve", "LGTM.")
+    output = json.loads(capsys.readouterr().out)
+    assert output["ok"] is True
+    assert output["backend"] == "bitbucket-datacenter"
+    assert output["verdict"] == "approve"
+    assert output["comment"]["body"] == "LGTM."
+    assert output["participant"]["status"] == "APPROVED"
 
 
 @patch("magpie_bitbucket.cloud.post_pull_request_review")

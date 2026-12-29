@@ -334,8 +334,9 @@ by swapping the adapter, not the skill.
   the Data Center payload (#1526).
   Confirmed same-repository pull-request creation
   (`pr create --source <branch> --target <branch> --title <title> [--body-file <path>]`, #2149),
-  pull-request comment, approve/unapprove, and
-  request-changes/remove-request-changes writes cover Cloud and Data Center;
+  pull-request comment, approve/unapprove,
+  request-changes/remove-request-changes, and backend-neutral `post_review`
+  (`pr review`) writes cover Cloud and Data Center;
   fork and cross-repository creation is not supported.
   Data Center also supports confirmed
   `pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]`
@@ -361,7 +362,7 @@ by swapping the adapter, not the skill.
   upper-cased and de-duplicated (#1727).
   It is not a complete `contract:change-request` or `contract:tracker`
   backend yet; broader Jira handoff, Data Center
-  post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
+  decline/reject/merge writes, broader repository permissions, and fuller Pipelines
   run/log/retry coverage remain tracked in #606.
 - `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
   `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
@@ -713,9 +714,9 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
   mutation. The bridge executes only the confirmed action; current write
   coverage is Bitbucket Cloud and Data Center same-repository pull-request
   creation, Data Center-only versioned title/description editing, pull-request comment creation, approve/unapprove and
-  request-changes/remove-request-changes, plus
-  Bitbucket Cloud-only backend-neutral `post_review` through
-  comment/approve/request-changes, backend-neutral `reject`, decline, and
+  request-changes/remove-request-changes, and backend-neutral `post_review` through
+  comment/approve/request-changes, plus
+  Bitbucket Cloud-only backend-neutral `reject`, decline, and
   strategy-aware merge actions pinned to a caller-confirmed source commit
   (7–40 hex characters); gate checks before a merge are the caller's
   responsibility via `pr merge-checks`.
