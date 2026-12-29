@@ -90,11 +90,11 @@ def instant:
   | (if $t.zone == "Z" then 0 else
        ($t.zone[1:3] | tonumber) * 3600 + ($t.zone[4:] | tonumber) * 60
      end) as $offset
-  | (($t.wall + "Z") | fromdateiso8601) + (("0" + $t.frac) | tonumber)
-    - (if $t.zone[0:1] == "-" then -$offset else $offset end);
+  | [(($t.wall + "Z") | fromdateiso8601) - (if $t.zone[0:1] == "-" then -$offset else $offset end),
+     (("0" + $t.frac) | tonumber)];
 
 def in_window($since; $until):
-  (.created_at | instant | floor | todateiso8601 | .[:10]) as $day
+  (.created_at | instant | .[0] | todateiso8601 | .[:10]) as $day
   | $since <= $day and $day <= $until;
 
 def reference: {id: .number, permalink: .html_url};
@@ -195,7 +195,7 @@ jq -ne -L . '
   | {number: 7, html_url: "i/7", user: {login: "Sam"}, labels: [{name: "bug"}],
      created_at: "2026-04-02T00:15:00+01:00", closed_at: null} as $issue
   | [$issue, ($issue + {number: 8, html_url: "p/8", pull_request: {}}),
-     ($issue + {number: 9, html_url: "i/9", created_at: "2026-03-31T23:59:59Z"})] as $items
+     ($issue + {number: 9, html_url: "i/9", created_at: "2026-03-31T23:59:59.999999999Z"})] as $items
   | {id: 1, html_url: "i/7#1", user: {login: "Lee"}, created_at: "2026-04-01T23:20:00Z", body: "Hi"} as $own
   | [($own + {id: 4, html_url: "i/7#4", user: {login: "Pat"}, created_at: "2026-04-02T00:00:00Z", body: "Please test"}),
      ($own + {id: 2, html_url: "i/7#2", user: {login: "ci[bot]"}}), $own] as $comments
