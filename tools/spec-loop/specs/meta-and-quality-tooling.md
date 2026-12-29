@@ -208,7 +208,11 @@ trustworthy as it grows.
   `agnostic` cannot be mixed with named vendors, and an empty entry is
   rejected (#1575). A contract interface backed by a JSON adapter
   registry declares `**Registry:** <file>`, and each key under its
-  `adapters` object counts as a backend vendor. Capability: `substrate:framework-dev +
+  `adapters` object counts as a backend vendor. Every adapter entry must
+  be an object, and adapter names must be unique case-insensitively
+  (after trimming whitespace); otherwise the registry is rejected
+  instead of counting a malformed or duplicated vendor (#3628).
+  Capability: `substrate:framework-dev +
   substrate:analytics`.
 - `tools/preflight-audit/` — dry-runs the bulk-mode pre-flight classifier
   in live mode (via `gh api graphql`) or replay mode (offline, from a
@@ -852,7 +856,9 @@ trustworthy as it grows.
 14. `vendor-neutrality-score` counts each `+`-joined `**Vendor:**` entry
     as a separate backend vendor, counts every adapter in a tool's
     `**Registry:**` JSON `adapters` object as a backend vendor, and
-    rejects `agnostic` mixed with named vendors or an empty entry (#1575).
+    rejects `agnostic` mixed with named vendors, an empty entry (#1575),
+    a registry adapter entry that is not an object, and adapter names
+    that collide after trimming whitespace and ignoring case (#3628).
 15. A pull request's `tests` run picks only the workspace members its
     changes affect, and the required `tests-ok` gate fails when member
     discovery fails, the matrix is skipped without an empty selection,
