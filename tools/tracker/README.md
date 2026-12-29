@@ -39,7 +39,7 @@ A project may keep its issues on a different system from its code — review on 
 ## Prerequisites
 
 - **Runtime:** None — this directory is a Markdown contract spec; no executable code ships here.
-- **CLIs / credentials / network:** Provided by the resolved adapter — GitHub ([`tools/github/`](../github/)) or Jira ([`tools/jira/`](../jira/)). See each adapter for its prerequisites.
+- **CLIs / credentials / network:** See the resolved adapter's prerequisites in [`tools/github/`](../github/), [`tools/jira/`](../jira/) or [`tools/forgejo/`](../forgejo/).
 
 ## Today's adapters
 
@@ -52,6 +52,8 @@ A project may keep its issues on a different system from its code — review on 
 | `first_reply` | shipping | shipping | follow-up |
 
 The counting engine, [`tools/contributor-metrics`](../contributor-metrics/README.md), runs `list_filed`, `list_triaged` and `list_commented` through a `github` or a `jira` backend.
+Forgejo / Gitea ships [REST recipes](../forgejo/issue-activity.md) for every verb above, with comment-only triage and `author_first_time: null`.
+The Forgejo follow-up is integration with the counting engine.
 
 ## Interface
 
