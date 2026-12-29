@@ -21,7 +21,7 @@ import sys
 
 from .client import get_project, load_config
 from .issues import get_issue, list_issues
-from .merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
+from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
 
 
@@ -87,6 +87,10 @@ def main() -> int:
     mr_pipelines.add_argument("project")
     mr_pipelines.add_argument("mr_iid", type=int)
     mr_pipelines.add_argument("--limit", type=positive_int, default=None)
+    mr_discussions = mr_subs.add_parser("discussions")
+    mr_discussions.add_argument("project")
+    mr_discussions.add_argument("mr_iid", type=int)
+    mr_discussions.add_argument("--limit", type=positive_int, default=None)
 
     # pipeline
     pipe_p = subparsers.add_parser("pipeline")
@@ -118,6 +122,8 @@ def main() -> int:
                 res = get_mr_commits(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "pipelines":
                 res = list_mr_pipelines(args.project, args.mr_iid, config, limit=args.limit)
+            elif args.action == "discussions":
+                res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
 

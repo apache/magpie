@@ -28,8 +28,8 @@ Read-only client for the GitLab REST API v4.
 
 This bridge implements a `partial` read-only foundation for repository
 metadata context under `contract:source-control`, issue listing and fetching
-under `contract:tracker`, and merge request discovery, diffs, commits, and
-CI pipeline status under `contract:change-request`.
+under `contract:tracker`, and merge request discovery, diffs, commits,
+discussions, and CI pipeline status under `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
 Write operations and issue/MR mutations remain out of scope for this foundation.
@@ -104,4 +104,10 @@ Get a merge request diff:
 
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr diff <project> <mr_iid>
+```
+
+List merge request discussions:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
 ```
