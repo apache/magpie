@@ -610,7 +610,7 @@ generated block below.
 | `contract:security-tracker` | ✅ | vendor-backed | Atlassian, agnostic | 2 backend vendors: Atlassian, agnostic; partial foundation, not counted: asf-security-dash |
 | `contract:body-field` | ✅ | agnostic | Atlassian, GitHub, agnostic | vendor-neutral by construction — one spec serves every backend |
 | `contract:hook-manager` | ✅ | vendor-backed | captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks | 10 backend vendors: captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks |
-| `contract:sbom-pipeline` | ❌ | vendor-backed | — | no backend implemented yet |
+| `contract:sbom-pipeline` | ❌ | vendor-backed | Go | only 1 backend vendor (Go); needs 1 more |
 
 **Per-skill assessment: 91/91 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
 

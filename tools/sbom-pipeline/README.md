@@ -336,7 +336,7 @@ and adds only what `normalize` has to fill in.
 | `gradle` | planned | `org.cyclonedx.bom` Gradle plugin                              |                                                                            |
 | `js`     | planned | `@cyclonedx/cyclonedx-npm`, `@cyclonedx/yarn-plugin-cyclonedx` | One adapter for npm, Yarn and pnpm; they share the `npm` package-URL type. |
 | `python` | planned | `cyclonedx-py`                                                 | The SBOM goes into the wheel's `.dist-info/sboms/` (PEP 770).              |
-| `go`     | planned | `cyclonedx-gomod`                                              |                                                                            |
+| [`go`](../sbom-pipeline-go/) | available | `cyclonedx-gomod` | Use `mod` for a published module and `bin` for each distributed executable. |
 | `rust`   | planned | `cargo-cyclonedx`                                              |                                                                            |
 
 Whether each generator emits CycloneDX 1.7 natively is recorded per adapter;
