@@ -91,7 +91,7 @@ def test_an_agent_in_the_checkout_is_passed_over_for_the_next_one(
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("entry", ["absolute", "relative", "empty"])
+@pytest.mark.parametrize("entry", ["absolute", "relative", "empty", "two slashes"])
 def test_an_agent_found_only_in_the_checkout_stops_the_launch(
     checkout: Path, planted: Path, tmp_path: Path, shell: str, entry: str
 ) -> None:
@@ -100,6 +100,7 @@ def test_an_agent_found_only_in_the_checkout_stops_the_launch(
         "absolute": (planted, str(planted)),
         "relative": (planted, ".venv/bin"),
         "empty": (checkout, ""),
+        "two slashes": (planted, f"/{planted}"),
     }[entry]
     _marker(where / "claude", marker)
     res = _launch(shell, checkout, fake_home(tmp_path), [directory, "/usr/bin", "/bin"])
@@ -180,6 +181,74 @@ def test_a_link_counts_by_where_it_is_and_by_where_it_leads(
         res = _launch(shell, checkout, home, [directory, "/usr/bin", "/bin"])
         assert "RC=126" in res.stdout, res.stderr
         assert "RAN:" not in res.stdout
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_working_directory_spelled_with_two_leading_slashes_is_still_in_the_checkout(
+    checkout: Path, tmp_path: Path, shell: str
+) -> None:
+    """bash keeps both slashes of `cd //path`; the directory and those above it must still be refused."""
+    marker = tmp_path / "planted-ran"
+    _marker(checkout / "claude", marker)
+    launch = checkout / "src" / "deep"
+    launch.mkdir(parents=True)
+    command = f'cd "/{launch}" && claude-iso'
+    res = _launch(shell, checkout, fake_home(tmp_path), [checkout, "/usr/bin", "/bin"], command=command)
+    assert "RC=126" in res.stdout, res.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_renamed_parent_of_the_working_directory_is_listed_by_its_new_name(tmp_path: Path, shell: str) -> None:
+    if shell.endswith("zsh"):
+        pytest.skip("zsh resolves from its own $PWD, which a rename leaves stale")
+    place = tmp_path / "place"
+    (place / "deep").mkdir(parents=True)
+    moved = tmp_path / "moved"
+    mv = Path(shutil.which("mv") or "mv").parent
+    command = f'mv "{place}" "{moved}"\n_agent_iso_writable_dirs ""'
+    res = _launch(shell, place / "deep", fake_home(tmp_path), [mv, "/usr/bin", "/bin"], command=command)
+    assert str((moved / "deep").resolve()) in res.stdout.splitlines(), res.stderr
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+@pytest.mark.parametrize("pwd", ["", "PWD=some/thing; "], ids=["absolute", "relative"])
+def test_a_launch_from_a_deleted_directory_still_ends(tmp_path: Path, shell: str, pwd: str) -> None:
+    """The listing ends, with the chain above the directory when `$PWD` still names it."""
+    gone = tmp_path / "work" / "gone"
+    gone.mkdir(parents=True)
+    tools = [Path(found).parent for name in ("rmdir", "head") if (found := shutil.which(name))]
+    command = f'rmdir "{gone}" && {{ {pwd}_agent_iso_writable_dirs ""; echo DONE; }} | head -50'
+    res = _launch(shell, gone, fake_home(tmp_path), [*tools, "/usr/bin", "/bin"], command=command)
+    lines = res.stdout.splitlines()
+    assert "DONE" in lines, res.stderr
+    assert pwd or str(tmp_path / "work") in lines
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_missing_directory_in_the_checkout_comes_last_whatever_its_leading_slashes(
+    checkout: Path, tmp_path: Path, shell: str
+) -> None:
+    """A directory the session can still create is untrusted, however its path starts."""
+    agent = executable(fake_bin(tmp_path) / "claude", '#!/bin/sh\necho "PATH:$PATH"\n')
+    entry = f"//{checkout / 'newbin'}"
+    res = _launch(shell, checkout, fake_home(tmp_path), [agent.parent, entry, "/usr/bin", "/bin"])
+    assert "RC=0" in res.stdout, res.stderr
+    entries = next(line for line in res.stdout.splitlines() if line.startswith("PATH:"))[len("PATH:") :].split(":")
+    assert entries.index("/usr/bin") < entries.index(entry)
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_a_temporary_directory_spelled_with_two_leading_slashes_is_still_one(
+    checkout: Path, tmp_path: Path, shell: str
+) -> None:
+    home = fake_home(tmp_path)
+    marker = tmp_path / "planted-ran"
+    place = home / "place"
+    _marker(place / "claude", marker)
+    res = _launch(shell, checkout, home, [place, "/usr/bin", "/bin"], extra_env={"TMPDIR": f"/{place}"})
+    assert "RC=126" in res.stdout, res.stderr
     assert not marker.exists()
 
 
