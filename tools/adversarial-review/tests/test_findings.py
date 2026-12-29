@@ -134,6 +134,23 @@ def test_normalize_absolute_path_inside_the_repo(tmp_path: Path):
     assert normalize_path(f, tmp_path).file == "src/a.py"
 
 
+def test_native_and_git_paths_merge(tmp_path: Path):
+    paths = [str(tmp_path / "src" / "a.py"), str(Path("src") / "a.py"), "src/a.py"]
+    findings = [
+        normalize_path(Finding(reviewer, "low", path, 1, "same claim", "e"), tmp_path)
+        for reviewer, path in zip(("codex", "claude", "copilot"), paths, strict=True)
+    ]
+    [group] = merge(findings)
+    assert group.file == "src/a.py"
+    assert len(group.reports) == 3
+
+
+def test_normalize_keeps_an_absolute_path_outside_the_repo(tmp_path: Path):
+    outside = str(tmp_path.parent / "elsewhere" / "a.py")
+    f = Finding("codex", "low", outside, 1, "c", "e")
+    assert normalize_path(f, tmp_path).file == outside
+
+
 def test_normalize_keeps_a_real_a_directory(tmp_path: Path):
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "x.py").write_text("", encoding="utf-8")

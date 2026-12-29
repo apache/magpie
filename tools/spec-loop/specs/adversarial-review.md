@@ -174,6 +174,8 @@ before the PR is created, through one shared block.
   run ended (#1854);
   findings are de-duplicated across reviewers, keeping every reviewer's name,
   and sorted by severity.
+  Native paths inside the repository use the same repository-relative spelling
+  with forward slashes as Git paths before findings are compared.
   A diff's `a/` or `b/` prefix is dropped from a finding's path, including
   for a file the change deleted, unless the repository has a real top-level
   entry of that name (#2318).
