@@ -266,7 +266,7 @@ def test_load_tools_rejects_bad_registry(
     d = tmp_path / "tools" / "hook-manager"
     d.mkdir(parents=True)
     (d / "README.md").write_text(
-        "# hook-manager\n\n**Capability:** contract:tracker\n"
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
         f"**Kind:** interface\n**Vendor:** agnostic\n**Registry:** {registry_decl}\n",
         encoding="utf-8",
     )
