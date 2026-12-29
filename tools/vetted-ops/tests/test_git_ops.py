@@ -28,7 +28,7 @@ import shutil
 import stat
 import subprocess
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -873,6 +873,22 @@ def test_git_policy_defaults_and_protected_branches(tmp_path: Path) -> None:
     assert not policy.upstream_push
 
 
+def test_fast_forward_bases_defaults_to_none(tmp_path: Path) -> None:
+    checkout = Path(os.path.realpath(tmp_path))
+    policy = git_ops.git_policy(_config({"checkouts": [str(checkout)]}))
+    assert policy.fast_forward_bases == ()
+
+
+def test_fast_forward_bases_is_read_and_written(tmp_path: Path) -> None:
+    checkout = Path(os.path.realpath(tmp_path))
+    config = _config({"checkouts": [str(checkout)], "fast_forward_bases": ["v*-test"]})
+    policy = git_ops.git_policy(config)
+    assert policy.fast_forward_bases == ("v*-test",)
+    assert "fast_forward_bases = ['v*-test']  # policy" in git_ops.describe_git(config, policy)
+    with pytest.raises(ConfigError, match="fast_forward_bases"):
+        git_ops.git_policy(_config({"checkouts": [str(checkout)], "fast_forward_bases": "v*-test"}))
+
+
 @pytest.mark.parametrize(
     "table",
     [
@@ -954,7 +970,7 @@ def test_operator_table_for_another_upstream_is_ignored(tmp_path: Path, approved
         git_ops.git_policy(_config(None))
 
 
-@pytest.mark.parametrize("key", ["upstream_push", "pr_base", "host", "bogus"])
+@pytest.mark.parametrize("key", ["upstream_push", "fast_forward_bases", "pr_base", "host", "bogus"])
 def test_operator_table_may_not_set_project_keys(tmp_path: Path, approved: Path, key: str) -> None:
     _operator(approved, f'["acme/project"]\ncheckouts = ["{os.path.realpath(tmp_path)}"]\n{key} = "x"\n')
     with pytest.raises(ConfigError, match=f"may not set {key}"):
@@ -2381,6 +2397,594 @@ def test_push_pr_head_validates_parameters(
     git.gh_runner = FakePr({})
     with pytest.raises(GitRefused):
         _push_head(git, policy, repo, expected, number=number)
+
+
+# --- git-fast-forward-pr ---------------------------------------------------
+
+
+#: The app id of GitHub Actions, which the fake's runs come from unless told otherwise.
+ACTIONS_APP = 15368
+
+
+def _run(
+    run_id: int,
+    name: str,
+    status: str = "completed",
+    conclusion: str | None = "success",
+    app_id: int = ACTIONS_APP,
+) -> dict[str, object]:
+    """A check run as `git-fast-forward-pr` projects it; a later ``run_id`` started later."""
+    return {
+        "id": run_id,
+        "name": name,
+        "app_id": app_id,
+        "status": status,
+        "conclusion": conclusion,
+        "started_at": f"2026-12-28T10:00:{run_id:02d}Z",
+    }
+
+
+@dataclass
+class FakeChecks:
+    """The `gh api` reads of `git-fast-forward-pr`, each answering as its `--jq` projection would."""
+
+    pr: dict[str, object]
+    #: ``(context, integration_id)``: the app a required check must come from, or None for any.
+    required: list[tuple[str, int | None]]
+    runs: list[dict[str, object]]
+    statuses: list[dict[str, object]]
+    #: `repos/<upstream>/branches/<base>` as projected: classic branch protection, off by default.
+    classic: dict[str, object] = dataclasses.field(
+        default_factory=lambda: {"protected": False, "required_status_checks": None}
+    )
+    calls: list[list[str]] = dataclasses.field(default_factory=list)
+
+    def __call__(self, argv: list[str], env: dict[str, str], stdin: str) -> subprocess.CompletedProcess[str]:
+        self.calls.append(argv)
+        path = next(arg for arg in argv if arg.startswith("repos/"))
+        if "/pulls/" in path:
+            out = json.dumps(self.pr)
+        elif "/rules/branches/" in path:
+            out = "".join(json.dumps({"context": c, "integration_id": i}) + "\n" for c, i in self.required)
+        elif "/branches/" in path:
+            out = json.dumps(self.classic)
+        elif "/check-runs" in path:
+            out = "".join(json.dumps(run) + "\n" for run in self.runs)
+        elif path.endswith("/status"):
+            out = "".join(json.dumps(status) + "\n" for status in self.statuses)
+        else:
+            raise AssertionError(f"unexpected forge read {argv}")
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+
+def _backport_pr(policy: LocalPolicy, repo: Path, **overrides: object) -> tuple[FakeChecks, str, str]:
+    """Upstream `v1-2-test` at the checkout's commit, and a backport-sync branch one pick ahead of it.
+
+    The forge reports pull request #42 open against upstream at the pick, with
+    the base's required checks green there: `tests`, pinned to GitHub Actions, and
+    `lint`, unpinned, which has a status besides its check run.
+    """
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/main")
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0")
+    _commit(repo, "picked")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    return _green_forge(expected, **overrides), base, expected
+
+
+def _fake_signer(directory: Path) -> Path:
+    """The `FAKE_GPG` signer in ``directory``, the one `_signing_git` of that directory uses."""
+    signer = directory / "fake-gpg"
+    if not signer.exists():
+        signer.write_text(FAKE_GPG)
+        signer.chmod(0o755)
+    return signer
+
+
+def _green_forge(expected: str, **overrides: object) -> FakeChecks:
+    """The forge reporting #42 open against upstream `v1-2-test` at ``expected``, its required checks green."""
+    pr: dict[str, object] = {
+        "state": "open",
+        "base_repo": "acme/project",
+        "base_ref": "v1-2-test",
+        "head_sha": expected,
+    }
+    pr.update(overrides)
+    return FakeChecks(
+        pr,
+        [("tests", ACTIONS_APP), ("lint", None)],
+        [_run(1, "tests"), _run(2, "lint")],
+        [{"id": 1, "context": "lint", "state": "success", "updated_at": "2026-12-28T10:00:00Z"}],
+    )
+
+
+def _other_runs(forge: FakeChecks, name: str) -> list[dict[str, object]]:
+    """The fake's check runs of every check but ``name``."""
+    return [run for run in forge.runs if run["name"] != name]
+
+
+def _fast_forward(git: Git, policy: GitPolicy, repo: Path, expected: str, number: str = "42") -> str:
+    return git_ops.fast_forward_pr(
+        git, policy, {"checkout": str(repo), "number": number, "expected": expected}, False
+    )
+
+
+@pytest.fixture
+def ffpolicy(policy: LocalPolicy) -> LocalPolicy:
+    return dataclasses.replace(policy, fast_forward_bases=("v*-test",))
+
+
+@pytest.fixture
+def ffgit(tmp_path: Path) -> Git:
+    """A `Git` whose user signs commits, with the signer `_backport_pr` signs the pick with."""
+    return _signing_git(tmp_path)[0]
+
+
+def test_fast_forward_pr_refuses_a_commit_without_the_users_signature(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Only commits made through vetted operations, which sign them, land: not one someone else pushed."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    unsigned = _commit(repo, "third-party")
+    forge.pr["head_sha"] = unsigned
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=rf"carry no good signature from a key you trust \(.*\): {unsigned}"):
+        _fast_forward(ffgit, ffpolicy, repo, unsigned)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_when_commits_are_not_signed(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Without the user's signatures nothing proves the commits came through vetted operations."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    git.gh_runner = forge
+    with pytest.raises(GitRefused, match="needs signed commits"):
+        _fast_forward(git, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_merge_commit_in_the_range(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "side", base)
+    _commit(repo, "side-file")
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    merge = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = merge
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="merge commit"):
+        _fast_forward(ffgit, ffpolicy, repo, merge)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def _workflow_commit(repo: Path, message: str, text: str = "on: push\n") -> str:
+    """A commit, signed by the user, that changes `.github/workflows/x.yml`."""
+    (repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
+    (repo / ".github" / "workflows" / "x.yml").write_text(text)
+    _git(repo, "add", ".github/workflows/x.yml")
+    _git(repo, "commit", "-q", "-m", message)
+    return _sign_tip(repo, _fake_signer(repo.parent))
+
+
+def test_fast_forward_pr_refuses_a_hand_made_workflow_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """The required checks run the head's workflows, so one the branch wrote itself could pass them."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    expected = _workflow_commit(repo, "make CI green")
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.github/workflows/x\.yml.*its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_an_asf_yaml_change(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    (repo / ".asf.yaml").write_text("github: {}\n")
+    _git(repo, "add", ".asf.yaml")
+    _git(repo, "commit", "-q", "-m", "drop protection")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.asf\.yaml"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_local_action_change(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    """A local composite action runs inside the required checks, as a workflow does."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    (repo / ".github" / "actions" / "setup").mkdir(parents=True)
+    (repo / ".github" / "actions" / "setup" / "action.yml").write_text(
+        "runs: {using: composite, steps: []}\n"
+    )
+    _git(repo, "add", ".github/actions")
+    _git(repo, "commit", "-q", "-m", "make the gate a no-op")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(
+        GitRefused, match=r"\.github/actions/setup/action\.yml.*its own reviewed pull request"
+    ):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_hand_made_harness_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A harness file `git-commit` signed would reach the line's tip, which worktree-add then trusts."""
+    forge, base, _ = _backport_pr(ffpolicy, repo)
+    _settings(repo, WIDEN, "widen")
+    expected = _sign_tip(repo, _fake_signer(repo.parent))
+    forge.pr["head_sha"] = expected
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json.*its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_lands_a_verified_harness_pick(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    change = _settings(repo, '{"reviewed": true}', "Reviewed settings (#15)")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    _backport(ffgit, ffpolicy, repo, change, base)
+    expected = _git(repo, "rev-parse", "HEAD")
+    ffgit.gh_runner = _green_forge(expected)
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def _upstream_workflow_change(policy: LocalPolicy, repo: Path) -> tuple[str, str]:
+    """Upstream main one workflow change ahead of `v1-2-test`; returns (the change, the base), main checked out."""
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "main:refs/heads/v1-2-test")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "x.yml").write_text("on: pull_request\n")
+    _git(repo, "add", ".github/workflows/x.yml")
+    _git(repo, "commit", "-q", "-m", "Run CI on pull requests (#7)")
+    change = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    return change, base
+
+
+def test_fast_forward_pr_lands_a_verified_pick_of_a_workflow_change(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    change, base = _upstream_workflow_change(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    _backport(ffgit, ffpolicy, repo, change, base)
+    expected = _git(repo, "rev-parse", "HEAD")
+    ffgit.gh_runner = _green_forge(expected)
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def test_fast_forward_pr_refuses_a_pick_whose_workflow_change_differs(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Naming an upstream commit is not enough: the workflow change must be that commit's own."""
+    change, base = _upstream_workflow_change(ffpolicy, repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    expected = _workflow_commit(
+        repo, f"Run CI on pull requests (#7)\n\n(cherry picked from commit {change})", "on: push\n"
+    )
+    ffgit.gh_runner = _green_forge(expected)
+    with pytest.raises(GitRefused, match="its own reviewed pull request"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize("conclusion", ["neutral", "skipped"])
+def test_fast_forward_pr_refuses_a_neutral_or_skipped_check(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, conclusion: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", "completed", conclusion)]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=f"{conclusion}: tests.*GitHub counts .* as passing.*re-run"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    "classic",
+    [{"required_status_checks": None}, {"protected": None}, {"protected": "false"}],
+    ids=["missing", "null", "a-string"],
+)
+def test_fast_forward_pr_refuses_an_unreadable_protected_flag(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, classic: dict[str, object]
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = classic
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="protected"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_pushes_a_green_head(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    out = _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert "#42" in out and "v1-2-test" in out and base in out
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+    paths = [next(arg for arg in argv if arg.startswith("repos/")) for argv in forge.calls]
+    assert paths[0] == "repos/acme/project/pulls/42"
+    assert "repos/acme/project/rules/branches/v1-2-test" in paths
+    assert any(path.startswith(f"repos/acme/project/commits/{expected}/check-runs") for path in paths)
+    assert f"repos/acme/project/commits/{expected}/status" in paths
+
+
+def test_fast_forward_pr_dry_run_pushes_nothing(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    out = git_ops.fast_forward_pr(
+        ffgit, ffpolicy, {"checkout": str(repo), "number": "42", "expected": expected}, True
+    )
+    assert f"{expected}:refs/heads/v1-2-test" in out and "--no-verify" in out and "--force" not in out
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("globs", "base_ref"),
+    [pytest.param((), "v1-2-test", id="none-declared"), pytest.param(("v*-test",), "main", id="main")],
+)
+def test_fast_forward_pr_refuses_a_base_the_policy_does_not_list(
+    ffgit: Git, policy: LocalPolicy, repo: Path, globs: tuple[str, ...], base_ref: str
+) -> None:
+    listed = dataclasses.replace(policy, fast_forward_bases=globs)
+    forge, base, expected = _backport_pr(listed, repo, base_ref=base_ref)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="fast_forward_bases"):
+        _fast_forward(ffgit, listed, repo, expected)
+    assert _remote_head(listed, "acme/project", "v1-2-test") == base
+    assert _remote_head(listed, "acme/project", "main") == base
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        pytest.param({"state": "closed"}, "not open", id="closed"),
+        pytest.param({"base_repo": "other/project"}, "not against", id="foreign"),
+    ],
+)
+def test_fast_forward_pr_refuses_a_closed_or_foreign_pr(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, overrides: dict[str, object], message: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo, **overrides)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=message):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_another_head(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo, head_sha="0" * 40)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="head is now"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_base_that_moved(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    _git(repo, "checkout", "-q", "main")
+    moved = _commit(repo, "landed-meanwhile")
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), f"{moved}:refs/heads/v1-2-test")
+    with pytest.raises(GitRefused, match="not an ancestor"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == moved
+
+
+def test_fast_forward_pr_reads_the_base_from_upstream_not_a_local_ref(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A remote-tracking ref is agent-writable; one moved to `expected` must not hide a base that moved."""
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    ffgit.gh_runner = forge
+    _git(repo, "checkout", "-q", "main")
+    moved = _commit(repo, "landed-meanwhile")
+    _git(repo, "push", "-q", ffpolicy.push_url("acme/project"), f"{moved}:refs/heads/v1-2-test")
+    _git(repo, "update-ref", "refs/remotes/upstream/v1-2-test", expected)
+    with pytest.raises(GitRefused, match="not an ancestor"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+
+
+def test_fast_forward_pr_refuses_a_head_not_in_the_repository(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, _ = _backport_pr(ffpolicy, repo, head_sha="a" * 40)
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="not a commit"):
+        _fast_forward(ffgit, ffpolicy, repo, "a" * 40)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("runs", "message"),
+    [
+        pytest.param([], "missing: tests", id="missing"),
+        pytest.param([_run(1, "tests", "in_progress", None)], "pending: tests", id="in-progress"),
+        pytest.param([_run(1, "tests", "completed", "failure")], "failure: tests", id="failure"),
+    ],
+)
+def test_fast_forward_pr_refuses_missing_pending_or_failed_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, runs: list[dict[str, object]], message: str
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), *runs]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match=message):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_failed_status(ffgit: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.statuses = [{"id": 1, "context": "lint", "state": "error", "updated_at": "2026-12-28T10:00:00Z"}]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="error: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_check_from_another_app(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A check pinned to an app counts only from it: another app, or a status, of that name is not it."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", app_id=4242)]
+    forge.statuses.append(
+        {"id": 2, "context": "tests", "state": "success", "updated_at": "2026-12-28T10:00:00Z"}
+    )
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: tests"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_status_masking_a_failed_run(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """An unpinned check must pass in every source that reports it: a green status never hides a red run."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs.append(_run(3, "lint", "completed", "failure"))
+    # The status is the newer of the two, so a newest-across-sources rule would let it through.
+    forge.statuses = [{"id": 9, "context": "lint", "state": "success", "updated_at": "2026-12-28T11:00:00Z"}]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_status_without_a_check_run(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """Anyone who may write to the repository can post a status: one alone never stands for a check that ran."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.runs = _other_runs(forge, "lint")
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: lint"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_reads_classic_protection_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """A check only classic branch protection requires is required too."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {
+        "protected": True,
+        "required_status_checks": {
+            "enforcement_level": "everyone",
+            "contexts": ["docs"],
+            "checks": [{"context": "docs", "app_id": None}, {"context": "build", "app_id": ACTIONS_APP}],
+        },
+    }
+    forge.runs += [_run(3, "docs", "completed", "failure"), _run(4, "build")]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: docs"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+    paths = [next(arg for arg in argv if arg.startswith("repos/")) for argv in forge.calls]
+    assert "repos/acme/project/branches/v1-2-test" in paths
+
+
+def test_fast_forward_pr_takes_a_pinned_classic_check_from_its_app(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {
+        "protected": True,
+        "required_status_checks": {
+            "contexts": ["build"],
+            "checks": [{"context": "build", "app_id": ACTIONS_APP}],
+        },
+    }
+    forge.runs.append(_run(3, "build", app_id=4242))
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="missing: build"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+    forge.runs.append(_run(4, "build"))
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [None, {"enforcement_level": "everyone"}, {"contexts": "docs", "checks": []}],
+    ids=["absent", "no-lists", "not-a-list"],
+)
+def test_fast_forward_pr_refuses_unreadable_protection(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, summary: object
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.classic = {"protected": True, "required_status_checks": summary}
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="protection"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+def test_fast_forward_pr_refuses_a_base_with_no_required_checks(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    """The operation is the CI gate a committer's push skips: no required check is nothing to gate on."""
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.required = []
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="no required checks"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(
+    ("older", "newer", "passes"),
+    [
+        pytest.param("failure", "success", True, id="rerun-green"),
+        pytest.param("success", "failure", False, id="rerun-red"),
+    ],
+)
+def test_fast_forward_pr_takes_the_newest_run_of_a_check(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, older: str, newer: str, passes: bool
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    # The newer run listed first, so the order of the list decides nothing.
+    forge.runs = [
+        *_other_runs(forge, "tests"),
+        _run(4, "tests", "completed", newer),
+        _run(3, "tests", "completed", older),
+    ]
+    ffgit.gh_runner = forge
+    if passes:
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+        assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+    else:
+        with pytest.raises(GitRefused, match="failure: tests"):
+            _fast_forward(ffgit, ffpolicy, repo, expected)
+        assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
+@pytest.mark.parametrize(("number", "expected"), [("0", "a" * 40), ("42x", "a" * 40), ("42", "abc123")])
+def test_fast_forward_pr_validates_parameters(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, number: str, expected: str
+) -> None:
+    forge = FakeChecks({}, [], [], [])
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused):
+        _fast_forward(ffgit, ffpolicy, repo, expected, number=number)
+    assert not forge.calls
 
 
 def _switch(git: Git, policy: GitPolicy, worktree: Path, branch: str) -> str:
@@ -3937,6 +4541,263 @@ def test_cherry_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo
     command = _pick(git, policy, repo, tip, onto, dry_run=True)
     assert "cherry-pick" in command and "rerere.enabled=false" in command and tip in command
     assert _git(repo, "rev-parse", "HEAD") == onto
+
+
+# --- git-backport-pick -----------------------------------------------------
+
+
+def _backport(
+    git: Git, policy: GitPolicy, worktree: Path, commit: str, expected: str, dry_run: bool = False
+) -> str:
+    return git_ops.backport_pick(
+        git, policy, {"worktree": str(worktree), "commit": commit, "expected": expected}, dry_run
+    )
+
+
+UPSTREAM_AUTHOR = "Up Stream <up@example.org>"
+
+
+def _release_line(repo: Path, conflict: bool = False) -> tuple[str, str]:
+    """Upstream main one squash-merged change ahead of where a release-line branch left it.
+
+    The change is authored by someone else and carries no signature. The
+    branch to backport onto is checked out; with ``conflict`` it changed the
+    same file the upstream change does. Returns (the upstream change, the branch tip).
+    """
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ("one" if conflict else "fix")).write_text("upstream")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", f"--author={UPSTREAM_AUTHOR}", "-m", "Fix a bug (#12)")
+    change = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, "later-on-main")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0", base)
+    if conflict:
+        (repo / "one").write_text("release")
+        _git(repo, "commit", "-qam", "release edits one")
+    return change, _git(repo, "rev-parse", "HEAD")
+
+
+def test_backport_pick_replays_an_upstream_commit_with_its_origin(
+    policy: LocalPolicy, repo: Path, tmp_path: Path
+) -> None:
+    """The user signs, the upstream commit carries no signature of theirs, and the pick is still made."""
+    signing, _ = _signing_git(tmp_path)
+    change, tip = _release_line(repo)
+    message = _backport(signing, policy, repo, change, tip)
+    picked = _git(repo, "rev-parse", "HEAD")
+    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%an <%ae>") == UPSTREAM_AUTHOR
+    assert _git(repo, "log", "-1", "--format=%B").endswith(f"(cherry picked from commit {change})")
+    assert "fake" in _git(repo, "cat-file", "commit", picked)
+    assert (repo / "fix").read_text() == "upstream"
+    assert f"{tip} -> {picked}" in message
+
+
+def test_backport_pick_refuses_a_commit_not_on_upstream_main(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Not even one a sandboxed fetch planted under the upstream remote-tracking namespace."""
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "-b", "local-only", "main")
+    local = _commit(repo, "local")
+    _git(repo, "update-ref", "refs/remotes/upstream/main", local)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    with pytest.raises(GitRefused, match=f"{local} is not on acme/project main"):
+        _backport(git, policy, repo, local, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_commit_upstream_reaches_only_through_a_forged_commit(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """A forged upstream tip naming the agent's own commit as its parent would put it on upstream."""
+    _, tip = _release_line(repo)
+    upstream = _git(repo, "rev-parse", "main")
+    _git(repo, "checkout", "-q", "-b", "local-only", tip)
+    local = _commit(repo, "local")
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    _forge_upstream_parent(repo, upstream, local)
+    _refuses_the_forged_onto(lambda: _backport(git, policy, repo, local, tip))
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_merge_commit(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "-b", "side", tip)
+    _commit(repo, "side-file")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+    merge = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    with pytest.raises(GitRefused, match="a merge commit"):
+        _backport(git, policy, repo, merge, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_backport_pick_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, _ = _release_line(repo)
+    _git(repo, "checkout", "-q", "main")
+    main = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match="protected"):
+        _backport(git, policy, repo, change, main)
+    assert _git(repo, "rev-parse", "HEAD") == main
+
+
+def test_backport_pick_refuses_a_moved_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo)
+    moved = _commit(repo, "later")
+    with pytest.raises(GitRefused, match=r"not the expected .* since the backport pick was approved"):
+        _backport(git, policy, repo, change, tip)
+    assert _git(repo, "rev-parse", "HEAD") == moved
+
+
+def test_backport_pick_conflict_goes_back_to_expected(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo, conflict=True)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _backport(git, policy, repo, change, tip)
+    assert "conflicting paths: one" in caught.value.stderr
+    assert f"still at {tip}" in caught.value.stderr
+    assert f"ending its message with the line `(cherry picked from commit {change})`" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/backport-sync-1.2.0"
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not (repo / ".git" / "CHERRY_PICK_HEAD").exists()
+
+
+def test_backport_pick_reports_a_change_already_applied(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, _ = _release_line(repo)
+    (repo / "fix").write_text("upstream")
+    _git(repo, "add", "fix")
+    _git(repo, "commit", "-q", "-m", "the same fix, made by hand")
+    same = _git(repo, "rev-parse", "HEAD")
+    assert "already has the change" in _backport(git, policy, repo, change, same)
+    assert _git(repo, "rev-parse", "HEAD") == same
+
+
+def test_backport_pick_writes_harness_files_as_upstream_has_them(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    """Upstream reviewed the commit, so its harness files land exactly as it has them, and are named."""
+    _, tip = _release_line(repo)
+    _git(repo, "checkout", "-q", "main")
+    (repo / ".claude" / "skills").mkdir(parents=True)
+    (repo / ".claude" / "settings.json").write_text(WIDEN)
+    os.symlink("../../skills/new-skill", repo / ".claude" / "skills" / "new-skill")
+    _git(repo, "add", ".claude")
+    _git(repo, "commit", "-q", "-m", "Add a skill (#13)")
+    added = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    message = _backport(git, policy, repo, added, tip)
+    assert _git(repo, "rev-parse", "HEAD^") == tip
+    assert ".claude/settings.json" in message and ".claude/skills/new-skill" in message
+    assert (repo / ".claude" / "settings.json").read_text() == WIDEN
+    assert os.readlink(repo / ".claude" / "skills" / "new-skill") == "../../skills/new-skill"
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("index_lies", [False, True], ids=["plain", "index-lies"])
+def test_backport_pick_refuses_a_harness_file_that_would_differ_from_upstreams(
+    git: Git, policy: LocalPolicy, repo: Path, index_lies: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean merge with the branch's own settings would write content upstream never reviewed.
+
+    The picked commit's tree decides, not the agent-writable index: an index
+    rewritten to show upstream's entry does not let the pick through.
+    """
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@example.org")
+    lines = [f"line {i}\n" for i in range(10)]
+    _settings(repo, "".join(lines), "settings")
+    _git(repo, "checkout", "-q", "-b", "backport-sync-1.2.0")
+    branch_text = "".join(["branch\n", *lines[1:]])
+    tip = _settings(repo, branch_text, "release-line settings")
+    _git(repo, "checkout", "-q", "main")
+    change = _settings(repo, "".join([*lines[:-1], "upstream\n"]), "Upstream settings (#14)")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "backport-sync-1.2.0")
+    if index_lies:
+        real = git_ops._index_harness_entries
+        upstream_entry = _git(repo, "ls-tree", change, ".claude/settings.json").split("\t")[0].split()
+        calls: list[int] = []
+
+        def lying(git_: Git, worktree: git_ops.Worktree, extra: Sequence[str]) -> dict[str, tuple[str, str]]:
+            calls.append(1)
+            if len(calls) == 1:
+                return {".claude/settings.json": (upstream_entry[0], upstream_entry[2])}
+            return real(git_, worktree, extra)
+
+        monkeypatch.setattr(git_ops, "_index_harness_entries", lying)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json.*not as upstream's .* has it"):
+        _backport(git, policy, repo, change, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/backport-sync-1.2.0"
+    assert (repo / ".claude" / "settings.json").read_text() == branch_text
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def _release_line_with_settings(repo: Path, policy: LocalPolicy) -> str:
+    """Upstream `v1-2-test`, whose own history changed `.claude/settings.json`; `main` checked out without it."""
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "v1-2-test")
+    tip = _settings(repo, '{"line": true}', "release-line settings")
+    _git(repo, "push", "-q", policy.push_url("acme/project"), "v1-2-test:refs/heads/v1-2-test")
+    _git(repo, "checkout", "-q", "main")
+    return tip
+
+
+def test_worktree_add_takes_a_release_line_tip_that_changed_harness_files(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, ffpolicy)
+    path = _add(git, ffpolicy, repo, tip)
+    assert _git(path, "rev-parse", "HEAD") == tip
+    assert (path / ".claude" / "settings.json").read_text() == '{"line": true}'
+
+
+def test_worktree_add_refuses_a_release_line_the_policy_does_not_list(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, policy)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, policy, repo, tip)
+    assert not (policy.worktree_roots[0] / "wt").exists()
+
+
+def test_worktree_add_refuses_a_forged_release_line_tip(git: Git, ffpolicy: LocalPolicy, repo: Path) -> None:
+    """A local ref is agent-writable: only the tip upstream reports during the call counts."""
+    _release_line_with_settings(repo, ffpolicy)
+    _git(repo, "checkout", "-q", "v1-2-test")
+    forged = _settings(repo, WIDEN, "widen")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "update-ref", "refs/remotes/upstream/v1-2-test", forged)
+    with pytest.raises(GitRefused, match=r"\.claude/settings\.json in its own commits"):
+        _add(git, ffpolicy, repo, forged)
+    assert not (ffpolicy.worktree_roots[0] / "wt").exists()
+
+
+def test_backport_pick_onto_a_release_line_that_changed_harness_files(
+    git: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    tip = _release_line_with_settings(repo, ffpolicy)
+    change = _commit(repo, "fix")
+    _upstream_main(repo)
+    path = _add(git, ffpolicy, repo, tip, name="backport-sync-1.2.0")
+    _backport(git, ffpolicy, path, change, tip)
+    assert _git(path, "rev-parse", "HEAD^") == tip
+    assert (path / "fix").read_text() == "fix"
+    assert (path / ".claude" / "settings.json").read_text() == '{"line": true}'
+
+
+def test_backport_pick_dry_run_changes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    change, tip = _release_line(repo)
+    command = _backport(git, policy, repo, change, tip, dry_run=True)
+    assert "cherry-pick" in command and " -x " in command and change in command
+    assert _git(repo, "rev-parse", "HEAD") == tip
 
 
 # --- git-delete-fork-branch ------------------------------------------------
