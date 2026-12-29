@@ -215,13 +215,17 @@ def test_case_1_passing() -> None:
 
 
 def test_passing_does_not_mark_ready_when_threads_were_truncated() -> None:
-    d = one(pr(threads=[thread(comment("kaxil", "MEMBER", ago(days=3), "nit"), resolved=True)], threads_total=31))
+    d = one(
+        pr(threads=[thread(comment("kaxil", "MEMBER", ago(days=3), "nit"), resolved=True)], threads_total=31)
+    )
     assert d.outcome == "skip" and d.row == "20"
     assert "Only 1 of 31 review threads were read" in d.reason
 
 
 def test_passing_marks_ready_when_every_thread_was_read() -> None:
-    d = one(pr(threads=[thread(comment("kaxil", "MEMBER", ago(days=3), "nit"), resolved=True)], threads_total=1))
+    d = one(
+        pr(threads=[thread(comment("kaxil", "MEMBER", ago(days=3), "nit"), resolved=True)], threads_total=1)
+    )
     assert (d.row, d.classification, d.action) == ("20", "passing", "mark-ready")
 
 

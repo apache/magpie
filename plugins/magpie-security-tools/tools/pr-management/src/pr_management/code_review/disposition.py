@@ -173,9 +173,7 @@ def pick(
     if unresolved_threads:
         gates.append(f"{unresolved_threads} unresolved review thread(s)")
     if threads_total is not None and threads_read is not None and threads_total > threads_read:
-        gates.append(
-            f"{threads_total - threads_read} of {threads_total} review threads were not read"
-        )
+        gates.append(f"{threads_total - threads_read} of {threads_total} review threads were not read")
     if other_changes_requested:
         gates.append(
             "standing CHANGES_REQUESTED from " + ", ".join(f"`{m}`" for m in other_changes_requested)
