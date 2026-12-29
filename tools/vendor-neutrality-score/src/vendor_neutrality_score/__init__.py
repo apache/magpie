@@ -376,8 +376,7 @@ def _load_registry_tool(
         for name in adapters:
             if not isinstance(name, str) or not name.strip():
                 raise ValueError(
-                    f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty "
-                    f"adapter key {name!r}"
+                    f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty adapter key {name!r}"
                 )
             normalized = name.strip().casefold()
             if normalized in seen:
@@ -392,7 +391,7 @@ def _load_registry_tool(
                     f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter key "
                     f"{name!r} cannot be '{AGNOSTIC}' or contain '+'"
                 )
-        vendors = sorted(name.strip() for name in adapters)
+    vendors = sorted(name.strip() for name in adapters)
     rel_name = reg_path.relative_to(resolved_dir).as_posix()
     return ToolMeta(
         name=f"{tool_name}/{rel_name}",
