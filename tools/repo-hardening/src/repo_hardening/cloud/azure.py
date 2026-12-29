@@ -49,7 +49,6 @@ from repo_hardening.cloud.contract import (
 CALLER = "repo-hardening-audit"
 #: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
 VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
-DISPATCHER = (VETTED_OPS_LAUNCHER, "vetted-op-cloud")
 
 CATALOGUE_OPERATIONS = frozenset(
     {
