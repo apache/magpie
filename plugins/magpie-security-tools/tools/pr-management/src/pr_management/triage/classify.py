@@ -404,6 +404,15 @@ def decide(
             )
         if cfg.ready_label in pr.labels:
             return _row(pr, "19", "passing", "skip", "Already marked ready for review")
+        if pr.threads_truncated:
+            return _row(
+                pr,
+                "20",
+                "passing",
+                "skip",
+                f"Only {len(pr.threads)} of {pr.threads_total} review threads were read — cannot "
+                "confirm none of the others is an unresolved collaborator thread",
+            )
         return _row(
             pr,
             "20",
