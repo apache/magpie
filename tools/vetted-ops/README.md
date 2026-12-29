@@ -210,7 +210,9 @@ Every dispatcher therefore starts through the `vetted-op` launcher, which uses [
 
 ## Configuration
 
-> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package`, `ghsa-list-package` or `ghsa-query-packages` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> Both GHSA package operations also require a final `advisory_type` argument.
+> Check a package with separate `reviewed` and `malware` requests.
 
 Adopter-owned, at
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` by default:
@@ -591,6 +593,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish"    = ["git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create"]
 ```
 
 `mentoring-welcome` reads the opening post and author association with `repo-thread-view`.
