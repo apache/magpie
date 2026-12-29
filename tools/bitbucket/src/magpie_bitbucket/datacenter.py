@@ -595,6 +595,53 @@ def get_pull_request_status(config: BitbucketConfig, pull_request_id: str) -> di
     return combined
 
 
+def _open_pull_request(config: BitbucketConfig, pull_request_id: str) -> tuple[dict[str, Any], int]:
+    """Fetch an OPEN Data Center pull request and the version a write must pin."""
+    pull_request = get_pull_request(config, pull_request_id)
+
+    state = pull_request.get("state")
+    if state != "OPEN":
+        raise BitbucketError(f"Data Center pull request {pull_request_id} is {state or 'unknown'}, not OPEN")
+
+    version = pull_request.get("version")
+    if type(version) is not int or version < 0:
+        raise BitbucketError("Data Center PR requires a valid nonnegative version")
+
+    return pull_request, version
+
+
+def _post_pull_request_transition(
+    config: BitbucketConfig,
+    pull_request_id: str,
+    action: str,
+    version: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """POST one lifecycle action; the server refuses it when the version is stale."""
+    project_key = quote_path(require(config.project_key, "BITBUCKET_PROJECT_KEY"))
+    repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
+    pr_id = quote_path(pull_request_id)
+    url = (
+        f"{_api_base(config)}/projects/{project_key}/repos/{repo_slug}/"
+        f"pull-requests/{pr_id}/{action}?version={version}"
+    )
+    unknown = f"Data Center PR {action} outcome unknown; inspect `pr get {pull_request_id}` before retrying"
+
+    try:
+        pull_request = write_request(url, config, method="POST", payload=payload)
+    except BitbucketError as exc:
+        if exc.status is not None and 400 <= exc.status < 500 and exc.status != 408:
+            # A definite refusal, such as 409 for a stale version or a merge veto.
+            raise
+        # A timeout, a transport failure or a server error can hide a success.
+        raise BitbucketError(f"{unknown}: {exc}") from exc
+
+    if pull_request is None:
+        raise BitbucketError(f"{unknown}: the response was empty")
+
+    return pull_request
+
+
 def _current_user_slug(config: BitbucketConfig) -> str:
     """Return the authenticated Bitbucket Data Center user's URL-safe slug."""
     users_url = f"{_api_base(config)}/users"
@@ -731,11 +778,12 @@ def decline_pull_request(
     config: BitbucketConfig,
     pull_request_id: str,
 ) -> dict[str, Any]:
-    """Reject pull-request decline writes for Data Center for now."""
-    _ = (config, pull_request_id)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request decline writes are not supported by this command yet"
-    )
+    """Decline one open Data Center pull request."""
+    _, version = _open_pull_request(config, pull_request_id)
+    return {
+        "pull_request_id": pull_request_id,
+        "pull_request": _post_pull_request_transition(config, pull_request_id, "decline", version, {}),
+    }
 
 
 def merge_pull_request(
@@ -850,11 +898,30 @@ def reject_pull_request(
     pull_request_id: str,
     reason: str,
 ) -> dict[str, Any]:
-    """Reject pull-request reject writes for Bitbucket Data Center for now."""
-    _ = (config, pull_request_id, reason)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request reject writes are not supported by this command yet"
-    )
+    """Post a confirmed reason on a Data Center pull request, then decline it."""
+    if not reason.strip():
+        raise BitbucketError("Pull request rejection reason must not be empty")
+
+    # Refuse a merged or declined pull request before the reason is posted on it.
+    _open_pull_request(config, pull_request_id)
+    comment = create_pull_request_comment(config, pull_request_id, reason).get("comment")
+
+    try:
+        decline_result = decline_pull_request(config, pull_request_id)
+    except BitbucketError as exc:
+        raise BitbucketError(
+            "Bitbucket pull request rejection reason was posted, but the "
+            f"decline failed. Inspect `pr discussion {pull_request_id}` and "
+            f"`pr get {pull_request_id}` before retrying to avoid duplicating "
+            f"the rejection comment. Cause: {exc}"
+        ) from exc
+
+    return {
+        "pull_request_id": pull_request_id,
+        "reason": reason,
+        "comment": comment,
+        "pull_request": decline_result["pull_request"],
+    }
 
 
 # Bitbucket Data Center exposes PR comments through the broader activities feed.
