@@ -71,7 +71,7 @@ Implemented commands and compatibility stubs:
 - `magpie-bitbucket issue comments <id>` (fail-closed compatibility stub; native Cloud issue tracker removed)
 - `magpie-bitbucket issue comment <id> --body-file <path>` (fail-closed compatibility stub; native Cloud issue tracker removed)
 - `magpie-bitbucket issue attachments <id>` (fail-closed compatibility stub; native Cloud issue tracker removed)
-- `magpie-bitbucket pr list-open`
+- `magpie-bitbucket pr list-open [--author <login>] [--age-days <n>] [--stale-days <n>]`
 - `magpie-bitbucket pr create --source <branch> --target <branch> --title <title> [--body-file <path>]` (Cloud and Data Center write; same-repository branches only)
 - `magpie-bitbucket pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]` (Data Center-only write; Cloud fails closed)
 - `magpie-bitbucket pr get <id>`
@@ -135,7 +135,15 @@ This implementation primarily covers read-only operations, plus narrowly scoped 
 2. **Repository metadata:** fetch normalized repository details from Bitbucket Cloud or Data Center.
 3. **Repository branch restrictions:** fetch known read-only repository branch restriction / branch permission policy context.
 4. **Native issue tracker compatibility guard:** retain the historical `issue` CLI surface, but fail closed before any request because Atlassian removed the native Bitbucket Cloud Issue Tracker API on 2026-08-20; Data Center native issues remain unsupported.
-5. **Pull-request listing:** list open pull requests as `contract:change-request` proposal summaries.
+5. **Pull-request listing:** `pr list-open` returns `contract:change-request` summaries across all pages, most recently updated first.
+   Combine `--author` with `--age-days` (time since creation) and `--stale-days` (time since the last update) to narrow the queue.
+   Both day counts are inclusive minimums in whole 24-hour periods.
+   `--author` matches a Cloud nickname, username, UUID or account ID, or a Data Center username or slug.
+   Login names are case-insensitive and may differ from the display name in the summary.
+   A missing or invalid timestamp fails its corresponding filter.
+   Unknown update times sort last.
+   Filtering and sorting apply to `pull_requests` only.
+   `raw` retains every page in server order.
 6. **Pull-request creation:** create a same-repository pull request on Bitbucket Cloud or Data Center from explicit source and target branches after caller-side confirmation.
 7. **Pull-request metadata editing:** edit the title and/or description of an open Data Center pull request using a versioned update after caller-side confirmation. Cloud editing fails closed.
 8. **Pull-request fetch:** fetch one pull request as a normalized proposal object.
@@ -206,6 +214,9 @@ uv run --project tools/bitbucket magpie-bitbucket issue attachments 123
 
 # List open pull requests
 uv run --project tools/bitbucket magpie-bitbucket pr list-open
+
+# Find Alice's PRs opened at least two weeks ago with no updates in the past week
+uv run --project tools/bitbucket magpie-bitbucket pr list-open --author alice --age-days 14 --stale-days 7
 
 # Create a same-repository pull request after caller-side confirmation
 uv run --project tools/bitbucket magpie-bitbucket pr create \

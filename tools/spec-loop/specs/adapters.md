@@ -318,7 +318,9 @@ by swapping the adapter, not the skill.
   [`vetted-command-surface.md`](vetted-command-surface.md)).
 - `tools/bitbucket/` — partial Bitbucket Cloud and Bitbucket
   Data Center bridge foundation. Supports repository metadata reads,
-  read-only branch restriction context, open pull-request listing,
+  read-only branch restriction context, open pull-request listing
+  (`pr list-open` orders summaries across pages by most recent update and accepts
+  `--author`, `--age-days` since creation and `--stale-days` since the last update),
   single pull-request fetching, read-only
   pull-request commit fetching, read-only pull-request diff fetching,
   comments-only pull-request discussion fetching, read-only pull-request
