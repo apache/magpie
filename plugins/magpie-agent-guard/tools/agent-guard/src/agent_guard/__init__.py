@@ -1401,6 +1401,8 @@ class _Lexer:
         closed = False
         # the next word is written right after a `>&-`
         glued = False
+        # an array (`x=(1 2)`) was read earlier in this command
+        after_array = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1409,8 +1411,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed
-            closed = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_array
+            closed = after_array = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1465,10 +1467,11 @@ class _Lexer:
             if (
                 in_command_position
                 and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
-                and not all(t in _RESERVED_WORDS for t in cur.tokens)
+                and (after_array or not all(t in _RESERVED_WORDS for t in cur.tokens))
             ):
-                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`
-                raise ValueError(f"`{source}` after a redirection, which bash and zsh read differently")
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
+                # as it does in `x=(1 2) case x in`, which zsh does not read
+                raise ValueError(f"`{source}` after a redirection or an array, read differently by shells")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
@@ -1730,8 +1733,10 @@ class _Lexer:
                     end_command()
                     i = header_end
                     continue
+                array = word is not None and "".join(word).endswith("=")
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
+                after_array = array
                 continue
             if c in "<>":
                 operator_ends_word()

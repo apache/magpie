@@ -477,8 +477,25 @@ def test_a_reserved_word_after_a_redirection_is_refused(line: str, tmp_path: Pat
 
 
 @pytest.mark.parametrize(
+    "array",
+    ["x=(1 2)", "x=()", "x+=(1)", "x=(1) y=(2)", "x=(1) >f", ">f x=(1)", "x=(1) \\\n", "declare -a x=(1)"],
+)
+@pytest.mark.parametrize("end", [")", "x)"])
+def test_a_case_after_an_array_is_refused(array: str, end: str, tmp_path: Path) -> None:
+    line = f"{array} case x in\n{G}\n{end} :;; esac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
     "line",
     [
+        "x=(1 2); case x in x) git status;; esac",
+        "x=(1 2)\ncase x in x) git status;; esac",
+        "x=(1 2) && if git status; then git diff; fi",
+        "for y in a; do x=(1 2); done; git status",
+        "x=(if done fi); git status",
+        "x=(1 2) git log --grep case",
+        "f() case x in x) git status;; esac",
         "case x in x) git status;; esac >f",
         "case x in a|b) >f git status;; *) git diff;; esac",
         "if git status >f; then git diff; fi",
