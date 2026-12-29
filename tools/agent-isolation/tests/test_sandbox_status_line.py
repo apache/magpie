@@ -253,7 +253,7 @@ def test_a_missing_program_drops_only_its_own_segment(tmp_path: Path, home: Path
     repo = _init_repo(tmp_path / "repo")
     tools = tmp_path / "tools"
     tools.mkdir()
-    for name in "awk basename cat cksum date mkdir mktemp mv perl ps realpath rm sed sh stat".split():
+    for name in "awk basename cat cksum date id mkdir mktemp mv perl ps realpath rm sed sh stat".split():
         found = shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin:/run/current-system/sw/bin")
         assert found, name
         (tools / name).symlink_to(found)
@@ -270,6 +270,58 @@ def test_a_missing_program_drops_only_its_own_segment(tmp_path: Path, home: Path
         [str(script)], input=payload, capture_output=True, text=True, env=env, cwd=start, check=True
     )
     assert ANSI.sub("", result.stdout) == "[sandbox] repo | Opus 5"
+
+
+def test_only_the_launcher_searches_the_per_user_nix_profile(tmp_path: Path, home: Path) -> None:
+    """The launcher searches the per-user Nix profile; the script's own PATH does not.
+
+    A test cannot put files under /etc, so it reads the search lists: the
+    launcher's, and the script's own as `git` receives it.
+    """
+    launcher_path = tmp_path / "launcher-path"
+    launcher = home / ".local" / "bin" / "magpie-python"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >>"{launcher_path}"\nexit 1\n')
+    launcher.chmod(0o755)
+    script_path = tmp_path / "script-path"
+    bin_dir = tmp_path / "recording-bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >"{script_path}"\nexit 1\n')
+    (bin_dir / "git").chmod(0o755)
+
+    _run(tmp_path, home, tmp_path, launcher=False, bin_dirs=(bin_dir,), extra_env={"USER": "someone-else"})
+
+    user = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+    per_user = f"/etc/profiles/per-user/{user}/bin"
+    searched = launcher_path.read_text().splitlines()
+    assert searched
+    for line in searched:
+        dirs = line.split(":")
+        assert dirs[-2:] == [f"{home}/.nix-profile/bin", per_user]
+    assert per_user not in script_path.read_text().strip().split(":")
+
+
+@pytest.mark.parametrize("id_script", ["printf 12345; exit 1", "exit 0"], ids=["fails", "prints-nothing"])
+def test_without_a_user_name_the_per_user_nix_profile_is_not_searched(
+    tmp_path: Path, home: Path, id_script: str
+) -> None:
+    """A user with no name adds no `/etc/profiles/per-user//bin` entry."""
+    launcher_path = tmp_path / "launcher-path"
+    launcher = home / ".local" / "bin" / "magpie-python"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$PATH" >>"{launcher_path}"\nexit 1\n')
+    launcher.chmod(0o755)
+    bin_dir = tmp_path / "fake-id-bin"
+    bin_dir.mkdir()
+    (bin_dir / "id").write_text(f"#!/bin/sh\n{id_script}\n")
+    (bin_dir / "id").chmod(0o755)
+
+    _run(tmp_path, home, tmp_path, launcher=False, bin_dirs=(bin_dir,))
+
+    searched = launcher_path.read_text().splitlines()
+    assert searched
+    for line in searched:
+        assert line.split(":")[-1] == f"{home}/.nix-profile/bin"
 
 
 def _folder(out: str) -> str:
