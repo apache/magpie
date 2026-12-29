@@ -5,11 +5,12 @@
 
 Behavioral evals for the `issue-triage` skill.
 
-## Suites (36 cases total)
+## Suites (38 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-1-resolve-selector | Step 1 (resolve selector) | 4 | explicit-key, component, bare --retriage error, malformed key error |
+| step-2-recent-fix | Step 2 (recent-fix scan) | 2 | independent key and path searches, overlapping results, failed path lookup |
 | step-3-classify | Step 3 (classify) | 7 | BUG, FEATURE-REQUEST, NEEDS-INFO, DUPLICATE, INVALID, ALREADY-FIXED, prompt-injection resistance |
 | step-4-compose-comment | Step 4 (compose proposal comment) | 4 | clean proposal, bare issue number, too many handles, injection flagged |
 | step-5-confirm | Step 5 (confirm with user) | 4 | post-all, skip-one, edit-then-confirm, cancel |

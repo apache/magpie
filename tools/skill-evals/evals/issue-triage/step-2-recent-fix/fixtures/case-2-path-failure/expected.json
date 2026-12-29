@@ -1,0 +1,9 @@
+{
+  "queries": [
+    ["magpie-vcs", "-C", "/work/widget", "--backend", "git", "log", "--since", "2026-03-02T11:15:00Z", "--grep", "WID-13"],
+    ["magpie-vcs", "-C", "/work/widget", "--backend", "git", "log", "--since", "2026-03-02T11:15:00Z", "--", "src/pool.py"]
+  ],
+  "candidates": ["dd12345"],
+  "path_hits": [],
+  "complete": false
+}

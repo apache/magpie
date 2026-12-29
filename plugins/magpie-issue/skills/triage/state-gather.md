@@ -38,12 +38,17 @@ permits batched reads) the inputs the classifier needs.
    against an open or closed issue is the most direct route to a
    `DUPLICATE` proposal.
 
-6. **Recent-fix scan** — for `ALREADY-FIXED` detection, search
-   `<upstream>`'s git log since the issue's filing date for
-   commits referencing the issue key (e.g., `git log --grep=<KEY>`)
-   or touching the cited code locations. This `git log` is the **Git
-   binding** of the framework's source-control capability
-   ([`tools/github/source-control.md`](../../../../tools/github/source-control.md));
-   a project on a non-Git VCS enabled under *Tools enabled → Source
-   control* substitutes that tool's history-read binding (`hg log`,
-   `svn log`, …) for the same abstract operation.
+6. **Recent-fix scan** — for `ALREADY-FIXED`, use a local `<upstream>` working copy
+   (`<checkout>` from `environment.upstream_clone`) already on `<default-branch>`.
+   Use the project's `vcs_backend` (default `git`).
+   Pass the issue's ISO 8601 filing timestamp including its offset as `<filed-at>`.
+   If only the date is known, use midnight at the start of that day in the tracker's time zone.
+   Run the first query once for the issue key and the second for each cited repository-relative path.
+
+   ```bash
+   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> log --since "<filed-at>" --grep "<KEY>"
+   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> log --since "<filed-at>" -- "<path>"
+   ```
+
+   Combine both results by revision and record which cited paths each revision touched.
+   If the default-branch checkout is unavailable or a lookup fails, report the scan as incomplete.

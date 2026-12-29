@@ -76,12 +76,17 @@ unchanged.
   each issue against the project's disposition criteria (BUG /
   FEATURE-REQUEST / NEEDS-INFO / DUPLICATE / INVALID / ALREADY-FIXED),
   and proposes a disposition for maintainer confirmation before any write.
+  To find recent fixes, it runs `magpie-vcs log` separately for the issue key
+  and each cited path since filing, then combines the results by revision.
+  A proposed fix must appear in the history of the cited path.
   Ships `mode: Triage` + `experimental`.
 
 - Skill: `issue-reassess` — sweeps a configured pool of resolved or
   end-of-life issues and re-assesses each against the current default
   branch, surfacing silent fixes and partial fixes for re-opening or
   closing. Read-only on the tracker until confirmation.
+  After the reproducer resets the checkout, only exit 0 from `magpie-vcs clean`
+  allows the campaign to advance to the next issue.
   Ships `mode: Triage` + `experimental`.
 
 - Skill: `issue-reassess-stats` — read-only dashboard over a directory
@@ -100,6 +105,8 @@ unchanged.
   current default branch, executes via the project's configured runtime,
   and composes a structured reproduction verdict. Read-only on the tracker;
   never posts a comment. Ships `experimental`, outside MISSION mode taxonomy.
+  Pre-flight checks the upstream checkout with `magpie-vcs clean`.
+  Only a dirty result can be waived with `--allow-dirty`.
   Its failure-mode table lives in `failure-modes.md`, read only when a
   failure mode occurs (#2508).
 

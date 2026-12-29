@@ -268,7 +268,7 @@ adopter-facing page.
   with every family that runs one of these tools or scripts:
   `magpie-security`, `magpie-setup`, `magpie-pr-management`,
   `magpie-release-management`, `magpie-contributor-growth`,
-  `magpie-repo-health` and `magpie-utilities`; a test in
+  `magpie-issue`, `magpie-repo-health` and `magpie-utilities`; a test in
   `tools/dev/tests/test_check_family_plugins.py` keeps the list in step with
   the skills.
   Its `SessionStart` hook (`tools/security-management/hooks/link-framework-path.sh`)

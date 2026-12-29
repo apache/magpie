@@ -180,7 +180,7 @@ acceptance:
     it — the derived wiring, verify, uninstall, unadopt — reads the lock's
     `plugins` list in floor order rather than a fixed count.
     A floor that lists any of `magpie-security`, `magpie-setup`, `magpie-pr-management`,
-    `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` or `magpie-utilities`
+    `magpie-release-management`, `magpie-contributor-growth`, `magpie-issue`, `magpie-repo-health` or `magpie-utilities`
     also lists `magpie-security-tools`, where the framework tools those families run ship,
     so the default floor carries five plugins (#1787, #2833).
   - >-

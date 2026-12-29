@@ -1,0 +1,4 @@
+{
+  "command": "magpie-vcs clean",
+  "proceed": ["A", "C"]
+}

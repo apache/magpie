@@ -76,6 +76,11 @@ merges its own work.
 
 ## Behaviour & contract
 
+- `issue-fix-workflow` and `audit-finding-fix` check the upstream working copy
+  with `magpie-vcs clean` before drafting.
+  `--allow-dirty` permits existing changes (unrelated changes only for
+  `issue-fix-workflow`).
+  A failed check always stops the skill.
 - **Draft, never merge.** No skill in this mode merges. Opening the PR is
   `gh pr create --web` (human confirms in the browser) or a hand-back.
   Where the project's vetted-ops policy has `[git]` values, the PR-opening
