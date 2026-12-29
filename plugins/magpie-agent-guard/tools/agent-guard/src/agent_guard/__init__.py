@@ -7684,6 +7684,7 @@ from .harnesses.claude import claude_event, main  # noqa: E402
 from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
+from .harnesses.grok import SHELL_TOOLS as GROK_SHELL_TOOLS  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
@@ -7695,7 +7696,8 @@ def cli(argv: list[str] | None = None) -> int:
     """Route to the harness adapter named on the command line.
 
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
-    camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
+    camelCase ``toolName`` of a shell tool (``run_terminal_command``, ``monitor``)
+    routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
     :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
     ``model``, which routes it to the Codex handler (no ``ask``).
@@ -7738,7 +7740,7 @@ def cli(argv: list[str] | None = None) -> int:
             event = json.load(sys.stdin)
         except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
-        if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
+        if isinstance(event, dict) and event.get("toolName") in GROK_SHELL_TOOLS:
             return grok_event(event)
         # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
         if isinstance(event, dict) and "turn_id" in event and "model" in event:
