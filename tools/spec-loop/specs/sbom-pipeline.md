@@ -7,8 +7,8 @@ status: proposed
 kind: feature
 mode: infra
 source: >
-  tools/sbom-pipeline/README.md (contract:sbom-pipeline, #1900). The
-  contract is written; no adapter, tool or skill implements it yet.
+  tools/sbom-pipeline/README.md (contract:sbom-pipeline, #1900) and
+  tools/sbom-pipeline-gradle/README.md (Gradle adapter).
 acceptance:
   - Every distributable artifact, and the source release, has exactly one
     CycloneDX 1.7 JSON SBOM of its own, complete without any other SBOM.
@@ -35,16 +35,18 @@ deterministic tool.
 ## Where it lives
 
 - `tools/sbom-pipeline/README.md` — the contract: rules 1–7, the
-  operations, conformance checks C1–C11, the planned adapters and
-  consumers, and the open questions.
+  operations, conformance checks C1–C11, adapters, planned consumers
+  and open questions.
+- `tools/sbom-pipeline-gradle/README.md` — the Gradle adapter maps a
+  project's resolved dependencies to each archive it publishes.
 - `contract:sbom-pipeline` is registered in
   `tools/skill-and-tool-validator` (known capabilities),
   `tools/vendor-neutrality-score` (`VENDOR_BACKED`, ❌ until two adapters
   ship), `docs/labels-and-capabilities.md` and the generated
   `.github/labeler.yml` rule.
-- Planned, not present: `tools/sbom-pipeline-<ecosystem>/` adapters
-  (maven, gradle, js, python, go, rust) and the `sbom-pipeline-integrate`
-  and `sbom-pipeline-verify` skills.
+- The [adapter table](../../sbom-pipeline/README.md#adapters) tracks the
+  other ecosystems. The `sbom-pipeline-integrate` and `sbom-pipeline-verify`
+  skills are planned.
 
 ## Behaviour & contract
 
@@ -109,9 +111,10 @@ uv run --project tools/vendor-neutrality-score vendor-neutrality-score --markdow
 
 ## Known gaps
 
-- **No adapter, tool or skill implements the contract yet.**
-  Every adapter and both consumer skills are `planned`.
-  <!-- gap-closes-when: path-exists:tools/sbom-pipeline-maven -->
+- **Build integration is still planned.**
+  The `sbom-pipeline-integrate` skill will wire the shared operations
+  and the project's generators into the build.
+  <!-- gap-closes-when: path-exists:skills/sbom-pipeline-integrate -->
 - **Open questions in the contract are unresolved.**
   The source release's `purl` type, the supplier configuration key, and
   where generator versions are recorded.
