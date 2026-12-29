@@ -995,8 +995,8 @@ def test_the_deadline_is_shorter_than_the_hook_timeout() -> None:
     hooks = Path(__file__).parents[3] / "plugins/magpie-agent-guard/hooks/hooks.json"
     entries = json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     assert all(hook["timeout"] > g.EVALUATE_DEADLINE for entry in entries for hook in entry["hooks"])
-    # Grok reads the first entry too, and knows `Bash`
-    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell"]
+    # Grok reads both entries: it knows `Bash`, and its own `monitor` runs a command too
+    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell|monitor"]
     assert entries[0]["hooks"] == entries[1]["hooks"]
 
 

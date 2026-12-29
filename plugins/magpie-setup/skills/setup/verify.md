@@ -940,7 +940,7 @@ A static pass does not replace live verification in Antigravity.
 
 When Grok is a selected runtime, distinguish marketplace/plugin wiring from a source or pinned-snapshot project hook.
 For a marketplace install, confirm that `magpie-agent-guard` is installed and enabled and that no duplicate `.grok/hooks/magpie-agent-guard.json` was added merely to reach the executable.
-For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash` matcher, matches `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, and that `~/.local/share/apache-magpie/grok/agent-guard/current` names a staged copy.
+For a framework checkout, confirm that `.grok/hooks/magpie-agent-guard.json` exists, uses the `Bash|monitor` matcher, matches `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, and that `~/.local/share/apache-magpie/grok/agent-guard/current` names a staged copy.
 For a pinned snapshot, confirm that its `PreToolUse` group is the `grok` entry of `plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json`
 and that the [staged guard engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md) for the snapshot's version exists under `~/.local/share/apache-magpie/grok/agent-guard/`;
 print the staging command when it does not.
