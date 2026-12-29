@@ -324,6 +324,10 @@ by swapping the adapter, not the skill.
   comments-only pull-request discussion fetching, read-only pull-request
   review-state fetching, read-only merge-check context fetching, and
   read-only pull-request status fetching behind one CLI surface.
+  Cloud `pipeline get <uuid>` reads a single run by UUID with optional braces.
+  It reports the build number, target commit, state, result, normalized status
+  and build page URL, omitting pipeline variables.
+  Invalid UUIDs and Data Center lookups fail before any request.
   On Cloud, `pr status` fetches the pull request first and reports its
   state and source commit alongside the `/statuses` build checks, matching
   the Data Center payload (#1526).
@@ -356,8 +360,8 @@ by swapping the adapter, not the skill.
   upper-cased and de-duplicated (#1727).
   It is not a complete `contract:change-request` or `contract:tracker`
   backend yet; broader Jira handoff, Data Center
-  post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
-  run/log/retry coverage remain tracked in #606.
+  post-review/decline/merge writes, broader repository permissions, and Pipelines
+  run listing, logs, and retries remain tracked in #606.
 - `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
   `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
   Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:

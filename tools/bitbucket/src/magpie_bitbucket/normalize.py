@@ -85,6 +85,36 @@ def repository_restrictions(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def pipeline(raw: dict[str, Any]) -> dict[str, Any]:
+    """Summarize a Cloud run without exposing its pipeline variables."""
+    run = raw["pipeline"]
+    target = run.get("target")
+    commit = target.get("commit") if isinstance(target, dict) else None
+    state = run.get("state")
+    if not isinstance(state, dict):
+        state = {}
+    phase = state.get("name")
+    result = state.get("result")
+    outcome = result.get("name") if isinstance(result, dict) else None
+
+    build_number = run.get("build_number")
+    url = _cloud_link(run, "html")
+    if not url and isinstance(build_number, int) and build_number > 0:
+        url = f"{raw['repository_url']}/pipelines/results/{build_number}"
+
+    return {
+        "backend": "bitbucket-cloud",
+        "coverage": "partial-read-only",
+        "uuid": run.get("uuid"),
+        "build_number": build_number,
+        "commit": commit.get("hash") if isinstance(commit, dict) else None,
+        "state": phase,
+        "result": outcome,
+        "status": _normalize_check_state(outcome if phase == "COMPLETED" else phase),
+        "url": url,
+    }
+
+
 def issue_summary(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
     """Normalize one Bitbucket issue as read-only tracker context."""
     if kind == "cloud":
