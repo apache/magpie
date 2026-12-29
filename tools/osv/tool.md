@@ -144,6 +144,8 @@ The following strict confidentiality rules apply per [`AGENTS.md`](../../AGENTS.
 - **`tools/cve-org/`**: Use `cve-org` for verifying authoritative CVE publication status against MITRE/CVE Services.
   OSV aggregates CVE data, but `cve-org` remains the primary source of truth for CVE Services container states (`RESERVED`, `PUBLISHED`, `REJECTED`).
 - **`tools/cve-tool-vulnogram/`**: Use `cve-tool-vulnogram` for allocating CVE IDs and editing draft records within the ASF CNA infrastructure.
+- **`tools/ghsa/`**: Use `ghsa` to read the GitHub Advisory Database directly through your `gh` login.
+  It has no lookup by commit.
 
 ## Per-project configuration
 

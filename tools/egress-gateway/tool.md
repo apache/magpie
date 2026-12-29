@@ -149,7 +149,7 @@ The declared egress surfaces as of this writing:
 | `egress-gateway` | `substrate:sandbox` | any host on the allowlist (forward proxy) |
 | `bitbucket` | `contract:change-request` | Bitbucket Cloud / Server REST API |
 | `fossil` | `contract:tracker + contract:source-control` | Fossil repository host |
-| `github`, `github-body-field`, `github-rollup` | `contract:tracker` / `contract:source-control` | GitHub API (`gh` CLI) |
+| `github`, `github-body-field`, `github-rollup`, `ghsa` | `contract:tracker` / `contract:source-control` / `contract:security-cross-ref` | GitHub API (`gh` CLI) |
 | `gmail` | `contract:mail-source + contract:mail-create + contract:mail-archive` | Gmail API |
 | `jira`, `jira-patch` | `contract:tracker` / `contract:change-request` | Jira REST API |
 | `maildir`, `mail-source`, `mail-archive`, `mail-patch` | `contract:mail-*` | local maildir / IMAP |

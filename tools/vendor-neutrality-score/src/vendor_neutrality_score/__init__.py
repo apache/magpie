@@ -109,7 +109,7 @@ CONTRACT_POLICY: dict[str, tuple[str, str]] = {
     ),
     "contract:security-cross-ref": (
         VENDOR_BACKED,
-        "Vulnerability database / cross-reference alias lookup (OSV.dev / NVD)",
+        "Vulnerability database / cross-reference alias lookup (OSV.dev / GitHub Advisory Database)",
     ),
     "contract:typed-decision": (
         VENDOR_BACKED,

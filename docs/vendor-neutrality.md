@@ -174,9 +174,8 @@ behind [`tools/cve-tool`](../tools/cve-tool/) (the ASF Vulnogram adapter
 [`tools/cve-tool-vulnogram`](../tools/cve-tool-vulnogram/) is the landed
 reference), inbound report relays behind
 [`tools/forwarder-relay`](../tools/forwarder-relay/), scanner formats
-behind [`tools/scan-format`](../tools/scan-format/), and an OSV.dev
-vulnerability cross-reference client [`tools/osv`](../tools/osv/)
-implements the `contract:security-cross-ref` capability.
+behind [`tools/scan-format`](../tools/scan-format/).
+OSV.dev ([`tools/osv`](../tools/osv/)) and the GitHub Advisory Database ([`tools/ghsa`](../tools/ghsa/)) implement `contract:security-cross-ref`.
 Similarly, structured low-latency decisions sit behind the
 `contract:typed-decision` contract ([`tools/typed-decision`](../tools/typed-decision/)),
 with TypeSafe's Jev API as the initial reference backend; a local
@@ -604,7 +603,7 @@ generated block below.
 | `contract:report-store` | ✅ | agnostic | — | vendor-neutral by construction — one spec serves every backend |
 | `contract:project-metadata` | ✅ | single-org | ASF | single-organisation capability (ASF); no vendor choice to make |
 | `contract:release-staging` | ✅ | single-org | Nexus Repository Manager (ASF-hosted) | single-organisation capability (Nexus Repository Manager (ASF-hosted)); no vendor choice to make |
-| `contract:security-cross-ref` | ❌ | vendor-backed | OSV.dev | only 1 backend vendor (OSV.dev); needs 1 more |
+| `contract:security-cross-ref` | ✅ | vendor-backed | GitHub, OSV.dev | 2 backend vendors: GitHub, OSV.dev |
 | `contract:typed-decision` | ✅ | vendor-backed | TypeSafe, self-hosted OpenAI-compatible | 2 backend vendors: TypeSafe, self-hosted OpenAI-compatible |
 | `contract:people` | ✅ | vendor-backed | Atlassian, GitHub | 2 backend vendors: Atlassian, GitHub |
 | `contract:security-model` | ✅ | vendor-backed | Alpha-Omega, agnostic | 2 backend vendors: Alpha-Omega, agnostic |

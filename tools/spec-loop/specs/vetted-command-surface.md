@@ -145,6 +145,16 @@ gatherer read prompted. The adopter install now carries these read `allow`
 entries into the settings merge and the update skill diffs them; `vetted-op`
 (writes) stays on `ask`.
 
+The GitHub Advisory Database reads (`ghsa-get`, `ghsa-find-cve`, `ghsa-list-package`, and `ghsa-query-packages`) use `gh api --hostname github.com --method GET` through the same read dispatcher.
+`ghsa-get` returns one advisory object.
+The CVE lookup and both package reads use `--paginate --slurp` to return an array of pages, each an array of advisories.
+The CVE lookup includes withdrawn advisories, which callers can identify by `withdrawn_at`.
+The package reads share OSV's `[values] ecosystems` policy list and map the ecosystem to GitHub's name.
+They exclude withdrawn advisories and require a final `advisory_type` argument of `reviewed` or `malware`, passed as `type` to GitHub.
+Check a package with one request per type.
+The version query validates each comma-separated `name@version` and passes the list as a raw field so `gh` encodes it.
+See [the adapter](../../ghsa/tool.md).
+
 The `procedure` backend carries the tracker read-modify-write updates that
 `tools/github-rollup` and `tools/github-body-field` do outside the sandbox:
 `rollup-append`, `rollup-amend-latest`, `rollup-fold` and `body-field-set`
