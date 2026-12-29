@@ -56,6 +56,9 @@ score:
    A contract interface backed by a JSON adapter registry (such as
    `tools/hook-manager/registry.json`) declares `**Registry:** <file>`,
    and each key under its `adapters` object counts as a backend vendor.
+   Every adapter entry must be an object, and adapter names must be unique
+   case-insensitively (after trimming whitespace); otherwise the registry
+   is rejected instead of counting a malformed or duplicated vendor.
    An optional `**Coverage:**` of `partial` or `partial-read-only`
    ([coverage qualifiers](../../docs/labels-and-capabilities.md#coverage-qualifiers))
    marks a foundation that implements only part of its contracts:
