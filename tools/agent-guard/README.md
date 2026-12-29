@@ -289,7 +289,7 @@ quoting, for example by passing a multi-line message with `-F <file>` /
 `--body-file <file>`. Any other unparsable line is allowed, as one command
 no guard matches (so it never counts as a sandbox-excluded command line).
 A command that does parse is refused (`agent-guard[expansion]`) for the same
-reason when its name is anything but literal: letters, digits and `_ . / + : @ % , -`,
+reason when its name is anything but literal: letters, digits, spaces and `_ . / + : @ % , -`,
 with an optional leading `~/` (`[` and `[[` aside). That covers `$CMD push`,
 `"$GIT" push`, `/usr/bin/gi? push`, and zsh's `=git push` and `g(i)t` globs.
 A `case` statement's subject and patterns (`case "$s" in *.py) …;; esac`) are words, not command names;
