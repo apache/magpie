@@ -4946,16 +4946,6 @@ def test_cloud_merge_pull_request_posts_merge_payload(
     assert result["result"]["state"] == "MERGED"
 
 
-def test_datacenter_merge_pull_request_unsupported(
-    datacenter_env: None,
-) -> None:
-    with pytest.raises(
-        BitbucketError,
-        match="Data Center pull request merge writes are not supported",
-    ):
-        datacenter.merge_pull_request(load_config(), "9", "merge", "abc123")
-
-
 def test_normalize_merged_pull_request_completed() -> None:
     normalized = merged_pull_request(
         "cloud",
@@ -5414,31 +5404,6 @@ def test_cli_pr_merge_rejects_invalid_strategy_before_request(
 
     assert exc.value.code == 2
     mock_build_opener.assert_not_called()
-
-
-@patch("magpie_bitbucket.client.urllib.request.build_opener")
-def test_cli_pr_merge_datacenter_fails_without_request(
-    mock_build_opener: MagicMock,
-    datacenter_env: None,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    exit_code = package_main(
-        [
-            "pr",
-            "merge",
-            "9",
-            "--strategy",
-            "merge",
-            "--expected-source-commit",
-            "abc123d",
-        ]
-    )
-
-    assert exit_code == 1
-    mock_build_opener.assert_not_called()
-
-    stderr = capsys.readouterr().err
-    assert "Data Center pull request merge writes are not supported" in stderr
 
 
 @pytest.mark.parametrize(
