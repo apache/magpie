@@ -116,6 +116,8 @@ Read `<N>` afresh and use its full `head.sha` for the upstream combined commit s
 The forge selects the latest result for each context.
 Some versions compute `state` and `total_count` per page.
 Collect every page of `statuses` and check the head again before returning a result.
+If a context appears twice, a rerun may have shifted another result out of view.
+Treat that read as incomplete even if the IDs are unique and the counts match.
 
 ```bash
 forgejo_get "pulls/<N>" || exit 1
@@ -129,20 +131,22 @@ forgejo_pages "commits/$sha/status?" '
   then {total_count, rows: []}
   elif .sha == $sha and (.statuses | type) == "array" and
        (.total_count | type) == "number" and .total_count > 0 and .total_count >= (.statuses | length)
-  then {total_count, rows: [.statuses[] | {id, status}]}
+  then {total_count, state, rows: [.statuses[] | {id, context, status}]}
   else error("invalid commit status") end' "$sha" || exit 1
 
 forgejo_get "pulls/<N>" || exit 1
-jq -e --arg sha "$sha" --slurpfile rows "$scratch/rows.json" '
+jq -e --arg sha "$sha" --slurpfile pages "$scratch/pages" '
   if .number != <N> or .head.sha != $sha then error("PR head changed") end |
-  $rows[0] as $checks |
-  if any($checks[]; (.id | type) != "number" or (.status | type) != "string" or .status == "")
+  [$pages[].rows[]] as $checks |
+  if ($checks | length) != ($checks | unique_by(.context) | length) or
+     any($checks[]; (.id | type) != "number" or (.context | type) != "string" or
+         (.status | type) != "string" or .status == "")
   then error("incomplete commit status") end |
   {state: (if .merged == true then "landed"
            elif .state == "closed" and .merged == false then "rejected"
            elif .state == "open" then "open" else "unknown" end),
    checks: (if $checks == [] then "none"
-            elif any($checks[]; .status == "failure" or .status == "error") then "failing"
+            elif any($pages[].state, $checks[].status; . == "failure" or . == "error") then "failing"
             elif all($checks[]; .status == "success") then "passing"
             else "pending" end),
    mergeable: (if .state == "open" and .mergeable == true then "clean" else "unknown" end)}
@@ -151,7 +155,8 @@ jq -e --arg sha "$sha" --slurpfile rows "$scratch/rows.json" '
 
 `none` means the forge returned no commit statuses for this head.
 An empty page can carry a synthetic `pending` or blank state, an empty SHA or a null `statuses` list.
-Running, pending, skipped, warning and unfamiliar results stay `pending` unless a failure takes precedence.
+An `error` or `failure` in any page summary or individual result takes precedence.
+Running, pending, skipped, warning and unfamiliar individual results otherwise stay `pending`.
 These reads cover reported commit statuses only and leave review decisions to the caller.
 Both forges can return `mergeable: false` for a draft, a conflict, a check in progress or a failed conflict check.
 Use `unknown` until a conflict is independently confirmed for this head and base, then report `conflicting`.
