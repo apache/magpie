@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from magpie_bitbucket import cloud, datacenter, normalize
+from magpie_bitbucket import cloud, datacenter, normalize, proposal
 from magpie_bitbucket.client import BitbucketConfig, BitbucketError, load_config
 
 
@@ -217,6 +217,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     pr_get = pr_subparsers.add_parser("get", help="Fetch one pull request.")
     pr_get.add_argument("pull_request_id", help="Pull request ID to fetch.")
+    pr_get.add_argument(
+        "--proposal",
+        action="store_true",
+        help="Include the diff, commits and checks, as the change-request `get` operation.",
+    )
 
     pr_commits = pr_subparsers.add_parser("commits", help="Fetch pull request commits.")
     pr_commits.add_argument("pull_request_id", help="Pull request ID to fetch commits for.")
@@ -381,7 +386,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, Any]:
+def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, Any] | None:
     """Dispatch parsed CLI arguments to the selected backend."""
     backend = _backend(config)
 
@@ -471,6 +476,8 @@ def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, An
         return normalize.edited_pull_request(config.kind, raw)
 
     if args.subcommand == "pr" and args.pr_action == "get":
+        if args.proposal:
+            return proposal.get_proposal(backend, config, args.pull_request_id)
         raw = backend.get_pull_request(config, args.pull_request_id)
         return normalize.pull_request(config.kind, raw)
 
@@ -633,6 +640,6 @@ def _backend(config: BitbucketConfig) -> Any:
     return datacenter
 
 
-def _print_json(data: dict[str, Any]) -> None:
+def _print_json(data: dict[str, Any] | None) -> None:
     """Print JSON output to stdout."""
     print(json.dumps(data, indent=2, sort_keys=True))

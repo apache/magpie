@@ -74,7 +74,7 @@ Implemented commands and compatibility stubs:
 - `magpie-bitbucket pr list-open`
 - `magpie-bitbucket pr create --source <branch> --target <branch> --title <title> [--body-file <path>]` (Cloud and Data Center write; same-repository branches only)
 - `magpie-bitbucket pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]` (Data Center-only write; Cloud fails closed)
-- `magpie-bitbucket pr get <id>`
+- `magpie-bitbucket pr get <id> [--proposal]`
 - `magpie-bitbucket pr commits <id>`
 - `magpie-bitbucket pr jira-issues <id>` (Data Center-only linked Jira discovery)
 - `magpie-bitbucket pr diff <id>`
@@ -167,6 +167,7 @@ surface:
 | Change requests | `pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]` | Partial write, Data Center only | Edits title and/or description of an OPEN pull request after caller-side confirmation. Fetches existing metadata and sends one versioned PUT; stale versions fail without automatic retry. An omitted body file preserves the description; a zero-byte file clears it. Cloud fails closed pending verification of field preservation and concurrency guarantees. Reviewer/draft round-trip behavior across Data Center versions remains to be verified. |
 | Change requests | `get` / `pr get <id>` | Partial read-only | Fetches PR metadata only. Commits, diff, discussion, review state, and status are fetched separately through dedicated read-only commands; mergeability remains incomplete. |
 | Change requests | `commits[]` supplement / `pr commits <id>` | Partial read-only | Fetches the commit list associated with a pull request so partial Bitbucket `get` coverage can expose proposal commits. This does not mutate branches, refs, or repository history. |
+| Change requests | `get` / `pr get <id> --proposal` | Supported read-only | Fetches the [change-request `get(id)` result](../change-request/README.md#getid-to-proposal) in one call: the metadata plus `base`, `diff`, `commits`, `checks`, and `mergeable` as `pr status` reports it. Prints JSON `null` when the pull request does not exist; a repository the token cannot read is an error. The parts come from separate requests, so the command fails, to be run again, when the state, source commit, or target branch changes in between. |
 | Change requests / tracker handoff | `pr jira-issues <id>` | Partial read-only, Data Center only | Fetches Jira issue keys associated by Bitbucket Data Center with commits in the pull request. Output identifies `tools/jira` as the handoff tool; this command does not fetch or mutate Jira issues. Bitbucket Cloud has no equivalent bridge endpoint here and fails closed. |
 | Change requests | `diff` supplement / `pr diff <id>` | Partial read-only | Fetches the pull request unified diff so partial Bitbucket `get` coverage can expose proposal diffs. This does not mutate files, branches, refs, or repository history. |
 | Change requests | `get_discussion` / `pr discussion <id>` | Partial read-only | Fetches a comments-only discussion subset with pagination. Participants beyond comment authors and unresolved-thread accounting remain incomplete. |
@@ -221,6 +222,9 @@ uv run --project tools/bitbucket magpie-bitbucket pr edit 123 --expected-version
 
 # Fetch one pull request
 uv run --project tools/bitbucket magpie-bitbucket pr get 123
+
+# Fetch one pull request with its diff, commits, and checks
+uv run --project tools/bitbucket magpie-bitbucket pr get 123 --proposal
 
 # Fetch pull request commits
 uv run --project tools/bitbucket magpie-bitbucket pr commits 123

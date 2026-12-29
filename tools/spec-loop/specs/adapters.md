@@ -354,6 +354,9 @@ by swapping the adapter, not the skill.
   `tools/jira`; Bitbucket does not proxy Jira tracker operations.
   Keys come only from the documented `key` field of each linked issue,
   upper-cased and de-duplicated (#1727).
+  `pr get <id> --proposal` composes the contract's `get` result from the metadata, diff, commits and status reads;
+  it returns `null` for a pull request that does not exist,
+  and fails when the pull request changes between those reads.
   It is not a complete `contract:change-request` or `contract:tracker`
   backend yet; broader Jira handoff, Data Center
   post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
