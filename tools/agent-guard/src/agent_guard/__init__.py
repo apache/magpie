@@ -281,7 +281,7 @@ _EXPANSION_RE = re.compile(r"[$`*?\[{(]|\\\n")
 # (`$CMD`, `/usr/bin/gi?`, zsh's `=git` and `g(i)t` globs), so the guards
 # cannot see which command it resolves to.
 _LITERAL_HEAD_RE = re.compile(
-    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,\\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*"
+    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%, \\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%, -]*"
 )
 
 
@@ -751,6 +751,10 @@ class Segment:
         #: The text the commands piped into this one print, as far as the line
         #: shows it (see :func:`_piped_text`).
         self.piped_text = ""
+        #: The command as the lexer read it (None for one that ``find -exec`` and
+        #: its like start), and every command of the line, in order.
+        self.cmd: _Command | None = None
+        self.line: list[Segment] = []
 
     def _take_assignments(self, tokens: list[str]) -> list[str]:
         """Strip leading ``NAME=value`` assignments into ``env``, and leading
@@ -1244,15 +1248,31 @@ _SUBSCRIPT_OPEN_RE = re.compile(r"\w\[")
 # expansion does not close it.
 _SUBSCRIPT_STEP_RE = re.compile(r"[\[\]'\"\\]|\$\{")
 # A command line that expands the value of a variable again (`${x@P}`, zsh's
-# `${(e)x}`, a prompt) or a word list (`compgen -W`), or puts one in a subscript
-# (`let "a[$x]=1"`). Matched with the quoting removed.
+# `${(e)x}`, a prompt, the start-up file of a shell) or a word list
+# (`compgen -W`), or puts one in a subscript (`let "a[$x]=1"`). Matched with the
+# quoting removed. zsh ignores underscores in the name of an option.
 _REEXPANDS_RE = re.compile(
-    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
-    r"|\w\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\$[\w{]"
+    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|\b(?:BASH_)?ENV\b"
+    r"|(?i:" + "_*".join("promptsubst") + r")|\$\{\([^){]*[e%]|\w\[(?:[^\[\]]|\[[^\[\]]*\])*\$[\w{@*]"
 )
 _VARIABLE_RE = re.compile(r"\$[\w{@*]")
-# bash runs the value of this variable before each prompt.
-_PROMPT_COMMAND_RE = re.compile(r"PROMPT_COMMAND(?:\[[^\]]*\])?\+?=(.+)", re.DOTALL)
+# A word that names what a shell runs the value of: bash's PROMPT_COMMAND
+# (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`. Not a text that
+# only starts with the name (`git commit -m "functions[x] isn't …"`); zsh sets
+# all of `functions` from a list only, so no space follows that `=`.
+_RUN_VALUE_RE = re.compile(
+    r"(?:-\w+)?PROMPT_COMMAND(?:\Z|[\[?]|\+?=)"
+    r"|(?:dis_)?(?:functions|[gs]?aliases)(?:\[(?:\S*\Z|.*\](?:\Z|\?|\+?=))|\+?=(?!\s))",
+    re.DOTALL,
+)
+# Such a value where it is assigned: `NAME=…`, `NAME[key]=…` and `${NAME:=…}`.
+_RUN_NAME = r"(?:PROMPT_COMMAND|(?:dis_)?(?:functions|[gs]?aliases))(?:\[[^\]]*\])?"
+_RUN_ASSIGNMENT_RE = re.compile(r"(?!\w*(?:functions|aliases)\+?=\s)" + _RUN_NAME + r"\+?=(.+)", re.DOTALL)
+_RUN_DEFAULT_RE = re.compile(r"\$\{" + _RUN_NAME + r":{0,2}=(.+)\}", re.DOTALL)
+# The variable's own value, read where it is set.
+_OWN_VALUE_RE = re.compile(r"\$PROMPT_COMMAND|\$\{PROMPT_COMMAND(?:\[[^\]$`]*\])?(?::?-)?\}")
+# A word that holds more than one word once a shell runs it.
+_SEVERAL_WORDS_RE = re.compile(r"\s|\$\{?IFS\b|\{[^{}]*,")
 
 
 class _Command:
@@ -1266,6 +1286,7 @@ class _Command:
         "bodies",
         "glued",
         "next_sep",
+        "quoted",
         "scope",
         "sep",
         "sources",
@@ -1278,6 +1299,8 @@ class _Command:
         #: Each token as written, quotes and expansions included.
         self.sources: list[str] = []
         self.bodies: list[str] = []
+        #: Whether the delimiter of each of ``bodies`` is quoted.
+        self.quoted: list[bool] = []
         #: The indices of the tokens written right after a `>&-` / `<&-`, a word
         #: of their own in bash and part of the redirection in zsh.
         self.glued: list[int] = []
@@ -1378,6 +1401,8 @@ class _Lexer:
         closed = False
         # the next word is written right after a `>&-`
         glued = False
+        # an array (`x=(1 2)`) was read earlier in this command
+        after_array = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1386,8 +1411,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed
-            closed = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_array
+            closed = after_array = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1439,6 +1464,14 @@ class _Lexer:
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
             in_command_position = _command_start(cur.tokens)[1]
+            if (
+                in_command_position
+                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
+                and (after_array or not all(t in _RESERVED_WORDS for t in cur.tokens))
+            ):
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
+                # as it does in `x=(1 2) case x in`, which zsh does not read
+                raise ValueError(f"`{source}` after a redirection or an array, read differently by shells")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
@@ -1700,8 +1733,10 @@ class _Lexer:
                     end_command()
                     i = header_end
                     continue
+                array = word is not None and "".join(word).endswith("=")
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
+                after_array = array
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -1939,6 +1974,7 @@ class _Lexer:
                     end = i
             body = "\n".join(lines)
             target.bodies.append(body)
+            target.quoted.append(quoted)
             if not quoted:
                 self._body_substitutions(body, depth)
                 written = text[start:end].removesuffix("\n")
@@ -2005,16 +2041,46 @@ def _closes_substitution(text: str) -> bool:
 
 def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
     """Whether one of ``commands`` runs text that a variable's value is part of
-    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``)."""
+    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``), or expands
+    it again (zsh's ``print -P``)."""
     if not _VARIABLE_RE.search(command):
         return False
     for cmd in commands:
         words = list(itertools.dropwhile(_RESERVED_WORDS.__contains__, cmd.tokens))
         seg = Segment(words, "", "")
+        if seg.argv[:1] == ["print"] and any(re.match(r"-\w*P", word) for word in seg.argv[1:]):
+            return True
         seg.redirections = _redirection_indices(seg.argv, words, cmd.sources[len(cmd.tokens) - len(words) :])
         if _runs_stdin(seg) or _VARIABLE_RE.search(_shell_script(seg.argv) or ""):
             return True
     return False
+
+
+def _run_values(commands: list[_Command]) -> list[str]:
+    """The values in ``commands`` that a shell runs as a command line of their
+    own: what is assigned to PROMPT_COMMAND or zsh's ``functions`` and, on a line
+    that names one of them, every other word that holds several (``read
+    PROMPT_COMMAND <<< 'git push'``) or a heredoc gives it, without the variables
+    in front of a command there."""
+    tokens = [tok for cmd in commands for tok in cmd.tokens]
+    values, others = list[str](), list[str]()
+    for tok in tokens:
+        if m := _RUN_ASSIGNMENT_RE.fullmatch(tok):
+            values.append(m[1])
+        elif m := _RUN_DEFAULT_RE.search(tok, 0, tok.rfind("}") + 1):
+            values.append(m[1][1:-1] if m[1][0] in "'\"" and m[1][-1] == m[1][0] else m[1])
+        elif _SEVERAL_WORDS_RE.search(tok):
+            others.append(tok.removeprefix("<<<"))
+    if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
+        return values
+    for cmd in commands:
+        if any(_RUN_VALUE_RE.match(tok) for tok in cmd.tokens):
+            others += cmd.bodies
+    for word in others:
+        # `x=1 git push` is a command, and `x='git push'` holds one
+        for text in dict.fromkeys((word, re.sub(r"^\w+(?:\[[^\]]*\])?\+?=\(?", "", word))):
+            values.append(re.sub(r"(^|[;&|\n])[ \t]*(?:\$(?:\w+|\{\w+\})(?:\s+|$))+", r"\1 ", text))
+    return values
 
 
 def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
@@ -2024,8 +2090,12 @@ def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
     a line that expands a value again (``${x@P}``, a prompt)."""
     lexer = _Lexer(command, run_bodies)
     commands = lexer.run()
-    for value in [m[1] for cmd in commands for tok in cmd.tokens if (m := _PROMPT_COMMAND_RE.fullmatch(tok))]:
-        commands.extend(_Lexer(value, run_bodies, (next(_SCOPE_IDS),)).run())
+    for value in _run_values(commands):
+        inner = _Lexer(value, run_bodies, (next(_SCOPE_IDS),))
+        # `"history -a; $PROMPT_COMMAND"` adds to the value
+        commands.extend(
+            cmd for cmd in inner.run() if len(cmd.tokens) != 1 or not _OWN_VALUE_RE.fullmatch(cmd.tokens[0])
+        )
     literals, seen = lexer.literals, set[str]()
     if not literals:
         return commands
@@ -2641,6 +2711,7 @@ def split_segments(
         seg.ssh_auth_sock_state = ssh_state
         seg.docker_buildkit_state = buildkit_state
         seg.dirs = dirs
+        seg.cmd = cmd
         piped = piped or cmd.before in ("|", "|&")
         if (
             (_runs_stdin(seg) and (piped or any("<(" in tok for tok in tokens)))
@@ -2663,6 +2734,8 @@ def split_segments(
         segments.extend(_shell_segments(seg, _depth))
         for script in scripts:
             segments.extend(_script_segments(seg, script, _depth))
+    for seg in segments:
+        seg.line = segments
     return segments
 
 
@@ -3812,12 +3885,130 @@ def _posted_file_text(path: str, dirs: list[str] | None) -> str | None:
     return "\n".join(texts)
 
 
+# A substitution that only prints a heredoc bash expands nothing in.
+_LITERAL_HEREDOC_RE = re.compile(
+    r"""(?s)(?<!\\)\$\(\s*cat\s*<<(-)?[ ]*(?:(['"])([\w.-]+)\2|\\([\w.-]+))[ \t]*\n"""
+    r"""(.*?\n)(?(1)\t*)(?:\3|\4)\n\s*\)"""
+)
+# A redirection that writes, up to its target.
+_WRITES_RE = re.compile(r"(?:\d+|\{\w+\}|&)?(?:>>?[|&!]?|<>)")
+_ONLY_READ = frozenset(
+    {"cat", "diff", "echo", "file", "gh", "grep", "head", "jq", "ls", "prek", "printf"}
+    | {"rg", "rm", "stat", "tail", "test", "touch", "true", "wc", "[", "[["}
+)
+_GIT_ONLY_READ = frozenset({"add", "commit", "diff", "log", "show", "stage", "status"})
+# `sed -n 1,5p file`: any other script may write.
+_SED_PRINT_RE = re.compile(r"sed\n-n\n[\d,]+p(?:\n(?!-).*)*")
+# `echo "text" > file`, where the shell and echo change nothing in the text.
+_PLAIN_ECHO_RE = re.compile(r"""echo\n(?:'(?!-)[^'$`\\]*'|"(?!-)[^"$`\\!]*")\n>\n?[^\n<>&|!]+""")
+# `gh … -O file`, `git diff --output=file`, also shortened.
+_OUTPUT_RE = re.compile(r"(?:--o[utp]*|-O)=?(.*)", re.DOTALL)
+
+
+def _built_word(seg: Segment, index: int) -> bool:
+    """Whether the shell puts text in the argument at ``index`` that the line does
+    not show (it shows that of ``$(cat <<'EOF' … EOF)``)."""
+    word = seg.argv[index]
+    if seg.xargs_replaced and seg.xargs_replaced in word:
+        return True
+    if seg.sources is None or not re.search(r"[$`]", word):
+        return re.search(r"[$`]", word) is not None
+    # a delimiter inside the text would end it there
+    ends = lambda m: (m[3] or m[4]) in [line.strip("\t") for line in m[5].splitlines()]  # noqa: E731
+    return _shell_expands(_LITERAL_HEREDOC_RE.sub(lambda m: m[0] if ends(m) else "", seg.sources[index]))
+
+
+def _places(path: str, dirs: list[str] | None) -> set[str]:
+    """The file ``path`` as written and, from each of ``dirs``, resolved; in one
+    case, since a file system may not tell them apart."""
+    path = re.sub(r"\$\{(\w+)\}", r"$\1", path)
+    try:
+        full = [os.path.realpath(os.path.join(one, os.path.expanduser(path))) for one in dirs or []]
+    except OSError, ValueError:
+        full = []  # a word that can be no path
+    return {place.casefold() for place in [os.path.normpath(path), *full] if path}
+
+
+def _written_earlier(seg: Segment, places: set[str], cwd: str | None) -> list[str] | None:
+    """The texts that commands before ``seg`` on its line write to a file at
+    ``places``, or None when one may write it and the line does not show what: the
+    file is a redirection's target or an operand, and the command is no plain
+    ``cat > file <<'EOF'``, ``tee file <<'EOF'`` or ``echo text > file``. A text
+    stands only while the commands after it (and before a ``>>``) just read."""
+    texts: list[str] = []
+    writes = False
+    for one in seg.line[: seg.line.index(seg)] if seg in seg.line else []:
+        dirs = one.directories(cwd)
+        tokens = one.cmd.tokens if one.cmd else one.argv
+        sources = one.cmd.sources if one.cmd else one.argv
+        targets, operands, inputs = [], [], []
+        k = 0
+        while k < len(tokens):
+            if m := _WRITES_RE.match(sources[k]) or re.match(r"0?<(?!\()", sources[k]):
+                alone = m.end() == len(sources[k])
+                kind = targets if ">" in m[0] else inputs
+                kind.append("".join(tokens[k + 1 : k + 2]) if alone else tokens[k][m.end() :])
+                k += alone
+            else:
+                operands.append(tokens[k])
+            k += 1
+        name = one.argv[0] if one.argv else ""
+        idx = git_subcommand_index(one.argv, one.redirections) if name == "git" else None
+        sub = one.argv[idx] if idx is not None else ""
+        options = [word for word in operands if word[:1] == "-"]
+        index_only = options == {"rm": ["--cached"], "restore": ["--staged"], "reset": []}.get(sub)
+        fetches = name == "gh" and {"checkout", "clone", "co", "download"} & {*operands}
+        reads = (name in _ONLY_READ and not fetches) or sub in _GIT_ONLY_READ or index_only
+        files = [*itertools.dropwhile(lambda word: word[:1] == "-", operands[1:])]
+        if name in ("cp", "mv") and not any(word[:1] == "-" for word in files):
+            # the last operand is the target, unless `-t` names a directory
+            targets += [] if any(re.match(r"-[a-z]*t|--t", word) for word in operands) else files[-1:]
+        elif not (reads or _SED_PRINT_RE.fullmatch("\n".join(operands))):
+            targets += [part for word in operands for part in (word, *re.split(r"[\s\"'=]+", word))]
+        elif name in ("diff", "gh", "git"):
+            for word, following in itertools.pairwise([*operands, ""]):
+                targets += [m[1] or following] if (m := _OUTPUT_RE.fullmatch(word)) else []
+        if not any(places & _places(target, dirs) for target in targets):
+            # what only reads has no target but a descriptor
+            writes |= name in ("cp", "mv") or not all(re.fullmatch(r"\d+|-|/dev/null", t) for t in targets)
+            if texts and writes:
+                return None
+            continue
+        if writes and any(">>" in source for source in sources):
+            return None
+        shown, quoted = (one.cmd.bodies, one.cmd.quoted) if one.cmd else ([], [])
+        if _PLAIN_ECHO_RE.fullmatch("\n".join(sources)):
+            shown, quoted = [operands[1]], [True]
+        elif len(inputs) != 1 or not (operands == ["cat"] or operands[:-1] == ["tee"]):
+            return None
+        if len(shown) != 1 or (quoted != [True] and re.search(r"[$`\\]", shown[0])):
+            return None
+        texts += shown
+    return texts
+
+
+def _file_text(path: str, seg: Segment, cwd: str | None) -> str | None:
+    """The text of the file ``path`` when ``seg`` reads it: the present one (see
+    :func:`_posted_file_text`) and what the line writes to it first. None when
+    one of them cannot be read."""
+    dirs = seg.directories(cwd)
+    present = _posted_file_text(path, dirs)
+    written = _written_earlier(seg, _places(path, dirs), cwd)
+    if written is None or (present is None and not written):
+        return None
+    if present is None:
+        full = os.path.join((dirs or [""])[0], os.path.expanduser(path))
+        if len(dirs or []) != 1 or os.path.lexists(full) or re.search(r"[$`]", path):
+            return None
+    return "\n".join([present or "", *written])
+
+
 def gh_body_text(
-    argv: list[str], *, include_title: bool, read_files: bool, dirs: list[str] | None = None
+    argv: list[str], *, include_title: bool, read_files: bool, read: Callable[[str], str | None] | None = None
 ) -> str:
     """Concatenate the inline ``--body`` (and optionally ``--title``) plus, when
-    ``read_files`` is set, the contents of any ``--body-file``, a relative one
-    taken from ``dirs``. A file that cannot be read adds ``UNREADABLE_BODY``."""
+    ``read_files`` is set, what ``read`` returns for any ``--body-file``. A file that
+    cannot be read adds ``UNREADABLE_BODY``. Each part is a paragraph of its own."""
     value_shorts = _gh_value_shorts(argv)
     argv = _ungroup_gh_shorts(argv)
     parts: list[str] = []
@@ -3831,9 +4022,9 @@ def gh_body_text(
     if read_files:
         path = _opt_value(argv, "-F", "--body-file", value_shorts)
         if path:
-            text = _posted_file_text(path, dirs)
+            text = read(path) if read else _posted_file_text(path, None)
             parts.append(UNREADABLE_BODY if text is None else text)
-    return "\n".join(parts)
+    return "\n\n".join(parts)
 
 
 # Repository config git would otherwise act on by running a program: the opened
@@ -4238,32 +4429,36 @@ def _commit_repo_root(
 COMMIT_MESSAGE_FILE_MAX = 1024 * 1024  # bytes read from a `git commit -F` file
 
 
-def _commit_message_file_text(
-    argv: list[str], sub_index: int, cwd: str | None, redirections: Collection[int] | None = None
-) -> str:
+def _commit_message_file_text(seg: Segment, sub_index: int, cwd: str | None) -> str | None:
     """The message a ``git commit -F/--file <path>`` would read, or ``""``.
 
     AGENTS.md sends commit bodies through a file, so the command line alone
     no longer shows what the commit will say. A relative path is resolved the
     way git resolves it, against the ``-C``-adjusted start directory. A file
     that is missing or unreadable now yields nothing: git itself would fail on
-    it, and one written earlier in the same command line does not exist yet
-    when the hook runs — a known limit of any pre-execution check.
+    it. One that an earlier command of the line may write is read from the line,
+    or None when the line does not show its text (see :func:`_written_earlier`).
     """
-    path = _commit_message_path(argv, sub_index, redirections)
+    path = _commit_message_path(seg.argv, sub_index, seg.redirections)
     if not path or path == "-":
         return ""
-    target = Path(path)
-    if not target.is_absolute():
-        target = _git_start_dir(argv, sub_index, cwd, redirections) / target
-    try:
-        # opening a named pipe would wait for a writer, and the hook with it
-        if not target.is_file():
-            return ""
-        with open(target, encoding="utf-8", errors="replace") as fh:
-            return fh.read(COMMIT_MESSAGE_FILE_MAX)
-    except OSError, ValueError:
-        return ""
+    starts = [
+        str(_git_start_dir(seg.argv, sub_index, start, seg.redirections))
+        for start in seg.directories(cwd) or [cwd]
+    ]
+    texts = _written_earlier(seg, _places(path, starts), cwd)
+    if texts is None:
+        return None
+    for start in starts:
+        target = Path(start) / path
+        try:
+            # opening a named pipe would wait for a writer, and the hook with it
+            if target.is_file():
+                with open(target, encoding="utf-8", errors="replace") as fh:
+                    texts.append(fh.read(COMMIT_MESSAGE_FILE_MAX))
+        except OSError, ValueError:
+            continue
+    return "\n".join(texts)
 
 
 def _commit_message_path(
@@ -4277,18 +4472,20 @@ def _commit_message_path(
     return _opt_value(words, "-F", "--file", _GIT_COMMIT_VALUE_SHORTS)
 
 
-def _commit_stdin_text(seg: Segment, sub_index: int, cwd: str | None) -> str:
+def _commit_stdin_text(seg: Segment, sub_index: int, cwd: str | None) -> str | None:
     """The message ``git commit -F -`` reads, as far as the line shows it: what
     is piped into it, or the file its standard input comes from. ``""`` when
-    neither can be read, as for a message file. (A heredoc or a here-string is
-    part of ``seg.raw``.)"""
+    neither can be read, and None as for a message file. (A heredoc or a
+    here-string is part of ``seg.raw``.)"""
     if _commit_message_path(seg.argv, sub_index, seg.redirections) not in {"-"} | _STDIN_PATHS:
         return ""
     text = seg.piped_text
     for index in sorted(seg.redirections or ()):
         if m := re.fullmatch(r"0?<([^<>&].*)?", seg.argv[index], re.DOTALL):
             path = m.group(1) or "".join(seg.argv[index + 1 : index + 2])
-            text = _posted_file_text(path, seg.directories(cwd)) or ""
+            text = _file_text(path, seg, cwd) or ""
+            if _written_earlier(seg, _places(path, seg.directories(cwd)), cwd) is None:
+                return None
     return text
 
 
@@ -4340,20 +4537,24 @@ def guard_commit_trailer(seg: Segment, cwd: str | None) -> str | None:
     idx = git_subcommand_index(seg.argv, seg.redirections)
     if idx is None or seg.argv[idx] != "commit":
         return None
-    message = "\n".join(
-        [
-            seg.raw,
-            _commit_message_file_text(seg.argv, idx, cwd, seg.redirections),
-            _commit_stdin_text(seg, idx, cwd),
-        ]
-    )
-    if not _COAUTHOR_RE.search(message) and not _adds_coauthor(seg, idx, cwd):
+    from_file = _commit_message_file_text(seg, idx, cwd)
+    from_stdin = _commit_stdin_text(seg, idx, cwd)
+    message = "\n".join([seg.raw, from_file or "", from_stdin or ""])
+    carries = _COAUTHOR_RE.search(message) or _adds_coauthor(seg, idx, cwd)
+    if not carries and from_file is not None and from_stdin is not None:
         return None
     if seg.override("MAGPIE_ALLOW_COAUTHOR"):
         return None
     convention = resolve_commit_attribution(_commit_repo_root(seg.argv, idx, cwd, seg.redirections))
     if convention == "co-authored-by":
         return None
+    if not carries:
+        return (
+            "agent-guard[commit-trailer]: an earlier command on this line may write the commit message "
+            "file, so it cannot be checked for a 'Co-Authored-By:' trailer. Write the file in a command "
+            "of its own, then run `git commit -F <file>` (on one line, only literal text is read, as in "
+            "`cat > file <<'EOF'`). Override (not for AI co-authorship): MAGPIE_ALLOW_COAUTHOR=1."
+        )
     return (
         "agent-guard[commit-trailer]: this commit message carries a 'Co-Authored-By:' "
         f"trailer, but this repository's commit-attribution convention is '{convention}'. "
@@ -4376,6 +4577,10 @@ _GH_BUILT_OPTION_RE = re.compile(r"-[^=\s]*[$`*?\[{]")
 _GH_JQ_IN_EXPANSION_RE = re.compile(r"[$`].*(?<!\w)-+[A-Za-z]*q", re.DOTALL)
 
 
+# A `$` that bash or zsh (`$=x`, `$^x`, `$~x`, `$+x`) expands; any other is plain text.
+_EXPANDS_RE = re.compile(r"\$(?:[\w{(\[*@#?$!+=^~-]|\\\n)")
+
+
 def _shell_expands(source: str) -> bool:
     """Whether the shell may still change the word written as ``source``."""
     i = 0
@@ -4392,7 +4597,7 @@ def _shell_expands(source: str) -> bool:
             i += 1
             while i < len(source) and source[i] != "'":
                 i += 2 if ansi and source[i] == "\\" else 1
-        elif c == "$" and source[i + 1 : i + 2] in ("", "'", '"', " "):
+        elif c == "$" and not _EXPANDS_RE.match(source, i):
             pass  # a plain `$`, or the start of `$'…'`
         elif c in "$`" or (c in "*?[{" and not in_double):
             return True
@@ -6022,11 +6227,15 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     The policy grants operations per caller, but the caller is whatever the
     agent writes. When the transcript shows which skills are running (see
     ``running_skills``) and their files name the callers they use, any other
-    caller is refused. The agent chooses its own Skill calls, so this catches
-    an accidental caller swap, not a deliberate one. In every other case (no
-    transcript, a format this does not read, no skill invoked, a running skill
-    it does not know, or no running skill naming a caller) it allows, as
-    before. A known skill that names no caller adds nothing to the allowed set.
+    caller is refused. ``maintainer-publish`` is exempted so a maintainer can
+    publish their own mid-session change alongside a running skill without
+    widening that skill's grants; it remains behind ``vetted-op-git``
+    confirmation and the policy's fork, upstream, and ``pr_base``. The agent
+    chooses its own Skill calls, so this catches an accidental caller swap,
+    not a deliberate one. In every other case (no transcript, a format this
+    does not read, no skill invoked, a running skill it does not know, or no
+    running skill naming a caller) it allows, as before. A known skill that
+    names no caller adds nothing to the allowed set.
     """
     launch = _vetted_launch(seg.argv, seg.head)
     if launch is None or not launch[2].startswith("vetted-op") or not transcript_path:
@@ -6046,7 +6255,9 @@ def guard_vetted_ops_caller(seg: Segment, transcript_path: str | None) -> str | 
     allowed = frozenset().union(*known)
     if not allowed:
         return None  # no running skill names a caller
-    wrong = [c for c in passed if c not in allowed]
+    # `maintainer-publish` is for a maintainer's own mid-session change and may be used
+    # alongside a running skill's own callers (without widening that skill's grants).
+    wrong = [c for c in passed if c not in allowed and c != "maintainer-publish"]
     if not wrong:
         return None
     running = ", ".join(f"`{skill}`" for skill in skills)
@@ -6213,8 +6424,23 @@ class GuardContext:
             self.words,
             include_title=include_title,
             read_files=read_files,
-            dirs=self.seg.directories(self.cwd),
+            read=lambda path: _file_text(path, self.seg, self.cwd),
         )
+
+    def _marked_words(self) -> list[str]:
+        """:attr:`words`, with ``UNREADABLE_BODY`` after each the shell puts text in."""
+        indices = _argument_indices(self.argv, self.seg.redirections)
+        return [self.argv[k] + UNREADABLE_BODY * _built_word(self.seg, k) for k in indices]
+
+    def gh_built_text(self) -> bool:
+        """Whether the shell puts text in the title or body of this ``gh`` call, or
+        in a ``title`` or ``body`` field of a ``gh api`` call, that the line does
+        not show (``"$BODY"``, ``"$(git log -1)"``)."""
+        words = self._marked_words()
+        if (self.gh_subcommand() or ("",))[0] == "api":
+            field = re.compile(r"(-i?[fF]=?|--(raw-)?field=)?(\w+\[)?(title|body)\]?=.*", re.DOTALL)
+            return any(UNREADABLE_BODY in word and field.fullmatch(word) for word in words)
+        return UNREADABLE_BODY in gh_body_text(words, include_title=True, read_files=False)
 
     def mentions(self, text: str) -> list[str]:
         return find_mentions(text)
@@ -6396,13 +6622,12 @@ class GuardContext:
             method = "POST" if (raw_fields or typed_fields or inputs) else "GET"
         if method == "GET":
             return None
-        dirs = self.seg.directories(self.cwd)
         texts: list[str] = [v.partition("=")[2] for v in raw_fields]
         readable = True
         for field in typed_fields:
             value = field.partition("=")[2]
             if value.startswith("@"):
-                text = _posted_file_text(value[1:], dirs)
+                text = _file_text(value[1:], self.seg, self.cwd)
                 if text is None:
                     readable = False
                 else:
@@ -6410,7 +6635,7 @@ class GuardContext:
             else:
                 texts.append(value)
         for path in inputs:
-            text = _posted_file_text(path, dirs)
+            text = _file_text(path, self.seg, self.cwd)
             try:
                 payload = json.loads(text) if text is not None else None
             except ValueError:

@@ -89,7 +89,7 @@ def add_parsers(sub: Any) -> None:
     r.add_argument("--roster-path", help="preflight values.roster_path, for the hand-off note")
     r.add_argument("--apache-id", help="the RM's apache_id (svn --username)")
     r.add_argument("--result-vote-url", help="the [RESULT] [VOTE] archive URL")
-    r.add_argument("--rc-commit-sha", help="`git rev-list -n1 <version>-rc<N>`")
+    r.add_argument("--rc-commit-sha", help="the full commit id `git rev-list -n1 <version>-rc<N>` prints")
     r.add_argument("--draft-tag", help="github-releases: the tag the draft release carries")
     r.add_argument(
         "--draft-tag-confirmed", action="store_true", help="the RM confirmed a --draft-tag that differs"

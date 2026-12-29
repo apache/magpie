@@ -210,7 +210,9 @@ Every dispatcher therefore starts through the `vetted-op` launcher, which uses [
 
 ## Configuration
 
-> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> **Upgrade Note:** Existing adopters upgrading to use `osv-query-package`, `ghsa-list-package` or `ghsa-query-packages` must add `ecosystems = ["PyPI", "Maven", "npm", ...]` to the `[values]` table in their policy TOML; without it, `vetted-op-read` refuses package queries during parameter validation.
+> Both GHSA package operations also require a final `advisory_type` argument.
+> Check a package with separate `reviewed` and `malware` requests.
 
 Adopter-owned, at
 `.apache-magpie-overrides/tools/vetted-ops/config.toml` by default:
@@ -337,7 +339,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
-                           "git-delete-fork-branch"]
+                           "git-delete-fork-branch",
+                           # Step 1c: the release plan on the private tracker's
+                           # wiki, read first, then created or updated (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
@@ -588,6 +593,10 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish"    = ["git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create"]
 ```
 
 `mentoring-welcome` reads the opening post and author association with `repo-thread-view`.
@@ -1490,6 +1499,7 @@ What differs from the report pages:
   With neither option, `release-plan-put` keeps its original create-or-update behaviour.
 - On a non-GitHub tracker all three refuse by name (use the `upstream-issue` backend there, or leave `release_plans` unset).
   `release-plan-put` runs on **`vetted-op-tracker`** and stays in `ask`, like `wiki-page-put`.
+  `release-prepare` creates and updates a plan from its `plan` step; `security-issue-sync` only adds trackers to a plan that exists.
 
 ## Release plans in a public planning issue
 

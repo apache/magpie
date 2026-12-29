@@ -587,6 +587,7 @@ contract:security-cross-ref:
   - any:
       - changed-files:
           - any-glob-to-any-file:
+              - 'tools/ghsa/**'
               - 'tools/osv/**'
 
 contract:security-model:

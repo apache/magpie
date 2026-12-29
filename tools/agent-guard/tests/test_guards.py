@@ -493,6 +493,89 @@ def test_commit_message_file_without_coauthor_allowed(tmp_path, command):
     assert dispatch(command, cwd=str(repo)) is None
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat > new.txt <<'EOF'\n{}\nEOF\ngit commit -F new.txt",
+        "cat > new.txt <<'EOF' && git add -A && git commit -F new.txt\n{}\nEOF",
+        "tee new.txt <<'EOF' >/dev/null\n{}\nEOF\ngit commit -aF new.txt",
+        'cat > "$TMPDIR/m" <<\'EOF\'\n{}\nEOF\ngit commit -F "$TMPDIR/m"',
+        "cd \"$d\" && cat > new.txt <<'EOF' && git commit -F new.txt\n{}\nEOF",
+        "cat > sub/new.txt <<'EOF'\n{}\nEOF\ngit -C sub commit -F new.txt",
+        "cat > new.txt <<'EOF'\n{}\nEOF\ngit commit -F - < new.txt",
+    ],
+)
+def test_commit_message_file_written_with_a_quoted_heredoc_is_read(tmp_path, line):
+    repo = _attribution_repo(tmp_path)
+    (repo / "sub").mkdir()
+    reason = dispatch(line.format("subject\n\nCo-Authored-By: a <x@y.z>"), cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
+    assert dispatch(line.format("subject\n\nit's the body"), cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    "writer",
+    [
+        "cp msg.txt clean.txt",
+        "sed -i.bak s/x/y/ clean.txt",
+        "git log -1 --format=%B > clean.txt",
+        "printf 'subject' > clean.txt",
+        "git log -1 | tee clean.txt",
+    ],
+)
+def test_commit_message_file_another_command_may_write_first_is_refused(tmp_path, writer):
+    repo = _attribution_repo(tmp_path)
+    (repo / "clean.txt").write_text("subject\n")
+    command = f"{writer} && git commit -F clean.txt"
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "command of its own" in reason
+    assert dispatch(f"{writer} && MAGPIE_ALLOW_COAUTHOR=1 git commit -F clean.txt", cwd=str(repo)) is None
+    other = _attribution_repo(tmp_path / "other", 'convention = "co-authored-by"\n')
+    assert dispatch(command, cwd=str(other)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff --stat > stat.txt; git commit -F clean.txt",
+        "cat clean.txt; git add clean.txt; git commit -F clean.txt; rm clean.txt",
+        "git commit -F missing.txt",
+    ],
+)
+def test_commit_message_file_the_line_only_reads_allowed(tmp_path, command):
+    repo = _attribution_repo(tmp_path)
+    (repo / "clean.txt").write_text("subject\n")
+    assert dispatch(command, cwd=str(repo)) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cp co.txt msg.txt; git commit -F - < msg.txt",
+        "cp co.txt msg.txt; git commit -F /dev/stdin <msg.txt",
+        'cp co.txt "${TMPDIR}/m"; git commit -F "$TMPDIR/m"',
+    ],
+)
+def test_a_message_file_is_known_by_every_way_to_name_it(tmp_path, command):
+    reason = dispatch(command, cwd=str(_attribution_repo(tmp_path)))
+    assert reason and "agent-guard[commit-trailer]" in reason and "command of its own" in reason
+
+
+def test_a_word_that_is_no_path_does_not_stop_the_check(tmp_path):
+    repo = _attribution_repo(tmp_path)
+    command = "tr $'\\ud800' x; git commit -F msg.txt --trailer 'Co-Authored-By: a <x@y.z>'"
+    reason = dispatch(command, cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
+
+
+def test_commit_message_file_is_read_after_a_change_of_directory(tmp_path):
+    repo = _attribution_repo(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "msg.txt").write_text("subject\n\nCo-Authored-By: a <x@y.z>\n")
+    reason = dispatch("cd sub && git commit -F msg.txt", cwd=str(repo))
+    assert reason and "agent-guard[commit-trailer]" in reason and "carries" in reason
+
+
 def test_resolve_commit_attribution_outside_a_repo():
     assert agent_guard.resolve_commit_attribution(None) == "generated-by"
 
@@ -2694,3 +2777,35 @@ def test_a_segment_whose_words_were_rewritten_has_no_known_redirections():
     seg = agent_guard.split_segments("git -c alias.ci=commit ci -m x 2>/dev/null")[-1]
     assert seg.argv[3] == "commit"
     assert seg.redirections is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A quoted or escaped space expands to nothing: the name is literal.
+        '"/tmp/a b/tool" --x',
+        "'/tmp/a b/tool' --x",
+        "/tmp/a\\ b/tool --x",
+        '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version',
+    ],
+)
+def test_a_literal_command_path_with_a_space_allows(command):
+    assert dispatch(command) is None
+
+
+def test_a_git_path_with_a_space_is_judged_by_the_git_rules():
+    reason = dispatch('"/tmp/a b/git" commit --no-verify')
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        '"/tmp/$DIR/a b/tool" --x',
+        '"/tmp/a b/$(echo git)" push',
+        "/tmp/a\\ b/gi? push",
+    ],
+)
+def test_an_expansion_in_a_path_with_a_space_is_refused(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[expansion]" in reason

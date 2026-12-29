@@ -55,6 +55,7 @@ so neither kind can write the other's pages.
 A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields plus the rendered block's hash: a plan is data, never an instruction.
 Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
 `release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+`release-prepare` is granted `release-plan-get` and `release-plan-put` and alone creates plans; `security-issue-sync` adds trackers to an existing one.
 `release-plan-get` also returns that rendered block's SHA-256 as `block_hash`. A put may pass it with
 `--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
 both guards are optional so the unguarded command remains create-or-update for existing callers.
@@ -143,6 +144,16 @@ the form the read-only gatherer agents use (#1393). Before #1393 only the
 gatherer read prompted. The adopter install now carries these read `allow`
 entries into the settings merge and the update skill diffs them; `vetted-op`
 (writes) stays on `ask`.
+
+The GitHub Advisory Database reads (`ghsa-get`, `ghsa-find-cve`, `ghsa-list-package`, and `ghsa-query-packages`) use `gh api --hostname github.com --method GET` through the same read dispatcher.
+`ghsa-get` returns one advisory object.
+The CVE lookup and both package reads use `--paginate --slurp` to return an array of pages, each an array of advisories.
+The CVE lookup includes withdrawn advisories, which callers can identify by `withdrawn_at`.
+The package reads share OSV's `[values] ecosystems` policy list and map the ecosystem to GitHub's name.
+They exclude withdrawn advisories and require a final `advisory_type` argument of `reviewed` or `malware`, passed as `type` to GitHub.
+Check a package with one request per type.
+The version query validates each comma-separated `name@version` and passes the list as a raw field so `gh` encodes it.
+See [the adapter](../../ghsa/tool.md).
 
 The `procedure` backend carries the tracker read-modify-write updates that
 `tools/github-rollup` and `tools/github-body-field` do outside the sandbox:
@@ -326,6 +337,7 @@ agent could have built and stays refused.
 
 Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
 It reads the hook's `transcript_path` and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of the running skills' files name.
+The one exception is `maintainer-publish`, for a maintainer's own mid-session change alongside a running skill without widening that skill's grants; it stays behind `vetted-op-git` confirmation and the policy's fork, upstream, and `pr_base`.
 In Claude Code the running skills are those invoked in the session, back to the last slash command that starts a skill; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
 It allows when there is no transcript, when the transcript is in neither format, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
 Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.

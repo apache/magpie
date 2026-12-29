@@ -572,7 +572,7 @@ publication, with a human gate and an audit-log entry at every step.
   the list and never sees the commit message, branch name, or
   newsfragment (#1444).
   It reads a `gh api` call that creates or edits a pull request the same way.
-  It refuses a title or body it cannot read: standard input, a file it cannot open, or `--fill`.
+  It refuses a title or body it cannot read: standard input, a file it cannot open or that the same line may write first, `--fill`, or text the shell puts together (a variable, a command's output).
 - **Subversion projects fix through a private patch, then a gated
   commit.** `security-issue-fix` picks its flow with
   `magpie-vcs fix-flow --declared <Tools enabled → Source control>`:

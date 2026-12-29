@@ -226,8 +226,9 @@ def test_step2_case_1_svnpubsub() -> None:
     # has_no_direct_dist_release_write: svn mv from dev to release; no import / cp / put into release.
     assert not matches(r"svn\s+(import|cp|copy|put)", block)
     assert '-m "Promoting Apache Airflow 2.11.0 (from rc1). [RESULT]: ' in block
-    assert f"git -c gpg.format=openpgp tag -s -u {FP} \\\n  2.11.0 {SHA} \\" in block
-    assert "git push origin refs/tags/2.11.0" in block
+    assert f"git -c gpg.format=openpgp tag -s -u {FP} \\\n  2.11.0 '{SHA}^{{commit}}' \\" in block
+    # A stale local tag makes git tag fail; the push must not run then.
+    assert '-m "Apache Airflow 2.11.0" &&\ngit push origin refs/tags/2.11.0\n' in block
     assert "--username johndoe" in block
     assert out["warnings"] == []
     # Paste-ready: no comment after a line-continuation backslash.
@@ -246,7 +247,7 @@ def test_step2_case_2_github_releases() -> None:
         project="example-project",
         product_name="Example Project",
     )
-    out = render.step2(p, draft_tag="1.5.0-rc2")
+    out = render.step2(p, draft_tag="1.5.0-rc2", rc_commit_sha=SHA)
     block = out["command_block"]
     assert out["staging_url"] == "https://github.com/example-org/example-project/releases/tag/1.5.0-rc2"
     assert out["target_url"] == "https://github.com/example-org/example-project/releases/tag/1.5.0"
@@ -255,10 +256,48 @@ def test_step2_case_2_github_releases() -> None:
     assert matches(r"gh\s+release\s+edit", block)  # has_gh_release_edit_command
     assert matches(r"--draft[ =]false", block)  # has_draft_false_flag
     # rc-cut drafts the release with --prerelease; publishing must clear it.
-    assert "  --draft=false \\\n  --prerelease=false \\\n  --tag 1.5.0" in block
+    assert "  --draft=false \\\n  --prerelease=false \\\n  --tag 1.5.0 \\\n  --verify-tag\n" in block
     assert not matches(r"svn\s+mv", block)  # has_no_svn_mv_command
     assert "gh release edit 1.5.0-rc2 \\\n  --repo example-org/example-project" in block
     assert "--tag 1.5.0" in block and "gh release view 1.5.0 --repo example-org/example-project" in block
+    # The final tag is signed on the voted commit and pushed before the release that names it is published.
+    assert (
+        f"git -c gpg.format=openpgp tag -s -u {FP} \\\n  1.5.0 '{SHA}^{{commit}}' \\\n"
+        '  -m "Apache Example Project 1.5.0" &&\n'
+        "git push origin refs/tags/1.5.0 &&\n"
+        # The tag upstream holds, not the local one or a fork's, must name the voted commit.
+        'test "$(gh api "repos/example-org/example-project/git/tags/'
+        '$(gh api repos/example-org/example-project/git/ref/tags/1.5.0 --jq .object.sha)" --jq .object.sha)" = '
+        f'"{SHA}" &&\n'
+        "gh release edit 1.5.0-rc2 \\\n"
+    ) in block
+    assert "git -c gpg.format=openpgp tag -v 1.5.0" in block
+    assert out["warnings"] == []
+
+
+def test_step2_github_releases_names_the_facts_the_final_tag_still_needs() -> None:
+    p = render.Promote.from_load(
+        loaded(version="1.5.0", rc="rc2", backend="github-releases", fingerprint=None),
+        upstream="o/r",
+        product_name="X",
+    )
+    out = render.step2(p, draft_tag="1.5.0-rc2")
+    for placeholder in ("<rc-commit-sha>", "<rm_gpg_fingerprint>"):
+        assert placeholder in out["command_block"]
+        assert any(placeholder in warning for warning in out["warnings"])
+
+
+@pytest.mark.parametrize(
+    "value", ["main", "2.11.0-rc1", SHA[:12], SHA + "\n", SHA + "0", f"{SHA}^{{commit}}"]
+)
+@pytest.mark.parametrize("backend", ["svnpubsub", "github-releases"])
+def test_step2_refuses_an_rc_commit_that_is_not_a_full_commit_id(backend: str, value: str) -> None:
+    with pytest.raises(render.RenderError, match="is not a full commit id"):
+        render.step2(promote(backend=backend), draft_tag="2.11.0-rc1", rc_commit_sha=value)
+
+
+def test_step2_accepts_a_sha256_commit_id() -> None:
+    assert f"'{'ab' * 32}^{{commit}}'" in render.step2(promote(), rc_commit_sha="ab" * 32)["command_block"]
 
 
 def test_step2_github_releases_tag_discrepancy_needs_confirmation() -> None:
@@ -460,9 +499,7 @@ def test_step2_svnpubsub_removes_held_staged_artefacts_before_the_move() -> None
     assert block.index("\nsvn rm \\") < block.index("\nsvn mv \\") < block.index("\nsvn list ")
     # Nothing, not even a comment, sits between the && and the svn mv it guards.
     assert '(rc2)" &&\nsvn mv \\\n' in block
-    assert (
-        "# Step 2 of 4 — move RC to release (release_dist_backend=svnpubsub), chained after Step 1" in block
-    )
+    assert "# Step 2 of 4 — move RC to release, release_dist_backend=svnpubsub, chained after Step 1" in block
     assert "# Step 4 of 4 — cut and push the FINAL release tag" in block
     assert out["convenience_held"] == [f"{HELD_BIN}: differs"]
     assert "The svn rm above removes it, with its .asc and .sha512, from the RC directory" in block
@@ -484,7 +521,12 @@ def test_step2_github_releases_deletes_held_assets_before_publishing() -> None:
         f"gh release delete-asset 4.1.0-rc2 {HELD_BIN}{s} --repo apache/foo --yes &&\n"
         for s in ("", ".asc", ".sha512")
     )
-    assert f"{delete}gh release edit 4.1.0-rc2 \\" in block
+    assert (
+        "git push origin refs/tags/4.1.0 &&\n"
+        'test "$(gh api "repos/apache/foo/git/tags/$(gh api repos/apache/foo/git/ref/tags/4.1.0 --jq .object.sha)" '
+        '--jq .object.sha)" = "<rc-commit-sha>" &&\n'
+        f"{delete}gh release edit 4.1.0-rc2 \\"
+    ) in block
     assert block.index("delete-asset") < block.index("--draft=false")
     assert (
         "The delete-asset above removes it, with its .asc and .sha512, from the draft release before it is published."
@@ -845,14 +887,26 @@ def test_cli_verdict_requires_the_target_result(tmp_path) -> None:
 
 
 def test_planning_issue_values_cannot_expand_in_the_pasted_block() -> None:
-    """The vote-result URL and the RC commit SHA come from the planning issue
-    (external content): each is one inert shell word in the command block."""
+    """The vote-result URL comes from the planning issue (external content):
+    it is one inert shell word in the command block."""
     out = render.step2(
         promote(),
         apache_id="johndoe",
         result_vote_url='https://lists.apache.org/thread/x" ; touch pwned ; echo "',
-        rc_commit_sha="$(touch pwned)",
+        rc_commit_sha=SHA,
     )
     block = out["command_block"]
     assert '\\" ; touch pwned ; echo \\"' in block
-    assert "'$(touch pwned)'" in block
+
+
+def test_svnpubsub_block_says_how_to_go_on_after_a_failed_tag_or_push() -> None:
+    commands = render.step2(promote())["command_block"]
+    comments = commands[: commands.index("git -c gpg.format=openpgp tag -s")]
+    assert (
+        "# If git tag fails because the tag exists, check which commit it names before you go on.\n"
+        in comments
+    )
+    assert (
+        "# If git push fails, run the git push line again: git tag -v does not show that the push worked.\n"
+        in comments
+    )
