@@ -1462,6 +1462,13 @@ class _Lexer:
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
             in_command_position = _command_start(cur.tokens)[1]
+            if (
+                in_command_position
+                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
+                and not all(t in _RESERVED_WORDS for t in cur.tokens)
+            ):
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`
+                raise ValueError(f"`{source}` after a redirection, which bash and zsh read differently")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
