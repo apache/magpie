@@ -18,7 +18,7 @@
 import urllib.parse
 from typing import Any
 
-from .client import GitLabConfig, get_json, get_paged_json, quote_path
+from .client import DEFAULT_MAX_PAGES, GitLabConfig, get_json, get_paged_json, quote_path
 
 
 def list_mrs(
@@ -42,10 +42,15 @@ def get_mr_diff(
     mr_iid: int | str,
     config: GitLabConfig,
     limit: int | None = None,
+    *,
+    unidiff: bool = False,
+    max_pages: int | None = DEFAULT_MAX_PAGES,
 ) -> list[Any]:
     """Fetch MR diff hunks using the paginated /diffs endpoint (GitLab 15.7+)."""
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests/{quote_path(str(mr_iid))}/diffs"
-    return get_paged_json(url, config, limit=limit)
+    if unidiff:
+        url += "?unidiff=true"
+    return get_paged_json(url, config, limit=limit, max_pages=max_pages)
 
 
 def get_mr_commits(
@@ -53,6 +58,8 @@ def get_mr_commits(
     mr_iid: int | str,
     config: GitLabConfig,
     limit: int | None = None,
+    *,
+    max_pages: int | None = DEFAULT_MAX_PAGES,
 ) -> list[Any]:
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests/{quote_path(str(mr_iid))}/commits"
-    return get_paged_json(url, config, limit=limit)
+    return get_paged_json(url, config, limit=limit, max_pages=max_pages)

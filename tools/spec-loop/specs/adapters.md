@@ -367,6 +367,10 @@ by swapping the adapter, not the skill.
 - `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
   bridge, declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
+  `mr get` returns the raw MR by default.
+  `mr get --proposal` implements `get(id)` with the MR summary, target branch, commits, unified diff and status fields.
+  It bypasses the list page cap, uses the MR's `.diff` URL for incomplete diffs and rejects mixed versions.
+  A 404 on the MR itself yields `null`.
   Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
   `mr diff` / `mr commits` / `mr pipelines`, and `pipeline status`, all
   printing JSON.

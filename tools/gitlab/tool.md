@@ -26,6 +26,7 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | List MRs | `magpie-gitlab mr list <project>` |
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
+| Read a [change proposal](README.md#operations) (`get(id)`) | `magpie-gitlab mr get <project> <mr_iid> --proposal` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |

@@ -19,6 +19,7 @@ import argparse
 import json
 import sys
 
+from . import proposal
 from .client import get_project, load_config
 from .issues import get_issue, list_issues
 from .merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
@@ -73,6 +74,11 @@ def main() -> int:
     )
     mr_list.add_argument("--limit", type=positive_int, default=None)
     mr_get = mr_subs.add_parser("get")
+    mr_get.add_argument(
+        "--proposal",
+        action="store_true",
+        help="Include the diff, commits and review status in a change-request proposal",
+    )
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
     mr_diff = mr_subs.add_parser("diff")
@@ -111,6 +117,10 @@ def main() -> int:
             if args.action == "list":
                 res = list_mrs(args.project, config, state=args.state, limit=args.limit)
             elif args.action == "get":
+                if args.proposal:
+                    result = proposal.get_mr_proposal(args.project, args.mr_iid, config)
+                    print(json.dumps(result, indent=2))
+                    return 0
                 res = get_mr(args.project, args.mr_iid, config)
             elif args.action == "diff":
                 res = get_mr_diff(args.project, args.mr_iid, config, limit=args.limit)
