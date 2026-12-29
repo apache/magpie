@@ -48,7 +48,9 @@ def tree(tmp_path: Path) -> Path:
     (real / "SKILL.md").write_text("# Demo\n")
     (real / "notes.md").write_text("# Notes\n")
     (tmp_path / "skills").mkdir()
-    (tmp_path / "skills" / "demo").symlink_to(Path("..") / "plugins" / "fam" / "skills" / "demo")
+    (tmp_path / "skills" / "demo").symlink_to(
+        Path("..") / "plugins" / "fam" / "skills" / "demo", target_is_directory=True
+    )
     (tmp_path / "docs").mkdir()
     (tmp_path / "real-file.md").write_text("x\n")
     (tmp_path / "file-link.md").symlink_to("real-file.md")
@@ -76,6 +78,10 @@ def test_the_real_path_is_left_alone(tree: Path) -> None:
     ("text", "expected"),
     [
         ("[a](../skills/demo/SKILL.md#step-2)\n", "[a](../plugins/fam/skills/demo/SKILL.md#step-2)\n"),
+        (
+            "[a](../skills/demo/SKILL.md?plain=1#step-2)\n",
+            "[a](../plugins/fam/skills/demo/SKILL.md?plain=1#step-2)\n",
+        ),
         ("![img](../skills/demo/notes.md)\n", "![img](../plugins/fam/skills/demo/notes.md)\n"),
         ('[a](../skills/demo/SKILL.md "title")\n', '[a](../plugins/fam/skills/demo/SKILL.md "title")\n'),
         ("[a](<../skills/demo/SKILL.md>)\n", "[a](<../plugins/fam/skills/demo/SKILL.md>)\n"),
