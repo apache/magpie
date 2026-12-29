@@ -321,7 +321,7 @@ repos:
         name: Regenerate the vendor-neutrality score in docs/vendor-neutrality.md
         language: system
         entry: uv run --project tools/vendor-neutrality-score vendor-neutrality-score --in-place
-        files: ^(tools/[^/]+/README\.md|tools/privacy-llm/models\.md|tools/vendor-neutrality-score/.*|skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|docs/vendor-neutrality\.md)$
+        files: ^(tools/[^/]+/(README\.md|registry\.json)|tools/privacy-llm/models\.md|tools/vendor-neutrality-score/.*|skills/[^/]+/SKILL\.md|plugins/magpie-[^/]+/skills/[^/]+/SKILL\.md|docs/vendor-neutrality\.md)$
         pass_filenames: false
   # AI-tutor knowledge-base sync — fail when a `docs/education/` source
   # page (or a training lesson) changes without regenerating the tutor
