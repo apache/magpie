@@ -191,7 +191,7 @@ def _parse_list_mailbox(entry: object) -> str | None:
     quoted string, or a literal (which ``imaplib`` returns as a
     ``(prefix_bytes, literal_bytes)`` tuple followed by ``b""``). Returns
     ``None`` for non-entries and for mailboxes marked ``\\NonExistent``
-    (RFC 5258 section 3.1).
+    (RFC 5258 section 3.1) or ``\\Noselect`` (RFC 3501 section 6.3.4).
     """
     if isinstance(entry, tuple):
         if len(entry) != 2 or not isinstance(entry[0], bytes) or not isinstance(entry[1], bytes):
@@ -215,7 +215,7 @@ def _parse_list_mailbox(entry: object) -> str | None:
     if raw_name is None:
         return None
     flags = {flag.lower() for flag in match.group("flags").split()}
-    if b"\\nonexistent" in flags:
+    if b"\\nonexistent" in flags or b"\\noselect" in flags:
         return None
     return raw_name.decode("utf-8", errors="surrogateescape")
 

@@ -82,6 +82,10 @@ def test_folder_exists_accepts_valid_list_responses(name: str, data: list[object
         ("Drafts", "OK", [b'(\\NonExistent \\HasChildren) "/" Drafts']),
         ("Drafts", "OK", [b'(\\NonExistent) "/" "Drafts"']),
         ("Drafts", "OK", [(b'(\\NonExistent) "/" {6}', b"Drafts"), b""]),
+        # RFC 3501 section 6.3.4 / RFC 5258 section 3.1: \Noselect names cannot be selected.
+        ("Drafts", "OK", [b'(\\Noselect \\HasChildren) "/" Drafts']),
+        ("Drafts", "OK", [b'(\\NoSelect) "/" "Drafts"']),
+        ("Drafts", "OK", [(b'(\\NOSELECT) "/" {6}', b"Drafts"), b""]),
         # Malformed quoted mailbox names are rejected.
         ("Drafts", "OK", [b'(\\HasNoChildren) "/" "Drafts']),
         ("Drafts", "OK", [b'(\\HasNoChildren) "/" "Drafts\\"']),
