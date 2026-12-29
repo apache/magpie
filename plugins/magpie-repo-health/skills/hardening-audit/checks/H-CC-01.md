@@ -24,7 +24,7 @@ Under the ASF profile, reports go to the project's private security list and the
 ## How it is checked
 
 - **Files** Read the effective `SECURITY.md` in `.github/`, the root or `docs/` for the reporting address and response times.
-- **Inherited files** When the checkout has no `SECURITY.md`, read the organization's default from its `.github` repository (root, `.github/` or `docs/`) and judge its content the same way.
+- **Inherited files** When the checkout has no `SECURITY.md`, read the organization's default from its `.github` repository (`.github/`, root or `docs/`) and judge its content the same way.
   Report where the file came from (`inherited from <org>/.github`).
   If that read fails or the organization's `.github` repository is not readable, report UNKNOWN with what to confirm, not GAP.
 

@@ -20,7 +20,7 @@ Organization community health reads.
 GitHub lets an organization supply default community health files from its
 public ``.github`` repository. These reads fetch the organization's default
 ``SECURITY.md`` from the policy upstream owner's ``.github`` repository, in the
-order GitHub resolves it: root, ``.github/`` then ``docs/``. The owner comes
+order GitHub resolves it: ``.github/``, root then ``docs/``. The owner comes
 from policy and the repository name is fixed, so the read cannot be pointed at
 another repository.
 """
@@ -55,7 +55,7 @@ _register(
         name="org-community-health",
         params=(),
         summary=(
-            "Read the organization's .github SECURITY.md default (root, .github/ or docs/) "
+            "Read the organization's .github SECURITY.md default (.github/, root or docs/) "
             "through a read-only GraphQL call."
         ),
         build=_org_security_md_argv,

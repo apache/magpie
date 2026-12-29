@@ -177,7 +177,7 @@ uv run --project tools/repo-hardening repo-hardening-check-files \
 ```
 
 - `--org-health` takes the saved output of the `org-community-health` vetted read, and `--org-health-failed` says that read failed.
-  When the checkout has no `SECURITY.md`, H-CC-01 evaluates the organization's inherited `.github` file and reports it as `inherited from <org>/.github`.
+  When the checkout has no `SECURITY.md`, H-CC-01 evaluates the organization's inherited `.github` file (`.github/`, root then `docs/`) and reports it as `inherited from <org>/.github`.
   A failed read or an unreadable organization `.github` repository makes H-CC-01 UNKNOWN, not GAP.
   Without either flag the check stays checkout-only, and a missing file is GAP.
 

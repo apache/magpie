@@ -1822,8 +1822,8 @@ def _org_security_md(ctx: Context) -> tuple[str | None, str | None, str | None, 
     name = repository.get("nameWithOwner")
     repo_name = name if isinstance(name, str) and name else None
     for key, path in (
-        ("root", "SECURITY.md"),
         ("dotgithub", ".github/SECURITY.md"),
+        ("root", "SECURITY.md"),
         ("docs", "docs/SECURITY.md"),
     ):
         node = repository.get(key)
@@ -1836,7 +1836,7 @@ def _org_security_md(ctx: Context) -> tuple[str | None, str | None, str | None, 
 def check_security_md(ctx: Context) -> Outcome:
     outcome = Outcome()
     rel = None
-    for directory in ("", ".github", "docs"):
+    for directory in (".github", "", "docs"):
         for name in ctx.repo.listdir(directory):
             candidate = f"{directory}/{name}" if directory else name
             if name.lower() == "security.md" and ctx.repo.is_file(candidate):
@@ -1852,15 +1852,15 @@ def check_security_md(ctx: Context) -> Outcome:
         if error is not None:
             outcome.undecided = f"could not read SECURITY.md from {repo_name or 'the organization .github repository'}: {error}"
             outcome.undecided_confirm = (
-                "read SECURITY.md in the organization's .github repository (root, .github/ or docs/) by hand"
+                "read SECURITY.md in the organization's .github repository (.github/, root or docs/) by hand"
             )
             return outcome
         if org_rel is None:
             if repo_name is None:
-                outcome.gaps.append("no SECURITY.md in the root, .github/ or docs/")
+                outcome.gaps.append("no SECURITY.md in .github/, the root or docs/")
             else:
                 outcome.gaps.append(
-                    f"no SECURITY.md in the root, .github/ or docs/ of the repository or {repo_name}"
+                    f"no SECURITY.md in .github/, the root or docs/ of the repository or {repo_name}"
                 )
             return outcome
         text = org_text or ""

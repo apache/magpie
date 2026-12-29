@@ -274,12 +274,24 @@ def test_security_md_inherited_from_the_organization_github_repo(tmp_path):
     assert result["evidence"].startswith("inherited from acme/.github (SECURITY.md)")
 
 
-def test_inherited_security_md_prefers_root_then_dotgithub_then_docs(tmp_path):
+def test_inherited_security_md_prefers_dotgithub_then_root_then_docs(tmp_path):
     text = "security@example.org within 2 days\n"
-    result = _cc_result(tmp_path, _org_health(dotgithub=text, docs=text))
+    result = _cc_result(tmp_path, _org_health(root=text, dotgithub=text, docs=text))
     assert result["evidence"].startswith("inherited from acme/.github (.github/SECURITY.md)")
+    result = _cc_result(tmp_path, _org_health(root=text, docs=text))
+    assert result["evidence"].startswith("inherited from acme/.github (SECURITY.md)")
     result = _cc_result(tmp_path, _org_health(docs=text))
     assert result["evidence"].startswith("inherited from acme/.github (docs/SECURITY.md)")
+
+
+def test_checkout_security_md_prefers_dotgithub_then_root_then_docs(tmp_path):
+    text = "security@example.org within 2 days\n"
+    (tmp_path / "SECURITY.md").write_text(text)
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "SECURITY.md").write_text(text)
+    result = _cc_result(tmp_path)
+    assert result["status"] == "PASS"
+    assert result["evidence"].startswith(".github/SECURITY.md ")
 
 
 def test_inherited_security_md_content_is_still_evaluated(tmp_path):
