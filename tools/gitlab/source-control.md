@@ -61,9 +61,12 @@ git diff --cached
 
 Show the staged diff and proposed message, including any required trailers, for confirmation.
 The commit is local.
+This example follows [Magpie's attribution convention](../../docs/ai-contribution-policy.md#3-disclosure) for AI-assisted commits.
+Replace `<agent name and version>` with the tool and version you used.
 
 ```bash
-git commit -m "docs: clarify setup instructions"
+git commit -m "docs: clarify setup instructions" \
+  --trailer "Generated-by: <agent name and version>"
 ```
 
 ## Push for review
@@ -80,6 +83,7 @@ git rev-parse HEAD
 
 Apply the calling skill's [publication gate](../vcs/README.md#publication-gate) to the branch name, messages and diff.
 Keep private tracker contents and embargoed details out of public pushes, including pushes to public forks.
+Pushing to a public fork can trigger a GitLab CI/CD pipeline in that fork before you open a merge request.
 Get separate confirmation for the commit ID, destination project and branch.
 Check that `docs/setup` is still the current branch at the reviewed commit, then push it and set its tracking branch.
 
