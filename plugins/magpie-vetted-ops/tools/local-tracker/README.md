@@ -42,7 +42,7 @@ when there are none, it uses the default format below.
 - **Runtime:** Python 3.14+ run via `uv` (stdlib only; `###` body fields are read and written through a byte-identical copy of [`github-body-field`](https://github.com/apache/magpie/blob/main/tools/github-body-field/README.md)'s parser, `body_field_format.py`, kept exact by a test).
 - **CLIs:** `uv`; `git` or `svn` for `pending` / `publish` and for history-preserving moves; `gh` is used by `doctor` only, to read a GitHub remote's visibility.
 - **Credentials / auth:** None of its own. `publish --push` uses whatever credentials the working copy already pushes with.
-- **Network:** Offline for every tracker operation. `publish --push` reaches the working copy's remote, and `doctor` may call the GitHub API through `gh`.
+- **Network:** Offline for every tracker operation. `publish --push` reaches the configured push URL, and `doctor` may call the GitHub API through `gh`.
 
 ## Invocation
 
@@ -184,12 +184,26 @@ and a temporary SVN working copy with `svn:eol-style=native` and `svn:keywords`:
 Every operation writes to the working copy only.
 `pending` lists what changed under the tracker root, and `publish` commits exactly that:
 
-- **Git:** `git add -A -- <root>`, `git commit -F <message> [--trailer …] -- <root>`, then, with `--push`, `git push --no-follow-tags <git-push-url> <commit>:<branch>`
+- **Git:** `git add -A -- <root>`, `git commit -F <message> [--trailer …] -- <root>`, then, with `--push`, `git push --no-follow-tags --force-with-lease=<branch>:<checked remote commit> <git-push-url> <commit>:<branch>`
   with exactly the commit, URL and branch the checks below were run against, so a remote or branch changed meanwhile has no effect, and `push.default=matching`, a remote's `push` refspecs or `push.followTags` cannot add other branches or tags.
   Other staged or unstaged work in the repository is left alone, and a push is refused (exit `4`) when the branch also carries unpushed commits that touch anything outside the tracker folder: publishing never sends someone else's work.
-  A commit that was made but not pushed is reported by `pending` and pushed by the next `publish --push`.
+  What is unpushed is measured against the commit the destination itself reports (`git ls-remote`, once, before anything is staged), never against the local `refs/remotes/...`.
+  That commit must be in the local branch's history, so the push is always a fast-forward, and the lease refuses it when the remote branch has moved since: nothing there is overwritten.
+  When the destination has commits this branch does not contain, or has no such branch yet (an empty repository, a new branch), or the working copy is a shallow clone, the step is refused (exit `4`) before anything is committed, with the command to run by hand; an unreachable destination stops it at the same point (exit `5`).
+  A commit that was made but not pushed (the server rejected it, the disk was full) is reported by `pending` and pushed by the next `publish --push`; the error says so.
+  `pending` works offline: it counts against the local remote-tracking branch, which can be out of date, and says so in its `note`.
   Before anything is staged for a push, every push URL of the branch's remote (`git remote get-url --push --all <remote>`) must equal `--git-push-url`;
   the push is refused (exit `4`) on a mismatch or when the option is missing.
+  `git ls-remote` and `git push` run in a repository made for the call, whose only remote is `--git-push-url`, so no remote, URL rewrite or `.git/remotes` file of the working copy can change where they go.
+  It is made in `~/.local/share/apache-magpie/local-tracker/push/` (mode `0700`), where sandboxed commands cannot write, and removed afterwards, also when the publish is interrupted or terminated;
+  what a killed one leaves is removed by the next `publish --push`, which spares the folder of one still running (on Windows, which lacks the lock used for that, remove it by hand);
+  when that folder cannot be written (a sandboxed direct call), the step is refused (exit `4`) before anything is committed: publish through vetted-ops then.
+  After the commit, what the push needs is copied there, and git computes every object's name again from its content;
+  the checks above are repeated on that copy, and the push sends the copy, so a change to the working copy's git directory in between cannot make the push send something that was not checked.
+  The copy holds every commit but not the contents of files already published, so its cost follows the number of commits, not the size of the repository.
+  `publish --push` needs git 2.32 or later and refuses an older one before committing.
+  Your own git configuration applies as it does in the working copy (`includeIf` sections included), so the credentials are the same;
+  if its `url.<base>.insteadOf` or `pushInsteadOf` would send `--git-push-url` elsewhere, the push is refused (exit `4`).
   Through vetted-ops the value comes from the policy's `[tracker] git_push_url`.
 - **SVN:** `svn add` for new files, `svn rm` for missing ones, then `svn commit -F <message> <root>` — which is already the push.
   Before that, and before an `svn mv`, the working copy's repository root (`svn info --show-item repos-root-url`) must equal `--svn-repos-root`;
@@ -203,6 +217,7 @@ Closing a report in a folder-per-state tracker moves it with `git mv` or `svn mv
 These steps can run outside the sandbox (through vetted-ops), in a repository a policy file names, so git is never allowed to start a program there:
 every git call runs with `core.fsmonitor=false`, an empty hooks path and `protocol.allow=never` (only `https` and `ssh` re-allowed), commit and push pass `--no-verify`,
 and any git step is refused when the repository's own config sets a key outside a known-safe list (filter, merge or diff drivers, aliases, includes, URL rewrites, `gpg.program`, …).
+A remote whose name holds a `:` is refused as well, because git applies the settings of a remote named like a URL to every push to that URL; names with a `/`, such as `team/tracker`, are fine.
 That check runs before every git command, and git reads attributes from the empty tree (`GIT_ATTR_SOURCE`, git 2.42 and later), never from the working tree,
 so no `.gitattributes` can switch on a filter, diff or merge driver, even one configured after the check.
 Every filter driver configured in any scope, the user's global configuration included, also gets an empty `clean`, `smudge` and `process` command and `required=false`,
@@ -211,6 +226,7 @@ So before `publish` or `move` stages anything, `git check-attr filter` reads the
 Git LFS for the repository's other files is fine: only the tracker's own files must carry no filter, and a push sends only changes inside the tracker folder.
 A repository whose own `.git/config` has `filter.lfs.*` settings (from `git lfs install --local`) is still refused; Git LFS installed globally is fine.
 The keys Git LFS writes into a repository it runs in are accepted: `lfs.repositoryformatversion`, and for an `http(s)` endpoint `lfs.<url>/info/lfs.access` and `lfs.<url>/info/lfs.locksverify`, since only Git LFS reads them and it never runs here; any other `lfs.*` key, such as `lfs.url`, is refused.
+No hook runs on a publish, neither the repository's nor your own: not `pre-commit`, and not `pre-push`, the one Git LFS installs included; run the checks they make before you publish.
 Submodules are not recursed into, and a partial clone fetches no missing object (`GIT_NO_LAZY_FETCH=1`).
 The working copy is the nearest directory whose `.git` is a git directory or a `gitdir:` file naming one; an empty directory or any other file named `.git` is passed over, and a symbolic link there is refused.
 A `gitdir:` file must name a linked worktree that its repository lists for this folder (what `git worktree add` writes), and a `.git` directory must be its own common directory; anything else, `git init --separate-git-dir` included, is refused.
@@ -219,11 +235,13 @@ Automatic `gc` and maintenance are off, only the `https` and `ssh` transports ar
 Git runs with none of the caller's `GIT_*` variables (`GIT_DIR`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_CONFIG_*`, …) and without `XDG_CONFIG_HOME`, `USERPROFILE`, `HOMEDRIVE` or `HOMEPATH`, with `HOME` set to the account's home (from the password database, or on Windows the process token's profile directory; an empty directory made for the call when the account has none), and with replace refs and grafts switched off,
 so the environment cannot point it at another repository or object store, add configuration, or change the history the checks read.
 A git step is also refused when the repository's common git directory or a linked worktree's own has `objects/info/alternates` (objects borrowed from another store) or `info/grafts`, has a symbolic link at `packed-refs`, `HEAD`, `config` or another ref or location file at its top, or anywhere under `objects`, `refs`, `logs`, `reftable` or `info`, or has a path holding a control character; like the config check, this runs before every git command.
-The config check runs before every git command; a process that rewrites `.git/config` in the instant between the check and the command is the one window left, which only running the step sandboxed closes.
+The checks run before every git command in the working copy, and what git reads there can still change in the instant between a check and the command; only running the step sandboxed closes that.
+It concerns those commands alone (staging, committing, moving, `pending`, and reading the commits for the push).
+The commands that reach the network, and the checks that decide what is pushed, read nothing from the working copy; they rely on the folder above being protected from sandboxed commands, as the secure setup does for `~/.local/share/apache-magpie/`.
 
 Two people allocating an ID at the same time get the same number.
-On Git the second push is rejected as non-fast-forward; on SVN the second commit fails as out of date.
-Update, rename the later report with `git mv` / `svn mv`, and publish again.
+On Git the second publish is refused because the remote has a commit the branch does not contain; on SVN the second commit fails as out of date.
+Update (`git fetch` and merge or rebase, or `svn update`), rename the later report with `git mv` / `svn mv`, and publish again.
 
 ## Testing
 

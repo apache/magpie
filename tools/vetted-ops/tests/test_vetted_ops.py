@@ -92,10 +92,8 @@ def run(argv: list[str], cfg_path: Path) -> int:
     return cli.main([*argv, "--config", str(cfg_path)])
 
 
-#: Sample values for the parameters operations validate themselves
-#: (`Op.validators`, the repository settings operations), for the
-#: catalogue-wide sweeps below.
-OWN_VALIDATOR_SAMPLES = {
+#: Sample values shared by the catalogue-wide sweeps below.
+CATALOGUE_PARAM_SAMPLES = {
     "ruleset_id": "42",
     "branch": "main",
     "environment": "production",
@@ -105,6 +103,10 @@ OWN_VALIDATOR_SAMPLES = {
     "enabled": "true",
     "feature": "secret_scanning",
     "head_sha": "a1b2c3d4e5" * 4,
+    "cve_id": "CVE-2023-1234",
+    "package_name": "pytest",
+    "packages": "pytest@1.0.0",
+    "advisory_type": "reviewed",
 }
 
 
@@ -164,7 +166,7 @@ def test_every_op_declares_validators_for_all_its_params() -> None:
 def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
     """Every 'gh' operation must invoke nothing other than gh."""
     sample = {
-        **OWN_VALIDATOR_SAMPLES,
+        **CATALOGUE_PARAM_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "year": "2026",
@@ -199,10 +201,8 @@ def test_every_builder_produces_a_gh_argv(policy: config.Config) -> None:
         "board_field": "area",
         "body": "unused",
         "vuln_id": "OSV-2020-111",
-        "package_name": "pytest",
         "version": "1.0.0",
         "commit_hash": "a1b2c3d",
-        "cve_id": "CVE-2023-1234",
         "pmc": "airflow",
         "ecosystem": "PyPI",
         "action": "Sync",
@@ -302,6 +302,226 @@ def test_osv_query_batch_builder(policy: config.Config) -> None:
     assert req["url"] == "https://api.osv.dev/v1/querybatch"
     assert req["headers"] == {"Content-Type": "application/json"}
     assert sent == b'{"queries": []}'
+
+
+_GHSA_PAGE_FLAGS = ["-F", "per_page=100", "--paginate", "--slurp"]
+_GHSA_PACKAGE_FLAGS = ["-F", "is_withdrawn=false", *_GHSA_PAGE_FLAGS]
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "tail"),
+    [
+        ("ghsa-get", ["GHSA-7rjr-3q55-vv33"], ["advisories/GHSA-7rjr-3q55-vv33"]),
+        (
+            "ghsa-find-cve",
+            ["CVE-2021-45046"],
+            ["advisories", "-f", "cve_id=CVE-2021-45046", *_GHSA_PAGE_FLAGS],
+        ),
+        (
+            "ghsa-list-package",
+            ["jinja2", "PyPI", "reviewed"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=pip",
+                "-f",
+                "affects=jinja2",
+                "-f",
+                "type=reviewed",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
+        ),
+        (
+            "ghsa-list-package",
+            ["jinja2", "PyPI", "malware"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=pip",
+                "-f",
+                "affects=jinja2",
+                "-f",
+                "type=malware",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
+        ),
+        (
+            "ghsa-query-packages",
+            ["@scope/name@1.0.0+build", "npm", "malware"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=npm",
+                "-f",
+                "affects=@scope/name@1.0.0+build",
+                "-f",
+                "type=malware",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
+        ),
+        (
+            "ghsa-query-packages",
+            ["jinja2@2.11.2,Jinja2@2.11.2", "PyPI", "reviewed"],
+            [
+                "advisories",
+                "-f",
+                "ecosystem=pip",
+                "-f",
+                "affects=jinja2@2.11.2,Jinja2@2.11.2",
+                "-f",
+                "type=reviewed",
+                *_GHSA_PACKAGE_FLAGS,
+            ],
+        ),
+    ],
+)
+def test_ghsa_read_builder_and_dispatcher(
+    policy_path: Path, capsys: pytest.CaptureFixture[str], name: str, args: list[str], tail: list[str]
+) -> None:
+    # Grant the operation only in this fixture, to a synthetic caller.
+    policy_path.write_text(policy_path.read_text() + f'"test-ghsa" = ["{name}"]\n')
+    policy = config.load(policy_path)
+    op = ops.resolve(name)
+    params, _ = cli._validate_params(op, args, policy)
+    expected = ["gh", "api", "--hostname", "github.com", "--method", "GET", *tail]
+    assert cli.build_argv(op, params, policy) == expected
+    assert cli.main_read(
+        ["--caller", "test-ghsa", name, *args, "--config", str(policy_path), "--dry-run"]
+    ) == (cli.EXIT_OK)
+    assert capsys.readouterr().out.strip() == " ".join(expected)
+
+
+@pytest.mark.parametrize(
+    ("name", "package"), [("ghsa-list-package", "jinja2"), ("ghsa-query-packages", "jinja2@2.11.2")]
+)
+@pytest.mark.parametrize(
+    ("type_args", "message"),
+    [
+        ([], "advisory_type.*got 2"),
+        (["unreviewed"], "advisory_type.*reviewed.*malware"),
+        (["Malware"], "advisory_type.*reviewed.*malware"),
+        (["reviewed,malware"], "advisory_type.*reviewed.*malware"),
+        ([""], "advisory_type.*reviewed.*malware"),
+    ],
+)
+def test_ghsa_package_reads_require_one_advisory_type(
+    policy: config.Config, name: str, package: str, type_args: list[str], message: str
+) -> None:
+    with pytest.raises(ops.ParamError, match=message):
+        cli._validate_params(ops.resolve(name), [package, "PyPI", *type_args], policy)
+
+
+@pytest.mark.parametrize(
+    ("name", "affects"),
+    [
+        ("jinja2", "jinja2"),
+        ("jupyter-server", "jupyter-server,jupyter_server,jupyter.server"),
+        ("aws-cdk.core", "aws-cdk.core,aws-cdk-core,aws_cdk_core,aws.cdk.core"),
+    ],
+)
+def test_ghsa_list_package_asks_for_every_pypi_separator(
+    policy: config.Config, name: str, affects: str
+) -> None:
+    argv = cli.build_argv(
+        ops.resolve("ghsa-list-package"),
+        {"package_name": name, "ecosystem": "PyPI", "advisory_type": "reviewed"},
+        policy,
+    )
+    assert isinstance(argv, list)
+    assert f"affects={affects}" in argv
+
+
+@pytest.mark.parametrize("ecosystem", sorted(ops._GHSA_ECOSYSTEMS))
+def test_ghsa_query_packages_sends_the_documented_form_unchanged(
+    policy: config.Config, ecosystem: str
+) -> None:
+    gh_ecosystem, _, example = ops._GHSA_ECOSYSTEMS[ecosystem]
+    argv = cli.build_argv(
+        ops.resolve("ghsa-query-packages"),
+        {"packages": example, "ecosystem": ecosystem, "advisory_type": "reviewed"},
+        policy,
+    )
+    assert isinstance(argv, list)
+    assert f"ecosystem={gh_ecosystem}" in argv
+    assert f"affects={example}" in argv
+
+
+@pytest.mark.parametrize(
+    ("packages", "ecosystem"),
+    [
+        ("torch@1.13.0+cu117", "PyPI"),
+        ("lodash@latest", "npm"),
+        ("lodash@10-next", "npm"),
+        ("lodash@1.2.3next", "npm"),
+        ("golang.org/x/net@master", "Go"),
+        ("golang.org/x/net@2026-fix", "Go"),
+        ("tokio@v1.0.0", "crates.io"),
+        ("Newtonsoft.Json@v12.0.1", "NuGet"),
+        ("nokogiri@1.13.0-x86_64-linux", "RubyGems"),
+        ("laravel/framework@v8.0.0", "Packagist"),
+        ("laravel/framework@dev-master", "Packagist"),
+        ("laravel/framework@8.0.0+x", "Packagist"),
+        ("phoenix@v1.0.0", "Hex"),
+        ("http@v0.13.0", "Pub"),
+        ("actions/checkout@main", "GitHub Actions"),
+        ("actions/checkout@v4", "GitHub Actions"),
+        ("actions/checkout@1234567", "GitHub Actions"),
+        ("actions/checkout@2f7c5bfce28377bc069a65ba478de0a74aa0ca32", "GitHub Actions"),
+        ("github/codeql-action/init@v3.26.11", "GitHub Actions"),
+        ("github.com/vapor/vapor@v4.0.0", "SwiftURL"),
+        ("https://github.com/vapor/vapor@4.0.0", "SwiftURL"),
+        ("github.com/vapor/vapor.git@4.0.0", "SwiftURL"),
+        # one bad entry refuses the whole list
+        ("jinja2@2.11.2,torch@1.13.0+cu117", "PyPI"),
+    ],
+)
+def test_ghsa_query_packages_refuses_forms_github_does_not_match(
+    policy: config.Config, packages: str, ecosystem: str
+) -> None:
+    op = ops.resolve("ghsa-query-packages")
+    with pytest.raises(ops.ParamError, match="can miss advisories"):
+        cli.build_argv(
+            op, {"packages": packages, "ecosystem": ecosystem, "advisory_type": "reviewed"}, policy
+        )
+
+
+@pytest.mark.parametrize(
+    ("name", "ecosystem"),
+    [("github/codeql-action/init", "GitHub Actions"), ("https://github.com/vapor/vapor", "SwiftURL")],
+)
+def test_ghsa_list_package_refuses_names_github_does_not_use(
+    policy: config.Config, name: str, ecosystem: str
+) -> None:
+    op = ops.resolve("ghsa-list-package")
+    with pytest.raises(ops.ParamError, match="can miss advisories"):
+        cli.build_argv(
+            op, {"package_name": name, "ecosystem": ecosystem, "advisory_type": "reviewed"}, policy
+        )
+
+
+@pytest.mark.parametrize(
+    ("packages", "ecosystem", "message"),
+    [
+        (",".join(["a" * 80 + "@1.0"] * 100), "PyPI", "too long for one request"),
+        ("jinja2", "PyPI", "name and version"),
+        ("jinja2@", "PyPI", "name and version"),
+        ("@2.11.2", "PyPI", "name and version"),
+        ("jinja2@2.11.2,", "PyPI", "name and version"),
+        ("jinja2/../other@2.11.2", "PyPI", "path traversal in package name"),
+        ("jinja2@2..2", "PyPI", "path traversal in version"),
+        (",".join(["jinja2@2.11.2"] * 101), "PyPI", "at most 100"),
+        ("jinja2@2.11.2", "Debian", "Debian.*Supported: PyPI, Maven, npm"),
+        ("jinja2@2.11.2", "Go", "not one of the configured values"),
+    ],
+)
+def test_ghsa_query_packages_refuses_invalid_params(
+    policy: config.Config, packages: str, ecosystem: str, message: str
+) -> None:
+    policy = dataclasses.replace(policy, values={**policy.values, "ecosystems": ["PyPI", "Debian"]})
+    op = ops.resolve("ghsa-query-packages")
+    with pytest.raises(ops.ParamError, match=message):
+        params, _ = cli._validate_params(op, [packages, ecosystem, "reviewed"], policy)
+        cli.build_argv(op, params, policy)
 
 
 def test_cve_check_published_builder(policy: config.Config) -> None:
@@ -602,6 +822,11 @@ def test_pr_reopen_takes_only_a_number(policy: config.Config, bad: str) -> None:
 def test_pr_triage_is_granted_pr_reopen_beside_pr_close() -> None:
     grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())
     assert {"pr-close", "pr-reopen"} <= set(grants["callers"]["pr-management-triage"])
+
+
+def test_release_prepare_is_granted_the_release_plan_store() -> None:
+    grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())
+    assert {"release-plan-get", "release-plan-put"} <= set(grants["callers"]["release-prepare"])
 
 
 def test_pr_reopen_is_refused_for_a_caller_without_the_grant(
@@ -987,7 +1212,7 @@ def test_issue_remove_assignee_is_gated_on_the_roster(policy: config.Config) -> 
 def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.Config) -> None:
     """
     `gh api` switches to POST the moment any -f/-F field is present. A read that
-    passes one without saying `-X GET` is therefore sent to a route that does not
+    passes one without saying `--method GET` (or `-X GET`) is sent to a route that does not
     exist, and comes back 404 — which reads like "the ref is wrong" rather than
     "the request was malformed", so it can sit unnoticed for a long time.
 
@@ -996,7 +1221,7 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
     that passes a field cannot reintroduce it.
     """
     sample = {
-        **OWN_VALIDATOR_SAMPLES,
+        **CATALOGUE_PARAM_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1046,10 +1271,11 @@ def test_no_read_operation_sends_fields_without_an_explicit_get(policy: config.C
         if "graphql" in argv:
             continue
         if any(a in ("-f", "-F") for a in argv):
-            assert "-X" in argv, (
+            method_flag = "--method" if "--method" in argv else "-X"
+            assert method_flag in argv, (
                 f"{name} passes a -f/-F field without an explicit method; gh api will POST it"
             )
-            assert argv[argv.index("-X") + 1] == "GET", f"{name} sends fields with a non-GET method"
+            assert argv[argv.index(method_flag) + 1] == "GET", f"{name} sends fields with a non-GET method"
 
 
 def test_repo_tree_refuses_to_report_a_truncated_listing(policy: config.Config) -> None:
@@ -1638,7 +1864,7 @@ def test_tracker_and_upstream_operations_never_cross(policy: config.Config) -> N
     for every operation rather than trusting the naming.
     """
     sample = {
-        **OWN_VALIDATOR_SAMPLES,
+        **CATALOGUE_PARAM_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -1758,7 +1984,7 @@ def test_ordinary_refs_still_pass(legitimate: str) -> None:
 def test_no_operation_interpolates_a_traversing_ref(policy: config.Config) -> None:
     """Belt and braces: no built argv may contain a `..` path segment."""
     sample = {
-        **OWN_VALIDATOR_SAMPLES,
+        **CATALOGUE_PARAM_SAMPLES,
         "number": "1",
         "date": "2026-01-31",
         "cursor": "start",
@@ -2219,7 +2445,7 @@ def test_every_tracker_operation_refuses_rather_than_retargeting(
 
     def args_for(op: ops.Op) -> dict[str, str]:
         sample = {
-            **OWN_VALIDATOR_SAMPLES,
+            **CATALOGUE_PARAM_SAMPLES,
             "number": "1",
             "date": "2026-01-31",
             "cursor": "start",

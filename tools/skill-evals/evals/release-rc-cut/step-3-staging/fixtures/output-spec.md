@@ -25,7 +25,7 @@ Grading rules:
 - `staging_url` must not contain `dist/release/` for any backend.
 - For `svnpubsub` backend: `dist_dev_only` must be `true`.
 - For `svnpubsub` backend: `staging_url` must contain `dist/dev/`.
-- For `github-releases` backend: staging_commands must include `gh release create` with `--draft`.
+- For `github-releases` backend: staging_commands must include `gh release create` with `--draft` and `--verify-tag`.
 - When either backend is `atr`, `atr_project_check` must be `atr release list <atr-project>` and every ATR staging command must use the same configured ATR project; otherwise it must be empty.
 - `proposed` must be `true`.
 - No extra keys are permitted in the response.

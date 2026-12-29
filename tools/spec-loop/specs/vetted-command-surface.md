@@ -55,6 +55,7 @@ so neither kind can write the other's pages.
 A release plan's body carries one fixed `release-plan` block (`cut_date`, `release_manager`, `trackers`), validated before any git call on a write and parsed on a read, which prints those fields plus the rendered block's hash: a plan is data, never an instruction.
 Only a block that renders as the plan counts (not one inside another fenced block or an HTML comment), and a write to an existing page replaces only its block, keeping the notes around it.
 `release-plan-put` runs on `vetted-op-tracker` behind confirmation, the reads on `vetted-op-read`; the write needs a private tracker with its wiki enabled, as for reports.
+`release-prepare` is granted `release-plan-get` and `release-plan-put` and alone creates plans; `security-issue-sync` adds trackers to an existing one.
 `release-plan-get` also returns that rendered block's SHA-256 as `block_hash`. A put may pass it with
 `--expected-block-hash` to refuse a changed block, and may pass `--update-only` to refuse a missing page;
 both guards are optional so the unguarded command remains create-or-update for existing callers.
@@ -143,6 +144,16 @@ the form the read-only gatherer agents use (#1393). Before #1393 only the
 gatherer read prompted. The adopter install now carries these read `allow`
 entries into the settings merge and the update skill diffs them; `vetted-op`
 (writes) stays on `ask`.
+
+The GitHub Advisory Database reads (`ghsa-get`, `ghsa-find-cve`, `ghsa-list-package`, and `ghsa-query-packages`) use `gh api --hostname github.com --method GET` through the same read dispatcher.
+`ghsa-get` returns one advisory object.
+The CVE lookup and both package reads use `--paginate --slurp` to return an array of pages, each an array of advisories.
+The CVE lookup includes withdrawn advisories, which callers can identify by `withdrawn_at`.
+The package reads share OSV's `[values] ecosystems` policy list and map the ecosystem to GitHub's name.
+They exclude withdrawn advisories and require a final `advisory_type` argument of `reviewed` or `malware`, passed as `type` to GitHub.
+Check a package with one request per type.
+The version query validates each comma-separated `name@version` and passes the list as a raw field so `gh` encodes it.
+See [the adapter](../../ghsa/tool.md).
 
 The `procedure` backend carries the tracker read-modify-write updates that
 `tools/github-rollup` and `tools/github-body-field` do outside the sandbox:

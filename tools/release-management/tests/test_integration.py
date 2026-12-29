@@ -345,7 +345,7 @@ def test_promote_renders_from_a_real_load(tmp_path: Path) -> None:
     loaded = _run(tmp_path, "load", "promote", "1.0.0-rc1")
     p = promote.Promote.from_load(loaded, upstream="apache/foo", project="foo", product_name="Apache Foo")
     out = promote.step2(
-        p, handoff=True, rm="nobody", apache_id="nobody", result_vote_url="u", rc_commit_sha="abc"
+        p, handoff=True, rm="nobody", apache_id="nobody", result_vote_url="u", rc_commit_sha="a" * 40
     )
     assert "https://dist.apache.org/repos/dist/dev/foo/1.0.0-rc1/ \\" in out["command_block"]
     assert "svn list https://dist.apache.org/repos/dist/release/foo/1.0.0/" in out["command_block"]

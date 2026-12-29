@@ -206,7 +206,9 @@ trustworthy as it grows.
   A tool shipping several independent backends lists them on one
   `**Vendor:**` line joined by `+`, and each counts as a backend vendor;
   `agnostic` cannot be mixed with named vendors, and an empty entry is
-  rejected (#1575). Capability: `substrate:framework-dev +
+  rejected (#1575). A contract interface backed by a JSON adapter
+  registry declares `**Registry:** <file>`, and each key under its
+  `adapters` object counts as a backend vendor. Capability: `substrate:framework-dev +
   substrate:analytics`.
 - `tools/preflight-audit/` — dry-runs the bulk-mode pre-flight classifier
   in live mode (via `gh api graphql`) or replay mode (offline, from a
@@ -550,6 +552,10 @@ trustworthy as it grows.
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
+  A label never starts the check, so labelling a contributor's pull request
+  leaves no run waiting for approval on a required check:
+  `skill-size-accepted.yml` re-runs the failed check on labelled pull requests
+  every ten minutes, and the check reads the labels when it runs.
   Its report goes to the job summary and, in a collapsible group, to the
   job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
@@ -844,8 +850,9 @@ trustworthy as it grows.
     fails or finds no tests, and CI runs it whole-repo on every pull
     request and push to `main` (#1564).
 14. `vendor-neutrality-score` counts each `+`-joined `**Vendor:**` entry
-    as a separate backend vendor and rejects `agnostic` mixed with named
-    vendors or an empty entry (#1575).
+    as a separate backend vendor, counts every adapter in a tool's
+    `**Registry:**` JSON `adapters` object as a backend vendor, and
+    rejects `agnostic` mixed with named vendors or an empty entry (#1575).
 15. A pull request's `tests` run picks only the workspace members its
     changes affect, and the required `tests-ok` gate fails when member
     discovery fails, the matrix is skipped without an empty selection,

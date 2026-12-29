@@ -281,7 +281,7 @@ _EXPANSION_RE = re.compile(r"[$`*?\[{(]|\\\n")
 # (`$CMD`, `/usr/bin/gi?`, zsh's `=git` and `g(i)t` globs), so the guards
 # cannot see which command it resolves to.
 _LITERAL_HEAD_RE = re.compile(
-    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,\\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%,-]*"
+    r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%, \\-]*" if os.name == "nt" else r"(?:~(?=/|$))?[A-Za-z0-9_./+:@%, -]*"
 )
 
 
@@ -1248,15 +1248,31 @@ _SUBSCRIPT_OPEN_RE = re.compile(r"\w\[")
 # expansion does not close it.
 _SUBSCRIPT_STEP_RE = re.compile(r"[\[\]'\"\\]|\$\{")
 # A command line that expands the value of a variable again (`${x@P}`, zsh's
-# `${(e)x}`, a prompt) or a word list (`compgen -W`), or puts one in a subscript
-# (`let "a[$x]=1"`). Matched with the quoting removed.
+# `${(e)x}`, a prompt, the start-up file of a shell) or a word list
+# (`compgen -W`), or puts one in a subscript (`let "a[$x]=1"`). Matched with the
+# quoting removed. zsh ignores underscores in the name of an option.
 _REEXPANDS_RE = re.compile(
-    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|(?i:prompt_?subst)|\$\{\([^){]*[e%]|\bprint\s+-\w*P"
-    r"|\w\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\$[\w{]"
+    r"@P\}|\bcompgen\b|\bR?PS[0-4]\b|\b[RS]?PROMPT\d?\b|\b(?:BASH_)?ENV\b"
+    r"|(?i:" + "_*".join("promptsubst") + r")|\$\{\([^){]*[e%]|\w\[(?:[^\[\]]|\[[^\[\]]*\])*\$[\w{@*]"
 )
 _VARIABLE_RE = re.compile(r"\$[\w{@*]")
-# bash runs the value of this variable before each prompt.
-_PROMPT_COMMAND_RE = re.compile(r"PROMPT_COMMAND(?:\[[^\]]*\])?\+?=(.+)", re.DOTALL)
+# A word that names what a shell runs the value of: bash's PROMPT_COMMAND
+# (also `read PROMPT_COMMAND`), zsh's `functions` and `aliases`. Not a text that
+# only starts with the name (`git commit -m "functions[x] isn't …"`); zsh sets
+# all of `functions` from a list only, so no space follows that `=`.
+_RUN_VALUE_RE = re.compile(
+    r"(?:-\w+)?PROMPT_COMMAND(?:\Z|[\[?]|\+?=)"
+    r"|(?:dis_)?(?:functions|[gs]?aliases)(?:\[(?:\S*\Z|.*\](?:\Z|\?|\+?=))|\+?=(?!\s))",
+    re.DOTALL,
+)
+# Such a value where it is assigned: `NAME=…`, `NAME[key]=…` and `${NAME:=…}`.
+_RUN_NAME = r"(?:PROMPT_COMMAND|(?:dis_)?(?:functions|[gs]?aliases))(?:\[[^\]]*\])?"
+_RUN_ASSIGNMENT_RE = re.compile(r"(?!\w*(?:functions|aliases)\+?=\s)" + _RUN_NAME + r"\+?=(.+)", re.DOTALL)
+_RUN_DEFAULT_RE = re.compile(r"\$\{" + _RUN_NAME + r":{0,2}=(.+)\}", re.DOTALL)
+# The variable's own value, read where it is set.
+_OWN_VALUE_RE = re.compile(r"\$PROMPT_COMMAND|\$\{PROMPT_COMMAND(?:\[[^\]$`]*\])?(?::?-)?\}")
+# A word that holds more than one word once a shell runs it.
+_SEVERAL_WORDS_RE = re.compile(r"\s|\$\{?IFS\b|\{[^{}]*,")
 
 
 class _Command:
@@ -1385,6 +1401,8 @@ class _Lexer:
         closed = False
         # the next word is written right after a `>&-`
         glued = False
+        # an array (`x=(1 2)`) was read earlier in this command
+        after_array = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1393,8 +1411,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed
-            closed = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_array
+            closed = after_array = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1446,6 +1464,14 @@ class _Lexer:
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
             in_command_position = _command_start(cur.tokens)[1]
+            if (
+                in_command_position
+                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
+                and (after_array or not all(t in _RESERVED_WORDS for t in cur.tokens))
+            ):
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
+                # as it does in `x=(1 2) case x in`, which zsh does not read
+                raise ValueError(f"`{source}` after a redirection or an array, read differently by shells")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
@@ -1707,8 +1733,10 @@ class _Lexer:
                     end_command()
                     i = header_end
                     continue
+                array = word is not None and "".join(word).endswith("=")
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
+                after_array = array
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -2013,16 +2041,46 @@ def _closes_substitution(text: str) -> bool:
 
 def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
     """Whether one of ``commands`` runs text that a variable's value is part of
-    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``)."""
+    (``eval "echo $x"``, ``bash -c "echo $x"``, ``echo "$x" | bash``), or expands
+    it again (zsh's ``print -P``)."""
     if not _VARIABLE_RE.search(command):
         return False
     for cmd in commands:
         words = list(itertools.dropwhile(_RESERVED_WORDS.__contains__, cmd.tokens))
         seg = Segment(words, "", "")
+        if seg.argv[:1] == ["print"] and any(re.match(r"-\w*P", word) for word in seg.argv[1:]):
+            return True
         seg.redirections = _redirection_indices(seg.argv, words, cmd.sources[len(cmd.tokens) - len(words) :])
         if _runs_stdin(seg) or _VARIABLE_RE.search(_shell_script(seg.argv) or ""):
             return True
     return False
+
+
+def _run_values(commands: list[_Command]) -> list[str]:
+    """The values in ``commands`` that a shell runs as a command line of their
+    own: what is assigned to PROMPT_COMMAND or zsh's ``functions`` and, on a line
+    that names one of them, every other word that holds several (``read
+    PROMPT_COMMAND <<< 'git push'``) or a heredoc gives it, without the variables
+    in front of a command there."""
+    tokens = [tok for cmd in commands for tok in cmd.tokens]
+    values, others = list[str](), list[str]()
+    for tok in tokens:
+        if m := _RUN_ASSIGNMENT_RE.fullmatch(tok):
+            values.append(m[1])
+        elif m := _RUN_DEFAULT_RE.search(tok, 0, tok.rfind("}") + 1):
+            values.append(m[1][1:-1] if m[1][0] in "'\"" and m[1][-1] == m[1][0] else m[1])
+        elif _SEVERAL_WORDS_RE.search(tok):
+            others.append(tok.removeprefix("<<<"))
+    if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
+        return values
+    for cmd in commands:
+        if any(_RUN_VALUE_RE.match(tok) for tok in cmd.tokens):
+            others += cmd.bodies
+    for word in others:
+        # `x=1 git push` is a command, and `x='git push'` holds one
+        for text in dict.fromkeys((word, re.sub(r"^\w+(?:\[[^\]]*\])?\+?=\(?", "", word))):
+            values.append(re.sub(r"(^|[;&|\n])[ \t]*(?:\$(?:\w+|\{\w+\})(?:\s+|$))+", r"\1 ", text))
+    return values
 
 
 def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
@@ -2032,8 +2090,12 @@ def _read_commands(command: str, run_bodies: bool) -> list[_Command]:
     a line that expands a value again (``${x@P}``, a prompt)."""
     lexer = _Lexer(command, run_bodies)
     commands = lexer.run()
-    for value in [m[1] for cmd in commands for tok in cmd.tokens if (m := _PROMPT_COMMAND_RE.fullmatch(tok))]:
-        commands.extend(_Lexer(value, run_bodies, (next(_SCOPE_IDS),)).run())
+    for value in _run_values(commands):
+        inner = _Lexer(value, run_bodies, (next(_SCOPE_IDS),))
+        # `"history -a; $PROMPT_COMMAND"` adds to the value
+        commands.extend(
+            cmd for cmd in inner.run() if len(cmd.tokens) != 1 or not _OWN_VALUE_RE.fullmatch(cmd.tokens[0])
+        )
     literals, seen = lexer.literals, set[str]()
     if not literals:
         return commands
