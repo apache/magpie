@@ -232,7 +232,8 @@ def classify_failure(exit: int, code: str | None, stderr: str) -> AzureCommandEr
 def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
     """Invoke ``vetted-op-cloud`` through the protected-cache launcher for one Azure read operation."""
     cmd = [
-        *(os.path.expanduser(word) if word.startswith("~/") else word for word in DISPATCHER),
+        os.path.expanduser(VETTED_OPS_LAUNCHER),
+        "vetted-op-cloud",
         "--caller",
         CALLER,
         *(("--scope", scope) if scope else ()),

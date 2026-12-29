@@ -970,12 +970,15 @@ def test_default_azure_runner_without_scope_uses_protected_launcher(
         return subprocess.CompletedProcess(cmd, 0, "{}", "")
 
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr("repo_hardening.cloud.azure.subprocess.run", fake_run)
     result = default_azure_runner("az-storage-account-show", {"name": "acct"})
     assert result == {}
+    expected_launcher = os.path.expanduser("~/.claude/magpie/vetted-ops/launcher/vetted-op")
+    assert expected_launcher.startswith(str(tmp_path))
     assert captured == [
         [
-            str(tmp_path / ".claude/magpie/vetted-ops/launcher/vetted-op"),
+            expected_launcher,
             "vetted-op-cloud",
             "--caller",
             "repo-hardening-audit",
