@@ -108,6 +108,9 @@ def repo(tmp_path: Path) -> Path:
     checkout = root / "checkout"
     checkout.mkdir()
     _git(checkout, "init", "-q", "-b", "main")
+    # The operations drop GIT_AUTHOR_* and GIT_COMMITTER_*, and a CI runner has no identity to fall back on.
+    _git(checkout, "config", "user.name", "t")
+    _git(checkout, "config", "user.email", "t@example.org")
     _commit(checkout, "one")
     (root / "worktrees").mkdir()
     remotes = root / "remotes"
