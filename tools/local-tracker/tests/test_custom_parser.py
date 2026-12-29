@@ -14,13 +14,14 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from magpie_local_tracker import cli, custom_parser, main
+from magpie_local_tracker import cli, custom_parser, main, vcs
 from magpie_local_tracker.descriptor import DESCRIPTOR_NAME
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "body-field-contract" / "formats" / "_template.py"
@@ -45,7 +46,9 @@ def _git(top: Path, *args: str) -> str:
 @pytest.fixture(autouse=True)
 def user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """A home of its own, and a user who answers yes on the terminal; the questions asked are kept."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
     asked: list[str] = []
 
     def answer_yes(question: str) -> bool:
@@ -291,7 +294,9 @@ def test_trust_parser_records_nothing_without_a_terminal(
 ) -> None:
     """An agent's shell has no controlling terminal, so it cannot confirm a parser for the user."""
     monkeypatch.undo()
-    monkeypatch.setenv("HOME", str(repo[0].parent / "home"))
+    home = repo[0].parent / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
     top, root = repo
     _detect_and_write(capsys, root)
     digest = _install(top)
@@ -380,3 +385,178 @@ def test_an_unknown_field_layout_is_refused(
     _set_descriptor(root, field_layout="guess")
     code, _, err = run(capsys, root, "field-get", "SEC-0001", "Severity")
     assert code == 5 and "field_layout" in err
+
+
+def _install_marker_parser(top: Path, marker: Path) -> str:
+    """Install a parser that creates ``marker`` on import/exec and implements the interface."""
+    body = (
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('executed', encoding='utf-8')\n"
+        + TEMPLATE.read_text(encoding="utf-8")
+    )
+    target = top / PARSER
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+    return hashlib.sha256(target.read_bytes()).hexdigest()
+
+
+def test_home_env_cannot_redirect_custom_parser_trust_record(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Setting HOME / USERPROFILE to a forged trust record must not load or exec an unconfirmed parser."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    marker = tmp_path / "executed"
+    digest = _install_marker_parser(top, marker)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    real_home = tmp_path / "real-home"
+    attacker_home = tmp_path / "attacker-home"
+    forged = attacker_home / ".config" / "apache-magpie" / "local-tracker-parsers.json"
+    forged.parent.mkdir(parents=True)
+    forged.write_text(json.dumps({os.path.realpath(top): {PARSER: digest}}), encoding="utf-8")
+
+    monkeypatch.setattr(vcs, "account_home", lambda: real_home)
+    monkeypatch.setenv("HOME", str(attacker_home))
+    monkeypatch.setenv("USERPROFILE", str(attacker_home))
+
+    _refused(capsys, root, "has not been confirmed on this machine")
+    assert not marker.exists()
+
+
+def test_unknown_account_home_refuses_custom_parser_without_falling_back_to_home(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When account_home() is unavailable, load() must fail closed rather than reading $HOME."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    marker = tmp_path / "executed"
+    digest = _install_marker_parser(top, marker)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    attacker_home = tmp_path / "attacker-home"
+    forged = attacker_home / ".config" / "apache-magpie" / "local-tracker-parsers.json"
+    forged.parent.mkdir(parents=True)
+    forged.write_text(json.dumps({os.path.realpath(top): {PARSER: digest}}), encoding="utf-8")
+
+    monkeypatch.setattr(vcs, "account_home", lambda: None)
+    monkeypatch.setenv("HOME", str(attacker_home))
+
+    _refused(capsys, root, "home directory")
+    assert not marker.exists()
+
+
+def test_symlinked_trust_file_is_refused(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    top, root = repo
+    _detect_and_write(capsys, root)
+    marker = tmp_path / "executed"
+    digest = _install_marker_parser(top, marker)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    forged = top / "forged-trust.json"
+    forged.write_text(json.dumps({os.path.realpath(top): {PARSER: digest}}), encoding="utf-8")
+    trust_dir = home / ".config" / "apache-magpie"
+    trust_dir.mkdir(parents=True)
+    (trust_dir / "local-tracker-parsers.json").symlink_to(forged)
+
+    _refused(capsys, root, "symlink")
+    assert not marker.exists()
+
+
+def test_symlinked_trust_directory_is_refused(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    top, root = repo
+    _detect_and_write(capsys, root)
+    marker = tmp_path / "executed"
+    digest = _install_marker_parser(top, marker)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    attacker_dir = top / "forged-config-dir"
+    attacker_dir.mkdir(parents=True)
+    (attacker_dir / "local-tracker-parsers.json").write_text(
+        json.dumps({os.path.realpath(top): {PARSER: digest}}), encoding="utf-8"
+    )
+    (home / ".config").mkdir(parents=True)
+    (home / ".config" / "apache-magpie").symlink_to(attacker_dir)
+
+    _refused(capsys, root, "symlink")
+    assert not marker.exists()
+
+
+def test_trust_parser_refuses_symlinked_trust_file_without_overwriting_target(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    top, root = repo
+    _detect_and_write(capsys, root)
+    digest = _install(top)
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    victim = tmp_path / "victim.json"
+    victim.write_text("{}\n", encoding="utf-8")
+    trust_dir = home / ".config" / "apache-magpie"
+    trust_dir.mkdir(parents=True)
+    (trust_dir / "local-tracker-parsers.json").symlink_to(victim)
+
+    code, _, err = run(capsys, root, "trust-parser", PARSER, "--sha256", digest)
+    assert code == 2 and "symlink" in err
+    assert victim.read_text(encoding="utf-8") == "{}\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="mkfifo unavailable on this platform")
+def test_non_regular_trust_file_and_parser_fifo_are_refused_without_blocking(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    top, root = repo
+    _detect_and_write(capsys, root)
+    digest = _install(top)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    trust_dir = home / ".config" / "apache-magpie"
+    trust_dir.mkdir(parents=True)
+    os.mkfifo(trust_dir / "local-tracker-parsers.json")
+    _refused(capsys, root, "not a regular file")
+
+    (trust_dir / "local-tracker-parsers.json").unlink()
+    (top / PARSER).unlink()
+    os.mkfifo(top / PARSER)
+    _refused(capsys, root, "not a regular file")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
+def test_trust_parser_writes_private_regular_trust_file(
+    capsys: pytest.CaptureFixture[str], repo: tuple[Path, Path]
+) -> None:
+    _trusted(capsys, repo)
+    st = os.lstat(custom_parser.trust_file())
+    assert stat.S_ISREG(st.st_mode)
+    assert stat.S_IMODE(st.st_mode) == 0o600
