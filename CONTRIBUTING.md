@@ -382,7 +382,7 @@ authoritative agent harness matrix. The current state per harness:
 | Goose (CLI `goose`) | Experimental agent harness: one per-user plugin install adds the skills and a `PreToolUse` guard hook, and `agent-iso goose` runs the whole Goose process in sandbox-runtime, in approve mode — see the [harness guide](docs/adapters/harnesses/goose.md) | [#319](https://github.com/apache/magpie/issues/319) |
 | Amazon Q Developer CLI | Not yet ported | [#320](https://github.com/apache/magpie/issues/320) |
 | JetBrains Junie (CLI + IDE plugin) | Reads `.agents/skills/` and `AGENTS.md` natively; `PreToolUse` action guard (hooks are Early Access) — see the [harness guide](docs/adapters/harnesses/junie.md) | [#321](https://github.com/apache/magpie/issues/321) |
-| OpenHands | Not yet ported | [#322](https://github.com/apache/magpie/issues/322) |
+| OpenHands | Guide only: skills load through the family plugins, not `.agents/skills/`; no action guard, isolation profile or runner yet — see the [harness guide](docs/adapters/harnesses/openhands.md) | [#322](https://github.com/apache/magpie/issues/322) |
 | Pi (CLI `pi`) | Experimental agent harness: native skills, and one per-user package install that adds an action guard, permission rules and an OS sandbox for bash, which Pi itself lacks — see the [harness guide](docs/adapters/harnesses/pi.md) | — |
 
 The table lists **harnesses** — the agent that reads the skills — not the

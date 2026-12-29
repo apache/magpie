@@ -347,10 +347,12 @@ multi-model routing, and local LLM support; see the
 GitHub Copilot operates across a standalone terminal agent (`copilot`) and server-side Coding Agents with
 Draft PR review gating; see the
 [GitHub Copilot harness guide](adapters/harnesses/copilot.md).
-The remaining extension points are
+OpenHands has a guide only: its skills load through the family plugins, and Magpie ships no
+action guard, isolation profile or runner for it yet ([#322](https://github.com/apache/magpie/issues/322)); see the
+[OpenHands harness guide](adapters/harnesses/openhands.md).
+The remaining extension point is
 already open, labelled `good first issue`:
-[Amazon Q](https://github.com/apache/magpie/issues/320),
-[OpenHands](https://github.com/apache/magpie/issues/322).
+[Amazon Q](https://github.com/apache/magpie/issues/320).
 The step-by-step wiring recipe for any new runtime is
 [`docs/adapters/add-a-harness.md`](adapters/add-a-harness.md).
 Harness-specific optimizations (such as Claude Code mods) are permitted only as strictly additive enhancements that leave every skill 100% portable on all other runtimes ([`docs/when-to-use-mods.md`](when-to-use-mods.md)).
