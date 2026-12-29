@@ -359,14 +359,11 @@ def _load_registry_tool(
             f"tools/{tool_name}: **Registry:** '{reg_rel}' must contain a non-empty 'adapters' object"
         )
     if any(not isinstance(entry, dict) for entry in adapters.values()):
-        raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter entries must be objects"
-        )
+        raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter entries must be objects")
     vendors = sorted(k.strip() for k in adapters if isinstance(k, str) and k.strip())
     if len({vendor.casefold() for vendor in vendors}) != len(vendors):
         raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' has duplicate adapter names "
-            "(case-insensitive)"
+            f"tools/{tool_name}: **Registry:** '{reg_rel}' has duplicate adapter names (case-insensitive)"
         )
     if len(vendors) != len(adapters):
         raise ValueError(
