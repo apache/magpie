@@ -189,33 +189,92 @@ def test_load_tools_reads_registry_adapters(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("registry_decl", "registry_body"),
+    ("registry_decl", "registry_body", "expected_message"),
     [
-        ("missing.json", None),
-        ("../outside.json", None),
-        ("registry.json", "not json"),
-        ("registry.json", json.dumps([])),
-        ("registry.json", json.dumps({"adapters": {}})),
-        ("registry.json", json.dumps({"adapters": {"agnostic": {}}})),
-        ("registry.json", json.dumps({"adapters": {"a+b": {}}})),
-        ("registry.json", json.dumps({"adapters": {"prek": "prek"}})),
-        ("registry.json", json.dumps({"adapters": {"prek": None}})),
-        ("registry.json", json.dumps({"adapters": {"prek": {}, "Prek": {}}})),
-        ("registry.json", json.dumps({"adapters": {"prek": {}, " prek ": {}}})),
+        (
+            "missing.json",
+            None,
+            "must name an existing file inside tools/hook-manager/",
+        ),
+        (
+            "../outside.json",
+            None,
+            "must name an existing file inside tools/hook-manager/",
+        ),
+        ("registry.json", "not json", "is not valid JSON"),
+        ("registry.json", json.dumps([]), "must be a JSON object"),
+        (
+            "registry.json",
+            json.dumps({"adapters": {}}),
+            "must contain a non-empty 'adapters' object",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"agnostic": {}}}),
+            "adapter key 'agnostic' cannot be 'agnostic' or contain '+'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"a+b": {}}}),
+            "adapter key 'a+b' cannot be 'agnostic' or contain '+'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {" ": {}}}),
+            "has an empty adapter key ' '",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": "prek"}}),
+            "adapter 'prek' must be a JSON object, got string",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": None}}),
+            "adapter 'prek' must be a JSON object, got null",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": ["prek"]}}),
+            "adapter 'prek' must be a JSON object, got array",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": 42}}),
+            "adapter 'prek' must be a JSON object, got number",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": True}}),
+            "adapter 'prek' must be a JSON object, got boolean",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": {}, "Prek": {}}}),
+            "has duplicate adapter names 'prek' and 'Prek'",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"prek": {}, " prek ": {}}}),
+            "has duplicate adapter names 'prek' and ' prek '",
+        ),
     ],
 )
-def test_load_tools_rejects_bad_registry(tmp_path, registry_decl: str, registry_body: str | None) -> None:
+def test_load_tools_rejects_bad_registry(
+    tmp_path, registry_decl: str, registry_body: str | None, expected_message: str
+) -> None:
     d = tmp_path / "tools" / "hook-manager"
     d.mkdir(parents=True)
     (d / "README.md").write_text(
-        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        "# hook-manager\n\n**Capability:** contract:tracker\n"
         f"**Kind:** interface\n**Vendor:** agnostic\n**Registry:** {registry_decl}\n",
         encoding="utf-8",
     )
     if registry_body is not None:
         (d / "registry.json").write_text(registry_body, encoding="utf-8")
-    with pytest.raises(ValueError, match="Registry"):
+    with pytest.raises(ValueError) as excinfo:
         vns.load_tools(tmp_path)
+    assert expected_message in str(excinfo.value)
 
 
 def test_agnostic_contract_is_green_with_only_an_interface() -> None:

@@ -358,21 +358,41 @@ def _load_registry_tool(
         raise ValueError(
             f"tools/{tool_name}: **Registry:** '{reg_rel}' must contain a non-empty 'adapters' object"
         )
-    if any(not isinstance(entry, dict) for entry in adapters.values()):
-        raise ValueError(f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter entries must be objects")
-    vendors = sorted(k.strip() for k in adapters if isinstance(k, str) and k.strip())
-    if len({vendor.casefold() for vendor in vendors}) != len(vendors):
-        raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' has duplicate adapter names (case-insensitive)"
-        )
-    if len(vendors) != len(adapters):
-        raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty or non-string adapter key"
-        )
-    if any(v.lower() == AGNOSTIC or "+" in v for v in vendors):
-        raise ValueError(
-            f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter keys cannot be '{AGNOSTIC}' or contain '+'"
-        )
+        for name, entry in adapters.items():
+        if not isinstance(entry, dict):
+            entry_type = {
+                bool: "boolean",
+                float: "number",
+                int: "number",
+                list: "array",
+                str: "string",
+                type(None): "null",
+            }.get(type(entry), type(entry).__name__)
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter {name!r} "
+                f"must be a JSON object, got {entry_type}"
+            )
+    seen: dict[str, str] = {}
+    for name in adapters:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty "
+                f"adapter key {name!r}"
+            )
+        normalized = name.strip().casefold()
+        if normalized in seen:
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' has duplicate "
+                f"adapter names {seen[normalized]!r} and {name!r} (names are "
+                "compared after trimming whitespace and ignoring case)"
+            )
+        seen[normalized] = name
+        if normalized == AGNOSTIC.casefold() or "+" in name.strip():
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter key "
+                f"{name!r} cannot be '{AGNOSTIC}' or contain '+'"
+            )
+    vendors = sorted(name.strip() for name in adapters)
     rel_name = reg_path.relative_to(resolved_dir).as_posix()
     return ToolMeta(
         name=f"{tool_name}/{rel_name}",
