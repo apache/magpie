@@ -33,6 +33,7 @@ from .issues import (
 )
 from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
+from .proposal_activity import list_authored
 
 
 def positive_int(value: str) -> int:
@@ -120,6 +121,14 @@ def main() -> int:
     mr_commits.add_argument("project")
     mr_commits.add_argument("mr_iid", type=int)
     mr_commits.add_argument("--limit", type=positive_int, default=None)
+    authored = mr_subs.add_parser("list-authored", help="List or count MRs by creation or merge date")
+    authored.add_argument("project")
+    authored.add_argument("--since", required=True, help="Inclusive start date (UTC) or timestamp with zone")
+    authored.add_argument("--end", required=True, help="Inclusive end date (UTC) or timestamp with zone")
+    authored.add_argument("--person", help="GitLab username of the author")
+    authored.add_argument("--state", choices=["any", "landed"], default="any")
+    authored.add_argument("--count-only", action="store_true")
+    authored.add_argument("--limit", type=positive_int)
     mr_pipelines = mr_subs.add_parser("pipelines")
     mr_pipelines.add_argument("project")
     mr_pipelines.add_argument("mr_iid", type=int)
@@ -220,6 +229,17 @@ def main() -> int:
                 res = get_mr_diff(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "commits":
                 res = get_mr_commits(args.project, args.mr_iid, config, limit=args.limit)
+            elif args.action == "list-authored":
+                res = list_authored(
+                    args.project,
+                    config,
+                    since=args.since,
+                    end=args.end,
+                    person=args.person,
+                    state=args.state,
+                    count_only=args.count_only,
+                    limit=args.limit,
+                )
             elif args.action == "pipelines":
                 res = list_mr_pipelines(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "discussions":

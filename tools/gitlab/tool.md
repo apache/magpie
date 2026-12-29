@@ -32,6 +32,7 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | Read MR | `magpie-gitlab mr get <project> <mr_iid>` |
 | MR Diff | `magpie-gitlab mr diff <project> <mr_iid>` |
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
+| [List or count authored MRs](README.md#authored-merge-requests) (`list_authored`) | `magpie-gitlab mr list-authored <project> --since DATE --end DATE [--person USER] [--state any\|landed] [--count-only] [--limit N]` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
