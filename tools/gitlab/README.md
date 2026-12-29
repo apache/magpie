@@ -24,13 +24,13 @@
 
 **Vendor:** GitLab
 
-Client for the GitLab REST API v4.
+Client for the GitLab REST API v4 and the repository GraphQL API.
 
 This bridge implements a `partial` foundation for repository metadata context
 under `contract:source-control`, issue listing, fetching and writes (`create`,
 `edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
-request discovery, diffs, commits, discussions, and CI pipeline status under
-`contract:change-request`.
+request discovery, diffs, commits, discussions, CI pipeline status, and
+authored-commit activity under `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
 Write operations for issues require explicit `--yes` confirmation and an
@@ -114,3 +114,22 @@ List merge request discussions:
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
 ```
+
+List commits authored by a GitLab username on the default branch:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab commit list-authored <project> <username>
+```
+
+The command returns at most 30 commits by default. Use `--limit N` to choose
+another positive limit. It follows the repository's default branch and compares
+the GraphQL `Commit.author.username` value exactly, so a display name or email
+does not select an account. Empty repositories return an empty list.
+
+This operation uses GitLab's experimental
+[repository `commits` GraphQL field](https://docs.gitlab.com/api/graphql/reference/#repository),
+which was introduced in GitLab 18.4. `change_id` is `null` because the
+[GraphQL `Commit` type](https://docs.gitlab.com/api/graphql/reference/#commit)
+does not expose a merge-request association. `signed_off_by` is `true` only
+when the commit's trailing `Signed-off-by:` trailer matches both the commit
+author name and email.

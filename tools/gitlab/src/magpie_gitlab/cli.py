@@ -56,6 +56,14 @@ def main() -> int:
     repo_get = repo_subs.add_parser("get")
     repo_get.add_argument("project")
 
+    # authored commits
+    commit_p = subparsers.add_parser("commit")
+    commit_subs = commit_p.add_subparsers(dest="action", required=True)
+    commit_authored = commit_subs.add_parser("list-authored")
+    commit_authored.add_argument("project")
+    commit_authored.add_argument("person")
+    commit_authored.add_argument("--limit", type=positive_int, default=30)
+
     # issue
     issue_p = subparsers.add_parser("issue")
     issue_subs = issue_p.add_subparsers(dest="action", required=True)
@@ -178,6 +186,10 @@ def main() -> int:
         res = None
         if args.command == "repo" and args.action == "get":
             res = get_project(args.project, config)
+        elif args.command == "commit" and args.action == "list-authored":
+            from .commits import list_authored_commits
+
+            res = list_authored_commits(args.project, args.person, config, limit=args.limit)
         elif args.command == "issue":
             if args.action == "list":
                 res = list_issues(args.project, config, state=args.state, limit=args.limit)

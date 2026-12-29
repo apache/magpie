@@ -47,6 +47,52 @@ def test_cli_repo_get(mock_urlopen, mock_env, monkeypatch, capsys):
     assert res["name"] == "repo-test"
 
 
+def test_cli_commit_list_authored(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        build_mock_response(
+            {
+                "data": {
+                    "project": {
+                        "repository": {
+                            "commits": {
+                                "nodes": [
+                                    {
+                                        "sha": "abc123",
+                                        "author": {"username": "alice"},
+                                        "authorName": "Alice",
+                                        "authorEmail": "alice@example.com",
+                                        "message": "feat: test\n\nSigned-off-by: Alice <alice@example.com>",
+                                        "webUrl": "https://gitlab.example.com/group/project/-/commit/abc123",
+                                    }
+                                ],
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "commit", "list-authored", "group/project", "alice"],
+    )
+
+    assert main() == 0
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == [
+        {
+            "sha": "abc123",
+            "change_id": None,
+            "author_name": "Alice",
+            "author_email": "alice@example.com",
+            "signed_off_by": True,
+        }
+    ]
+
+
 def test_cli_mr_diff(mock_urlopen, mock_env, monkeypatch, capsys):
     mock_urlopen.return_value = build_mock_response([{"diff": "@@ -1 +1 @@", "new_path": "a.py"}])
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "mr", "diff", "group/project", "5"])

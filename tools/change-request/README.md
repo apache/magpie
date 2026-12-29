@@ -286,7 +286,7 @@ The concrete queries live in each adapter (GitHub: [`operations.md` § Contribut
 |---|---|---|---|
 | `list_authored` | shipping | follow-up | follow-up |
 | `list_reviews_given` | shipping | follow-up | follow-up |
-| `list_authored_commits` | shipping | follow-up | follow-up |
+| `list_authored_commits` | shipping | follow-up | shipping for GitLab; follow-up for Forgejo / Bitbucket |
 
 A backend that does not implement a verb raises `NotApplicable`; the consuming skill reports the stream as *not collected* rather than as zero.
 

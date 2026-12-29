@@ -35,6 +35,7 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
+| List authored commits | `magpie-gitlab commit list-authored <project> <username>` |
 | Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
 | Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
 | Activity: list commented issues | `magpie-gitlab activity list-commented <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
@@ -47,6 +48,7 @@ For `activity list-triaged`, GitLab counts the person's comments (not system not
 ## Options and flags
 
 - `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
+  For `commit list-authored`, the query follows GraphQL cursors until it reaches the limit or the repository ends.
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.
