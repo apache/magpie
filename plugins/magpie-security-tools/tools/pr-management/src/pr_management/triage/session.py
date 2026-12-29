@@ -70,6 +70,7 @@ SKIP_GROUPS: dict[str, str] = {
     "7a": "too fresh",
     "0": "abandoned first-time PR",
     "5": "stale draft (sweep)",
+    "20b": "review threads not all read",
     "22": "state not settled",
     "pending": "CI running",
     "backport": "backport branch",

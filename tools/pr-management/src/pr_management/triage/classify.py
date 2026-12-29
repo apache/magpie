@@ -404,6 +404,16 @@ def decide(
             )
         if cfg.ready_label in pr.labels:
             return _row(pr, "19", "passing", "skip", "Already marked ready for review")
+        if pr.threads_truncated:
+            # The read is a prefix: an open thread may sit past its end.
+            return _row(
+                pr,
+                "20b",
+                None,
+                "skip",
+                f"Only {len(pr.threads)} of {pr.threads_total} review threads were read — check the rest for "
+                "open ones before marking ready",
+            )
         return _row(
             pr,
             "20",

@@ -158,6 +158,10 @@ class PR:
     def contexts_truncated(self) -> bool:
         return self.contexts_total > len(self.contexts)
 
+    @property
+    def threads_truncated(self) -> bool:
+        return self.threads_total > len(self.threads)
+
     def all_comments(self) -> list[Comment]:
         """Issue comments and review-thread comments together, oldest first."""
         found = [*self.comments, *(c for t in self.threads for c in t.comments)]

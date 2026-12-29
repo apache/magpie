@@ -618,6 +618,27 @@ def test_truncated_rollup_page_asks_for_the_rest_list() -> None:
     }
 
 
+def _resolved_threads(count: int) -> list[dict[str, Any]]:
+    return [thread(comment("kaxil", "MEMBER", ago(days=6), f"nit {n}"), resolved=True) for n in range(count)]
+
+
+def test_truncated_threads_are_never_proposed_for_ready() -> None:
+    d = one(pr(committed=ago(days=4), threads=_resolved_threads(30), threads_total=31))
+    assert (d.outcome, d.row, d.classification, d.action) == ("skip", "20b", None, "skip")
+    assert "30 of 31 review threads" in d.reason
+
+
+def test_a_full_page_of_resolved_threads_is_still_ready() -> None:
+    d = one(pr(committed=ago(days=4), threads=_resolved_threads(30)))
+    assert (d.row, d.action) == ("20", "mark-ready")
+
+
+def test_an_open_thread_on_a_truncated_page_keeps_its_row() -> None:
+    open_thread = thread(comment("kaxil", "MEMBER", ago(days=5), "why?"))
+    d = one(pr(committed=ago(days=6), threads=[*_resolved_threads(29), open_thread], threads_total=31))
+    assert (d.row, d.action) == ("15", "ping")
+
+
 def test_grace_window_defers_a_fresh_failure() -> None:
     d = one(pr(rollup="FAILURE", checks=[check("Tests (a)", "FAILURE", started=ago(hours=3))]))
     assert d.row == "grace" and d.outcome == "skip"
