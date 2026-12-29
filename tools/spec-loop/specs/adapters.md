@@ -423,7 +423,10 @@ by swapping the adapter, not the skill.
 - `tools/forgejo/` — doc-only Forgejo / Gitea adapter (#1469, part of
   #310), declared `contract:tracker + contract:source-control +
   contract:change-request` with `**Coverage:** partial`.
-  It mirrors the `tools/github/` file set (`tool.md`, `operations.md`,
+  `pr-detail.md` implements `get(id)` for a single upstream pull request.
+  It checks that the head and target stayed stable across the diff,
+  paginated commit list and combined CI status reads.
+  The adapter mirrors the `tools/github/` file set (`tool.md`, `operations.md`,
   `source-control.md`, `issue-template.md`, `labels.md`,
   `project-board.md`, `status-rollup.md`): skills drive the `tea` CLI and
   REST recipes against `$FORGEJO_HOST/api/v1/` with

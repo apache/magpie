@@ -42,6 +42,7 @@ Placeholder convention used below:
 - `<tracker>` — the tracker repository slug from `<project manifest>.tracker_repo`.
 - `<upstream>` — the upstream codebase slug from `<project manifest>.upstream_repo`.
 - `<N>` — issue or PR number.
+  Use [`get(id)`](pr-detail.md) to read a single upstream PR with its diff, commits and CI results.
 - `$FORGEJO_HOST` / `$TEA_TOKEN` — environment variables for REST API fallbacks.
 
 ## Authentication
