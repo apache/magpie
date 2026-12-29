@@ -247,6 +247,135 @@ def test_large_files_are_not_read(tmp_path, monkeypatch):
     assert Repo(tmp_path).read("SECURITY.md") is None
 
 
+def _org_health(root: str | None = None, dotgithub: str | None = None, docs: str | None = None) -> dict:
+    def blob(text: str | None) -> dict | None:
+        return {"text": text} if text is not None else None
+
+    return {
+        "data": {
+            "repository": {
+                "nameWithOwner": "acme/.github",
+                "root": blob(root),
+                "dotgithub": blob(dotgithub),
+                "docs": blob(docs),
+            }
+        }
+    }
+
+
+def _cc_result(repo: Path, org_health: object = None, failed: bool = False) -> dict:
+    document = run_checks(selection("self-admin"), repo, org_health=org_health, org_health_failed=failed)
+    return {r["id"]: r for r in document["results"]}["H-CC-01"]
+
+
+def test_security_md_inherited_from_the_organization_github_repo(tmp_path):
+    result = _cc_result(tmp_path, _org_health(root="security@example.org within 2 days\n"))
+    assert result["status"] == "PASS"
+    assert result["evidence"].startswith("inherited from acme/.github (SECURITY.md)")
+
+
+def test_inherited_security_md_prefers_root_then_dotgithub_then_docs(tmp_path):
+    text = "security@example.org within 2 days\n"
+    result = _cc_result(tmp_path, _org_health(dotgithub=text, docs=text))
+    assert result["evidence"].startswith("inherited from acme/.github (.github/SECURITY.md)")
+    result = _cc_result(tmp_path, _org_health(docs=text))
+    assert result["evidence"].startswith("inherited from acme/.github (docs/SECURITY.md)")
+
+
+def test_inherited_security_md_content_is_still_evaluated(tmp_path):
+    result = _cc_result(tmp_path, _org_health(root="Report issues publicly.\n"))
+    assert result["status"] == "GAP"
+    assert "inherited from acme/.github (SECURITY.md)" in result["evidence"]
+    assert "no private contact address" in result["evidence"]
+    assert "no expected response time" in result["evidence"]
+
+
+def test_checkout_security_md_takes_precedence_over_the_inherited_one(tmp_path):
+    (tmp_path / "SECURITY.md").write_text("security@example.org within 2 days\n")
+    result = _cc_result(tmp_path, _org_health(dotgithub="public only\n"))
+    assert result["status"] == "PASS"
+    assert result["evidence"].startswith("SECURITY.md ")
+
+
+def test_missing_in_both_checkout_and_organization_is_a_gap(tmp_path):
+    result = _cc_result(tmp_path, _org_health())
+    assert result["status"] == "GAP"
+    assert "acme/.github" in result["evidence"]
+
+
+def test_failed_org_read_is_unknown_not_gap(tmp_path):
+    result = _cc_result(tmp_path, failed=True)
+    assert result["status"] == "UNKNOWN"
+    assert "could not read SECURITY.md" in result["evidence"]
+    assert "confirm" in result and "organization" in result["confirm"]
+
+
+def test_malformed_or_unreadable_org_read_is_unknown(tmp_path):
+    for data in ("not json", [], {}, {"data": {"repository": None}}, {"data": {}}):
+        result = _cc_result(tmp_path, data)
+        assert result["status"] == "UNKNOWN", data
+        assert result["confirm"]
+
+
+def test_cli_accepts_the_saved_org_health_read(tmp_path, capsys):
+    sel = tmp_path / "selection.json"
+    sel.write_text(json.dumps(selection("self-admin")))
+    org = tmp_path / "org-health.json"
+    org.write_text(json.dumps(_org_health(root="security@example.org within 2 days\n")))
+    out = tmp_path / "files.json"
+    assert (
+        main(
+            [
+                "--selection",
+                str(sel),
+                "--repo",
+                str(tmp_path / "repo"),
+                "--org-health",
+                str(org),
+                "--out",
+                str(out),
+            ]
+        )
+        == 1
+    )
+    (tmp_path / "repo").mkdir()
+    assert (
+        main(
+            [
+                "--selection",
+                str(sel),
+                "--repo",
+                str(tmp_path / "repo"),
+                "--org-health",
+                str(org),
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    results = {r["id"]: r for r in json.loads(out.read_text())["results"]}
+    assert results["H-CC-01"]["status"] == "PASS"
+    assert results["H-CC-01"]["evidence"].startswith("inherited from acme/.github")
+
+
+def test_cli_marks_an_unreadable_saved_org_health_file_as_unknown(tmp_path, capsys):
+    sel = tmp_path / "selection.json"
+    sel.write_text(json.dumps(selection("self-admin")))
+    org = tmp_path / "org-health.json"
+    org.write_text("{not json")
+    out = tmp_path / "files.json"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    assert (
+        main(["--selection", str(sel), "--repo", str(repo), "--org-health", str(org), "--out", str(out)]) == 0
+    )
+    capsys.readouterr()
+    results = {r["id"]: r for r in json.loads(out.read_text())["results"]}
+    assert results["H-CC-01"]["status"] == "UNKNOWN"
+
+
 def test_unparsable_workflow_makes_workflow_measures_unknown(tmp_path):
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)

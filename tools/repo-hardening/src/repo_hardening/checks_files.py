@@ -172,11 +172,26 @@ class Context:
     actions: list[Workflow]
     _asf: tuple[Any, str | None] | None = None
     _files: list[str] | None = None
+    org_health: Any | None = None
+    org_health_failed: bool = False
 
     @classmethod
-    def load(cls, root: Path, profile: str) -> Context:
+    def load(
+        cls,
+        root: Path,
+        profile: str,
+        org_health: Any | None = None,
+        org_health_failed: bool = False,
+    ) -> Context:
         repo = Repo(root)
-        return cls(repo, profile, load_workflows(repo), load_actions(repo))
+        return cls(
+            repo,
+            profile,
+            load_workflows(repo),
+            load_actions(repo),
+            org_health=org_health,
+            org_health_failed=org_health_failed,
+        )
 
     @property
     def readable(self) -> list[Workflow]:
@@ -1789,6 +1804,34 @@ _RESPONSE_TIME = re.compile(
 )
 
 
+def _org_security_md(ctx: Context) -> tuple[str | None, str | None, str | None, str | None]:
+    """Return ``(repository, path, text, error)`` from the saved organization .github read."""
+    if ctx.org_health_failed:
+        return None, None, None, "the organization .github read failed"
+    if ctx.org_health is None:
+        return None, None, None, None
+    data = ctx.org_health
+    if not isinstance(data, dict):
+        return None, None, None, "invalid saved read"
+    container = data.get("data")
+    repository = container.get("repository") if isinstance(container, dict) else None
+    if repository is None:
+        return None, None, None, "the organization .github repository is not readable"
+    if not isinstance(repository, dict):
+        return None, None, None, "invalid saved read"
+    name = repository.get("nameWithOwner")
+    repo_name = name if isinstance(name, str) and name else None
+    for key, path in (
+        ("root", "SECURITY.md"),
+        ("dotgithub", ".github/SECURITY.md"),
+        ("docs", "docs/SECURITY.md"),
+    ):
+        node = repository.get(key)
+        if isinstance(node, dict) and isinstance(node.get("text"), str) and node["text"].strip():
+            return repo_name, path, node["text"], None
+    return repo_name, None, None, None
+
+
 @check("H-CC-01")
 def check_security_md(ctx: Context) -> Outcome:
     outcome = Outcome()
@@ -1801,15 +1844,32 @@ def check_security_md(ctx: Context) -> Outcome:
                 break
         if rel:
             break
-    if rel is None:
-        outcome.gaps.append("no SECURITY.md in the root, .github/ or docs/")
-        return outcome
-    text = ctx.repo.read(rel) or ""
+    if rel is not None:
+        text = ctx.repo.read(rel) or ""
+        prefix = rel
+    else:
+        repo_name, org_rel, org_text, error = _org_security_md(ctx)
+        if error is not None:
+            outcome.undecided = f"could not read SECURITY.md from {repo_name or 'the organization .github repository'}: {error}"
+            outcome.undecided_confirm = (
+                "read SECURITY.md in the organization's .github repository (root, .github/ or docs/) by hand"
+            )
+            return outcome
+        if org_rel is None:
+            if repo_name is None:
+                outcome.gaps.append("no SECURITY.md in the root, .github/ or docs/")
+            else:
+                outcome.gaps.append(
+                    f"no SECURITY.md in the root, .github/ or docs/ of the repository or {repo_name}"
+                )
+            return outcome
+        text = org_text or ""
+        prefix = f"inherited from {repo_name} ({org_rel})"
     if not (_EMAIL.search(text) or _PRIVATE_FORM.search(text)):
-        outcome.gaps.append(f"{rel}: names no private contact address")
+        outcome.gaps.append(f"{prefix}: names no private contact address")
     if not _RESPONSE_TIME.search(text):
-        outcome.gaps.append(f"{rel}: states no expected response time")
-    outcome.passed = f"{rel} names a private contact and response times"
+        outcome.gaps.append(f"{prefix}: states no expected response time")
+    outcome.passed = f"{prefix} names a private contact and response times"
     return outcome
 
 
@@ -1969,10 +2029,15 @@ def check_asf_required_checks(ctx: Context) -> Outcome:
 # -- command ------------------------------------------------------------------------------------
 
 
-def run_checks(selection: dict[str, Any], root: Path) -> dict[str, Any]:
+def run_checks(
+    selection: dict[str, Any],
+    root: Path,
+    org_health: Any | None = None,
+    org_health_failed: bool = False,
+) -> dict[str, Any]:
     """The result document for every selected measure the file checks own."""
     profile = str(selection.get("profile") or "")
-    ctx = Context.load(root, profile)
+    ctx = Context.load(root, profile, org_health=org_health, org_health_failed=org_health_failed)
     results: list[dict[str, str]] = []
     for measure in selection.get("measures") or []:
         if not isinstance(measure, dict) or owner(measure) != SOURCE:
@@ -2002,6 +2067,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--repo", type=Path, required=True, help="local checkout to read (files only)")
     parser.add_argument("--out", type=Path, required=True, help="write the result records to this JSON file")
+    org_health = parser.add_mutually_exclusive_group()
+    org_health.add_argument(
+        "--org-health",
+        type=Path,
+        help="saved output of the org-community-health read, for inherited community health files",
+    )
+    org_health.add_argument(
+        "--org-health-failed",
+        action="store_true",
+        help="the org-community-health read failed, so inherited files are unknown rather than missing",
+    )
     return parser
 
 
@@ -2016,7 +2092,14 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         return {"ok": False, "error": "the selection has no measures list"}, 1
     if not args.repo.is_dir():
         return {"ok": False, "error": f"not a directory: {args.repo}"}, 1
-    document = run_checks(selection, args.repo)
+    org_health = None
+    org_health_failed = bool(args.org_health_failed)
+    if args.org_health is not None:
+        try:
+            org_health = json.loads(args.org_health.read_text(encoding="utf-8"))
+        except OSError, UnicodeDecodeError, json.JSONDecodeError:
+            org_health_failed = True
+    document = run_checks(selection, args.repo, org_health=org_health, org_health_failed=org_health_failed)
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = dict.fromkeys(STATUSES, 0)
     for result in document["results"]:
