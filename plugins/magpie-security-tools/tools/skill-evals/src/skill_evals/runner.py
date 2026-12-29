@@ -1331,25 +1331,33 @@ def compare_structural(
     standard field-aware comparator — exact for decision fields, grader for
     prose, or pure exact when ``exact`` is set. Returns ``(ok, notes)`` with
     one note per failing field. Raises :exc:`GraderError` when the grader CLI
-    fails to run or returns no usable verdict.
+    fails to run or returns no usable verdict and no earlier check has already
+    failed the case; if the case already failed on a deterministic assertion or
+    remainder field, the grader error is appended as a note so the real failure
+    is reported as FAIL rather than masked as ERROR.
     """
     structural = {k: v for k, v in expected.items() if k.startswith(STRUCTURAL_PREFIXES)}
     remainder = {k: v for k, v in expected.items() if k not in structural}
 
     ok = True
     notes: list[str] = []
+    remainder_grader_err: GraderError | None = None
 
     if remainder:
-        sub_ok, sub_notes = compare_with_grader(
-            actual,
-            remainder,
-            prose_fields=set() if exact else prose_fields,
-            grader_cli=grader_cli,
-            timeout=grader_timeout,
-        )
-        if not sub_ok:
-            ok = False
-            notes.extend(sub_notes)
+        try:
+            sub_ok, sub_notes = compare_with_grader(
+                actual,
+                remainder,
+                prose_fields=set() if exact else prose_fields,
+                grader_cli=grader_cli,
+                timeout=grader_timeout,
+            )
+        except GraderError as exc:
+            remainder_grader_err = exc
+        else:
+            if not sub_ok:
+                ok = False
+                notes.extend(sub_notes)
 
     judge_specs: dict[str, dict] = {}
     judge_expected: dict[str, bool] = {}
@@ -1372,16 +1380,30 @@ def compare_structural(
             notes.append(f"{key}: property={holds}, expected {bool(exp_val)}{detail}")
             ok = False
 
+    if remainder_grader_err is not None:
+        if ok:
+            raise remainder_grader_err
+        notes.append(f"prose fields could not be graded: {remainder_grader_err}")
+
     if judge_specs:
-        grades = batch_judge_assertions(judge_specs, actual, grader_cli, grader_timeout, raise_on_error=True)
-        for key in judge_specs:
-            holds, note = grades.get(key, (None, "no verdict returned by grader"))
-            if holds is None:
-                raise GraderError(f"{key}: {note}")
-            if holds != judge_expected[key]:
-                detail = f" ({note})" if note else ""
-                notes.append(f"{key}: judge says property={holds}, expected {judge_expected[key]}{detail}")
-                ok = False
+        try:
+            grades = batch_judge_assertions(
+                judge_specs, actual, grader_cli, grader_timeout, raise_on_error=True
+            )
+            for key in judge_specs:
+                holds, note = grades.get(key, (None, "no verdict returned by grader"))
+                if holds is None:
+                    raise GraderError(f"{key}: {note}")
+                if holds != judge_expected[key]:
+                    detail = f" ({note})" if note else ""
+                    notes.append(
+                        f"{key}: judge says property={holds}, expected {judge_expected[key]}{detail}"
+                    )
+                    ok = False
+        except GraderError as exc:
+            if ok:
+                raise
+            notes.append(f"judge assertions could not be graded: {exc}")
 
     return ok, notes
 

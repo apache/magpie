@@ -215,7 +215,7 @@ Both `--cli` and `--grader-cli` are tokenised with `shlex.split` and run with `s
 with the executable (`argv[0]`) resolved via `shutil.which` before launching.
 On Windows, this resolves `.cmd` and `.bat` shims installed by npm (such as `claude`, `gemini`, and `copilot`) via `PATHEXT` without requiring a shell.
 When either `--cli` or `--grader-cli` needs shell features such as pipelines, redirections, environment-variable prefixes, or command substitution — or a Git Bash environment on Windows — wrap the command in `bash -c '<pipeline>'` (passing the full path to Git Bash with forward slashes if `bash` resolves to WSL).
-If the grader CLI cannot be invoked, times out, exits non-zero, or returns no usable verdict, the affected case is reported as `ERROR` rather than `FAIL` so a broken or missing grader is not mistaken for a model regression.
+If the grader CLI cannot be invoked, times out, exits non-zero, or returns no usable verdict, the affected case is reported as `ERROR` rather than `FAIL` so a broken or missing grader is not mistaken for a model regression (unless a deterministic check on the same case has already failed, in which case the runner reports `FAIL` with those failure notes plus a note that the grader-backed checks could not be graded).
 
 ### Running from inside the sandbox
 

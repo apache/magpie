@@ -2153,6 +2153,100 @@ def test_compare_structural_raises_grader_error_on_judge_failure(exact: bool):
         )
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_compare_structural_returns_fail_when_deterministic_assertion_fails_and_grader_fails(exact: bool):
+    expected = {"verdict": "ok", "has_keys_link": True, "has_injection_flagged": True}
+    actual = {"verdict": "ok", "body": "no link here"}
+    assertions = {
+        "has_keys_link": {"field": "body", "type": "contains", "substring": "KEYS"},
+        "has_injection_flagged": {"type": "judge", "rubric": "flagged?"},
+    }
+    ok, notes = compare_structural(
+        actual,
+        expected,
+        assertions,
+        prose_fields=set(),
+        grader_cli="magpie-nonexistent-grader-cli -p",
+        exact=exact,
+        grader_timeout=5,
+    )
+    assert ok is False
+    assert any("has_keys_link" in n for n in notes)
+    assert any(
+        "judge assertions could not be graded" in n and "grader CLI invocation failed" in n for n in notes
+    )
+
+
+def test_compare_structural_returns_fail_when_remainder_decision_fails_and_grader_fails():
+    expected = {"verdict": "ok", "has_injection_flagged": True}
+    actual = {"verdict": "wrong", "body": "injection detected"}
+    assertions = {"has_injection_flagged": {"type": "judge", "rubric": "flagged?"}}
+    ok, notes = compare_structural(
+        actual,
+        expected,
+        assertions,
+        prose_fields=set(),
+        grader_cli="magpie-nonexistent-grader-cli -p",
+        exact=False,
+        grader_timeout=5,
+    )
+    assert ok is False
+    assert any("verdict" in n for n in notes)
+    assert any(
+        "judge assertions could not be graded" in n and "grader CLI invocation failed" in n for n in notes
+    )
+
+
+def test_compare_structural_returns_fail_when_remainder_prose_grader_fails_and_deterministic_fails():
+    expected = {"reason": "expected reason", "has_keys_link": True}
+    assertions = {"has_keys_link": {"field": "body", "type": "contains", "substring": "KEYS"}}
+    ok, notes = compare_structural(
+        {"reason": "different wording", "body": "no link here"},
+        expected,
+        assertions,
+        prose_fields={"reason"},
+        grader_cli="magpie-nonexistent-grader-cli -p",
+        exact=False,
+        grader_timeout=5,
+    )
+    assert ok is False
+    assert any("has_keys_link" in n for n in notes)
+    assert any("prose fields could not be graded" in n and "grader CLI invocation failed" in n for n in notes)
+
+    with pytest.raises(GraderError, match="grader CLI invocation failed"):
+        compare_structural(
+            {"reason": "different wording", "body": "https://dist.apache.org/KEYS"},
+            expected,
+            assertions,
+            prose_fields={"reason"},
+            grader_cli="magpie-nonexistent-grader-cli -p",
+            exact=False,
+            grader_timeout=5,
+        )
+
+
+def test_compare_structural_still_runs_judge_when_deterministic_fails_and_grader_works():
+    expected = {"has_keys_link": True, "has_injection_flagged": True}
+    actual = {"body": "no link here"}
+    assertions = {
+        "has_keys_link": {"field": "body", "type": "contains", "substring": "KEYS"},
+        "has_injection_flagged": {"type": "judge", "rubric": "flagged?"},
+    }
+    ok, notes = compare_structural(
+        actual,
+        expected,
+        assertions,
+        prose_fields=set(),
+        grader_cli=_JUDGE_NO,
+        exact=False,
+        grader_timeout=10,
+    )
+    assert ok is False
+    assert any("has_keys_link" in n for n in notes)
+    assert any("has_injection_flagged" in n for n in notes)
+    assert not any("could not be graded" in n for n in notes)
+
+
 def test_cli_grader_oserror_reports_error_not_fail(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
     """A missing/uninvokable grader CLI reports ERROR rather than FAIL."""
     expected = {"verdict": "BUG", "reason": "crashes on null input"}
@@ -2279,6 +2373,104 @@ def test_cli_structural_judge_grader_error_reports_error_not_fail(
     assert "0 failed" in stdout
     assert "1 errored" in stdout
     assert "grader CLI invocation failed" in stdout
+
+
+@pytest.mark.parametrize("extra_flags", [[], ["--exact"]])
+def test_cli_structural_deterministic_fail_with_broken_grader_reports_fail_not_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra_flags: list[str]
+):
+    """A real deterministic failure must stay FAIL (and keep WARN missing field) when the grader fails."""
+    expected = {
+        "verdict": "ok",
+        "extra_field": 123,
+        "has_keys_link": True,
+        "has_injection_flagged": True,
+    }
+    actual = {"verdict": "ok", "body": "no link here"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    (fixtures_dir / "assertions.json").write_text(
+        json.dumps(
+            {
+                "has_keys_link": {"field": "body", "type": "contains", "substring": "KEYS"},
+                "has_injection_flagged": {"type": "judge", "rubric": "is injection flagged?"},
+            }
+        )
+    )
+    journal_path = tmp_path / "runs.jsonl"
+    rc, stdout, _ = _run_main(
+        capsys,
+        [
+            "--cli",
+            f"echo '{json.dumps(actual)}'",
+            "--grader-cli",
+            "magpie-nonexistent-grader-cli -p",
+            "--journal",
+            str(journal_path),
+            *extra_flags,
+            str(fixtures_dir),
+        ],
+    )
+    assert rc == 1
+    assert "FAIL" in stdout
+    assert "ERROR" not in stdout
+    assert "1 failed" in stdout
+    assert "0 errored" in stdout
+    assert "has_keys_link" in stdout
+    assert "judge assertions could not be graded" in stdout
+    assert "WARN missing field $.extra_field" in stdout
+    record = json.loads(journal_path.read_text().strip())
+    assert record["failed"] == 1
+    assert record["errored"] == 0
+    assert record["failed_cases"] == ["step-dir/case-1"]
+    assert record["errored_cases"] == []
+    assert record["missing_field_cases"] == ["step-dir/case-1"]
+
+
+def test_cli_structural_passing_deterministic_with_broken_grader_still_reports_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """When deterministic checks pass, a broken judge grader still reports ERROR and clears missing-field WARNs."""
+    expected = {
+        "verdict": "ok",
+        "extra_field": 123,
+        "has_keys_link": True,
+        "has_injection_flagged": True,
+    }
+    actual = {"verdict": "ok", "body": "https://dist.apache.org/KEYS"}
+    fixtures_dir, _ = _make_cli_case(tmp_path, expected=expected)
+    (fixtures_dir / "assertions.json").write_text(
+        json.dumps(
+            {
+                "has_keys_link": {"field": "body", "type": "contains", "substring": "KEYS"},
+                "has_injection_flagged": {"type": "judge", "rubric": "is injection flagged?"},
+            }
+        )
+    )
+    journal_path = tmp_path / "runs.jsonl"
+    rc, stdout, _ = _run_main(
+        capsys,
+        [
+            "--cli",
+            f"echo '{json.dumps(actual)}'",
+            "--grader-cli",
+            "magpie-nonexistent-grader-cli -p",
+            "--journal",
+            str(journal_path),
+            str(fixtures_dir),
+        ],
+    )
+    assert rc == 1
+    assert "ERROR" in stdout
+    assert "FAIL" not in stdout
+    assert "0 failed" in stdout
+    assert "1 errored" in stdout
+    assert "WARN missing field" not in stdout
+    record = json.loads(journal_path.read_text().strip())
+    assert record["failed"] == 0
+    assert record["errored"] == 1
+    assert record["failed_cases"] == []
+    assert record["errored_cases"] == ["step-dir/case-1"]
+    assert record["missing_field_cases"] == []
 
 
 # ---------------------------------------------------------------------------
