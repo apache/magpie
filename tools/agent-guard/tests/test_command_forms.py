@@ -509,6 +509,133 @@ def test_other_lines_with_redirections_and_reserved_words_are_allowed(line: str,
     assert g.dispatch(line, str(tmp_path)) is None, line
 
 
+@pytest.mark.parametrize("before", [">f", "2>&1", "! >f", "x=(1)", "x=(1) >f", ">f {"])
+@pytest.mark.parametrize("end", [")", "x)", ") :;; esac\n}; case x in x)"])
+def test_a_brace_after_a_redirection_or_an_array_is_refused(before: str, end: str, tmp_path: Path) -> None:
+    line = f"{before} {{ case x in\n{G}\n{end} :;; esac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "array", ["x=(1)a", "x=()a", "x+=(1)$y", "x=(1)'a'", "x=(1)\\\na", "x=(1)a=b", "y=1 x=(1)#"]
+)
+def test_text_right_after_an_array_is_refused(array: str, tmp_path: Path) -> None:
+    line = f"{array} {G}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "echo (a)",
+        "echo (a|b)",
+        "set -A x (1)",
+        "echo (a) (b)",
+        "echo (a)(b)",
+        "echo >f (a)",
+        "echo (a) >f",
+        "foo() echo (a)",
+    ],
+)
+@pytest.mark.parametrize("word", ["case x in", "{ case x in"])
+def test_a_case_after_a_zsh_pattern_is_refused(before: str, word: str, tmp_path: Path) -> None:
+    line = f"{before} {word}\n{G}\ncase x in\nx) ;;\nesac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "x=(1 2) git status",
+        "x=(1 2)&& git status",
+        "x=(1); { git status; }",
+        "(x=(1)); git status",
+        "x=(\n1\n2\n)\ngit status",
+        "x=(1) # a\nif git status; then :; fi",
+        "echo (a|b); case x in x) git status;; esac",
+        "f () { git status; }",
+        "f () case x in x) git status;; esac",
+        "f ( ) { git status; }",
+        "if true; then (git status) fi",
+        "if (true) then git status; fi",
+        "while (false) do git status; done",
+        "if true; then time (git status) fi",
+        "case x in (a) case y in y) git status;; esac;; esac",
+        "{ >f git status; }",
+        "{ git status; } >f",
+        "git status >f; { git diff; }",
+    ],
+)
+def test_other_lines_with_arrays_and_groups_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("operator", [">", ">>", "<", "<<<", "&>", "2>", "{fd}>", ">|"])
+@pytest.mark.parametrize("target", ["''", '""', "$''", "\\\n''", "'>'", "\\>", "'<x'", "'&'"])
+@pytest.mark.parametrize("line", ["{} @", "a=1 {} @", "env {} @", "{} 2>g @", "{} if :; then @; fi"])
+def test_a_word_after_a_quoted_target_that_reads_as_an_operator_is_refused(
+    operator: str, target: str, line: str, tmp_path: Path
+) -> None:
+    line = line.replace("{}", operator + target).replace("@", "git status")
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize("line", [">'|x' git status", ">'(x' git status", "<<<'' cat $x"])
+def test_a_word_after_a_quoted_target_that_reads_as_another_operator_is_refused(
+    line: str, tmp_path: Path
+) -> None:
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize("operator", ["<<", "<<-", "3<<"])
+@pytest.mark.parametrize(
+    ("delimiter", "end"),
+    [("''", ""), ("'<'", "<"), ("'<x'", "<x"), ("'<<'", "<<"), ("'>'", ">"), ("'&'", "&")],
+)
+def test_a_heredoc_delimiter_that_reads_as_an_operator_is_refused(
+    operator: str, delimiter: str, end: str, tmp_path: Path
+) -> None:
+    line = f"{operator}{delimiter} git status\n{end}\n"
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "for PROMPT_COMMAND in '<<<x @'; do export PROMPT_COMMAND; bash -i; done",
+        "printf -v PROMPT_COMMAND '<<<\"\" @'",
+        "read -r PROMPT_COMMAND 0<<<'@'",
+        "read -r PROMPT_COMMAND <<<'<<<x @'",
+    ],
+)
+def test_a_run_value_with_a_here_string_is_read(line: str, tmp_path: Path) -> None:
+    line = line.replace("@", G)
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat <<<''; git status",
+        "cat <<<'' | git hash-object --stdin",
+        'read x <<<"" && git status',
+        "echo a >'>'; git status",
+        "> '' git status",
+        ">\\\nf git status",
+        ">'a b' git status",
+        "<<<'x>' git status",
+        '>"$f" git status',
+        ">&2 git status",
+        "2>&- git status",
+        "echo '>' '' x; git status",
+        "grep '<' '>' f; git status",
+        "cat <<'E' >f\nx\nE\ngit status",
+    ],
+)
+def test_other_lines_with_quoted_targets_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
 def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
         [

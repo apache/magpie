@@ -232,6 +232,10 @@ A line continuation inside an operator joins it, as bash reads it
 On a `git` or `gh` command, a redirection to an empty word (`<<<''`) is
 refused as unparsable: its word reads as the operator alone,
 as if the next word were its target.
+On any command, so is a word after a redirection whose quoted target is empty
+or starts like an operator (`>'' cmd`, `>'>' cmd`).
+So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `case`
+after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
