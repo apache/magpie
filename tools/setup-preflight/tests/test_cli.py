@@ -48,6 +48,7 @@ def clean_harness_markers(monkeypatch: pytest.MonkeyPatch) -> None:
         "COPILOT_CLI",
         "ANTIGRAVITY_CONVERSATION_ID",
         "PI_SESSION_ID",
+        "GROK_SESSION_ID",
         "AGENT_SESSION_ID",
         "CLAUDECODE",
     ):
@@ -214,6 +215,67 @@ def test_an_unversioned_entry_still_breaks_another_harness_listing() -> None:
     from setup_preflight.installed import _parse_listing
 
     assert _parse_listing(json.dumps(AGY_LISTING), "claude") is None
+
+
+# The shape `grok plugin list --json` printed with Grok Build 1.0.106.
+GROK_LISTING = [
+    {
+        "status": "installed",
+        "name": "magpie-setup",
+        "version": "1.0.0.dev202612210639",
+        "marketplace": "magpie",
+        "repo_key": "magpie-setup-abc123",
+        "path": "/p/magpie-setup",
+        "source": "apache/magpie",
+    }
+]
+
+
+def test_the_grok_marker_runs_grok_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+        seen.append(list(argv))
+        return _listing_ok(argv, json.dumps(GROK_LISTING))
+
+    monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
+    assert read_installed(None, {"GROK_SESSION_ID": "s1"}) == (
+        "grok",
+        {"magpie-setup": "1.0.0.dev202612210639"},
+    )
+    assert seen == [["grok", "plugin", "list", "--json"]]
+
+
+def test_the_grok_marker_wins_over_an_inherited_claude(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+        seen.append(list(argv))
+        return _listing_ok(argv, json.dumps(GROK_LISTING))
+
+    monkeypatch.setattr("setup_preflight.installed.subprocess.run", run)
+    harness, _ = read_installed(None, {"GROK_SESSION_ID": "s1", "CLAUDECODE": "1"})
+    assert harness == "grok"
+    assert seen == [["grok", "plugin", "list", "--json"]]
+
+
+def test_grok_below_floor_reports_the_grok_harness(project: Path, capsys, monkeypatch) -> None:
+    write_lock(project, MARKETPLACE)
+    monkeypatch.setenv("GROK_SESSION_ID", "s1")
+    listing = [{**GROK_LISTING[0], "version": "0.1.0"}]
+    monkeypatch.setattr(
+        "setup_preflight.installed.subprocess.run",
+        lambda argv, **kwargs: _listing_ok(argv, json.dumps(listing)),
+    )
+    _, payload = run(capsys, "--skill", "magpie-x", "--project-root", str(project), "--no-cache")
+    facts = next(f["facts"] for f in payload["findings"] if f["code"] == "below-floor")
+    assert facts["harness"] == "grok"
+    assert facts["missing"] == ["magpie-vetted-ops", "magpie-security-tools"]
+    assert facts["outdated"] == [{"plugin": "magpie-setup", "installed": "0.1.0", "floor": "0.2.0"}]
 
 
 def test_the_innermost_marker_wins_when_two_harnesses_inherit(
