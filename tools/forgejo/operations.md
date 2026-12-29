@@ -218,6 +218,9 @@ Do **not** silently create labels without asking the user.
 
 ## Pull requests
 
+For `list_open(filter)` and `status(id)`, see [Open pull requests and CI status](pr-reads.md).
+Both reads use the [secure-setup REST handoff](#running-the-rest-recipes-under-the-secure-setup).
+
 ### Create (public PR on the upstream repo)
 
 Opening a public PR is irreversible. In GitHub workflows, `--web` is load-bearing so a human reviews scrubbed titles and Gen-AI disclosures in-browser before publishing. Since `tea pulls create` publishes immediately without an interactive browser check and lacks a `--description-file` flag (accepting only inline `-d, --description string`), the calling skill must:
