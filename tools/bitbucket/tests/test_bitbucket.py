@@ -1545,6 +1545,7 @@ def test_cloud_get_pull_request_discussion_follows_next(
             "next": "https://api.bitbucket.org/2.0/repositories/apache/magpie/pullrequests/7/comments?page=2",
         },
         {"values": [{"id": 102, "content": {"raw": "Second comment"}}]},
+        {"values": [{"approval": {"user": {"display_name": "Bob"}}}]},
     )
 
     result = cloud.get_pull_request_discussion(load_config(), "7")
@@ -1561,6 +1562,9 @@ def test_cloud_get_pull_request_discussion_follows_next(
     )
     assert result["pull_request_id"] == "7"
     assert [item["id"] for item in result["values"]] == [101, 102]
+    activity_request = opener.open.call_args_list[2].args[0]
+    assert activity_request.full_url.endswith("/pullrequests/7/activity")
+    assert len(result["activity"]["values"]) == 1
 
 
 @patch("urllib.request.build_opener")
@@ -1777,11 +1781,11 @@ def test_normalize_datacenter_discussion_allows_null_threaded_replies() -> None:
     assert result["participants"] == ["Asha"]
 
 
-def test_normalize_datacenter_discussion_filters_non_comment_activities() -> None:
+def test_normalize_datacenter_discussion_ignores_other_activities() -> None:
     raw = {
         "pull_request_id": "9",
         "values": [
-            {"id": 1, "action": "APPROVED", "user": {"displayName": "Reviewer"}},
+            {"id": 1, "action": "RESCOPED", "user": {"displayName": "Pusher"}},
             {
                 "id": 2,
                 "action": "COMMENTED",

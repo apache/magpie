@@ -519,18 +519,14 @@ def get_pull_request_merge_task_status(
     }
 
 
-def get_pull_request_reviews(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
-    """Fetch review-state activity for a Bitbucket Cloud pull request."""
-    pull_request = get_pull_request(config, pull_request_id)
-
+def _get_pull_request_activity(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
+    """Fetch every activity page of a Bitbucket Cloud pull request."""
     workspace = quote_path(require(config.workspace, "BITBUCKET_WORKSPACE"))
     repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
     pr_id = quote_path(pull_request_id)
     url = f"{CLOUD_API_BASE}/repositories/{workspace}/{repo_slug}/pullrequests/{pr_id}/activity"
 
     combined: dict[str, Any] = {
-        "pull_request_id": pull_request_id,
-        "pull_request": pull_request,
         "values": [],
         "paginated": True,
         "pages": [],
@@ -548,6 +544,17 @@ def get_pull_request_reviews(config: BitbucketConfig, pull_request_id: str) -> d
         url = _validated_next_url(page.get("next"), seen_urls)
 
     return combined
+
+
+def get_pull_request_reviews(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
+    """Fetch review-state activity for a Bitbucket Cloud pull request."""
+    pull_request = get_pull_request(config, pull_request_id)
+
+    return {
+        "pull_request_id": pull_request_id,
+        "pull_request": pull_request,
+        **_get_pull_request_activity(config, pull_request_id),
+    }
 
 
 def get_pull_request_tasks(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
@@ -759,7 +766,7 @@ def reject_pull_request(
 
 
 def get_pull_request_discussion(config: BitbucketConfig, pull_request_id: str) -> dict[str, Any]:
-    """Fetch pull request comments from Bitbucket Cloud."""
+    """Fetch pull request comments and review activity from Bitbucket Cloud."""
     workspace = quote_path(require(config.workspace, "BITBUCKET_WORKSPACE"))
     repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
     pr_id = quote_path(pull_request_id)
@@ -783,4 +790,6 @@ def get_pull_request_discussion(config: BitbucketConfig, pull_request_id: str) -
 
         url = _validated_next_url(page.get("next"), seen_urls)
 
+    # Cloud keeps approvals and change requests out of the comments feed.
+    combined["activity"] = _get_pull_request_activity(config, pull_request_id)
     return combined
