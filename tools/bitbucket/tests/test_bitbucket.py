@@ -356,6 +356,7 @@ def test_cli_pipeline_get_cloud(
         ({"name": "COMPLETED", "result": {"name": "SUCCESSFUL"}}, "success"),
         ({"name": "COMPLETED", "result": {"name": "ERROR"}}, "failure"),
         ({"name": "COMPLETED", "result": {"name": "STOPPED"}}, "cancelled"),
+        ({"name": "COMPLETED", "result": {"name": "EXPIRED"}}, "cancelled"),
         ({"name": "COMPLETED", "result": None}, "unknown"),
         (None, "unknown"),
     ],

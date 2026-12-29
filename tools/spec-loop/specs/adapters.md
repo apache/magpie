@@ -360,8 +360,8 @@ by swapping the adapter, not the skill.
   upper-cased and de-duplicated (#1727).
   It is not a complete `contract:change-request` or `contract:tracker`
   backend yet; broader Jira handoff, Data Center
-  post-review/decline/merge writes, broader repository permissions, and Pipelines
-  run listing, logs, and retries remain tracked in #606.
+  post-review/decline/merge writes, broader repository permissions, and fuller Pipelines
+  run/log/retry coverage remain tracked in #606.
 - `tools/report-store/` — the `contract:report-store` specification (documentation only) for the summary reports a skill writes for the team.
   `report_store.backend` in `project.md` picks `local` (the default), `github-wiki` or `gist`.
   Each backend has one visibility class (`local`, `private`, `shareable-secret`), and the class alone decides what may be published:

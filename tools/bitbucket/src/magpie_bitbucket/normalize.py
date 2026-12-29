@@ -96,6 +96,7 @@ def pipeline(raw: dict[str, Any]) -> dict[str, Any]:
     phase = state.get("name")
     result = state.get("result")
     outcome = result.get("name") if isinstance(result, dict) else None
+    status = outcome if phase == "COMPLETED" else phase
 
     build_number = run.get("build_number")
     url = _cloud_link(run, "html")
@@ -110,7 +111,7 @@ def pipeline(raw: dict[str, Any]) -> dict[str, Any]:
         "commit": commit.get("hash") if isinstance(commit, dict) else None,
         "state": phase,
         "result": outcome,
-        "status": _normalize_check_state(outcome if phase == "COMPLETED" else phase),
+        "status": "cancelled" if status == "EXPIRED" else _normalize_check_state(status),
         "url": url,
     }
 
