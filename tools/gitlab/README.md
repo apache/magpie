@@ -24,15 +24,18 @@
 
 **Vendor:** GitLab
 
-Read-only client for the GitLab REST API v4.
+Client for the GitLab REST API v4.
 
-This bridge implements a `partial` read-only foundation for repository
-metadata context under `contract:source-control`, issue listing and fetching
-under `contract:tracker`, and merge request discovery, diffs, commits,
-discussions, and CI pipeline status under `contract:change-request`.
+This bridge implements a `partial` foundation for repository metadata context
+under `contract:source-control`, issue listing, fetching and writes (`create`,
+`edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
+request discovery, diffs, commits, discussions, and CI pipeline status under
+`contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
-Write operations and issue/MR mutations remain out of scope for this foundation.
+Write operations for issues require explicit `--yes` confirmation and an
+authenticated token; merge request writes and source-control writes remain out
+of scope until follow-up PRs land.
 
 ## Prerequisites
 

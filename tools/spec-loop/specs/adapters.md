@@ -364,12 +364,14 @@ by swapping the adapter, not the skill.
   a report built from a private source goes only to a `private` store, and otherwise stays a local file.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
-- `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
-  bridge, declared `contract:tracker + contract:source-control +
-  contract:change-request` with `**Coverage:** partial`.
-  Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
-  `mr diff` / `mr commits` / `mr pipelines` / `mr discussions`, and `pipeline status`, all
-  printing JSON.
+- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
+  (read-only for merge requests and source control), declared
+  `contract:tracker + contract:source-control + contract:change-request` with
+  `**Coverage:** partial`.
+  Operations: `repo get`, `issue list` / `issue get`, `issue create` /
+  `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
+  `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
+  `mr pipelines` / `mr discussions`, and `pipeline status`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
