@@ -724,6 +724,17 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "pr-add-label",
     "upstream-label-list",
 ]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish" = [
+    "git-commit",
+    "git-fetch",
+    "git-pr-create",
+    "git-push-branch",
+    "git-stage",
+    "git-worktree-add",
+    "git-worktree-remove",
+]
 
 [git]
 # Files beyond vetted-op-git's own HARNESS_PATHS that steer the agent outside
