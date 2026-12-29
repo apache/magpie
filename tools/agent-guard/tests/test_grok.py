@@ -199,30 +199,17 @@ def test_invalid_or_missing_cwd_forwards_none(
                 "toolInput": {"path": "README.md"},
             }
         ),
-        json.dumps({"toolName": "run_terminal_command"}),
-        json.dumps(
-            {
-                "toolName": "run_terminal_command",
-                "toolInput": [],
-            }
-        ),
-        json.dumps(
-            {
-                "toolName": "run_terminal_command",
-                "toolInput": {},
-            }
-        ),
-        json.dumps(
-            {
-                "toolName": "run_terminal_command",
-                "toolInput": {"command": None},
-            }
-        ),
-        json.dumps(
-            {
-                "toolName": "run_terminal_command",
-                "toolInput": {"command": 42},
-            }
+        # Each of Grok's shell tools: no input, input of the wrong type, no command, a command that is not a string.
+        *(
+            json.dumps({"toolName": tool, **tool_input})
+            for tool in ("run_terminal_command", "monitor")
+            for tool_input in (
+                {},
+                {"toolInput": []},
+                {"toolInput": {}},
+                {"toolInput": {"command": None}},
+                {"toolInput": {"command": 42}},
+            )
         ),
     ],
 )
