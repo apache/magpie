@@ -108,6 +108,31 @@ def test_compute_recommendations_high_priority_for_4w_backlog():
     assert recs[0]["count"] == 3
 
 
+@pytest.mark.parametrize(("sweeps_per_week", "expected_counts"), [(1, []), (2, [4])])
+def test_sweep_recommendation_excludes_triaged_merges(sweeps_per_week, expected_counts):
+    """Rule 10 requires more sweeps than merges in both of the last two weeks."""
+    ctx = make_ctx()
+    closed = []
+    for days_ago in (10, 3):
+        # One triaged merge per week. Counting it as a sweep would break the tie.
+        for i in range(1 + sweeps_per_week):
+            closed.append(
+                make_pr(
+                    len(closed) + 1,
+                    created_days_ago=20,
+                    closed_days_ago=days_ago,
+                    merged=i == 0,
+                    comments=[comment(QC, days_ago=days_ago + 1)],
+                    include_engagement=False,
+                )
+            )
+
+    weekly = reference.compute_weekly_velocity(closed, ctx["weeks"], ctx)
+    recs = dashboard.compute_recommendations([], weekly, [], {"ready": 0}, 0)
+
+    assert [r["count"] for r in recs if r["icon"] == "🧹"] == expected_counts
+
+
 def test_area_recommendation_count_uses_untriaged_not_total_contribs():
     """Regression for PR #348 nit: the area rec's count must reflect the
     untriaged pile (u4w), the signal that fires the rule — not total contribs."""
