@@ -16,6 +16,7 @@
 # under the License.
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -45,6 +46,34 @@ def test_cli_repo_get(mock_urlopen, mock_env, monkeypatch, capsys):
     res = json.loads(captured.out)
     assert res["id"] == 99
     assert res["name"] == "repo-test"
+
+
+def test_cli_mr_list_filters(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response([{"iid": 8}, {"iid": 3}])
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "list",
+            "group/project",
+            "--state=merged",
+            "--limit=1",
+            "--author=alice",
+            "--labels=bug,needs review",
+            "--reviewer=bob",
+            "--updated-before=2026-03-01T12:00:00Z",
+        ],
+    )
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == [{"iid": 8}]
+    query = parse_qs(urlsplit(mock_urlopen.call_args.args[0].full_url).query)
+    assert query["state"] == ["merged"]
+    assert query["author_username"] == ["alice"]
+    assert query["labels"] == ["bug,needs review"]
+    assert query["reviewer_username"] == ["bob"]
+    assert query["updated_before"] == ["2026-03-01T12:00:00Z"]
 
 
 def test_cli_mr_diff(mock_urlopen, mock_env, monkeypatch, capsys):

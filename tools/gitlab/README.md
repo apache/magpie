@@ -100,6 +100,17 @@ List open issues for a project:
 uv run --project tools/gitlab magpie-gitlab issue list <project>
 ```
 
+List open merge requests that have both the `bug` and `needs review` labels and name `alice` as a reviewer.
+The most recently updated matches come first.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr list <project> \
+  --reviewer alice --labels "bug,needs review" --limit 10
+```
+
+You can combine these filters with `--author` and `--updated-before`.
+See [Options and flags](tool.md#options-and-flags) for the accepted values.
+
 Get a merge request diff:
 
 ```bash

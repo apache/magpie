@@ -380,6 +380,10 @@ by swapping the adapter, not the skill.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
+  `mr list` defaults to `opened` and combines `--state` with `--author`, `--labels` (comma-separated),
+  `--reviewer` and `--updated-before` (inclusive ISO 8601 timestamp).
+  GitLab filters and orders the results by `updated_at` descending before pagination.
+  The bridge returns the original MR records in that order.
   No write or mutation operations exist.
   Offline tests mock every HTTP response.
 - `tools/discourse/` (`magpie-discourse`) — partial, read-only Discourse

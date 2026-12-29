@@ -64,7 +64,7 @@ def main() -> int:
     # mr
     mr_p = subparsers.add_parser("mr")
     mr_subs = mr_p.add_subparsers(dest="action", required=True)
-    mr_list = mr_subs.add_parser("list")
+    mr_list = mr_subs.add_parser("list", description="List merge requests, most recently updated first.")
     mr_list.add_argument("project")
     mr_list.add_argument(
         "--state",
@@ -72,6 +72,10 @@ def main() -> int:
         default="opened",
     )
     mr_list.add_argument("--limit", type=positive_int, default=None)
+    mr_list.add_argument("--author", help="GitLab username of the author")
+    mr_list.add_argument("--labels", help="Comma-separated label names")
+    mr_list.add_argument("--reviewer", help="GitLab username of the reviewer")
+    mr_list.add_argument("--updated-before", help="Include MRs updated on or before this ISO 8601 timestamp")
     mr_get = mr_subs.add_parser("get")
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
@@ -109,7 +113,16 @@ def main() -> int:
                 res = get_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
-                res = list_mrs(args.project, config, state=args.state, limit=args.limit)
+                res = list_mrs(
+                    args.project,
+                    config,
+                    state=args.state,
+                    limit=args.limit,
+                    author=args.author,
+                    labels=args.labels,
+                    reviewer=args.reviewer,
+                    updated_before=args.updated_before,
+                )
             elif args.action == "get":
                 res = get_mr(args.project, args.mr_iid, config)
             elif args.action == "diff":

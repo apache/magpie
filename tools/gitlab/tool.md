@@ -32,10 +32,19 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 
 ## Options and flags
 
-- `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
+- `--limit <int>` caps the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`).
+  The bridge follows `X-Next-Page` until it reaches the limit or runs out of results.
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.
+
+Use these `mr list` options to narrow the review queue for [`list_open(filter)`](../change-request/README.md#list_openfilter-to-proposal_summary).
+GitLab applies the filters together and orders matches by last update, newest first, before the bridge applies `--limit`.
+The command returns the original GitLab MR records.
+
+- `--author` and `--reviewer` take GitLab usernames.
+- `--labels` takes a comma-separated list of labels, for example `--labels "bug,needs review"`.
+- `--updated-before` includes MRs last updated on or before the given ISO 8601 timestamp, for example `2026-03-01T12:00:00Z`.
 
 ## Confidentiality
 
