@@ -516,6 +516,96 @@ def test_a_brace_after_a_redirection_or_an_array_is_refused(before: str, end: st
     assert g.dispatch(line, str(tmp_path)), line
 
 
+@pytest.mark.parametrize("body", ["case x in\n{cmd}\n) :;; esac", "case x in\n{cmd}\nx) :;; esac"])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "time >f",
+        "time > f",
+        "time 2>&1",
+        "time -p >f",
+        "time -- >f",
+        "time ! >f",
+        "! time >f",
+        ">f time",
+        "time time >f",
+        "time <<<a",
+        ": && time >f",
+        "if time >f",
+        "coproc >f",
+        ">f coproc",
+    ],
+)
+def test_a_brace_after_a_redirection_behind_time_is_refused(prefix: str, body: str, tmp_path: Path) -> None:
+    line = f"{prefix} {{ {body.format(cmd=G)}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "case x in\n@\n) :;; esac",
+        "case x in\n@\nx) :;; esac",
+        "case x in y) :;;\n@\nx) :;; esac",
+        "case x in\n(@)\n:;; esac",
+        "case x in\n:; @\nx) :;; esac",
+    ],
+)
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "time {",
+        "time -p {",
+        "! time {",
+        "time { {",
+        "x=(1) time {",
+        "coproc {",
+        "coproc c {",
+        "function g {",
+        "function g if {",
+        "g() time {",
+    ],
+)
+def test_a_newline_inside_a_case_pattern_is_refused(prefix: str, body: str, tmp_path: Path) -> None:
+    line = f"{prefix} {body.replace('@', G)}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "case x in\n\n  x) git status;;\nesac",
+        "case x in\n# c\nx) git status;;\n\n# d\n*) git diff;;\nesac",
+        "case x in\nx|\\\ny) git status;;\nesac",
+        "case x in\n(x) git status;;\n(y|z) git diff\n;;\nesac",
+        "case x\nin\nx)\ngit status\n;;\nesac",
+        "time { case x in\nx) git status;;\nesac\n}",
+        "case x in\nx) case y in\ny) git status;;\nesac;;\nesac",
+        "case x in\nesac\ngit status",
+    ],
+)
+def test_other_lines_of_a_case_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "time { git status; }",
+        "time -p { git status; }",
+        "time { git status; } >f",
+        "time git status >f",
+        "time >f git status",
+        "! time { git status; }",
+        "coproc { git status; }",
+        "coproc c { git status; }",
+        "time { case x in x) git status;; esac; }",
+    ],
+)
+def test_other_lines_with_time_and_a_group_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
 @pytest.mark.parametrize(
     "array", ["x=(1)a", "x=()a", "x+=(1)$y", "x=(1)'a'", "x=(1)\\\na", "x=(1)a=b", "y=1 x=(1)#"]
 )

@@ -1400,10 +1400,14 @@ class _Lexer:
         joined = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
-        # list, where in `cur.tokens` the patterns start. The subject and the
+        # list, where in `cur.tokens` the patterns start; then whether a shell
+        # may read the `case` as an argument (`loose`). The subject and the
         # patterns are words, not a command: they are dropped at the
         # pattern list's `)`. Their substitutions are read as commands as always.
         cases: list[list] = []
+        # `{` was read behind `time`, `coproc` or `function f` in this command: a
+        # shell without that keyword, as dash, reads what follows as arguments
+        loose = False
         # Groups open here, and whether the last word closed one. zsh ends a
         # group at any `}` of its own (`{ git push }`), where bash reads an
         # argument unless it stands where a command starts.
@@ -1422,8 +1426,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed, after_parens
-            closed = after_parens = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_parens, loose
+            closed = after_parens = loose = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1445,7 +1449,7 @@ class _Lexer:
                 next_sep = sep_after
 
         def end_word() -> None:
-            nonlocal word, groups, closed, glued
+            nonlocal word, groups, closed, glued, loose
             if word is None:
                 return
             tok, source = "".join(word), text[word_start:i]
@@ -1475,8 +1479,13 @@ class _Lexer:
                     f"`{source}` after a redirection, an array or a pattern, read differently by shells"
                 )
             if source == "{" and _group_opens(cur.tokens):
+                if any(map(_SKIPPED_REDIRECTION_RE.fullmatch, cur.tokens)):
+                    # `time >log { case x in`: bash runs a command named `{`
+                    raise ValueError("`{` after a redirection, read differently by shells")
                 # a group in command position (`{ git push; }`, `function f {`)
+                behind = loose or not {"time", "coproc", "function"}.isdisjoint(cur.tokens)
                 flush()
+                loose = behind
                 groups += 1
                 return
             if source == "}":
@@ -1495,7 +1504,7 @@ class _Lexer:
             elif state == "in":
                 if source != "in":
                     raise ValueError("a `case` this parser does not read")
-                cases[-1] = ["pattern", len(cur.tokens) + 1]
+                cases[-1][:2] = ["pattern", len(cur.tokens) + 1]
             elif source == "esac" and (
                 (state == "pattern" and len(cur.tokens) == cases[-1][1])
                 or (state == "body" and in_command_position)
@@ -1506,7 +1515,7 @@ class _Lexer:
                     del cur.sources[:]
                 cases.pop()
             elif source == "case" and state != "pattern" and in_command_position and not names_variable:
-                cases.append(["subject", 0])
+                cases.append(["subject", 0, loose])
             if was_glued:
                 cur.glued.append(len(cur.tokens))
             cur.tokens.append(tok)
@@ -1554,8 +1563,15 @@ class _Lexer:
                 i += 1
                 continue
             if c == "\n" and cases and cases[-1][0] != "body":
-                # `case WORD in` and a pattern list may span lines
+                # `case WORD in` may span lines, and blank ones may precede a pattern
                 end_word()
+                if cases and (
+                    cases[-1][0] == "subject"
+                    or (cases[-1][0] == "pattern" and len(cur.tokens) > cases[-1][1])
+                ):
+                    # no shell reads a pattern that goes on after a newline: the `case`
+                    # is no keyword there, as in dash's `time { case x in`
+                    raise ValueError("a newline before a `case` subject or inside a pattern")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1686,7 +1702,7 @@ class _Lexer:
             if cases and cases[-1][0] == "body" and text.startswith((";;", ";&"), i):
                 # the end of a `case` clause: a pattern list follows
                 end_command()
-                cases[-1] = ["pattern", 0]
+                cases[-1][:2] = ["pattern", 0]
                 i += 3 if text.startswith(";;&", i) else 2
                 continue
             if c == "|" and cases and cases[-1][0] == "pattern":
@@ -1725,6 +1741,9 @@ class _Lexer:
                     i += 1
                     continue
                 op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
+                end_word()
+                if cases and cases[-1][0] != "body":
+                    raise ValueError(f"`{op}` before a `case` pattern's `)`")
                 end_command(op)
                 i += len(op)
                 continue
@@ -1736,6 +1755,8 @@ class _Lexer:
                 and len(cur.tokens) == cases[-1][1]
             ):
                 # `(a) …`: the optional `(` before a pattern list
+                if cases[-1][2]:
+                    raise ValueError("a `(` after a `case` that some shells read as an argument")
                 i += 1
                 continue
             if c == "(":

@@ -236,6 +236,8 @@ On any command, so is a word after a redirection whose quoted target is empty
 or starts like an operator (`>'' cmd`, `>'>' cmd`).
 So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `case`
 after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
+So is a newline or a separator before the `)` of a `case` pattern,
+and a pattern that opens with `(` when its `case` follows `time {`, `coproc {` or `function f {` in the same command.
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
