@@ -558,7 +558,9 @@ See `docs/adapters/harnesses/junie.md`.
   concurrent edits never drop each other's entry; a missing file is
   created with an exclusive open (#2360).
   The edit goes to a new, randomly named file with the target's mode and
-  is renamed into place; a settings file that is a symbolic link is refused.
+  is renamed into place; a settings file that is a symbolic link, or in a
+  linked folder, is refused, and a folder swapped for a link during the edit
+  is not followed.
   The new file is written in a private directory under `~/.claude`, not next to the target,
   because the project's `.claude/` is writable inside the agent sandbox and a command there could open the new file before the rename and keep writing to it afterwards;
   across filesystems the locked target is rewritten in place instead.
@@ -587,7 +589,9 @@ See `docs/adapters/harnesses/junie.md`.
   sandboxed on every post-checkout — removes the staged copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
   (#1812). The copy has a name that no tool loads, and the rename
-  replaces a link at the destination instead of following it.
+  replaces a link at the destination instead of following it. The file is
+  read and replaced inside one checked `.claude` directory; one swapped
+  meanwhile is skipped with a warning.
   A settings file or `.claude` directory that is a symbolic
   link is skipped with a warning. The harness drops the committed
   project-scope `sandbox.filesystem` allow entries (issue #197), so the
