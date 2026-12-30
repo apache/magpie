@@ -575,6 +575,7 @@ contract:sbom-pipeline:
       - changed-files:
           - any-glob-to-any-file:
               - 'tools/sbom-pipeline/**'
+              - 'tools/sbom-pipeline-go/**'
 
 contract:scan-format:
   - any:
