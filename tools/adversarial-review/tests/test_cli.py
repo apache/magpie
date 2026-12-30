@@ -23,7 +23,7 @@ import pytest
 
 from adversarial_review import main
 from adversarial_review.cli import build_parser
-from adversarial_review.prompt import pinned_git_env
+from adversarial_review.prompt import without_filters
 
 
 def test_help_lists_subcommands(capsys):
@@ -617,8 +617,10 @@ def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_re
     report = json.loads(capsys.readouterr().out)
     assert code == 0
     assert report["files"] == ["app.py"]
-    # Only the pins reach the reviewers, never GIT_DIR or GIT_WORK_TREE.
-    assert seen.read_text(encoding="utf-8") == ",".join(sorted(pinned_git_env({})))
+    # Only the pins reach the reviewers, never GIT_DIR or GIT_WORK_TREE. A filter
+    # driver of the machine's own configuration (Git LFS) is switched off among them.
+    expected = without_filters({"PATH": os.environ["PATH"]}, git_repo)
+    assert seen.read_text(encoding="utf-8") == ",".join(sorted(k for k in expected if k.startswith("GIT_")))
 
 
 def test_reviewers_get_the_filter_drivers_switched_off(stub_bin, git_repo, tmp_path, capsys):
