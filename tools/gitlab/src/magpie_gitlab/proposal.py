@@ -20,43 +20,7 @@ from urllib.error import HTTPError
 
 from .client import GitLabConfig, GitLabError
 from .merge_requests import get_mr, get_mr_commits, get_mr_diff
-
-
-def _checks(pipeline: object) -> str:
-    if not isinstance(pipeline, dict):
-        return "none"
-    match pipeline.get("status"):
-        case "success":
-            return "passing"
-        case "failed" | "canceled":
-            return "failing"
-        case "created" | "waiting_for_resource" | "preparing" | "waiting_for_callback":
-            return "pending"
-        case "pending" | "running" | "canceling" | "manual" | "scheduled":
-            return "pending"
-        case _:
-            return "none"
-
-
-def _status(mr: dict[str, Any]) -> dict[str, str]:
-    state = {"merged": "landed", "closed": "rejected"}.get(mr.get("state"), "unknown")
-    mergeable = "unknown"
-    if mr.get("state") == "opened":
-        detail = mr.get("detailed_merge_status")
-        state = "open"
-        if detail == "requested_changes":
-            state = "changes-requested"
-        elif detail == "discussions_not_resolved" or mr.get("user_notes_count"):
-            state = "under-review"
-
-        # A false has_conflicts can also mean GitLab is still checking.
-        if mr.get("has_conflicts") is True or detail == "conflict":
-            mergeable = "conflicting"
-        elif detail == "mergeable" or (detail is None and mr.get("merge_status") == "can_be_merged"):
-            mergeable = "clean"
-
-    checks = _checks(mr.get("head_pipeline", mr.get("pipeline")))
-    return {"state": state, "mergeable": mergeable, "checks": checks}
+from .mr_status import status_for_mr
 
 
 def _read_mr(project: str, mr_iid: int | str, config: GitLabConfig) -> dict[str, Any] | None:
@@ -128,5 +92,5 @@ def get_mr_proposal(project: str, mr_iid: int | str, config: GitLabConfig) -> di
         "base": current["target_branch"],
         "diff": diff,
         "commits": commits,
-        **_status(current),
+        **status_for_mr(current, project, mr_iid, config),
     }

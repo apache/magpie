@@ -21,12 +21,16 @@ import sys
 
 from .. import ALLOW_EXIT, DENY_EXIT, evaluate
 
+#: Grok's tools that run a shell command from ``toolInput.command``.
+#: ``monitor`` runs a script in the background and streams its lines (Grok Build 1.0.106).
+SHELL_TOOLS = frozenset({"run_terminal_command", "monitor"})
+
 
 def grok_event(event: object) -> int:
     """Handle one parsed Grok Build ``PreToolUse`` event."""
     if not isinstance(event, dict):
         return ALLOW_EXIT
-    if event.get("toolName") != "run_terminal_command":
+    if event.get("toolName") not in SHELL_TOOLS:
         return ALLOW_EXIT
     tool_input = event.get("toolInput")
     if not isinstance(tool_input, dict):
@@ -52,6 +56,7 @@ def grok_main() -> int:
     Verified with Grok Build 1.0.46 (2765805b9442). ``PreToolUse`` supplies
     camelCase ``toolName`` / ``toolInput`` fields; the captured shell event uses
     ``run_terminal_command`` and carries the command in ``toolInput.command``.
+    Grok Build 1.0.106's ``monitor`` tool carries its command the same way.
     Relevant calls emit Grok's explicit JSON decision. Malformed or unrelated
     events stay silent and fail open inside the adapter.
     """

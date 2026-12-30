@@ -71,6 +71,7 @@ def test_cli_proposal_follows_both_collections(mock_urlopen, mock_env, monkeypat
         build_mock_response(commits[:1], headers={"X-Next-Page": "2"}),
         build_mock_response(commits[1:]),
         build_mock_response(latest),
+        build_mock_response({"approved": True, "approved_by": [{"user": {"id": 7}}]}),
     ]
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "mr", "get", "--proposal", "group/project", "5"])
 
@@ -81,7 +82,7 @@ def test_cli_proposal_follows_both_collections(mock_urlopen, mock_env, monkeypat
         "author": "alice",
         "created": MR["created_at"],
         "updated": MR["updated_at"],
-        "state": "under-review",
+        "state": "approved",
         "labels": ["docs"],
         "permalink": MR["web_url"],
         "diff": PATCH + "\n" + new_file,
@@ -97,6 +98,7 @@ def test_cli_proposal_follows_both_collections(mock_urlopen, mock_env, monkeypat
         API + "/commits?per_page=100",
         API + "/commits?per_page=100&page=2",
         API,
+        API + "/approvals",
     ]
 
 
@@ -122,12 +124,13 @@ def test_cli_proposal_follows_both_collections(mock_urlopen, mock_env, monkeypat
             ("open", "conflicting", "failing"),
         ),
         ({"head_pipeline": None, "pipeline": {"status": "success"}}, ("open", "unknown", "none")),
+        ({"user_notes_count": 1}, ("under-review", "unknown", "none")),
         ({"detailed_merge_status": "checking", "merge_status": "can_be_merged"}, ("open", "unknown", "none")),
     ],
 )
 def test_empty_diff_and_status(mock_urlopen, mock_env, fields, expected):
     mr = {**MR, "changes_count": "0", **fields}
-    mock_urlopen.side_effect = [build_mock_response(data) for data in (mr, [], [], mr)]
+    mock_urlopen.side_effect = [build_mock_response(data) for data in (mr, [], [], mr, {"approved": False})]
     proposal = get_mr_proposal("group/project", 5, load_config())
     assert proposal is not None
     assert proposal["author"] is None and proposal["labels"] == []
@@ -147,7 +150,8 @@ def test_empty_diff_and_status(mock_urlopen, mock_env, fields, expected):
     ],
 )
 def test_incomplete_diff_uses_download(mock_urlopen, mock_env, files):
-    mock_urlopen.side_effect = [build_mock_response(data) for data in (MR, files, [{"id": "abc"}], MR)]
+    responses = (MR, files, [{"id": "abc"}], MR, {"approved": False})
+    mock_urlopen.side_effect = [build_mock_response(data) for data in responses]
     proposal = get_mr_proposal("group/project", 5, load_config())
     assert proposal is not None
     assert proposal["diff"] == WEB_URL + ".diff"
@@ -162,6 +166,7 @@ def test_capped_change_count_skips_diff_and_keeps_all_commit_pages(mock_urlopen,
         *pages,
         build_mock_response([{"id": "abc"}]),
         build_mock_response(mr),
+        build_mock_response({"approved": False}),
     ]
     proposal = get_mr_proposal("group/project", 5, load_config())
     assert proposal is not None

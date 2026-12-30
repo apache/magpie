@@ -403,7 +403,9 @@ def _describe_vetted_git(words: list[str], cwd: str) -> str:
     if op == "git-commit":
         subject = _read_first_line(a[1], cwd) if len(a) >= 2 else ""
         return f"Sign commit {_quote(subject)}{in_repo}" if subject else f"Sign a commit{in_repo}"
-    if op in {"git-rebase", "git-cherry-pick", "git-merge-upstream"}:
+    if op == "git-fast-forward-pr" and len(a) >= 2:
+        return f"Push pull request #{a[1]} to its release test branch on upstream"
+    if op in {"git-rebase", "git-cherry-pick", "git-backport-pick", "git-merge-upstream"}:
         return f"Sign the commits {op.removeprefix('git-')} writes{in_repo}"
     if op in {"git-fetch", "git-worktree-sync"}:
         return f"Fetch{' ' + a[1] if len(a) >= 2 else ''}{in_repo}"

@@ -400,14 +400,17 @@ test_update_pathspec_covers_every_family() {
     covered "tools/spec-loop/specs/x.md" || fail "pathspec misses the specs"
 
     # Dry run of the update selection: changed family paths go through the same
-    # spec-scope call loop.sh makes, and each must select its family spec.
+    # spec-scope mapping loop.sh uses, and each must select its family spec.
+    # An unpacked source archive has no .git to find the root by, so the root is
+    # passed, and the call runs from a directory outside any repository to keep it so.
     command -v uv >/dev/null 2>&1 || { echo "skip: uv not on PATH"; return 0; }
     local selected
-    selected="$(cd "$ROOT" && printf '%s\n' \
+    selected="$(cd "$TMPDIR_TEST" && printf '%s\n' \
         plugins/magpie-release-management/skills/rc-cut/SKILL.md \
         docs/mentoring/README.md \
         tools/skill-evals/evals/list-skills/README.md \
-        | uv run --quiet --project tools/spec-inventory spec-scope 2>/dev/null)"
+        | uv run --quiet --project "$ROOT/tools/spec-inventory" spec-scope --repo-root "$ROOT")" \
+        || fail "spec-scope failed"
     printf '%s\n' "$selected" > "$TMPDIR_TEST/scope.out"
     assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/release-management-lifecycle.md"
     assert_contains "$TMPDIR_TEST/scope.out" "tools/spec-loop/specs/release-management-skills.md"

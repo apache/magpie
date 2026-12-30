@@ -906,6 +906,8 @@ def validate_spec_loop_runner_fixtures(repo_root: Path) -> list[Violation]:
     result = subprocess.run(
         ["bash", str(fixture)],
         cwd=repo_root,
+        # The fixture's fake agents read stdin to the end: an inherited open one never ends.
+        stdin=subprocess.DEVNULL,
         text=True,
         capture_output=True,
         check=False,
