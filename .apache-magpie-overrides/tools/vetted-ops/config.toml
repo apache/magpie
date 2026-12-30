@@ -378,6 +378,7 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
 "dependency-vulnerability-audit" = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "flaky-test-triage" = ["run-list", "run-view", "pr-view"]
 "issue-backlog-stats" = ["repo-issue-list"]
+"issue-board-sync" = ["gql-board-items", "gql-board-open-issues", "gql-board-open-prs"]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
 "release-verify-rc" = ["release-list", "release-view", "tags", "repo-file"]
 
