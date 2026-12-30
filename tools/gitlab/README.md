@@ -122,7 +122,7 @@ uv run --project tools/gitlab magpie-gitlab commit list-authored <project> <user
 ```
 
 The command returns a JSON object with `items` and `capped`.
-`items` contains the newest commits whose GraphQL `Commit.author.username` matches the username exactly.
+`items` contains the newest commits whose GraphQL `Commit.author.username` matches the full username, ignoring case.
 The default limit is 30 matches. Use `--limit N` to request a different positive number.
 
 The search scans at most 10 pages of 100 commits each, even with `--limit`.

@@ -391,7 +391,7 @@ by swapping the adapter, not the skill.
   Paginated REST reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
-  `commit list-authored` matches `Commit.author.username` exactly on the
+  `commit list-authored` matches `Commit.author.username` case-insensitively on the
   default branch and returns up to `--limit` commits (default 30) in `items`.
   It scans at most 10 GraphQL pages of 100 commits even with an explicit limit.
   `capped` is true only when the page cap leaves more history to search

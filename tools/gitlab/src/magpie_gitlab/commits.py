@@ -175,6 +175,7 @@ def list_authored_commits(
     if repository.get("empty") or not isinstance(root_ref, str) or not root_ref:
         return {"items": [], "capped": False}
 
+    expected_username = person.casefold()
     results: list[dict[str, Any]] = []
     after: str | None = None
     for _ in range(DEFAULT_MAX_PAGES):
@@ -202,7 +203,7 @@ def list_authored_commits(
                 continue
             author = commit.get("author")
             username = author.get("username") if isinstance(author, dict) else None
-            if username != person:
+            if not isinstance(username, str) or username.casefold() != expected_username:
                 continue
             results.append(_commit_ref(commit))
             if len(results) == limit:

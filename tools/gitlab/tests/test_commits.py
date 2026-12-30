@@ -104,6 +104,17 @@ def test_lists_matching_user_on_default_branch_and_checks_matching_signoff(mock_
     assert commits_request.get_header("Content-type") == "application/json"
 
 
+def test_matches_the_full_username_case_insensitively(mock_env, mock_urlopen):
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        graphql_response([commit("Alice2", "other"), commit("Alice", "a1")]),
+    ]
+
+    result = list_authored_commits("group/project", "ALICE", load_config())
+
+    assert [item["sha"] for item in result["items"]] == ["a1"]
+
+
 def test_paginates_until_limit_and_skips_unlinked_authors(mock_env, mock_urlopen):
     mock_urlopen.side_effect = [
         build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "trunk"}}}}),
