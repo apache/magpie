@@ -479,6 +479,13 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 - **Line edits.** A recipe finds the lines to change from the parsed file and inserts, replaces or removes only those, so comments and the formatting of the rest of the file stay as they are.
   Each recipe reads the state it changes first, so a second run changes nothing.
   What it cannot change safely (a download without a checksum, an unpinned install in a `run:` step, an `if:` written as a block scalar, an action ref that is not found) is listed under `manual` with the file and line.
+- **Release branches.** `--branch <B>` is for a worktree of release branch `B` (the skill checks it out and runs the tool there): only H-WF-02 applies, the PR title ends with ` on <B>`, and the result carries `"base": "<B>"`.
+  `--default-branch` names the default branch, so `--branch` equal to it means no release branch.
+  On the default branch, H-DP-01 adds a grouped, cooled-down `github-actions` block with `target-branch: <B>` for each confirmed `release_branches` entry of the summary that has none, leaving the existing blocks byte-identical.
+  Renovate is never edited: the branches it leaves out are listed under `manual`.
+- **ASF allowlist.** Under `asf`, `--allowlist <actions.yml>` steers each pin: an action with an entry is pinned to the newest commit the entry lists (open-ended first), with its tag as the version comment, and an action pinned to a listed commit is left alone.
+  An entry that lists no commit is pinned to the newest release tag, and the PR body lists it under "For Infra to list".
+  Actions under `apache/`, `actions/` and `github/`, and actions with no entry, are pinned to their newest tag as before.
 - **Action refs.** The tool makes no network call.
   When a ref is missing it exits `3` with `"needs"`: one `{"repository", "save", "command"}` entry per action repository, where `command` is the `git ls-remote --heads --tags` read whose output goes to `<refs-dir>/<save>`.
   `--no-resolve` lists the unresolved refs under `manual` instead.
