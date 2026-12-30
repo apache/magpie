@@ -708,8 +708,8 @@ A vendor-backed contract needs implementations from at least two distinct
 vendors to turn green. For example, `mail-create` qualifies because projects
 can save drafts through [Gmail](../tools/gmail/) or a local
 [Maildir](../tools/maildir/). The scorer excludes interface specs and
-implementations marked `partial` or `partial-read-only`. The **Basis**
-column lists those partial backends even when the contract is green.
+[implementations it classifies as partial](../tools/vendor-neutrality-score/README.md#what-it-reads).
+The **Basis** column lists those partial backends even when the contract is green.
 
 ## What "vendor neutral" does and does not claim
 
