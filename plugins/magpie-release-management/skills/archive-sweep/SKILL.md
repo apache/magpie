@@ -297,7 +297,7 @@ Return ONLY valid JSON with this structure:
 
 4. **Read what fired.** `retention_rule_error` → [`outcomes/retention-rule-error.md`](outcomes/retention-rule-error.md);
    `orphans` or `prereleases` → [`outcomes/orphans.md`](outcomes/orphans.md);
-   `unmapped` (a loose or overlapping train) → [`outcomes/unmapped.md`](outcomes/unmapped.md), then re-run until `mapping_complete` is true.
+   `unmapped` (a loose, overlapping or mixed train) → [`outcomes/unmapped.md`](outcomes/unmapped.md), then re-run until `mapping_complete` is true.
 
 Surface the classification table to the RM before proceeding to Step 2.
 Copy the lists, `latest_of_each_line`, `handoff_required`, and `handoff_reasons` from `retention` (already in ascending version order, matching Step 2's command order);
