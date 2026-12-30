@@ -219,8 +219,11 @@ github:
     # Every PR against a release branch runs the same workflows as one
     # against `main` (none filters on the base branch), and the backport PRs
     # a workflow opens get them dispatched (`dispatch-pr-ci.yml`), so every
-    # listed check reports. `vX-Y-stable` moves by fast-forwarding to the
-    # head of a promotion PR, which already carries those checks' results.
+    # listed check reports. `vX-Y-test` and `vX-Y-stable` move by
+    # fast-forwarding to the head of a PR (the backport sync PR, the
+    # promotion PR), which already carries those checks' results; the
+    # committer's push bypasses this ruleset, so the fast-forward tool checks
+    # them itself.
     - name: "Require CI on release branches"
       target: branch
       enforcement: active
@@ -255,13 +258,24 @@ github:
           - "v*-test"
           - "v*-stable"
       required_linear_history: true
-    # `vX-Y-test` takes changes through a PR only, as `main` does: backports
-    # and line-only release preparation. Same review settings as `main`,
-    # including the temporarily disabled approval. Squash is the only
-    # merge method, as `enabled_merge_buttons` above already makes it for
-    # every branch; pinning it here keeps the release lines squash-only
-    # whatever happens to that setting. Raw payload, because the convenience
-    # syntax has no `allowed_merge_methods`.
+    # `vX-Y-test` takes changes through PRs, as `main` does: the backport sync
+    # PR, the occasional label-driven backport PR and line-only release
+    # preparation. Same review settings as `main`, including the temporarily
+    # disabled approval. The backport sync PR is completed by fast-forwarding
+    # the branch to its head (`git-fast-forward-pr`, which refuses unless
+    # every required check is green on that head, since the committer's push
+    # bypasses the required checks); a button merge would rewrite the picked
+    # commits. A pull-request rule rejects every direct push, so committers
+    # (the Write role, as for the stable branches below) may bypass this
+    # rule, and only this one: it sits alone in its ruleset because a bypass
+    # covers every rule of a ruleset, and force pushes and deletion stay
+    # blocked by "Release branch protection". Every bypass is recorded in the
+    # repository's rule insights. Squash is the only merge method, for the
+    # label-driven backport PR, as `enabled_merge_buttons` above already makes
+    # it for every branch; pinning it here keeps the release lines
+    # squash-only whatever happens to that setting. Raw payload, because the
+    # convenience syntax has no `allowed_merge_methods` and names only teams
+    # as bypass actors.
     - name: "Release test branches take pull requests"
       target: branch
       enforcement: active
@@ -270,7 +284,10 @@ github:
           include:
             - "refs/heads/v*-test"
           exclude: []
-      bypass_actors: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
       rules:
         - type: pull_request
           parameters:

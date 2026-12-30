@@ -89,6 +89,14 @@ below sends, merges, or posts anything without you confirming it.*
 
 ![A prepare run that drafts the 1.4.0 planning issue and asks before creating it, leaving the version-bump PR to prepare prep](../../assets/quickstart/families/release-management/prepare.svg)
 
+**Bring a milestone's merged PRs to a release branch.**
+
+```text
+/magpie-release-management:backport-sync
+```
+
+The run proposes each pick and the fast-forward that lands the sync PR, and each needs your yes.
+
 **Add your signing key to KEYS.**
 
 ```text

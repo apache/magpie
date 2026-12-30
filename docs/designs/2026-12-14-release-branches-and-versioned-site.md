@@ -88,7 +88,7 @@ Adopt the [Apache Airflow](https://github.com/apache/airflow/blob/main/dev/READM
 | Branch | Purpose | Who merges | Review rule |
 |---|---|---|---|
 | `main` | All development. Every change lands here first. | Committers, through a PR | **RTC**: one committer approval besides the author, CI green |
-| `v0-9-test` | The `0.9` line's integration branch: cherry-picks from `main`, release preparation | Release Manager or any committer: backport PRs, or a fast-forward over a batch of cherry-picks | No PR review required: cherry-picks were reviewed on `main`; release-preparation commits made only here (version strings, CHANGELOG, NOTICE/LICENSE, KEYS) are reviewed in the promotion PR to `v0-9-stable`, which needs a PMC approval |
+| `v0-9-test` | The `0.9` line's integration branch: cherry-picks from `main`, release preparation | Release Manager or any committer: the backport sync PR (fast-forwarded), or a label-driven backport PR | No PR review required: cherry-picks were reviewed on `main`; release-preparation commits made only here (version strings, CHANGELOG, NOTICE/LICENSE, KEYS) are reviewed in the promotion PR to `v0-9-stable`, which needs a PMC approval |
 | `v0-9-stable` | What the `0.9` release candidates and releases are tagged from | Only through a promotion PR from `v0-9-test` | **RTC**: one PMC approval besides the Release Manager, CI and release checks green |
 
 Branch names follow Airflow's `vX-Y-test` / `vX-Y-stable` convention.
@@ -178,7 +178,7 @@ Rulesets in `.asf.yaml` enforce these rules wherever GitHub can express them; th
 **Development branches** (no force-push, no deletion):
 
 - `main` moves when PRs are merged; each needs one committer approval besides the author's.
-- `vX-Y-test` moves through backport PRs (the `backport-to-vX-Y-test` label or a manual cherry-pick PR), or by a fast-forward over a batch of cherry-picks. No PR review is required.
+- `vX-Y-test` moves through the backport sync PR (the milestone and the `release-backport-sync` skill, landed by a fast-forward to its head) or, for a change that cannot wait, a backport PR (the `backport-to-vX-Y-test` label or a manual cherry-pick PR). No PR review is required.
 - `vX-Y-stable` moves only through a promotion PR from `vX-Y-test`, approved by a PMC member other than the acting Release Manager, then fast-forwarded.
 
 **Release refs** (moved only by Release Managers, and only after a successful vote):
@@ -330,7 +330,7 @@ The site lives in `apache/magpie-site`, so the build changes happen there.
 ### 1. Normal development
 
 - All work goes to `main` through PRs; each needs one committer approval and green CI.
-- A PR that should also ship in the next patch release of a supported line gets the `backport-to-v0-9-test` label and the next patch milestone (`0.9.1`).
+- A PR that should also ship in the next patch release of a supported line gets the next patch milestone (`0.9.1`), and the backport sync brings it over; the `backport-to-v0-9-test` label is for a change that cannot wait.
 - `dev.magpie.apache.org` rebuilds from `main`; `magpie.apache.org` does not change.
 
 ### 2. Cutting the line (feature freeze)
