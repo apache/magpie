@@ -423,6 +423,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "issue-list-with-bodies", "issue-search", "issue-view",
                            # Step B: the fix-already-public / fixed-since-the-scan check.
                            "repo-pr-search", "pr-view", "pr-diff", "compare",
+                           # Step B: the open-work check's upstream issues.
+                           "repo-issue-search", "repo-issue-view",
                            # Step B: the release check's upstream release tags.
                            "tags", "release-list",
                            # Step F: a finding's candidate patches, on its new tracker.
