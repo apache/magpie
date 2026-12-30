@@ -4170,14 +4170,44 @@ def _checkout_dirs(cwd: str) -> list[str]:
     return [str(top)]
 
 
+# The project directory the harness names, which the launch directory need not be in.
+_named_project: str | None = None
+
+
+def set_project_dir(path: str | None) -> None:
+    """Record the project directory the harness names, for :func:`find_program`; its adapter calls this."""
+    global _named_project
+    _named_project = path if path and os.path.isabs(path) else None
+
+
+def _skipped_dirs(cwd: str | None) -> list[Path]:
+    """Where no program is taken from: the project, the checkout holding ``cwd``, and caches."""
+    caches = [os.path.expanduser("~/.cache"), os.environ.get("XDG_CACHE_HOME")]
+    checkouts = [
+        *_project_dirs(),
+        *(top for start in (_named_project, cwd) if start for top in _checkout_dirs(start)),
+    ]
+    return [*map(Path, checkouts), *(Path(os.path.realpath(cache)) for cache in caches if cache)]
+
+
+def _program_path(cwd: str | None) -> str:
+    """``PATH`` without relative entries and those in :func:`_skipped_dirs`, for the programs a child starts."""
+    skipped = _skipped_dirs(cwd)
+    kept = [
+        entry
+        for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
+        if os.path.isabs(entry)
+        and not any(Path(os.path.realpath(entry)).is_relative_to(directory) for directory in skipped)
+    ]
+    return os.pathsep.join(kept) or os.defpath
+
+
 def find_program(name: str, cwd: str | None = None) -> str | None:
     """The first ``name`` on ``PATH`` that is not a file of the project or a cache, or None.
 
     ``PATH`` can hold directories of the project (a virtualenv, ``node_modules/.bin``)
     and the guard runs outside the sandbox. ``cwd`` names another checkout it is run for."""
-    caches = [os.path.expanduser("~/.cache"), os.environ.get("XDG_CACHE_HOME")]
-    checkouts = [*_project_dirs(), *(_checkout_dirs(cwd) if cwd else [])]
-    skipped = [*map(Path, checkouts), *(Path(os.path.realpath(cache)) for cache in caches if cache)]
+    skipped = _skipped_dirs(cwd)
     for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
         found = shutil.which(name, path=entry) if os.path.isabs(entry) else None
         if found is None:
@@ -4191,14 +4221,18 @@ def find_program(name: str, cwd: str | None = None) -> str | None:
 def _run(args: list[str], cwd: str | None = None) -> str | None:
     """Run a subprocess, returning stripped stdout, or None on any failure.
 
-    The program is found with :func:`find_program`.
+    The program is found with :func:`find_program`, and gets :func:`_program_path`
+    as its ``PATH`` (``gh`` starts ``git``, and ``git`` starts ``ssh``).
+    ``git --list-cmds`` keeps the whole ``PATH``: it only lists the programs there.
 
     A `git` command runs with `_GIT_SAFE_CONFIG` and `_GIT_SAFE_ENV`, so no
     program named in the repository's own config runs."""
-    env = None
+    env = dict(os.environ)
+    if not "".join(args[1:2]).startswith("--list-cmds="):
+        env["PATH"] = _program_path(cwd)
     if args[:1] == ["git"]:
         args = ["git", *_GIT_SAFE_CONFIG, *args[1:]]
-        env = {**os.environ, **_GIT_SAFE_ENV}
+        env |= _GIT_SAFE_ENV
     program = find_program(args[0], cwd)
     if program is None:
         return None
