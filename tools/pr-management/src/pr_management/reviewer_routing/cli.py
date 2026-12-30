@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config as core_config
+from .. import model
 from ..code_review import codeowners
 from . import roster, score
 
@@ -123,10 +124,6 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-#: The repository paths vetted-ops' `commits-by-path` accepts.
-_READABLE_PATH = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}")
-
-
 def _path_name(index: int) -> str:
     return f"routing-commits-{index}.txt"
 
@@ -159,7 +156,7 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
     familiarity: dict[str, set[str]] = {}
     skipped = 0
     for index, path in enumerate(paths):
-        if not _READABLE_PATH.fullmatch(path):
+        if not model.READABLE_PATH.fullmatch(path):
             skipped += 1
             continue
         commits = saved / _path_name(index)

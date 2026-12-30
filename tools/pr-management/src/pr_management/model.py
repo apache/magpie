@@ -25,6 +25,7 @@ so the rules never index raw JSON.
 
 import datetime as dt
 import json
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +33,8 @@ from typing import Any
 
 COLLABORATOR_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 FIRST_TIME_ASSOCIATIONS = frozenset({"FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER"})
+#: The repository paths vetted-ops' path reads accept; a `needs` entry names no other path.
+READABLE_PATH = re.compile(r"[A-Za-z0-9._][A-Za-z0-9._/-]{0,300}")
 
 
 def parse_time(value: str | None) -> dt.datetime | None:

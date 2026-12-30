@@ -729,8 +729,8 @@ def _reviewers(args: argparse.Namespace, cfg: config.Config) -> dict[str, Any]:
     top = [str(f.get("path")) for f in detail[:3]] or list(pr.files[:3])
     path_commits = {}
     for path in top:
-        if path.startswith("."):
-            continue  # the path validator refuses a leading dot
+        if path.startswith(".") or not model.READABLE_PATH.fullmatch(path):
+            continue  # the path validator refuses it
         saved_commits = data.load_json(_file(saved, f"path-commits-{data.slug(path)}.json"))
         if saved_commits is None:
             needs.append(

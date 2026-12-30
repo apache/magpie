@@ -47,7 +47,6 @@ disabled.
 """
 
 import datetime as dt
-import json
 import os
 import re
 import statistics
@@ -59,7 +58,7 @@ from collections import defaultdict
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, "src"))
 
-from private_files import cache_root, private_dir, write_text  # noqa: E402
+from private_files import cache_root, private_dir, read_json, read_numbered, read_text, write_text  # noqa: E402
 
 from security_tracker_stats_dashboard.core import (  # noqa: E402
     _minimal_yaml_load,
@@ -191,12 +190,9 @@ for c in CATEGORIES_CFG:
 
 # --- Cache load -----------------------------------------------------
 
-with open(f"{ROOT}/issues.json") as f:
-    all_issues = json.load(f)
-with open(f"{ROOT}/roster.txt") as f:
-    roster = {ln.strip() for ln in f if ln.strip()}
-with open(f"{ROOT}/issue_extra.json") as f:
-    issue_extra = json.load(f)
+all_issues = read_json(f"{ROOT}/issues.json")
+roster = {ln.strip() for ln in read_text(f"{ROOT}/roster.txt").splitlines() if ln.strip()}
+issue_extra = read_numbered(f"{ROOT}/issue_extra.json")
 
 
 def _issue_label_names(issue):
@@ -220,8 +216,7 @@ prs_cache = {}
 if UPSTREAM_REPO:
     prs_path = f"{ROOT}/prs.json"
     if os.path.exists(prs_path):
-        with open(prs_path) as f:
-            prs_cache = json.load(f)
+        prs_cache = read_numbered(prs_path)
 
 NOW = dt.datetime.now(dt.UTC)
 
@@ -357,8 +352,7 @@ events_by_n = {}
 for n in issues_by_n:
     p = f"{ROOT}/events/{n}.json"
     if os.path.exists(p) and os.path.getsize(p) > 0:
-        with open(p) as f:
-            events_by_n[n] = json.load(f)
+        events_by_n[n] = read_json(p)
     else:
         events_by_n[n] = []
 

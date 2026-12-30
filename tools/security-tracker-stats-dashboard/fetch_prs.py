@@ -30,7 +30,7 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from private_files import cache_root, private_dir, write_text
+from private_files import cache_root, private_dir, read_numbered, write_text
 
 ROOT = cache_root()
 UPSTREAM = os.environ.get("TRACKER_STATS_UPSTREAM_REPO", "apache/airflow")
@@ -43,8 +43,7 @@ OUT = f"{ROOT}/prs.json"
 
 private_dir(ROOT)
 
-with open(EXTRA) as f:
-    extra = json.load(f)
+extra = read_numbered(EXTRA)
 
 PR_PAT = re.compile(
     rf"{re.escape(UPSTREAM)}#(\d+)|https://github\.com/{re.escape(UPSTREAM)}/pull/(\d+)",
@@ -84,8 +83,7 @@ print(f"unique {UPSTREAM} PRs to fetch: {len(all_prs)}")
 # Resume support
 cache = {}
 if os.path.exists(OUT):
-    with open(OUT) as f:
-        cache = json.load(f)
+    cache = read_numbered(OUT)
     print(f"resume: {len(cache)} cached")
 
 todo = [n for n in all_prs if str(n) not in cache]

@@ -148,7 +148,7 @@ Every command prints one JSON object; rendered text is in its `text` field.
 
 | Command | Prints |
 |---|---|
-| `parse <file> --upstream U` | `findings[]` (`index`, `title`, `tracker_title`, `severity`, `category`, `repository`, `branch`, `date_created`, the section payloads, `has_*`, `warnings`), `warnings`, `total_findings`; exit `2` with `not-a-findings-file` without a `# ` heading, a `**Severity:**` line or a pair. |
+| `parse <file> --upstream U` | `findings[]` (`index`, `title`, `tracker_title`, `severity`, `category`, `repository`, `branch`, `date_created`, the section payloads, `has_*`, `warnings`), `warnings`, `total_findings`, `basename` (the file name without `.md`, every run of characters outside `A-Za-z0-9._-` replaced by `-`); exit `2` with `not-a-findings-file` without a `# ` heading, a `**Severity:**` line or a pair. |
 | `keyword --file F [--tracker T]` | `cleaned`, `empty` and the single-quoted `search_command`. |
 | `render-body --input F` | The body `text`: each section defanged markdown, or an inert block with `description_format: inert` (exit `2` on a stray line break or a body `verify` refuses), the field mapping, the Recommended-fix `<details>`; `sanitised_fields`, `fields_ok`, `reporter_credit_is_bot`, `bare_refs`. |
 | `render-rollup --input F --k K --n N` | `label`, `label_shell`, `text`. |
