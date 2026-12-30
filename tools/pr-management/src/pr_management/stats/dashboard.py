@@ -1422,7 +1422,10 @@ def render_hero_rows(hero, health, *, coverage=None):
         },
         {
             "big": str(hero["ai_triaged"]),
-            "sub": f"{pct(hero['ai_triaged'], hero['qc_triaged'])}% of Quality-Criteria-triaged",
+            "sub": (
+                f"AI-assisted · {pct(hero['ai_triaged'], hero['qc_triaged'])}% of marked open non-bot PRs "
+                f"({hero['qc_triaged']} total)"
+            ),
             "colour": C_GREY,
         },
         {

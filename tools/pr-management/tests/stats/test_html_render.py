@@ -87,6 +87,7 @@ def test_hero_rows_show_counts():
     out = dashboard.render_hero_rows(hero, health, coverage={"defacto": 4, "qc_triaged": 3})
     assert '>4</div><div class="sub">20.0% of contributor non-drafts (engaged, no marker)' in out
     assert '>3</div><div class="sub">15.0% of contributor non-drafts (Quality Criteria marker)' in out
+    assert '>6</div><div class="sub">AI-assisted · 60.0% of marked open non-bot PRs (10 total)' in out
     assert "42" in out
     assert "✅ Healthy" in out
     assert "Backlog state" in out
@@ -94,6 +95,7 @@ def test_hero_rows_show_counts():
 
 def test_triage_cards_count_only_non_draft_contributor_prs():
     ctx = make_ctx()
+    ai_marker = f"{ctx['triage_marker']}\n{ctx['ai_footer']}"
     prs = [
         make_pr(1, comments=[comment("Reviewed")]),
         make_pr(2, comments=[comment(ctx["triage_marker"])]),
@@ -101,22 +103,27 @@ def test_triage_cards_count_only_non_draft_contributor_prs():
         make_pr(4, is_draft=True, comments=[comment("Reviewed")]),
         make_pr(5),
         make_pr(6, comments=[comment("Reviewed")]),
-        make_pr(7, assoc="MEMBER", comments=[comment(ctx["triage_marker"])]),
-        make_pr(8, is_draft=True, comments=[comment(ctx["triage_marker"])]),
-        make_pr(9, author="dependabot", comments=[comment("Reviewed")]),
+        make_pr(7, assoc="MEMBER", comments=[comment(ai_marker)]),
+        make_pr(8, is_draft=True, comments=[comment(ai_marker)]),
+        make_pr(9, author="dependabot", comments=[comment(ai_marker)]),
     ]
-    result = dashboard.assemble(ctx, classify_all(prs, ctx), [], {}, {})
+    classified = classify_all(prs, ctx)
+    result = dashboard.assemble(ctx, classified, [], {}, {})
 
     assert '>2</div><div class="sub">50.0% of contributor non-drafts (engaged, no marker)' in result["html"]
     assert (
         '>1</div><div class="sub">25.0% of contributor non-drafts (Quality Criteria marker)' in result["html"]
     )
 
+    assert (
+        '>2</div><div class="sub">AI-assisted · 66.7% of marked open non-bot PRs (3 total)' in result["html"]
+    )
+
     summary = "8 open · 3 triaged (37.5%)"
     assert summary in result["html"]
     assert summary in build.render_markdown(result, ctx)
     assert result["intermediates"]["engaged_count"] == 8
-    assert result["intermediates"]["hero"] == dashboard.compute_hero_counts(prs, ctx["now"])
+    assert result["intermediates"]["hero"] == dashboard.compute_hero_counts(classified, ctx["now"])
     assert "contributor_coverage" not in result["intermediates"]["hero"]
     assert result["intermediates"]["hero"]["qc_triaged"] == 3
     assert result["intermediates"]["hero"]["defacto"] == 4
