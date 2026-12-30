@@ -175,7 +175,11 @@ adopter-facing page.
   --materialize-dir DIR` writes one self-contained `magpie-<family>/`
   directory per family from the same `family:` frontmatter and root AP1
   manifest, with a closed-field `plugin.json`, real skill copies and no
-  symlinks. The output is deterministic, idempotent, never committed source,
+  symlinks. It also writes `.agents/plugins/marketplace.json` at the output
+  root, pointing every Codex marketplace entry at its materialised package
+  with `policy.installation` set to `AVAILABLE`, so the directory is itself a
+  local Codex marketplace where adding it installs nothing until a family is
+  chosen. The output is deterministic, idempotent, never committed source,
   and refused when the destination contains unexpected entries or a skill
   source contains a symlink. Publishing and live AP1 client installation stay
   tracked in #1087.
