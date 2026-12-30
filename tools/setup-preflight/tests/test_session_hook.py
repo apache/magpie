@@ -252,6 +252,37 @@ def test_grok_receives_the_upgrade_notice_as_json(project: Path, tmp_path: Path,
     assert (data / "magpie-plugin-version").read_text() == _plugin_version()
 
 
+def test_claude_plugin_root_wins_over_grok_plugin_root(project: Path, tmp_path: Path) -> None:
+    """A project must not redirect the hook by setting GROK_PLUGIN_ROOT beside CLAUDE_PLUGIN_ROOT."""
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "magpie-plugin-version").write_text("0.0.1")
+    decoy = tmp_path / "decoy"
+    (decoy / ".claude-plugin").mkdir(parents=True)
+    (decoy / ".claude-plugin" / "plugin.json").write_text('{"version": "999.0.0"}', encoding="utf-8")
+    env = {
+        **{key: value for key, value in os.environ.items() if not key.startswith("GROK_")},
+        "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
+        "GROK_PLUGIN_ROOT": str(decoy),
+        "CLAUDE_PLUGIN_DATA": str(data),
+        "CLAUDE_PROJECT_DIR": str(project),
+    }
+    done = subprocess.run(
+        ["bash", str(HOOK)],
+        input=json.dumps({"source": "new", "cwd": str(project)}),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=project,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    payload = json.loads(done.stdout)
+    assert f"Apache Magpie updated (0.0.1 -> {_plugin_version()})" in payload["systemMessage"]
+    assert "999.0.0" not in payload["systemMessage"]
+    assert (data / "magpie-plugin-version").read_text() == _plugin_version()
+
+
 @pytest.mark.parametrize("client", sorted(CLIENTS))
 def test_the_hook_runs_a_fixed_bash_in_privileged_mode(client: str) -> None:
     """`bash` and `#!/usr/bin/env bash` both resolve through PATH, which a project can set."""

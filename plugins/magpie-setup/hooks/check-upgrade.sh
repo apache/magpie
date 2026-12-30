@@ -62,7 +62,7 @@ fi
 # names) *and* the `CLAUDE_*` pair for compatibility; Grok exports its own
 # `GROK_PLUGIN_ROOT` and reads Claude-compatible plugins. There is no
 # `CODEX_PLUGIN_ROOT`.
-root="${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-.}}}"
+root="${CLAUDE_PLUGIN_ROOT:-${GROK_PLUGIN_ROOT:-${PLUGIN_ROOT:-.}}}"
 
 # The final fallback is the XDG state dir — never a path inside `$root`, which
 # for a `marketplace add` install (or this repo's own local marketplace) is a
