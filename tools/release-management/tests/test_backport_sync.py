@@ -96,3 +96,9 @@ def test_cli_prints_the_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str])
 def test_full_uppercase_trailer_sha_matches() -> None:
     body = f"(cherry picked from commit {SHA.upper()})\n"
     assert on_branch(pr(1), [commit("unrelated", body)]) is not None
+
+
+def test_a_revert_does_not_mark_the_reverted_pr() -> None:
+    commits = [commit('Revert "fix x (#3549)" (#3600)')]
+    assert on_branch(pr(3549), commits) is None
+    assert on_branch(pr(3600), commits) is not None

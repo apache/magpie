@@ -270,7 +270,10 @@ github:
     # rule, and only this one: it sits alone in its ruleset because a bypass
     # covers every rule of a ruleset, and force pushes and deletion stay
     # blocked by "Release branch protection". Every bypass is recorded in the
-    # repository's rule insights. Squash is the only merge method, for the
+    # repository's rule insights. By convention the bypass is used only to
+    # fast-forward the branch to a sync PR's head whose required checks are
+    # green (`git-fast-forward-pr`); never push other commits to `vX-Y-test`
+    # directly. Squash is the only merge method, for the
     # label-driven backport PR, as `enabled_merge_buttons` above already makes
     # it for every branch; pinning it here keeps the release lines
     # squash-only whatever happens to that setting. Raw payload, because the

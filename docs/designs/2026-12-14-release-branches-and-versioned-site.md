@@ -108,7 +108,7 @@ Every RC tag, and so every voted release, is a commit on `v0-9-stable`.
 Promotion is a pull request from `v0-9-test` into `v0-9-stable` for review and checks, and is completed by **fast-forwarding** `v0-9-stable` to the PR's head: `git push upstream v0-9-test:v0-9-stable` by the Release Manager after approval, which GitHub records as merging the PR.
 `v0-9-stable` therefore holds exactly the commits reviewed on `v0-9-test`, with no merge or squash commits, and the next promotion always fast-forwards from the last one.
 The merge buttons are never used for promotion, so the repository stays squash-only: `main` keeps `required_linear_history`, and the `v*-test` and `v*-stable` rulesets set it too, with `non_fast_forward` blocking anything but a fast-forward.
-A ruleset that requires a pull request rejects every direct push, the fast-forward included, so the `v*-stable` pull-request rule sits in a ruleset of its own that committers (the Write role) may bypass; force pushes and deletion stay blocked, with no bypass, in another ([`.asf.yaml`](../../.asf.yaml)).
+A ruleset that requires a pull request rejects every direct push, the fast-forward included, so the `v*-stable` pull-request rule sits in a ruleset of its own that committers (the Write role) may bypass, and so does the `v*-test` one, for the fast-forward that lands a backport sync PR; force pushes and deletion stay blocked, with no bypass, in another ([`.asf.yaml`](../../.asf.yaml)).
 Nothing is ever committed to `v0-9-stable` except by promotion, so the fast-forward always applies.
 
 ### Install refs for adopters

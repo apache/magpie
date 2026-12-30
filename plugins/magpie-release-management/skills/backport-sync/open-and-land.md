@@ -12,7 +12,8 @@ the command lines and refusals are in [`vetted-git-publish.md`](vetted-git-publi
 1. **Draft the title and body.**
    Title: `[<branch>] Backport <milestone> changes from <default-branch>`.
    Write the body to `<scratch>/backport-sync-pr.md`:
-   - **Merge by fast-forward only.** Never squash or merge-commit this PR: either rewrites every picked commit. A committer lands it with `git-fast-forward-pr` once CI is green.
+   - **Merge by fast-forward only.** Never squash or merge-commit this PR: either rewrites every picked commit.
+     A committer lands it with `git-fast-forward-pr` once CI is green.
    - **What is in:** each PR, as `#<N> <title>`, in pick order, with the commit it became.
    - **What is left out, and why:** already on the branch, needs code only `<default-branch>` has, or the user's call.
    - **Prerequisites and fixes added:** each, with its reason.
@@ -150,7 +151,8 @@ reviewers reported each, and every entry in `warnings` verbatim.
    then it pushes `<pushed-sha>` to `<branch>`, and GitHub marks the PR merged.
    A refusal names the check, commit or path: report it as written.
    An unsigned commit in the range refuses on purpose: stop, tell the user to enable commit signing in their git configuration,
-   then rebuild the sync branch ([Step 3](build.md#step-3--build-the-branch)) and push it again. No other route lands the PR.
+   then rebuild the sync branch ([Step 3](build.md#step-3--build-the-branch)) and push it again.
+   No other route lands the PR.
 3. **Close the replaced backport PRs.** For each open `[<branch>]` backport PR the Step 5 rule matched, draft the comment, for example:
 
    > This change reached `<branch>` in the backport sync #<sync-N>, which brought the `<milestone>` milestone over.

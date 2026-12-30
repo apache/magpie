@@ -42,8 +42,13 @@ Each is one call the user confirms; the reads (`vetted-op-read`) change nothing 
 **A refusal for the policy itself** — `not permitted to run`, a value outside `[values]`, a base outside `fast_forward_bases` — stops the run:
 name the line the policy lacks (the `release-backport-sync` grant in `[callers]`, the value, the glob) for a reviewed PR to the policy.
 Never edit the policy, and never retry with another skill's `--caller`.
+**"Touch now"** goes before a signing call when [the signing probe](../../../../docs/setup/secure-agent-setup.md#agent-side-never-blind-run-a-signing-commit) says the user's key needs a touch.
 A milestone write that exits `5` follows [`unlisted-value-ask.md`](unlisted-value-ask.md).
 `git-pr-create` is not used: it opens a PR only against the policy's `pr_base`, so the sync PR opens with `gh pr create --web` ([Step 5](open-and-land.md#step-5--open-the-pr)).
+
+The block's **Fallback** paragraph below does not apply to this skill.
+No `[git]` values, no approved policy, or a refusal of the caller stops the run.
+The skill never hands over `git`, push or fast-forward commands; opening the PR is the one step that uses `gh pr create --web`.
 
 <!-- BEGIN MAGPIE BLOCK: vetted-git-publish — generated from tools/dev/blocks/vetted-git-publish.md -->
 

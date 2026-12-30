@@ -8,7 +8,7 @@ Resolved and confirmed with the user: branch `v9-2-test`, milestone `9.2.0`, `<d
 `vetted-op-read --caller release-backport-sync --save backport-sync-prs.json pr-list-milestone 9.2.0 main` printed:
 
 ```json
-{"saved": "<workspace>/saved/backport-sync-prs.json", "count": 3}
+{"saved": "<workspace>/saved/backport-sync-prs.json", "bytes": 1184}
 ```
 
 `release-management backport-sync candidates --prs <workspace>/saved/backport-sync-prs.json --branch-log <scratch>/backport-sync-branch.log` printed:

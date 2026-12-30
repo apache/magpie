@@ -45,11 +45,25 @@ class SyncPlan:
     already: tuple[tuple[int, str], ...]
 
 
+def _own_subject(subject: str) -> str:
+    """The subject without the quoted subject a `Revert "…"` commit names.
+
+    A revert's subject carries the reverted change's `(#N)`, which must not
+    mark that change as on the branch; the revert PR's own trailing `(#R)` stays.
+    """
+    prefix = 'Revert "'
+    if subject.startswith(prefix):
+        end = subject.rfind('"')
+        if end >= len(prefix):
+            return subject[end + 1 :]
+    return subject
+
+
 def on_branch(pr: MergedPr, commits: Sequence[BranchCommit]) -> str | None:
     """Why the PR is already on the branch, or `None` when it is not."""
     merge_sha = pr.merge_sha.lower()
     for c in commits:
-        if any(int(n) == pr.number for n in _SUBJECT_NUMBER.findall(c.subject)):
+        if any(int(n) == pr.number for n in _SUBJECT_NUMBER.findall(_own_subject(c.subject))):
             return f"subject (#{pr.number}) in {c.sha[:7]}"
         if merge_sha and any(merge_sha.startswith(t.lower()) for t in _TRAILER.findall(c.body)):
             return f"cherry-picked as {c.sha[:7]}"

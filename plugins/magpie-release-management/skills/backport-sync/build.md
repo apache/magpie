@@ -15,7 +15,8 @@ the command lines and what each refuses are in [`vetted-git-publish.md`](vetted-
    `git-worktree-add <checkout> <worktree-root>/backport-sync-<milestone> backport-sync-<milestone> <tip-sha>`.
    `git-worktree-add` accepts the tip of a `fast_forward_bases` branch even though its harness files differ from `<default-branch>`'s.
 2. **Pick each change in merge order**, prerequisites before the change that needs them.
-   For each, read the branch's current full SHA (`git -C <worktree> rev-parse HEAD`), say **"Touch now"** when the user's key needs a touch, then
+   For each, read the branch's current full SHA (`git -C <worktree> rev-parse HEAD`), say **"Touch now"** when the user's key needs a touch
+   ([the signing probe](../../../../docs/setup/secure-agent-setup.md#agent-side-never-blind-run-a-signing-commit) decides), then
    `git-backport-pick <worktree> <merge-sha> <expected-sha>`.
    It replays the squash-merge commit with `git cherry-pick -x`, keeps its author, and signs the new commit.
    A change the branch already has is reported, not picked: record it as left out (*already on the branch*) and carry on.

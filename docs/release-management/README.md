@@ -102,7 +102,7 @@ eval suite:
 | [`release-announce-draft`](../../plugins/magpie-release-management/skills/announce-draft/SKILL.md) | #512 | 11 |
 | [`release-archive-sweep`](../../plugins/magpie-release-management/skills/archive-sweep/SKILL.md) | #551 | 12 |
 | [`release-audit-report`](../../plugins/magpie-release-management/skills/audit-report/SKILL.md) | #552 | 13 |
-| [`release-backport-sync`](../../plugins/magpie-release-management/skills/backport-sync/SKILL.md) | the backport-sync design | before 1 |
+| [`release-backport-sync`](../../plugins/magpie-release-management/skills/backport-sync/SKILL.md) | [the backport-sync design](../designs/2026-12-28-backport-sync.md) | before 1 |
 
 Every skill is flagged `experimental` and tracked in
 [`docs/modes.md`](../modes.md).

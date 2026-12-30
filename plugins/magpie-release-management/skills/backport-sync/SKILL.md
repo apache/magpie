@@ -220,10 +220,11 @@ Local modifications go in the override file; framework changes go via PR to `apa
 - **The operator's git values.** `~/.config/apache-magpie/vetted-ops/operator-git.toml` names `<checkout>`, the fork and a `worktree_roots` directory;
   `vetted-op-git policy` prints the effective values.
 - **Signed commits.** The sync needs the user's git to sign commits: `git-fast-forward-pr` takes only commits signed by a key the user trusts, on purpose.
-  Check it before Step 1 with `git config --get commit.gpgsign` (it must print `true`) and `git config --get user.signingkey` (it must print a key).
+  Check it before Step 1 with `git config --get commit.gpgsign` (it must print `true`); the signature check in `git-fast-forward-pr` is what enforces it.
   When it does not, stop: tell the user to enable commit signing in their git configuration, and start the run again once it is on.
 - **Hardware key.** With a key that needs a touch, every `git-backport-pick` and `git-commit` signs:
   say **"Touch now"** to the user right before each of those calls, or it waits on a prompt they cannot see.
+  [The signing probe](../../../../docs/setup/secure-agent-setup.md#agent-side-never-blind-run-a-signing-commit) decides whether a touch is needed.
 
 **Run every vetted operation from `<checkout>`'s own directory**, with a separate `cd <checkout>` call first,
 and pass the sync's worktree as the path argument.
@@ -288,6 +289,7 @@ Read each file when its step starts.
 | Symptom | Likely cause | Remediation |
 |---|---|---|
 | `not permitted to run` | The policy does not grant `release-backport-sync` the operation | Name the `[callers]` grant to add; stop |
+| `no [git] values for <repository>`, or no approved policy | `operator-git.toml` lacks the `["<repository>"]` table, or the policy is not approved | Name the missing `operator-git.toml` table or the approval; stop |
 | Milestone refused | `<milestone>` not in `[values] milestones` / `milestones_patterns` | Name the value to add; stop |
 | `git-worktree-add` or `git-fast-forward-pr` refuses the base | `<branch>` matches no `[git] fast_forward_bases` glob | Name the glob to add; stop |
 | An operation refuses on the policy from inside the worktree | Run from `<worktree>`, whose policy copy is older | `cd <checkout>` and run it again |
