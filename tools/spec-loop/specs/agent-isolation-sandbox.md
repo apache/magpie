@@ -440,8 +440,12 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, as is one with a quote or an
   escaped substitution inside an expansion or arithmetic that shells read
   differently (#3502),
-  or a word after a `}` that ends a group in zsh only, and so is a command that
-  parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
+  a command substitution in quoted text is checked like any other command where a shell may evaluate that text again: inside a subscript or a compound assignment in the text, and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1`, zsh's `promptsubst` and `${(e)x}`), sets `BASH_ENV` or `ENV`, puts a variable in a subscript or gives a shell text with a variable in it;
+  a command in the value of `PROMPT_COMMAND`, or of zsh's `functions` and `aliases`, is checked whether it is assigned, read, set from a heredoc or given a prompt, and other quoted text stays plain text (#3520, #3559, #3618);
+  or a word after a `}` that ends a group in zsh only,
+  and on a line that names `git` or `gh`, or holds an expansion or a glob, a word such as `case`, `if` or `fi`, or a `{`, right after a redirection, an array or a zsh pattern is refused, as is a word after a redirection whose quoted target is empty or starts like an operator (`>'' cmd`), text written right after an array, a newline or separator before the `)` of a `case` pattern, and a `case` pattern that opens with `(` behind `time {`, `coproc {` or `function f {`, since bash, zsh and dash read these differently (#3620, #3623, #3636),
+  and so is a command that
+  parses but whose name is not literal (letters, digits, spaces, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes
   which of its words are redirections, those written with an unquoted
