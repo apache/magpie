@@ -62,7 +62,7 @@ extension point = a documented, labelled slot with a tracking issue.
 | Security cross-ref | [`tools/osv`](../../tools/osv/), [`tools/ghsa`](../../tools/ghsa/) | — |
 | [`tools/typed-decision`](../../tools/typed-decision/) | TypeSafe Jev API, in-tree local provider (Ollama / llama.cpp / vLLM) ([#1431](https://github.com/apache/magpie/issues/1431)) | — |
 | [`tools/people`](../../tools/people/) | [`github`](../../tools/github/), [`jira`](../../tools/jira/) (profile lookup) | GitLab, Forgejo, Bitbucket |
-| [`tools/tracker`](../../tools/tracker/) (activity queries) | [`github`](../../tools/github/), [`jira`](../../tools/jira/) | GitLab, Forgejo, Bitbucket |
+| [`tools/tracker`](../../tools/tracker/) (activity queries) | [`github`](../../tools/github/), [`jira`](../../tools/jira/), [`forgejo`](../../tools/forgejo/issue-activity.md) (REST recipes) | GitLab, Bitbucket |
 
 ## In-tree organizations
 

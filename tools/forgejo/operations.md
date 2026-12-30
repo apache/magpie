@@ -11,6 +11,7 @@
   - [Collaborator lookup (security-team roster)](#collaborator-lookup-security-team-roster)
   - [Issues](#issues)
     - [Read](#read)
+    - [Contributor activity (read-only)](#contributor-activity-read-only)
     - [Create](#create)
     - [Edit — labels](#edit--labels)
     - [Edit — assignees](#edit--assignees)
@@ -108,6 +109,11 @@ When reading issue comments, you can use the REST API:
 curl -fsS -H "Authorization: token $TEA_TOKEN" \
   "$FORGEJO_HOST/api/v1/repos/<tracker>/issues/<N>/comments" | jq .
 ```
+
+### Contributor activity (read-only)
+
+Use the [tracker activity recipes](issue-activity.md) for `list_created`, `first_reply`, `list_filed`, `list_triaged` and `list_commented`.
+They query the project's general issue tracker, which may differ from the security tracker above.
 
 ### Create
 

@@ -434,7 +434,11 @@ by swapping the adapter, not the skill.
   resolves to `tea pr merge`.
   The project board is documented as unsupported / no-op, since
   Forgejo/Gitea expose no REST card/column management.
-  There is no local package and no test suite.
+  `issue-activity.md` supplies read-only tracker recipes and an offline
+  jq check for `list_created`, `first_reply`, `list_filed`, `list_triaged`
+  and `list_commented`.
+  The recipes page through issues and repository comments, select by
+  creation time and use the project roster for maintainer replies.
 - `tools/sourcehut/` — SourceHut (sr.ht) forge bridge: ticket tracking
   (`todo.sr.ht`), mailing-list patchset review (`lists.sr.ht`), CI build
   status (`builds.sr.ht`), and repository reads (`git.sr.ht`/`hg.sr.ht`)
@@ -720,9 +724,9 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
   approved-LLM/privacy gate before model use.
   <!-- gap-closes-when: none (narrative) -->
 - **Forgejo adapter is doc-only and partial.** `tools/forgejo/` is a set
-  of `tea` / REST recipes with no package or tests and no adopter pilot;
-  the project-board capability is a no-op, and full coverage remains part
-  of #310.
+  of `tea` / REST recipes with an offline activity check.
+  A local package and adopter pilot are still outstanding.
+  Project boards are a no-op and full coverage remains part of #310.
   <!-- gap-closes-when: path-exists:tools/forgejo/pyproject.toml -->
 - **Mailman 3 backend reads only.** It covers no drafts or sent mail, and
   the `hyperkitty` placeholder of the separate `mail-archive` contract
