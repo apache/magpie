@@ -1138,7 +1138,7 @@ class TestStaging:
         mv = fake_bin / "mv"
         real = shutil.which("mv")
         mv.write_text(
-            f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{log}"\nexec "{real}" "$@"\n'
+            f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{log}"\nexec "{real}" "$@"\n'
         )
         mv.chmod(0o755)
         result = _run(
@@ -1150,9 +1150,50 @@ class TestStaging:
         )
         assert result.returncode == 0
         assert "updated" in result.stderr
-        assert Path(log.read_text().strip()).is_relative_to(home / ".claude")
+        staged = [
+            Path(arg)
+            for arg in log.read_text().splitlines()
+            if arg.startswith(f"{home / '.claude'}/")
+        ]
+        assert len(staged) == 1
+        assert staged[0].suffix != ".json"
         assert list((home / ".claude").iterdir()) == []
         assert (repo / ".claude" / "settings.local.json").stat().st_mode & 0o777 == 0o600
+
+    @pytest.mark.parametrize("seeded", [True, False])
+    def test_a_link_put_in_place_before_the_rename_is_replaced_not_followed(
+        self, tmp_path: Path, seeded: bool
+    ) -> None:
+        """An `mv` that swaps the file for a link to `~/.claude` just before the rename."""
+        repo = _make_git_repo(tmp_path)
+        (repo / ".claude").mkdir(exist_ok=True)
+        settings = repo / ".claude" / "settings.local.json"
+        if seeded:
+            _seed_settings(repo)
+        claude = tmp_path / "home" / ".claude"
+        claude.mkdir(parents=True)
+        user_settings = claude / "settings.json"
+        user_settings.write_text('{"mine": true}\n')
+        fake_bin = tmp_path / "swapping_mv_bin"
+        fake_bin.mkdir()
+        mv = fake_bin / "mv"
+        real = shutil.which("mv")
+        mv.write_text(
+            f'#!/bin/sh\nrm -f "{settings}"\nln -s "{claude}" "{settings}"\nexec "{real}" "$@"\n'
+        )
+        mv.chmod(0o755)
+        result = _run(
+            repo,
+            extra_env={
+                "HOME": str(tmp_path / "home"),
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        assert user_settings.read_text() == '{"mine": true}\n'
+        assert [p.name for p in claude.iterdir()] == ["settings.json"]
+        assert not settings.is_symlink()
+        assert str(repo) in settings.read_text()
 
     def test_an_unwritable_home_leaves_the_file_untouched(self, tmp_path: Path) -> None:
         repo = _make_git_repo(tmp_path)
