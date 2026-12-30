@@ -676,7 +676,7 @@ signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
 autostash, `updateRefs`, editors and hooks pinned off; a conflict names the
 paths and goes back to the commit checked before the start, never through
-`--abort`, and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
+`--abort`, and compares the harness files that going back wrote with the branch tip's verified entries, as after any other command (#3521), and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
 non-protected topic branch at the caller's expected SHA, to finish a
 conflicting rebase commit by commit; when the user signs, the commit must
 already carry their signature; a conflict is undone as for `git-rebase`, and a
@@ -934,6 +934,8 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - AWS: the dedicated credentials file is absent or empty, `aws configure list` shows `sso`, and `sts get-caller-identity` names the policy's account through an `AWSReservedSSO_` role.
 - Google Cloud: an active non-service account, and no `auth/credential_file_override` or `auth/access_token_file`.
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
+
+Each cloud CLI starts in `/`, never in the caller's folder, so a call does not depend on where it is made, and `az` also gets `PYTHONSAFEPATH=1`; a version manager's shim therefore needs its version pinned at home level (#3567).
 
 A failed operation also prints the login command.
 
