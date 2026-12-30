@@ -17,6 +17,8 @@
 # under the License.
 import json
 import os
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -303,6 +305,28 @@ def test_inputs_outside_repo_and_tmp_are_refused(git_repo, tmp_path, capsys, mon
         assert (
             code == 2 and "must be inside the repository or a temporary directory" in capsys.readouterr().err
         )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has only the directory the variables name")
+@pytest.mark.parametrize("name", ["TMPDIR", "TEMP", "TMP"])
+def test_a_variable_does_not_add_a_temporary_directory(tmp_path, monkeypatch, name):
+    from adversarial_review import cli
+
+    before = cli._temp_roots()
+    for other in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    assert Path(tempfile.gettempdir()) == tmp_path  # the variable is in effect
+    assert cli._temp_roots() == before
+    assert tmp_path.resolve() not in before
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has a temporary directory per user")
+def test_the_per_user_temporary_directory_counts_on_macos():
+    from adversarial_review import cli
+
+    assert any(root.is_relative_to("/private/var/folders") for root in cli._temp_roots())
 
 
 def test_body_file_in_the_temp_dir_is_accepted(git_repo, tmp_path, capsys):
