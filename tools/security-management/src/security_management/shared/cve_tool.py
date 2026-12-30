@@ -32,6 +32,7 @@ import shlex
 from collections.abc import Mapping
 from typing import Any
 
+from security_management.shared.selectors import CVE
 from security_management.shell import w
 
 STABLE = "~/.claude/magpie/security-tools/cve-tool"
@@ -81,3 +82,12 @@ def vetted_command(caller: str, operation: str, *args: object) -> str:
     """
     quoted = (shlex.quote(str(arg)) for arg in args)
     return " ".join((VETTED_OPS_LAUNCHER, "vetted-op --caller", shlex.quote(caller), operation, *quoted))
+
+
+def record_url(template: str, cve_id: str) -> str:
+    if not CVE.match(cve_id):
+        raise ValueError(f"{cve_id!r} is not a CVE ID")
+    for token in ("<CVE-ID>", "{cve_id}", "<CVE-YYYY-NNNNN>", "{CVE-ID}"):
+        if token in template:
+            return template.replace(token, cve_id)
+    raise ValueError(f"record_url_template {template!r} has no <CVE-ID> placeholder")
