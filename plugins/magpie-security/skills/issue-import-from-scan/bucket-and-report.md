@@ -17,7 +17,7 @@ precedent tracker, or the fixing PR/commit.
 | **Defense-in-depth** | Fact-correct but outside the model boundary, or release check `never-released` | Same as PR-worth — propose per entry, PR-or-skip, never a tracker |
 | **By-design / INVALID** | Cite the Security-Model section / reject pattern / closed-invalid precedent | No action; recorded in the report |
 | **Duplicate** | Overlaps an existing tracker / allocated CVE | Link it; no new tracker |
-| **Already-fixed** | A merged/open PR (or a commit since the scan's commit) addresses it | Note the PR/commit; no action |
+| **Already-fixed** | A merged/open PR (or a commit since the scan's commit) addresses it; an open PR only when its diff was rated `addresses` ([open-work check](open-work.md)) | Note the PR/commit, and whether it is merged; no action |
 
 `<sm> bucket-action --bucket <bucket>` prints what a bucket allows: `creates_tracker` is true **only** for `import-as-tracker`, and `action` is `tracker`, `pr-or-skip` or `none` — the code enforces Golden rule 3.
 
