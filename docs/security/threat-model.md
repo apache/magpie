@@ -1220,8 +1220,7 @@ below are the framework's commitment.
   pass over [Assumptions](#assumptions), [Adversaries](#adversaries),
   and [Residual risk](#residual-risk-and-accepted-gaps).
 
-Ownership is the framework's security-skill-family maintainers
-(see the `CODEOWNERS` for `docs/security/` and `.claude/skills/security-*/`).
+The security skill maintainers own `docs/security/` and the skills under [`plugins/magpie-security/skills/`](../../plugins/magpie-security/skills/).
 A foundation-level security review is required on the pre-release
 audit (named example for `airflow-s`: ASF Security review).
 

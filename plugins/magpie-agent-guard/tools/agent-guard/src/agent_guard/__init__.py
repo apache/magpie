@@ -6124,7 +6124,7 @@ def _skill_names(plugin: str, skill_dir: Path) -> set[str]:
         pass
     if not plugin:
         # A ``skills/`` link; snapshot and self-adoption installs expose it to
-        # the harness as ``.claude/skills/magpie-<link name>``.
+        # the harness as ``.agents/skills/magpie-<link name>``.
         names.add(f"magpie-{skill_dir.name}")
     return names | {f"{plugin}:{n}" for n in names if plugin}
 

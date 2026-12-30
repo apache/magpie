@@ -25,7 +25,7 @@ override chain already resolves (`layers.config_layers`):
     ---
     delegate:
       skill: triage-reports          # the project's own skill
-      path: .claude/skills/triage-reports/SKILL.md   # optional
+      path: .agents/skills/triage-reports/SKILL.md   # optional
       mode: merge                    # replace | merge | before | after
       steps:                         # merge only: the confirmed order
         - magpie: Step 1 — Gather
