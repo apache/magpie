@@ -474,6 +474,15 @@ read_regular() {
   exec 3<&-
 }
 
+# replace_file <new> <file>: rename <new> to <file>, replacing a symbolic link
+# at that path instead of moving <new> into the directory it leads to.
+replace_file() {
+  case "$(mv --help 2>&1 || true)" in
+    *-T*|*\[-[a-z]*T*) mv -T -- "$1" "$2" ;; # GNU, BusyBox
+    *) mv -h -- "$1" "$2" ;;                  # macOS, BSD
+  esac
+}
+
 # update_settings <file> <project-root-abs-path>
 #
 # Ensure <project-root-abs-path> appears in `.sandbox.filesystem.allowRead`
@@ -674,7 +683,8 @@ update_settings() {
     warn "could not write under $HOME/.claude (inside the agent sandbox?) — leaving $file untouched; run this script from a terminal."
     return 0
   fi
-  tmp="$stage/settings.json"
+  # A name that no tool loads, wherever the file ends up.
+  tmp="$stage/new.${stage##*.}"
   if ! (umask 077 && printf '%s\n' "$updated" > "$tmp"); then
     rm -rf "$stage"
     warn "could not write $tmp — leaving $file untouched."
@@ -685,7 +695,7 @@ update_settings() {
   # rename fails (the dispatcher's post-checkout runs this sandboxed). Under
   # `set -e` that used to exit here, leaving the staged copy behind and
   # skipping every remaining worktree.
-  if ! mv "$tmp" "$file"; then
+  if ! replace_file "$tmp" "$file"; then
     rm -rf "$stage"
     warn "could not replace $file (write-protected inside the agent sandbox?) — leaving file untouched; run this script from a terminal."
     return 0
