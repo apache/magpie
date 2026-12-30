@@ -402,3 +402,93 @@ def test_propose_skips_the_history_of_a_path_the_read_refuses(tmp_path: Path) ->
     result = cli.propose(args)
     assert result["paths_without_history"] == 3
     assert result["primary"]["handle"] == "bob"
+
+
+@pytest.mark.parametrize(
+    "kind,author,expected",
+    [
+        ("pr", "Alice", "bob"),
+        ("pr", "bob", "alice"),
+        ("issue", "alice", "alice"),
+        ("pr", None, "alice"),
+        ("pr", "", "alice"),
+    ],
+)
+def test_author_exclusion_is_pr_only(tmp_path: Path, kind: str, author: str | None, expected: str) -> None:
+    cfg = _cfg(tmp_path, [("alice", ["area"], 5), ("bob", ["area"], 5)])
+    args = _args(
+        tmp_path, cfg, target=f"{kind}:42", saved_dir=tmp_path, area=[], no_codeowners=True, injection=None
+    )
+    data = {
+        "author": {"login": author} if author is not None else None,
+        "labels": [{"name": "area"}],
+        "files": [],
+    }
+    (tmp_path / f"routing-{kind}-42.json").write_text(json.dumps(data))
+    for member in ("alice", "bob"):
+        (tmp_path / f"routing-load-{member}.json").write_text("[]")
+    result = cli.propose(args)
+    assert result["pr_author"] == (author if kind == "pr" and author else None)
+    assert result["primary"]["handle"] == expected
+    if kind == "issue":
+        assert result["next_step"].endswith("--add-assignee alice")
+    else:
+        assert result["next_step"].endswith("--add-reviewer " + expected)
+        if author:
+            assert result["backup"] is None
+        else:
+            assert result["backup"]["handle"] == "bob"
+
+
+def test_author_is_only_area_match(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, [("alice", ["area"], 5), ("bob", ["other"], 5)])
+    args = _args(
+        tmp_path, cfg, target="pr:42", saved_dir=tmp_path, area=[], no_codeowners=True, injection=None
+    )
+    (tmp_path / "routing-pr-42.json").write_text(
+        json.dumps({"author": {"login": "alice"}, "labels": [{"name": "area"}]})
+    )
+    for member in ("alice", "bob"):
+        (tmp_path / f"routing-load-{member}.json").write_text("[]")
+    result = cli.propose(args)
+    assert result["no_eligible_reviewer"]
+    assert "next_step" not in result
+    assert result["message"] == score.AUTHOR_ONLY
+    assert result["classification"] == "no-eligible-reviewer"
+    assert result["primary"] is None and result["backup"] is None
+    assert "PR author" in result["proposal"]
+
+
+def test_no_area_match_still_excludes_author() -> None:
+    item = score.Item("pr", 42, "fix", [], [], author="alice")
+    result = _run([roster.Member("alice", []), roster.Member("bob", [])], item, {}, {})
+    assert result["primary"]["handle"] == "bob"
+    assert result["backup"] is None
+
+
+def test_author_exclusion_preserves_backup_and_load_rules() -> None:
+    members = [roster.Member(name, ["docs"], 5) for name in ("alice", "bob", "carol")]
+    item = score.Item("pr", 42, "fix", ["docs"], [], author="alice")
+    result = _run(members, item, {}, {})
+    assert result["primary"]["handle"] == "bob"
+    assert result["backup"]["handle"] == "carol"
+
+    overloaded = _run(members, item, {}, {"bob": 5, "carol": 5})
+    assert overloaded["no_eligible_reviewer"]
+    assert overloaded["message"] == score.ALL_OVERLOADED
+
+
+def test_author_in_second_place_is_skipped_for_backup() -> None:
+    members = [roster.Member(name, ["docs"]) for name in ("alice", "bob", "carol")]
+    item = score.Item("pr", 42, "fix", ["docs"], [], author="bob")
+    result = _run(members, item, {}, {})
+    assert result["primary"]["handle"] == "alice"
+    assert result["backup"]["handle"] == "carol"
+
+
+def test_no_area_match_with_only_author_on_roster() -> None:
+    item = score.Item("pr", 42, "fix", ["docs"], [], author="alice")
+    result = _run([roster.Member("alice", ["other"])], item, {}, {})
+    assert result["no_eligible_reviewer"]
+    assert result["message"] == score.AUTHOR_ONLY
+    assert result["primary"] is None and result["backup"] is None

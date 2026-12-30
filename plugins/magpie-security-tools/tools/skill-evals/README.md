@@ -87,7 +87,7 @@ Suites are currently implemented for:
 - **release-verify-rc** — 23 cases across 9 suites (pointer-routing, step-0-preflight, step-2-verify-signatures, step-3-verify-checksums, step-5-notice-license, step-6-binary-exclusion, step-6b-jvm-artefacts, step-6c-nexus-staging, step-8-version-consistency); the scripted Step 6b, 6c and 9 cases are pytest cases in `tools/release-management/tests/test_verify_rc.py`
 - **release-vote-draft** — 8 cases across 4 suites (step-0-preflight, step-2-vote-draft, step-3-planning-comment); the verdict, the `[VOTE]` body and the planning-issue comment are rendered and pytest-tested in `tools/release-management`
 - **release-vote-tally** — 5 cases across 4 suites (step-0-preflight, step-2-classify, step-3-tally, atr-command); the verdict, the tally and the `[RESULT] [VOTE]` body are code, pytest-tested in `tools/release-management`
-- **reviewer-routing** — 1 case across 1 suite (step-score-and-propose); pre-flight and scoring are pytest-tested in `tools/pr-management`
+- **reviewer-routing** — 4 cases across 2 suites (step-score-and-propose, step-confirm); pre-flight and scoring are pytest-tested in `tools/pr-management`
 - **security-issue-import-from-scan** — 14 cases across 2 suites (step-c-bucket, pointer-routing)
 - **security-issue-import-via-forwarder** — 11 cases across 3 suites (step-1-detect-adapter, step-2-extract-credit); Steps 0 and 3 and the scripted Step 1 cases are pytest-tested in `tools/security-management`
 - **security-tracker-stats-dashboard** — 11 cases across 3 suites (step-1-resolve-config, step-2-cache-freshness, step-3-hard-rules)

@@ -138,14 +138,17 @@ side: a grounded brief a human acts on, not a state change.
   entry and checks it as a case-sensitive prefix of each changed path.
   Multiple signals matching the same entry count as one area match.
   If any area matches, only members with a match are eligible.
-  Otherwise, every member is eligible.
+  Otherwise, consider the whole roster. In either case, exclude the PR
+  author from both reviewer slots. Issues still allow self-assignment.
   An overloaded member never takes the primary slot, and is the backup only
   when no other eligible member remains. Ties break alphabetically.
   When no non-overloaded eligible member exists, the output is
-  `NO ELIGIBLE REVIEWER — all roster members overloaded or no area match`.
+  `NO ELIGIBLE REVIEWER` with the reason, including when only the PR author qualifies.
 - **Maintainer controls the outcome.** The confirmation step accepts
   the proposal, declines it, swaps primary and backup, or overrides the
-  primary with a handle that must itself be on the roster.
+  primary with a roster member other than the PR author. Compare handles
+  case-insensitively against `pr_author` in the proposal JSON. It is null
+  for issues and when the PR author is unavailable.
   On accept the skill prints the `gh` command for the maintainer to run
   and stops; it never runs it.
 
@@ -195,7 +198,7 @@ uv run --all-packages --group dev pytest tools/pr-management/tests/reviewer_rout
   `non-asf-profile-smoke/step-reviewer-routing/` eval suite asserts that
   area-match routing selects a primary reviewer under the
   `organization: independent` profile.
-  Since #1583 the scoring code makes every member eligible when no roster
+  Since #1583 the scoring code considers the whole roster when no roster
   area matches, and the no-area-match smoke case now expects that: a primary
   reviewer is proposed with a no-area-match reason.
 - **`experimental` — no adopter pilot has run.** The skill ships but no

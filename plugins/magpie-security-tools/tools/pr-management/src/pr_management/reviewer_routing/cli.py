@@ -152,6 +152,7 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
         title=str(data.get("title") or ""),
         labels=[str(lbl.get("name")) for lbl in data.get("labels") or [] if lbl],
         paths=paths,
+        author=(data.get("author") or {}).get("login") or None,
     )
     members = roster.load(args.project_root, args.config_dir)
     default_branch = core_config.load(args.project_root, args.config_dir).default_branch
@@ -206,6 +207,7 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
     result = score.score(
         members, item, familiarity=familiarity, owners=owners, load=load, inferred_areas=list(args.area)
     )
+    result["pr_author"] = item.author if kind == "pr" else None
     result["roster_source"] = members.source
     result["injection_flagged"] = bool(args.injection)
     if skipped:
