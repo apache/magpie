@@ -24,15 +24,18 @@
 
 **Vendor:** GitLab
 
-Read-only client for the GitLab REST API v4.
+Client for the GitLab REST API v4.
 
-The `magpie-gitlab` CLI covers repository
-metadata context under `contract:source-control`, issue listing and fetching
-under `contract:tracker`, and merge request discovery, diffs, commits, and
-CI pipeline status under `contract:change-request`.
+The `magpie-gitlab` CLI provides `partial` coverage of repository metadata
+under `contract:source-control`, issue listing, fetching and writes (`create`,
+`edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
+request discovery, diffs, commits, discussions, and CI pipeline status under
+`contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
-Write operations and issue/MR mutations remain out of scope for this foundation.
+Write operations for issues require explicit `--yes` confirmation and an
+authenticated token. The REST client currently excludes merge request and
+source-control writes.
 
 For `contract:source-control`, use [Git in a local checkout](source-control.md) to branch, commit and push.
 The calling skill must get explicit user confirmation for each write.
@@ -109,4 +112,10 @@ Get a merge request diff:
 
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr diff <project> <mr_iid>
+```
+
+List merge request discussions:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
 ```

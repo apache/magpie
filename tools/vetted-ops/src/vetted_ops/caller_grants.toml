@@ -123,7 +123,15 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
-                           "git-delete-fork-branch"]
+                           "git-delete-fork-branch",
+                           # Step 1c: the release plan on the private tracker's
+                           # wiki, read first, then created or updated (a confirmed write).
+                           "release-plan-get", "release-plan-put"]
+"release-backport-sync" = ["pr-list-milestone", "pr-list", "pr-view", "pr-checks",
+                           "pr-comment", "pr-close", "pr-set-milestone",
+                           "git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-backport-pick", "git-stage", "git-commit", "git-push-branch",
+                           "git-fast-forward-pr", "git-delete-fork-branch"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
@@ -374,3 +382,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch", "git-pr-create",
                            "git-delete-fork-branch"]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish"    = ["git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-stage", "git-commit", "git-push-branch", "git-pr-create"]

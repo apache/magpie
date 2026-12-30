@@ -31,7 +31,7 @@ from urllib.parse import quote, urlsplit
 
 from release_management.podling import vote_list
 from release_management.product import fill_product
-from release_management.shell import dq, w
+from release_management.shell import comment, dq, w
 from release_management.validation import configured_slug, slug
 
 DEFAULT_SUBJECT = "[VOTE] Release <product-name> <version> from <version>-rcN"
@@ -85,11 +85,11 @@ and tested it on your own hardware; the tools above are an aid, not a
 substitute ({POLICY_URL})."""
 
 ATR_COMMAND = """\
-# ATR sends the [VOTE] to {vote_list} and tabulates replies.
-# Write the rendered body (the vote page and manifest links are already filled in,
-# without the To:/Subject: headers) to {body_file} before running this.
-# --no-auto-publish is REQUIRED for the hybrid: ATR must NOT publish
-# (SVN owns promotion). Confirm current flags with `atr vote start --help`.
+# ATR sends the VOTE mail and tabulates replies.
+# Before running this, write the rendered body to the file --body-file names: the vote page
+# and manifest links are already filled in, and the To: and Subject: headers stay out.
+# --no-auto-publish is REQUIRED for the hybrid: ATR must NOT publish,
+# SVN owns promotion. Confirm current flags with atr vote start --help.
 atr vote start -m {vote_list} \\
   --duration {hours} \\
   --subject {subject} \\
@@ -97,8 +97,8 @@ atr vote start -m {vote_list} \\
   --no-auto-publish \\
   {revision}{project} {version}
 # --revision pins the revision whose manifest link is in the body.
-# If `atr check concerns {project} {version}` lists concern-group keys,
-#   acknowledge them: --concerns-noted <comma,separated,keys>."""
+{concerns}
+#   acknowledge them with --concerns-noted and the keys, comma-separated."""
 
 
 class RenderError(ValueError):
@@ -688,6 +688,9 @@ def step2(
             revision=f"--revision {w(atr_info['revision'])} \\\n  ",
             project=w(atr_info["project"]),
             version=w(draft.version),
+            concerns=comment(
+                f"If atr check concerns {atr_info['project']} {draft.version} lists concern-group keys,"
+            ),
         )
         atr_body = _headerless(body)
     warnings = embargo_warnings(

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from release_management.shell import dq, w
+from release_management.shell import comment, dq, w
 from release_management.validation import configured_slug
 
 PROHIBITED_DIGESTS = frozenset({"md5", "sha1"})
@@ -317,9 +317,9 @@ def _source_block(cut: RcCut) -> list[str]:
     method = cut.meta.get("source_archive_method") or "git-archive"
     build_command = cut.meta.get("build_command")
     lines = [
-        f"# gitignore the RC artefacts first ({', '.join(f'{a}*' for a in cut.artefacts) or '<artefact>*'})",
-        "# so a stray `git add` never commits an RC build.",
-        f"# Run at the release tag {cut.tag}",
+        comment(f"gitignore the RC artefacts first: {', '.join(cut.artefacts) or 'every artefact'},"),
+        comment("each with its signature and checksum files, so a stray git add never commits an RC build."),
+        comment(f"Run at the release tag {cut.tag}"),
     ]
     if method == "custom":
         if not build_command:
@@ -327,7 +327,6 @@ def _source_block(cut: RcCut) -> list[str]:
         build_and_record = [
             f'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct {dq(cut.tag)})"',
             _reject_unresolved(cut.render(build_command), field="source build_command"),
-            "# Record the custom archive for Step 4:",
             f"printf 'commit %s\\n' \"$(git rev-parse {dq(cut.tag + '^{commit}')})\"",
             "printf 'SOURCE_DATE_EPOCH %s\\n' \"$SOURCE_DATE_EPOCH\"",
             f"printf 'sha512 %s\\n' \"$(sha512sum {dq(cut.source_artefact)} | cut -d ' ' -f 1)\"",
@@ -336,6 +335,10 @@ def _source_block(cut: RcCut) -> list[str]:
                 f"--origin {dq('https://github.com/' + cut.upstream)}"
             ),
         ]
+        # A comment line inside the subshell would end it at `set -e` in a shell that runs `#` as a command.
+        lines.append(
+            "# What the block below prints after the build is the record of the custom archive for Step 4:"
+        )
         return [*lines, "(\nset -e\n" + "\n".join(build_and_record) + "\n)"]
     lines += [
         f"{cut.repro} build \\",
@@ -343,14 +346,13 @@ def _source_block(cut: RcCut) -> list[str]:
         f"  --prefix {dq(_reject_unresolved(cut.render(cut.meta.get('source_archive_prefix') or ''), field='source_archive_prefix'))} \\",
         f"  --origin {dq('https://github.com/' + cut.upstream)} \\",
         f"  -o {dq(cut.source_artefact)}",
-        "# → prints: commit <sha>, SOURCE_DATE_EPOCH <epoch>, sha512 <digest>,",
-        "#           swhid_rev swh:1:rev:<sha>;origin=…, swhid_dir swh:1:dir:<tree>;origin=…;anchor=…,",
-        "#           swhid_dir_note <identical to | differs from> the repository tree",
+        "# → prints: commit, SOURCE_DATE_EPOCH, sha512, swhid_rev as swh:1:rev, swhid_dir as swh:1:dir,",
+        "#           and swhid_dir_note, which says whether that is identical to the repository tree",
     ]
     if build_command:
         lines += [
             "",
-            "# Convenience binaries (build_command):",
+            "# Convenience binaries, from build_command:",
             cut.epoch_from_tool(),
             _reject_unresolved(cut.render(build_command), field="source build_command"),
         ]
@@ -371,7 +373,7 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
                     f"convenience artefact {name!r} has build: source but no project build_command"
                 )
             lines += [
-                f"# Convenience artefact: {name} ({kind}) — produced by the source build above",
+                comment(f"Convenience artefact: {name}, {kind} — produced by the source build above"),
                 "",
             ]
             continue
@@ -385,7 +387,7 @@ def _convenience_blocks(cut: RcCut) -> list[str]:
             field=f"convenience artefact {name!r} build_command",
         )
         lines += [
-            f"# Convenience artefact: {name} ({kind}) — built from the tagged source",
+            comment(f"Convenience artefact: {name}, {kind} — built from the tagged source"),
             cut.epoch_from_tool(),
             rendered,
             "",
@@ -476,7 +478,7 @@ def step2(cut: RcCut) -> dict[str, Any]:
     ]
     if not cut.ci_automated:
         sections += [
-            "## Section 3 — Sign (each produces <artefact>.asc; your key agent prompts for the passphrase)",
+            "## Section 3 — Sign: each command writes an .asc file, and your key agent prompts for the passphrase",
             "\n".join(sign),
             "## Section 4 — Checksums",
             "\n".join(sums),
@@ -619,7 +621,9 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
                 ]
                 source_build_rebuilt = True
             else:
-                binary_cmds.append(f"# Convenience artefact: {name} — rebuilt by the source build above")
+                binary_cmds.append(
+                    comment(f"Convenience artefact: {name} — rebuilt by the source build above")
+                )
         else:
             raw_cmd = entry.get("build_command")
             if not raw_cmd:
@@ -651,7 +655,8 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
     blocks = []
     if result["rebuild_tree_commands"]:
         blocks.append(
-            f"# A fresh checkout of the RC tag {cut.tag}: every build command below runs there\n"
+            comment(f"A fresh checkout of the RC tag {cut.tag}: every build command below runs there")
+            + "\n"
             + "\n".join(result["rebuild_tree_commands"])
         )
     if result["source_check_commands"]:
@@ -659,7 +664,7 @@ def step2b(cut: RcCut, *, skip: bool = False, epoch: str = "<SOURCE_DATE_EPOCH>"
             "# Source: lint, rebuild from the tag, require byte-identical output\n"
             + "\n".join(result["source_check_commands"])
         )
-    skip_lines = [f"# SKIP: {name} (reproducibility off)" for name in skipped_names]
+    skip_lines = [comment(f"SKIP: {name}, reproducibility off") for name in skipped_names]
     if binary_cmds or skip_lines:
         blocks.append("# Convenience artefacts\n" + "\n".join([*skip_lines, *binary_cmds]))
     if result["cleanup_commands"]:
@@ -692,9 +697,9 @@ def step2c(cut: RcCut, *, organization: str = "ASF") -> dict[str, Any]:
     ]
     text = "\n".join(
         [
-            f"# 1. Push the signed tag — this triggers {workflow}",
+            comment(f"1. Push the signed tag — this triggers {workflow}"),
             trigger[0],
-            "# 2. Watch the run; it builds reproducibly, self-compares, checksums and uploads to ATR. It publishes nothing.",
+            "# 2. Watch the run: it builds reproducibly, self-compares, checksums and uploads to ATR. It publishes nothing.",
             trigger[1],
             trigger[2],
             "# 3. Confirm the staged candidate and its checks in ATR",
@@ -760,9 +765,18 @@ def _atr_uploads(cut: RcCut) -> list[str]:
 
 def _atr_checks(cut: RcCut) -> list[str]:
     return [
-        f"atr check wait     {w(cut.atr_project)} {w(cut.version)}             # wait for the checks on the uploaded revision",
-        f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose   # confirm checks pass (also before the vote if `check blockers` reports no results)",
-        f"atr check concerns {w(cut.atr_project)} {w(cut.version)}             # list any concern-group keys to ack at vote time",
+        (
+            "# Wait for the checks on the uploaded revision\n"
+            f"atr check wait     {w(cut.atr_project)} {w(cut.version)}"
+        ),
+        (
+            "# Confirm checks pass, also before the vote if check blockers reports no results\n"
+            f"atr check status   {w(cut.atr_project)} {w(cut.version)} --verbose"
+        ),
+        (
+            "# List any concern-group keys to ack at vote time\n"
+            f"atr check concerns {w(cut.atr_project)} {w(cut.version)}"
+        ),
     ]
 
 
@@ -796,7 +810,7 @@ def step3(
             w(n) for a in cut.artefacts for n in (a, f"{a}.asc", *(f"{a}.{d}" for d in cut.digests))
         )
         staging = [
-            f"gh release create {w(cut.tag)} \\\n  --repo {w(cut.upstream)} \\\n  --title {dq(f'Release {cut.version} {cut.rc_label}')} \\\n  --prerelease \\\n  --draft",
+            f"gh release create {w(cut.tag)} \\\n  --repo {w(cut.upstream)} \\\n  --title {dq(f'Release {cut.version} {cut.rc_label}')} \\\n  --prerelease \\\n  --draft \\\n  --verify-tag",
             f"gh release upload {w(cut.tag)} --repo {w(cut.upstream)} \\\n  {files}",
         ]
     elif backend == "s3":
@@ -851,10 +865,10 @@ def step3(
             travelling.append(entry["name"])
     atr_project_check = f"atr release list {w(cut.atr_project)}" if "atr" in (backend, vote_backend) else ""
     heading = (
-        "# Compose in ATR (run in your own terminal, never inside an agent sandbox): start, commit, upload, and confirm the checks.\n"
-        "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging."
+        "# Compose in ATR, run in your own terminal and never inside an agent sandbox: start, commit, upload, and confirm the checks.\n"
+        "# Verb/flag names may shift between ATR releases: confirm with atr --help. ATR Finish/publish is not part of staging."
         if backend == "atr"
-        else f"# Stage to {backend}"
+        else comment(f"Stage to {backend}")
     )
     blocks = []
     if atr_project_check:
@@ -865,18 +879,20 @@ def step3(
     blocks.append(heading + "\n" + "\n".join(staging))
     if atr:
         blocks.append(
-            "# Upload the SAME signed + checksummed artefacts to ATR (Compose) in your own terminal (never inside an agent sandbox).\n"
-            "# Verb/flag names may shift between ATR releases; confirm with `atr <cmd> --help`. ATR Finish/publish is not part of staging.\n"
+            "# Upload the SAME signed + checksummed artefacts to ATR Compose in your own terminal, never inside an agent sandbox.\n"
+            "# Verb/flag names may shift between ATR releases: confirm with atr --help. ATR Finish/publish is not part of staging.\n"
             + "\n".join(atr)
         )
     if registry:
         blocks.append(
-            "# Convenience artefacts staged to their registry (never the final publish_channel)\n"
+            "# Convenience artefacts staged to their registry, never the final publish_channel\n"
             + "\n".join(registry)
         )
     if travelling:
         blocks.append(
-            f"# {', '.join(travelling)} travel with the source in the blocks above; nothing extra to stage."
+            comment(
+                f"{', '.join(travelling)} travel with the source in the blocks above, nothing extra to stage."
+            )
         )
     return {
         "backend": backend,

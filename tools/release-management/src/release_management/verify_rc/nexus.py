@@ -29,6 +29,7 @@ import json
 import re
 from typing import Any
 
+from release_management.shell import comment
 from release_management.verify_rc.common import VerifyRc
 from release_management.verify_rc.jvm import NAMES_PENDING, is_jvm
 
@@ -103,22 +104,22 @@ def valid_id(repo: str) -> bool:
 def recipe(repo: str, *, rm_credentials: bool) -> str:
     """Recipes 1 and 4 for every runner; 2 and 3 only for an RM pasting into their own terminal."""
     lines = [
-        "# 1. Existence (anonymous, every run)",
+        "# 1. Existence, anonymous, every run",
         "curl -fsS -o /dev/null -w '%{http_code}\\n' \\",
         f'  "{NEXUS}/content/repositories/{repo}/"',
         "",
-        "# 4. Artefact inventory (anonymous web-tree crawl, every run)",
+        "# 4. Artefact inventory, anonymous web-tree crawl, every run",
         CRAWL.format(base=f"{NEXUS}/content/repositories/{repo}"),
     ]
     if rm_credentials and repo != SNAPSHOTS:
         prefix = repo.rsplit("-", 1)[0]
         lines += [
             "",
-            "# 2. Authoritative state (authenticated; paste into your own terminal)",
+            "# 2. Authoritative state, authenticated: paste into your own terminal",
             f"curl -fsS --netrc-file {NETRC} \\",
             f'  "{NEXUS}/service/local/staging/repository/{repo}" | jq .data',
             "",
-            "# 3. Every staging repository for the project (authenticated; your own terminal)",
+            "# 3. Every staging repository for the project, authenticated: your own terminal",
             f"curl -fsS --netrc-file {NETRC} \\",
             f'  "{NEXUS}/service/local/staging/profile_repositories" \\',
             "| jq -r '.data[] | [.repositoryId, .state, .profileName] | @tsv' \\",
@@ -133,7 +134,7 @@ def _skip(reason: str, findings: list[str] | None = None) -> dict[str, Any]:
         "status": "SKIP",
         "staging_repos": [],
         "nexus_findings": findings or [],
-        "paste_recipe": f"# Step 6c skipped: {reason}",
+        "paste_recipe": comment(f"Step 6c skipped: {reason}"),
         "skip_reason": reason,
     }
 

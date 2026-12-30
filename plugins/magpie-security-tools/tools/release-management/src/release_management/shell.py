@@ -28,6 +28,23 @@ import shlex
 
 _SAFE = re.compile(r"[A-Za-z0-9_./:=@%+,-]+")
 _PLACEHOLDER = re.compile(r"<[A-Za-z0-9_ -]+>")
+#: What a shell acts on in a line that starts with `#` but is not a comment to it: quotes,
+#: expansions, globs, redirects, separators, and at the start of a word zsh's `=command` and
+#: `~name`. `~/` always expands and a `~` within a word is plain text, so a path stays readable.
+COMMENT_ACTIVE = re.compile(r"""['"`$\\()\[\]{};&|<>*?!]|(?<!\S)(?:=|~(?!/))""")
+
+
+def comment(text: object) -> str:
+    """`text` as one `# ` line that is harmless where `#` starts no comment.
+
+    An interactive zsh has `interactive_comments` off by default: it runs a
+    pasted `# ...` line as a command named `#`. That only prints "command not
+    found", unless the line holds a character the shell acts on; an apostrophe
+    would swallow every command after it. Write the text without such
+    characters; one that comes in with a value is replaced by `_`, so print a
+    value the reader may copy with an `echo` line of its own instead.
+    """
+    return "# " + COMMENT_ACTIVE.sub("_", re.sub(r"[\r\n]+", " ", str(text)))
 
 
 def dq(value: object) -> str:

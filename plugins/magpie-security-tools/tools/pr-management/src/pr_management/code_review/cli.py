@@ -657,6 +657,8 @@ def _decide(
         "ci_state": pr.rollup_state,
         "real_ci": selectors.real_ci(pr, cfg),
         "unresolved_threads": pr.unresolved_threads - len(resolve_first),
+        "threads_read": len(pr.thread_details),
+        "threads_total": pr.threads_total,
         "other_changes_requested": disposition.other_changes_requested(list(pr.reviews), viewer, pr.author),
         "unanswered_question": args.unanswered_question,
         "ci_diff_caused": args.ci_diff_caused,

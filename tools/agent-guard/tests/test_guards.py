@@ -2777,3 +2777,35 @@ def test_a_segment_whose_words_were_rewritten_has_no_known_redirections():
     seg = agent_guard.split_segments("git -c alias.ci=commit ci -m x 2>/dev/null")[-1]
     assert seg.argv[3] == "commit"
     assert seg.redirections is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A quoted or escaped space expands to nothing: the name is literal.
+        '"/tmp/a b/tool" --x',
+        "'/tmp/a b/tool' --x",
+        "/tmp/a\\ b/tool --x",
+        '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version',
+    ],
+)
+def test_a_literal_command_path_with_a_space_allows(command):
+    assert dispatch(command) is None
+
+
+def test_a_git_path_with_a_space_is_judged_by_the_git_rules():
+    reason = dispatch('"/tmp/a b/git" commit --no-verify')
+    assert reason and "agent-guard[no-verify]" in reason
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        '"/tmp/$DIR/a b/tool" --x',
+        '"/tmp/a b/$(echo git)" push',
+        "/tmp/a\\ b/gi? push",
+    ],
+)
+def test_an_expansion_in_a_path_with_a_space_is_refused(command):
+    reason = dispatch(command)
+    assert reason and "agent-guard[expansion]" in reason

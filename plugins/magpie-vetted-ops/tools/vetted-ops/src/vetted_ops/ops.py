@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
+from urllib.parse import quote
 
 from . import cve_tool, procedures
 from .procedures import Plan
@@ -312,6 +313,26 @@ def version(value: str) -> str:
     if ".." in value:
         raise ParamError(f"path traversal in version: {value!r}")
     return _check(_VERSION, value, "version")
+
+
+def _ghsa_packages(value: str) -> str:
+    """Validate each name@version in a GitHub advisory package query."""
+    entries = value.split(",", 100)
+    if len(entries) > 100:
+        raise ParamError("at most 100 package versions are allowed per query")
+    for entry in entries:
+        name, separator, release = entry.rpartition("@")
+        if not separator or not name or not release:
+            raise ParamError("each package entry must have a name and version (name@version)")
+        package_name(name)
+        version(release)
+    return value
+
+
+def _ghsa_advisory_type(value: str) -> str:
+    if value not in ("reviewed", "malware"):
+        raise ParamError("advisory_type must be 'reviewed' or 'malware'")
+    return value
 
 
 def commit_hash(value: str) -> str:
@@ -2207,6 +2228,34 @@ _register(
 
 _register(
     Op(
+        name="pr-list-milestone",
+        params=("milestone", "base"),
+        summary="List upstream PRs merged into a base branch under a configured milestone, oldest merge first.",
+        enums={"milestone": "milestones"},
+        build=lambda cfg, milestone, base: [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--state",
+            "merged",
+            "--base",
+            base,
+            "--search",
+            f'milestone:"{milestone}"',
+            "--limit",
+            "1000",
+            "--json",
+            "number,title,mergeCommit,mergedAt,labels",
+            "--jq",
+            "sort_by(.mergedAt)",
+        ],
+    )
+)
+
+_register(
+    Op(
         name="pr-diff",
         params=("number",),
         summary="Read one upstream PR's diff.",
@@ -3623,6 +3672,138 @@ _register(
             "url": f"{cfg['cve_services_api']}/cve/{cve_id}",
             "method": "GET",
         },
+    )
+)
+
+# ---- GitHub Advisory Database reads ---------------------------------------
+
+_GHSA_API_GET = ("gh", "api", "--hostname", "github.com", "--method", "GET")
+#: OSV's ecosystem name -> GitHub's name, the release form GitHub matches there, and an example.
+#: For the other forms GitHub can leave advisories out, often all of them, with no error. That reads
+#: like "not affected", so the package reads refuse them. Checked against the live API.
+_GHSA_ECOSYSTEMS = {
+    "PyPI": ("pip", r"v?[0-9][^+]*", "requests@2.31.0"),
+    "Maven": ("maven", r".+", "org.example:lib@1.2.0"),
+    "npm": ("npm", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+].+)?", "@scope/name@1.2.0"),
+    "Go": ("go", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:[-+].+)?", "golang.org/x/net@v0.17.0"),
+    "crates.io": ("rust", r"[0-9].*", "tokio@1.2.0"),
+    "NuGet": ("nuget", r"[0-9].*", "Newtonsoft.Json@13.0.1"),
+    "RubyGems": ("rubygems", r"[0-9][^-]*", "nokogiri@1.13.0"),
+    "Packagist": ("composer", r"[0-9][^+]*", "laravel/framework@8.0.0"),
+    "Hex": ("erlang", r"[0-9].*", "phoenix@1.7.0"),
+    "Pub": ("pub", r"[0-9].*", "http@0.13.3"),
+    "GitHub Actions": ("actions", r"v?[0-9]+\.[0-9]+\.[0-9]+(?:-.+)?", "actions/checkout@v4.2.0"),
+    "SwiftURL": ("swift", r"[0-9].*", "github.com/vapor/vapor@4.0.0"),
+}
+
+#: GitHub answers a longer request URL with HTTP 414. The list is sent in it.
+_GHSA_AFFECTS_LIMIT = 7000
+
+
+def _ghsa_known_name(name: str, gh_ecosystem: str) -> bool:
+    """Whether GitHub can have advisories under this form of a name."""
+    if gh_ecosystem == "actions":
+        # Advisories are for the repository, not for an action in one of its folders.
+        return name.count("/") == 1
+    if gh_ecosystem == "swift":
+        return "://" not in name and not name.endswith(".git")
+    return True
+
+
+def _ghsa_package_argv(
+    packages: str, ecosystem: str, advisory_type: str, *, with_versions: bool
+) -> list[str]:
+    if ecosystem not in _GHSA_ECOSYSTEMS:
+        supported = ", ".join(_GHSA_ECOSYSTEMS)
+        raise ParamError(
+            f"GitHub Advisory Database does not support ecosystem {ecosystem!r}. Supported: {supported}"
+        )
+    gh_ecosystem, release_form, example = _GHSA_ECOSYSTEMS[ecosystem]
+    for entry in packages.split(","):
+        name, _, release = entry.rpartition("@") if with_versions else (entry, "", "")
+        if not _ghsa_known_name(name, gh_ecosystem) or (
+            with_versions and not re.fullmatch(release_form, release)
+        ):
+            raise ParamError(
+                f"GitHub can miss advisories for {entry!r}; "
+                f"for {ecosystem} write the package and its release like {example!r}"
+            )
+    affects = packages
+    if gh_ecosystem == "pip" and not with_versions:
+        # PyPI treats `-`, `_` and `.` as equal and GitHub does not, so ask for each of them.
+        variants = [re.sub(r"[-_.]+", separator, packages) for separator in "-_."]
+        affects = ",".join(dict.fromkeys([packages, *variants]))
+    if len(quote(affects, safe="")) > _GHSA_AFFECTS_LIMIT:
+        raise ParamError("the package list is too long for one request; split it into several queries")
+    # gh encodes field values, including '+' in a version, and follows every page.
+    return [
+        *_GHSA_API_GET,
+        "advisories",
+        "-f",
+        f"ecosystem={gh_ecosystem}",
+        "-f",
+        f"affects={affects}",
+        "-f",
+        f"type={advisory_type}",
+        "-F",
+        "is_withdrawn=false",
+        "-F",
+        "per_page=100",
+        "--paginate",
+        "--slurp",
+    ]
+
+
+_register(
+    Op(
+        name="ghsa-get",
+        params=("ghsa",),
+        summary="Read one published GitHub advisory by GHSA ID.",
+        build=lambda cfg, ghsa: [*_GHSA_API_GET, f"advisories/{ghsa}"],
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-find-cve",
+        params=("cve_id",),
+        summary="Find GitHub advisories for a published CVE ID.",
+        build=lambda cfg, cve_id: [
+            *_GHSA_API_GET,
+            "advisories",
+            "-f",
+            f"cve_id={cve_id}",
+            "-F",
+            "per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-list-package",
+        params=("package_name", "ecosystem", "advisory_type"),
+        summary="List reviewed or malware GitHub advisories that affect a package at any version.",
+        enums={"ecosystem": "ecosystems"},
+        validators={"advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, package_name, ecosystem, advisory_type: _ghsa_package_argv(
+            package_name, ecosystem, advisory_type, with_versions=False
+        ),
+    )
+)
+
+_register(
+    Op(
+        name="ghsa-query-packages",
+        params=("packages", "ecosystem", "advisory_type"),
+        summary="Query reviewed or malware GitHub advisories for one or more package versions.",
+        enums={"ecosystem": "ecosystems"},
+        validators={"packages": _ghsa_packages, "advisory_type": _ghsa_advisory_type},
+        build=lambda cfg, packages, ecosystem, advisory_type: _ghsa_package_argv(
+            packages, ecosystem, advisory_type, with_versions=True
+        ),
     )
 )
 

@@ -352,7 +352,7 @@ is the logged override.
 - A second markdown block with the backend-shaped staging command
   sequence. For `svnpubsub` (ASF default): `svn import` into
   `dist/dev/<project>/<version>-rcN/`. For `github-releases`:
-  `gh release create <version>-rcN --draft` plus
+  `gh release create <version>-rcN --draft --verify-tag` plus
   `gh release upload <version>-rcN <artefact>` per artefact. For
   `s3`: `aws s3 cp --recursive <local> s3://<bucket>/<version>-rcN/`.
   For `self-hosted`: the command template at
@@ -625,7 +625,8 @@ classification is the agent's; the decision is the RM's.
 **Scope.** Emit the backend-shaped promotion command set after a
 passing vote. For `svnpubsub` (ASF): `svn mv dist/dev → dist/release`
 plus commit message. For `github-releases`:
-`gh release edit <version> --draft=false`. For `s3`:
+the signed final tag on the RC commit, pushed, then
+`gh release edit <version>-rcN --draft=false --tag <version> --verify-tag`. For `s3`:
 `aws s3 mv --recursive s3://<bucket>/<version>-rcN/ s3://<bucket>/<version>/`.
 For `self-hosted`: the promote half of `release_publish_command_template`.
 

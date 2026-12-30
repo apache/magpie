@@ -198,6 +198,12 @@ by swapping the adapter, not the skill.
   with `--git-push-url` (from vetted-ops' policy key `[tracker]
   git_push_url`) before it stages anything, and refuses (exit `4`; `3`
   through vetted-ops) on a mismatch or a missing value.
+  It asks that URL for the branch's current commit, measures the outgoing
+  commits against it, and pushes only a fast-forward from exactly that
+  commit. The deciding checks and the push run in a repository made for the
+  call below `~/.local/share/apache-magpie/`, on a copy of the commits whose
+  object names git computes again; it reads none of the working copy's
+  configuration. `--push` needs git 2.32 and a complete (not shallow) clone.
   A git step is refused when a `gitdir:` file names a git directory that does
   not list the folder as its linked worktree, or a `.git` directory uses
   another common directory; `publish` and `move` refuse a repository nested in
@@ -358,12 +364,14 @@ by swapping the adapter, not the skill.
   a report built from a private source goes only to a `private` store, and otherwise stays a local file.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
-- `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
-  bridge, declared `contract:tracker + contract:source-control +
-  contract:change-request` with `**Coverage:** partial`.
-  Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
-  `mr diff` / `mr commits` / `mr pipelines`, and `pipeline status`, all
-  printing JSON.
+- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
+  (read-only for merge requests and source control), declared
+  `contract:tracker + contract:source-control + contract:change-request` with
+  `**Coverage:** partial`.
+  Operations: `repo get`, `issue list` / `issue get`, `issue create` /
+  `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
+  `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
+  `mr pipelines` / `mr discussions`, and `pipeline status`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
