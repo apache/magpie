@@ -1,0 +1,25 @@
+# Representative of the format of actions.yml in apache/infrastructure-actions;
+# the entries are illustrative, not copied from the live file.
+star/only-action:
+  '*':
+    keep: true
+star/plus-commits:
+  '*':
+    keep: true
+  1111111111111111111111111111111111111111:
+    tag: v1.2.0
+  2222222222222222222222222222222222222222:
+    tag: v1.3.0
+    expires_at: 2027-01-15
+expiring/action:
+  3333333333333333333333333333333333333333:
+    tag: v2.0.0
+    expires_at: 2027-02-01
+sub/repo/path:
+  '*':
+    keep: true
+  4444444444444444444444444444444444444444:
+    tag: v3.1.0
+sub/repo:
+  5555555555555555555555555555555555555555:
+    tag: v9.0.0

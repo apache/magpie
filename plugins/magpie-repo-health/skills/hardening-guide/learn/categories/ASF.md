@@ -22,6 +22,8 @@ These measures cover what that setup adds.
   [H-ASF-01](../../../hardening-audit/checks/H-ASF-01.md), [H-ASF-03](../../../hardening-audit/checks/H-ASF-03.md).
 - Required checks that match real job names:
   [H-ASF-05](../../../hardening-audit/checks/H-ASF-05.md).
+- No action that relies on a `*` entry in the ASF actions allowlist, on any live branch:
+  [H-ASF-06](../../../hardening-audit/checks/H-ASF-06.md).
 - Releases that follow the ASF release policy, with ATR registration where trusted publishing is used:
   [H-ASF-04](../../../hardening-audit/checks/H-ASF-04.md).
 

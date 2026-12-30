@@ -50,6 +50,9 @@ FILE_MEASURES = [m for m in ALL if owner(m) == SOURCE]
 FILE_IDS = [str(m["id"]) for m in FILE_MEASURES]
 ALL_PROFILE_IDS = [i for i in FILE_IDS if not i.startswith("H-ASF-")]
 ASF_IDS = [i for i in FILE_IDS if i.startswith("H-ASF-")]
+#: Measures that need a saved read the fixture runs do not supply; tested in test_asf_allowlist.py.
+NEEDS_SAVED_READ = {"H-ASF-06"}
+DECIDED_IDS = [i for i in FILE_IDS if i not in NEEDS_SAVED_READ]
 KINDS = {str(m["id"]): list(m["check_kind"]) for m in ALL}
 
 
@@ -105,7 +108,7 @@ def hardened(shared_repo):
     return {profile: results_for(repo, profile) for profile in ("self-admin", "delegated", "asf")}
 
 
-@pytest.mark.parametrize("measure_id", FILE_IDS)
+@pytest.mark.parametrize("measure_id", DECIDED_IDS)
 def test_hardened_fixture_passes_each_file_measure(hardened, measure_id):
     profile = "asf" if measure_id.startswith("H-ASF-") else "self-admin"
     result = hardened[profile][measure_id]
@@ -118,6 +121,12 @@ def test_hardened_fixture_passes_each_file_measure(hardened, measure_id):
         if result["status"] == "UNKNOWN":
             assert result["evidence"].startswith("file part passes"), result
             assert result["confirm"]
+
+
+def test_allowlist_measure_is_unknown_without_the_saved_read(hardened):
+    result = hardened["asf"]["H-ASF-06"]
+    assert result["status"] == "UNKNOWN"
+    assert "--allowlist" in result["confirm"]
 
 
 def test_hardened_results_do_not_depend_on_a_non_asf_profile(hardened):
@@ -133,7 +142,7 @@ def weak(shared_repo):
     return {profile: results_for(repo, profile) for profile in ("self-admin", "asf")}
 
 
-@pytest.mark.parametrize("measure_id", FILE_IDS)
+@pytest.mark.parametrize("measure_id", DECIDED_IDS)
 def test_weak_fixture_fails_each_file_measure(weak, measure_id):
     profile = "asf" if measure_id.startswith("H-ASF-") else "self-admin"
     result = weak[profile][measure_id]

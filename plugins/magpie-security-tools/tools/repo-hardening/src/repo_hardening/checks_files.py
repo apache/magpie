@@ -44,9 +44,11 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from repo_hardening import asf_allowlist
 from repo_hardening.repo_files import (
     Repo,
     Workflow,
@@ -118,10 +120,10 @@ def summarize(items: list[str]) -> str:
     return _clean(shown, _MAX_EVIDENCE)
 
 
-def record(measure_id: str, status: str, evidence: str, confirm: str | None = None) -> dict[str, str]:
+def record(measure_id: str, status: str, evidence: str, confirm: str | None = None) -> dict[str, Any]:
     if status not in STATUSES:
         raise ValueError(f"unknown status {status!r}")
-    result = {"id": measure_id, "status": status, "evidence": _clean(evidence, _MAX_EVIDENCE)}
+    result: dict[str, Any] = {"id": measure_id, "status": status, "evidence": _clean(evidence, _MAX_EVIDENCE)}
     if status == "UNKNOWN":
         result["confirm"] = _clean(confirm or "check this measure by hand", _MAX_EVIDENCE)
     return result
@@ -139,9 +141,18 @@ class Outcome:
     #: The file part itself could not be decided (no unreadable file involved).
     undecided: str | None = None
     undecided_confirm: str | None = None
+    #: Extra fields copied into the result record (H-ASF-06's ``asf_report``).
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
-def finish(measure: dict[str, Any], outcome: Outcome) -> dict[str, str]:
+def finish(measure: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
+    result = _finish(measure, outcome)
+    if result["status"] == "PASS":
+        result.update(outcome.extra)
+    return result
+
+
+def _finish(measure: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
     measure_id = str(measure["id"])
     if outcome.gaps:
         evidence = summarize(outcome.gaps)
@@ -175,6 +186,12 @@ class Context:
     _files: list[str] | None = None
     #: Release branch to the context of its workflow and action files (those trees hold nothing else).
     branches: dict[str, Context] = field(default_factory=dict)
+    #: The saved ASF allowlist (``actions.yml``) and sub-issue list, for H-ASF-06; ``None`` when not given.
+    allowlist_text: str | None = None
+    allowlist_issues: list[Any] | None = None
+    #: ``owner/repo`` of the audited repository, for the marker of the sub-issue comment.
+    repository: str | None = None
+    today: date = field(default_factory=date.today)
 
     @classmethod
     def load(cls, root: Path, profile: str, branch_roots: dict[str, Path] | None = None) -> Context:
@@ -2088,16 +2105,140 @@ def check_asf_required_checks(ctx: Context) -> Outcome:
     return outcome
 
 
+def _version_comment(workflow: Workflow, line: int) -> str:
+    """The trailing ``# vX`` comment of a ``uses:`` line, or ``""``."""
+    lines = workflow.text.splitlines()
+    if not 0 < line <= len(lines):
+        return ""
+    raw = lines[line - 1]
+    code = strip_comment(raw)
+    return raw[len(code) :].lstrip().lstrip("#").strip() if "#" in raw[len(code) :] else ""
+
+
+def _asf_report(
+    ctx: Context,
+    allow: dict[str, asf_allowlist.Entry],
+    issues: list[Any],
+    uses: list[tuple[str, str, str, str]],
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Comments to draft, one per matching sub-issue not yet reported, and the notes on those it skipped."""
+    notes: list[str] = []
+    repository = ctx.repository
+    if not repository:
+        return [], ["no repository given: no sub-issue comment drafted"]
+    branches = ["the default branch", *ctx.release_branches]
+    reports: list[dict[str, str]] = []
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        number = issue.get("number")
+        key_uses = [u for u in uses if asf_allowlist.sub_issues_for(u[0], [issue])]
+        if not key_uses:
+            continue
+        if issue.get("comments_complete") is not True:
+            notes.append(f"#{number}: comments not fully read, no comment drafted")
+            continue
+        if asf_allowlist.reported(issue, repository):
+            continue
+        listed: dict[tuple[str, str], asf_allowlist.ReportRow] = {}
+        awaiting: dict[tuple[str, str], asf_allowlist.ReportRow] = {}
+        for action, ref, branch_label, comment in key_uses:
+            entry = allow[action]
+            commit = entry.commits.get(ref)
+            version = (commit.tag if commit and commit.tag else "") or ("" if commit else comment)
+            bucket = listed if commit else awaiting
+            row = bucket.setdefault((action, ref), asf_allowlist.ReportRow(action, ref, version, []))
+            if branch_label not in row.branches:
+                row.branches.append(branch_label)
+        body = asf_allowlist.report_body(repository, list(listed.values()), branches, list(awaiting.values()))
+        reports.append({"issue": str(number), "body": body})
+    return reports, notes
+
+
+@check("H-ASF-06")
+def check_asf_allowlist(ctx: Context) -> Outcome:
+    if ctx.allowlist_text is None:
+        return Outcome(
+            undecided="the ASF actions allowlist was not read",
+            undecided_confirm="run with --allowlist <actions.yml of apache/infrastructure-actions>",
+        )
+    try:
+        allow = asf_allowlist.load_allowlist(ctx.allowlist_text)
+    except ValueError as exc:
+        return Outcome(
+            undecided=f"the ASF actions allowlist could not be parsed: {exc}",
+            undecided_confirm="check the saved actions.yml",
+        )
+    issues = ctx.allowlist_issues or []
+    outcome = Outcome()
+    expiring: list[str] = []
+    awaiting: list[str] = []
+    gaps_found = False
+    seen: list[tuple[str, str, str, str]] = []  # (action, ref, branch label) of pinned uses that are done
+    roots = [("", "the default branch", ctx)] + [(f"{n}: ", n, ctx.branches[n]) for n in ctx.release_branches]
+    for prefix, label, root in roots:
+        outcome.unreadable.extend(prefix + u for u in root.unreadable())
+        for workflow in root.readable_all:
+            for _job, uses, line in _uses_entries(workflow):
+                if uses.startswith(("./", "docker://")):
+                    continue
+                kind = asf_allowlist.classify(uses, allow, ctx.today)
+                key = asf_allowlist.action_key(uses)
+                where = f"{prefix}{workflow.where(line)}"
+                if kind == "relies-on-star":
+                    gaps_found = True
+                    subs = asf_allowlist.sub_issues_for(key, issues)
+                    see = f" (see #{subs[0]})" if subs else ""
+                    outcome.gaps.append(f"{where} {uses} relies on '*'{see}")
+                elif kind == "expiring":
+                    expiring.append(f"{where} {key}")
+                elif kind == "awaiting-infra":
+                    awaiting.append(f"{where} {key}")
+                if kind in ("listed", "expiring", "awaiting-infra"):
+                    seen.append((key, asf_allowlist.ref_of(uses), label, _version_comment(workflow, line)))
+    notes: list[str] = []
+    if expiring:
+        notes.append(f"listed commits expiring soon: {summarize(expiring)}")
+    if awaiting:
+        notes.append(f"awaiting Infra: {summarize(awaiting)}")
+    if gaps_found:
+        outcome.gaps.extend(f"note: {n}" for n in notes)
+        return outcome
+    outcome.passed = "no action relies on a '*' allowlist entry on the covered branches"
+    if ctx.allowlist_issues is None:
+        notes.append("sub-issues of #666 not read (--allowlist-issues): no comment drafted")
+        reports: list[dict[str, str]] = []
+    else:
+        reports, extra = _asf_report(ctx, allow, issues, seen)
+        notes.extend(extra)
+    outcome.extra["asf_report"] = reports
+    if notes:
+        outcome.passed += "; " + "; ".join(notes)
+    return outcome
+
+
 # -- command ------------------------------------------------------------------------------------
 
 
 def run_checks(
-    selection: dict[str, Any], root: Path, branch_roots: dict[str, Path] | None = None
+    selection: dict[str, Any],
+    root: Path,
+    branch_roots: dict[str, Path] | None = None,
+    *,
+    allowlist_text: str | None = None,
+    allowlist_issues: list[Any] | None = None,
+    repository: str | None = None,
+    today: date | None = None,
 ) -> dict[str, Any]:
     """The result document for every selected measure the file checks own."""
     profile = str(selection.get("profile") or "")
     ctx = Context.load(root, profile, branch_roots)
-    results: list[dict[str, str]] = []
+    ctx.allowlist_text = allowlist_text
+    ctx.allowlist_issues = allowlist_issues
+    ctx.repository = repository
+    if today is not None:
+        ctx.today = today
+    results: list[dict[str, Any]] = []
     for measure in selection.get("measures") or []:
         if not isinstance(measure, dict) or owner(measure) != SOURCE:
             continue
@@ -2116,6 +2257,12 @@ def run_checks(
     return {"schema": SCHEMA, "profile": profile, "source": SOURCE, "results": results}
 
 
+def _repository(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", value):
+        raise argparse.ArgumentTypeError(f"expected OWNER/REPO, got {value!r}")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="repo-hardening-check-files",
@@ -2132,6 +2279,21 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         metavar="BRANCH=DIR",
         help="a covered release branch and the directory holding its workflow files; repeatable",
+    )
+    parser.add_argument(
+        "--allowlist",
+        type=Path,
+        help="the saved actions.yml of apache/infrastructure-actions (the asf-allowlist read); H-ASF-06 needs it",
+    )
+    parser.add_argument(
+        "--allowlist-issues",
+        type=Path,
+        help="the saved JSON of the sub-issues of #666 (the asf-allowlist-issues read)",
+    )
+    parser.add_argument(
+        "--repository",
+        type=_repository,
+        help="OWNER/REPO being audited, for the marker of the H-ASF-06 sub-issue comment",
     )
     return parser
 
@@ -2153,7 +2315,25 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         if not sep or not name or not directory or not Path(directory).is_dir():
             return {"ok": False, "error": f"--branch-root needs BRANCH=DIR with an existing DIR: {item}"}, 1
         branch_roots[name] = Path(directory)
-    document = run_checks(selection, args.repo, branch_roots)
+    allowlist_text: str | None = None
+    allowlist_issues: list[Any] | None = None
+    try:
+        if args.allowlist is not None:
+            allowlist_text = args.allowlist.read_text(encoding="utf-8")
+        if args.allowlist_issues is not None:
+            allowlist_issues = json.loads(args.allowlist_issues.read_text(encoding="utf-8"))
+            if not isinstance(allowlist_issues, list):
+                return {"ok": False, "error": "--allowlist-issues is not a JSON list"}, 1
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {"ok": False, "error": f"cannot read the allowlist input: {exc}"}, 1
+    document = run_checks(
+        selection,
+        args.repo,
+        branch_roots,
+        allowlist_text=allowlist_text,
+        allowlist_issues=allowlist_issues,
+        repository=args.repository,
+    )
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = dict.fromkeys(STATUSES, 0)
     for result in document["results"]:

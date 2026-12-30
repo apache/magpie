@@ -183,6 +183,10 @@ uv run --project tools/repo-hardening repo-hardening-check-files \
 - A file the checks cannot parse gives `UNKNOWN` for the measures that read it, never a guess.
 - `.asf.yaml` is read only under the `asf` profile.
   Under any other profile the checks do not open it, and no record names it or an ASF system.
+- H-ASF-06 reads two saved reads, `--allowlist <actions.yml>` (the `asf-allowlist` read) and optionally `--allowlist-issues <issues.json>` (the `asf-allowlist-issues` read), plus `--repository OWNER/REPO` for the comment marker.
+  Without `--allowlist` it is `UNKNOWN`.
+  With the issues, a passing record also carries `asf_report`, a list of `{issue, body}` drafts, one per matching sub-issue that has no Magpie comment yet; a sub-issue whose comments were not read completely gets a note instead of a draft.
+  `asf_allowlist.py` holds the reader, the classification and the comment body.
 - Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
 
 The checkout is untrusted input and is only read: regular files inside it, no symbolic links (a link reads as absent), no FIFOs or devices, nothing above 2 MiB, nothing executed or imported.
