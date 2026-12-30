@@ -2399,7 +2399,8 @@ The review findings mod introduces the framework's first use of `$.fs.write` in 
 - **Write boundaries and unsandboxed execution**: Because Claude Code mod hooks execute outside the container sandbox with user privileges, `$.fs.write` targets the host filesystem directly.
   The write destination is the directory of the `--findings` path intercepted from the preceding `code-review disposition` command (typically the session or scratch directory).
   Sidecar creation is strictly restricted to sibling files (`<file>.curated.json` and `<file>.curated.keep`) beside an existing findings file.
-  Invalidation markers update existing sidecar paths when curation is cleaned up or when findings become empty.
+  Only a choice the maintainer makes in the pane or with `/magpie-findings` starts a write; a `disposition` command only reads.
+  Invalidation markers update existing sidecar paths when such a write fails or finds no findings.
   To prevent symlink traversal outside the intended directory, writes refuse to follow paths that exist as symbolic links or non-regular files.
   The fixed `.curated.*` suffixes and existence precheck ensure executable scripts, dotfiles, or unrelated system files are never overwritten.
 - **Fail-open design and clean fallback**: Filesystem write operations are non-blocking and fail open.
@@ -2408,7 +2409,8 @@ The review findings mod introduces the framework's first use of `$.fs.write` in 
   Downstream skill steps fall back cleanly to original findings and the interactive sequential text picker prompt.
 - **Self-invalidation lifecycle**: Because the Claude Code mod filesystem API provides no `remove` or `unlink` methods, sidecars manage their lifecycle via deterministic self-invalidation rather than file deletion.
   The curated JSON payload embeds the active PR number and the source findings file's SHA-256 digest in a metadata envelope.
-  When a write fails, when findings become empty, or when a disposition re-run detects a mismatched PR number, the hook writes explicit invalidation markers to disk.
+  When a write fails or finds no findings, the hook writes explicit invalidation markers to disk.
+  When a disposition re-run finds sidecars that do not match the decisions in the pane, it leaves them as they are, and the pane and `/magpie-findings status` say the decisions are not saved until the maintainer makes a choice.
   Downstream CLI tools (`render`) validate the PR number and source hash directly before loading `<file>.curated.json`, ensuring stale, orphaned, or invalidated curation files are refused or bypassed.
 
 ## Duplicate candidate picker mod (Claude Code plugin / hook)
