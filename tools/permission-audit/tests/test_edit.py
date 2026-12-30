@@ -27,6 +27,14 @@ from permission_audit import edit
 from permission_audit.edit import apply_changes
 
 
+@pytest.fixture(autouse=True)
+def home(tmp_path_factory, monkeypatch) -> Path:
+    """A home of its own: the edit stages its output under ``~/.claude``."""
+    path = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(path))
+    return path
+
+
 def _write_settings(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -278,7 +286,37 @@ def test_an_edit_writes_to_a_new_file_and_keeps_the_mode(tmp_path):
     assert len(list(tmp_path.iterdir())) == 3
 
 
-def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch):
+def test_the_new_file_is_staged_outside_the_project(tmp_path, monkeypatch, home):
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": []}})
+    staged = []
+    replace = os.replace
+
+    def record(source, target):
+        staged.append(Path(source))
+        replace(source, target)
+
+    monkeypatch.setattr(edit.os, "replace", record)
+    apply_changes(p, additions=["Bash(lychee *)"], removals=[])
+    assert staged[0].is_relative_to(home / ".claude")
+    assert list((home / ".claude").iterdir()) == []
+
+
+def test_a_target_on_another_filesystem_is_rewritten_in_place(tmp_path, monkeypatch):
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": ["Bash(a-long-entry-that-goes *)"]}})
+    inode = p.stat().st_ino
+
+    def other_filesystem(*args):
+        raise OSError(errno.EXDEV, "cross-device link")
+
+    monkeypatch.setattr(edit.os, "replace", other_filesystem)
+    apply_changes(p, additions=["B"], removals=["Bash(a-long-entry-that-goes *)"])
+    assert json.loads(p.read_text()) == {"permissions": {"allow": ["B"]}}
+    assert p.stat().st_ino == inode
+
+
+def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch, home):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
 
@@ -289,3 +327,4 @@ def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         apply_changes(p, additions=["Bash(lychee *)"], removals=[])
     assert list(tmp_path.iterdir()) == [p]
+    assert list((home / ".claude").iterdir()) == []
