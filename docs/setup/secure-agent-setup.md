@@ -986,7 +986,7 @@ which Claude Code starts outside the sandbox. That is why neither
 `oauth2.googleapis.com` nor `gmail.googleapis.com` is in
 `allowedDomains`. The `oauth-draft-*` CLIs still work, but only
 outside the sandbox: run them from the installed plugin
-(`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
+(`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
 sandboxed commands cannot write, and approve each run. Do not add a
 `sandbox.excludedCommands` entry for them. `sandbox-lint` refuses the
 token path in `allowRead`.
@@ -5012,7 +5012,7 @@ anything — I will decide what to apply:
    `github.com/apache/comdev/compare/<sha>...main` link. If the
    sandbox keeps you from reading where they are registered, give
    me the `comdev-mcp-check` command to run in my own terminal
-   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   (`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
    never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`
