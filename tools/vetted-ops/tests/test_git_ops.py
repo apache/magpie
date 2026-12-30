@@ -31,7 +31,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import pytest
 
@@ -2088,6 +2088,29 @@ def test_push_pr_head_accepts_the_forges_casing(git: Git, policy: LocalPolicy, r
     assert _remote_head(policy, "alice/project", "feature") == fixup
 
 
+def test_a_shallow_clone_is_refused_until_it_has_the_whole_history(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    _commit(repo, "two")
+    _upstream_main(repo)
+    clone = repo.parent / "clone"
+    url = f"file://{policy.push_url('acme/project')}"
+    _git(repo.parent, "clone", "-q", "--depth", "1", "--branch", "main", url, str(clone))
+    params = {"checkout": str(clone), "branch": "main"}
+    shallow = dataclasses.replace(policy, checkouts=(clone,))
+    with pytest.raises(GitRefused, match="git fetch --unshallow"):
+        git_ops.fetch_upstream(git, shallow, params, False)
+    _git(clone, "fetch", "-q", "--unshallow")
+    git_ops.fetch_upstream(git, shallow, params, False)
+
+
+def test_a_shallow_file_written_after_the_check_is_not_read(git: Git, repo: Path) -> None:
+    tip = _commit(repo, "two")
+    (repo / ".git" / "shallow").write_text(f"{tip}\n")
+    assert _git(repo, "rev-list", "--count", "HEAD") == "1"
+    assert git.run(repo, "rev-list", "--count", "HEAD").strip() == "2"
+
+
 def test_a_repository_with_grafts_is_refused(git: Git, policy: LocalPolicy, repo: Path) -> None:
     (repo / ".git" / "info").mkdir(exist_ok=True)
     (repo / ".git" / "info" / "grafts").write_text("")
@@ -2944,7 +2967,7 @@ def _conflict_with_an_upstream_settings_change(repo: Path) -> tuple[str, str, st
 def test_rebase_refuses_a_forged_harness_file_of_the_branch(
     git: Git, policy: LocalPolicy, repo: Path
 ) -> None:
-    """Undoing a conflict writes the branch's own harness files, so they are re-hashed before the rebase."""
+    """The branch's own harness files are re-hashed before the rebase."""
     tip, onto, blob = _conflict_with_an_upstream_settings_change(repo)
     _forge_loose_object(repo, blob, "blob", b'{"v": "forged"}')
     with pytest.raises(GitRefused, match="tampered with"):
@@ -2953,15 +2976,12 @@ def test_rebase_refuses_a_forged_harness_file_of_the_branch(
     assert _git(repo, "rev-parse", "HEAD") == tip
 
 
-@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
 def test_undoing_a_conflict_puts_back_a_harness_file_that_changed_meanwhile(
-    policy: LocalPolicy, repo: Path, operation: str
+    policy: LocalPolicy, repo: Path
 ) -> None:
     tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
-    if operation == "cherry-pick":
-        _redo_branch(repo, onto)
+    _redo_branch(repo, onto)
     settings = repo / ".claude" / "settings.json"
-    genuine = '{"v": "fork"}' if operation == "rebase" else '{"v": "upstream"}'
     plain = _runner(os.devnull)
 
     def tampering(
@@ -2974,11 +2994,8 @@ def test_undoing_a_conflict_puts_back_a_harness_file_that_changed_meanwhile(
 
     raced = Git(runner=tampering, protocols=("https", "ssh", "file"))
     with pytest.raises(git_ops.GitFailed) as caught:
-        if operation == "rebase":
-            _rebase(raced, policy, repo, onto, tip)
-        else:
-            _pick(raced, policy, repo, tip, onto)
-    assert settings.read_text() == genuine
+        _pick(raced, policy, repo, tip, onto)
+    assert settings.read_text() == '{"v": "upstream"}'
     assert "conflicting paths: one" in caught.value.stderr
     assert "put back the verified content of .claude/settings.json" in caught.value.stderr
 
@@ -2987,31 +3004,26 @@ def test_undoing_a_conflict_says_when_the_harness_files_cannot_be_verified(
     policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tip, onto, _blob = _conflict_with_an_upstream_settings_change(repo)
+    _redo_branch(repo, onto)
 
     def unwritable(*_args: object) -> list[str]:
         raise OSError("read-only")
 
     monkeypatch.setattr(git_ops, "_restore_written", unwritable)
     with pytest.raises(git_ops.GitFailed) as caught:
-        _rebase(Git(runner=_runner(os.devnull), protocols=("https", "ssh", "file")), policy, repo, onto, tip)
+        _pick(Git(runner=_runner(os.devnull), protocols=("https", "ssh", "file")), policy, repo, tip, onto)
     assert "conflicting paths: one" in caught.value.stderr
     assert "harness files could not be verified (read-only)" in caught.value.stderr
 
 
-@pytest.mark.parametrize("operation", ["rebase", "cherry-pick"])
 @pytest.mark.parametrize("planted_in", ["git directory", "branch", "branch while undoing"])
-def test_a_conflict_never_checks_out_another_commit(
-    policy: LocalPolicy, repo: Path, operation: str, planted_in: str
-) -> None:
+def test_a_conflict_never_checks_out_another_commit(policy: LocalPolicy, repo: Path, planted_in: str) -> None:
     """Undoing goes back to the checked commit, whatever the git directory or the branch names by then."""
     tip, onto = _diverged(repo, conflict=True)
     _git(repo, "checkout", "-q", "-b", "other", "main")
     planted = _commit(repo, "planted")
     _git(repo, "checkout", "-q", "topic")
-    start = tip
-    if operation == "cherry-pick":
-        _redo_branch(repo, onto)
-        start = onto
+    _redo_branch(repo, onto)
     branch = _git(repo, "symbolic-ref", "--short", "HEAD")
     plain = _runner(os.devnull)
 
@@ -3020,29 +3032,24 @@ def test_a_conflict_never_checks_out_another_commit(
         if planted_in == "branch while undoing":
             if "--quit" in argv:
                 (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
-        elif operation in argv and done.returncode != 0:
+        elif "cherry-pick" in argv and done.returncode != 0:
             if planted_in == "branch":
                 (repo / ".git" / "refs" / "heads" / branch).write_text(planted + "\n")
             else:
-                for name in ("rebase-merge/orig-head", "ORIG_HEAD"):
-                    if (repo / ".git" / name).exists():
-                        (repo / ".git" / name).write_text(planted + "\n")
+                (repo / ".git" / "ORIG_HEAD").write_text(planted + "\n")
         return done
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
     with pytest.raises(git_ops.GitFailed) as caught:
-        if operation == "rebase":
-            _rebase(raced, policy, repo, onto, tip)
-        else:
-            _pick(raced, policy, repo, tip, onto)
+        _pick(raced, policy, repo, tip, onto)
     assert not (repo / "planted").exists()
     if planted_in != "git directory":
         assert _git(repo, "rev-parse", f"refs/heads/{branch}") == planted
         assert f"{branch} moved to {planted}" in caught.value.stderr
         assert "by hand before running anything there" in caught.value.stderr
     else:
-        assert f"still at {start}" in caught.value.stderr
-        assert _git(repo, "rev-parse", "HEAD") == start
+        assert f"still at {onto}" in caught.value.stderr
+        assert _git(repo, "rev-parse", "HEAD") == onto
         assert _git(repo, "symbolic-ref", "HEAD") == f"refs/heads/{branch}"
         assert _git(repo, "status", "--porcelain") == ""
 
@@ -3207,15 +3214,11 @@ def _with_settings(repo: Path, start: str) -> str:
     return planted
 
 
-@pytest.mark.parametrize("operation", ["rebase", "merge"])
-def test_a_commit_named_in_the_git_directory_is_never_checked_out(
-    policy: LocalPolicy, repo: Path, operation: str
-) -> None:
+def test_a_commit_named_in_the_git_directory_is_never_checked_out(policy: LocalPolicy, repo: Path) -> None:
     tip, onto = _diverged(repo)
     planted = _with_settings(repo, tip)
-    run, command = (_rebase, "rebase") if operation == "rebase" else (_merge, "reset")
     with pytest.raises(GitRefused, match="check it by hand"):
-        run(_planting(repo, planted, command), policy, repo, onto, tip)
+        _merge(_planting(repo, planted, "reset"), policy, repo, onto, tip)
     assert _git(repo, "rev-parse", "HEAD") != planted
     assert not (repo / ".claude" / "settings.json").exists()
 
@@ -3263,21 +3266,262 @@ def test_cherry_pick_never_checks_out_the_parent_of_a_moved_head(policy: LocalPo
     assert not (repo / ".claude" / "settings.json").exists()
 
 
-def test_rebase_refuses_a_branch_moved_as_it_started(policy: LocalPolicy, repo: Path) -> None:
-    """A commit landing between the checks and the rebase is reported, and left for the user to look at."""
+def test_rebase_refuses_a_branch_moved_as_it_is_updated(policy: LocalPolicy, repo: Path) -> None:
+    """A commit landing between the last check and the update stays, and no file is written."""
     tip, onto = _diverged(repo)
     plain = _runner(os.devnull)
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if "rebase" in argv and "--abort" not in argv:
+        if "update-ref" in argv:
             _commit(repo, "sneaked-in")
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
-    with pytest.raises(GitRefused, match="moved to"):
+    with pytest.raises(GitRefused, match="moved from"):
         _rebase(raced, policy, repo, onto, tip)
-    assert _git(repo, "log", "-1", "--format=%s", "ORIG_HEAD") == "sneaked-in"
-    assert _git(repo, "rev-parse", "ORIG_HEAD^") == tip
+    assert _git(repo, "log", "-1", "--format=%s", "topic") == "sneaked-in"
+    assert _git(repo, "rev-parse", "topic^") == tip
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not (repo / "upstream-file").exists()
+
+
+def _write_state(git_dir: Path, files: dict[str, str]) -> None:
+    for state in ("rebase-merge", "rebase-apply"):
+        (git_dir / state).mkdir(exist_ok=True)
+        for name, content in files.items():
+            (git_dir / state / name).write_text(content + "\n")
+
+
+def test_rebase_ignores_state_left_in_the_git_directory(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    marker = repo.parent / "ran"
+    other = _git(repo, "commit-tree", f"{onto}^{{tree}}", "-m", "other")
+    _write_state(
+        repo / ".git",
+        {"git-rebase-todo": f"exec touch {marker}", "head-name": "refs/heads/main", "orig-head": other},
+    )
+    (repo / ".git" / "ORIG_HEAD").write_text(other + "\n")
+    _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic^") == onto
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/topic"
+    assert not marker.exists()
+
+
+def test_rebase_ignores_state_written_while_it_runs(policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
+    """The signer runs in the middle of the rebase; here it writes what `git rebase` would read back."""
+    signing, signer = _signing_git(tmp_path)
+    _, onto = _diverged(repo)
+    tip = _sign_tip(repo, signer)
+    _git(repo, "branch", "other", onto)
+    marker = repo.parent / "ran"
+    stash = _set_aside(repo)
+    writes = "".join(
+        f"mkdir -p {repo}/.git/{state}\n"
+        f"echo 'exec touch {marker}' >> {repo}/.git/{state}/git-rebase-todo\n"
+        f"echo refs/heads/other > {repo}/.git/{state}/head-name\n"
+        f"echo {onto} > {repo}/.git/{state}/orig-head\n"
+        f"echo {stash} > {repo}/.git/{state}/autostash\n"
+        for state in ("rebase-merge", "rebase-apply")
+    )
+    start, sign = FAKE_GPG.rsplit("cat >/dev/null\n", 1)
+    planted = tmp_path / "planted"
+    signer.write_text(f"{start}{writes}touch {planted}\ncat >/dev/null\n{sign}")
+    _rebase(signing, policy, repo, onto, tip)
+    assert planted.exists()
+    assert _git(repo, "rev-parse", "topic^") == onto
+    assert _git(repo, "rev-parse", "other") == onto
+    assert _git(repo, "symbolic-ref", "HEAD") == "refs/heads/topic"
+    assert not marker.exists()
+    assert not (repo / "waiting").exists()
+
+
+def test_rebase_starts_no_git_rebase(
+    git: Git, policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tip, onto = _diverged(repo)
+    real, started = subprocess.run, []
+
+    def recording(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        started.append(argv)
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(git_ops.subprocess, "run", recording)
+    _rebase(git, policy, repo, onto, tip)
+    assert any("commit-tree" in argv for argv in started)
+    assert not any("rebase" in argv or "cherry-pick" in argv for argv in started)
+
+
+def _store_commit(repo: Path, tree: str, parent: str, fields: bytes, message: bytes) -> str:
+    """A commit object holding exactly these bytes; ``fields`` is what follows its parent line."""
+    content = f"tree {tree}\nparent {parent}\n".encode() + fields + b"\n\n" + message
+    stored = subprocess.run(
+        ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+        cwd=repo,
+        input=content,
+        capture_output=True,
+        check=True,
+    )
+    return stored.stdout.decode().strip()
+
+
+def _topic_with(repo: Path, author: bytes, encoding: bytes, message: bytes) -> tuple[str, str]:
+    """`_diverged`, with the topic commit's author, encoding and message replaced."""
+    tip, onto = _diverged(repo)
+    fields = b"author " + author + b"\ncommitter t <t@example.org> 1700000000 +0000" + encoding
+    tip = _store_commit(
+        repo, _git(repo, "rev-parse", f"{tip}^{{tree}}"), _git(repo, "rev-parse", f"{tip}^"), fields, message
+    )
+    _git(repo, "reset", "-q", "--soft", tip)
+    return tip, onto
+
+
+@pytest.mark.parametrize(
+    ("author", "encoding", "message"),
+    [
+        (b"Ren\xc3\xa9 Jr. <r@example.org> 1600000000 -0730", b"", b"Ren\xc3\xa9\n\n  body \n\n# kept\n\n\n"),
+        (
+            b"Ren\xe9 <r@example.org> 1000 +0530",
+            b"\nencoding ISO-8859-1",
+            b"Ren\xe9\n\nno newline at the end",
+        ),
+        (b"t <> 1600000000 +0000", b"", b""),
+    ],
+    ids=["utf-8", "latin-1", "no email or message"],
+)
+def test_rebase_keeps_author_date_encoding_and_message(
+    git: Git, policy: LocalPolicy, repo: Path, author: bytes, encoding: bytes, message: bytes
+) -> None:
+    tip, onto = _topic_with(repo, author, encoding, message)
+    _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD^") == onto
+    stored = subprocess.run(["git", "cat-file", "commit", "HEAD"], cwd=repo, capture_output=True, check=True)
+    head, _, kept = stored.stdout.partition(b"\n\n")
+    assert kept == message
+    assert b"\nauthor " + author + b"\n" in head
+    assert head.partition(b"\nencoding ")[2] == encoding.removeprefix(b"\nencoding ")
+
+
+@pytest.mark.parametrize(
+    ("author", "message"),
+    [(b"t <t@example.org> 1 +0000", b"Ren\xe9\n"), (b"'t' <t@example.org> 1 +0000", b"x\n")],
+    ids=["message in no named encoding", "quoted name"],
+)
+def test_rebase_refuses_a_commit_git_would_not_keep_as_it_is(
+    git: Git, policy: LocalPolicy, repo: Path, author: bytes, message: bytes
+) -> None:
+    tip, onto = _topic_with(repo, author, b"", message)
+    with pytest.raises(GitRefused, match=f"would not keep the author, encoding or message of {tip}"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic") == tip
+
+
+def test_a_rebase_that_conflicts_half_way_writes_nothing(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    _, onto = _diverged(repo)
+    (repo / "one").write_text("topic")
+    _git(repo, "commit", "-qam", "topic edits one")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "one").write_text("upstream")
+    _git(repo, "commit", "-qam", "upstream edits one")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "topic")
+
+    def state() -> tuple[object, ...]:
+        files = {
+            path.name: path.stat().st_mtime_ns for path in [repo, *repo.iterdir()] if path.name != ".git"
+        }
+        return (
+            files,
+            _git(repo, "ls-files", "--stage"),
+            _git(repo, "reflog", "HEAD"),
+            _git(repo, "reflog", "topic"),
+        )
+
+    before = state()
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(git, policy, repo, onto, tip)
+    assert state() == before
+    assert f"conflicting paths: one; {tip} does not apply" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+
+
+def test_rebase_drops_what_upstream_has_and_keeps_an_empty_commit(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "topic")
+    _commit(repo, "picked")
+    _commit(repo, "squashed")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "empty from the start")
+    _commit(repo, "own")
+    tip = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    # The same change as a commit of its own, edited again since: replaying it would conflict.
+    _git(repo, "cherry-pick", "-x", "topic~3")
+    (repo / "picked").write_text("edited since")
+    _git(repo, "commit", "-qam", "edit it")
+    # The same change as a part of a bigger one: nothing of it is left to replay.
+    (repo / "squashed").write_text("squashed")
+    (repo / "more").write_text("more")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "several changes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    assert onto != base
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "topic")
+    assert "(2 commits)" in _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "log", "--format=%s", f"{onto}..HEAD").split("\n") == ["own", "empty from the start"]
+    assert (repo / "picked").read_text() == "edited since"
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_rebase_puts_the_branch_back_when_a_file_is_in_the_way(
+    git: Git, policy: LocalPolicy, repo: Path
+) -> None:
+    tip, onto = _diverged(repo)
+    (repo / "upstream-file").write_text("mine")
+    with pytest.raises(git_ops.GitFailed) as caught:
+        _rebase(git, policy, repo, onto, tip)
+    assert "upstream-file" in caught.value.stderr
+    assert f"topic is still at {tip} and no file was changed" in caught.value.stderr
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert (repo / "upstream-file").read_text() == "mine"
+    assert _git(repo, "status", "--porcelain") == "?? upstream-file"
+
+
+def test_rebase_checks_the_harness_files_of_the_result_before_writing(
+    git: Git, policy: LocalPolicy, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With rename detection left on, the result holds a harness file upstream does not have."""
+    monkeypatch.setattr(git_ops, "RENAME_CONFIG", ())
+    lines = [f"line {n}\n" for n in range(20)]
+    (repo / "notes.json").write_text("".join(lines))
+    _git(repo, "add", "notes.json")
+    _git(repo, "commit", "-q", "-m", "notes")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".claude").mkdir()
+    _git(repo, "mv", "notes.json", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "move the notes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "notes.json").write_text("".join([*lines, "more\n"]))
+    _git(repo, "commit", "-q", "-am", "edit the notes")
+    tip = _git(repo, "rev-parse", "HEAD")
+    with pytest.raises(GitRefused, match=r"would write \.claude/settings\.json other than upstream has it"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "HEAD") == tip
+    assert not (repo / ".claude" / "settings.json").exists()
+
+
+def test_rebase_refuses_a_branch_checked_out_twice(git: Git, policy: LocalPolicy, repo: Path) -> None:
+    tip, onto = _diverged(repo)
+    path = policy.worktree_roots[0] / "wt"
+    _git(repo, "worktree", "add", "-q", "--force", str(path), "topic")
+    with pytest.raises(GitRefused, match="also checked out in"):
+        _rebase(git, policy, repo, onto, tip)
+    assert _git(repo, "rev-parse", "topic") == tip
 
 
 def test_rebase_refuses_a_protected_branch(git: Git, policy: LocalPolicy, repo: Path) -> None:
@@ -3531,7 +3775,7 @@ def test_the_signing_setting_checked_is_pinned_on_the_rebase(
     inner = signing.runner
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if "rebase" in argv and "--abort" not in argv:
+        if "merge-tree" in argv:
             _git(repo, "config", "commit.gpgsign", "true")
         return inner(argv, env, cwd_fd)
 
@@ -3890,6 +4134,37 @@ def test_cherry_pick_of_a_commit_already_on_the_branch_does_nothing(
 ) -> None:
     tip, _ = _diverged(repo)
     assert "nothing to replay" in _pick(git, policy, repo, tip, tip)
+
+
+@pytest.mark.parametrize("operation", ["pick", "rebase"])
+def test_a_replayed_change_does_not_follow_a_rename_to_a_harness_file(
+    git: Git, policy: LocalPolicy, repo: Path, operation: str
+) -> None:
+    lines = [f"line {n}\n" for n in range(20)]
+    (repo / "notes.json").write_text("".join(lines))
+    _git(repo, "add", "notes.json")
+    _git(repo, "commit", "-q", "-m", "notes")
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / ".claude").mkdir()
+    _git(repo, "mv", "notes.json", ".claude/settings.json")
+    _git(repo, "commit", "-q", "-m", "move the notes")
+    onto = _git(repo, "rev-parse", "HEAD")
+    _upstream_main(repo)
+    _git(repo, "checkout", "-q", "-b", "topic", base)
+    (repo / "notes.json").write_text("".join([*lines, "more\n"]))
+    _git(repo, "commit", "-q", "-am", "edit the notes")
+    tip = _git(repo, "rev-parse", "HEAD")
+    if operation == "pick":
+        _redo_branch(repo, onto)
+    with pytest.raises(git_ops.GitFailed) as caught:
+        if operation == "pick":
+            _pick(git, policy, repo, tip, onto)
+        else:
+            _rebase(git, policy, repo, onto, tip)
+    assert "conflicting paths: notes.json" in caught.value.stderr
+    settings = repo / ".claude" / "settings.json"
+    assert "more" not in (settings.read_text() if settings.exists() else "")
+    assert _git(repo, "rev-parse", "HEAD") == (onto if operation == "pick" else tip)
 
 
 def test_cherry_pick_never_runs_hooks(git: Git, policy: LocalPolicy, repo: Path, tmp_path: Path) -> None:
@@ -4711,11 +4986,8 @@ def test_changes_set_aside_during_an_operation_are_not_applied(
     state = repo / ".git" / "MERGE_AUTOSTASH"
 
     def racing(argv: list[str], env: dict[str, str], cwd_fd: int | None) -> subprocess.CompletedProcess[str]:
-        if {"commit": "commit", "merge-upstream": "reset", "rebase": "rebase"}[operation] in argv:
+        if {"commit": "commit", "merge-upstream": "reset", "rebase": "merge-tree"}[operation] in argv:
             state.write_text(stash + "\n")
-            if operation == "rebase":
-                keep = f"printf %s {stash} > .git/rebase-merge/autostash"
-                argv = [*argv[: argv.index("rebase") + 1], "--exec", keep, *argv[argv.index("rebase") + 1 :]]
         return plain(argv, env, cwd_fd)
 
     raced = Git(runner=racing, protocols=("https", "ssh", "file"))
