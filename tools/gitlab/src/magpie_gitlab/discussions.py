@@ -17,6 +17,11 @@
 
 from typing import Any
 
+_REVIEW_KINDS = {
+    "approved this merge request": "approval",
+    "requested changes": "change-request",
+}
+
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
@@ -39,8 +44,12 @@ def normalize_mr_discussions(discussions: object) -> dict[str, Any]:
         for note in thread["notes"]:
             if not isinstance(note, dict):
                 raise ValueError(f"Expected a note object in discussion {index}")
+            body = _text(note.get("body"))
+            kind = "comment"
             if note.get("system"):
-                continue
+                kind = _REVIEW_KINDS.get(body or "")
+                if kind is None:
+                    continue
 
             author = note.get("author")
             username = _text(author.get("username")) if isinstance(author, dict) else None
@@ -50,14 +59,15 @@ def normalize_mr_discussions(discussions: object) -> dict[str, Any]:
                 {
                     "author": username or None,
                     "date": _text(note.get("created_at")),
-                    "body": _text(note.get("body")),
-                    "kind": "comment",
+                    "body": body,
+                    "kind": kind,
                 }
             )
 
             # GitLab can mark a standalone note resolvable before it becomes a thread.
             if (
-                not thread.get("individual_note")
+                kind == "comment"
+                and not thread.get("individual_note")
                 and note.get("resolvable") is True
                 and note.get("resolved") is False
             ):

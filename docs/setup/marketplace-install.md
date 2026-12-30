@@ -159,7 +159,7 @@ Grok Build reads Claude-compatible marketplaces, plugins, and hooks.
 When `magpie-agent-guard` is installed from the Apache Magpie marketplace, Grok can use the plugin's bundled `PreToolUse` hook and executable directly.
 Do not create an `.apache-magpie/` snapshot or a second project hook merely to reach the marketplace-installed guard.
 
-Grok uses the plugin's `Bash` hook entry.
+Grok uses the plugin's `Bash` hook entry, and its second entry for Grok's `monitor` tool.
 The shared dispatcher selects the Grok adapter automatically from Grok's camelCase hook payload shape.
 
 Verify the loaded hook with:

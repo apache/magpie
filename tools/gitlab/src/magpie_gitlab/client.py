@@ -93,8 +93,31 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, resolved_dest)
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect on write requests so a POST cannot silently become a GET."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        resolved_dest = urllib.parse.urljoin(req.full_url, newurl)
+        raise GitLabError(
+            f"Redirect refused for {req.get_method()} request (HTTP {code}): Location={resolved_dest}"
+        )
+
+
 def _build_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(_SafeRedirectHandler)
+
+
+def _build_write_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirectHandler)
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +228,53 @@ def get_json(url: str, config: GitLabConfig) -> Any:
         raise
     except Exception as exc:
         raise GitLabError(f"Request failed: {exc}") from exc
+
+
+def require_confirmation(confirmed: bool, action: str) -> None:
+    """Fail closed unless the caller explicitly confirmed a mutating operation."""
+    if not confirmed:
+        raise GitLabError(
+            f"Refusing to {action} without explicit confirmation. Re-run with --yes after reviewing."
+        )
+
+
+def _write_json(
+    method: str,
+    url: str,
+    config: GitLabConfig,
+    payload: dict[str, Any],
+) -> Any:
+    """Send an authenticated JSON write request (POST/PUT) using safe redirect handling."""
+    if not config.token:
+        raise GitLabError(
+            f"Refusing to send {method} request without authentication: set GITLAB_TOKEN or CI_JOB_TOKEN"
+        )
+    validate_instance_url(url)
+    headers = _auth_headers(config)
+    headers["Content-Type"] = "application/json"
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = _build_write_opener()
+    try:
+        with opener.open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raise GitLabError(f"HTTP {exc.code}: {exc.reason}") from exc
+    except GitLabError:
+        raise
+    except Exception as exc:
+        raise GitLabError(f"Request failed: {exc}") from exc
+
+
+def post_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
+    """Send an authenticated JSON POST request."""
+    return _write_json("POST", url, config, payload)
+
+
+def put_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
+    """Send an authenticated JSON PUT request."""
+    return _write_json("PUT", url, config, payload)
 
 
 def get_paged_json(

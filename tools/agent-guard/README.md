@@ -69,9 +69,9 @@ so every wired harness enforces an identical rule set from one source of truth:
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
   stdout). The user-scope `~/.gemini/config/hooks.json` registers it once for
   every repository. See [Antigravity](#antigravity).
-- **Grok Build** — a `PreToolUse` hook on the `Bash` matcher.
+- **Grok Build** — a `PreToolUse` hook on the `Bash` and `monitor` matchers.
   Grok Build 1.0.46 was observed emitting `run_terminal_command` with the shell
-  command in `toolInput.command`.
+  command in `toolInput.command`, and 1.0.106 its `monitor` tool with the same field.
   Source/snapshot project hooks use `--grok`; marketplace plugin hooks are
   selected automatically from Grok's incoming hook payload shape.
   See [Grok](#grok).
@@ -232,6 +232,12 @@ A line continuation inside an operator joins it, as bash reads it
 On a `git` or `gh` command, a redirection to an empty word (`<<<''`) is
 refused as unparsable: its word reads as the operator alone,
 as if the next word were its target.
+On any command, so is a word after a redirection whose quoted target is empty
+or starts like an operator (`>'' cmd`, `>'>' cmd`).
+So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `case`
+after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
+So is a newline or a separator before the `)` of a `case` pattern,
+and a pattern that opens with `(` when its `case` follows `time {`, `coproc {` or `function f {` in the same command.
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
@@ -680,7 +686,7 @@ See [the Copilot install lifecycle](../../docs/adapters/harnesses/copilot.md#ins
 
 The setup project-hook template
 [`plugins/magpie-setup/templates/grok-agent-guard-hook.json`](../../plugins/magpie-setup/templates/grok-agent-guard-hook.json)
-uses Grok's `PreToolUse` event with the `Bash` matcher and invokes `--grok`,
+uses Grok's `PreToolUse` event with the `Bash|monitor` matcher and invokes `--grok`,
 loading the [staged guard engine](../../docs/setup/staged-guard-engine.md#the-framework-checkout) you staged last for Grok, never the checkout's own.
 A snapshot install uses the `grok` entry of
 [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead,
@@ -691,8 +697,11 @@ The payload contract was verified with Grok Build 1.0.46
 (`2765805b9442`) using a real captured event whose concrete shell tool was
 `run_terminal_command`. Marketplace/plugin loading and failure behavior were
 additionally verified on Grok Build 1.0.50 (`c58f321264ba`).
+Grok Build 1.0.106 (`f5c6f2a85b5a`) also runs a command from its `monitor` tool.
+Grok does not map the Claude Code matcher `Monitor` to that tool,
+so the plugin hook and both templates name it as `monitor`.
 
-Grok sends the command in `toolInput.command`.
+Grok sends the command in `toolInput.command`, from either tool.
 The adapter forwards that command and an optional string `cwd` to the shared
 `evaluate()` core.
 A guard hit returns Grok's deny decision with the shared reason.

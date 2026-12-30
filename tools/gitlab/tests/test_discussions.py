@@ -79,6 +79,26 @@ def test_empty_and_system_only_discussions():
     assert normalize_mr_discussions([{"notes": []}, {"notes": [system]}]) == empty
 
 
+def test_only_review_system_notes_are_verdicts():
+    approval = "approved this merge request"
+    reviewer = {"system": True, "author": {"username": "alex"}, "resolvable": True, "resolved": False}
+    notes = [
+        {**reviewer, "body": approval},
+        {"system": True, "body": "unapproved this merge request", "author": {"username": "sam"}},
+        {**reviewer, "body": "requested changes"},
+        {"system": False, "body": approval, "author": {"username": "zoe"}},
+    ]
+    assert normalize_mr_discussions([{"notes": notes}]) == {
+        "comments": [
+            {"author": "alex", "date": None, "body": approval, "kind": "approval"},
+            {"author": "alex", "date": None, "body": "requested changes", "kind": "change-request"},
+            {"author": "zoe", "date": None, "body": approval, "kind": "comment"},
+        ],
+        "participants": ["alex", "zoe"],
+        "unresolved_count": 0,
+    }
+
+
 def test_unresolved_reply_and_threads_without_ids():
     pending = {"resolvable": True, "resolved": False}
     discussions = [
@@ -87,6 +107,27 @@ def test_unresolved_reply_and_threads_without_ids():
         {"notes": [pending]},
     ]
     assert normalize_mr_discussions(discussions)["unresolved_count"] == 3
+
+
+def test_cli_normalizes_by_id_after_pagination_and_limit(mock_urlopen, mock_env, monkeypatch, capsys):
+    comment = {"author": {"username": "zoe"}, "body": "Looks good"}
+    approval = {"system": True, "author": {"username": "alex"}, "body": "approved this merge request"}
+    mock_urlopen.side_effect = [
+        build_mock_response([{"notes": [comment]}], headers={"X-Next-Page": "2"}),
+        build_mock_response([{"notes": [approval]}, {"notes": [comment]}]),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "mr", "discussions", "group/project", "5", "--normalized", "--limit", "2"],
+    )
+    code = main()
+    assert code == 0
+    assert mock_urlopen.call_count == 2
+    url = mock_urlopen.call_args.args[0].full_url
+    assert "/projects/group%2Fproject/merge_requests/5/discussions?" in url
+    assert json.loads(capsys.readouterr().out) == normalize_mr_discussions(
+        [{"notes": [comment]}, {"notes": [approval]}]
+    )
 
 
 def test_cli_normalizes_paginated_results_offline(mock_urlopen, mock_env, monkeypatch, capsys):
@@ -108,7 +149,8 @@ def test_cli_normalizes_paginated_results_offline(mock_urlopen, mock_env, monkey
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "mr", "normalize-discussions"])
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(raw)))
 
-    assert main() == 0
+    code = main()
+    assert code == 0
     mock_urlopen.assert_not_called()
     result = json.loads(capsys.readouterr().out)
     assert len(result["comments"]) == 4
@@ -120,7 +162,8 @@ def test_cli_normalizes_paginated_results_offline(mock_urlopen, mock_env, monkey
 def test_cli_rejects_invalid_input(payload, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "mr", "normalize-discussions"])
     monkeypatch.setattr("sys.stdin", io.StringIO(payload))
-    assert main() == 1
+    code = main()
+    assert code == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Error:" in captured.err

@@ -364,12 +364,14 @@ by swapping the adapter, not the skill.
   a report built from a private source goes only to a `private` store, and otherwise stays a local file.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
-- `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
-  bridge, declared `contract:tracker + contract:source-control +
-  contract:change-request` with `**Coverage:** partial`.
-  Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
-  `mr diff` / `mr commits` / `mr pipelines`, and `pipeline status`, all
-  printing JSON.
+- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
+  (read-only for merge requests and source control), declared
+  `contract:tracker + contract:source-control + contract:change-request` with
+  `**Coverage:** partial`.
+  Operations: `repo get`, `issue list` / `issue get`, `issue create` /
+  `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
+  `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
+  `mr pipelines` / `mr discussions`, and `pipeline status`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
@@ -381,10 +383,11 @@ by swapping the adapter, not the skill.
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
   No write or mutation operations exist.
-  `mr normalize-discussions` reads one MR's discussion array from stdin offline.
-  It maps user notes to `get_discussion` comments and unique participants,
-  counting each unresolved, resolvable thread once and excluding standalone comments from the count.
   Offline tests mock every HTTP response.
+  `mr discussions --normalized` returns `get_discussion` for one MR by ID.
+  `mr normalize-discussions` reads the same discussion array from stdin offline.
+  Both include comments, approvals, change requests and unique participants,
+  counting each unresolved, resolvable thread once and excluding standalone comments from the count.
 - `tools/discourse/` (`magpie-discourse`) — partial, read-only Discourse
   forum bridge, declared `contract:mail-archive` with `**Coverage:** partial`.
   `topic view <id|url>` reads one topic and its post stream (in batches of

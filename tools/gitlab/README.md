@@ -24,15 +24,18 @@
 
 **Vendor:** GitLab
 
-Read-only client for the GitLab REST API v4.
+Client for the GitLab REST API v4.
 
-This bridge implements a `partial` read-only foundation for repository
-metadata context under `contract:source-control`, issue listing and fetching
-under `contract:tracker`, and merge request discovery, diffs, commits, and
-CI pipeline status under `contract:change-request`.
+This bridge implements a `partial` foundation for repository metadata context
+under `contract:source-control`, issue listing, fetching and writes (`create`,
+`edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
+request discovery, diffs, commits, discussions, and CI pipeline status under
+`contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
-Write operations and issue/MR mutations remain out of scope for this foundation.
+Write operations for issues require explicit `--yes` confirmation and an
+authenticated token; merge request writes and source-control writes remain out
+of scope until follow-up PRs land.
 
 ## Prerequisites
 
@@ -92,15 +95,6 @@ export GITLAB_AUTH_SCHEME="Bearer"
 
 See [tool.md](tool.md) for the full operations catalogue and contract mapping.
 
-`mr normalize-discussions` runs offline without credentials.
-It reads one merge request's [GitLab discussions](https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items)
-from standard input and prints the [`get_discussion(id)` result](../change-request/README.md#get_discussionid-to-discussion).
-Combine all pages into one JSON array first, since the counts cover only the supplied discussions.
-
-```bash
-uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
-```
-
 ## Usage
 
 List open issues for a project:
@@ -113,4 +107,26 @@ Get a merge request diff:
 
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr diff <project> <mr_iid>
+```
+
+List merge request discussions:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
+```
+
+Add `--normalized` for the [`get_discussion(id)` result](../change-request/README.md#get_discussionid-to-discussion).
+It includes comments, approval and change-request events, participants and the number of unresolved threads.
+Counts cover only the discussions fetched, so `--limit` and the page cap can give partial results.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid> --normalized
+```
+
+For the same result offline without credentials, combine one merge request's
+[GitLab discussion pages](https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items)
+into one JSON array and pass it on standard input.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
 ```

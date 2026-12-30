@@ -226,6 +226,12 @@ _REDIRECTION_RE = re.compile(
 _SKIPPED_REDIRECTION_RE = re.compile(
     r"(?![<>]\()" + _REDIRECTION_RE.pattern.replace("|<<<|", "|<<<|<<(?=[^<])|"), _REDIRECTION_RE.flags
 )
+# The operator a redirection, as written, starts with; what follows is its target.
+_REDIRECTION_OPERATOR_RE = re.compile(
+    r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:&>>?|>&|<&|>>?\|?|<>|<<<|<<-?|<)"
+)
+# The operator of a here-string, as written.
+_HERE_STRING_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?<<<")
 # The descriptor a redirection may start with, as written.
 _DESCRIPTOR_RE = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
 
@@ -1285,6 +1291,7 @@ class _Command:
         "before",
         "bodies",
         "glued",
+        "misread",
         "next_sep",
         "quoted",
         "scope",
@@ -1304,6 +1311,9 @@ class _Command:
         #: The indices of the tokens written right after a `>&-` / `<&-`, a word
         #: of their own in bash and part of the redirection in zsh.
         self.glued: list[int] = []
+        #: Whether a redirection written with its target reads as something else
+        #: once the quotes are gone (`>''`, `>'>'`, `>'<x'`).
+        self.misread: bool = False
         self.top_level: bool = False
         self.sep: str = ""
         self.next_sep: str = ""
@@ -1390,10 +1400,14 @@ class _Lexer:
         joined = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
-        # list, where in `cur.tokens` the patterns start. The subject and the
+        # list, where in `cur.tokens` the patterns start; then whether a shell
+        # may read the `case` as an argument (`loose`). The subject and the
         # patterns are words, not a command: they are dropped at the
         # pattern list's `)`. Their substitutions are read as commands as always.
         cases: list[list] = []
+        # `{` was read behind `time`, `coproc` or `function f` in this command: a
+        # shell without that keyword, as dash, reads what follows as arguments
+        loose = False
         # Groups open here, and whether the last word closed one. zsh ends a
         # group at any `}` of its own (`{ git push }`), where bash reads an
         # argument unless it stands where a command starts.
@@ -1401,8 +1415,9 @@ class _Lexer:
         closed = False
         # the next word is written right after a `>&-`
         glued = False
-        # an array (`x=(1 2)`) was read earlier in this command
-        after_array = False
+        # an array (`x=(1 2)`) or one of zsh's patterns (`echo (a|b)`) was read
+        # earlier in this command
+        after_parens = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1411,8 +1426,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed, after_array
-            closed = after_array = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_parens, loose
+            closed = after_parens = loose = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1434,11 +1449,15 @@ class _Lexer:
                 next_sep = sep_after
 
         def end_word() -> None:
-            nonlocal word, groups, closed, glued
+            nonlocal word, groups, closed, glued, loose
             if word is None:
                 return
             tok, source = "".join(word), text[word_start:i]
             word = None
+            if cur.misread:
+                # the word would pass for the target, or for an argument
+                raise ValueError("a word after a redirection whose quoted target reads as an operator")
+            cur.misread = _misreads_target(tok, source)
             if self.marks > word_marks and _COMMAND_SUBSTITUTION_RE.search(tok):
                 self.literals.append(tok)
             was_glued, glued = glued, False
@@ -1447,9 +1466,26 @@ class _Lexer:
                     # `{ … } always { … }`, `if { … } { … }`: zsh starts a command
                     raise ValueError("a word after a `}` that bash and zsh read differently")
                 closed = False  # `if { …; } then`
+            in_command_position = _command_start(cur.tokens)[1]
+            if (
+                in_command_position
+                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
+                and (after_parens or not all(t in _RESERVED_WORDS for t in cur.tokens))
+            ):
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
+                # as it does in `x=(1 2) case x in`, which zsh does not read, and as
+                # zsh reads an argument in `echo (a) case x in`
+                raise ValueError(
+                    f"`{source}` after a redirection, an array or a pattern, read differently by shells"
+                )
             if source == "{" and _group_opens(cur.tokens):
+                if any(map(_SKIPPED_REDIRECTION_RE.fullmatch, cur.tokens)):
+                    # `time >log { case x in`: bash runs a command named `{`
+                    raise ValueError("`{` after a redirection, read differently by shells")
                 # a group in command position (`{ git push; }`, `function f {`)
+                behind = loose or not {"time", "coproc", "function"}.isdisjoint(cur.tokens)
                 flush()
+                loose = behind
                 groups += 1
                 return
             if source == "}":
@@ -1463,21 +1499,12 @@ class _Lexer:
                 # a `case` pattern's `)` would close this construct early
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
-            in_command_position = _command_start(cur.tokens)[1]
-            if (
-                in_command_position
-                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
-                and (after_array or not all(t in _RESERVED_WORDS for t in cur.tokens))
-            ):
-                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
-                # as it does in `x=(1 2) case x in`, which zsh does not read
-                raise ValueError(f"`{source}` after a redirection or an array, read differently by shells")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
                 if source != "in":
                     raise ValueError("a `case` this parser does not read")
-                cases[-1] = ["pattern", len(cur.tokens) + 1]
+                cases[-1][:2] = ["pattern", len(cur.tokens) + 1]
             elif source == "esac" and (
                 (state == "pattern" and len(cur.tokens) == cases[-1][1])
                 or (state == "body" and in_command_position)
@@ -1488,7 +1515,7 @@ class _Lexer:
                     del cur.sources[:]
                 cases.pop()
             elif source == "case" and state != "pattern" and in_command_position and not names_variable:
-                cases.append(["subject", 0])
+                cases.append(["subject", 0, loose])
             if was_glued:
                 cur.glued.append(len(cur.tokens))
             cur.tokens.append(tok)
@@ -1536,8 +1563,15 @@ class _Lexer:
                 i += 1
                 continue
             if c == "\n" and cases and cases[-1][0] != "body":
-                # `case WORD in` and a pattern list may span lines
+                # `case WORD in` may span lines, and blank ones may precede a pattern
                 end_word()
+                if cases and (
+                    cases[-1][0] == "subject"
+                    or (cases[-1][0] == "pattern" and len(cur.tokens) > cases[-1][1])
+                ):
+                    # no shell reads a pattern that goes on after a newline: the `case`
+                    # is no keyword there, as in dash's `time { case x in`
+                    raise ValueError("a newline before a `case` subject or inside a pattern")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1668,7 +1702,7 @@ class _Lexer:
             if cases and cases[-1][0] == "body" and text.startswith((";;", ";&"), i):
                 # the end of a `case` clause: a pattern list follows
                 end_command()
-                cases[-1] = ["pattern", 0]
+                cases[-1][:2] = ["pattern", 0]
                 i += 3 if text.startswith(";;&", i) else 2
                 continue
             if c == "|" and cases and cases[-1][0] == "pattern":
@@ -1707,6 +1741,9 @@ class _Lexer:
                     i += 1
                     continue
                 op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
+                end_word()
+                if cases and cases[-1][0] != "body":
+                    raise ValueError(f"`{op}` before a `case` pattern's `)`")
                 end_command(op)
                 i += len(op)
                 continue
@@ -1718,6 +1755,8 @@ class _Lexer:
                 and len(cur.tokens) == cases[-1][1]
             ):
                 # `(a) …`: the optional `(` before a pattern list
+                if cases[-1][2]:
+                    raise ValueError("a `(` after a `case` that some shells read as an argument")
                 i += 1
                 continue
             if c == "(":
@@ -1734,9 +1773,16 @@ class _Lexer:
                     i = header_end
                     continue
                 array = word is not None and "".join(word).endswith("=")
+                parens = after_parens or array or (word is None and _pattern_opens(cur.tokens, text, i))
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
-                after_array = array
+                after_parens = parens
+                if (
+                    array
+                    and (glued_to := text[i:].replace("\\\n", "")[:1])
+                    and glued_to not in " \t\n;&|<>()"
+                ):
+                    raise ValueError("text right after an array, which shells read differently")
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -2064,13 +2110,15 @@ def _run_values(commands: list[_Command]) -> list[str]:
     in front of a command there."""
     tokens = [tok for cmd in commands for tok in cmd.tokens]
     values, others = list[str](), list[str]()
-    for tok in tokens:
+    for tok, source in zip(tokens, (source for cmd in commands for source in cmd.sources), strict=True):
         if m := _RUN_ASSIGNMENT_RE.fullmatch(tok):
             values.append(m[1])
         elif m := _RUN_DEFAULT_RE.search(tok, 0, tok.rfind("}") + 1):
             values.append(m[1][1:-1] if m[1][0] in "'\"" and m[1][-1] == m[1][0] else m[1])
         elif _SEVERAL_WORDS_RE.search(tok):
-            others.append(tok.removeprefix("<<<"))
+            # a quoted word that starts with `<<<` is no here-string
+            here = _HERE_STRING_RE.match(source.replace("\\\n", ""))
+            others.append(tok[here.end() :] if here else tok)
     if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
         return values
     for cmd in commands:
@@ -2159,6 +2207,20 @@ def _command_start(tokens: list[str]) -> tuple[int, bool]:
     return start, i == len(tokens)
 
 
+def _misreads_target(token: str, source: str) -> bool:
+    """Whether the word written ``source`` is a redirection with its target,
+    and ``token``, the same without its quotes, reads as another operator, as
+    one without a target or as no redirection."""
+    written = source.replace("\\\n", "")
+    operator = _REDIRECTION_OPERATOR_RE.match(written)
+    if not operator or operator.end() == len(written) or not _REDIRECTION_SOURCE_RE.match(written):
+        return False
+    read = _SKIPPED_REDIRECTION_RE.fullmatch(token)
+    if read is None or not read.group("target"):
+        return True
+    return token[: read.start("target")] != operator.group()
+
+
 def _continues_redirection(tokens: list[str], source: str) -> bool:
     """Whether the word written ``source`` after ``tokens`` is a redirection or
     the target of the one before it."""
@@ -2166,6 +2228,15 @@ def _continues_redirection(tokens: list[str], source: str) -> bool:
         return True
     m = _REDIRECTION_RE.fullmatch(tokens[-1]) if tokens else None
     return m is not None and not m.group("target")
+
+
+def _pattern_opens(tokens: list[str], text: str, i: int) -> bool:
+    """Whether the ``(`` at ``text[i]``, after ``tokens``, opens an argument in
+    zsh (``echo (a|b)``, ``set -A x (1)``), and no subshell, function (``f ()``)
+    or loop's list (``for x (a b)``)."""
+    if not tokens or _group_opens(tokens) or tokens[-2:-1] in (["for"], ["select"], ["foreach"]):
+        return False
+    return re.compile(r"\((?:[ \t]|\\\n)*\)").match(text, i) is None
 
 
 def _group_opens(tokens: list[str]) -> bool:
@@ -7619,6 +7690,7 @@ from .harnesses.claude import claude_event, main  # noqa: E402
 from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
+from .harnesses.grok import SHELL_TOOLS as GROK_SHELL_TOOLS  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
@@ -7630,7 +7702,8 @@ def cli(argv: list[str] | None = None) -> int:
     """Route to the harness adapter named on the command line.
 
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
-    camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
+    camelCase ``toolName`` of a shell tool (``run_terminal_command``, ``monitor``)
+    routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
     :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
     ``model``, which routes it to the Codex handler (no ``ask``).
@@ -7673,7 +7746,7 @@ def cli(argv: list[str] | None = None) -> int:
             event = json.load(sys.stdin)
         except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
-        if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
+        if isinstance(event, dict) and event.get("toolName") in GROK_SHELL_TOOLS:
             return grok_event(event)
         # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
         if isinstance(event, dict) and "turn_id" in event and "model" in event:
