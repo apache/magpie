@@ -45,6 +45,10 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
     return dict(pairs)
 
 
+def _refuse_constant(name: str) -> object:
+    raise ValueError(f"`{name}` is not strict JSON")
+
+
 def parse_corpus(text: str) -> list:
     """The cases of a corpus file, or ValueError when the file is anything but the fixed layout."""
     header, blank, rest = text.partition("\n\n")
@@ -53,7 +57,11 @@ def parse_corpus(text: str) -> list:
         raise ValueError("the file must start with the license comment block and one empty line")
     if not rest.startswith(PREFIX) or not rest.endswith("\n"):
         raise ValueError(f"the license block must be followed by `{PREFIX.strip()}` and the array")
-    cases = json.loads(rest[len(PREFIX) : -1].removesuffix(";"), object_pairs_hook=_unique_keys)
+    cases = json.loads(
+        rest[len(PREFIX) : -1].removesuffix(";"),
+        object_pairs_hook=_unique_keys,
+        parse_constant=_refuse_constant,
+    )
     if not isinstance(cases, list) or not cases:
         raise ValueError("the corpus must be a non-empty JSON array")
     return cases
@@ -76,6 +84,7 @@ def test_the_corpus_is_strict_json_in_its_fixed_layout() -> None:
 def check_cases(cases: list) -> None:
     """Fails with AssertionError on any case whose fields are not the documented ones."""
     for case in cases:
+        assert isinstance(case, dict), case
         name = case.get("name")
         assert isinstance(name, str) and name.strip(), case
         assert set(case) <= {"name", "command", "cwd", "env", "files", "lookups", "expect"}, name
@@ -151,6 +160,12 @@ def test_the_field_check_refuses_anything_else(change: dict) -> None:
         check_cases([{**VALID_CASE, **change}])
 
 
+@pytest.mark.parametrize("case", [None, 1, "invalid", []])
+def test_the_field_check_refuses_non_object_cases(case: object) -> None:
+    with pytest.raises(AssertionError):
+        check_cases([case])
+
+
 def test_the_field_check_refuses_repeated_names() -> None:
     with pytest.raises(AssertionError, match="unique"):
         check_cases([VALID_CASE, VALID_CASE])
@@ -161,6 +176,12 @@ SINGLE_QUOTED = VALID_BODY.replace('"a"', "'a'")
 TRAILING_COMMA = VALID_BODY.replace("}}", "}},")
 COMMENTED = VALID_BODY.replace("[", "[ // a case", 1)
 DUPLICATE_KEY = VALID_BODY.replace('"command": "git status"', '"command": "git status", "command": "git log"')
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_the_layout_check_refuses_non_json_constants(constant: str) -> None:
+    with pytest.raises(ValueError, match="not strict JSON"):
+        parse_corpus(f"{HEADER}\n\n{VALID_BODY.replace('false', constant)}")
 
 
 @pytest.mark.parametrize(

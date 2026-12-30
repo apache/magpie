@@ -1616,7 +1616,7 @@ upstream_repo: apache/kafka
         const exact = c.expect.exactTerms;
         const inexact = exact !== undefined && JSON.stringify([...exact].sort()) !== JSON.stringify([...res.matchedTerms].sort());
         if (res.blocked !== c.expect.blocked || missing.length > 0 || inexact) {
-          failures.push(`${c.name}: blocked=${res.blocked}, terms ${JSON.stringify(res.matchedTerms)}`);
+          failures.push(`${c.name}: expected=${JSON.stringify(c.expect)}, blocked=${res.blocked}, terms=${JSON.stringify(res.matchedTerms)}`);
         }
       }
       assert(failures.length === 0, `corpus cases with another decision:\n${failures.join('\n')}`);
