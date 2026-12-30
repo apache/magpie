@@ -27,6 +27,7 @@
     - [The project board](#the-project-board)
     - [The pr-management-triage reads](#the-pr-management-triage-reads)
     - [The other pr-management reads](#the-other-pr-management-reads)
+    - [The issue-board-sync reads](#the-issue-board-sync-reads)
     - [The pr-management-stats reads](#the-pr-management-stats-reads)
   - [Repository settings](#repository-settings)
   - [Tracker procedures: rollup and body-field writes](#tracker-procedures-rollup-and-body-field-writes)
@@ -560,6 +561,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
                            "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
+"issue-board-sync"      = ["gql-board-items", "gql-board-open-issues", "gql-board-open-prs"]
 # Public Discussions archive reads.
 "mail-archive" = [
     "discussions-search-thread-url",
@@ -1223,6 +1225,18 @@ selector parameter narrows a sweep and cannot re-aim it.
 | `cr-path-commits` | `path` | the commits that touched a path | code-review |
 | `cr-commit-pulls` | `commit_hash` | the merged PRs a commit belongs to | code-review |
 | `pr-list-milestone` | `milestone base` (policy `milestones` / `milestones_patterns`) | the upstream PRs merged into `base` under that milestone, oldest merge first, with number, title, merge commit, merge time and labels: the list a release-line sync replays | release-backport-sync |
+
+### The issue-board-sync reads
+
+| Operation | Parameters | Returns |
+|---|---|---|
+| `gql-board-items` | `number` | one Projects V2 board of the upstream's owner: its single-select fields with their options, and every item with its column, labels, milestone, closing pull requests and sub-issue counts, all pages |
+| `gql-board-open-issues` | — | every open upstream issue with the boards it is on, archived ones included, all pages |
+| `gql-board-open-prs` | — | the same for open pull requests |
+
+The board's owner comes from `[repos] upstream`, so only that owner's boards can be read.
+A board can hold items of a private repository the `gh` login may read, and a grant cannot tell such a board apart:
+[`board-sync`](https://github.com/apache/magpie/blob/main/tools/board-sync/README.md#rules) refuses it, and names none of its items.
 
 ### The pr-management-stats reads
 

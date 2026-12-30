@@ -259,6 +259,7 @@ to input.
 | `pr-management-stack-review` | One stack (5–10 layers) | 30K–150K | Lines read in full (Tier A/B); structure is script-side and nearly free, mechanical and generated layers cost one exemplar each | Not measured |
 | `issue-triage` | Single issue classification | 4K–15K | Issue body length + similar-issue cross-check sample | 34,825 |
 | `issue-reassess` | Pool-level sweep (10 issues) | 30K–120K | Pool size; batch cost scales linearly | Not measured |
+| `issue-board-sync` | One pass over the configured boards | 5K–15K | Estimated; the rules run as code, so the cost is the printed plan; skill experimental | Not measured |
 | `security-issue-import` | Single inbound report | 8K–25K | Report length + known-dup cross-check | Not measured |
 | `security-issue-import-from-pr` | Single security PR import | 10K–30K | PR diff + associated discussion | Not measured |
 | `security-issue-import-from-md` | Batch import (5 findings) | 15K–60K | Number of findings × finding length | Not measured |

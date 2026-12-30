@@ -70,6 +70,7 @@ Suites are currently implemented for:
 - **good-first-issue-author** — 13 cases across 2 suites (readiness-check, suitability-gate)
 - **good-first-issue-sweep** — 15 cases across 3 suites (step-2-classify, step-3-present-proposals, item-failure-budget)
 - **issue-backlog-stats** — 17 cases across 6 suites (step-1-github-query, step-1-jira-query, step-2-classify, step-3-aggregate, step-4-recommend, step-5-render)
+- **issue-board-sync** — 9 cases across 3 suites (step-2-plan, step-3-apply, step-4-report); the rules that move, add and archive items are code, pytest-tested in `tools/board-sync`
 - **issue-deduplicate** — 12 cases across 3 suites (step-0-preflight, step-2-build-proposal, step-3-confirm)
 - **issue-reassess** — 16 cases across 5 suites (headline-extraction, skip-if-resolvable, step-1-pool-approval, step-2-resumability, item-failure-budget)
 - **issue-stale-sweep** — 38 cases across 10 suites (step-1-fetch-pool, step-1-github-query, step-1-jira-query, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)

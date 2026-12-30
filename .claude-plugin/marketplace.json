@@ -40,7 +40,7 @@
       "name": "magpie-issue",
       "source": "./plugins/magpie-issue",
       "version": "1.0.0.dev202612210639",
-      "description": "Apache Magpie issue family (8 skills)."
+      "description": "Apache Magpie issue family (9 skills)."
     },
     {
       "name": "magpie-mentoring",
