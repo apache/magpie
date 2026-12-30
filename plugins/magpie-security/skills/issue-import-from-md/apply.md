@@ -53,10 +53,10 @@ as [reporter-material comments](../issue-import/attachments.md#reporter-material
 `render-material`, then `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op --caller security-issue-import-from-md issue-comment <new-issue-number> <workspace>/<file>` per comment, and say so in the rollup entry.
 The finding's own sections are already in the body.
 
-Write the Step 3e `text` to `<workspace>/import-md-<basename>-<index>-rollup.md` with the Write tool, then:
+Write the Step 3e `text` to `<workspace>/import-md-<basename>-<index>-rollup.md` with the Write tool, then append it, with the Step 3e `label_shell` as the action label:
 
 ```bash
-~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-md rollup-append <new-issue-number> "Import from markdown (<basename>, finding <K>/<N>)" <workspace>/import-md-<basename>-<index>-rollup.md
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker --caller security-issue-import-from-md rollup-append <new-issue-number> <label_shell> <workspace>/import-md-<basename>-<index>-rollup.md
 ```
 
 Without the secure setup, see [`backends/vetted-ops.md`](backends/vetted-ops.md).
