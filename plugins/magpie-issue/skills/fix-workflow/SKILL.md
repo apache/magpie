@@ -242,7 +242,7 @@ For the remaining Git operations (branch, stage, commit, diff, push), use the pr
 ## Step 0 — Pre-flight check
 
 1. **Issue exists and is triaged.** Fetch from `<issue-tracker>`; classification must be `BUG` or `FEATURE-REQUEST`, otherwise stop and suggest [`issue-triage`](../triage/SKILL.md).
-2. **Working tree clean.** Run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> clean`
+2. **Working tree clean.** Run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean`
    using `environment.upstream_clone` for `<checkout>` and the project's `vcs_backend` (default `git`).
    Continue on exit 0. On exit 1 (dirty), proceed only with `--allow-dirty` and after confirming the changes are unrelated.
    Stop and report any error, even with `--allow-dirty`.
