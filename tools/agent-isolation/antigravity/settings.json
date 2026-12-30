@@ -159,6 +159,7 @@
       "read_file(~/.cache/huggingface/stored_tokens)",
       "read_file(~/.local/share/uv/credentials)",
       "read_file(~/.ponymail-mcp)",
+      "read_file(~/.subversion/auth)",
       "read_file(~/.docker)",
       "read_file(~/.kube)",
       "read_file(~/.config/gh)",

@@ -39,6 +39,8 @@ PROTECTED_HOME_DIRS = (
     ".local/share/uv/credentials",
     # The PonyMail MCP server's session cookie.
     ".ponymail-mcp",
+    # Subversion's saved passwords, plain text on some systems.
+    ".subversion/auth",
 )
 
 #: Single files.
