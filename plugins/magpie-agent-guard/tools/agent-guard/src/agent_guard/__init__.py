@@ -3666,8 +3666,8 @@ def _formatted(form: str, args: list[str]) -> str | None:
     """What ``printf`` writes for the format ``form``, or None when it cannot be told."""
     percents = form.count("%")
     form, args = _unescaped(form), list(args)
-    if form.count("%") != percents:
-        return None
+    if form.count("%") != percents or "%" in _PRINTF_RE.sub("", form):
+        return None  # an escape writes a `%`, or a directive is not one of these (`%'s`)
     out: list[str] = []
     while True:
         left, end = len(args), 0
