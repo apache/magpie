@@ -25,6 +25,7 @@ import pytest
 from container_gateway.labels import LABEL_KEY
 from container_gateway.policy import PolicyContext
 from container_gateway.relay import Relay, _str_in
+from container_gateway.routes import route as route_of
 
 from .fakebackend import FakeBackend
 from .test_relay import call, run
@@ -106,6 +107,57 @@ def test_compat_system_df_holds_only_this_projects_containers_and_volumes(tmp_pa
     assert [c["Id"] for c in df["Containers"]] == ["aaa111"]
     assert [v["Name"] for v in df["Volumes"]] == ["myvol"]
     assert df["Images"] == [{"Id": "img1", "Labels": {}}]  # images are shared by design
+
+
+@pytest.mark.parametrize(
+    ("containers", "volumes"), [("ContainerUsage", "VolumeUsage"), ("ContainersUsage", "VolumesUsage")]
+)
+def test_system_df_usage_objects_hold_only_this_projects(
+    tmp_path: Path, containers: str, volumes: str
+) -> None:
+    backend, relay = stack(tmp_path)
+    totals = {"ActiveCount": 3, "TotalCount": 3, "TotalSize": 9, "Reclaimable": 9}
+    images = {"TotalCount": 1, "TotalSize": 5}
+    backend.list_body = json.dumps(
+        {
+            "ImageUsage": images,
+            containers: {**totals, "Items": [{"Id": i} for i in ("aaa111", "bbb222", "ccc333")]},
+            volumes: {**totals, "Items": [{"Name": n} for n in ("myvol", "theirvol")]},
+            "FutureUsage": {"Items": [{"Id": "bbb222"}]},
+        }
+    ).encode()
+    # The fake serves `list_body` for the container list too, so the owned set is given here.
+    owned = {"containers": {"aaa111"}, "volumes": {"myvol"}}
+
+    async def owned_names(family: Any, key: str, libpod: bool) -> set[str]:
+        return owned[family.value]
+
+    relay._owned_names = owned_names  # type: ignore[method-assign]
+    status, _, body = run(call(relay, get("/v1.52/system/df?verbose=1")))
+    assert status == 200
+    assert json.loads(body) == {
+        "ImageUsage": images,
+        "Containers": [],
+        "Volumes": [],
+        containers: {"TotalCount": 1, "Items": [{"Id": "aaa111"}]},
+        volumes: {"TotalCount": 1, "Items": [{"Name": "myvol"}]},
+    }
+
+
+def test_system_df_usage_without_items_counts_this_projects(tmp_path: Path) -> None:
+    _, relay = stack(tmp_path)
+    payload = {"ContainerUsage": {"TotalCount": 3, "TotalSize": 9}, "VolumeUsage": {"TotalCount": 2}}
+    route = route_of("GET", "/v1.52/system/df")
+    df = run(relay._filter_listing(route, payload))
+    assert df["ContainerUsage"] == {"TotalCount": 1}
+    assert df["VolumeUsage"] == {"TotalCount": 1}
+
+
+@pytest.mark.parametrize("usage", [[], {"Items": {}}])
+def test_a_system_df_usage_of_an_unknown_shape_is_not_forwarded(tmp_path: Path, usage: Any) -> None:
+    _, relay = stack(tmp_path)
+    with pytest.raises(ValueError):
+        run(relay._filter_listing(route_of("GET", "/v1.52/system/df"), {"ContainerUsage": usage}))
 
 
 def test_libpod_system_df_holds_only_this_projects_containers_and_volumes(tmp_path: Path) -> None:
