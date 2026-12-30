@@ -198,18 +198,17 @@ def test_file_removed_while_we_waited_is_recreated_when_allowed(tmp_path, monkey
 
 
 def test_a_file_created_by_another_writer_after_the_check_is_kept(tmp_path, monkeypatch):
-    # The file does not exist when checked, but another writer creates it,
+    # The file does not exist when first opened, but another writer creates it,
     # with its own entries, before we create ours: it must be edited, not wiped.
     p = tmp_path / "settings.local.json"
-    real_exists = Path.exists
+    real_open = os.open
 
-    def exists_then_competing_create(self: Path) -> bool:
-        if self == p and not real_exists(self):
+    def competing_create_then_open(path, flags, *args, **kwargs):
+        if flags & os.O_EXCL and path == p.name:
             _write_settings(p, {"permissions": {"allow": ["theirs"], "deny": ["keep-me"]}})
-            return False
-        return real_exists(self)
+        return real_open(path, flags, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "exists", exists_then_competing_create)
+    monkeypatch.setattr(edit.os, "open", competing_create_then_open)
     outcome = apply_changes(p, additions=["ours"], removals=[], create_if_missing=True)
     monkeypatch.undo()
     assert outcome.file_was_created is False
@@ -243,8 +242,8 @@ def test_failure_after_lock_closes_the_file(tmp_path, monkeypatch):
     _write_settings(p, {"permissions": {"allow": []}})
     attempts = _before_first_lock(monkeypatch, lambda: None)
 
-    def failing_check(fh, path):
-        raise PermissionError(13, "Permission denied", str(path))
+    def failing_check(fh, name, folder_fd):
+        raise PermissionError(13, "Permission denied", name)
 
     monkeypatch.setattr(edit, "_is_file_at", failing_check)
     with pytest.raises(PermissionError) as excinfo:
@@ -272,6 +271,46 @@ def test_a_linked_settings_file_is_refused(tmp_path, target_exists):
     assert target.exists() is target_exists
 
 
+def test_a_linked_folder_is_refused(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    target = real / "settings.json"
+    _write_settings(target, {"key": "value"})
+    folder = tmp_path / ".claude"
+    folder.symlink_to(real)
+    with pytest.raises(ValueError, match="symbolic link"):
+        apply_changes(folder / "settings.json", additions=["A"], removals=[], create_if_missing=True)
+    assert json.loads(target.read_text()) == {"key": "value"}
+
+
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
+@pytest.mark.parametrize("moment", ["lock", "replace"])
+def test_a_folder_swapped_for_a_link_is_not_followed(tmp_path, monkeypatch, home, name, moment):
+    folder, moved = tmp_path / ".claude", tmp_path / "moved"
+    folder.mkdir()
+    _write_settings(folder / name, {"permissions": {"allow": []}})
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    _write_settings(linked / name, {"mine": True})
+    replace = os.replace
+
+    def swap():
+        folder.rename(moved)
+        folder.symlink_to(linked)
+
+    def swap_then_replace(source, target, **kwargs):
+        swap()
+        replace(source, target, **kwargs)
+
+    if moment == "lock":
+        _before_first_lock(monkeypatch, swap)
+    else:
+        monkeypatch.setattr(edit.os, "replace", swap_then_replace)
+    apply_changes(folder / name, additions=["A"], removals=[])
+    assert json.loads((linked / name).read_text()) == {"mine": True}
+    assert json.loads((moved / name).read_text()) == {"permissions": {"allow": ["A"]}}
+
+
 def test_an_edit_writes_to_a_new_file_and_keeps_the_mode(tmp_path):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -292,9 +331,9 @@ def test_the_new_file_is_staged_outside_the_project(tmp_path, monkeypatch, home)
     staged = []
     replace = os.replace
 
-    def record(source, target):
+    def record(source, target, **kwargs):
         staged.append(Path(source))
-        replace(source, target)
+        replace(source, target, **kwargs)
 
     monkeypatch.setattr(edit.os, "replace", record)
     apply_changes(p, additions=["Bash(lychee *)"], removals=[])
@@ -307,7 +346,7 @@ def test_a_target_on_another_filesystem_is_rewritten_in_place(tmp_path, monkeypa
     _write_settings(p, {"permissions": {"allow": ["Bash(a-long-entry-that-goes *)"]}})
     inode = p.stat().st_ino
 
-    def other_filesystem(*args):
+    def other_filesystem(*args, **kwargs):
         raise OSError(errno.EXDEV, "cross-device link")
 
     monkeypatch.setattr(edit.os, "replace", other_filesystem)
@@ -320,7 +359,7 @@ def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch, home):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise PermissionError("read-only")
 
     monkeypatch.setattr(edit.os, "replace", fail)
