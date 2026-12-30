@@ -29,10 +29,12 @@ reviewed code change rather than a runtime decision.
 """
 
 import contextlib
+import fnmatch
 import json
 import os
 import re
 import stat as stat_mod
+import subprocess
 import time
 import unicodedata
 from collections.abc import Callable, Sequence
@@ -197,6 +199,22 @@ def ref(value: str) -> str:
     if ".." in value:
         raise ParamError(f"path traversal in git ref: {value!r}")
     return _check(_REF, value, "git ref")
+
+
+#: A `branch-heads` glob: the branch-name rule `[git] pr_base` uses
+#: (`git_ops._BRANCH`, so `/` as in `release/1.x`) with `*` allowed anywhere, the
+#: first character included (`*-stable`). Never whitespace, `:` or a leading dash.
+_BRANCH_GLOB = re.compile(r"^[A-Za-z0-9*][A-Za-z0-9._/+*-]{0,199}$")
+
+
+def branch_pattern(value: str) -> str:
+    """A `branch-heads` glob, matched client-side; it never reaches a URL, and still refuses `..`."""
+    if ".." in value:
+        raise ParamError(f"path traversal in branch pattern: {value!r}")
+    checked = _check(_BRANCH_GLOB, value, "branch pattern")
+    if checked.endswith(("/", ".", ".lock")) or "//" in checked:
+        raise ParamError(f"invalid branch pattern: {value!r}")
+    return checked
 
 
 def repo_path(value: str) -> str:
@@ -965,8 +983,9 @@ class Op:
     #: returns the value or raises `ParamError`, like the shared validators.
     validators: dict[str, Callable[[str], str]] = field(default_factory=dict)
     #: Checks the body bytes before anything runs (a JSON document's shape, for
-    #: one); receives the body and the other validated parameters, and raises
-    #: `ParamError` to refuse.
+    #: one); receives the body and the other validated parameters, with the
+    #: policy's ``upstream_repo`` added under that key, and raises `ParamError`
+    #: to refuse.
     check_body: Callable[[bytes, dict[str, str]], None] | None = None
     #: For a ``gh`` read: turns the command's output into what the caller sees,
     #: so a field the caller must not receive (an issue body) never reaches it.
@@ -1465,6 +1484,133 @@ _register(
             f"repos/{_upstream(cfg)}/git/matching-refs/tags/{prefix}",
             "--jq",
             ".[].ref",
+        ],
+    )
+)
+
+# ---- release branches and the ASF actions allowlist -----------------------
+#
+# `branch-heads` serves the repo-hardening audit's live-release-branch list;
+# the `asf-allowlist*` ops serve H-ASF-06 (docs/designs/2026-12-30-pin-release-branches.md).
+# The allowlist ops address one fixed repository and issue: no parameter steers them.
+
+#: Every upstream branch with its head commit, one page of the `refs` connection
+#: at a time (`gh --paginate` fills `$endCursor`).
+_BRANCH_HEADS_QUERY = (
+    "query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){"
+    'refs(refPrefix:"refs/heads/",first:100,after:$endCursor){pageInfo{hasNextPage endCursor} '
+    "nodes{name target{... on Commit{oid committedDate}}}}}}"
+)
+
+
+def _branch_heads_argv(cfg: dict[str, str], pattern: str) -> list[str]:
+    owner, name = _owner_name(_upstream(cfg))
+    return [
+        "gh",
+        "api",
+        "graphql",
+        "--paginate",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"name={name}",
+        "-f",
+        f"query={_BRANCH_HEADS_QUERY}",
+        "--jq",
+        # One compact JSON object per line; `render` keeps the matching names.
+        ".data.repository.refs.nodes[] | {name, sha: .target.oid, committed: .target.committedDate} | tojson",
+    ]
+
+
+def _branch_heads_render(output: bytes, params: dict[str, str]) -> bytes:
+    """Keep the branches whose name matches the glob (`fnmatchcase`: `*` crosses `/`)."""
+    pattern = params["pattern"]
+    kept: list[str] = []
+    for line in output.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            head = json.loads(line)
+        except ValueError:
+            raise OutputRefused(
+                "branch-heads: the refs read did not return one JSON object per line"
+            ) from None
+        if not isinstance(head, dict) or not isinstance(head.get("name"), str):
+            raise OutputRefused("branch-heads: a ref without a name came back")
+        if fnmatch.fnmatchcase(head["name"], pattern):
+            kept.append(json.dumps({k: head.get(k) for k in ("name", "sha", "committed")}))
+    return "".join(f"{line}\n" for line in kept).encode()
+
+
+_register(
+    Op(
+        name="branch-heads",
+        params=("pattern",),
+        summary="List upstream branches matching a glob, with head SHA and commit date (release-branch liveness).",
+        validators={"pattern": branch_pattern},
+        build=_branch_heads_argv,
+        render=_branch_heads_render,
+    )
+)
+
+#: The repository holding the ASF GitHub Actions allowlist, and its tracking issue.
+ASF_ALLOWLIST_REPO = "apache/infrastructure-actions"
+ASF_ALLOWLIST_ISSUE = "666"
+#: The first line of every Magpie comment on a sub-issue starts so, before the repository it reports.
+ASF_REPORT_MARKER = "<!-- magpie-h-asf-06:"
+
+_register(
+    Op(
+        name="asf-allowlist",
+        params=(),
+        summary="Fetch the ASF GitHub Actions allowlist (actions.yml of apache/infrastructure-actions), raw.",
+        build=lambda cfg: [
+            "gh",
+            "api",
+            f"repos/{ASF_ALLOWLIST_REPO}/contents/actions.yml",
+            "-H",
+            "Accept: application/vnd.github.raw",
+        ],
+    )
+)
+
+#: The sub-issues of the allowlist's tracking issue, each with its last 100
+#: comments. Owner, name and number are fixed in the text, never variables.
+_ASF_SUB_ISSUES_QUERY = (
+    'query{repository(owner:"apache",name:"infrastructure-actions"){'
+    f"issue(number:{ASF_ALLOWLIST_ISSUE}){{subIssues(first:100){{pageInfo{{hasNextPage}} "
+    "nodes{number title body state comments(last:100){totalCount nodes{author{login} body}}}}}}}"
+)
+
+
+_register(
+    Op(
+        name="asf-allowlist-issues",
+        params=(),
+        summary=(
+            "List the sub-issues of apache/infrastructure-actions#666, with only the comments "
+            "carrying Magpie's H-ASF-06 marker."
+        ),
+        build=lambda cfg: [
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            f"query={_ASF_SUB_ISSUES_QUERY}",
+            "--jq",
+            # Fail loudly rather than answer with part of the list: a missing
+            # sub-issue hides an action. A sub-issue with more comments than the
+            # read returns says so in `comments_complete`, since an older marker
+            # comment may be among those left out.
+            (
+                ".data.repository.issue.subIssues as $s"
+                ' | if $s.pageInfo.hasNextPage then error("asf-allowlist-issues: more than 100 sub-issues; '
+                'the list would be incomplete") else'
+                " [$s.nodes[] | {number, title, body, state, comments: [.comments.nodes[]"
+                f' | select(.body | split("\\n")[0] | startswith("{ASF_REPORT_MARKER}"))'
+                " | {author: (.author.login // null), body}],"
+                " comments_complete: (.comments.totalCount <= 100)}] end"
+            ),
         ],
     )
 )
@@ -2942,6 +3088,70 @@ _register(
             number,
             "--repo",
             _upstream(cfg),
+            "--body-file",
+            body,
+        ],
+    )
+)
+
+
+def _asf_sub_issue_numbers() -> set[str]:
+    """
+    The current sub-issues of the allowlist's tracking issue, read through ``gh``.
+
+    Any failure to read or parse refuses: an unknown list never admits an issue.
+    """
+    argv = [
+        "gh",
+        "api",
+        f"repos/{ASF_ALLOWLIST_REPO}/issues/{ASF_ALLOWLIST_ISSUE}/sub_issues",
+        "--paginate",
+        "--jq",
+        ".[].number",
+    ]
+    done = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if done.returncode != 0:
+        raise ParamError(f"could not list the sub-issues of {ASF_ALLOWLIST_REPO}#{ASF_ALLOWLIST_ISSUE}")
+    return {line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}
+
+
+def asf_sub_issue(value: str) -> str:
+    """An issue number that is a current sub-issue of apache/infrastructure-actions#666."""
+    checked = number(value)
+    if checked not in _asf_sub_issue_numbers():
+        raise ParamError(
+            f"issue {checked} is not a current sub-issue of {ASF_ALLOWLIST_REPO}#{ASF_ALLOWLIST_ISSUE}"
+        )
+    return checked
+
+
+def _check_asf_report_body(body: bytes, params: dict[str, str]) -> None:
+    """The body's first line has to be the marker for the repository this policy serves."""
+    expected = f"{ASF_REPORT_MARKER} {_upstream(params)} -->"
+    first = body.split(b"\n", 1)[0].removesuffix(b"\r").decode("utf-8", "replace")
+    if first != expected:
+        raise ParamError(f"the comment's first line must be exactly {expected!r}, got {first[:120]!r}")
+
+
+_register(
+    Op(
+        name="asf-allowlist-report",
+        params=("sub_issue", "body"),
+        writes=True,
+        summary=(
+            "Post Magpie's H-ASF-06 report on a sub-issue of apache/infrastructure-actions#666 "
+            "from a body file whose first line names the upstream repo."
+        ),
+        validators={"sub_issue": asf_sub_issue},
+        body_files=("body",),
+        check_body=_check_asf_report_body,
+        build=lambda cfg, sub_issue, body: [
+            "gh",
+            "issue",
+            "comment",
+            sub_issue,
+            "--repo",
+            ASF_ALLOWLIST_REPO,
             "--body-file",
             body,
         ],

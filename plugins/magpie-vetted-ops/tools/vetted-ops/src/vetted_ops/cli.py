@@ -282,8 +282,9 @@ def _validate_params(
         ops_mod.check_cve_record(body, resolved["cve_id"])
     if op.check_body is not None and body is not None:
         # The operation's own shape check (a ruleset or environment document),
-        # on the same bytes that will travel on stdin.
-        op.check_body(body, resolved)
+        # on the same bytes that will travel on stdin. It also sees the policy's
+        # upstream repo, for a body that has to name it (`asf-allowlist-report`).
+        op.check_body(body, {**resolved, "upstream_repo": config.upstream_repo})
     return resolved, body
 
 
