@@ -612,15 +612,15 @@ generated block below.
 | `contract:hook-manager` | ✅ | vendor-backed | captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks | 10 backend vendors: captainhook, cargo-husky, git-build-hook, git-code-format-maven-plugin, husky, lefthook, overcommit, pre-commit, prek, simple-git-hooks |
 | `contract:sbom-pipeline` | ❌ | vendor-backed | — | no backend implemented yet |
 
-**Per-skill assessment: 91/91 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
+**Per-skill assessment: 92/92 skills carry no vendor lock-in.** A skill is *capability-pure* when it names no backend at all, *portable* when every backend it names has an alternative (its contract is green), and *vendor-coupled* only when it reaches for a backend that is the sole implementation of a capability.
 
 | Skill neutrality | Count |
 |---|---|
 | capability-pure (names no backend) | 20 |
-| portable (named backends are swappable) | 71 |
+| portable (named backends are swappable) | 72 |
 | vendor-coupled (sole-backend dependency) | 0 |
 
-Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 75.
+Organization scope (declared, orthogonal to vendor): ASF = 16, agnostic = 76.
 
 **LLM / agent-integration neutrality**
 

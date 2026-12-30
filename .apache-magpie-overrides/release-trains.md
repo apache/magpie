@@ -30,8 +30,9 @@ release branch opens, or a security-team member joins / rotates off.
 - **`v0-9-test`** — integration branch for the `0.9.x` series, cut from `main` on 2026-12-21. Next release is `0.9.0`.
   Its `project.version` without `.dev` is that next release, and backport PRs get its milestone;
   after each release the line moves to the next patch ([`release-announce-draft` override](release-announce-draft.md)).
-  Fixes reach it from `main` by the `backport-to-v0-9-test` label, which opens a cherry-pick PR (`git cherry-pick -x`),
-  and are promoted by fast-forward onto `v0-9-stable`.
+  Fixes reach it from `main` through the milestone: [`release-backport-sync`](../plugins/magpie-release-management/skills/backport-sync/SKILL.md) brings every merged PR of the line's next milestone to it in one sync PR (`git cherry-pick -x` per change), landed by fast-forward.
+  The `backport-to-v0-9-test` label, which opens a cherry-pick PR for one change, is for a change that cannot wait for the next sync.
+  The line is promoted by fast-forward onto `v0-9-stable`.
   Dependabot proposes patch-version updates to it directly, from the `target-branch` entries in
   [`dependabot.yml`](../.github/dependabot.yml): add such entries when a line is cut, remove them at its end-of-life.
   New security fixes land on `main` first and default to a backport here.
@@ -113,7 +114,7 @@ Snapshot (update in the same change as member joins / rotates):
 ## What this means for sync and fix skills
 
 - **Milestones:** each release has one, named after its version (`0.9.0`); a backported fix and its original PR both get the milestone of the line's next release.
-- **Backport labels:** `backport-to-v0-9-test`, for a fix the `0.9.x` line needs; security fixes default to it.
+- **Backport labels:** `backport-to-v0-9-test`, for a fix the `0.9.x` line needs and cannot wait for the next backport sync; security fixes default to it.
 - **Retired milestones and project-specific sync blockers:** none.
 
 Template checklist:

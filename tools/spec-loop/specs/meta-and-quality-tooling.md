@@ -720,7 +720,8 @@ trustworthy as it grows.
   Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
   `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
   The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
-  both keep a linear history, and `v*-test` takes changes only through a pull request (#3220).
+  both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
+  which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
   `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
   only when every selected analysis succeeded or the language selection was
   confirmed empty.
