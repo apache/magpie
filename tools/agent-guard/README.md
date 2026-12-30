@@ -69,9 +69,9 @@ so every wired harness enforces an identical rule set from one source of truth:
   hook on `run_command`, using `--antigravity` (a JSON `deny` decision on
   stdout). The user-scope `~/.gemini/config/hooks.json` registers it once for
   every repository. See [Antigravity](#antigravity).
-- **Grok Build** — a `PreToolUse` hook on the `Bash` matcher.
+- **Grok Build** — a `PreToolUse` hook on the `Bash` and `monitor` matchers.
   Grok Build 1.0.46 was observed emitting `run_terminal_command` with the shell
-  command in `toolInput.command`.
+  command in `toolInput.command`, and 1.0.106 its `monitor` tool with the same field.
   Source/snapshot project hooks use `--grok`; marketplace plugin hooks are
   selected automatically from Grok's incoming hook payload shape.
   See [Grok](#grok).
@@ -141,7 +141,7 @@ dispatcher checks, on for every project):
 | `cloud-cli` | Direct `aws`, `gcloud`, `az`, `gsutil` and `bq` calls, including paths and shell wrappers, `aws-vault exec`, and attempts to run `vetted-op-cloud` with another policy or launcher | Use a [prompted cloud read](../vetted-ops/README.md#cloud-reads-through-vetted-op-cloud) from the current checkout. Codex also accepts the installed absolute path in its native prompt rules. There is no inline override. |
 | `vetted-ops-source` (asks under Claude Code, denies elsewhere) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` through `~/.claude/magpie/<tool>` when that path resolves outside `~/.claude` (a framework checkout's own `tools/`) | the dispatchers run outside the sandbox, and a checkout's code is the agent's to edit: every such launch is confirmed, even the otherwise allowed `vetted-op-read`. The `~` and the expanded or Codex-rewritten absolute spellings are all resolved. Claude Code asks; every other adapter (Codex, Copilot CLI, OpenCode, Antigravity, Kiro, Grok, Junie, and `--check` / `--exec`) denies, since their hooks cannot ask, and Copilot's read-only allowlist no longer lets such a launch through; override: `MAGPIE_ALLOW_VETTED_PATH=1` |
 | `vetted-ops-spelling` | A vetted-ops dispatcher (`vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git`, `vetted-op-cloud`, `vetted-op-grant`) started any way but the launcher `~/.claude/magpie/vetted-ops/launcher/vetted-op <entry>`, including `uv run --project` / `uvx --from` of the stable path, which reuses the sandbox-writable `~/.cache/uv` (`vetted-op-checks` and `vetted-op-grant plan`, which run inside the sandbox, keep their uv launch: `plan` only as `uv run --project ~/.cache/apache-magpie/vetted-ops/current vetted-op-grant plan …`); the launcher, `~/.claude/magpie/adversarial-review/launcher/adversarial-review` or `~/.claude/magpie/security-tools/cve-tool/launcher/cve-tool`, from anything but the literal `~/.claude/magpie/…` path — an expanded home path, `$HOME/…`, a bare name found on `PATH`, or a checkout path, relative (`tools/vetted-ops`) or absolute inside the working tree; a quoted or escaped `~` (only the launch's own command word or `--project` / `--from` word counts, never the same text inside a quoted argument); the right spelling behind `env` / `command` (the exclusion matches a line by its start); and `~/.claude/scripts/magpie-run-evals.sh` launched by any other path | AGENTS.md golden rule: the sandbox exclusions and permission rules name only the `~` spelling. Under Codex, a `vetted-op-read` launched from the exact root its own [rewrite hook](../vetted-ops/hooks/codex-expand-stable-path.py) is registered with (`--stable-path` in the Codex configuration, else the account's home) is let through |
-| `vetted-ops-caller` (Claude Code and Codex) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` whose `--caller` is not one the running skill's own files name. The running skills are read from the session transcript (`transcript_path` in the hook input). In Claude Code they are those invoked (a `Skill` tool call, or a slash command naming a skill), back to the last slash command that starts a skill (a known skill or a plugin's namespaced command; a built-in such as `/compact` does not), so a skill that runs another and carries on, also after the user answers in between, keeps its own caller; a subagent's transcript falls back to its parent session's. In Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, so a later skill prompt replaces the earlier one while the user's plain replies in between keep it running; a skill the model selects implicitly after an explicit one is checked against the explicit skill's callers, so start it explicitly with `$name`. The agent chooses its own skill invocation, so this catches an accidental caller swap, not a deliberate one | the policy grants operations per caller, but the caller is whatever the agent writes, so a skill whose own caller is refused could borrow another skill's grants ([#2124](https://github.com/apache/magpie/issues/2124)). It allows whenever it cannot tell: no transcript, a format it does not read, no skill invoked, a running skill it does not know, or no running skill naming a caller; a known skill that names no caller adds nothing to the allowed set. Other harnesses do not pass the guard a transcript it reads, so per-caller scoping is not enforced there. Override: `MAGPIE_ALLOW_ANY_CALLER=1` in the hook's environment only; written inline it is ignored, since that would be the agent choosing its own grants |
+| `vetted-ops-caller` (Claude Code and Codex) | a launch of `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` whose `--caller` is not one the running skill's own files name (except `maintainer-publish`, for a maintainer's own mid-session change, still behind `vetted-op-git` confirmation and the policy's fork, upstream, and `pr_base`). The running skills are read from the session transcript (`transcript_path` in the hook input). In Claude Code they are those invoked (a `Skill` tool call, or a slash command naming a skill), back to the last slash command that starts a skill (a known skill or a plugin's namespaced command; a built-in such as `/compact` does not), so a skill that runs another and carries on, also after the user answers in between, keeps its own caller; a subagent's transcript falls back to its parent session's. In Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, so a later skill prompt replaces the earlier one while the user's plain replies in between keep it running; a skill the model selects implicitly after an explicit one is checked against the explicit skill's callers, so start it explicitly with `$name`. The agent chooses its own skill invocation, so this catches an accidental caller swap, not a deliberate one | the policy grants operations per caller, but the caller is whatever the agent writes, so a skill whose own caller is refused could borrow another skill's grants ([#2124](https://github.com/apache/magpie/issues/2124)). It allows whenever it cannot tell: no transcript, a format it does not read, no skill invoked, a running skill it does not know, or no running skill naming a caller; a known skill that names no caller adds nothing to the allowed set. Other harnesses do not pass the guard a transcript it reads, so per-caller scoping is not enforced there. Override: `MAGPIE_ALLOW_ANY_CALLER=1` in the hook's environment only; written inline it is ignored, since that would be the agent choosing its own grants |
 | `excluded-chain` | A sandbox-excluded command — a launcher or a `uv run --project` / `uvx --from` launch from `~/.claude/magpie/…`, or an excluded user-scope script — that is not the whole command line: chained with `&&`, `;` or a pipe, inside `$(…)`, or with a redirection | The exclusion applies only to a line that is that command alone; any other line runs it inside the sandbox, where it fails on something unrelated (uv cannot create its tool environment, `gh` cannot verify TLS). The refusal says to run it as a command of its own. Override: `MAGPIE_ALLOW_CHAINED_EXCLUSION=1` |
 | `vetted-git-redirect` (asks, Claude Code only) | a plain `git rebase`, `git merge`, `git pull`, `git switch` or `git checkout <branch>` / `-b` (also behind `-C` / `-c` globals, wrappers and in any part of a compound line) that Claude Code would run inside its sandbox (enabled in the settings, not a `dangerouslyDisableSandbox` call it allows, not a line `excludedCommands` covers), in a repository whose vetted-ops policy is an [approved copy](../vetted-ops/README.md#is-the-policy-approved) (found and compared byte for byte as the dispatcher does) and configures git operations (a `[git]` table, or the operator's `operator-git.toml` table for its upstream); an unapproved policy makes every vetted operation refuse, so it is not asked about. Not asked about: file restores (`git checkout -- <path>`, `git checkout <rev> <path>`, a lone word that is no ref, `-p`), `--abort` / `--continue` / `--quit` / `--skip` of a rebase or merge under way, `--help`, and every other `git` command | the sandbox keeps the harness files read-only (`.claude/` settings, hooks and skills, other harnesses' skill directories, `.mcp.json`, plugin manifests, the vetted-ops policy and its `harness_paths`), so such a command whose new commit changes one fails half-way and leaves the working tree out of step with HEAD and the index. The question names the `vetted-op-git` operation that does it outside the sandbox (`git-rebase`, `git-merge-upstream`, `git-fetch` + `git-rebase` or `git-worktree-sync`, `git-switch`, `git-switch-create`) with its parameters and the literal `~` launch. It asks rather than refuses, since a plain one is fine when no harness file differs between the two commits; the engine decides it, but only an adapter that can ask and passes `evaluate()` its harness's answer to whether the line runs sandboxed (today Claude Code) gets the question; the others let it through. Override: `MAGPIE_ALLOW_SANDBOXED_GIT=1` |
 
@@ -160,7 +160,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The author is looked up on github.com only; a post that names another host is refused. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label`, `gh issue edit --add-label` (which takes pull request numbers), a `gh api` write to `…/issues/<N>` or `…/issues/<N>/labels`, and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. A `gh pr edit` without a number is checked on the current branch's pull request, the one `gh` edits. A pull request URL names the repository, and a `--repo` that names another is refused. Only a github.com repository is looked up; one on another host is refused. A number that is an issue passes. Fails closed when the target repository, the pull request or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open or that [the same line may write first](#files-the-same-line-writes), a title or body `--fill` takes from the commit messages, or one the shell puts together (`"$BODY"`, `"$(cat file)"`), except a heredoc with a quoted delimiter (`"$(cat <<'EOF' … EOF)"`), which is read. Write the title out literally, and the body to a file in a command of its own for `--body-file`. A phrase is found over a line break within a paragraph or list item, but not across a heading, a table row, a fenced line or a short `key: value` line. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open or that [the same line may write first](#files-the-same-line-writes), a title or body `--fill` takes from the commit messages, or one the shell puts together (`"$BODY"`, `"$(cat file)"`), except a heredoc with a quoted delimiter (`"$(cat <<'EOF' … EOF)"`), which is read. Write the title out literally, and the body to a file in a command of its own for `--body-file`. A phrase is found over a line break within a paragraph or list item, but not across a heading, a table row, a fenced line or a short `key: value` line. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie` (`ctx.private_destination`). Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -232,6 +232,13 @@ A line continuation inside an operator joins it, as bash reads it
 On a `git` or `gh` command, a redirection to an empty word (`<<<''`) is
 refused as unparsable: its word reads as the operator alone,
 as if the next word were its target.
+On any command, so is a word after a redirection whose quoted target is empty
+or starts like an operator (`>'' cmd`, `>'>' cmd`).
+So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `case`
+after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
+So is a newline or a separator before the `)` of a `case` pattern,
+and a pattern that opens with `(` when its `case` follows `time {`, `coproc {` or `function f {` in the same command.
+Such a line is refused whatever it names, also when the form is in a substitution of a heredoc body.
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
@@ -286,7 +293,7 @@ backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
 backslash-newline is refused too, since an expansion can build the word
 (`g$()it`, `$CMD`, `/usr/bin/gi?`). Simplify the
 quoting, for example by passing a multi-line message with `-F <file>` /
-`--body-file <file>`. Any other unparsable line is allowed, as one command
+`--body-file <file>`. Any other line with such quoting is allowed, as one command
 no guard matches (so it never counts as a sandbox-excluded command line).
 A command that does parse is refused (`agent-guard[expansion]`) for the same
 reason when its name is anything but literal: letters, digits, spaces and `_ . / + : @ % , -`,
@@ -680,7 +687,7 @@ See [the Copilot install lifecycle](../../docs/adapters/harnesses/copilot.md#ins
 
 The setup project-hook template
 [`plugins/magpie-setup/templates/grok-agent-guard-hook.json`](../../plugins/magpie-setup/templates/grok-agent-guard-hook.json)
-uses Grok's `PreToolUse` event with the `Bash` matcher and invokes `--grok`,
+uses Grok's `PreToolUse` event with the `Bash|monitor` matcher and invokes `--grok`,
 loading the [staged guard engine](../../docs/setup/staged-guard-engine.md#the-framework-checkout) you staged last for Grok, never the checkout's own.
 A snapshot install uses the `grok` entry of
 [`snapshot-agent-guard-hooks.json`](../../plugins/magpie-setup/templates/snapshot-agent-guard-hooks.json) instead,
@@ -691,8 +698,11 @@ The payload contract was verified with Grok Build 1.0.46
 (`2765805b9442`) using a real captured event whose concrete shell tool was
 `run_terminal_command`. Marketplace/plugin loading and failure behavior were
 additionally verified on Grok Build 1.0.50 (`c58f321264ba`).
+Grok Build 1.0.106 (`f5c6f2a85b5a`) also runs a command from its `monitor` tool.
+Grok does not map the Claude Code matcher `Monitor` to that tool,
+so the plugin hook and both templates name it as `monitor`.
 
-Grok sends the command in `toolInput.command`.
+Grok sends the command in `toolInput.command`, from either tool.
 The adapter forwards that command and an optional string `cwd` to the shared
 `evaluate()` core.
 A guard hit returns Grok's deny decision with the shared reason.
@@ -866,7 +876,60 @@ names.) A guard file is **import-free** — it defines:
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.positionals_after(token)`, `ctx.repo_flag()`,
+  `ctx.private_destination(repo)` (see below),
   `ctx.run(args)`, `ctx.ready_label`.
+
+  `ctx.private_destination(repo)` is the way a guard widens a rule for a
+  private destination; a guard never reads the trust inputs itself.
+  A value that narrows a check comes only from what the agent cannot write,
+  so it answers `True` only when all of this holds:
+  - the checkout at `ctx.cwd`, the hook's working directory,
+    has a `.apache-magpie-overrides/project.md`
+    committed at HEAD (`git show`, never the working tree)
+    naming exactly one `tracker_repo`;
+  - that tracker's own `project.md`, as GitHub serves it from its default branch,
+    names itself `tracker_repo`;
+  - `repo` is that tracker, or is listed in `private_repos` of that GitHub manifest
+    (`repo`'s own manifest is never read, so a repository cannot list itself);
+  - `repo` is not `apache/magpie`, an `upstream_repo`
+    (from the GitHub manifest, plus any the local one adds),
+    or a fork of one (same name under another owner) outside the tracker's owner;
+  - GitHub reports `repo`'s `visibility` as `private` (not `internal`);
+  - every manifest cell used is wholly a list of `owner/name` slugs,
+    so a TODO note or a placeholder declares nothing.
+
+  It judges only the repository it is given.
+  The calling guard establishes that `repo` is exactly where the command acts:
+  one explicit repository,
+  no `GH_HOST`, `GH_REPO` or `GH_CONFIG_DIR` in the hook's environment,
+  and nothing earlier on the line that moves the command
+  to another checkout or host.
+
+  Every lookup of one command, across all its segments and guards,
+  runs before one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first)
+  in a daemon thread;
+  at the deadline the hook stops waiting
+  and itself kills every `git` or `gh` child whose start has completed by then,
+  on POSIX together with the process group the child leads,
+  so neither that child nor a process it started in that group outlives the hook.
+  Once the hook stops waiting, no lookup begins to start another child.
+  A child whose start was already under way then and completes later
+  is killed by the lookup that started it while the hook process still runs;
+  one still starting when the hook exits,
+  such as one whose `exec` stalls on a hung mount on `PATH`,
+  can outlive the hook.
+  The budget stays below the smallest hook timeout a shipped adapter sets
+  (Copilot CLI's `timeoutSec: 10`),
+  so these lookups alone never reach a hook timeout,
+  which some harnesses treat as allow;
+  other guards' own lookups are bounded separately.
+  Each answer, `False` included,
+  each read of the manifest committed at HEAD of a checkout,
+  and each manifest fetch from GitHub, failed ones included,
+  is kept for the rest of the command, so nothing is asked twice.
+  Any error, timeout or missing data answers `False`, and the guard keeps its strict rule.
+  Local values (`.apache-magpie-local/`, `user.md`, the working tree)
+  may only widen what a guard checks, never narrow it.
 
   `ctx.vetted_policy()` runs `policy_source.resolve` from
   [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of

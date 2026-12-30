@@ -79,6 +79,7 @@ Suites are currently implemented for:
 - **release-announce-draft** — 2 cases across 2 suites (step-0-preflight, step-3-site-bump); the Step 0 verdict and Steps 2–3 are rendered and pytest-tested in `tools/release-management`
 - **release-archive-sweep** — 2 cases across 2 suites (step-0-preflight, step-2-emit-commands); the Step 0 verdict, the listing, trains, retention rule and archive command set are code, pytest-tested in `tools/release-management`
 - **release-audit-report** — 5 cases across 3 suites (step-0-preflight, step-1-gather-record, step-2-assemble-record); the Step 0 verdict, the Step 1 search plan, voter handles and field check, the record and the PR proposal are code, pytest-tested in `tools/release-management`
+- **release-backport-sync** — 5 cases across 3 suites (step-1-candidates, step-3-build, step-6-land); the candidate matching against the branch log is the `release-management backport-sync candidates` helper's, and the eval pins how the agent presents and acts on its output
 - **release-keys-sync** — 2 cases across 2 suites (step-0-preflight, step-2-svn-commands); the KEYS lookup, the strength floor and the Step 2 render are pytest-tested in `tools/release-management` (keys read by `release-verify list-keys`)
 - **release-prepare** — 13 cases across 4 suites (step-0-preflight, step-1-plan, step-1c-release-plan, step-2-prep); the Step 0 verdict, the planning issue, the changelog, the prep and post-release PRs and the 2e bucket table are rendered and pytest-tested in `tools/release-management`
 - **release-promote** — 5 cases across 3 suites (step-0-preflight, step-2-emit-commands); the Step 0 verdict and Step 2 are rendered and pytest-tested in `tools/release-management`
@@ -87,14 +88,14 @@ Suites are currently implemented for:
 - **release-vote-draft** — 8 cases across 4 suites (step-0-preflight, step-2-vote-draft, step-3-planning-comment); the verdict, the `[VOTE]` body and the planning-issue comment are rendered and pytest-tested in `tools/release-management`
 - **release-vote-tally** — 5 cases across 4 suites (step-0-preflight, step-2-classify, step-3-tally, atr-command); the verdict, the tally and the `[RESULT] [VOTE]` body are code, pytest-tested in `tools/release-management`
 - **reviewer-routing** — 1 case across 1 suite (step-score-and-propose); pre-flight and scoring are pytest-tested in `tools/pr-management`
-- **security-issue-import-from-scan** — 12 cases across 2 suites (step-c-bucket, pointer-routing)
+- **security-issue-import-from-scan** — 14 cases across 2 suites (step-c-bucket, pointer-routing)
 - **security-issue-import-via-forwarder** — 11 cases across 3 suites (step-1-detect-adapter, step-2-extract-credit); Steps 0 and 3 and the scripted Step 1 cases are pytest-tested in `tools/security-management`
 - **security-tracker-stats-dashboard** — 11 cases across 3 suites (step-1-resolve-config, step-2-cache-freshness, step-3-hard-rules)
 - **setup-override-upstream** — 17 cases across 5 suites (step-0-preflight, step-1-pick-override, step-3-decide-upstreamable, step-6-pr-confirm, pointer-routing)
 - **setup-upstream-fix** — 24 cases across 5 suites (step-0-preflight, step-2-classify, step-3-dedup, step-5-adversarial-review, pointer-routing)
 - **skill-reconciler** — 12 cases across 2 suites (step-0-discover-pairs, step-2-classify)
 - **workflow-security-audit** — 12 cases across 3 suites (step-findings-report, step-hardening-evidence, step-scope-selection)
-- **workflow-optimization** — 9 cases across 2 suites (step-2-classify, step-3-plan)
+- **workflow-optimization** — 12 cases across 2 suites (step-2-classify, step-3-plan)
 - **write-skill** — 12 cases across 2 suites (step-2-mods, step-5-security-checklist)
 - **setup-privacy-llm** — 6 cases across 2 suites (step-1-resolve, step-4-gate)
 - **mail-archive-github-discussions** — 9 cases across 1 suite (archive-decisions); operation selection, result interpretation and sandbox/trust boundaries from the adapter documentation

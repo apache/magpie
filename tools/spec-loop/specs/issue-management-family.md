@@ -118,12 +118,14 @@ unchanged.
   on maintainer confirmation; closures require a separate explicit
   confirmation step. Ships `mode: Triage` + `capability: capability:triage`
   + `experimental`.
+  On GitHub the sweep asks for the oldest issues first, dated `warn_days` back in UTC, so a large repository does not lose its oldest issues to the limit; a pool of exactly 1000 is called partial (#3517).
 
 - Skill: `issue-backlog-stats` — read-only maintainer dashboard over the
   open issue backlog. Surfaces age distribution, triage-rate trends,
   component pressure, and stale-fraction without modifying any tracker
   state. Ships `mode: Triage` + `capability: capability:stats`
   + `experimental`.
+  Its closed-this-window count is queried by `closed:>=<since>` (UTC), and a list that returns exactly its `--limit` is reported as partial (#3517).
   On Jira, it and `issue-stale-sweep` tell open from closed by status
   category, so an issue closed as Resolved or Closed is not open (#3428).
   Each open issue gets exactly one triage class (`UNTRIAGED`, `TRIAGED`,

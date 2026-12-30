@@ -337,6 +337,7 @@ agent could have built and stays refused.
 
 Under Claude Code and Codex, agent-guard's `vetted-ops-caller` rule (#2124) checks the honest case.
 It reads the hook's `transcript_path` and refuses a `vetted-op`, `vetted-op-read`, `vetted-op-tracker`, `vetted-op-tracker-batch`, `vetted-op-tracker-batch-unprompted`, `vetted-op-git` or `vetted-op-cloud` launch whose `--caller` none of the running skills' files name.
+The one exception is `maintainer-publish`, for a maintainer's own mid-session change alongside a running skill without widening that skill's grants; it stays behind `vetted-op-git` confirmation and the policy's fork, upstream, and `pr_base`.
 In Claude Code the running skills are those invoked in the session, back to the last slash command that starts a skill; in Codex they are the skills of the newest explicit skill prompt, the injected `<skill>` instruction message, and a skill the model selects implicitly is not seen.
 It allows when there is no transcript, when the transcript is in neither format, under another harness, when no skill was invoked, when a running skill is unknown, and when no running skill names a caller; a known skill that names no caller adds nothing to the allowed set.
 Its override, `MAGPIE_ALLOW_ANY_CALLER=1`, is read from the hook's environment only, never inline.
@@ -433,6 +434,8 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    do not load every PR description; `pr-view-with-body` returns the same fields
    plus `body`, against the policy-pinned upstream only, and is granted to
    `security-issue-import-from-pr`, which builds the tracker body from it (#1457).
+   `pr-list-milestone` lists the upstream pull requests merged into a base under one milestone the policy admits (`milestones` / `milestones_patterns`), oldest merge first, with number, title, merge commit, merge time and labels:
+   the list `release-backport-sync` replays onto a release line.
    The pr-management skills that now run their rules as code added the reads
    those rules consume, each meant to be saved with `--save`: the triage
    sweeps (open / label / author / review-requested) and one PR in a single
@@ -647,7 +650,9 @@ when the user signs, the commits it vouches for must carry their signature:
 on their own branch every commit not on upstream, on a pull request's branch
 only those on top of the head the forge reports; a conflict aborts and names
 the paths, and a merge onto a moved branch is refused and left for the user to check),
-(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, the branch's own harness files on disk already or upstream's where it left `pr_base` for a pick or a merge, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command), `git-switch` (a clean working tree to an existing local branch, only when
+(`git-worktree-add`, `git-cherry-pick`, `git-rebase` and `git-merge-upstream` apply the same harness-file check, through the same code: a new worktree's start as for `git-worktree-sync`, the branch's own harness files on disk already or upstream's where it left `pr_base` for a pick or a merge, no picked or replayed commit changing a harness file, no harness file changed by both the branch and upstream in a merge, and the written entries verified after the command;
+`git-worktree-add` and `git-backport-pick` also take harness files equal to those at the upstream tip of a `fast_forward_bases` branch that the commit is or reaches, the tip asked of the policy's URL during the call and verified through re-hashed objects, never a local ref (a harness file reaches such a tip through a reviewed pull request, or through `git-fast-forward-pr` as a verified pick of the same upstream change),
+and `git-backport-pick` replays a verified upstream commit that changes a harness file when every harness path it changed ends up exactly as that commit has it, naming them, and goes back to the expected commit otherwise), `git-switch` (a clean working tree to an existing local branch, only when
 the branch's own commits leave its files that steer the agent harness
 (the paths listed in `HARNESS_PATHS`, not every file a harness may read),
 editor task, run and MCP configurations included (`.vscode/tasks.json`,
@@ -671,11 +676,28 @@ signs commits, refuses any replayed commit without the user's good signature,
 so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
 autostash, `updateRefs`, editors and hooks pinned off; a conflict names the
 paths and goes back to the commit checked before the start, never through
-`--abort`, and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
+`--abort`, and compares the harness files that going back wrote with the branch tip's verified entries, as after any other command (#3521), and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
 non-protected topic branch at the caller's expected SHA, to finish a
 conflicting rebase commit by commit; when the user signs, the commit must
 already carry their signature; a conflict is undone as for `git-rebase`, and a
-pick onto a moved branch is refused and left for the user to check), `git-worktree-add` and
+pick onto a moved branch is refused and left for the user to check), `git-backport-pick` (one plain commit of
+upstream's `pr_base` onto a clean non-protected topic branch at the caller's expected SHA, with `git cherry-pick -x`;
+the commit is reached from the `pr_base` the operation fetches through parent links re-hashed against their names,
+since the forge, not the user, signed it, and the new commit is signed per the user's configuration; a harness file
+the commit changed lands only exactly as the commit has it, and on a `fast_forward_bases` line the branch's harness
+files may be that line's upstream tip's; conflict and moved-branch handling are those of `git-cherry-pick`),
+`git-fast-forward-pr` (fast-forwards the base of an
+open upstream pull request to its head at the caller's expected SHA, only when the base matches the policy's
+`[git] fast_forward_bases` (none by default), the base's tip is an ancestor of the head, the commits between them are
+a linear series read through re-hashed objects, each signed by a key the user trusts (their keyring or allowed-signers
+file), as `git-backport-pick` and `git-commit` sign them, so a user who does not sign commits is refused; no commit in
+that range changes a path under `.github/workflows/` or `.github/actions/`, `.asf.yaml`, or a harness path, unless it is
+a `-x` pick of a verified upstream `pr_base` commit making the very same change, since the required checks run the
+head's own workflows and actions, and a harness file on the line's tip is later written outside the sandbox by
+`git-worktree-add` and `git-backport-pick`; and every check the base requires, across
+its rulesets and classic protection, succeeded on the head, so a base with no required check, a protection summary
+that does not say whether the branch is protected, and a neutral or skipped check all refuse; pushed to the upstream
+URL, never forced), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,
 checking the whole list before removing any and keeping one with changes while the rest go), and the publishing steps (#2224): `git-stage` (exactly the
@@ -712,7 +734,7 @@ tracker session reach a site repository's own policy without a `cd` that would
 put the call back in the sandbox. `security-issue-sync` uses it to publish its
 records pull request, granted only in a policy whose `[repos] upstream` is the
 site repository (the README's second-policy example).
-`[git]` values bound them: the project's (`upstream_push`, `protected`,
+`[git]` values bound them: the project's (`upstream_push`, `fast_forward_bases`, `protected`,
 `pr_base`, `host`) from the policy's `[git]` table, and each operator's
 (`checkouts`, `fork`, `worktree_roots`, `upstream_remote`, `transport`, more
 `protected`) from `~/.config/apache-magpie/vetted-ops/operator-git.toml`, one
@@ -912,6 +934,8 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - AWS: the dedicated credentials file is absent or empty, `aws configure list` shows `sso`, and `sts get-caller-identity` names the policy's account through an `AWSReservedSSO_` role.
 - Google Cloud: an active non-service account, and no `auth/credential_file_override` or `auth/access_token_file`.
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
+
+Each cloud CLI starts in `/`, never in the caller's folder, so a call does not depend on where it is made, and `az` also gets `PYTHONSAFEPATH=1`; a version manager's shim therefore needs its version pinned at home level (#3567).
 
 A failed operation also prints the login command.
 

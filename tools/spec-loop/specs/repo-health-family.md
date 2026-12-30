@@ -89,6 +89,8 @@ grouped, prioritised report → wait for confirmation before any write.
   (`P0-skipped-gate`, remedied by one `if: always()` umbrella job as the only
   required context), cache entries that never restore (`P2-cache-miss`), and
   per-run `apt-get` installs (`P2-apt-install`) (#1783).
+  They also include required up-to-date branches (`P1-strict-checks`, reported only with evidence of cost, and not under a merge queue), full CI on every push to a release branch that lands changes in bursts (`P1-push-release`), pull request runs that continue after the merge (`P2-merged-runs`), and many backport pull requests on one release branch (`P3-backport-batch`, which proposes one sync pull request a committer fast-forwards to).
+  A `strict` or merge-queue setting that neither `.asf.yaml` nor a ruleset gives is reported as unknown, not off (#3693).
   `scripts/summarize_runs.py` summarises the run and job TSVs fetched in
   Step 1; the skill runs it from its
   `<framework>/plugins/magpie-repo-health/skills/workflow-optimization/scripts/`

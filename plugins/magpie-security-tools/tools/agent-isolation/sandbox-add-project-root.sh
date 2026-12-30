@@ -454,6 +454,26 @@ fi
 
 # --- update a single project-local settings file ----------------------------
 
+# read_regular <file>: its content, read through one open file. Fails when the
+# file opened is not the one at that path, as when the path is a symbolic link.
+read_regular() {
+  local opened named
+  { exec 3< "$1"; } 2>/dev/null || return 1
+  # GNU stat, else BSD stat, whose operand-less form describes its stdin.
+  if opened=$(stat -L -c '%d:%i' /dev/fd/3 2>/dev/null); then
+    named=$(stat -c '%d:%i' "$1" 2>/dev/null) || named=
+  else
+    opened=$(stat -f '%d:%i' <&3 2>/dev/null) || opened=
+    named=$(stat -f '%d:%i' "$1" 2>/dev/null) || named=
+  fi
+  if [ -z "$opened" ] || [ "$opened" != "$named" ]; then
+    exec 3<&-
+    return 1
+  fi
+  cat <&3
+  exec 3<&-
+}
+
 # update_settings <file> <project-root-abs-path>
 #
 # Ensure <project-root-abs-path> appears in `.sandbox.filesystem.allowRead`
@@ -530,19 +550,18 @@ update_settings() {
     fi
   fi
 
-  local input
+  # The file is read once: a link put in its place later is never followed.
+  local content='' exists=0
   if [ -f "$file" ]; then
-    if ! jq empty "$file" >/dev/null 2>&1; then
+    exists=1
+    if ! content=$(read_regular "$file"); then
+      warn "$file could not be read, or became a symbolic link — skipping."
+      return 0
+    fi
+    if ! jq empty <<< "$content" >/dev/null 2>&1; then
       warn "$file is not valid JSON — skipping. Fix the file by hand or re-run /setup-isolated-setup-install."
       return 0
     fi
-    input="$file"
-  else
-    # Synthesise an empty JSON object as input. jq will then
-    # build the sandbox.filesystem.{allowRead,allowWrite} keys from
-    # scratch. The output file lands with ONLY the sandbox stanza
-    # — nothing else is touched.
-    input=/dev/null
   fi
 
   # Re-check, on every run and in either mode, the inherited reads granted
@@ -552,7 +571,7 @@ update_settings() {
   # one back.
   local unsafe='[]' entry
   local dropped=()
-  if [ "$input" != /dev/null ]; then
+  if [ "$exists" -eq 1 ]; then
     while IFS= read -r entry; do
       case "$entry" in
         "$path"/*|"$path") continue ;;
@@ -564,7 +583,7 @@ update_settings() {
         dropped+=("$entry")
         warn "dropping the read grant for $entry from $file: it is now a symlink or sits under one."
       fi
-    done < <(jq -r '.sandbox.filesystem.allowRead // [] | .[] | strings' "$input")
+    done < <(jq -r '.sandbox.filesystem.allowRead // [] | .[] | strings' <<< "$content")
     if [ "${#dropped[@]}" -gt 0 ]; then
       unsafe=$(jq -cn '$ARGS.positional' --args "${dropped[@]}")
     fi
@@ -609,56 +628,69 @@ update_settings() {
     esac
   done < <(absolute_home_lines "${root:-}")
 
-  local tmp
-  tmp=$(mktemp "${file}.XXXXXX")
-
-  if [ "$input" = "/dev/null" ]; then
-    if ! printf '{}\n' | jq --arg p "$path" --argjson reads "$tool_reads" --argjson writes "$tool_writes" --argjson dirs "$work_dirs" --argjson stale "$stale_dirs" --argjson stale_writes "$stale_writes" --argjson parent "$parent" --argjson unsafe "$unsafe" --argjson envs "$home_envs" --argjson stale_vars "$home_stale" "$jq_prog" > "$tmp"; then
-      rm -f "$tmp"
-      warn "jq update of $file failed — leaving file untouched."
-      return 0
-    fi
-  else
-    if ! jq --arg p "$path" --argjson reads "$tool_reads" --argjson writes "$tool_writes" --argjson dirs "$work_dirs" --argjson stale "$stale_dirs" --argjson stale_writes "$stale_writes" --argjson parent "$parent" --argjson unsafe "$unsafe" --argjson envs "$home_envs" --argjson stale_vars "$home_stale" "$jq_prog" "$file" > "$tmp"; then
-      rm -f "$tmp"
-      warn "jq update of $file failed — leaving file untouched."
-      return 0
-    fi
-  fi
-
-  # The same check once more, for a link that appeared while jq was reading.
-  if [ -L "$file" ] || [ -L "$dir" ]; then
-    rm -f "$tmp"
-    warn "$file became a symbolic link — skipping."
+  # Without a file, jq starts from an empty object and the result holds only
+  # the sandbox stanza.
+  local input=$content updated
+  [ "$exists" -eq 1 ] || input='{}'
+  if ! updated=$(jq --arg p "$path" --argjson reads "$tool_reads" --argjson writes "$tool_writes" --argjson dirs "$work_dirs" --argjson stale "$stale_dirs" --argjson stale_writes "$stale_writes" --argjson parent "$parent" --argjson unsafe "$unsafe" --argjson envs "$home_envs" --argjson stale_vars "$home_stale" "$jq_prog" <<< "$input"); then
+    warn "jq update of $file failed — leaving file untouched."
     return 0
   fi
 
-  if [ -f "$file" ] && cmp -s "$file" "$tmp"; then
-    rm -f "$tmp"
+  if [ "$exists" -eq 1 ] && [ "$updated" = "$content" ]; then
     return 0  # no change
   fi
 
   if [ "$dry_run" -eq 1 ]; then
-    if [ -f "$file" ]; then
+    if [ "$exists" -eq 1 ]; then
       printf 'sandbox-add-project-root.sh [dry-run]: would update %s with:\n' "$file" >&2
-      diff -u "$file" "$tmp" >&2 || true
+      # Plain files: the agent sandbox refuses diff a pipe or `<( … )`.
+      local shown
+      if shown=$(mktemp -d "${TMPDIR:-/tmp}/settings.XXXXXX"); then
+        printf '%s\n' "$content" > "$shown/now"
+        printf '%s\n' "$updated" > "$shown/new"
+        diff -u "$shown/now" "$shown/new" >&2 || true
+        rm -rf "$shown"
+      fi
     else
       printf 'sandbox-add-project-root.sh [dry-run]: would create %s with:\n' "$file" >&2
-      cat "$tmp" >&2
+      printf '%s\n' "$updated" >&2
     fi
-    rm -f "$tmp"
+    return 0
+  fi
+
+  # The same check once more, for a link that appeared since.
+  if [ -L "$file" ] || [ -L "$dir" ]; then
+    warn "$file became a symbolic link — skipping."
+    return 0
+  fi
+
+  # Written under ~/.claude, not next to the settings file: the project's
+  # .claude/ is writable inside the agent sandbox, and a command there could
+  # open the new file before it is renamed and keep writing to it afterwards.
+  local stage tmp
+  mkdir -p "$HOME/.claude" 2>/dev/null || true
+  if ! stage=$(mktemp -d "$HOME/.claude/.settings-stage.XXXXXX" 2>/dev/null); then
+    warn "could not write under $HOME/.claude (inside the agent sandbox?) — leaving $file untouched; run this script from a terminal."
+    return 0
+  fi
+  tmp="$stage/settings.json"
+  if ! (umask 077 && printf '%s\n' "$updated" > "$tmp"); then
+    rm -rf "$stage"
+    warn "could not write $tmp — leaving $file untouched."
     return 0
   fi
 
   # Inside the agent sandbox settings.local.json is write-protected, so the
   # rename fails (the dispatcher's post-checkout runs this sandboxed). Under
-  # `set -e` that used to exit here, leaving the mktemp copy in .claude/ and
+  # `set -e` that used to exit here, leaving the staged copy behind and
   # skipping every remaining worktree.
   if ! mv "$tmp" "$file"; then
-    rm -f "$tmp"
+    rm -rf "$stage"
     warn "could not replace $file (write-protected inside the agent sandbox?) — leaving file untouched; run this script from a terminal."
     return 0
   fi
+  rm -rf "$stage"
   printf 'sandbox-add-project-root.sh: updated %s (project root: %s)\n' "$file" "$path" >&2
 }
 
