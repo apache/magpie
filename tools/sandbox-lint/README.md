@@ -88,6 +88,7 @@ uv run --project tools/sandbox-lint sandbox-lint --codex .codex
 **Antigravity profile.** `--antigravity <profile>` checks a user-scope Antigravity profile: the terminal sandbox, the approval mode, workspace-only file access, wildcard allow grants, and a single guard registration on `run_command` running the command in [`hooks.json`](../agent-isolation/antigravity/hooks.json), with only its engine path changed.
 Antigravity ignores a hook's non-zero exit, so any other command, which could skip the guard, switch it off or exit non-zero, is reported; an entry that runs `agent_guard` another way is named.
 The required ask and deny rules are derived from the Claude Code baseline in [`expected.json`](expected.json), so the two profiles cannot drift apart.
+A `write_file` allow is reported when it covers a home-directory path that the baseline's `Edit` rules deny, unless a deny rule in the profile covers that path.
 Pass the shipped template directory, or the user's live `settings.json` together with the hooks file that registers the guard:
 
 ```bash

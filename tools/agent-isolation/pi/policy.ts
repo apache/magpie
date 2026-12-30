@@ -37,6 +37,9 @@ export interface Baseline {
 	};
 }
 
+/** What a file tool does with its path: read one file, walk a directory, or write. */
+export type FileAccess = "read" | "tree" | "write";
+
 /** What the extension does with a bash command, most restrictive first. */
 export type CommandDecision = "deny" | "ask" | "unsandboxed" | "sandboxed";
 
@@ -195,6 +198,31 @@ export class Policy {
 		);
 	}
 
+	/**
+	 * Why a file tool may not use `path`, or null. `target` is the resolved
+	 * path handed to Pi; every spelling of it that Pi may open is checked.
+	 */
+	fileRefusal(access: FileAccess, path: string, target: string, cwd: string): string | null {
+		const check = { read: this.readDenied, tree: this.treeDenied, write: this.writeDenied }[access];
+		for (const spelling of [path, ...spellings(target)]) {
+			const reason = check.call(this, spelling, cwd);
+			if (reason) return reason;
+		}
+		const other = otherSpelling(target);
+		if (!other) return null;
+		return `${visible(target)} is ambiguous: Pi may open ${visible(other)} instead, which exists under a similar name; use the exact name of the file you mean, or a name that differs in more than a space, quote or accent`;
+	}
+
+	/** The path outside the working folder that a write to `target` may reach, or null. */
+	outsideTarget(path: string, target: string, cwd: string): string | null {
+		if (this.outsideWorkspace(path, cwd) || this.outsideWorkspace(target, cwd)) return target;
+		// Only the part below the working folder is respelled, so a quote or an
+		// accent in the folder's own name does not make every write an outside one.
+		const root = candidates(cwd, cwd).find((r) => target.startsWith(`${r}${sep}`)) ?? "";
+		const outside = [plainSpaces(target), ...spellings(target, root)].find((s) => this.outsideWorkspace(s, cwd));
+		return outside === undefined ? null : (candidates(outside, cwd).at(-1) ?? outside);
+	}
+
 	/** Whether `path`, or the target a link in it leads to, is `base` or inside it. */
 	pathUnder(path: string, base: string, cwd: string): boolean {
 		return candidates(path, cwd).some((c) => pathMatches(base, c, cwd));
@@ -276,6 +304,58 @@ export function candidates(path: string, cwd: string, depth = 0): string[] {
 	if (base === "") return [literal, "/"];
 	const real = rest ? join(base, rest) : base;
 	return real === literal ? [literal] : [literal, real];
+}
+
+/** The Unicode spaces Pi treats as a plain one. */
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+function plainSpaces(path: string): string {
+	return path.replace(UNICODE_SPACES, " ");
+}
+
+/**
+ * `path` and the other spellings Pi's file tools may open for it, with the
+ * first `fixed` part kept as it is. Pi before 1.11 always turns Unicode spaces
+ * into plain ones; every version tries macOS's spellings of a missing name: a
+ * narrow no-break space before AM/PM, decomposed accents, a curly apostrophe.
+ */
+export function spellings(path: string, fixed = ""): string[] {
+	const rest = path.slice(fixed.length);
+	const all = [rest, plainSpaces(rest)].flatMap((name) => {
+		const decomposed = name.normalize("NFD");
+		return [
+			name,
+			name.replace(/ (AM|PM)\./gi, "\u202F$1."),
+			decomposed,
+			name.replace(/'/g, "\u2019"),
+			decomposed.replace(/'/g, "\u2019"),
+		];
+	});
+	return [...new Set(all)].map((name) => fixed + name);
+}
+
+/** The existing entry Pi may open instead of `path`, or null. */
+function otherSpelling(path: string): string | null {
+	const plain = plainSpaces(path);
+	if (isEntry(path)) return plain !== path && isEntry(plain) ? plain : null;
+	return spellings(path).find((s) => s !== path && isEntry(s)) ?? null;
+}
+
+function isEntry(path: string): boolean {
+	try {
+		lstatSync(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** `path` with the characters that look like others, or like nothing, written as escapes. */
+function visible(path: string): string {
+	return path.replace(
+		/[\u0000-\u001f\u007f-\u00a0\u0300-\u036f\u2000-\u200f\u2019\u2028-\u202f\u205f\u3000]/g,
+		(ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
 }
 
 /**

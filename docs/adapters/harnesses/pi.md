@@ -110,7 +110,11 @@ change, never by bypassing the dispatcher with raw `gh`, `curl`, or `git push`.
 | Native `write` / `edit` of agent settings, `~/.pi/agent/` or `.pi/` | Denied. |
 | Native `write` / `edit` of a `.git` file or inside a git directory (a linked worktree's, a submodule's or a bare repository's too) | Denied, except Magpie's personal layer (`apache-magpie/`) and `info/exclude`; use git commands or your own terminal. |
 | Native `write` / `edit` outside the working folder, symlinks resolved | Asks; refused in a non-interactive run. |
+| A native file tool on a name for which Pi may open a similar existing one | Denied, with both names in the message. |
 
+Pi's file tools also try other spellings of a path: Unicode spaces as plain ones, a narrow no-break space before AM/PM, decomposed accents and a curly apostrophe.
+The rules above are checked for each of them.
+When the name as written does not exist but another spelling does, the call is denied, and the message shows the existing name with its unusual characters as `\uXXXX`.
 Deny outranks ask, which outranks allow, as in Claude Code.
 A command leaves the sandbox only when it is plain words: quotes, escapes, expansions, redirections and operators keep it inside.
 

@@ -815,6 +815,8 @@ See `docs/adapters/harnesses/junie.md`.
   They set `"agentMode": ""` (the Default mode), because since `agy` 1.5.7 an unset `agentMode` starts in Auto,
   which approves edits; sandbox-lint accepts only `""` or `plan` (#2407).
   The profile no longer allows `command(gh api graphql)` (#2375).
+  It allows native writes to a few named directories under `~/.cache`;
+  sandbox-lint reports a write allow that covers a path the Claude baseline's `Edit` rules deny.
   `gh auth status` asks rather than allows, because a prefix rule cannot hold
   it to the bare command and would also run `gh auth status --show-token`;
   sandbox-lint requires that ask rule and reports an allow whose prefix
@@ -833,6 +835,8 @@ See `docs/adapters/harnesses/junie.md`.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
   `guard.ts` (the agent-guard call) and `policy.ts` (the decisions, derived from the Claude baseline,
   tested with `node --test`). Loaded per user through the root `package.json`; never installed per project.
+  The file rules cover every spelling of a path that Pi's file tools may open,
+  and a name that does not exist while a similar one does is refused.
 - `tools/agent-isolation/goose/` — Magpie's Goose support: `hook.ts` (the plugin's `PreToolUse` hook),
   `settings.ts` (the sandbox-runtime settings) and `launch.ts` (runs Goose in the sandbox in approve mode,
   called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.
