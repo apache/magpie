@@ -46,7 +46,10 @@
       "read_file(~/.config/git)",
       "read_file(~/.local/share/uv)",
       "read_file(~/.local/bin)",
-      "write_file(~/.cache)"
+      "write_file(~/.cache/uv)",
+      "write_file(~/.cache/prek-sandbox)",
+      "write_file(~/.cache/apache-magpie/framework)",
+      "write_file(~/.cache/apache-magpie/handoff)"
     ],
     "ask": [
       "command(git push)",

@@ -24,7 +24,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type Baseline, candidates, pathMatches, Policy, segments, withReal, withSystemReal } from "./policy.ts";
+import * as nodeModule from "node:module";
+import { type Baseline, candidates, pathMatches, Policy, segments, spellings, withReal, withSystemReal } from "./policy.ts";
 
 const baseline = JSON.parse(
 	readFileSync(fileURLToPath(new URL("../../sandbox-lint/expected.json", import.meta.url)), "utf8"),
@@ -283,6 +284,109 @@ test("a link planted in an allowed directory does not widen the sandbox grant", 
 	if (existsSync("/private/tmp")) assert.deepEqual(withSystemReal(["/tmp/x"]), ["/tmp/x", "/private/tmp/x"]);
 	// Deny lists still resolve fully: widening a denial is safe.
 	assert.ok(withReal([join(root, "cache")]).some((p) => p.endsWith("/wide")));
+});
+
+const NBSP = "\u00a0";
+
+/** A working folder `ws` with links to a folder `outside` that holds `secret.txt` and `notes.txt`. */
+function linkedWorkspace(ws = "ws"): { ws: string; outside: string; rules: Policy } {
+	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "magpie-pi-spelling-")));
+	const outside = join(root, "outside");
+	mkdirSync(join(root, ws));
+	mkdirSync(outside);
+	for (const name of ["secret.txt", "notes.txt"]) writeFileSync(join(outside, name), "x");
+	for (const link of ["a b", "it\u2019s", "at 5\u202fPM.d"]) symlinkSync(outside, join(root, ws, link));
+	return { ws: join(root, ws), outside, rules: new Policy({ permissions: { deny: [`Read(${outside}/secret.txt)`] } }) };
+}
+
+const SPELLED = [`a${NBSP}b`, "a\u3000b", "it's", "at 5 PM.d"];
+
+test("spellings lists what Pi may open and keeps the fixed part", () => {
+	assert.deepEqual(spellings("/w/plain.txt"), ["/w/plain.txt"]);
+	assert.ok(spellings(`/w/a${NBSP}b`).includes("/w/a b"));
+	assert.ok(spellings("/w/it's").includes("/w/it\u2019s"));
+	assert.ok(spellings("/w/at 5 PM.png").includes("/w/at 5\u202fPM.png"));
+	assert.ok(spellings("/w/\u00e9").includes("/w/e\u0301"));
+	assert.ok(spellings(`/w/it's${NBSP}\u00e9`).includes("/w/it\u2019s e\u0301"));
+	assert.deepEqual(spellings("/it's/x", "/it's"), ["/it's/x"]);
+});
+
+test("the rules cover every spelling of a path that Pi may open", () => {
+	const { ws, rules } = linkedWorkspace();
+	for (const name of SPELLED) {
+		const target = join(ws, name, "secret.txt");
+		for (const access of ["read", "tree", "write"] as const) {
+			assert.match(rules.fileRefusal(access, target, target, ws) ?? "", /is denied|would read/, `${access} ${name}`);
+		}
+	}
+});
+
+test("a missing name with an existing similar one is refused and both are shown", () => {
+	const { ws, rules } = linkedWorkspace();
+	const target = join(ws, `a${NBSP}b`, "notes.txt");
+	const reason = rules.fileRefusal("read", target, target, ws) ?? "";
+	assert.ok(reason.includes("a\\u00a0b") && reason.includes(join(ws, "a b", "notes.txt")), reason);
+	// The exact name passes, and so does a name nothing resembles.
+	for (const name of ["a b/notes.txt", "it\u2019s/notes.txt", `new${NBSP}file.txt`, "it's new.txt"]) {
+		assert.equal(rules.fileRefusal("write", join(ws, name), join(ws, name), ws), null, name);
+	}
+});
+
+test("a name is refused when its plain-space form exists as well", () => {
+	const { ws, rules } = linkedWorkspace();
+	writeFileSync(join(ws, `c${NBSP}d`), "x");
+	assert.equal(rules.fileRefusal("read", `c${NBSP}d`, join(ws, `c${NBSP}d`), ws), null);
+	writeFileSync(join(ws, "c d"), "x");
+	assert.match(rules.fileRefusal("read", `c${NBSP}d`, join(ws, `c${NBSP}d`), ws) ?? "", /ambiguous/);
+});
+
+test("a new file below a similar name of an outside link counts as outside", () => {
+	const { ws, outside, rules } = linkedWorkspace();
+	for (const name of SPELLED) {
+		const target = join(ws, name, "new.txt");
+		assert.equal(rules.outsideTarget(target, target, ws), join(outside, "new.txt"), name);
+	}
+	assert.equal(rules.outsideTarget("new.txt", join(ws, "new.txt"), ws), null);
+	assert.equal(rules.outsideTarget("it's new.txt", join(ws, "it's new.txt"), ws), null);
+});
+
+test("a quote or an accent in the working folder's own name does not make writes outside ones", () => {
+	const { ws, rules } = linkedWorkspace("Zo\u00e9's code");
+	assert.equal(rules.outsideTarget("new.txt", join(ws, "new.txt"), ws), null);
+	assert.equal(rules.fileRefusal("write", "new.txt", join(ws, "new.txt"), ws), null);
+});
+
+test("the extension blocks or asks before Pi opens another spelling", async (t) => {
+	// Node 22.15+; the Pi package is not installed here, so its one import is replaced.
+	const { registerHooks } = nodeModule as { registerHooks?: (hooks: object) => { deregister(): void } };
+	if (!registerHooks) return t.skip("node has no module.registerHooks");
+	const stub = "data:text/javascript,export const createBashTool = () => ({});";
+	const hooks = registerHooks({
+		resolve: (name: string, context: object, next: (n: string, c: object) => object) =>
+			name === "@earendil-works/pi-coding-agent" ? { url: stub, shortCircuit: true } : next(name, context),
+	});
+	t.after(() => hooks.deregister());
+	const extension = (await import(new URL("./magpie.ts", import.meta.url).href)).default;
+	const handlers: Record<string, (event: object, ctx: object) => Promise<{ block?: boolean; reason?: string } | undefined>> = {};
+	extension({
+		registerFlag() {},
+		registerTool() {},
+		on: (name: string, handler: (typeof handlers)[string]) => (handlers[name] = handler),
+	});
+	const { ws, outside } = linkedWorkspace();
+	const asked: string[] = [];
+	const ctx = { cwd: ws, hasUI: true, ui: { confirm: async (_title: string, text: string) => (asked.push(text), false) } };
+	const call = (toolName: string, path: string) => handlers.tool_call({ toolName, input: { path } }, ctx);
+
+	for (const name of SPELLED) {
+		for (const tool of ["read", "edit", "write", "ls"]) {
+			assert.match((await call(tool, `${name}/notes.txt`))?.reason ?? "", /ambiguous/, `${tool} ${name}`);
+		}
+		assert.match((await call("write", `${name}/new.txt`))?.reason ?? "", /declined/, name);
+	}
+	assert.deepEqual(asked, SPELLED.map(() => `write ${join(outside, "new.txt")}`));
+	assert.equal(await call("read", "a b/notes.txt"), undefined);
+	assert.equal(await call("write", "new.txt"), undefined);
 });
 
 test("a link loop resolves to outside everything", () => {
