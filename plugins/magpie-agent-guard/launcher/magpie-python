@@ -42,8 +42,8 @@
 #     harness names (CLAUDE_PROJECT_DIR, GROK_WORKSPACE_ROOT) and the
 #     directories above them (a checkout), temporary directories, ~/.cache.
 #     The same rule as `agent-iso.sh`'s trusted python3
-#     (tools/agent-isolation). A uv found in a checkout is refused even when
-#     it is a link out of it, and uv gets PATH without checkouts, since it
+#     (tools/agent-isolation). A uv found in one of these is refused even
+#     when it is a link out of it, and uv gets PATH without them, since it
 #     starts each Python it finds there. Started in home or above it, it
 #     refuses outright: the sandbox can then write home;
 #   - it runs the first one left in place, by its real path, so nothing comes
@@ -209,7 +209,7 @@ for arg in "$@"; do
   esac
 done
 
-# PATH without the project's directories and relative entries, for uv. Resolved
+# PATH without relative entries and what the sandbox can write, for uv. Resolved
 # in one subshell, as above; never empty, which would mean the working directory.
 # `(` before each pattern: bash 3.2 needs it here.
 _entries=$(
@@ -227,7 +227,7 @@ IFS=$nl
 for entry in $_entries; do
   IFS=$_ifs
   case $entry in /*) ;; *) continue ;; esac
-  _in_project "$entry" || uv_path=${uv_path:+$uv_path:}$entry
+  _sandbox_writable "$entry" || uv_path=${uv_path:+$uv_path:}$entry
 done
 IFS=$_ifs
 uv_path=${uv_path:-/dev/null}
@@ -237,8 +237,8 @@ link=$(command -v uv 2>/dev/null) || link=
 case $link in
   */*)
     _physical "${link%/*}/"
-    if _in_project "$_d"; then
-      echo "magpie-python: refused the uv on PATH ($link): it is in the project, where the agent's sandbox can write." >&2
+    if _sandbox_writable "$_d"; then
+      echo "magpie-python: refused the uv on PATH ($link): it is in a directory the agent's sandbox can write." >&2
       echo "Put a uv installed outside it (e.g. ~/.local/bin/uv) first on PATH, then retry." >&2
       exit 2
     fi

@@ -467,7 +467,7 @@ committed version with drift detection.
   `--no-config --no-cache`, and when `uv python list` itself fails it prints
   uv's own error and exits 2 rather than reporting Python 3.14 as not
   installed (#2656); it resolves paths with the system's own `realpath`.
-  It refuses a uv found in the project, even when it is a link out of it, and starts uv with a `PATH` without the project's directories;
+  It refuses a uv found in the project or in a cache or temporary directory, even when it is a link out of it, and starts uv with a `PATH` without those directories;
   the project the harness names (`CLAUDE_PROJECT_DIR`, `GROK_WORKSPACE_ROOT`) counts as the project too, wherever the launcher starts.
   Where a sandbox lets `cd -P` in but denies getcwd (macOS Seatbelt),
   it keeps every sandbox-writable directory on its list under the name it was given,
