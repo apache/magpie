@@ -208,6 +208,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out", type=Path, help="write the selected measures, with their routes, to this JSON file"
     )
+    parser.add_argument(
+        "--release-branch",
+        action="append",
+        default=[],
+        metavar="B",
+        help="a confirmed live release branch to audit besides the default one; repeatable",
+    )
     parser.add_argument("--catalogue", type=Path, default=CATALOGUE_PATH, help=argparse.SUPPRESS)
     return parser
 
@@ -240,6 +247,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             "profile": profile.name,
             "catalogue_version": str(doc.get("version")),
             "measures": selected,
+            "release_branches": list(args.release_branch),
         }
         args.out.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     summary: dict[str, Any] = {
@@ -252,6 +260,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         "recorded": args.recorded,
         "differs_from_recorded": args.recorded is not None and args.recorded != profile.name,
         "catalogue_version": str(doc.get("version")),
+        "release_branches": list(args.release_branch),
         "measure_count": len(selected),
         "by_category": by_category(selected),
         "out": str(args.out) if args.out is not None else None,

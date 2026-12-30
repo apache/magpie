@@ -12,6 +12,7 @@
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
   - [API checks](#api-checks)
+  - [Release branches](#release-branches)
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
@@ -223,6 +224,28 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
   Stdout is a short summary with the count per status.
 
 Secret checks see names only: the reads never return a value, and the variable reads are not used.
+
+## Release branches
+
+`repo-hardening-branches` proposes the live release branches to audit besides the default branch, and reads their workflow files.
+It makes no network call: it reads only the vetted reads the audit saved.
+While reads are missing it exits `3` with `"needs"`, as `repo-hardening-check-api` does.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-branches plan --repo . --saved-dir <workspace>/saved \
+  --default-branch main --out <scratch>/branches.json
+uv run --project tools/repo-hardening repo-hardening-branches files --saved-dir <workspace>/saved \
+  --branch release/1.x --out-dir <workspace>/branches
+```
+
+- **`plan`.** Needs one `branch-heads <pattern>` read per pattern (`--pattern`, default `DEFAULT_PATTERNS` in `branches.py`) and one per declared branch, plus `run-list`.
+  A branch is live when its head commit is at most 365 days old; a recent workflow run is shown as `last_run` and never makes a branch live.
+  Declared branches come from the `Release branches currently in flight` bullets of `release-trains.md` (`--project-config`, else the config layers) and the `target-branch` entries of `.github/dependabot.yml`; a declared branch with no head is listed under `missing`.
+  `--previous B` (repeatable) names the branches of an earlier summary; those that no longer exist are listed under `dropped`.
+  `--out` writes `{"candidates", "missing", "dropped", "unreadable"}`.
+- **`files`.** For each `--branch`, needs `repo-tree <branch>`, then `repo-file-text <path> <branch>` for each `.github/workflows/*.yml|yaml` and each `action.yml|yaml`, and writes them under `<out-dir>/<branch_dir>/`, where `/` in the branch name becomes `__`.
+  A branch whose name the read operations refuse as a ref (a `+`, for example) is reported under `unreadable`, and no read is asked for it.
+- **Selection.** `repo-hardening-select --release-branch B` (repeatable) records the confirmed branches as `release_branches` in the selection file and the summary.
 
 ## Cloud contract
 

@@ -290,3 +290,23 @@ def test_main_prints_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     root = _adopted_repo(tmp_path, "| organization | ASF |\n")
     assert main(["--project-root", str(root)]) == 0
     assert json.loads(capsys.readouterr().out)["profile"] == "asf"
+
+
+def test_release_branches_stored(tmp_path, capsys):
+    out = tmp_path / "sel.json"
+    code = main(
+        [
+            "--project-root",
+            str(tmp_path),
+            "--permissions-unreadable",
+            "--release-branch",
+            "v1-x",
+            "--release-branch",
+            "release/2.x",
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["release_branches"] == ["v1-x", "release/2.x"]
+    assert json.loads(capsys.readouterr().out)["release_branches"] == ["v1-x", "release/2.x"]
