@@ -322,6 +322,7 @@ packaging, and runtime behavior are checked together.
 The captured payload contract comes from Grok Build 1.0.46.
 Marketplace loading, bundled-runtime execution, policy denial, and exit-2
 failure behavior were verified on Grok Build 1.0.50.
+[Verified runtime](#verified-runtime) lists what was checked again on 1.0.106.
 Future Grok hook-schema changes require a fresh runtime capture before changing
 the adapter contract.
 
