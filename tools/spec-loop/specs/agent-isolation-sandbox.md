@@ -475,7 +475,8 @@ See `docs/adapters/harnesses/junie.md`.
   from the command line.
   `evaluate()` refuses a command it has not decided on after 25 seconds,
   below the hooks' own 30-second timeout. In Claude Code the hook covers the
-  `Bash`, `Monitor` and `PowerShell` tools.
+  `Bash`, `Monitor` and `PowerShell` tools, and in Grok Build its
+  `run_terminal_command` and `monitor` tools.
   Beyond the bundled `guards.d`, skill-owned guards are discovered in
   place, with no collection step: every `$MAGPIE_GUARD_DIRS` entry, then
   every `plugins/*/skills/*/guards` and `skills/*/guards` of the framework

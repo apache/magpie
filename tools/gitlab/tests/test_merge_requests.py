@@ -18,7 +18,7 @@
 from urllib.parse import parse_qs, urlsplit
 
 from magpie_gitlab.client import load_config
-from magpie_gitlab.merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
+from magpie_gitlab.merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 
 from .conftest import build_mock_response
 
@@ -54,6 +54,7 @@ def test_list_mrs_preserves_filters_and_order_across_pages(mock_urlopen, mock_en
         author="alice",
         labels="C++,docs & tests",
         reviewer="bob",
+        created_before="2026-02-01T12:00:00Z",
         updated_before="2026-03-01T12:00:00+05:30",
     )
     assert res == [first, second]
@@ -65,6 +66,7 @@ def test_list_mrs_preserves_filters_and_order_across_pages(mock_urlopen, mock_en
         "author_username": ["alice"],
         "labels": ["C++,docs & tests"],
         "reviewer_username": ["bob"],
+        "created_before": ["2026-02-01T12:00:00Z"],
         "updated_before": ["2026-03-01T12:00:00+05:30"],
         "per_page": ["100"],
     }
@@ -111,3 +113,24 @@ def test_get_mr_commits(mock_urlopen, mock_env):
         req.full_url
         == "https://gitlab.example.com/api/v4/projects/group%2Fproject/merge_requests/1/commits?per_page=100"
     )
+
+
+def test_get_mr_discussions(mock_urlopen, mock_env):
+    mock_urlopen.return_value = build_mock_response([{"id": "d1", "notes": [{"body": "looks good"}]}])
+    cfg = load_config()
+    res = get_mr_discussions("group/project", 1, cfg)
+    assert len(res) == 1
+    assert res[0]["id"] == "d1"
+    req = mock_urlopen.call_args[0][0]
+    assert (
+        req.full_url
+        == "https://gitlab.example.com/api/v4/projects/group%2Fproject/merge_requests/1/discussions?per_page=100"
+    )
+
+
+def test_get_mr_discussions_limit(mock_urlopen, mock_env):
+    mock_urlopen.return_value = build_mock_response([{"id": "d1"}, {"id": "d2"}, {"id": "d3"}])
+    cfg = load_config()
+    res = get_mr_discussions("group/project", 1, cfg, limit=2)
+    assert len(res) == 2
+    assert [d["id"] for d in res] == ["d1", "d2"]

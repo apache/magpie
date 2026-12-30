@@ -17,11 +17,21 @@
 
 import argparse
 import json
+import pathlib
 import sys
+from datetime import UTC, datetime, timedelta
 
-from .client import get_project, load_config
-from .issues import get_issue, list_issues
-from .merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
+from .client import get_project, load_config, require_confirmation
+from .issues import (
+    close_issue,
+    comment_issue,
+    create_issue,
+    edit_issue,
+    get_issue,
+    label_issue,
+    list_issues,
+)
+from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
 
 
@@ -34,6 +44,17 @@ def positive_int(value: str) -> int:
     if n < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
     return n
+
+
+def _days_ago(value: str) -> str:
+    """Convert a minimum age to an inclusive GitLab timestamp before pagination."""
+    try:
+        days = int(value)
+        if days < 0:
+            raise ValueError
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    except ValueError, OverflowError:
+        raise argparse.ArgumentTypeError(f"invalid nonnegative day count: {value!r}") from None
 
 
 def main() -> int:
@@ -60,6 +81,33 @@ def main() -> int:
     issue_get = issue_subs.add_parser("get")
     issue_get.add_argument("project")
     issue_get.add_argument("issue_iid", type=int)
+    issue_create = issue_subs.add_parser("create")
+    issue_create.add_argument("project")
+    issue_create.add_argument("--title", required=True)
+    issue_create.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_create.add_argument("--label", action="append", dest="labels", default=None)
+    issue_create.add_argument("--yes", action="store_true")
+    issue_edit = issue_subs.add_parser("edit")
+    issue_edit.add_argument("project")
+    issue_edit.add_argument("issue_iid", type=int)
+    issue_edit.add_argument("--title", default=None)
+    issue_edit.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_edit.add_argument("--yes", action="store_true")
+    issue_label = issue_subs.add_parser("label")
+    issue_label.add_argument("project")
+    issue_label.add_argument("issue_iid", type=int)
+    issue_label.add_argument("--add-label", action="append", dest="add_labels", default=None)
+    issue_label.add_argument("--remove-label", action="append", dest="remove_labels", default=None)
+    issue_label.add_argument("--yes", action="store_true")
+    issue_comment = issue_subs.add_parser("comment")
+    issue_comment.add_argument("project")
+    issue_comment.add_argument("issue_iid", type=int)
+    issue_comment.add_argument("--body-file", type=pathlib.Path, required=True)
+    issue_comment.add_argument("--yes", action="store_true")
+    issue_close = issue_subs.add_parser("close")
+    issue_close.add_argument("project")
+    issue_close.add_argument("issue_iid", type=int)
+    issue_close.add_argument("--yes", action="store_true")
 
     # mr
     mr_p = subparsers.add_parser("mr")
@@ -75,7 +123,20 @@ def main() -> int:
     mr_list.add_argument("--author", help="GitLab username of the author")
     mr_list.add_argument("--labels", help="Comma-separated label names")
     mr_list.add_argument("--reviewer", help="GitLab username of the reviewer")
-    mr_list.add_argument("--updated-before", help="Include MRs updated on or before this ISO 8601 timestamp")
+    created = mr_list.add_mutually_exclusive_group()
+    created.add_argument("--created-before", help="Created on or before this ISO 8601 timestamp")
+    created.add_argument(
+        "--age-days", dest="created_before", type=_days_ago, metavar="N", help="Created at least N days ago"
+    )
+    updated = mr_list.add_mutually_exclusive_group()
+    updated.add_argument("--updated-before", help="Last updated on or before this ISO 8601 timestamp")
+    updated.add_argument(
+        "--stale-days",
+        dest="updated_before",
+        type=_days_ago,
+        metavar="N",
+        help="Last updated at least N days ago",
+    )
     mr_get = mr_subs.add_parser("get")
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
@@ -91,6 +152,10 @@ def main() -> int:
     mr_pipelines.add_argument("project")
     mr_pipelines.add_argument("mr_iid", type=int)
     mr_pipelines.add_argument("--limit", type=positive_int, default=None)
+    mr_discussions = mr_subs.add_parser("discussions")
+    mr_discussions.add_argument("project")
+    mr_discussions.add_argument("mr_iid", type=int)
+    mr_discussions.add_argument("--limit", type=positive_int, default=None)
 
     # pipeline
     pipe_p = subparsers.add_parser("pipeline")
@@ -111,6 +176,34 @@ def main() -> int:
                 res = list_issues(args.project, config, state=args.state, limit=args.limit)
             elif args.action == "get":
                 res = get_issue(args.project, args.issue_iid, config)
+            elif args.action == "create":
+                require_confirmation(args.yes, f"create issue in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = create_issue(
+                    args.project, config, title=args.title, description=description, labels=args.labels
+                )
+            elif args.action == "edit":
+                require_confirmation(args.yes, f"edit issue #{args.issue_iid} in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = edit_issue(
+                    args.project, args.issue_iid, config, title=args.title, description=description
+                )
+            elif args.action == "label":
+                require_confirmation(args.yes, f"update labels on issue #{args.issue_iid} in {args.project}")
+                res = label_issue(
+                    args.project,
+                    args.issue_iid,
+                    config,
+                    add_labels=args.add_labels,
+                    remove_labels=args.remove_labels,
+                )
+            elif args.action == "comment":
+                require_confirmation(args.yes, f"comment on issue #{args.issue_iid} in {args.project}")
+                body = args.body_file.read_text(encoding="utf-8")
+                res = comment_issue(args.project, args.issue_iid, config, body=body)
+            elif args.action == "close":
+                require_confirmation(args.yes, f"close issue #{args.issue_iid} in {args.project}")
+                res = close_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
                 res = list_mrs(
@@ -121,6 +214,7 @@ def main() -> int:
                     author=args.author,
                     labels=args.labels,
                     reviewer=args.reviewer,
+                    created_before=args.created_before,
                     updated_before=args.updated_before,
                 )
             elif args.action == "get":
@@ -131,6 +225,8 @@ def main() -> int:
                 res = get_mr_commits(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "pipelines":
                 res = list_mr_pipelines(args.project, args.mr_iid, config, limit=args.limit)
+            elif args.action == "discussions":
+                res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
 
