@@ -77,7 +77,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -105,7 +105,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -153,7 +153,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -180,7 +180,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -207,7 +207,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -235,7 +235,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_SKILLS_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -261,7 +261,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       assertStrictEqual(result.text, MOCK_VERBOSE_OUTPUT);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0]?.argv, [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -286,7 +286,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         '--help'
       );
       assertStrictEqual(result1.text, HELP_OUTPUT);
-      assertDeepStrictEqual(calls[0]?.argv, ['sh', launcherPath, scriptPath, '--help']);
+      assertDeepStrictEqual(calls[0]?.argv, ['/bin/sh', launcherPath, scriptPath, '--help']);
 
       const result2 = await executeMagpieSkills(
         runner,
@@ -296,7 +296,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
         '-h'
       );
       assertStrictEqual(result2.text, HELP_OUTPUT);
-      assertDeepStrictEqual(calls[1]?.argv, ['sh', launcherPath, scriptPath, '--help']);
+      assertDeepStrictEqual(calls[1]?.argv, ['/bin/sh', launcherPath, scriptPath, '--help']);
       assertStrictEqual(calls.length, 2);
     });
 
@@ -314,7 +314,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       const result = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0], [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -336,7 +336,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
       const result = await executeMagpieSkills(runner, launcherPath, scriptPath, workspaceDir);
       assertStrictEqual(calls.length, 1);
       assertDeepStrictEqual(calls[0], [
-        'sh',
+        '/bin/sh',
         launcherPath,
         scriptPath,
         '--root',
@@ -404,7 +404,7 @@ describe('magpie-skills mod command (Pilot 3)', () => {
 
       const answer = await $.command.run({ command: 'magpie-skills', args: '--verbose' });
       assertStrictEqual(answer.text, MOCK_VERBOSE_OUTPUT);
-      assertStrictEqual(receivedArgv[0], 'sh');
+      assertStrictEqual(receivedArgv[0], '/bin/sh');
       assert(String(receivedArgv[1]).endsWith('/launcher/magpie-python'), 'Expected the plugin launcher');
       assert(
         String(receivedArgv[2]).endsWith('/skills/list-skills/scripts/list_skills.py'),

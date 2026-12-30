@@ -49,9 +49,14 @@ def _env(home: Path, root: Path) -> dict[str, str]:
     uv, python_dir = _uv_and_python_dir()
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for name, source in (("uv", uv), ("magpie-python", LAUNCHER)):
-        if not (bin_dir / name).exists():
-            (bin_dir / name).symlink_to(source)
+    # The launcher refuses a uv linked into a temporary directory, so it gets the real one's.
+    launcher = bin_dir / "magpie-python"
+    if not launcher.exists():
+        launcher.write_text(
+            f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{LAUNCHER}" "$@"\n',
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
     return {
         **os.environ,
         "HOME": str(home),

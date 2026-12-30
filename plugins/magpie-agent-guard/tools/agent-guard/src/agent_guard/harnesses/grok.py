@@ -17,9 +17,10 @@
 """Grok Build ``PreToolUse`` adapter (``--grok``, or the payload shape)."""
 
 import json
+import os
 import sys
 
-from .. import ALLOW_EXIT, DENY_EXIT, evaluate
+from .. import ALLOW_EXIT, DENY_EXIT, evaluate, set_project_dir
 
 #: Grok's tools that run a shell command from ``toolInput.command``.
 #: ``monitor`` runs a script in the background and streams its lines (Grok Build 1.0.106).
@@ -40,6 +41,7 @@ def grok_event(event: object) -> int:
         return ALLOW_EXIT
 
     cwd = event.get("cwd")
+    set_project_dir(os.environ.get("GROK_WORKSPACE_ROOT"))
     verdict = evaluate(command, cwd if isinstance(cwd, str) else None, can_ask=False)
     reason = verdict.reason if verdict else None
     if reason:
