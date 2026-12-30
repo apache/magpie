@@ -778,6 +778,7 @@ The full block below is the two merged, annotated.
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
+      "Read(~/.subversion/auth/**)",            // Subversion's saved passwords
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles

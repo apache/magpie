@@ -86,6 +86,7 @@ def test_allowed_command_is_silent(
         ".local/share/uv/credentials/credentials.toml",
         ".cache/huggingface/token",
         ".ponymail-mcp/session.json",
+        ".subversion/auth/svn.simple/0123456789abcdef",
     ],
 )
 def test_native_file_tool_denies_sensitive_home_paths(
