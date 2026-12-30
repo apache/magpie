@@ -311,12 +311,12 @@ Every render prints the step's JSON contract plus `text`, the block to show the 
 
 ```bash
 uv run --project <framework>/tools/release-management release-management rc-cut render \
-  --step S --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project> \
-  --framework <framework>
+  --step S --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project>
 ```
 
 Substitute every `<…>` with its real value before running it.
-`--framework` is the framework root, quoted into every `repro-archive` command the render emits (default: the checkout the tool runs from; the render refuses when neither is known).
+The RM runs every `repro-archive` command in their own terminal, so the render starts the installed `magpie-security-tools` plugin's copy.
+Only without that plugin, ask the RM for their own checkout of the framework and add `--framework <that path>`, never `<framework>`: the render refuses it.
 
 A render that would emit what this skill refuses — an MD5 or SHA-1 digest (Golden rule 3), a `dist/release/` staging target (Golden rule 5), an unconfigured backend, or an unresolved config placeholder shaped like `<name>` —
 exits `2` with `{"ok": false, "refused": "<why>"}`. Surface `refused` as written and stop; see [`classifications/refused.md`](classifications/refused.md).
