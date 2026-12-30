@@ -105,6 +105,11 @@ FORBIDDEN_ALLOW_READ = {
     "~/.aws",
     "~/.ssh",
     "~/.netrc",
+    "~/.npmrc",
+    "~/.pypirc",
+    "~/.codex/auth.json",
+    "~/.claude/.credentials.json",
+    "~/.config/goose/secrets.yaml",
     "~/.git-credentials",
     # The PonyMail MCP server's session cookie.
     "~/.ponymail-mcp",
@@ -303,6 +308,12 @@ REQUIRED_PERMISSIONS_DENY = {
     # The Hugging Face client's saved tokens.
     "Read(~/.cache/huggingface/token)",
     "Read(~/.cache/huggingface/stored_tokens)",
+    # Sign-ins and upload tokens that npm, PyPI tools and agent harnesses save.
+    "Read(~/.npmrc)",
+    "Read(~/.pypirc)",
+    "Read(~/.codex/auth.json)",
+    "Read(~/.claude/.credentials.json)",
+    "Read(~/.config/goose/secrets.yaml)",
     # They sit under the `~/.cache/` write grant, so writes need a deny too.
     "Edit(~/.cache/huggingface/token)",
     "Edit(~/.cache/huggingface/stored_tokens)",

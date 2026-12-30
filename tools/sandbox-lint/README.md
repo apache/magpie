@@ -141,6 +141,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.azure`, `~/.config/gcloud`, `~/.config/apache-magpie`,
      `~/.config/gh`, `~/.freehand`, `/`, `~/`), no ancestor of `~/` (such as `/home`
      or `/Users`), and no path under a credential root (`~/.ssh/id_ed25519`).
+     The token files `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/goose/secrets.yaml` count as credential paths.
      The Docker Desktop CLI sub-trees (`~/.docker/bin`, `~/.docker/cli-plugins`) are
      the only exception, because the baseline reads them on purpose.
    - gpg's secret keys (`~/.gnupg/private-keys-v1.d`) stay unreadable
