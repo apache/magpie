@@ -395,3 +395,171 @@ def test_record_shape():
     assert record("H-WF-01", "UNKNOWN", "x", "check y")["confirm"] == "check y"
     with pytest.raises(ValueError):
         record("H-WF-01", "OPTED-OUT", "x")
+
+
+# -- release branches ------------------------------------------------------------------
+
+
+_SHA = "a" * 40
+_PINNED = f"on: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: x/y@{_SHA} # v1\n"
+_UNPINNED = "on: push\njobs:\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: x/y@v1\n"
+_BLOCK = (
+    "  - package-ecosystem: github-actions\n    directory: /\n{target}    schedule:\n      interval: weekly\n"
+    "{cooldown}    groups:\n      all:\n        applies-to: version-updates\n        patterns: ['*']\n"
+    "      sec:\n        applies-to: security-updates\n        patterns: ['*']\n"
+)
+
+
+def _write(root: Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _dependabot(*, branch_cooldown: bool = True, with_branch: bool = True) -> str:
+    cooldown = "    cooldown:\n      default-days: 5\n"
+    text = "version: 2\nupdates:\n" + _BLOCK.format(target="", cooldown=cooldown)
+    if with_branch:
+        text += _BLOCK.format(
+            target="    target-branch: v1-test\n", cooldown=cooldown if branch_cooldown else ""
+        )
+    return text
+
+
+def _branch_run(tmp_path: Path, workflow: str, config: dict[str, str], branch: str = "v1-test") -> dict:
+    default, release = tmp_path / "default", tmp_path / "release"
+    _write(default, ".github/workflows/ci.yml", _PINNED)
+    _write(release, ".github/workflows/ci.yml", workflow)
+    for rel, text in config.items():
+        _write(default, rel, text)
+    document = run_checks(selection("self-admin"), default, {branch: release})
+    return {r["id"]: r for r in document["results"]}
+
+
+def test_pinning_checks_each_branch_root(tmp_path):
+    results = _branch_run(tmp_path, _UNPINNED, {".github/dependabot.yml": _dependabot()})
+    result = results["H-WF-02"]
+    assert result["status"] == "GAP"
+    assert "v1-test: " in result["evidence"]
+
+
+def test_pinning_passes_all_branches(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {".github/dependabot.yml": _dependabot()})
+    assert results["H-WF-02"]["status"] == "PASS", results["H-WF-02"]
+    assert "v1-test" in results["H-WF-02"]["evidence"]
+
+
+def test_dependabot_missing_target_branch(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {".github/dependabot.yml": _dependabot(with_branch=False)})
+    assert "no github-actions updates for v1-test" in results["H-DP-01"]["evidence"]
+
+
+def test_dependabot_target_block_needs_cooldown(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {".github/dependabot.yml": _dependabot(branch_cooldown=False)})
+    assert results["H-DP-01"]["status"] == "GAP"
+    assert "no cooldown" in results["H-DP-01"]["evidence"]
+    assert "v1-test" in results["H-DP-01"]["evidence"]
+
+
+def test_renovate_base_branch_patterns(tmp_path):
+    config = {"renovate.json": json.dumps({"baseBranchPatterns": ["main", "v1-test"]})}
+    results = _branch_run(tmp_path, _PINNED, config)
+    assert results["H-DP-01"]["status"] == "UNKNOWN"
+    assert "does not update" not in results["H-DP-01"]["evidence"]
+    assert results["H-WF-02"]["status"] == "PASS", results["H-WF-02"]
+
+
+def test_renovate_regex_pattern(tmp_path):
+    config = {"renovate.json": json.dumps({"baseBranchPatterns": ["/^v\\d-test$/"]})}
+    assert _branch_run(tmp_path, _PINNED, config)["H-WF-02"]["status"] == "PASS"
+
+
+def test_renovate_legacy_base_branches(tmp_path):
+    config = {"renovate.json": json.dumps({"baseBranches": ["v1-test"]})}
+    assert _branch_run(tmp_path, _PINNED, config)["H-WF-02"]["status"] == "PASS"
+
+
+def test_renovate_branch_not_listed(tmp_path):
+    config = {"renovate.json": json.dumps({"baseBranchPatterns": ["main"]})}
+    results = _branch_run(tmp_path, _PINNED, config)
+    assert results["H-DP-01"]["status"] == "GAP"
+    assert results["H-WF-02"]["status"] == "GAP"
+
+
+def test_renovate_actions_disabled(tmp_path):
+    config = {
+        "renovate.json": json.dumps({"baseBranches": ["v1-test"], "enabledManagers": ["pip_requirements"]})
+    }
+    assert _branch_run(tmp_path, _PINNED, config)["H-DP-01"]["status"] == "GAP"
+
+
+def test_renovate_json5_is_undecided(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {"renovate.json5": "{ baseBranches: ['main'] }"})
+    assert results["H-DP-01"]["status"] == "UNKNOWN"
+    assert results["H-WF-02"]["status"] == "PASS"
+
+
+def test_wf02_names_missing_bot(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {".github/dependabot.yml": _dependabot(with_branch=False)})
+    assert results["H-WF-02"]["status"] == "GAP"
+    assert "H-DP-01" in results["H-WF-02"]["evidence"]
+
+
+def test_branch_root_with_slash(tmp_path):
+    default, release = tmp_path / "default", tmp_path / "release"
+    _write(default, ".github/workflows/ci.yml", _PINNED)
+    _write(release, ".github/workflows/ci.yml", _PINNED)
+    selection_file, out = tmp_path / "sel.json", tmp_path / "out.json"
+    selection_file.write_text(json.dumps(selection("self-admin")), encoding="utf-8")
+    base = ["--selection", str(selection_file), "--repo", str(default), "--out", str(out)]
+    summary, code = run([*base, "--branch-root", f"release/1.x={release}"])
+    assert code == 0, summary
+    _, code = run([*base, "--branch-root", "release/1.x"])
+    assert code == 1
+
+
+def test_target_branch_on_default_branch_keeps_default_coverage(tmp_path):
+    default = tmp_path / "default"
+    _write(default, ".github/workflows/ci.yml", _PINNED)
+    _write(default, "requirements.txt", "x\n")
+    cooldown = "    cooldown:\n      default-days: 5\n"
+    text = "version: 2\nupdates:\n" + _BLOCK.format(target="", cooldown=cooldown)
+    block = _BLOCK.format(target="    target-branch: main\n", cooldown=cooldown)
+    text += block.replace("github-actions", "pip")
+    _write(default, ".github/dependabot.yml", text)
+    document = run_checks(selection("self-admin"), default)
+    result = {r["id"]: r for r in document["results"]}["H-DP-01"]
+    assert "no pip updates" not in result["evidence"]
+
+
+def test_renovate_extends_without_match_is_undecided(tmp_path):
+    config = {"renovate.json": json.dumps({"extends": ["config:recommended"], "baseBranches": ["main"]})}
+    results = _branch_run(tmp_path, _PINNED, config)
+    assert results["H-DP-01"]["status"] == "UNKNOWN"
+    assert results["H-WF-02"]["status"] == "PASS"
+    assert "update-bot coverage undecided, see H-DP-01" in results["H-WF-02"]["evidence"]
+
+
+def test_renovate_extends_with_match_is_covered(tmp_path):
+    config = {"renovate.json": json.dumps({"extends": ["config:recommended"], "baseBranches": ["v1-test"]})}
+    results = _branch_run(tmp_path, _PINNED, config)
+    assert "undecided" not in results["H-WF-02"]["evidence"]
+
+
+def test_renovate_negated_pattern_is_undecided(tmp_path):
+    config = {"renovate.json": json.dumps({"baseBranchPatterns": ["v1-test", "!v1-test"]})}
+    results = _branch_run(tmp_path, _PINNED, config)
+    assert results["H-WF-02"]["status"] == "PASS"
+    assert "update-bot coverage undecided, see H-DP-01" in results["H-WF-02"]["evidence"]
+    assert "does not update" not in results["H-DP-01"]["evidence"]
+
+
+def test_wf02_json5_names_undecided_branch(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {"renovate.json5": "{}"})
+    assert "v1-test: update-bot coverage undecided, see H-DP-01" in results["H-WF-02"]["evidence"]
+
+
+def test_wf02_unreadable_dependabot_is_undecided(tmp_path):
+    results = _branch_run(tmp_path, _PINNED, {".github/dependabot.yml": "a: [unclosed\n"})
+    assert results["H-WF-02"]["status"] == "PASS"
+    assert "update-bot coverage undecided" in results["H-WF-02"]["evidence"]

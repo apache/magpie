@@ -37,6 +37,7 @@ selected file measure.  Standard library only.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import posixpath
 import re
@@ -172,11 +173,23 @@ class Context:
     actions: list[Workflow]
     _asf: tuple[Any, str | None] | None = None
     _files: list[str] | None = None
+    #: Release branch to the context of its workflow and action files (those trees hold nothing else).
+    branches: dict[str, Context] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, root: Path, profile: str) -> Context:
+    def load(cls, root: Path, profile: str, branch_roots: dict[str, Path] | None = None) -> Context:
         repo = Repo(root)
-        return cls(repo, profile, load_workflows(repo), load_actions(repo))
+        ctx = cls(repo, profile, load_workflows(repo), load_actions(repo))
+        for name, branch_root in (branch_roots or {}).items():
+            branch_repo = Repo(branch_root)
+            ctx.branches[name] = cls(
+                branch_repo, profile, load_workflows(branch_repo), load_actions(branch_repo)
+            )
+        return ctx
+
+    @property
+    def release_branches(self) -> list[str]:
+        return sorted(self.branches)
 
     @property
     def readable(self) -> list[Workflow]:
@@ -648,10 +661,29 @@ def _uses_entries(workflow: Workflow) -> Iterator[tuple[str, str, int]]:
 
 @check("H-WF-02")
 def check_pinning(ctx: Context) -> Outcome:
-    outcome = Outcome(unreadable=ctx.unreadable())
+    outcome = _pinning_gaps(ctx, "")
+    for name in ctx.release_branches:
+        branch = _pinning_gaps(ctx.branches[name], f"{name}: ")
+        outcome.gaps.extend(branch.gaps)
+        outcome.unreadable.extend(branch.unreadable)
+    for name in dependabot_uncovered(ctx):
+        outcome.gaps.append(f"{name}: no update bot covers this branch (H-DP-01)")
+    outcome.passed = "actions are SHA-pinned with version comments, images by digest, downloads checked"
+    if ctx.branches:
+        undecided = dependabot_undecided(ctx)
+        decided = [b for b in ctx.release_branches if b not in undecided]
+        if decided:
+            outcome.passed += f" (also on {', '.join(decided)})"
+        if undecided:
+            outcome.passed += f"; {', '.join(undecided)}: update-bot coverage undecided, see H-DP-01"
+    return outcome
+
+
+def _pinning_gaps(ctx: Context, prefix: str) -> Outcome:
+    outcome = Outcome(unreadable=[prefix + u for u in ctx.unreadable()])
     for workflow in ctx.readable_all:
         for job_id, uses, line in _uses_entries(workflow):
-            where = workflow.where(line) + (f" job {job_id}" if job_id else "")
+            where = prefix + workflow.where(line) + (f" job {job_id}" if job_id else "")
             if uses.startswith("./"):
                 continue
             if uses.startswith("docker://"):
@@ -668,15 +700,14 @@ def check_pinning(ctx: Context) -> Outcome:
                     continue
                 if not DIGEST.search(image):
                     outcome.gaps.append(
-                        f"{workflow.where(line)} job {job_id}: image {image} is not pinned by digest"
+                        f"{prefix}{workflow.where(line)} job {job_id}: image {image} is not pinned by digest"
                     )
     for workflow, job_id, _job, step in all_steps(ctx.readable_all):
         run = run_of(step)
         if _DOWNLOAD.search(run) and not _CHECKSUM.search(run):
             outcome.gaps.append(
-                f"{step_where(workflow, job_id, step, 'run')}: download without a checksum check"
+                f"{prefix}{step_where(workflow, job_id, step, 'run')}: download without a checksum check"
             )
-    outcome.passed = "actions are SHA-pinned with version comments, images by digest, downloads checked"
     return outcome
 
 
@@ -1402,14 +1433,97 @@ def ecosystems(ctx: Context) -> dict[tuple[str, ...], str]:
     return found
 
 
+def _renovate_config(ctx: Context) -> tuple[str | None, dict[str, Any] | None]:
+    """``(file, data)`` of the Renovate configuration; ``data`` is ``None`` when it cannot be read strictly.
+
+    Only strict JSON is parsed: a ``.json5`` file, or JSON with comments, leaves the coverage undecided.
+    """
+    rel = ctx.repo.find_first(_RENOVATE)
+    if rel is None:
+        return None, None
+    text = ctx.repo.read(rel)
+    if text is None or rel.endswith(".json5"):
+        return rel, None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return rel, None
+    return rel, data if isinstance(data, dict) else None
+
+
+def _renovate_matches(pattern: str, branch: str) -> bool:
+    if len(pattern) > 2 and pattern.startswith("/") and pattern.endswith("/"):
+        try:
+            return re.search(pattern[1:-1], branch) is not None
+        except re.error:
+            return False
+    return fnmatch.fnmatchcase(branch, pattern)
+
+
+def _renovate_state(data: dict[str, Any], branch: str) -> bool | None:
+    """Whether Renovate updates *branch*: ``True``, ``False``, or ``None`` when the file cannot settle it."""
+    patterns = data.get("baseBranchPatterns")
+    if patterns is None:
+        patterns = data.get("baseBranches")
+    names = [str(p) for p in as_list(patterns)]
+    if any(p.startswith("!") for p in names):
+        return None
+    if not any(_renovate_matches(p, branch) for p in names):
+        # A preset in ``extends`` may set the base branches or the managers.
+        return None if as_list(data.get("extends")) else False
+    managers = data.get("enabledManagers")
+    return managers is None or "github-actions" in [str(m) for m in as_list(managers)]
+
+
+def branch_coverage(ctx: Context) -> dict[str, bool | None]:
+    """Release branch to whether an update bot covers it; ``None`` when that cannot be decided."""
+    if not ctx.branches:
+        return {}
+    dependabot = ctx.repo.find_first(_DEPENDABOT)
+    if dependabot is not None:
+        data, error = load_yaml(ctx.repo, dependabot)
+        if error or not isinstance(data, dict):
+            return dict.fromkeys(ctx.release_branches)
+        targets = {
+            str(u.get("target-branch"))
+            for u in as_list(data.get("updates"))
+            if isinstance(u, dict) and u.get("package-ecosystem") == "github-actions"
+        }
+        return {b: b in targets for b in ctx.release_branches}
+    renovate, data = _renovate_config(ctx)
+    if renovate is None:
+        return dict.fromkeys(ctx.release_branches, False)
+    if data is None:
+        return dict.fromkeys(ctx.release_branches)
+    return {b: _renovate_state(data, b) for b in ctx.release_branches}
+
+
+def dependabot_uncovered(ctx: Context) -> list[str]:
+    """The release branches no update bot is known to cover; those it cannot decide are left out."""
+    return [b for b, covered in branch_coverage(ctx).items() if covered is False]
+
+
+def dependabot_undecided(ctx: Context) -> list[str]:
+    return [b for b, covered in branch_coverage(ctx).items() if covered is None]
+
+
 @check("H-DP-01")
 def check_dependabot(ctx: Context) -> Outcome:
     outcome = Outcome()
     rel = ctx.repo.find_first(_DEPENDABOT)
     if rel is None:
-        renovate = ctx.repo.find_first(_RENOVATE)
+        renovate, data = _renovate_config(ctx)
         if renovate is not None:
+            for name in dependabot_uncovered(ctx):
+                outcome.gaps.append(
+                    f"{renovate}: Renovate does not update {name} "
+                    "(baseBranchPatterns or enabledManagers leave it out)"
+                )
             outcome.undecided = f"{renovate} configures Renovate; this check reads only Dependabot"
+            if dependabot_undecided(ctx):
+                outcome.undecided += (
+                    f"; whether it covers {', '.join(dependabot_undecided(ctx))} is not decided"
+                )
             outcome.undecided_confirm = (
                 "Renovate groups updates per ecosystem, waits four to seven days before an update, "
                 "and groups security updates"
@@ -1422,13 +1536,19 @@ def check_dependabot(ctx: Context) -> Outcome:
         outcome.unreadable.append(f"{rel} ({error or 'not a mapping'})")
         return outcome
     updates = [u for u in as_list(data.get("updates")) if isinstance(u, dict)]
-    configured = {str(u.get("package-ecosystem")) for u in updates}
+    configured = {
+        str(u.get("package-ecosystem")) for u in updates if str(u.get("target-branch")) not in ctx.branches
+    }
     for names, path in ecosystems(ctx).items():
         if not configured & set(names):
             outcome.gaps.append(f"{rel}: no {names[0]} updates (needed for {path})")
+    for name in dependabot_uncovered(ctx):
+        outcome.gaps.append(f"{rel}: no github-actions updates for {name}")
     security_group = False
     for update in updates:
         eco = str(update.get("package-ecosystem"))
+        if update.get("target-branch"):
+            eco = f"{eco} on {update.get('target-branch')}"
         cooldown = update.get("cooldown")
         days = cooldown.get("default-days") if isinstance(cooldown, dict) else None
         if not isinstance(days, int) or not 4 <= days <= 7:
@@ -1442,6 +1562,8 @@ def check_dependabot(ctx: Context) -> Outcome:
     if updates and not security_group:
         outcome.gaps.append(f"{rel}: no group for security updates")
     outcome.passed = f"{rel} covers {', '.join(sorted(configured))}, grouped, with a cooldown"
+    if ctx.branches:
+        outcome.passed += f"; also github-actions on {', '.join(ctx.release_branches)}"
     return outcome
 
 
@@ -1969,10 +2091,12 @@ def check_asf_required_checks(ctx: Context) -> Outcome:
 # -- command ------------------------------------------------------------------------------------
 
 
-def run_checks(selection: dict[str, Any], root: Path) -> dict[str, Any]:
+def run_checks(
+    selection: dict[str, Any], root: Path, branch_roots: dict[str, Path] | None = None
+) -> dict[str, Any]:
     """The result document for every selected measure the file checks own."""
     profile = str(selection.get("profile") or "")
-    ctx = Context.load(root, profile)
+    ctx = Context.load(root, profile, branch_roots)
     results: list[dict[str, str]] = []
     for measure in selection.get("measures") or []:
         if not isinstance(measure, dict) or owner(measure) != SOURCE:
@@ -2002,6 +2126,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--repo", type=Path, required=True, help="local checkout to read (files only)")
     parser.add_argument("--out", type=Path, required=True, help="write the result records to this JSON file")
+    parser.add_argument(
+        "--branch-root",
+        action="append",
+        default=[],
+        metavar="BRANCH=DIR",
+        help="a covered release branch and the directory holding its workflow files; repeatable",
+    )
     return parser
 
 
@@ -2016,7 +2147,13 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         return {"ok": False, "error": "the selection has no measures list"}, 1
     if not args.repo.is_dir():
         return {"ok": False, "error": f"not a directory: {args.repo}"}, 1
-    document = run_checks(selection, args.repo)
+    branch_roots: dict[str, Path] = {}
+    for item in args.branch_root:
+        name, sep, directory = item.partition("=")
+        if not sep or not name or not directory or not Path(directory).is_dir():
+            return {"ok": False, "error": f"--branch-root needs BRANCH=DIR with an existing DIR: {item}"}, 1
+        branch_roots[name] = Path(directory)
+    document = run_checks(selection, args.repo, branch_roots)
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = dict.fromkeys(STATUSES, 0)
     for result in document["results"]:
