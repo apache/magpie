@@ -586,7 +586,9 @@ See `docs/adapters/harnesses/junie.md`.
   A rename the sandbox denies — the dispatcher runs the helper
   sandboxed on every post-checkout — removes the staged copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
-  (#1812). A settings file or `.claude` directory that is a symbolic
+  (#1812). The copy has a name that no tool loads, and the rename
+  replaces a link at the destination instead of following it.
+  A settings file or `.claude` directory that is a symbolic
   link is skipped with a warning. The harness drops the committed
   project-scope `sandbox.filesystem` allow entries (issue #197), so the
   local file is where they take effect. It never adds the credential
