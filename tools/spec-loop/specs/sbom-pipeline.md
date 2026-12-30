@@ -45,12 +45,9 @@ deterministic tool.
   ship), `docs/labels-and-capabilities.md` and the generated
   `.github/labeler.yml` rule.
 - Shipping adapter: `tools/sbom-pipeline-python/` (`python`).
-- Planned, not present: `tools/sbom-pipeline-<ecosystem>/` adapters
-- Shipping adapter: `tools/sbom-pipeline-python/` (`python`).
 - Shipping adapter: `tools/sbom-pipeline-maven/` (`maven`).
 - Planned, not present: `tools/sbom-pipeline-<ecosystem>/` adapters
   (gradle, js, go, rust) and the `sbom-pipeline-integrate`
-  and `sbom-pipeline-verify` skills.
   and `sbom-pipeline-verify` skills.
 
 ## Behaviour & contract
