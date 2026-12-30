@@ -159,7 +159,8 @@ them once per installed version under `~/.cache/apache-magpie/framework/` and po
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
-`uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+`uvx --from`). Those commands run sandboxed, so the writable copy grants nothing new.
+A command for your own terminal runs outside the sandbox, so the skills give it with the plugin's copy, `~/.claude/magpie/security-tools/<tool>`, instead.
 The copy is made with the `magpie-python` launcher in `~/.local/bin`: until that is installed the hook copies nothing and says so when the session starts, so start a new session after you install it.
 The hook looks for uv in the system directories, `~/.local/bin`, `~/.cargo/bin`, Homebrew, Linuxbrew, MacPorts and the Nix profile, not on the session's `PATH`.
 The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.

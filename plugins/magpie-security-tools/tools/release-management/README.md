@@ -67,13 +67,12 @@ Save the configuration once per skill run, then render each step from it:
 uv run --project <framework>/tools/release-config release-config load \
   --skill rc-cut <version> <rcN> > <scratch>/rc-cut-load.json
 uv run --project <framework>/tools/release-management release-management rc-cut render \
-  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project> \
-  --framework <framework>
+  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project>
 ```
 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
-`--framework` is the framework root, quoted into every `repro-archive` command a block carries;
-it defaults to the checkout the tool runs from, and a render that needs it refuses when neither is known.
+A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`) starts the installed `magpie-security-tools` plugin's copy, `~/.claude/magpie/security-tools/<tool>`.
+`rc-cut render --framework <path>` takes the release manager's own checkout of the framework instead, and refuses a path in `~/.cache` or `.apache-magpie`, which sandboxed commands can write.
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
 Release-specific values outside that set must already be concrete in the output of `release-config load`.
@@ -122,7 +121,7 @@ Refusals, in code rather than prose:
 - **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
-- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).
+- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or an `rc-cut render --framework` that names the copy the skills run (`<framework>`).
 
 ### `verify-rc`
 
