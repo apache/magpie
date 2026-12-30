@@ -121,10 +121,15 @@ List commits authored by a GitLab username on the default branch:
 uv run --project tools/gitlab magpie-gitlab commit list-authored <project> <username>
 ```
 
-The command returns at most 30 commits by default. Use `--limit N` to choose
-another positive limit. It follows the repository's default branch and compares
-the GraphQL `Commit.author.username` value exactly, so a display name or email
-does not select an account. Empty repositories return an empty list.
+The command returns a JSON object with `items` and `capped`.
+`items` contains the newest commits whose GraphQL `Commit.author.username` matches the username exactly.
+The default limit is 30 matches. Use `--limit N` to request a different positive number.
+
+The search scans at most 10 pages of 100 commits each, even with `--limit`.
+`capped` is `true` only when more history remains after the last allowed page
+and the search found fewer matches than requested.
+For example, `{"items": [], "capped": true}` means older commits may still match.
+An empty repository returns `{"items": [], "capped": false}`.
 
 This operation uses GitLab's experimental
 [repository `commits` GraphQL field](https://docs.gitlab.com/api/graphql/reference/#repository),

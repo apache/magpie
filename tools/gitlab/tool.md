@@ -48,7 +48,9 @@ For `activity list-triaged`, GitLab counts the person's comments (not system not
 ## Options and flags
 
 - `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
-  For `commit list-authored`, the query follows GraphQL cursors until it reaches the limit or the repository ends.
+  For `commit list-authored`, `--limit` sets the maximum number of matching commits in `items` (default 30).
+  The query scans up to 10 GraphQL pages of 100 commits each.
+  It returns `capped: true` if the page cap stops the search before it finds the requested matches and more history remains.
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.

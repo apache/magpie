@@ -22,6 +22,7 @@ import sys
 
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
+from .commits import DEFAULT_COMMIT_LIMIT, list_authored_commits
 from .issues import (
     close_issue,
     comment_issue,
@@ -62,7 +63,7 @@ def main() -> int:
     commit_authored = commit_subs.add_parser("list-authored")
     commit_authored.add_argument("project")
     commit_authored.add_argument("person")
-    commit_authored.add_argument("--limit", type=positive_int, default=30)
+    commit_authored.add_argument("--limit", type=positive_int, default=DEFAULT_COMMIT_LIMIT)
 
     # issue
     issue_p = subparsers.add_parser("issue")
@@ -187,8 +188,6 @@ def main() -> int:
         if args.command == "repo" and args.action == "get":
             res = get_project(args.project, config)
         elif args.command == "commit" and args.action == "list-authored":
-            from .commits import list_authored_commits
-
             res = list_authored_commits(args.project, args.person, config, limit=args.limit)
         elif args.command == "issue":
             if args.action == "list":

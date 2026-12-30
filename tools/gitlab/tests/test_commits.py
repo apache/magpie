@@ -16,10 +16,11 @@
 # under the License.
 
 import json
+import urllib.request
 
 import pytest
 
-from magpie_gitlab.client import GitLabError, load_config
+from magpie_gitlab.client import DEFAULT_MAX_PAGES, GitLabError, load_config
 from magpie_gitlab.commits import list_authored_commits
 
 from .conftest import build_mock_response
@@ -71,7 +72,8 @@ def test_lists_matching_user_on_default_branch_and_checks_matching_signoff(mock_
 
     result = list_authored_commits("group/project", "alice", load_config(), limit=30)
 
-    assert result == [
+    assert result["capped"] is False
+    assert result["items"] == [
         {
             "sha": "a1",
             "change_id": None,
@@ -110,14 +112,41 @@ def test_paginates_until_limit_and_skips_unlinked_authors(mock_env, mock_urlopen
             has_next=True,
             end_cursor="cursor-1",
         ),
-        graphql_response([commit("alice", "a2")]),
+        graphql_response(
+            [commit("alice", "a2"), commit("alice", "a3")], has_next=True, end_cursor="cursor-2"
+        ),
     ]
 
     result = list_authored_commits("42", "alice", load_config(), limit=2)
 
-    assert [item["sha"] for item in result] == ["a1", "a2"]
+    assert result["capped"] is False
+    assert [item["sha"] for item in result["items"]] == ["a1", "a2"]
+    assert mock_urlopen.call_count == 3
     commits_payload = json.loads(mock_urlopen.call_args_list[2].args[0].data)
     assert commits_payload["variables"]["after"] == "cursor-1"
+
+
+@pytest.mark.parametrize(
+    ("has_next", "limit", "capped"),
+    [(True, 2, True), (False, 2, False), (True, 1, False)],
+)
+def test_last_allowed_page_preserves_matches_and_reports_truncation(
+    mock_env, mock_urlopen, has_next, limit, capped
+):
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        *(
+            graphql_response([commit("bob", f"b{i}")], has_next=True, end_cursor=f"cursor-{i}")
+            for i in range(1, DEFAULT_MAX_PAGES)
+        ),
+        graphql_response([commit("alice", "a1")], has_next=has_next, end_cursor="last"),
+    ]
+
+    result = list_authored_commits("group/project", "alice", load_config(), limit=limit)
+
+    assert mock_urlopen.call_count == 1 + DEFAULT_MAX_PAGES
+    assert [item["sha"] for item in result["items"]] == ["a1"]
+    assert result["capped"] is capped
 
 
 def test_empty_repository_does_not_query_commits(mock_env, mock_urlopen):
@@ -125,7 +154,7 @@ def test_empty_repository_does_not_query_commits(mock_env, mock_urlopen):
         {"data": {"project": {"repository": {"empty": True, "rootRef": None}}}}
     )
 
-    assert list_authored_commits("group/empty", "alice", load_config()) == []
+    assert list_authored_commits("group/empty", "alice", load_config()) == {"items": [], "capped": False}
     mock_urlopen.assert_called_once()
 
 
@@ -135,7 +164,7 @@ def test_null_author_is_skipped(mock_env, mock_urlopen):
         graphql_response([commit(None, "unknown")]),
     ]
 
-    assert list_authored_commits("group/project", "alice", load_config()) == []
+    assert list_authored_commits("group/project", "alice", load_config()) == {"items": [], "capped": False}
 
 
 def test_only_tail_trailers_count_and_name_email_must_match(mock_env, mock_urlopen):
@@ -153,7 +182,7 @@ def test_only_tail_trailers_count_and_name_email_must_match(mock_env, mock_urlop
 
     result = list_authored_commits("group/project", "alice", load_config())
 
-    assert result[0]["signed_off_by"] is True
+    assert result["items"][0]["signed_off_by"] is True
 
 
 @pytest.mark.parametrize(
@@ -169,4 +198,15 @@ def test_graphql_errors_are_reported_without_returning_partial_data(mock_env, mo
     mock_urlopen.return_value = build_mock_response({"errors": [{"message": "Repository is unavailable"}]})
 
     with pytest.raises(GitLabError, match="GraphQL query failed: Repository is unavailable"):
+        list_authored_commits("group/project", "alice", load_config())
+
+
+def test_graphql_refuses_same_origin_post_redirect(mock_env, monkeypatch):
+    redirect = build_mock_response({})
+    redirect.code = 302
+    redirect.msg = "Found"
+    redirect.info.return_value = {"location": "/api/graphql/"}
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", lambda self, req: redirect)
+
+    with pytest.raises(GitLabError, match=r"Redirect refused for POST request \(HTTP 302\)"):
         list_authored_commits("group/project", "alice", load_config())

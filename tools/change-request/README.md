@@ -317,6 +317,8 @@ Commits authored by one person on the project's default branch.
 - **Inputs.** `person`; `limit` (default 30, newest first).
 - **Output.** `commit_ref`: `sha`, `change_id` (or `null`), `author_name`, `author_email`, `signed_off_by` (`true` when the message carries a `Signed-off-by:` trailer for the author).
   Addresses are lookup keys only; a skill never shows one in a draft or brief.
+- **GitLab pagination.** `commit list-authored` returns the `commit_ref` list in `items` alongside `capped`.
+  When `capped` is `true`, the page cap left older commits unexamined and the list may be incomplete.
 
 ## Generic lifecycle verbs
 

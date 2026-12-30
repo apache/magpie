@@ -22,11 +22,12 @@ import urllib.request
 from typing import Any
 
 from .client import (
+    DEFAULT_MAX_PAGES,
     DEFAULT_TIMEOUT_SECONDS,
     GitLabConfig,
     GitLabError,
     _auth_headers,
-    _build_opener,
+    _build_write_opener,
 )
 
 DEFAULT_COMMIT_LIMIT = 30
@@ -84,7 +85,7 @@ def _graphql(config: GitLabConfig, query: str, variables: dict[str, Any]) -> dic
     )
 
     try:
-        with _build_opener().open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
+        with _build_write_opener().open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise GitLabError(f"HTTP {exc.code}: {exc.reason}") from exc
@@ -162,23 +163,21 @@ def list_authored_commits(
     person: str,
     config: GitLabConfig,
     limit: int = DEFAULT_COMMIT_LIMIT,
-) -> list[dict[str, Any]]:
-    """List commits by a GitLab username on the project's default branch."""
+) -> dict[str, Any]:
+    """Return matching default-branch commits and whether the page cap cut the search short."""
     if not person.strip():
         raise ValueError("person must be a GitLab username")
     if limit < 1:
         raise ValueError("limit must be at least 1")
 
     repository = _repository(config, project)
-    if repository.get("empty"):
-        return []
     root_ref = repository.get("rootRef")
-    if not isinstance(root_ref, str) or not root_ref:
-        return []
+    if repository.get("empty") or not isinstance(root_ref, str) or not root_ref:
+        return {"items": [], "capped": False}
 
     results: list[dict[str, Any]] = []
     after: str | None = None
-    while len(results) < limit:
+    for _ in range(DEFAULT_MAX_PAGES):
         data = _graphql(
             config,
             _COMMITS_QUERY,
@@ -207,14 +206,14 @@ def list_authored_commits(
                 continue
             results.append(_commit_ref(commit))
             if len(results) == limit:
-                break
+                return {"items": results, "capped": False}
 
         page_info = commits.get("pageInfo")
-        if len(results) >= limit or not isinstance(page_info, dict) or not page_info.get("hasNextPage"):
-            break
+        if not isinstance(page_info, dict) or not page_info.get("hasNextPage"):
+            return {"items": results, "capped": False}
         next_cursor = page_info.get("endCursor")
         if not isinstance(next_cursor, str) or not next_cursor:
             raise GitLabError("GraphQL commits response advertised a page without a cursor")
         after = next_cursor
 
-    return results
+    return {"items": results, "capped": True}

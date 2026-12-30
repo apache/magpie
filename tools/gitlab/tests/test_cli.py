@@ -82,7 +82,9 @@ def test_cli_commit_list_authored(mock_urlopen, mock_env, monkeypatch, capsys):
     assert main() == 0
 
     captured = capsys.readouterr()
-    assert json.loads(captured.out) == [
+    result = json.loads(captured.out)
+    assert result["capped"] is False
+    assert result["items"] == [
         {
             "sha": "abc123",
             "change_id": None,
@@ -91,6 +93,23 @@ def test_cli_commit_list_authored(mock_urlopen, mock_env, monkeypatch, capsys):
             "signed_off_by": True,
         }
     ]
+
+
+def test_cli_commit_list_authored_reports_capped_empty_result(mock_urlopen, mock_env, monkeypatch, capsys):
+    monkeypatch.setattr("magpie_gitlab.commits.DEFAULT_MAX_PAGES", 1)
+    commits = {
+        "nodes": [{"author": {"username": "bob"}}],
+        "pageInfo": {"hasNextPage": True, "endCursor": "more"},
+    }
+    mock_urlopen.side_effect = [
+        build_mock_response({"data": {"project": {"repository": {"empty": False, "rootRef": "main"}}}}),
+        build_mock_response({"data": {"project": {"repository": {"commits": commits}}}}),
+    ]
+    monkeypatch.setattr("sys.argv", ["magpie-gitlab", "commit", "list-authored", "group/project", "alice"])
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == {"items": [], "capped": True}
+    assert mock_urlopen.call_count == 2
 
 
 def test_cli_mr_diff(mock_urlopen, mock_env, monkeypatch, capsys):
