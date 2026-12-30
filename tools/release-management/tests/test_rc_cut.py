@@ -873,7 +873,40 @@ def test_step3_svnpubsub_command_has_no_bare_placeholder() -> None:
     assert staging[0].startswith('svn import "<local-artefact-dir>/"')
 
 
-def test_repro_commands_carry_a_quoted_framework_path_never_a_placeholder() -> None:
+INSTALLED_REPRO = "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+
+
+@pytest.mark.parametrize("method", ["git-archive", "custom"])
+def test_repro_commands_start_the_installed_plugin(method: str) -> None:
+    c = cut(method=method, repro_source="on")
+    build = render.step2(c)["section_2_build_command"]
+    check = render.step2b(c, epoch="1")["source_check_commands"]
+    commands = [ln for ln in [*build.splitlines(), *check] if "repro-archive" in ln]
+    assert commands and all(INSTALLED_REPRO in ln for ln in commands)
+
+
+@pytest.mark.parametrize(
+    "framework",
+    [
+        "~/.cache/apache-magpie/framework/current",
+        "/home/rm/project/.apache-magpie",
+        ".apache-magpie/",
+        "<framework>",
+    ],
+)
+def test_a_working_copy_is_refused_as_the_framework(framework: str) -> None:
+    with pytest.raises(render.RenderError, match="own checkout"):
+        render.RcCut.from_load(loaded(), framework=framework)
+
+
+def test_a_link_to_a_working_copy_is_refused_as_the_framework(tmp_path: Path) -> None:
+    (tmp_path / ".apache-magpie").mkdir()
+    (tmp_path / "magpie").symlink_to(tmp_path / ".apache-magpie")
+    with pytest.raises(render.RenderError, match="own checkout"):
+        render.RcCut.from_load(loaded(), framework=str(tmp_path / "magpie"))
+
+
+def test_repro_commands_quote_the_path_of_an_own_checkout() -> None:
     c = render.RcCut.from_load(
         loaded(method="git-archive", repro_source="on", build_command="make bin"),
         upstream="apache/airflow",
@@ -887,26 +920,6 @@ def test_repro_commands_carry_a_quoted_framework_path_never_a_placeholder() -> N
     check = render.step2b(c, epoch="1")
     assert all(tool in cmd for cmd in check["source_check_commands"] if "repro-archive" in cmd)
     assert "<framework>" not in build + check["text"]
-
-
-def test_framework_defaults_to_the_checkout_the_tool_runs_from() -> None:
-    root = render.default_framework()
-    assert root is not None
-    assert (render.Path(root) / "tools" / "reproducible-archive" / "pyproject.toml").is_file()
-    assert cut().framework == root
-
-
-def test_repro_commands_refuse_when_the_framework_is_unknown(monkeypatch) -> None:
-    monkeypatch.setattr(render, "default_framework", lambda: None)
-    c = cut(method="git-archive", repro_source="on")
-    assert c.framework is None
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2(c)
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2b(c)
-    # Custom archives also use repro-archive to record the shipped content's SWHID.
-    with pytest.raises(render.RenderError, match="--framework"):
-        render.step2(cut())
 
 
 def test_cli_framework_flag_reaches_the_commands(tmp_path, capsys) -> None:
