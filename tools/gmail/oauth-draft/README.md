@@ -239,7 +239,8 @@ stdlib-only console scripts stay lightweight). Register the server once,
 at user scope, so every project sees it:
 
 ```bash
-claude mcp add gmail-plaintext -s user -- \
+claude mcp add gmail-plaintext -s user \
+  --env UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" -- \
   uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
 ```
 
@@ -247,6 +248,7 @@ This runs the server from the installed `magpie-security-tools` plugin
 (`~/.claude/magpie/security-tools` is the link its `SessionStart` hook
 keeps pointed at the plugin's own `tools/`), never from the materialised
 framework copy under `~/.cache/apache-magpie/framework/`.
+`UV_CACHE_DIR` keeps the server's packages in a directory that sandboxed commands cannot write; uv creates it at the first start.
 Keep the quotes: `[mcp]` unquoted is a glob in zsh.
 
 That makes the tools available to agents under the

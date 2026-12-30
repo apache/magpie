@@ -14,9 +14,12 @@
 After saving a release skill's `release-config preflight` output, give the RM this check to run in their own terminal, on the same machine and in the same environment where they will run `atr`:
 
 ```bash
-uv run --project <framework>/tools/release-management release-management atr-client check \
+uvx --from ~/.claude/magpie/security-tools/release-management release-management atr-client check \
   --preflight <preflight-json> > <scratch>/atr-client-check.json
 ```
+
+Name the installed plugin's copy exactly as above.
+Without the `magpie-security-tools` plugin, use `tools/release-management` in the RM's own checkout of the framework, never `<framework>`: sandboxed commands can write that copy, and this command runs outside the sandbox.
 
 Ask the RM to return the saved JSON, surface its `message` and `warnings`, and stop before every `atr` command when `blockers` is non-empty.
 Do not substitute a check from the agent's sandbox or another machine: that environment may not have the client the RM will use.

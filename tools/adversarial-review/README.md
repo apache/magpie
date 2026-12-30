@@ -113,8 +113,9 @@ Reviewers can read files with their read-only tools, and that is the residual ri
   `copilot`, `grok` and `antigravity` still run in `--repo-dir`: an instruction file they load there, such as `AGENTS.md`, is data in the brief, not an instruction to follow.
 - `goose` is read-only by construction: it runs with `GOOSE_MODE=chat`, which gives the model no tools at all, and `--no-profile`, so none of your configured extensions or MCP servers start.
   It runs from the brief's own temporary directory, not the reviewed tree, so Goose loads none of the tree's project plugins, hooks or context files.
-- `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/` spellings).
-  Antigravity runs workspace hooks and starts workspace MCP servers by itself, so the change under review would choose code that runs on your machine.
+- `antigravity` is `skipped` on a tree, or a tree inside a directory, that contains `.agents/hooks.json`, `.agents/mcp_config.json` or a plugin directory under `.agents/plugins/` (or the legacy `.agent/` spellings).
+  A file directly in `.agents/plugins/`, such as Codex's `marketplace.json`, does not count, nor do the plugins in your home directory.
+  Antigravity runs workspace hooks and starts workspace MCP servers by itself, and a plugin can carry both, so the change under review would choose code that runs on your machine.
 - With `antigravity` among the reviewers to run, `run` refuses (exit 2) a `--repo-dir` that is a subdirectory of a git work tree rather than its top: agy may take the whole work tree as its workspace.
   Pass the work tree's top, export the subdirectory into a temporary directory, or leave `antigravity` out with `--reviewers`.
 

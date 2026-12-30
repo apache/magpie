@@ -182,7 +182,18 @@ Clone the default branch shallowly into a scratch directory with a plain `gh rep
 
 - every file in `.github/workflows/` and `.github/actions/`;
 - `.github/dependabot.yml` (or the Renovate config);
-- `.asf.yaml`, for required status checks, the merge queue and `creation_cap`.
+- `.asf.yaml`, for required status checks and their `strict` setting on each protected branch, the merge queue, `allow_update_branch`, `allow_auto_merge` and `creation_cap`.
+
+A ruleset can hold the same settings, so read the rules of the default branch and of each active release branch too, one call per branch:
+
+```bash
+gh api "repos/<owner/repo>/rules/branches/<branch>" \
+  --jq '.[]|select(.type=="required_status_checks" or .type=="merge_queue")|{type,parameters}'
+```
+
+`strict_required_status_checks_policy` is the ruleset name for `strict`.
+This call does not show classic branch protection, and `repos/<owner/repo>/branches/<branch>` lists the required checks without `strict`:
+when neither `.asf.yaml` nor a ruleset gives the setting, report it as unknown, not as off.
 
 Then fetch seven days of run history, one bare call:
 
@@ -218,6 +229,28 @@ A setup failure (a tool version missing on a new runner image, a network fetch) 
 
 Count open pull requests per author with one bare `gh pr list --repo <owner/repo> --state open --limit 500 --json author --jq …` call, for the `creation_cap` check.
 
+When a branch requires up-to-date branches, also read how many pull requests wait to merge, how often they merge, and how many were updated from the base branch first:
+
+```bash
+gh pr list --repo <owner/repo> --base <branch> --state open --limit 500 --json reviewDecision,isDraft \
+  --jq '[.[]|select(.reviewDecision=="APPROVED" and (.isDraft|not))]|length'
+gh pr list --repo <owner/repo> --base <branch> --state merged --limit 30 --json number,mergedAt,commits \
+  --jq '.[]|[.number,.mergedAt,([.commits[]|select(.messageHeadline|startswith("Merge "))]|length)]|@tsv'
+```
+
+The first call counts approved pull requests; `reviewDecision` is empty on a branch that requires no review, so there count the open pull requests that are not drafts and call it an upper bound.
+The last column of the second counts merge commits only.
+A rebase leaves none, so treat it as a lower bound: for a rebased pull request, compare its diff against the merge base before and after the force push.
+The same diff on a newer base is an update that changed nothing.
+
+For each active release branch, read its pull requests and its push runs of the same seven days:
+
+```bash
+gh pr list --repo <owner/repo> --base <release-branch> --state all --limit 100 --json number,state,isDraft,mergeable,createdAt,title
+gh api "repos/<owner/repo>/actions/runs?branch=<release-branch>&event=push&created=>=<YYYY-MM-DD>&per_page=100" --paginate \
+  --jq '.workflow_runs[]|[.name,.head_sha,(.conclusion//""),.created_at]|@tsv'
+```
+
 ---
 
 ## Step 2 — Classify
@@ -251,7 +284,7 @@ Present the plan in the conversation, in this order:
 2. **P0 — broken or about to break** — policy violations, triggers being disabled, recurring setup failures.
 3. **P1 — fewer jobs per pull request** — duplicate triggers, consolidation, moving matrices and post-merge work to a scheduled canary, selective tests.
 4. **P2 — hygiene and smaller runners** — timeouts, `ubuntu-slim`, caching, cron minutes, failing scheduled jobs.
-5. **P3 — needs the community to agree** — `creation_cap`, fork CI, self-hosted runners; each needs a dev-list discussion first.
+5. **P3 — needs the community to agree** — `creation_cap`, batched backports, fork CI, self-hosted runners; each needs a dev-list discussion first.
 6. **Estimated effect** — standard-runner jobs per pull request event before and after, and the weekly runs removed.
 7. **Suggested pull requests** — group the findings into pull requests a maintainer can land independently, P0 fixes first and alone.
 

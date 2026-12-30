@@ -126,6 +126,7 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-import-from-scan` reads `email-scan.md`,
   `vetted-reads.md` and `batched-apply.md` only when a scanner email, a
   vetted read or a batched apply is in play.
+  Its open-work check (`open-work.md`) runs for every finding: open trackers with their fix PRs, open upstream issues, and open upstream PRs, whose diff decides whether they count.
   The same pattern gives `cve-allocate` `handoff.md`, `relay.md` and
   `no-secure-setup.md`; `issue-fix` `prerequisites.md` and
   `pr-open-fallback.md` (its Step 9 publication backstop now sits in
@@ -317,7 +318,9 @@ publication, with a human gate and an audit-log entry at every step.
   taking the four judged gates as the model's verdicts; the title-length
   gate reads the record generator's `--report-json` and the JSON's own
   title, blocks over 256 characters (bare or posted with the product
-  prefix), and returns a title over 100 in `warnings` on every answer. A state fetch that fails after
+  prefix), and returns a title over 100 in `warnings` on every answer; the
+  upgrade-target gate accepts the `NEXT VERSION` placeholder, with a warning,
+  only on an `allocated` record whose fix is unreleased. A state fetch that fails after
   the push is a recap blocker that posts nothing about the hand-off that run.
   The stage-specific Step 2b bullets live in `release-manager-comments.md`
   and `post-advisory-records.md`, read when `signals-to-actions.md` says so.

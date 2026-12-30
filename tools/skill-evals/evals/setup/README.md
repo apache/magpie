@@ -165,6 +165,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | `98974316` (fix/terminal-commands) | `opus[1m]` | 1 | pass |  |
 | 2026-12-23 | `4d8b7861` (snapshot-source-check) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `e02432a7` (rebase/adopt-cloud-answers) | `opus[1m]` | 1 | pass |  |
 | 2026-12-18 | `3c41693e` (feat/hardening-priority-levels) | `opus[1m]` | 1 | pass |  |

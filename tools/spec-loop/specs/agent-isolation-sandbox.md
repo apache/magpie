@@ -440,8 +440,12 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, as is one with a quote or an
   escaped substitution inside an expansion or arithmetic that shells read
   differently (#3502),
-  or a word after a `}` that ends a group in zsh only, and so is a command that
-  parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
+  a command substitution in quoted text is checked like any other command where a shell may evaluate that text again: inside a subscript or a compound assignment in the text, and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1`, zsh's `promptsubst` and `${(e)x}`), sets `BASH_ENV` or `ENV`, puts a variable in a subscript or gives a shell text with a variable in it;
+  a command in the value of `PROMPT_COMMAND`, or of zsh's `functions` and `aliases`, is checked whether it is assigned, read, set from a heredoc or given a prompt, and other quoted text stays plain text (#3520, #3559, #3618);
+  or a word after a `}` that ends a group in zsh only,
+  and on a line that names `git` or `gh`, or holds an expansion or a glob, a word such as `case`, `if` or `fi`, or a `{`, right after a redirection, an array or a zsh pattern is refused, as is a word after a redirection whose quoted target is empty or starts like an operator (`>'' cmd`), text written right after an array, a newline or separator before the `)` of a `case` pattern, and a `case` pattern that opens with `(` behind `time {`, `coproc {` or `function f {`, since bash, zsh and dash read these differently (#3620, #3623, #3636),
+  and so is a command that
+  parses but whose name is not literal (letters, digits, spaces, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes
   which of its words are redirections, those written with an unquoted
@@ -475,7 +479,8 @@ See `docs/adapters/harnesses/junie.md`.
   from the command line.
   `evaluate()` refuses a command it has not decided on after 25 seconds,
   below the hooks' own 30-second timeout. In Claude Code the hook covers the
-  `Bash`, `Monitor` and `PowerShell` tools.
+  `Bash`, `Monitor` and `PowerShell` tools, and in Grok Build its
+  `run_terminal_command` and `monitor` tools.
   Beyond the bundled `guards.d`, skill-owned guards are discovered in
   place, with no collection step: every `$MAGPIE_GUARD_DIRS` entry, then
   every `plugins/*/skills/*/guards` and `skills/*/guards` of the framework
@@ -810,6 +815,8 @@ See `docs/adapters/harnesses/junie.md`.
   They set `"agentMode": ""` (the Default mode), because since `agy` 1.5.7 an unset `agentMode` starts in Auto,
   which approves edits; sandbox-lint accepts only `""` or `plan` (#2407).
   The profile no longer allows `command(gh api graphql)` (#2375).
+  It allows native writes to a few named directories under `~/.cache`;
+  sandbox-lint reports a write allow that covers a path the Claude baseline's `Edit` rules deny.
   `gh auth status` asks rather than allows, because a prefix rule cannot hold
   it to the bare command and would also run `gh auth status --show-token`;
   sandbox-lint requires that ask rule and reports an allow whose prefix
@@ -828,6 +835,8 @@ See `docs/adapters/harnesses/junie.md`.
 - `tools/agent-isolation/pi/` — Magpie's Pi extension: `magpie.ts` (permission rules, sandboxed bash tool),
   `guard.ts` (the agent-guard call) and `policy.ts` (the decisions, derived from the Claude baseline,
   tested with `node --test`). Loaded per user through the root `package.json`; never installed per project.
+  The file rules cover every spelling of a path that Pi's file tools may open,
+  and a name that does not exist while a similar one does is refused.
 - `tools/agent-isolation/goose/` — Magpie's Goose support: `hook.ts` (the plugin's `PreToolUse` hook),
   `settings.ts` (the sandbox-runtime settings) and `launch.ts` (runs Goose in the sandbox in approve mode,
   called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.

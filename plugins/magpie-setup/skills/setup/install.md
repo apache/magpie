@@ -1805,7 +1805,8 @@ Same hands-off contract as 9c — **surface, do not run**:
    the optional `mcp` SDK):
 
    ```bash
-   claude mcp add gmail-plaintext -s user -- \
+   claude mcp add gmail-plaintext -s user \
+     --env UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" -- \
      uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
    ```
 
@@ -1817,9 +1818,10 @@ Same hands-off contract as 9c — **surface, do not run**:
    `~/.cache/apache-magpie/framework/`.
    Without that plugin, install it first
    (`/plugin install magpie-security-tools@apache-magpie`).
+   `UV_CACHE_DIR` keeps the server's packages in a directory that sandboxed commands cannot write; uv creates it at the first start.
    Keep the quotes: `[mcp]` unquoted is a glob in zsh.
    When the credentials file is not at `~/.config/apache-magpie/gmail-oauth.json`,
-   add `-e GMAIL_OAUTH_CREDENTIALS=<path>` before the `--`.
+   add `--env GMAIL_OAUTH_CREDENTIALS=<path>` before the `--`.
 
    The tools then appear under the `mcp__gmail-plaintext__*` prefix
    (`create_draft`, `setup_credentials`, `check_auth`). Registering at

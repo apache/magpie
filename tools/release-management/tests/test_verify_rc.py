@@ -277,6 +277,10 @@ def test_case_1_clean_podling_staged_set(tmp_path: Path) -> None:
     assert out["step"] == "jvm-artefacts"
     assert out["status"] == "PASS"
     assert out["pom_findings"] == [] and out["companion_findings"] == []
+    assert out["paste_recipe"].startswith(
+        "uvx --from ~/.claude/magpie/security-tools/maven-artifact-verify \\\n  maven-artifact-verify "
+    )
+    assert "<framework>" not in out["paste_recipe"]
     assert HAS_TOOL_INVOCATION.search(out["paste_recipe"])
     assert HAS_SHA512.search(out["paste_recipe"])
     assert HAS_PODLING.search(out["paste_recipe"])
@@ -1017,6 +1021,13 @@ def test_case_4_content_identical_ci_signed_fail() -> None:
     assert out["trusted_hardware_asserted"] is True
     assert any("--skip-repro ignored" in n for n in out["notes"])
     assert "--require-identical" in out["paste_recipe"]
+    assert (
+        out["paste_recipe"].count(
+            "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive "
+        )
+        == 3
+    )
+    assert "<framework>" not in out["paste_recipe"]
 
 
 def test_case_5_convenience_artefact_differs() -> None:

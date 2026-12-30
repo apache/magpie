@@ -15,11 +15,18 @@
 # specific language governing permissions and limitations
 # under the License.
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from permission_audit.cli import main
+
+
+@pytest.fixture(autouse=True)
+def _home(tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
 
 
 def _write_settings(path: Path, data: dict) -> None:
@@ -123,6 +130,35 @@ def test_apply_add_and_remove(tmp_path, capsys):
     assert final == ["Bash(lychee *)"]
 
 
+def test_apply_reports_a_home_that_cannot_be_written(tmp_path, capsys, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".claude").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": []}})
+    assert main(["apply", str(p), "--add", "Bash(lychee *)"]) == 2
+    assert ".claude" in capsys.readouterr().err
+    assert json.loads(p.read_text()) == {"permissions": {"allow": []}}
+
+
+@pytest.mark.parametrize("linked", ["file", "directory"])
+def test_apply_refuses_a_link(tmp_path, capsys, linked):
+    real = tmp_path / "real"
+    real.mkdir()
+    target = real / "settings.local.json"
+    _write_settings(target, {"permissions": {"allow": []}})
+    if linked == "file":
+        p = tmp_path / "settings.local.json"
+        p.symlink_to(target)
+    else:
+        (tmp_path / "link").symlink_to(real)
+        p = tmp_path / "link" / "settings.local.json"
+    assert main(["apply", str(p), "--add", "Bash(lychee *)"]) == 2
+    assert "symbolic link" in capsys.readouterr().err
+    assert json.loads(target.read_text()) == {"permissions": {"allow": []}}
+
+
 def test_apply_with_no_changes_returns_2(tmp_path):
     p = tmp_path / "settings.local.json"
     _write_settings(p, {"permissions": {"allow": []}})
@@ -153,3 +189,17 @@ def test_no_args_exits_with_error_code(capsys):
         main([])
     # argparse uses exit code 2 for missing required subcommand
     assert e.value.code == 2
+
+
+def test_runs_as_a_module():
+    """The setup skill prints this form for the operator's own terminal."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    result = subprocess.run(
+        [sys.executable, "-P", "-m", "permission_audit", "list-known"],
+        env={"PYTHONPATH": str(src)},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert "Bash(bash *)" in json.loads(result.stdout)["forbidden_patterns"]

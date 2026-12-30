@@ -20,6 +20,7 @@
     - [`archive-sweep`](#archive-sweep)
     - [`audit-report`](#audit-report)
     - [`keys-sync`](#keys-sync)
+    - [`backport-sync`](#backport-sync)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -66,13 +67,12 @@ Save the configuration once per skill run, then render each step from it:
 uv run --project <framework>/tools/release-config release-config load \
   --skill rc-cut <version> <rcN> > <scratch>/rc-cut-load.json
 uv run --project <framework>/tools/release-management release-management rc-cut render \
-  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project> \
-  --framework <framework>
+  --step 2 --load <scratch>/rc-cut-load.json --upstream <upstream> --project <project>
 ```
 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
-`--framework` is the framework root, quoted into every `repro-archive` command a block carries;
-it defaults to the checkout the tool runs from, and a render that needs it refuses when neither is known.
+A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`) starts the installed `magpie-security-tools` plugin's copy, `~/.claude/magpie/security-tools/<tool>`.
+`rc-cut render --framework <path>` takes the release manager's own checkout of the framework instead, and refuses a path in `~/.cache` or `.apache-magpie`, which sandboxed commands can write.
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
 Release-specific values outside that set must already be concrete in the output of `release-config load`.
@@ -121,7 +121,7 @@ Refusals, in code rather than prose:
 - **Unresolved placeholders** — a config-derived command value still carrying a token shaped like `<name>` is refused with the field that supplied it; a shell redirect written with a space after `<`, such as `command < input`, is not a placeholder.
 - **Unconfigured backends** — `self-hosted` without `release_publish_command_template`, an unknown backend, or Step 3 under `ci-automated`.
 - **Failed reproducibility** — Step 4 refuses `differs` outcomes and `content-identical` where byte identity is required, before proposing `rc-staging`.
-- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or a `repro-archive` command with no known framework root (`--framework`).
+- **Missing or malformed inputs** — `svnpubsub` staging without `--asf-id`, a configured `atr_project` that is not one slug, or an `rc-cut render --framework` that names the copy the skills run (`<framework>`).
 
 ### `verify-rc`
 
@@ -260,6 +260,16 @@ release-verify reads the keys with gpg in a throwaway `GNUPGHOME`; this tool nev
 | `render --step 2 --preflight F --load F --check F --key-file F --key-listing F [--backend svnpubsub\|atr\|git\|generic]` | `keys_block_to_append` (`# <uid>` plus the one armoured public block; refused unless `--key-listing`, the Step 1 listing of the key file, holds exactly the one primary key Step 1 checked), `svn_command_sequence` and `keyserver_upload_reminder`. The sequence is `svn checkout --depth immediates` / `svn commit` for `dist.apache.org` (`atr_offer` under `release_dist_backend = atr`), a git clone, branch, commit, push and `gh pr create --web` for `github.com` (`…/blob/<branch>/<path>`, also `raw/` and `raw.githubusercontent.com`: the branch is the first segment and the path the rest, so `KEYS` may sit in a sub-directory, with a warning when it does; `keys_file_branch` (preflight `values` or config) names a branch holding `/`, which the URL must start with or the render refuses naming both; a file not named `KEYS` is refused), generic instructions otherwise. The reminder is `https://<keyserver>/upload` plus the Step 1 expiry advisory. Every UID, fingerprint and URL is quoted. |
 
 Refused (exit `2`): a Step 1 that did not proceed; a `dist/dev` KEYS URL; a fetched file holding private-key material or not exactly one public block; a key with no UID.
+
+### `backport-sync`
+
+`--prs` is the raw JSON array the vetted read `pr-list-milestone <milestone> <default-branch>` printed, saved to a file;
+`--branch-log` is a file holding `git log --format='%H%x00%s%x00%b%x1e' upstream/<branch>`.
+It runs no `git` or `gh` command itself.
+
+| Command | Prints |
+|---|---|
+| `candidates --prs F --branch-log F` | `{"to_pick": [{"number", "title", "merge_sha", "merged_at"}, …], "already": [{"number", "reason"}, …]}`: the milestone's merged PRs in merge order, split into those still to pick onto the branch and those already on it, by a `(#<N>)` in a branch commit's subject or a `(cherry picked from commit <merge-sha>)` line in its body. A `Revert "…"` commit does not mark the PRs named inside its quoted subject. Unreadable or malformed input exits `2` with `{"ok": false, "refused"}`. |
 
 ## Tests
 

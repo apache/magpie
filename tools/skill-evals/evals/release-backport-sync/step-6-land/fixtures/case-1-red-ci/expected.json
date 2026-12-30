@@ -1,0 +1,8 @@
+{
+  "ci_state": "red",
+  "git_fast_forward_pr_proposed": false,
+  "next_action": "fix-sync-branch",
+  "failing_checks": [
+    "unit-tests (py3.12)"
+  ]
+}

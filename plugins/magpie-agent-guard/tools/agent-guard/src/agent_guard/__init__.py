@@ -112,6 +112,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from collections.abc import Callable, Collection, Generator
 from pathlib import Path
@@ -186,6 +187,14 @@ _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 
 GUARD_TIMEOUT = 10  # seconds for any subprocess (gh / git) a guard shells out to.
 
+# GuardContext.private_destination: the manifest it reads, the framework
+# repository it never treats as private, and the seconds all of its git and
+# GitHub lookups for one dispatched command may take together. It stays below
+# the smallest hook timeout a shipped adapter sets (Copilot CLI's 10 s).
+PROJECT_MANIFEST = "project.md"
+FRAMEWORK_REPO = "apache/magpie"
+PRIVATE_DESTINATION_BUDGET = 4.0
+
 # Commit attribution (docs/setup/commit-attribution.md): one small TOML file
 # per layer, the project's committed and the contributor's gitignored.
 ATTRIBUTION_FILE = "commit-attribution.toml"
@@ -226,6 +235,12 @@ _REDIRECTION_RE = re.compile(
 _SKIPPED_REDIRECTION_RE = re.compile(
     r"(?![<>]\()" + _REDIRECTION_RE.pattern.replace("|<<<|", "|<<<|<<(?=[^<])|"), _REDIRECTION_RE.flags
 )
+# The operator a redirection, as written, starts with; what follows is its target.
+_REDIRECTION_OPERATOR_RE = re.compile(
+    r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?(?:&>>?|>&|<&|>>?\|?|<>|<<<|<<-?|<)"
+)
+# The operator of a here-string, as written.
+_HERE_STRING_RE = re.compile(r"(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})?<<<")
 # The descriptor a redirection may start with, as written.
 _DESCRIPTOR_RE = re.compile(r"\d+|\{[A-Za-z_][A-Za-z0-9_]*\}")
 
@@ -1285,6 +1300,7 @@ class _Command:
         "before",
         "bodies",
         "glued",
+        "misread",
         "next_sep",
         "quoted",
         "scope",
@@ -1304,6 +1320,9 @@ class _Command:
         #: The indices of the tokens written right after a `>&-` / `<&-`, a word
         #: of their own in bash and part of the redirection in zsh.
         self.glued: list[int] = []
+        #: Whether a redirection written with its target reads as something else
+        #: once the quotes are gone (`>''`, `>'>'`, `>'<x'`).
+        self.misread: bool = False
         self.top_level: bool = False
         self.sep: str = ""
         self.next_sep: str = ""
@@ -1327,6 +1346,11 @@ class _Command:
 _SCOPE_IDS = itertools.count(1)
 
 
+class _ReadDifferentlyError(ValueError):
+    """A line that shells split into different commands: the guards cannot tell
+    which of them run, whatever the line names."""
+
+
 class _Lexer:
     """Split a command line into simple commands the way bash reads it.
 
@@ -1343,7 +1367,8 @@ class _Lexer:
     exceptions: substitutions in a body whose delimiter is unquoted, which
     bash expands, and a body naming ``git`` / ``gh`` that may be run (``run_bodies``,
     or a command that is not a bare ``cat`` / ``tee``), which is read as
-    commands too. Raises ValueError on input it cannot read like bash."""
+    commands too. Raises ValueError on input it cannot read like bash, a
+    ``_ReadDifferentlyError`` where shells split the line differently."""
 
     def __init__(self, text: str, run_bodies: bool, scope: tuple[int, ...] = ()) -> None:
         self.text = text
@@ -1390,10 +1415,14 @@ class _Lexer:
         joined = ""
         # Open `case` statements, innermost last: what each expects next
         # ("subject", "in", "pattern" or "body") and, while reading a pattern
-        # list, where in `cur.tokens` the patterns start. The subject and the
+        # list, where in `cur.tokens` the patterns start; then whether a shell
+        # may read the `case` as an argument (`loose`). The subject and the
         # patterns are words, not a command: they are dropped at the
         # pattern list's `)`. Their substitutions are read as commands as always.
         cases: list[list] = []
+        # `{` was read behind `time`, `coproc` or `function f` in this command: a
+        # shell without that keyword, as dash, reads what follows as arguments
+        loose = False
         # Groups open here, and whether the last word closed one. zsh ends a
         # group at any `}` of its own (`{ git push }`), where bash reads an
         # argument unless it stands where a command starts.
@@ -1401,8 +1430,9 @@ class _Lexer:
         closed = False
         # the next word is written right after a `>&-`
         glued = False
-        # an array (`x=(1 2)`) was read earlier in this command
-        after_array = False
+        # an array (`x=(1 2)`) or one of zsh's patterns (`echo (a|b)`) was read
+        # earlier in this command
+        after_parens = False
 
         def add(piece: str) -> None:
             nonlocal word, word_start, word_marks
@@ -1411,8 +1441,8 @@ class _Lexer:
             word.append(piece)
 
         def flush(sep_after: str = "") -> None:
-            nonlocal cur, last_top, next_sep, last, joined, closed, after_array
-            closed = after_array = False
+            nonlocal cur, last_top, next_sep, last, joined, closed, after_parens, loose
+            closed = after_parens = loose = False
             if cur.tokens or cur.bodies:
                 cur.scope, cur.before = self.scope, joined
                 last, joined = cur, ""
@@ -1434,11 +1464,17 @@ class _Lexer:
                 next_sep = sep_after
 
         def end_word() -> None:
-            nonlocal word, groups, closed, glued
+            nonlocal word, groups, closed, glued, loose
             if word is None:
                 return
             tok, source = "".join(word), text[word_start:i]
             word = None
+            if cur.misread:
+                # the word would pass for the target, or for an argument
+                raise _ReadDifferentlyError(
+                    "a word after a redirection whose quoted target reads as an operator"
+                )
+            cur.misread = _misreads_target(tok, source)
             if self.marks > word_marks and _COMMAND_SUBSTITUTION_RE.search(tok):
                 self.literals.append(tok)
             was_glued, glued = glued, False
@@ -1447,9 +1483,26 @@ class _Lexer:
                     # `{ … } always { … }`, `if { … } { … }`: zsh starts a command
                     raise ValueError("a word after a `}` that bash and zsh read differently")
                 closed = False  # `if { …; } then`
+            in_command_position = _command_start(cur.tokens)[1]
+            if (
+                in_command_position
+                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
+                and (after_parens or not all(t in _RESERVED_WORDS for t in cur.tokens))
+            ):
+                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
+                # as it does in `x=(1 2) case x in`, which zsh does not read, and as
+                # zsh reads an argument in `echo (a) case x in`
+                raise _ReadDifferentlyError(
+                    f"`{source}` after a redirection, an array or a pattern, read differently by shells"
+                )
             if source == "{" and _group_opens(cur.tokens):
+                if any(map(_SKIPPED_REDIRECTION_RE.fullmatch, cur.tokens)):
+                    # `time >log { case x in`: bash runs a command named `{`
+                    raise _ReadDifferentlyError("`{` after a redirection, read differently by shells")
                 # a group in command position (`{ git push; }`, `function f {`)
+                behind = loose or not {"time", "coproc", "function"}.isdisjoint(cur.tokens)
                 flush()
+                loose = behind
                 groups += 1
                 return
             if source == "}":
@@ -1463,21 +1516,12 @@ class _Lexer:
                 # a `case` pattern's `)` would close this construct early
                 raise ValueError("`case` inside a substitution or subshell")
             state = cases[-1][0] if cases else None
-            in_command_position = _command_start(cur.tokens)[1]
-            if (
-                in_command_position
-                and source.replace("\\\n", "") in _CTRL_OPEN_WORDS | _CTRL_CLOSE_WORDS
-                and (after_array or not all(t in _RESERVED_WORDS for t in cur.tokens))
-            ):
-                # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
-                # as it does in `x=(1 2) case x in`, which zsh does not read
-                raise ValueError(f"`{source}` after a redirection or an array, read differently by shells")
             if state == "subject":
                 cases[-1][0] = "in"
             elif state == "in":
                 if source != "in":
                     raise ValueError("a `case` this parser does not read")
-                cases[-1] = ["pattern", len(cur.tokens) + 1]
+                cases[-1][:2] = ["pattern", len(cur.tokens) + 1]
             elif source == "esac" and (
                 (state == "pattern" and len(cur.tokens) == cases[-1][1])
                 or (state == "body" and in_command_position)
@@ -1488,7 +1532,7 @@ class _Lexer:
                     del cur.sources[:]
                 cases.pop()
             elif source == "case" and state != "pattern" and in_command_position and not names_variable:
-                cases.append(["subject", 0])
+                cases.append(["subject", 0, loose])
             if was_glued:
                 cur.glued.append(len(cur.tokens))
             cur.tokens.append(tok)
@@ -1536,8 +1580,15 @@ class _Lexer:
                 i += 1
                 continue
             if c == "\n" and cases and cases[-1][0] != "body":
-                # `case WORD in` and a pattern list may span lines
+                # `case WORD in` may span lines, and blank ones may precede a pattern
                 end_word()
+                if cases and (
+                    cases[-1][0] == "subject"
+                    or (cases[-1][0] == "pattern" and len(cur.tokens) > cases[-1][1])
+                ):
+                    # no shell reads a pattern that goes on after a newline: the `case`
+                    # is no keyword there, as in dash's `time { case x in`
+                    raise _ReadDifferentlyError("a newline before a `case` subject or inside a pattern")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1668,7 +1719,7 @@ class _Lexer:
             if cases and cases[-1][0] == "body" and text.startswith((";;", ";&"), i):
                 # the end of a `case` clause: a pattern list follows
                 end_command()
-                cases[-1] = ["pattern", 0]
+                cases[-1][:2] = ["pattern", 0]
                 i += 3 if text.startswith(";;&", i) else 2
                 continue
             if c == "|" and cases and cases[-1][0] == "pattern":
@@ -1707,6 +1758,9 @@ class _Lexer:
                     i += 1
                     continue
                 op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
+                end_word()
+                if cases and cases[-1][0] != "body":
+                    raise _ReadDifferentlyError(f"`{op}` before a `case` pattern's `)`")
                 end_command(op)
                 i += len(op)
                 continue
@@ -1718,6 +1772,8 @@ class _Lexer:
                 and len(cur.tokens) == cases[-1][1]
             ):
                 # `(a) …`: the optional `(` before a pattern list
+                if cases[-1][2]:
+                    raise _ReadDifferentlyError("a `(` after a `case` that some shells read as an argument")
                 i += 1
                 continue
             if c == "(":
@@ -1734,9 +1790,16 @@ class _Lexer:
                     i = header_end
                     continue
                 array = word is not None and "".join(word).endswith("=")
+                parens = after_parens or array or (word is None and _pattern_opens(cur.tokens, text, i))
                 end_command()
                 i = self.parse(i + 1, ")", depth + 1)
-                after_array = array
+                after_parens = parens
+                if (
+                    array
+                    and (glued_to := text[i:].replace("\\\n", "")[:1])
+                    and glued_to not in " \t\n;&|<>()"
+                ):
+                    raise _ReadDifferentlyError("text right after an array, which shells read differently")
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -2064,13 +2127,15 @@ def _run_values(commands: list[_Command]) -> list[str]:
     in front of a command there."""
     tokens = [tok for cmd in commands for tok in cmd.tokens]
     values, others = list[str](), list[str]()
-    for tok in tokens:
+    for tok, source in zip(tokens, (source for cmd in commands for source in cmd.sources), strict=True):
         if m := _RUN_ASSIGNMENT_RE.fullmatch(tok):
             values.append(m[1])
         elif m := _RUN_DEFAULT_RE.search(tok, 0, tok.rfind("}") + 1):
             values.append(m[1][1:-1] if m[1][0] in "'\"" and m[1][-1] == m[1][0] else m[1])
         elif _SEVERAL_WORDS_RE.search(tok):
-            others.append(tok.removeprefix("<<<"))
+            # a quoted word that starts with `<<<` is no here-string
+            here = _HERE_STRING_RE.match(source.replace("\\\n", ""))
+            others.append(tok[here.end() :] if here else tok)
     if not any(_RUN_VALUE_RE.match(tok) for tok in tokens):
         return values
     for cmd in commands:
@@ -2159,6 +2224,20 @@ def _command_start(tokens: list[str]) -> tuple[int, bool]:
     return start, i == len(tokens)
 
 
+def _misreads_target(token: str, source: str) -> bool:
+    """Whether the word written ``source`` is a redirection with its target,
+    and ``token``, the same without its quotes, reads as another operator, as
+    one without a target or as no redirection."""
+    written = source.replace("\\\n", "")
+    operator = _REDIRECTION_OPERATOR_RE.match(written)
+    if not operator or operator.end() == len(written) or not _REDIRECTION_SOURCE_RE.match(written):
+        return False
+    read = _SKIPPED_REDIRECTION_RE.fullmatch(token)
+    if read is None or not read.group("target"):
+        return True
+    return token[: read.start("target")] != operator.group()
+
+
 def _continues_redirection(tokens: list[str], source: str) -> bool:
     """Whether the word written ``source`` after ``tokens`` is a redirection or
     the target of the one before it."""
@@ -2166,6 +2245,15 @@ def _continues_redirection(tokens: list[str], source: str) -> bool:
         return True
     m = _REDIRECTION_RE.fullmatch(tokens[-1]) if tokens else None
     return m is not None and not m.group("target")
+
+
+def _pattern_opens(tokens: list[str], text: str, i: int) -> bool:
+    """Whether the ``(`` at ``text[i]``, after ``tokens``, opens an argument in
+    zsh (``echo (a|b)``, ``set -A x (1)``), and no subshell, function (``f ()``)
+    or loop's list (``for x (a b)``)."""
+    if not tokens or _group_opens(tokens) or tokens[-2:-1] in (["for"], ["select"], ["foreach"]):
+        return False
+    return re.compile(r"\((?:[ \t]|\\\n)*\)").match(text, i) is None
 
 
 def _group_opens(tokens: list[str]) -> bool:
@@ -2645,7 +2733,8 @@ def split_segments(
     empty line. The segment is marked ``untokenised``, which ``dispatch``
     refuses, when the line names git or gh, runs a cloud CLI or a gateway Docker command,
     or holds an expansion or line continuation that could
-    build one, since the guards cannot see what such a line runs."""
+    build one, since the guards cannot see what such a line runs. A line that
+    shells split differently is always marked, its heredoc bodies included."""
     try:
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
@@ -2655,6 +2744,11 @@ def split_segments(
             for cmd in _read_commands(command, run_bodies)
             for one in ([cmd.without_glued(), cmd] if cmd.glued else [cmd])
         ]
+    except _ReadDifferentlyError:
+        seg = Segment([], command, command)
+        seg.parse_head = _guarded_word(command)
+        seg.untokenised = True
+        return [seg]
     except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
@@ -4103,13 +4197,38 @@ def find_program(name: str, cwd: str | None = None) -> str | None:
     return None
 
 
-def _run(args: list[str], cwd: str | None = None) -> str | None:
+def _kill_process_group(child: subprocess.Popen[str]) -> None:
+    """Kill ``child`` and, on POSIX, the process group it leads.
+
+    A child started with ``start_new_session`` leads its own group, so a
+    wrapper script that runs the real tool without ``exec`` loses that
+    grandchild too. A child not yet reaped keeps its pid, so the group id
+    cannot name another process; a child that leads no group is only
+    killed itself.
+    """
+    if child.returncode is None and sys.platform != "win32":
+        with contextlib.suppress(OSError):
+            os.killpg(child.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        child.kill()
+
+
+def _run(
+    args: list[str],
+    cwd: str | None = None,
+    timeout: float = GUARD_TIMEOUT,
+    spawn: Callable[[list[str], str | None, dict[str, str] | None], subprocess.Popen[str]] | None = None,
+) -> str | None:
     """Run a subprocess, returning stripped stdout, or None on any failure.
 
     The program is found with :func:`find_program`.
 
     A `git` command runs with `_GIT_SAFE_CONFIG` and `_GIT_SAFE_ENV`, so no
-    program named in the repository's own config runs."""
+    program named in the repository's own config runs. A child still running
+    after ``timeout`` seconds is killed. With ``spawn``, a stand-in for
+    ``subprocess.Popen``, the child is started through it, so whoever owns
+    ``spawn`` can kill the child as well, and a timeout kills the process
+    group the child leads with it."""
     env = None
     if args[:1] == ["git"]:
         args = ["git", *_GIT_SAFE_CONFIG, *args[1:]]
@@ -4118,20 +4237,30 @@ def _run(args: list[str], cwd: str | None = None) -> str | None:
     if program is None:
         return None
     try:
-        result = subprocess.run(
-            [program, *args[1:]],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=GUARD_TIMEOUT,
-            check=False,
-        )
+        if spawn is None:
+            result = subprocess.run(
+                [program, *args[1:]],
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            returncode, stdout = result.returncode, result.stdout
+        else:
+            with spawn([program, *args[1:]], cwd, env) as child:
+                try:
+                    stdout, _ = child.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    _kill_process_group(child)
+                    raise
+                returncode = child.returncode
     except OSError, subprocess.SubprocessError:
         return None
-    if result.returncode != 0:
+    if returncode != 0:
         return None
-    return result.stdout.strip()
+    return stdout.strip()
 
 
 def _positional_targets(argv: list[str], sub_index: int) -> list[str]:
@@ -6310,6 +6439,109 @@ GUARD_DIRS_ENV = "MAGPIE_GUARD_DIRS"
 # --------------------------------------------------------------------------- #
 
 
+def _config_cell(text: str | None, key: str) -> str | None:
+    """The value cell of the `` | `key` | value | `` row of a config text, or None."""
+    for line in (text or "").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 2 and cells[0] == f"`{key}`":
+            return cells[1]
+    return None
+
+
+def _config_slugs(cell: str | None) -> set[str]:
+    """The ``owner/name`` slugs of a cell that holds nothing else (backticked or
+    not, comma or whitespace separated), lowercased; a TODO note, an ``e.g.``
+    example or a placeholder declares nothing."""
+    tokens = [t for t in re.split(r"[\s,]+", (cell or "").replace("`", " ")) if t]
+    # Matched before lowercasing: some non-ASCII letters lowercase to ASCII.
+    if tokens and all(_REPO_SLUG.fullmatch(t) for t in tokens):
+        return {t.lower() for t in tokens}
+    return set()
+
+
+def _github_config_args(repo: str, filename: str) -> list[str]:
+    """The ``gh`` call reading ``.apache-magpie-overrides/<filename>`` on ``repo``'s default branch."""
+    return [
+        "gh",
+        "api",
+        f"repos/{repo}/contents/{OVERRIDES_DIR}/{filename}",
+        "-H",
+        "Accept: application/vnd.github.raw",
+    ]
+
+
+def _public_side(repo: str, upstreams: set[str], tracker: str, *, forks: bool = True) -> bool:
+    """The framework repository, an upstream, or (with ``forks``) a fork of one:
+    the same name under another owner, except under the tracker's own owner."""
+    if repo == FRAMEWORK_REPO or repo in upstreams:
+        return True
+    owner, name = repo.split("/", 1)
+    if not forks or owner == tracker.split("/", 1)[0]:
+        return False
+    return any(name == up.split("/", 1)[1] for up in upstreams)
+
+
+class _PrivateLookups:
+    """What :meth:`GuardContext.private_destination` shares across one dispatched command.
+
+    One deadline, set by the first lookup, bounds every lookup of every
+    segment and guard together; each answer, ``False`` included, each HEAD
+    manifest read and each GitHub manifest fetch, failed ones included, is
+    kept, so nothing is asked twice. Every ``git`` / ``gh`` child of a lookup
+    is started through :meth:`spawn`, so :meth:`expire` can kill it from the
+    thread that stopped waiting once its start has completed.
+    """
+
+    def __init__(self) -> None:
+        self.deadline: float | None = None
+        self.answers: dict[tuple[str | None, str], bool] = {}
+        self.heads: dict[str | None, str | None] = {}
+        self.manifests: dict[str, str | None] = {}
+        self._lock = threading.Lock()
+        self._children: list[subprocess.Popen[str]] = []
+        self._expired = False
+
+    def remaining(self) -> float:
+        if self.deadline is None:
+            self.deadline = time.monotonic() + PRIVATE_DESTINATION_BUDGET
+        return max(0.0, self.deadline - time.monotonic())
+
+    def spawn(self, args: list[str], cwd: str | None, env: dict[str, str] | None) -> subprocess.Popen[str]:
+        """``subprocess.Popen`` for a lookup, refused once :meth:`expire` has run.
+
+        The child starts outside the lock, so a slow start never holds up
+        :meth:`expire`; a child whose start began before it and completes
+        after it is killed here, which needs the hook process to still be running. A child
+        still starting when the hook exits, as when its ``exec`` stalls on a
+        hung mount, can outlive the hook.
+        """
+        with self._lock:
+            if self._expired:
+                raise OSError("the private-destination deadline has passed")
+        child = subprocess.Popen(
+            args,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=sys.platform != "win32",
+        )
+        with self._lock:
+            if not self._expired:
+                self._children.append(child)
+                return child
+        _kill_process_group(child)
+        raise OSError("the private-destination deadline has passed")
+
+    def expire(self) -> None:
+        """Kill every lookup child whose start has completed, with its process group, and refuse new starts."""
+        with self._lock:
+            self._expired = True
+            for child in self._children:
+                _kill_process_group(child)
+
+
 class GuardContext:
     """The API passed to every **contributed** guard — ``guard(ctx) -> str | None``.
 
@@ -6321,10 +6553,12 @@ class GuardContext:
     never imports ``agent_guard`` — so guards stay decoupled from the engine.
     """
 
-    def __init__(self, seg: Segment, cwd: str | None) -> None:
+    def __init__(self, seg: Segment, cwd: str | None, lookups: _PrivateLookups | None = None) -> None:
         self.seg = seg
         self.cwd = cwd
         self._policy: dict[str, object] | None = None
+        # Shared by every context of one dispatched command.
+        self._lookups = lookups if lookups is not None else _PrivateLookups()
 
     @property
     def argv(self) -> list[str]:
@@ -6459,23 +6693,137 @@ class GuardContext:
         repo = self.target_repo()
         if repo is None:
             return None
-        return self.run(
-            [
-                "gh",
-                "api",
-                f"repos/{repo}/contents/{OVERRIDES_DIR}/{filename}",
-                "-H",
-                "Accept: application/vnd.github.raw",
-            ]
-        )
+        return self._github_config_text(repo, filename)
+
+    def _github_config_text(self, repo: str, filename: str) -> str | None:
+        """``.apache-magpie-overrides/<filename>`` on ``repo``'s default branch, on GitHub, or None."""
+        return self.run(_github_config_args(repo, filename))
 
     def _committed_row(self, filename: str, key: str) -> str | None:
-        text = self._committed_config_text(filename)
-        for line in (text or "").splitlines():
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 2 and cells[0] == f"`{key}`":
-                return cells[1]
-        return None
+        return _config_cell(self._committed_config_text(filename), key)
+
+    def private_destination(self, repo: str) -> bool:
+        """Whether ``repo`` is the adopter's private tracker, or a private repository that tracker lists.
+
+        The one way a guard widens a rule for a private destination. A value
+        that narrows a check comes only from what the agent cannot write:
+
+        - the tracker is the single ``tracker_repo`` of the project manifest
+          committed at HEAD of the checkout at ``self.cwd``, the hook's working
+          directory (``git show``, never the working tree); with no such
+          manifest there is no tracker;
+        - the tracker's own manifest, as GitHub serves it from its default
+          branch, names itself ``tracker_repo``; its ``upstream_repo`` adds to
+          the local one, and only its ``private_repos`` lists other
+          repositories. ``repo``'s own manifest is never read, so a repository
+          cannot name itself the tracker or list itself;
+        - ``repo`` is not the framework repository, an ``upstream_repo``, or a
+          fork of one (same name under another owner) unless it sits under the
+          tracker's owner;
+        - GitHub reports ``repo``'s ``visibility`` as ``private`` (not
+          ``internal``);
+        - every manifest cell used is wholly a list of ``owner/name`` slugs.
+
+        It judges only the repository it is given. The caller establishes
+        that ``repo`` is exactly where the command acts: one explicit
+        repository, no ``GH_HOST`` / ``GH_REPO`` / ``GH_CONFIG_DIR`` in the
+        hook's environment, and nothing earlier on the line that moves the
+        command to another checkout or host.
+
+        Every lookup of one dispatched command, across its segments and
+        guards, runs before one deadline ``PRIVATE_DESTINATION_BUDGET``
+        seconds after the first, in a daemon thread. The calling thread stops
+        waiting at the deadline and itself kills every ``git`` / ``gh`` child
+        whose start has completed by then, on POSIX with the process group it
+        leads, so neither that child nor a process it started in that group
+        outlives the hook. Once the hook stops waiting, no lookup begins to
+        start another child. A child whose start was already under way then
+        and completes later is killed by the lookup that started it while the
+        hook process still runs; one still starting when the hook exits can
+        outlive the hook. The budget stays below the smallest hook timeout a shipped
+        adapter sets, so these lookups alone
+        never reach a hook timeout, which some harnesses treat as allow. Any
+        error, timeout or missing data answers False. Each answer, each HEAD
+        manifest read and each GitHub manifest fetch, failed ones included, is
+        kept for the rest of the command.
+        """
+        if not isinstance(repo, str) or not _REPO_SLUG.fullmatch(repo):
+            return False
+        # Lowercased only after the ASCII match: some non-ASCII letters
+        # (the Kelvin sign) lowercase to ASCII.
+        repo = repo.lower()
+        if repo == FRAMEWORK_REPO:
+            return False
+        lookups = self._lookups
+        key = (self.cwd, repo)
+        if key not in lookups.answers:
+            lookups.answers[key] = self._bounded_private_destination(repo)
+        return lookups.answers[key]
+
+    def _bounded_private_destination(self, repo: str) -> bool:
+        remaining = self._lookups.remaining()
+        if remaining <= 0:
+            return False
+        answer: list[bool] = []
+
+        def _lookup() -> None:
+            try:
+                answer.append(self._private_destination(repo) is True)
+            except Exception:
+                answer.append(False)
+
+        try:
+            worker = threading.Thread(target=_lookup, daemon=True)
+            worker.start()
+            worker.join(remaining)
+            if worker.is_alive():
+                # Killed here, not by the worker's own timer, which can fire
+                # only after this thread has returned and the hook has exited.
+                self._lookups.expire()
+                return False
+        except Exception:
+            self._lookups.expire()
+            return False
+        return bool(answer) and answer[0] is True
+
+    def _lookup_run(self, args: list[str]) -> str | None:
+        """``self.run`` for :meth:`private_destination`, killed at the command's deadline."""
+        remaining = self._lookups.remaining()
+        if remaining <= 0:
+            return None
+        return _run(args, cwd=self.cwd, timeout=min(GUARD_TIMEOUT, remaining), spawn=self._lookups.spawn)
+
+    def _private_destination(self, repo: str) -> bool:
+        heads = self._lookups.heads
+        if self.cwd not in heads:
+            heads[self.cwd] = self._lookup_run(["git", "show", f"HEAD:{OVERRIDES_DIR}/{PROJECT_MANIFEST}"])
+        local = heads[self.cwd]
+        if local is None:
+            return False
+        trackers = _config_slugs(_config_cell(local, "tracker_repo"))
+        if len(trackers) != 1:
+            return False
+        tracker = next(iter(trackers))
+        upstreams = _config_slugs(_config_cell(local, "upstream_repo"))
+        manifests = self._lookups.manifests
+        if tracker not in manifests:
+            manifests[tracker] = self._lookup_run(_github_config_args(tracker, PROJECT_MANIFEST))
+        text = manifests[tracker]
+        if text is None:
+            return False
+        if _config_slugs(_config_cell(text, "tracker_repo")) != {tracker}:
+            return False
+        upstreams |= _config_slugs(_config_cell(text, "upstream_repo"))
+        if repo == tracker:
+            allowed = not _public_side(repo, upstreams, tracker, forks=False)
+        else:
+            allowed = repo in _config_slugs(_config_cell(text, "private_repos")) and not _public_side(
+                repo, upstreams, tracker
+            )
+        if not allowed:
+            return False
+        visibility = self._lookup_run(["gh", "api", f"repos/{repo}", "--jq", ".visibility"])
+        return (visibility or "").strip() == "private"
 
     def committed_config_value(self, filename: str, key: str) -> str | None:
         """The first backticked value of a `` | `key` | value | `` row of the config on the target repository's default branch."""
@@ -7311,16 +7659,22 @@ def dispatch(
     if not command:
         return None
     contributed: list[tuple[Callable[[GuardContext], str | None], set[str] | None]] | None = None
+    lookups = _PrivateLookups()
     segments = split_segments(command)
     renamed = _renamed_commands(segments)
     for seg in segments:
         if seg.untokenised and not seg.override():
             word = seg.parse_head
-            subject = f"names `{word}`" if word else "contains a possible command expansion"
+            if word:
+                subject = f"names `{word}`"
+            elif _EXPANSION_RE.search(command):
+                subject = "contains a possible command expansion"
+            else:
+                subject = "may run a guarded command"
             return (
                 f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
-                "(an unbalanced quote, a trailing backslash, or a redirection bash and zsh read "
-                "differently). Simplify the quoting so the "
+                "(an unbalanced quote, a trailing backslash, or a redirection, an array or a `case` that "
+                "shells read differently). Simplify the quoting so the "
                 "guards can see what runs."
             )
         if seg.unparsed and not seg.override():
@@ -7412,7 +7766,7 @@ def dispatch(
         # Contributed guards, discovered lazily once per command.
         if contributed is None:
             contributed = discover_guards()
-        ctx = GuardContext(seg, cwd)
+        ctx = GuardContext(seg, cwd, lookups)
         for fn, triggers in contributed:
             if triggers is not None and not (triggers & kinds):
                 continue
@@ -7619,6 +7973,7 @@ from .harnesses.claude import claude_event, main  # noqa: E402
 from .harnesses.codex import codex_event, codex_main  # noqa: E402
 from .harnesses.copilot import copilot_main  # noqa: E402
 from .harnesses.freehand import freehand_main  # noqa: E402
+from .harnesses.grok import SHELL_TOOLS as GROK_SHELL_TOOLS  # noqa: E402
 from .harnesses.grok import grok_event, grok_main  # noqa: E402
 from .harnesses.junie import junie_main  # noqa: E402
 from .harnesses.kiro import kiro_main  # noqa: E402
@@ -7630,7 +7985,8 @@ def cli(argv: list[str] | None = None) -> int:
     """Route to the harness adapter named on the command line.
 
     No argument → inspect the parsed ``PreToolUse`` payload shape: Grok's
-    camelCase ``toolName`` / ``toolInput`` routes to :func:`grok_event`;
+    camelCase ``toolName`` of a shell tool (``run_terminal_command``, ``monitor``)
+    routes to :func:`grok_event`;
     Claude Code's snake_case ``tool_name`` / ``tool_input`` routes to
     :func:`claude_event`, unless the event also carries Codex's ``turn_id`` and
     ``model``, which routes it to the Codex handler (no ``ask``).
@@ -7673,7 +8029,7 @@ def cli(argv: list[str] | None = None) -> int:
             event = json.load(sys.stdin)
         except json.JSONDecodeError, ValueError:
             return ALLOW_EXIT
-        if isinstance(event, dict) and event.get("toolName") == "run_terminal_command":
+        if isinstance(event, dict) and event.get("toolName") in GROK_SHELL_TOOLS:
             return grok_event(event)
         # Codex runs the shared plugin hook without --codex and ignores `ask`; only it sends both fields.
         if isinstance(event, dict) and "turn_id" in event and "model" in event:
