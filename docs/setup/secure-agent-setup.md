@@ -775,6 +775,8 @@ The full block below is the two merged, annotated.
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
       "Read(~/.config/git/credentials)",        // the same store's second default file
       "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Read(~/.npmrc)", "Read(~/.pypirc)",      // npm and PyPI upload tokens
+      "Read(~/.codex/auth.json)", "Read(~/.claude/.credentials.json)", "Read(~/.config/goose/secrets.yaml)",  // other harnesses' sign-ins and keys
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session

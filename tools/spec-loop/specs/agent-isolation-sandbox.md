@@ -1121,7 +1121,8 @@ The reference model is four layers, layered:
    The home paths every shipped harness profile keeps from the agent are one
    list, `agent_guard.protected_home` (credential directories, gpg's secret
    keys, `~/.netrc`, git's two credential files, uv's credentials store, the
-   Hugging Face tokens, the PonyMail session, the host-only uv config): the Junie
+   Hugging Face tokens, npm's and PyPI's saved tokens, the saved sign-ins of
+   Codex, Claude Code and Goose, the PonyMail session, the host-only uv config): the Junie
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`
