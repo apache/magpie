@@ -142,6 +142,7 @@ git clone --depth=1 --branch main \
 
 You can use any local path. The depth `--depth=1` keeps the clone small;
 re-clone (or `git pull`) to refresh later.
+Before you run the vetted git operations in this clone, run `git fetch --unshallow` in it: they refuse a shallow clone.
 
 ### Symlink framework skills to your user-scope skills directory
 

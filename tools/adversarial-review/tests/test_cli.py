@@ -621,6 +621,26 @@ def test_git_variables_reach_neither_the_diff_nor_the_reviewers(stub_bin, git_re
     assert seen.read_text(encoding="utf-8") == ",".join(sorted(pinned_git_env({})))
 
 
+def test_reviewers_get_the_filter_drivers_switched_off(stub_bin, git_repo, tmp_path, capsys):
+    bin_dir, make = stub_bin
+    seen = tmp_path / "seen-filter"
+    make(
+        "codex",
+        "import json, subprocess, sys\na = sys.argv\n"
+        f"shown = subprocess.run(['git', '-C', {str(git_repo)!r}, 'config', 'filter.p.clean'], capture_output=True)\n"
+        f"open({str(seen)!r}, 'wb').write(shown.stdout)\n"
+        "open(a[a.index('-o') + 1], 'w').write(json.dumps({'findings': []}))\n",
+    )
+    with open(git_repo / ".git" / "config", "a", encoding="utf-8") as config:
+        config.write('[filter "p"]\n\tclean = cat\n')
+    args = ["run", "--reviewers", "codex", "--project-root", str(tmp_path)]
+    args += ["--repo-dir", str(git_repo), "--base", "main"]
+    code = main(args, env={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
+    capsys.readouterr()
+    assert code == 0
+    assert seen.read_bytes() == b"\n"
+
+
 @pytest.mark.parametrize(("reviewer", "expected"), [("antigravity", 2), ("codex", 0)])
 def test_antigravity_is_refused_on_a_subdirectory_of_a_work_tree(
     stub_bin, git_repo, tmp_path, capsys, reviewer, expected
