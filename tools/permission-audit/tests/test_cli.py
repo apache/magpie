@@ -24,6 +24,11 @@ import pytest
 from permission_audit.cli import main
 
 
+@pytest.fixture(autouse=True)
+def _home(tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 def _write_settings(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -123,6 +128,35 @@ def test_apply_add_and_remove(tmp_path, capsys):
     assert rc == 0
     final = json.loads(p.read_text())["permissions"]["allow"]
     assert final == ["Bash(lychee *)"]
+
+
+def test_apply_reports_a_home_that_cannot_be_written(tmp_path, capsys, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".claude").write_text("")
+    monkeypatch.setenv("HOME", str(home))
+    p = tmp_path / "settings.local.json"
+    _write_settings(p, {"permissions": {"allow": []}})
+    assert main(["apply", str(p), "--add", "Bash(lychee *)"]) == 2
+    assert ".claude" in capsys.readouterr().err
+    assert json.loads(p.read_text()) == {"permissions": {"allow": []}}
+
+
+@pytest.mark.parametrize("linked", ["file", "directory"])
+def test_apply_refuses_a_link(tmp_path, capsys, linked):
+    real = tmp_path / "real"
+    real.mkdir()
+    target = real / "settings.local.json"
+    _write_settings(target, {"permissions": {"allow": []}})
+    if linked == "file":
+        p = tmp_path / "settings.local.json"
+        p.symlink_to(target)
+    else:
+        (tmp_path / "link").symlink_to(real)
+        p = tmp_path / "link" / "settings.local.json"
+    assert main(["apply", str(p), "--add", "Bash(lychee *)"]) == 2
+    assert "symbolic link" in capsys.readouterr().err
+    assert json.loads(target.read_text()) == {"permissions": {"allow": []}}
 
 
 def test_apply_with_no_changes_returns_2(tmp_path):

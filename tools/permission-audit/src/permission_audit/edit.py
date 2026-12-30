@@ -28,9 +28,12 @@ silently clobber each other. The edit path is:
    any change a competing writer landed between our audit pass and
    our edit pass).
 3. Mutate `permissions.allow[]` in place.
-4. Write to a new, randomly named file in the same directory, with the
-   target's mode.
-5. `os.replace(tmp, target)` — atomic on the same filesystem.
+4. Write to a new file, with the target's mode, in a private directory
+   under `~/.claude`. Not next to the target: the project's `.claude/` is
+   writable inside the agent sandbox, and a command there could open the
+   new file before the rename and keep writing to it afterwards.
+5. `os.replace(tmp, target)` — atomic on the same filesystem. On another
+   filesystem the locked target is rewritten in place instead.
 6. Release the lock.
 
 A settings file that is a symbolic link is refused: the edit would
@@ -48,6 +51,7 @@ The function preserves every other key in the file verbatim
 is touched. Top-level keys are written in their original order.
 """
 
+import errno
 import fcntl
 import json
 import os
@@ -214,17 +218,22 @@ def apply_changes(
             if not added and not removed:
                 return EditOutcome(added=[], removed=[], file_was_created=file_was_created)
 
-            # mkstemp opens a new file only, so nothing already in the
-            # directory is written through.
-            tmp_fd, tmp_name = tempfile.mkstemp(dir=settings_path.parent, prefix=f"{settings_path.name}.")
-            try:
-                with os.fdopen(tmp_fd, "w", encoding="utf-8") as tmp:
-                    os.fchmod(tmp.fileno(), stat.S_IMODE(os.fstat(fh.fileno()).st_mode))
-                    tmp.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-                os.replace(tmp_name, settings_path)
-            except BaseException:
-                Path(tmp_name).unlink(missing_ok=True)
-                raise
+            text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+            stage_parent = Path.home() / ".claude"
+            stage_parent.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=stage_parent, prefix=".settings-stage.") as stage:
+                staged = Path(stage) / settings_path.name
+                staged.write_text(text, encoding="utf-8")
+                staged.chmod(stat.S_IMODE(os.fstat(fh.fileno()).st_mode))
+                try:
+                    os.replace(staged, settings_path)
+                except OSError as e:
+                    if e.errno != errno.EXDEV:
+                        raise
+                    fh.seek(0)
+                    fh.write(text)
+                    fh.truncate()
+                    fh.flush()
 
             return EditOutcome(added=added, removed=removed, file_was_created=file_was_created)
         finally:

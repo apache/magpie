@@ -55,6 +55,8 @@ def _run(
     cwd: Path, args: list | None = None, extra_env: dict | None = None
 ) -> subprocess.CompletedProcess:
     env = os.environ.copy()
+    # The script stages its output under ~/.claude: never the real one.
+    env["HOME"] = str(cwd.parent / "home-of-the-tests")
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
@@ -1074,6 +1076,97 @@ def _fake_bin_failing_mv(tmp_path: Path) -> Path:
     )
     mv.chmod(0o755)
     return fake_bin
+
+
+class TestStaging:
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_a_link_put_in_place_during_the_run_is_not_read(
+        self, tmp_path: Path, dry_run: bool
+    ) -> None:
+        """A `cat` that swaps the file for a link just before the read, and `jq` just after."""
+        repo = _make_git_repo(tmp_path)
+        settings = _seed_settings(repo)
+        other = tmp_path / "other.json"
+        other.write_text('{"other": "PRIVATE"}')
+        fake_bin = tmp_path / "swapping_bin"
+        fake_bin.mkdir()
+        for name in ("cat", "jq", "stat"):
+            tool = fake_bin / name
+            real = shutil.which(name)
+            tool.write_text(
+                f'#!/bin/sh\nln -sf "{other}" "{settings}"\nexec "{real}" "$@"\n'
+            )
+            tool.chmod(0o755)
+        result = _run(
+            repo,
+            ["--dry-run"] if dry_run else [],
+            extra_env={"PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"},
+        )
+        assert result.returncode == 0
+        assert "PRIVATE" not in result.stdout + result.stderr
+        assert settings.is_symlink()
+        assert json.loads(other.read_text()) == {"other": "PRIVATE"}
+
+    def test_a_dry_run_shows_the_change(self, tmp_path: Path) -> None:
+        repo = _make_git_repo(tmp_path)
+        _seed_settings(repo)
+        result = _run(repo, ["--dry-run"])
+        assert "would update" in result.stderr
+        assert any(
+            line.startswith("+") and str(repo) in line
+            for line in result.stderr.splitlines()
+        )
+
+    def test_an_unchanged_file_needs_no_staging(self, tmp_path: Path) -> None:
+        repo = _make_git_repo(tmp_path)
+        env = {"HOME": str(tmp_path / "home")}
+        assert "updated" in _run(repo, extra_env=env).stderr
+        claude = tmp_path / "home" / ".claude"
+        claude.rmdir()
+        claude.write_text("")
+        result = _run(repo, extra_env=env)
+        assert result.returncode == 0
+        assert "could not write" not in result.stderr
+
+    def test_the_new_file_is_staged_outside_the_project(self, tmp_path: Path) -> None:
+        repo = _make_git_repo(tmp_path)
+        _seed_settings(repo)
+        home = tmp_path / "home"
+        fake_bin = tmp_path / "logging_mv_bin"
+        fake_bin.mkdir()
+        log = tmp_path / "mv.log"
+        mv = fake_bin / "mv"
+        real = shutil.which("mv")
+        mv.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{log}"\nexec "{real}" "$@"\n'
+        )
+        mv.chmod(0o755)
+        result = _run(
+            repo,
+            extra_env={
+                "HOME": str(home),
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+            },
+        )
+        assert result.returncode == 0
+        assert "updated" in result.stderr
+        assert Path(log.read_text().strip()).is_relative_to(home / ".claude")
+        assert list((home / ".claude").iterdir()) == []
+        assert (repo / ".claude" / "settings.local.json").stat().st_mode & 0o777 == 0o600
+
+    def test_an_unwritable_home_leaves_the_file_untouched(self, tmp_path: Path) -> None:
+        repo = _make_git_repo(tmp_path)
+        settings = _seed_settings(repo)
+        original = settings.read_text()
+        home = tmp_path / "home"
+        home.mkdir()
+        # a file where the directory should be: refused for root too
+        (home / ".claude").write_text("")
+        result = _run(repo, extra_env={"HOME": str(home)})
+        assert result.returncode == 0
+        assert "run this script from a terminal" in result.stderr
+        assert settings.read_text() == original
+        assert [p.name for p in (repo / ".claude").iterdir()] == ["settings.local.json"]
 
 
 class TestReplaceFails:
