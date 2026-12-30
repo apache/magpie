@@ -520,6 +520,11 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    `repo-file` and `repo-file-text`; `security-issue-triage` gains
    `issue-triage-replies` and `cr-path-commits`, the existing path-history read
    rather than a duplicate.
+   Keeping an unused CVE ID for the next issue adds no operation, only grants:
+   the ledger lookup for `security-cve-allocate`, `-deduplicate`, `-invalidate`
+   and `-sync`; `issue-comments-contain` and `issue-comment` for
+   `security-cve-allocate`; `body-field-set` for `-deduplicate` and
+   `-invalidate`; and `issue-remove-label` for `-deduplicate`.
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They
