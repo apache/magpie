@@ -51,4 +51,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | `c0abd5c2` (feat/backport-sync-skill) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `92f1c901` (feat/backport-sync-skill) | `opus[1m]` | 1 | pass |  |
