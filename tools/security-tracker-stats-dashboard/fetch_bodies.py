@@ -96,7 +96,7 @@ def main():
 
     # Resume support
     cache = {}
-    if os.path.exists(out):
+    if os.path.lexists(out):
         cache = read_numbered(out)
         print(f"resume: {len(cache)} cached")
 

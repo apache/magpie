@@ -156,7 +156,7 @@ def propose(args: argparse.Namespace) -> dict[str, Any]:
     familiarity: dict[str, set[str]] = {}
     skipped = 0
     for index, path in enumerate(paths):
-        if not model.READABLE_PATH.fullmatch(path):
+        if not model.readable_path(path):
             skipped += 1
             continue
         commits = saved / _path_name(index)

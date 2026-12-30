@@ -101,10 +101,12 @@ def _run_script(name: str, cache: pathlib.Path) -> subprocess.CompletedProcess:
 RESUMED = [("fetch_bodies.py", "issue_extra.json"), ("fetch_prs.py", "prs.json")]
 
 
+@pytest.mark.parametrize("target_exists", [True, False])
 @pytest.mark.parametrize(("script", "resumed"), RESUMED)
-def test_a_resumed_file_that_is_a_link_stops_the_run(tmp_path, script, resumed):
+def test_a_resumed_file_that_is_a_link_stops_the_run(tmp_path, script, resumed, target_exists):
     other = tmp_path / "other.json"
-    other.write_text('{"name": "value"}')
+    if target_exists:
+        other.write_text('{"name": "value"}')
     cache = tmp_path / "cache"
     cache.mkdir()
     (cache / "issues.json").write_text("[]")

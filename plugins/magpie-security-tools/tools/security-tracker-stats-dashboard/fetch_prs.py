@@ -82,7 +82,7 @@ print(f"unique {UPSTREAM} PRs to fetch: {len(all_prs)}")
 
 # Resume support
 cache = {}
-if os.path.exists(OUT):
+if os.path.lexists(OUT):
     cache = read_numbered(OUT)
     print(f"resume: {len(cache)} cached")
 

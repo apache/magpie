@@ -215,7 +215,7 @@ else:
 prs_cache = {}
 if UPSTREAM_REPO:
     prs_path = f"{ROOT}/prs.json"
-    if os.path.exists(prs_path):
+    if os.path.lexists(prs_path):
         prs_cache = read_numbered(prs_path)
 
 NOW = dt.datetime.now(dt.UTC)
