@@ -133,6 +133,7 @@ capability:resolve:
           - 'plugins/magpie-issue/skills/deduplicate/**'
           - 'plugins/magpie-release-management/skills/announce-draft/**'
           - 'plugins/magpie-release-management/skills/archive-sweep/**'
+          - 'plugins/magpie-release-management/skills/backport-sync/**'
           - 'plugins/magpie-release-management/skills/keys-sync/**'
           - 'plugins/magpie-release-management/skills/prepare/**'
           - 'plugins/magpie-release-management/skills/promote/**'
@@ -147,6 +148,7 @@ capability:resolve:
           - 'tools/skill-evals/evals/issue-deduplicate/**'
           - 'tools/skill-evals/evals/release-announce-draft/**'
           - 'tools/skill-evals/evals/release-archive-sweep/**'
+          - 'tools/skill-evals/evals/release-backport-sync/**'
           - 'tools/skill-evals/evals/release-keys-sync/**'
           - 'tools/skill-evals/evals/release-prepare/**'
           - 'tools/skill-evals/evals/release-promote/**'
@@ -373,6 +375,7 @@ family:release-management:
           - 'tools/skill-evals/evals/release-announce-draft/**'
           - 'tools/skill-evals/evals/release-archive-sweep/**'
           - 'tools/skill-evals/evals/release-audit-report/**'
+          - 'tools/skill-evals/evals/release-backport-sync/**'
           - 'tools/skill-evals/evals/release-keys-sync/**'
           - 'tools/skill-evals/evals/release-prepare/**'
           - 'tools/skill-evals/evals/release-promote/**'
@@ -576,6 +579,7 @@ contract:sbom-pipeline:
           - any-glob-to-any-file:
               - 'tools/sbom-pipeline/**'
               - 'tools/sbom-pipeline-gradle/**'
+              - 'tools/sbom-pipeline-python/**'
 
 contract:scan-format:
   - any:

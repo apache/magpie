@@ -335,7 +335,7 @@ and adds only what `normalize` has to fill in.
 | `maven`  | planned | `org.cyclonedx:cyclonedx-maven-plugin`                         | Many ASF projects already inherit this one from the ASF parent POM.        |
 | [`gradle`](../sbom-pipeline-gradle/) | available | `org.cyclonedx.bom` Gradle plugin | Start with the producing project's `cyclonedxDirectBom` and check each published variant. |
 | `js`     | planned | `@cyclonedx/cyclonedx-npm`, `@cyclonedx/yarn-plugin-cyclonedx` | One adapter for npm, Yarn and pnpm; they share the `npm` package-URL type. |
-| `python` | planned | `cyclonedx-py`                                                 | The SBOM goes into the wheel's `.dist-info/sboms/` (PEP 770).              |
+| `python` | shipping ([`tools/sbom-pipeline-python/`](../sbom-pipeline-python/README.md)) | `cyclonedx-py` | The SBOM goes into the wheel's `.dist-info/sboms/` (PEP 770). |
 | `go`     | planned | `cyclonedx-gomod`                                              |                                                                            |
 | `rust`   | planned | `cargo-cyclonedx`                                              |                                                                            |
 

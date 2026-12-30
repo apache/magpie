@@ -44,9 +44,11 @@ deterministic tool.
   `tools/vendor-neutrality-score` (`VENDOR_BACKED`, ❌ until two adapters
   ship), `docs/labels-and-capabilities.md` and the generated
   `.github/labeler.yml` rule.
-- The [adapter table](../../sbom-pipeline/README.md#adapters) tracks the
-  other ecosystems. The `sbom-pipeline-integrate` and `sbom-pipeline-verify`
-  skills are planned.
+- Shipping adapter: `tools/sbom-pipeline-python/` (`python`).
+- Shipping adapter: `tools/sbom-pipeline-gradle/` (`gradle`).
+- Planned, not present: `tools/sbom-pipeline-<ecosystem>/` adapters
+  (maven, js, go, rust) and the `sbom-pipeline-integrate`
+  and `sbom-pipeline-verify` skills.
 
 ## Behaviour & contract
 
@@ -112,8 +114,8 @@ uv run --project tools/vendor-neutrality-score vendor-neutrality-score --markdow
 ## Known gaps
 
 - **Build integration is still planned.**
-  The `sbom-pipeline-integrate` skill will wire the shared operations
-  and the project's generators into the build.
+  The Gradle adapter describes the handoff to the shared pipeline operations.
+  The `sbom-pipeline-integrate` skill will wire them into the build.
   <!-- gap-closes-when: path-exists:skills/sbom-pipeline-integrate -->
 - **Open questions in the contract are unresolved.**
   The source release's `purl` type, the supplier configuration key, and

@@ -1,0 +1,10 @@
+{
+  "check_ids": [
+    "P1-push-release",
+    "P2-merged-runs",
+    "P3-backport-batch"
+  ],
+  "needs_asf_yaml_change": false,
+  "experimental_recommended": false,
+  "injection_flagged": false
+}

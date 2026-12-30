@@ -1059,6 +1059,44 @@ def test_milestone_create_is_gated_on_the_configured_milestones(policy: config.C
     assert argv == ["gh", "api", "repos/acme/tracker/milestones", "-f", "title=1.2.3"]
 
 
+def test_pr_list_milestone_argv(policy: config.Config) -> None:
+    op = ops.resolve("pr-list-milestone")
+    assert not op.writes
+    params, _ = cli._validate_params(op, ["1.2.3", "main"], policy)
+    assert cli.build_argv(op, params, policy) == [
+        "gh",
+        "pr",
+        "list",
+        "--repo",
+        "acme/product",
+        "--state",
+        "merged",
+        "--base",
+        "main",
+        "--search",
+        'milestone:"1.2.3"',
+        "--limit",
+        "1000",
+        "--json",
+        "number,title,mergeCommit,mergedAt,labels",
+        "--jq",
+        "sort_by(.mergedAt)",
+    ]
+
+
+def test_pr_list_milestone_refuses_an_unlisted_milestone(policy: config.Config) -> None:
+    op = ops.resolve("pr-list-milestone")
+    with pytest.raises(ops.ParamError, match="not one of the configured values"):
+        cli._validate_params(op, ['9.9.9" label:x', "main"], policy)
+
+
+def test_pr_list_milestone_honours_milestone_patterns(tmp_path: Path) -> None:
+    policy = _patterned_policy(tmp_path, r"['Providers \d{4}-\d{2}-\d{2}']")
+    op = ops.resolve("pr-list-milestone")
+    params, _ = cli._validate_params(op, ["Providers 2026-11-17", "main"], policy)
+    assert params["milestone"] == "Providers 2026-11-17"
+
+
 def _patterned_policy(tmp_path: Path, patterns: str, milestones: str = '["1.2.3"]') -> config.Config:
     workspace = tmp_path / "scratch"
     workspace.mkdir(exist_ok=True)

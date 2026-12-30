@@ -105,7 +105,7 @@ git -C <scratch>/<name> checkout <base>
    Then write the brief into it with the file-writing tool, and `chmod 600` it.
    Never the session scratch directory: another session's sandbox cannot read it.
    Show the brief inline as well, so the user can copy it and compare it with what the receiver shows.
-   Magpie's shipped sandbox profiles let Claude Code, Pi and Goose read and write `~/.cache/`, and Antigravity write it;
+   Magpie's shipped sandbox profiles let Claude Code, Pi and Goose read and write `~/.cache/`, and Antigravity write its `apache-magpie/handoff/` folder;
    where the sandbox refuses the write (Codex's `workspace-write` profile keeps `~/.cache/` outside its writable roots), the user saves the inline copy at that path.
 2. With no clone of the target repository yet, the user runs, in their own terminal and in a directory they choose:
    `cd ~/code && gh repo fork <target-repo> --clone`,
