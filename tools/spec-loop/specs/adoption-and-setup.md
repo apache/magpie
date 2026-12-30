@@ -1368,7 +1368,7 @@ committed version with drift detection.
     part of `vetted-op-read host-probes` first, which compares each checkout with
     `apache/comdev` `main` without a prompt (#3148). The operator runs the
     `comdev-mcp-check` tool (shipped in `magpie-security-tools`, run with
-    `uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
+    `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check`) in their own
     terminal only to refresh a checkout that `differs`, or when an older
     vetted-ops refuses `host-probes`; it reads only `~/.claude.json`
     (#2199, #2202, #2765;

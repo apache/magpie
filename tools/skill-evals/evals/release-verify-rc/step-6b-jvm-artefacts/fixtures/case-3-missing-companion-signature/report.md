@@ -49,6 +49,6 @@ printed:
     "foo-core-1.0.0-sources.jar: missing .asc signature file (foo-core-1.0.0-sources.jar.asc)"
   ],
   "observations": [],
-  "paste_recipe": "uvx --from ~/.claude/magpie/security-tools/maven-artifact-verify \\\n  maven-artifact-verify \"dist/dev/foo/1.0.0-rc1\" --digests sha512\n# without uv, with the same arguments, from your own checkout of the framework:\n# python3 tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...\n\n# Companion signatures (same KEYS flow as Step 2):\ngpg --verify \"foo-core-1.0.0-javadoc.jar.asc\" \"foo-core-1.0.0-javadoc.jar\""
+  "paste_recipe": "UV_CACHE_DIR="$HOME/.local/share/apache-magpie/maven-artifact-verify/uv-cache" uvx --from ~/.claude/magpie/security-tools/maven-artifact-verify \\\n  maven-artifact-verify \"dist/dev/foo/1.0.0-rc1\" --digests sha512\n# without uv, with the same arguments, from your own checkout of the framework:\n# python3 tools/maven-artifact-verify/src/maven_artifact_verify/__init__.py ...\n\n# Companion signatures (same KEYS flow as Step 2):\ngpg --verify \"foo-core-1.0.0-javadoc.jar.asc\" \"foo-core-1.0.0-javadoc.jar\""
 }
 ```
