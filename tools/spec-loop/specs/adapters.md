@@ -432,6 +432,13 @@ by swapping the adapter, not the skill.
   REST recipes against `$FORGEJO_HOST/api/v1/` with
   `Authorization: token $TEA_TOKEN`, and the `change-request` `land` verb
   resolves to `tea pr merge`.
+  `pr-reads.md` implements `list_open(filter)` over paginated upstream PRs,
+  with author, label/component, age, direct review request and staleness filters.
+  `status(id)` reads every page of combined commit statuses for the current
+  head and rechecks that head before returning.
+  Only a successful empty read yields `checks: none`.
+  A failed read or head change stops the recipe, and `mergeable: false`
+  alone leaves conflict status unknown.
   The project board is documented as unsupported / no-op, since
   Forgejo/Gitea expose no REST card/column management.
   There is no local package and no test suite.
