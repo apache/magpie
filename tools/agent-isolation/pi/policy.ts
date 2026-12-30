@@ -209,18 +209,43 @@ export class Policy {
 			if (reason) return reason;
 		}
 		const other = otherSpelling(target);
-		if (!other) return null;
-		return `${visible(target)} is ambiguous: Pi may open ${visible(other)} instead, which exists under a similar name; use the exact name of the file you mean, or a name that differs in more than a space, quote or accent`;
+		if (other) {
+			return `${visible(target)} is ambiguous: Pi may open ${visible(other)} instead, which exists under a similar name; use the exact name of the file you mean, or a name that differs in more than a space, quote or accent`;
+		}
+		const [place, second] = access === "write" ? this.outsidePlaces(path, target, cwd) : [];
+		if (second === undefined) return null;
+		return `${visible(target)} is ambiguous: depending on how Pi spells it, the write goes to ${visible(place)} or to ${visible(second)}; use the exact name of the folder you mean`;
 	}
 
 	/** The path outside the working folder that a write to `target` may reach, or null. */
 	outsideTarget(path: string, target: string, cwd: string): string | null {
-		if (this.outsideWorkspace(path, cwd) || this.outsideWorkspace(target, cwd)) return target;
+		return this.outsidePlaces(path, target, cwd)[0] ?? null;
+	}
+
+	/**
+	 * The places outside the working folder that a write to `target` may reach,
+	 * links followed, one for each spelling that leads somewhere else. The user
+	 * can approve only one, so more than one is refused. `target` itself counts
+	 * when a spelling passes through another folder than the existing one it names.
+	 */
+	private outsidePlaces(path: string, target: string, cwd: string): string[] {
+		const places = new Map<string, string>();
+		const add = (place: string) => {
+			const name = anySpelling(place);
+			if (!places.has(name)) places.set(name, place);
+		};
+		const named = candidates(target, cwd).at(-1) ?? target;
+		if (this.outsideWorkspace(path, cwd) || this.outsideWorkspace(target, cwd)) add(named);
 		// Only the part below the working folder is respelled, so a quote or an
 		// accent in the folder's own name does not make every write an outside one.
 		const root = candidates(cwd, cwd).find((r) => target.startsWith(`${r}${sep}`)) ?? "";
-		const outside = [plainSpaces(target), ...spellings(target, root)].find((s) => this.outsideWorkspace(s, cwd));
-		return outside === undefined ? null : (candidates(outside, cwd).at(-1) ?? outside);
+		for (const spelling of [plainSpaces(target), ...spellings(target, root)]) {
+			if (places.size === 0 && !this.outsideWorkspace(spelling, cwd)) continue;
+			const place = candidates(spelling, cwd).at(-1) ?? spelling;
+			if (otherFolder(target, spelling)) return [named, place];
+			if (this.outsideWorkspace(spelling, cwd)) add(place);
+		}
+		return [...places.values()];
 	}
 
 	/** Whether `path`, or the target a link in it leads to, is `base` or inside it. */
@@ -334,6 +359,23 @@ export function spellings(path: string, fixed = ""): string[] {
 	return [...new Set(all)].map((name) => fixed + name);
 }
 
+/** `path` in one form that all its spellings share, to tell another spelling from another place. */
+function anySpelling(path: string): string {
+	return plainSpaces(path).normalize("NFC").replace(/\u2019/g, "'");
+}
+
+/** Whether `path` and another spelling of it pass through two folders that both exist and are not the same one. */
+function otherFolder(path: string, spelling: string): boolean {
+	const [ours, theirs] = [path.split(sep), spelling.split(sep)];
+	for (let i = 1; i < ours.length - 1; i++) {
+		if (ours[i] === theirs[i]) continue;
+		const [a, b] = [ours, theirs].map((parts) => parts.slice(0, i + 1).join(sep));
+		if (!isEntry(a) || !isEntry(b)) return false; // only one of them can be the folder meant
+		if (!existsSync(a) || !existsSync(b) || !sameFile(a, b)) return true; // a dangling link is no folder yet
+	}
+	return false;
+}
+
 /** The existing entry Pi may open instead of `path`, or null. */
 function otherSpelling(path: string): string | null {
 	const plain = plainSpaces(path);
@@ -351,9 +393,9 @@ function isEntry(path: string): boolean {
 }
 
 /** `path` with the characters that look like others, or like nothing, written as escapes. */
-function visible(path: string): string {
+export function visible(path: string): string {
 	return path.replace(
-		/[\u0000-\u001f\u007f-\u00a0\u0300-\u036f\u2000-\u200f\u2019\u2028-\u202f\u205f\u3000]/g,
+		/[\u0000-\u001f\u007f-\u00a0\u0300-\u036f\u2000-\u200f\u2019\u2028-\u202f\u205f-\u206f\u3000\u00ad\u061c\ufeff]/g,
 		(ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
 	);
 }
