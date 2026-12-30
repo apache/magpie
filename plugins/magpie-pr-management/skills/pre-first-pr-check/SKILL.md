@@ -164,7 +164,7 @@ Your part is the judgement the commands hand you: imperative mood, whether a com
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `base:<ref>` | merge base of `HEAD` and `origin/<default-branch>` | Git ref to diff against |
+| `base:<ref>` | merge base of `HEAD` and the local default branch’s upstream (fallback `origin/<default-branch>`) | Git ref to diff against |
 | `path:<glob>` | (all files) | Restrict the check to files matching the glob |
 
 Arguments are optional. The skill resolves defaults from `git` state and from

@@ -147,7 +147,15 @@ class Branch:
 
 def collect(repo: Path, *, base: str | None, default_branch: str, path_glob: str | None) -> Branch:
     if base is None:
-        base = git(repo, "merge-base", "HEAD", f"origin/{default_branch}").strip()
+        # The topic branch may track the contributor's fork, even after publication.
+        upstream = (
+            git_bytes(
+                repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{default_branch}@{{upstream}}"
+            )
+            .decode("ascii")
+            .strip()
+        )
+        base = git(repo, "merge-base", "HEAD", upstream or f"origin/{default_branch}").strip()
     spec = ["--", path_glob] if path_glob else []
     files: list[tuple[str, str]] = []
     for line in git(repo, "diff", "--name-status", "--no-renames", f"{base}..HEAD", *spec).splitlines():

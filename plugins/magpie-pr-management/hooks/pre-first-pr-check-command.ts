@@ -122,9 +122,13 @@ export async function handlePreFirstPrCheckCommand(
   runGit: (args: string[]) => Promise<string>,
   readFile: (path: string) => Promise<string>
 ): Promise<{ text: string }> {
+  // The published topic branch can track a fork whose main is behind the project.
+  const upstream = await runGit(['rev-parse', '--verify', '--quiet', '--end-of-options', 'main@{upstream}'])
+    .catch(() => '');
+  const base = upstream.trim() || 'origin/main';
   let addedPaths: string[] = [];
   try {
-    const out = await runGit(['diff', '--name-only', '--diff-filter=A', 'origin/main...HEAD']);
+    const out = await runGit(['diff', '--name-only', '--diff-filter=A', `${base}...HEAD`]);
     addedPaths = out
       .split(/\r?\n/)
       .map((s) => s.trim())
@@ -145,7 +149,7 @@ export async function handlePreFirstPrCheckCommand(
 
   let commitMessages: string[] = [];
   try {
-    const logOut = await runGit(['log', '--format=%B---MAGPIE-COMMIT-SEP---', 'origin/main..HEAD']);
+    const logOut = await runGit(['log', '--format=%B---MAGPIE-COMMIT-SEP---', `${base}..HEAD`]);
     commitMessages = logOut
       .split('---MAGPIE-COMMIT-SEP---')
       .map((s) => s.trim())
@@ -156,7 +160,7 @@ export async function handlePreFirstPrCheckCommand(
 
   let addedLines: string[] = [];
   try {
-    const diffOut = await runGit(['diff', 'origin/main...HEAD']);
+    const diffOut = await runGit(['diff', `${base}...HEAD`]);
     addedLines = diffOut
       .split(/\r?\n/)
       .filter((l) => l.startsWith('+') && !l.startsWith('+++'));

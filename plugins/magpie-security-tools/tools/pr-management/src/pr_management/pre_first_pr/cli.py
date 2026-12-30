@@ -48,7 +48,11 @@ def add_parsers(sub: Any) -> None:
     cmd = parser.add_subparsers(dest="command", required=True)
     chk = cmd.add_parser("check", help="Steps 1-2: read the branch, run categories A-D")
     chk.add_argument("--repo-dir", type=Path, default=Path.cwd(), help="the contributor's checkout")
-    chk.add_argument("--base", default=None, help="the ref to diff against (default: merge base with origin)")
+    chk.add_argument(
+        "--base",
+        default=None,
+        help="diff against this ref (default: merge base with the default branch's upstream or origin/<default-branch>)",
+    )
     chk.add_argument("--path", default=None, help="restrict to files matching this pathspec")
     chk.add_argument("--out", type=Path, default=None, help="also write the result here, for `report`")
     rep = cmd.add_parser("report", help="Step 3: merge the agent's judgement and render the report")

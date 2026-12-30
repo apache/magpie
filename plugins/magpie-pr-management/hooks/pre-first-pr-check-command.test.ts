@@ -58,12 +58,32 @@ describe('pre-first-pr-check-command', () => {
     assertEqual(good.status, 'PASS');
   });
 
+  test('all checklist comparisons use the upstream of main or fall back to origin/main', async () => {
+    for (const upstream of ['a'.repeat(40), '']) {
+      const ranges: string[] = [];
+      await handlePreFirstPrCheckCommand(
+        async (args) => {
+          if (args[0] === 'rev-parse') {
+            assertOk(args.includes('main@{upstream}'));
+            return upstream + '\n';
+          }
+          ranges.push(args[args.length - 1] ?? '');
+          return '';
+        },
+        async () => ''
+      );
+      const base = upstream || 'origin/main';
+      assertEqual(ranges.join(' '), `${base}...HEAD ${base}..HEAD ${base}...HEAD`);
+    }
+  });
+
   test('checkUnresolvedPlaceholders and handlePreFirstPrCheckCommand format checklist', async () => {
     const warn = checkUnresolvedPlaceholders(['+<upstream>']);
     assertEqual(warn.status, 'WARN');
 
     const res = await handlePreFirstPrCheckCommand(
       async (args) => {
+        if (args[0] === 'rev-parse') return '';
         if (args[0] === 'diff' && args.includes('--name-only')) return 'new.ts\n';
         if (args[0] === 'log') return 'feat: add\n\nGenerated-by: Antigravity---MAGPIE-COMMIT-SEP---';
         return '+// SPDX-License-Identifier: Apache-2.0\n';

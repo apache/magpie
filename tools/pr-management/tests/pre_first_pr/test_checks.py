@@ -70,6 +70,36 @@ def test_nothing_ahead_of_base(repo: Path) -> None:
     assert run(repo)["nothing_to_check"]
 
 
+@pytest.mark.parametrize("default", ["main", "trunk"])
+def test_fork_uses_default_branch_upstream(repo: Path, default: str) -> None:
+    if default != "main":
+        _git(repo, "branch", "-m", default)
+    for remote in ("origin", "project"):
+        _git(repo, "remote", "add", remote, ".")
+    _git(repo, "update-ref", f"refs/remotes/origin/{default}", "HEAD")
+    commit(repo, {"upstream.md": HEADER}, "Add upstream file")
+    _git(repo, "update-ref", f"refs/remotes/project/{default}", "HEAD")
+    _git(repo, "branch", "--set-upstream-to", f"project/{default}")
+    _git(repo, "switch", "-c", "topic")
+    commit(repo, {"topic.md": HEADER}, "Add topic file")
+    _git(repo, "update-ref", "refs/remotes/origin/topic", "HEAD")
+    _git(repo, "branch", "--set-upstream-to", "origin/topic")
+
+    branch = checks.collect(repo, base=None, default_branch=default, path_glob=None)
+    assert branch.added == ["topic.md"]
+    assert [c.subject for c in branch.commits] == ["Add topic file"]
+
+    explicit = checks.collect(repo, base=f"origin/{default}", default_branch=default, path_glob=None)
+    assert explicit.added == ["topic.md", "upstream.md"]
+
+
+def test_missing_upstream_ref_falls_back_to_origin(repo: Path) -> None:
+    _git(repo, "remote", "add", "project", ".")
+    _git(repo, "config", "branch.main.remote", "project")
+    _git(repo, "config", "branch.main.merge", "refs/heads/main")
+    assert run(repo)["nothing_to_check"]
+
+
 def test_case_1_all_pass(repo: Path) -> None:
     commit(
         repo,
