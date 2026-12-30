@@ -238,6 +238,7 @@ So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `cas
 after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
 So is a newline or a separator before the `)` of a `case` pattern,
 and a pattern that opens with `(` when its `case` follows `time {`, `coproc {` or `function f {` in the same command.
+Such a line is refused whatever it names, also when the form is in a substitution of a heredoc body.
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
@@ -292,7 +293,7 @@ backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
 backslash-newline is refused too, since an expansion can build the word
 (`g$()it`, `$CMD`, `/usr/bin/gi?`). Simplify the
 quoting, for example by passing a multi-line message with `-F <file>` /
-`--body-file <file>`. Any other unparsable line is allowed, as one command
+`--body-file <file>`. Any other line with such quoting is allowed, as one command
 no guard matches (so it never counts as a sandbox-excluded command line).
 A command that does parse is refused (`agent-guard[expansion]`) for the same
 reason when its name is anything but literal: letters, digits, spaces and `_ . / + : @ % , -`,

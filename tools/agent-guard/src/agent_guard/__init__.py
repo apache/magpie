@@ -1337,6 +1337,11 @@ class _Command:
 _SCOPE_IDS = itertools.count(1)
 
 
+class _ReadDifferentlyError(ValueError):
+    """A line that shells split into different commands: the guards cannot tell
+    which of them run, whatever the line names."""
+
+
 class _Lexer:
     """Split a command line into simple commands the way bash reads it.
 
@@ -1353,7 +1358,8 @@ class _Lexer:
     exceptions: substitutions in a body whose delimiter is unquoted, which
     bash expands, and a body naming ``git`` / ``gh`` that may be run (``run_bodies``,
     or a command that is not a bare ``cat`` / ``tee``), which is read as
-    commands too. Raises ValueError on input it cannot read like bash."""
+    commands too. Raises ValueError on input it cannot read like bash, a
+    ``_ReadDifferentlyError`` where shells split the line differently."""
 
     def __init__(self, text: str, run_bodies: bool, scope: tuple[int, ...] = ()) -> None:
         self.text = text
@@ -1456,7 +1462,9 @@ class _Lexer:
             word = None
             if cur.misread:
                 # the word would pass for the target, or for an argument
-                raise ValueError("a word after a redirection whose quoted target reads as an operator")
+                raise _ReadDifferentlyError(
+                    "a word after a redirection whose quoted target reads as an operator"
+                )
             cur.misread = _misreads_target(tok, source)
             if self.marks > word_marks and _COMMAND_SUBSTITUTION_RE.search(tok):
                 self.literals.append(tok)
@@ -1475,13 +1483,13 @@ class _Lexer:
                 # `>log case x in`: zsh opens a `case`, bash runs a command named `case`,
                 # as it does in `x=(1 2) case x in`, which zsh does not read, and as
                 # zsh reads an argument in `echo (a) case x in`
-                raise ValueError(
+                raise _ReadDifferentlyError(
                     f"`{source}` after a redirection, an array or a pattern, read differently by shells"
                 )
             if source == "{" and _group_opens(cur.tokens):
                 if any(map(_SKIPPED_REDIRECTION_RE.fullmatch, cur.tokens)):
                     # `time >log { case x in`: bash runs a command named `{`
-                    raise ValueError("`{` after a redirection, read differently by shells")
+                    raise _ReadDifferentlyError("`{` after a redirection, read differently by shells")
                 # a group in command position (`{ git push; }`, `function f {`)
                 behind = loose or not {"time", "coproc", "function"}.isdisjoint(cur.tokens)
                 flush()
@@ -1571,7 +1579,7 @@ class _Lexer:
                 ):
                     # no shell reads a pattern that goes on after a newline: the `case`
                     # is no keyword there, as in dash's `time { case x in`
-                    raise ValueError("a newline before a `case` subject or inside a pattern")
+                    raise _ReadDifferentlyError("a newline before a `case` subject or inside a pattern")
                 i += 1
                 if pending:
                     i = self._bodies(i, pending, depth)
@@ -1743,7 +1751,7 @@ class _Lexer:
                 op = text[i : i + 2] if text.startswith(("&&", "||", "|&"), i) else c
                 end_word()
                 if cases and cases[-1][0] != "body":
-                    raise ValueError(f"`{op}` before a `case` pattern's `)`")
+                    raise _ReadDifferentlyError(f"`{op}` before a `case` pattern's `)`")
                 end_command(op)
                 i += len(op)
                 continue
@@ -1756,7 +1764,7 @@ class _Lexer:
             ):
                 # `(a) …`: the optional `(` before a pattern list
                 if cases[-1][2]:
-                    raise ValueError("a `(` after a `case` that some shells read as an argument")
+                    raise _ReadDifferentlyError("a `(` after a `case` that some shells read as an argument")
                 i += 1
                 continue
             if c == "(":
@@ -1782,7 +1790,7 @@ class _Lexer:
                     and (glued_to := text[i:].replace("\\\n", "")[:1])
                     and glued_to not in " \t\n;&|<>()"
                 ):
-                    raise ValueError("text right after an array, which shells read differently")
+                    raise _ReadDifferentlyError("text right after an array, which shells read differently")
                 continue
             if c in "<>":
                 operator_ends_word()
@@ -2716,7 +2724,8 @@ def split_segments(
     empty line. The segment is marked ``untokenised``, which ``dispatch``
     refuses, when the line names git or gh, runs a cloud CLI or a gateway Docker command,
     or holds an expansion or line continuation that could
-    build one, since the guards cannot see what such a line runs."""
+    build one, since the guards cannot see what such a line runs. A line that
+    shells split differently is always marked, its heredoc bodies included."""
     try:
         # A heredoc body naming a guarded head is data only where
         # `_strip_heredoc_bodies` would strip it; elsewhere it may run.
@@ -2726,6 +2735,11 @@ def split_segments(
             for cmd in _read_commands(command, run_bodies)
             for one in ([cmd.without_glued(), cmd] if cmd.glued else [cmd])
         ]
+    except _ReadDifferentlyError:
+        seg = Segment([], command, command)
+        seg.parse_head = _guarded_word(command)
+        seg.untokenised = True
+        return [seg]
     except ValueError, RecursionError:
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
@@ -7387,11 +7401,16 @@ def dispatch(
     for seg in segments:
         if seg.untokenised and not seg.override():
             word = seg.parse_head
-            subject = f"names `{word}`" if word else "contains a possible command expansion"
+            if word:
+                subject = f"names `{word}`"
+            elif _EXPANSION_RE.search(command):
+                subject = "contains a possible command expansion"
+            else:
+                subject = "may run a guarded command"
             return (
                 f"agent-guard[parse]: this command {subject}, but its quoting cannot be parsed "
-                "(an unbalanced quote, a trailing backslash, or a redirection bash and zsh read "
-                "differently). Simplify the quoting so the "
+                "(an unbalanced quote, a trailing backslash, or a redirection, an array or a `case` that "
+                "shells read differently). Simplify the quoting so the "
                 "guards can see what runs."
             )
         if seg.unparsed and not seg.override():
