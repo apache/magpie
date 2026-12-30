@@ -37,7 +37,7 @@ export interface PythonCommandOptions {
 
 /**
  * Executes a Python 3.14 skill script through the plugin's own launcher
- * (`sh <plugin>/launcher/magpie-python`) with `--format md|json` support.
+ * (`/bin/sh <plugin>/launcher/magpie-python`) with `--format md|json` support.
  */
 export async function executeMagpiePythonCommand(
   runProcess: ProcessRunner,
@@ -64,7 +64,7 @@ export async function executeMagpiePythonCommand(
   let executionError: Error | undefined;
 
   try {
-    result = await runProcess(['sh', launcherPath, ...collectorArgs], runInit);
+    result = await runProcess(['/bin/sh', launcherPath, ...collectorArgs], runInit);
   } catch (err: any) {
     executionError = err instanceof Error ? err : new Error(String(err));
   }
@@ -88,7 +88,7 @@ export async function executeMagpiePythonCommand(
 
 /**
  * Executes collect_status.py through the plugin's own launcher
- * (`sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * (`/bin/sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
  * A bare `python3` from PATH can be older, and the collector uses 3.14 syntax.
  */
 export async function executeMagpieStatus(

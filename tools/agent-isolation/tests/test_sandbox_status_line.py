@@ -128,14 +128,19 @@ def _script_with(tmp_path: Path, *bin_dirs: Path) -> Path:
 
 
 def _install_launcher(home: Path) -> None:
-    """The launcher, and the uv it looks up, where an installed machine has them."""
+    """The launcher where an installed machine has it, with the uv it looks up.
+
+    It refuses a uv linked into a temporary directory, so it gets the real one's.
+    """
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     uv = shutil.which("uv")
     assert uv, "uv is not on PATH"
-    for name, target in (("magpie-python", LAUNCHER), ("uv", Path(uv).resolve())):
-        if not (bin_dir / name).is_symlink():
-            (bin_dir / name).symlink_to(target)
+    launcher = bin_dir / "magpie-python"
+    launcher.write_text(
+        f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{LAUNCHER}" "$@"\n'
+    )
+    launcher.chmod(0o755)
 
 
 def _fake_gh(tmp_path: Path, pr: str | None = None) -> Path:
