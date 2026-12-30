@@ -126,6 +126,7 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-import-from-scan` reads `email-scan.md`,
   `vetted-reads.md` and `batched-apply.md` only when a scanner email, a
   vetted read or a batched apply is in play.
+  Its open-work check (`open-work.md`) runs for every finding: open trackers with their fix PRs, open upstream issues, and open upstream PRs, whose diff decides whether they count.
   The same pattern gives `cve-allocate` `handoff.md`, `relay.md` and
   `no-secure-setup.md`; `issue-fix` `prerequisites.md` and
   `pr-open-fallback.md` (its Step 9 publication backstop now sits in

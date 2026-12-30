@@ -259,7 +259,8 @@ same directory; the behaviour is unchanged.
   groups in presentation order with the documents each one needs. A decision
   that depends on data the sweep lacks (a truncated rollup page, commits
   behind, a login's permission, live mergeability) comes back under `needs`
-  as a vetted read; the skill runs it and classifies again. Every mutation is
+  as a vetted read; the skill runs it and classifies again.
+  A cut-off review-thread page is unknown, never clean: triage skips a passing PR whose first thread page is a prefix, since another thread may be an unresolved collaborator thread, and the code-review disposition lists "N of M review threads were not read" as a gate (#3679). Every mutation is
   preceded by `triage guard` on fresh reads (moved head, pending workflow
   approval, unknown or conflicting mergeability), and every contributor-facing
   body comes from `triage render`, which allows only the author's

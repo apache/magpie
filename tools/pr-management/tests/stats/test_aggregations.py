@@ -17,6 +17,8 @@
 
 """Unit tests for the pure aggregation functions (the stats spec)."""
 
+import pytest
+
 from pr_management.stats import dashboard, reference
 
 from .helpers import classify_all, comment, make_ctx, make_pr
@@ -106,6 +108,31 @@ def test_compute_recommendations_high_priority_for_4w_backlog():
     assert recs[0]["count"] == 3
 
 
+@pytest.mark.parametrize(("sweeps_per_week", "expected_counts"), [(1, []), (2, [4])])
+def test_sweep_recommendation_excludes_triaged_merges(sweeps_per_week, expected_counts):
+    """Rule 10 requires more sweeps than merges in both of the last two weeks."""
+    ctx = make_ctx()
+    closed = []
+    for days_ago in (10, 3):
+        # One triaged merge per week. Counting it as a sweep would break the tie.
+        for i in range(1 + sweeps_per_week):
+            closed.append(
+                make_pr(
+                    len(closed) + 1,
+                    created_days_ago=20,
+                    closed_days_ago=days_ago,
+                    merged=i == 0,
+                    comments=[comment(QC, days_ago=days_ago + 1)],
+                    include_engagement=False,
+                )
+            )
+
+    weekly = reference.compute_weekly_velocity(closed, ctx["weeks"], ctx)
+    recs = dashboard.compute_recommendations([], weekly, [], {"ready": 0}, 0)
+
+    assert [r["count"] for r in recs if r["icon"] == "🧹"] == expected_counts
+
+
 def test_area_recommendation_count_uses_untriaged_not_total_contribs():
     """Regression for PR #348 nit: the area rec's count must reflect the
     untriaged pile (u4w), the signal that fires the rule — not total contribs."""
@@ -174,6 +201,33 @@ def test_weekly_velocity_counts_merged_and_closed():
     assert sum(w["merged"] for w in weekly) == 1
     assert sum(w["closed_not_merged"] for w in weekly) == 1
     assert sum(w["merged_triaged"] for w in weekly) == 1
+
+
+@pytest.mark.parametrize(
+    ("merged", "triaged", "responded", "expected"),
+    [
+        (True, False, False, "merged"),
+        (True, True, False, "merged"),
+        (True, True, True, "merged"),
+        (False, False, False, "closed_no_triage"),
+        (False, True, False, "closed_after_triage"),
+        (False, True, True, "closed_after_responded"),
+    ],
+)
+def test_each_closed_pr_has_one_outcome(merged, triaged, responded, expected):
+    ctx = make_ctx()
+    comments = [comment(QC, days_ago=5)] if triaged else []
+    if responded:
+        comments.append(comment("Updated", author="contributor", assoc="NONE", days_ago=4))
+    pr = make_pr(1, closed_days_ago=3, merged=merged, comments=comments, include_engagement=False)
+
+    week = reference.compute_weekly_velocity([pr], ctx["weeks"], ctx)[-1]
+
+    outcomes = ("merged", "closed_after_responded", "closed_after_triage", "closed_no_triage")
+    assert week[expected] == 1
+    assert sum(week[key] for key in outcomes) == 1
+    assert week["closed_not_merged"] == int(not merged)
+    assert week["merged_triaged"] == int(merged and triaged)
 
 
 def test_fold_channel_triage_is_counted():

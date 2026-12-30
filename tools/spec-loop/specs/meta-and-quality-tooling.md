@@ -271,7 +271,7 @@ trustworthy as it grows.
   small PR on an approved plan, published through `vetted-op-git` under its
   own `pre-release-sweep` caller, so `areas:A` alone is the spec sync a
   dev-version bump needs; `scripts/issue_refs.py` lists the commits on
-  a ref that close or reference each issue).
+  a ref that close or reference each issue: bare `#N` always counts, and `OWNER/REPO#N` only for the repository passed with `--repo`, each mention judged on its own so another repository's closing keyword cannot make a local reference a closing commit, #3558).
   The utility skills live at `plugins/magpie-utilities/skills/<alias>/`,
   reached through `skills/<name>` symlinks.
   A skill runs its own `scripts/` as
@@ -376,7 +376,7 @@ trustworthy as it grows.
   under inspection (git toplevel, or `--root`) and unions the agent-target
   directories an install writes into, the framework's own `skills/` when the
   repository is the framework checkout, the sibling plugins in the
-  marketplace cache when it is running from a plugin install, and the copy's
+  marketplace cache when it is running from a plugin install (of a sibling's cached versions it takes the running version's copy, else the newest, compared numerically: 0.9.10 outranks 0.9.9, and a release outranks its own dev build, as `tools/plugin-links.sh` orders them, #3556), and the copy's
   own `skills/` when it is running from an Antigravity plugin install, each
   named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
   offers it, and the clone's own `skills/` when it is running from a Pi
@@ -549,6 +549,7 @@ trustworthy as it grows.
   The tree's own git configuration names no program the check runs: a
   repository that configures a filter driver or a partial clone itself,
   under an empty name (`[filter ""]`) too, reports nothing (#3504).
+  The working tree is compared with the base by hashing its files, never through `git diff`, so a filter driver configured after the listing does not start; a changed file is one whose content, as it is or with LF line endings, is not the base's blob (#3525).
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.

@@ -87,14 +87,14 @@ Suites are currently implemented for:
 - **release-vote-draft** — 8 cases across 4 suites (step-0-preflight, step-2-vote-draft, step-3-planning-comment); the verdict, the `[VOTE]` body and the planning-issue comment are rendered and pytest-tested in `tools/release-management`
 - **release-vote-tally** — 5 cases across 4 suites (step-0-preflight, step-2-classify, step-3-tally, atr-command); the verdict, the tally and the `[RESULT] [VOTE]` body are code, pytest-tested in `tools/release-management`
 - **reviewer-routing** — 1 case across 1 suite (step-score-and-propose); pre-flight and scoring are pytest-tested in `tools/pr-management`
-- **security-issue-import-from-scan** — 12 cases across 2 suites (step-c-bucket, pointer-routing)
+- **security-issue-import-from-scan** — 14 cases across 2 suites (step-c-bucket, pointer-routing)
 - **security-issue-import-via-forwarder** — 11 cases across 3 suites (step-1-detect-adapter, step-2-extract-credit); Steps 0 and 3 and the scripted Step 1 cases are pytest-tested in `tools/security-management`
 - **security-tracker-stats-dashboard** — 11 cases across 3 suites (step-1-resolve-config, step-2-cache-freshness, step-3-hard-rules)
 - **setup-override-upstream** — 17 cases across 5 suites (step-0-preflight, step-1-pick-override, step-3-decide-upstreamable, step-6-pr-confirm, pointer-routing)
 - **setup-upstream-fix** — 24 cases across 5 suites (step-0-preflight, step-2-classify, step-3-dedup, step-5-adversarial-review, pointer-routing)
 - **skill-reconciler** — 12 cases across 2 suites (step-0-discover-pairs, step-2-classify)
 - **workflow-security-audit** — 12 cases across 3 suites (step-findings-report, step-hardening-evidence, step-scope-selection)
-- **workflow-optimization** — 9 cases across 2 suites (step-2-classify, step-3-plan)
+- **workflow-optimization** — 12 cases across 2 suites (step-2-classify, step-3-plan)
 - **write-skill** — 12 cases across 2 suites (step-2-mods, step-5-security-checklist)
 - **setup-privacy-llm** — 6 cases across 2 suites (step-1-resolve, step-4-gate)
 - **mail-archive-github-discussions** — 9 cases across 1 suite (archive-decisions); operation selection, result interpretation and sandbox/trust boundaries from the adapter documentation

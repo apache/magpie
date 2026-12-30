@@ -223,23 +223,7 @@ every piece of context it needs from some combination of the four
 │   └── _template         # Link to plugins/magpie-setup/templates/
 │
 ├── tools/                # Project-agnostic adapters per external system
-│   ├── github/           # Forge + tracker bridge (read + write)
-│   ├── jira/             # Tracker bridge (read + write, Python stdlib)
-│   ├── gmail/            # Mail backend (read + write + drafts)
-│   ├── ponymail/         # Archive viewer (read-only)
-│   ├── mail-source/      # Abstract mail-backend contract; imap/ + mbox/ stubs
-│   ├── cve-tool-vulnogram/  # ASF CVE allocation and records (Python)
-│   ├── cve-org/          # MITRE CVE Services v2 (publication check)
-│   ├── privacy-llm/      # Redactor + checker (per RFC-AI-0004 §6)
-│   ├── agent-isolation/  # Bubblewrap sandbox + network allowlist
-│   ├── sandbox-lint/     # Lint settings.json for sandbox correctness
-│   ├── skill-and-tool-validator/  # Validate SKILL.md frontmatter + links + placeholders
-│   ├── skill-evals/      # Behavioral eval harness for skill steps
-│   ├── dashboard-generator/  # HTML dashboard reference impl (Python stdlib)
-│   ├── pr-management/    # Deterministic core of the pr-management skills (triage, stats dashboard)
-│   ├── security-tracker-stats-dashboard/  # Security-side stats
-│   ├── probe-templates/  # Boilerplate for sandbox-probe scripts
-│   └── dev/              # Local checkers (placeholders, agent pre-commit)
+│                         # (full list: docs/labels-and-capabilities.md)
 │
 ├── .pre-commit-config.yaml   # prek hook set (see "Running the dev loop")
 ├── pyproject.toml            # Workspace-level Python config
@@ -308,15 +292,10 @@ subtree has a `tool.md` or `README.md` documenting the adapter
 surface and what variables the active project's `<project-config>/`
 needs to fill in.
 
-| Family | Tools | What they bridge to |
-|---|---|---|
-| Forge / tracker | `github/`, `gitlab/`, `forgejo/`, `bitbucket/`, `sourcehut/`, `fossil/`, `jira/` | GitHub Issues + PRs (full); GitLab (partial, read-only); Forgejo / Gitea (partial); Bitbucket Cloud + Data Center pull requests (partial); SourceHut; Fossil; JIRA (read + write Python bridge) |
-| Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
-| CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
-| Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
-| Dev loop | `skill-and-tool-validator/`, `skill-evals/`, `dev/` | SKILL.md validation; behavioral eval harness; local placeholder + pre-commit checkers |
-| Reporting | `dashboard-generator/`, `pr-management/`, `security-tracker-stats-dashboard/` | HTML dashboards for maintainer + security review |
-| Authoring | `probe-templates/` | Boilerplate scaffold for sandbox probes |
+The full inventory is the capability-to-tool map in
+[`docs/labels-and-capabilities.md`](docs/labels-and-capabilities.md#capability-to-tool-map);
+keep this file out of the business of listing tools, so the two lists
+cannot drift.
 
 New tool subtrees follow the same pattern: a `tool.md` or
 `README.md`, an adapter-surface declaration with variables the
@@ -437,16 +416,9 @@ All Python lives under `tools/`, each as its own `uv`-managed
 package with `pyproject.toml`. The workspace's `uv.lock` at the
 repo root pins versions across all packages.
 
-| Package | Purpose |
-|---|---|
-| [`tools/cve-tool-vulnogram/generate-cve-json/`](tools/cve-tool-vulnogram/generate-cve-json/) | Emits paste-ready CVE 5.x JSON from a tracker body. Invoked by `security-issue-sync` and `security-cve-allocate`. |
-| [`tools/cve-tool-vulnogram/oauth-api/`](tools/cve-tool-vulnogram/oauth-api/) | OAuth helper for Vulnogram API authentication. |
-| [`tools/gmail/oauth-draft/`](tools/gmail/oauth-draft/) | Gmail OAuth helper for the drafts-only mail-source flow. |
-| [`tools/skill-and-tool-validator/`](tools/skill-and-tool-validator/) | Validates `SKILL.md` frontmatter, internal links, and placeholder discipline. |
-| [`tools/skill-evals/`](tools/skill-evals/) | Behavioral eval harness for skill steps. Pure-stdlib runner; no third-party deps. |
-| [`tools/sandbox-lint/`](tools/sandbox-lint/) | Lints `settings.json` for sandbox-correctness regressions. |
-| [`tools/privacy-llm/checker/`](tools/privacy-llm/checker/) | Verifies that data destined for an LLM matches the privacy-LLM policy. |
-| [`tools/privacy-llm/redactor/`](tools/privacy-llm/redactor/) | Redacts reporter PII before content reaches a non-approved LLM. |
+The authoritative list of Python packages is the workspace's
+`[tool.uv.workspace].members` in the root [`pyproject.toml`](pyproject.toml);
+each member has its own `pyproject.toml`.
 
 The packages require Python 3.14, and the workspace runs on it (the root
 `.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
