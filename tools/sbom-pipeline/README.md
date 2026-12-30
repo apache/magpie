@@ -337,7 +337,7 @@ and adds only what `normalize` has to fill in.
 | `js`     | planned | `@cyclonedx/cyclonedx-npm`, `@cyclonedx/yarn-plugin-cyclonedx` | One adapter for npm, Yarn and pnpm; they share the `npm` package-URL type. |
 | `python` | planned | `cyclonedx-py`                                                 | The SBOM goes into the wheel's `.dist-info/sboms/` (PEP 770).              |
 | `go`     | planned | `cyclonedx-gomod`                                              |                                                                            |
-| `rust`   | planned | `cargo-cyclonedx`                                              |                                                                            |
+| [`rust`](../sbom-pipeline-rust/) | available | `cargo-cyclonedx` | Check each crate, executable or library against the files and code it ships. |
 
 Whether each generator emits CycloneDX 1.7 natively is recorded per adapter;
 one that does not yet is upgraded by `normalize`,
