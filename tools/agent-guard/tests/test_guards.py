@@ -859,7 +859,7 @@ def test_a_redirection_the_shells_read_differently_on_git_or_gh_is_refused(comma
 @pytest.mark.parametrize(
     "command",
     [
-        "cat <<<'' x",
+        "cat <<<'x' y",
         "cat 10>x",
         "git status 2>/dev/null",
         "git status \\\n2>&1",
