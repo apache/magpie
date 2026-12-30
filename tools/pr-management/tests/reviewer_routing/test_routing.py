@@ -428,7 +428,6 @@ def test_author_exclusion_is_pr_only(tmp_path: Path, kind: str, author: str | No
     for member in ("alice", "bob"):
         (tmp_path / f"routing-load-{member}.json").write_text("[]")
     result = cli.propose(args)
-    assert result["pr_author"] == (author if kind == "pr" and author else None)
     assert result["primary"]["handle"] == expected
     if kind == "issue":
         assert result["next_step"].endswith("--add-assignee alice")
@@ -438,6 +437,7 @@ def test_author_exclusion_is_pr_only(tmp_path: Path, kind: str, author: str | No
             assert result["backup"] is None
         else:
             assert result["backup"]["handle"] == "bob"
+    assert result["pr_author"] == (author if kind == "pr" and author else None)
 
 
 def test_author_is_only_area_match(tmp_path: Path) -> None:
