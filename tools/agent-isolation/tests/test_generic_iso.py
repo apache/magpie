@@ -119,6 +119,7 @@ def _junie_policy(project: Path, network: dict) -> dict:
                 "~/.gnupg/private-keys-v1.d",
                 "~/.local/share/uv/credentials",
                 "~/.ponymail-mcp",
+                "~/.subversion/auth",
                 "~/.netrc",
                 "~/.git-credentials",
                 "~/.config/git/credentials",
