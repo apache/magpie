@@ -15,6 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -153,3 +155,17 @@ def test_no_args_exits_with_error_code(capsys):
         main([])
     # argparse uses exit code 2 for missing required subcommand
     assert e.value.code == 2
+
+
+def test_runs_as_a_module():
+    """The setup skill prints this form for the operator's own terminal."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    result = subprocess.run(
+        [sys.executable, "-P", "-m", "permission_audit", "list-known"],
+        env={"PYTHONPATH": str(src)},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert "Bash(bash *)" in json.loads(result.stdout)["forbidden_patterns"]

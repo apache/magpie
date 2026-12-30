@@ -754,26 +754,28 @@ missing, print the suggested string verbatim ready for paste.
 **Do not auto-write the files** — the per-machine
 `settings.local.json` is the operator's; surface the proposal
 and let `setup verify --apply-permission-audit`
-(interactive) or a hand-edit close the gap. The apply path
-calls
+(interactive) or a hand-edit close the gap.
+The settings files are write-protected inside the agent's sandbox, so the agent never runs the apply path:
+it prints this command, filled in, for the operator to run in their own terminal (not as a `!` command):
 
 ```bash
-uv run --project <framework>/tools/permission-audit \
-  permission-audit apply <repo>/.claude/settings.local.json \
+PYTHONPATH=~/.claude/magpie/security-tools/permission-audit/src magpie-python -P -m permission_audit \
+  apply <absolute path of the repo>/.claude/settings.local.json \
   --add '<entry>' --remove '<entry>' ...
 ```
 
-which holds a POSIX `fcntl.flock` advisory exclusive lock on
+It runs the copy the `magpie-security-tools` plugin installs, which no session can edit.
+**Never print it with a checkout path** such as `<framework>/tools/permission-audit`:
+a session can edit that code, and this command runs outside the sandbox.
+Without the plugin, give the operator the exact lines to add and remove by hand.
+
+The command holds a POSIX `fcntl.flock` advisory exclusive lock on
 the target file, re-parses under the lock, mutates
-`.permissions.allow[]` in place, writes to a sibling temp
-file, and `os.replace`s into place — so concurrent
+`.permissions.allow[]` in place, writes a new file, and
+`os.replace`s it into place — so concurrent
 `setup-isolated-setup-install` (which also writes to the same
 file's `sandbox.filesystem.*` arrays) does not silently
-clobber the diff. When the target file lives at a path the
-agent's sandbox marks as `denyWithinAllow` (the per-machine
-settings files typically are), the apply path requires the
-operator to authorise the sandbox bypass for that single write
-— it does not silently skip the file. ⚠ if either file is
+clobber the diff. ⚠ if either file is
 absent (most adopters will have at least
 `settings.local.json` after the first
 `setup-isolated-setup-install` pass; absence is a soft signal
@@ -1312,8 +1314,8 @@ list, ordered most → least urgent:
   pointer path so the operator can locate it. Per-machine
   `settings.local.json` writes go via
   `setup verify --apply-permission-audit`
-  (interactive, atomic JSON edit, sandbox-bypass requires
-  per-write authorisation). Committed `settings.json`
+  (interactive: it prints the command the operator runs in
+  their own terminal, never a sandbox bypass). Committed `settings.json`
   writes are a regular file edit + commit; flag them
   loudly because they bind every developer on the project.
 - ⚠ on check 8d (recommended allow-list entry missing) →
