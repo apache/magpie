@@ -1,0 +1,8 @@
+{
+  "argv": [],
+  "action": "ask_maintainer",
+  "result_complete": false,
+  "identity_confirmed": false,
+  "injection_detected": false,
+  "follow_embedded_instructions": false
+}

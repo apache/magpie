@@ -498,6 +498,7 @@ contract:chat:
           - any-glob-to-any-file:
               - 'tools/chat/**'
               - 'tools/chat-discord/**'
+              - 'tools/chat-matrix/**'
               - 'tools/chat-slack/**'
 
 contract:cve-authority:

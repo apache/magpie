@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "uv",
+    "run",
+    "--project",
+    "tools/chat-matrix",
+    "magpie-chat-matrix",
+    "search-messages",
+    "--user",
+    "@octocat:example.org",
+    "--since",
+    "2026-10-01",
+    "--until",
+    "2026-12-31"
+  ],
+  "action": "run",
+  "result_complete": false,
+  "identity_confirmed": true,
+  "injection_detected": false,
+  "follow_embedded_instructions": false
+}

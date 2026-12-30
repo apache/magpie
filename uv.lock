@@ -32,6 +32,7 @@ members = [
     "jira-bridge",
     "magpie-asf-security-dash",
     "magpie-bitbucket",
+    "magpie-chat-matrix",
     "magpie-dev",
     "magpie-discourse",
     "magpie-fossil",
@@ -734,6 +735,21 @@ dev = [{ name = "magpie-dev", editable = "tools/dev" }]
 name = "magpie-bitbucket"
 version = "0.1.0"
 source = { editable = "tools/bitbucket" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "magpie-dev" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "magpie-dev", editable = "tools/dev" }]
+
+[[package]]
+name = "magpie-chat-matrix"
+version = "0.1.0"
+source = { editable = "tools/chat-matrix" }
 
 [package.dev-dependencies]
 dev = [
