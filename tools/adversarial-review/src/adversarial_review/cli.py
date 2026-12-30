@@ -58,6 +58,9 @@ from .runner import ReviewerResult, run_all, terminate_all
 EXIT_OK = 0
 EXIT_USAGE = 2
 
+# macOS's name for the per-user temporary directory (<unistd.h>); `os.confstr_names` lacks it.
+_CS_DARWIN_USER_TEMP_DIR = 65537
+
 
 def _usage(message: str) -> int:
     print(f"adversarial-review: {message}", file=sys.stderr)
@@ -109,7 +112,15 @@ def _parse_reviewers(value: str) -> list[str]:
 
 
 def _temp_roots() -> list[Path]:
-    return [Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+    """The system's own temporary directories. ``TMPDIR``, ``TEMP`` and ``TMP`` do not
+    count: they can name any directory, and files under these go to other models."""
+    if os.name != "posix":
+        return [Path(tempfile.gettempdir()).resolve()]
+    roots = ["/tmp", "/var/tmp"]
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, ValueError):
+            roots.append(os.confstr(_CS_DARWIN_USER_TEMP_DIR) or "/tmp")
+    return list(dict.fromkeys(Path(root).resolve() for root in roots))
 
 
 def _input_roots(repo_dir: Path) -> list[Path]:
