@@ -70,7 +70,7 @@ uv run --project <framework>/tools/release-management release-management rc-cut 
 ```
 
 Every command prints one JSON object: the step's contract as the skill documents it, plus `text`, the block to show the release manager.
-A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`) starts the installed `magpie-security-tools` plugin's copy, `~/.claude/magpie/security-tools/<tool>`.
+A command for the user's own terminal (`repro-archive`, `maven-artifact-verify`) starts the installed `magpie-security-tools` plugin's copy, `~/.claude/magpie/security-tools/<tool>`, with `UV_CACHE_DIR` set to `~/.local/share/apache-magpie/<tool>/uv-cache`.
 `rc-cut render --framework <path>` takes the release manager's own checkout of the framework instead, and refuses a path in `~/.cache` or `.apache-magpie`, which sandboxed commands can write.
 Config-derived commands may use only the placeholders the renderer knows:
 `<version>-<rcN>`, `<version>`, `<rcN>`, `<project>` and `<upstream>`.
