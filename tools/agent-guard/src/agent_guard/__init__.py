@@ -2904,6 +2904,8 @@ def split_segments(
     # that text or a printed one may be built, and the shells that read their input
     supplied = any_built = False
     readers: list[tuple[_Command, Segment]] = []
+    # the subshells and substitutions that print text which may be built
+    built_scopes: list[tuple[int, ...]] = []
     for number, (cmd, ssh_state, buildkit_state, dirs) in enumerate(
         zip(commands, ssh_states, buildkit_states, command_dirs, strict=True)
     ):
@@ -2962,8 +2964,18 @@ def split_segments(
         ) and (built or any(_names_guarded(text) for text in fed)):
             # `echo 'git push' | bash`: the text is run, and only a shell knows how
             seg.unparsed = True
+        given_text = any(kind in tok for tok in tokens for kind in _SUPPLIED)
+        if (
+            given_text
+            and (inner or _runs_stdin(seg))
+            and any(one != cmd.scope and one[: len(cmd.scope)] == cmd.scope for one in built_scopes)
+        ):
+            # `bash <(printf '%5s' …)`: refused as it is through a pipe
+            seg.unparsed = True
+        if not cmd.scope:
+            built_scopes.clear()  # they were substitutions of this command
         scripts = [body for body in cmd.bodies if not _guarded_word(body)] if _runs_stdin(seg) else []
-        if _runs_stdin(seg) and (piped or any(kind in tok for tok in tokens for kind in _SUPPLIED)):
+        if _runs_stdin(seg) and (piped or given_text):
             scripts += written
         fed.append(_fed_text(tokens, cmd.bodies))
         written += _written_texts(seg, cmd.bodies)
@@ -2973,6 +2985,8 @@ def split_segments(
             fed.append(printed or "")
             prints_built = printed is None or any(re.search(r"[$`]", tok) for tok in seg.argv[1:])
             any_built = any_built or prints_built
+            if prints_built:
+                built_scopes.append(cmd.scope)
         if cmd.after in ("|", "|&"):
             piped = True
             built = built or prints_built
@@ -3637,7 +3651,39 @@ def _unescaped(text: str) -> str:
     text = re.sub(r"\\0(?![0-7])", "\n", text)
     if "\\0" in text:
         raise ValueError("an octal escape")
-    return _ansi_c_string(text.replace("'", "\\'") + "'", 0)[0]
+    # `$'…'` drops the backslash of `\'`, `\"` and `\?`; `echo -e` and `%b` print it
+    text = re.sub(r"\\.|'", _keep_backslash, text, flags=re.DOTALL)
+    return _ansi_c_string(text + "'", 0)[0]
+
+
+def _keep_backslash(m: re.Match[str]) -> str:
+    if m[0] == "'":
+        return "\\'"
+    return f"\\\\\\{m[0][1]}" if m[0][1:] in ("'", '"', "?") else m[0]
+
+
+def _formatted(form: str, args: list[str]) -> str | None:
+    """What ``printf`` writes for the format ``form``, or None when it cannot be told."""
+    percents = form.count("%")
+    form, args = _unescaped(form), list(args)
+    if form.count("%") != percents:
+        return None
+    out: list[str] = []
+    while True:
+        left, end = len(args), 0
+        for m in _PRINTF_RE.finditer(form):
+            out.append(form[end : m.start()])
+            end = m.end()
+            if m.group() == "%%":
+                out.append("%")
+            elif m.group() in ("%s", "%d", "%i", "%b"):
+                value = args.pop(0) if args else ""
+                out.append(_unescaped(value) if m.group() == "%b" else value)
+            else:
+                return None
+        out.append(form[end:])
+        if not args or len(args) == left:
+            return "".join(out)
 
 
 def _printed(tokens: list[str]) -> str | None:
@@ -3652,25 +3698,12 @@ def _printed(tokens: list[str]) -> str | None:
             words = words[1:]
         if not words or words[0].startswith("-"):
             return ""  # `printf -v NAME` writes nothing
-        form, args = _unescaped(words[0]), words[1:]
-        if form.count("%") != words[0].count("%"):
-            return None
-        out: list[str] = []
-        while True:
-            left, end = len(args), 0
-            for m in _PRINTF_RE.finditer(form):
-                out.append(form[end : m.start()])
-                end = m.end()
-                if m.group() == "%%":
-                    out.append("%")
-                elif m.group() in ("%s", "%d", "%i", "%b"):
-                    value = args.pop(0) if args else ""
-                    out.append(_unescaped(value) if m.group() == "%b" else value)
-                else:
-                    return None
-            out.append(form[end:])
-            if not args or len(args) == left:
-                return "".join(out)
+        kept = _formatted(words[0], words[1:])
+        # bash's `printf` drops the backslash of an escaped quote, zsh's prints it
+        form = re.sub(r"\\(.)", lambda m: m[1] if m[1] in "'\"?" else m[0], words[0], flags=re.DOTALL)
+        if kept is None or form == words[0]:
+            return kept
+        return f"{kept}\n{_formatted(form, words[1:])}"
     except ValueError:
         return None
 

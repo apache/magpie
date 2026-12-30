@@ -73,6 +73,27 @@ def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
         f"printf '%b' 'g\\151t {ARGS}' | bash",
         f"echo -e 'g\\x69t {ARGS}' | bash",
         f"printf 'g%5s {ARGS}' it | bash",
+        f"printf \"echo \\'a\\'; g\\151t {ARGS}\" | bash",
+        f"printf \"g\\'\\'it {ARGS}\" | bash",
+        f"echo -e \"echo \\'a\\'; g\\x69t {ARGS}\" | bash",
+        f"printf '%b' \"echo \\'a\\'; g\\x69t {ARGS}\" | bash",
+        f"source <(echo -e \"echo \\'a\\'; g\\x69t {ARGS}\")",
+        # text the guards cannot tell
+        f"bash <(printf 'g%5s {ARGS}' it)",
+        f"bash < <(printf 'g%5s {ARGS}' it)",
+        f"source <(printf 'g%5s {ARGS}' it)",
+        f". <(printf 'g%5s {ARGS}' it)",
+        f"zsh =(printf 'g%5s {ARGS}' it)",
+        f"bash <(printf 'g%5s {ARGS}' it | cat)",
+        f"bash <( (printf 'g%5s {ARGS}' it) )",
+        f"bash <( (printf 'g%5s {ARGS}' it); echo hi)",
+        f"bash <( {{ printf 'g%5s {ARGS}' it; }} )",
+        f"( bash <(printf 'g%5s {ARGS}' it) )",
+        f"true && bash <(printf 'g%5s {ARGS}' it)",
+        f"env bash <(printf 'g%5s {ARGS}' it)",
+        f"bash --rcfile <(printf 'g%5s {ARGS}' it) -i",
+        f"bash -c \"bash <(printf 'g%5s {ARGS}' it)\"",
+        'bash <(echo "$x")',
         f"fish -C '{G}' -c true",
         f"fish --init-command='{G}' -c true",
         f"fish -c 'not {G}'",
@@ -184,6 +205,11 @@ def test_the_command_is_found_or_refused(line: str, tmp_path: Path) -> None:
         "cat <<< 'git push'; bash s.sh",
         'bash -c \'diff "$0" "$1"\' <(git show a) <(git show b)',
         "source <(kubectl completion zsh)",
+        "diff <(printf '%5s' a) <(printf '%5s' b)",
+        "cat <(printf '%5s' a) | sort",
+        "bash script.sh <(printf '%5s' a)",
+        "x=$(printf '%5s' a); bash <(echo hi)",
+        'while read -r l; do printf "%5s" "$l"; done < <(ls)',
         "source ./env.sh",
         ". ./env.sh; make",
         "diff =(sort a) =(sort b)",
@@ -339,3 +365,21 @@ def test_a_gh_alias_is_found(
         g, "_run", lambda args, cwd=None, **kw: "run comment: '!x'\n" if args[0] == "gh" else ""
     )
     assert bool(g.dispatch(line, str(tmp_path))) is refused, line
+
+
+@pytest.mark.parametrize(
+    ("words", "printed"),
+    [
+        # `echo -e` and `%b` print the backslash of an escaped quote
+        (["echo", "-e", r"a\'b\"c\x41"], [r"a\'b\"cA"]),
+        (["printf", "%b", r"a\'b\x41"], [r"a\'bA"]),
+        # `printf` in zsh prints it, in bash it does not
+        (["printf", r"a\'b\"c\x41"], [r"a\'b\"cA", "a'b\"cA"]),
+        # an escaped backslash does not escape the quote after it
+        (["printf", r"a\\'b"], [r"a\'b"]),
+        (["printf", r"a\\\'b"], [r"a\\'b", r"a\'b"]),
+    ],
+)
+def test_the_text_after_an_escaped_quote_is_read(words: list[str], printed: list[str]) -> None:
+    lines = (g._printed(words) or "").split("\n")
+    assert [line.removeprefix("-e ") for line in lines][-len(printed) :] == printed

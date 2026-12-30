@@ -279,7 +279,8 @@ inside a `-c` string that names `git` or `gh`, holds an expansion, or runs a com
 A here-string or a heredoc on a shell's standard input is read the same way,
 and so is the text a `cat`, `tee`, `echo` or `printf` earlier on the line pipes into a shell unchanged.
 A shell, `source` or `.` that runs what a pipe or a `<( … )` gives it is refused
-when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion;
+when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion
+or prints something the guards cannot work out (`printf '%5s'`);
 a download piped into a shell is not something the guards can read, and passes.
 
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
