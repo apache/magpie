@@ -435,6 +435,7 @@ publication, with a human gate and an audit-log entry at every step.
   `setup` Step 9d registers it from the installed plugin
   (`uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp`),
   never from the materialised copy under `~/.cache/apache-magpie/framework/`,
+  with `UV_CACHE_DIR=$HOME/.local/share/apache-magpie/oauth-draft/uv-cache` in the registration (`--env`) so the server's packages sit in a directory sandboxed commands cannot write (#3709),
   and `isolated-setup-update` reports a registration that still names that copy.
 - `tools/asf-security-dash` (`magpie-asf-security-dash`, `**Organization:**
   ASF`) — the read-only bridge to `dash.security.apache.org` behind
