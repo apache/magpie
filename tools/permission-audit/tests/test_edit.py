@@ -109,6 +109,16 @@ def test_missing_file_raises_unless_create(tmp_path):
     assert outcome.added == ["x"]
 
 
+def test_a_created_file_is_private_whatever_the_umask(tmp_path):
+    p = tmp_path / "settings.json"
+    old = os.umask(0)
+    try:
+        apply_changes(p, additions=["x"], removals=[], create_if_missing=True)
+    finally:
+        os.umask(old)
+    assert p.stat().st_mode & 0o777 == 0o600
+
+
 def test_invalid_json_raises_value_error(tmp_path):
     p = tmp_path / "settings.local.json"
     p.write_text("{not json", encoding="utf-8")

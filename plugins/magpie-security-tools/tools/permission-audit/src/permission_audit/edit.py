@@ -188,7 +188,7 @@ def _apply_in_folder(
             # kept, locked and edited, never truncated.
             try:
                 fd = os.open(
-                    settings_path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=folder_fd
+                    settings_path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder_fd
                 )
             except FileExistsError:
                 continue
