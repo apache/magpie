@@ -133,6 +133,7 @@ capability:resolve:
           - 'plugins/magpie-issue/skills/deduplicate/**'
           - 'plugins/magpie-release-management/skills/announce-draft/**'
           - 'plugins/magpie-release-management/skills/archive-sweep/**'
+          - 'plugins/magpie-release-management/skills/backport-sync/**'
           - 'plugins/magpie-release-management/skills/keys-sync/**'
           - 'plugins/magpie-release-management/skills/prepare/**'
           - 'plugins/magpie-release-management/skills/promote/**'
