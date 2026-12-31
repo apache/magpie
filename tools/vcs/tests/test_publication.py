@@ -48,7 +48,10 @@ svn_required = pytest.mark.skipif(
         ("jj", True, "jj", "pull-request"),
         ("svn", False, "asf-svn", "patch-then-commit"),
         ("svn", False, "Subversion", "patch-then-commit"),
+        ("p4", False, "perforce", "patch-then-commit"),
+        ("p4", False, "p4", "patch-then-commit"),
         (None, None, "svn", "patch-then-commit"),
+        (None, None, "perforce", "patch-then-commit"),
         (None, None, "jujutsu", "pull-request"),
         (None, None, "github", "pull-request"),
     ],
@@ -57,7 +60,9 @@ def test_fix_flow(detected: str | None, distributed: bool | None, declared: str 
     result = fix_flow(detected, distributed, declared)
     assert result["flow"] == flow
     if flow == "patch-then-commit":
-        assert result["publishes_at"] == ["new-branch", "commit"]
+        backend = detected or declared
+        expected = ["commit"] if backend in ("p4", "perforce") else ["new-branch", "commit"]
+        assert result["publishes_at"] == expected
     else:
         assert result["publishes_at"] == ["push"]
 
@@ -175,6 +180,12 @@ class FakeSvn(SubversionBackend):
         return "trunk"
 
 
+class FakeP4(FakeSvn):
+    """A centralized Perforce backend whose state is given, not read from a server."""
+
+    name = "p4"
+
+
 def test_proposal_ready_with_gated_commands(tmp_path: Path) -> None:
     (tmp_path / "modules").mkdir()
     (tmp_path / "modules" / "new_test.c").write_text("int test_dotdot(void);\n")
@@ -198,6 +209,35 @@ def test_proposal_ready_with_gated_commands(tmp_path: Path) -> None:
         ["magpie-vcs", "-C", root, "new-branch", "--scrub", "reject-dot-segments"],
         ["magpie-vcs", "-C", root, "stage", "modules/new_test.c"],
         ["magpie-vcs", "-C", root, "commit", "--scrub", "--message-file", "/scratch/msg.txt"],
+    ]
+
+
+def test_proposal_perforce_omits_new_branch_and_publishes_at_commit(tmp_path: Path) -> None:
+    backend = FakeP4(
+        tmp_path,
+        [("modified", "server/core.c")],
+        diff="+++ server/core.c\n+if (has_dotdot(path)) return HTTP_BAD_REQUEST;\n",
+    )
+    result = commit_proposal(
+        backend,
+        message="Reject request paths containing dot segments",
+        message_file="/scratch/msg.txt",
+        branch="reject-dot-segments",
+        expect=["server/core.c"],
+    )
+    assert result["ready"] is True
+    assert result["backend"] == "p4"
+    assert result["publishes_at"] == ["commit"]
+    assert result["commands"] == [
+        [
+            "magpie-vcs",
+            "-C",
+            str(tmp_path),
+            "commit",
+            "--scrub",
+            "--message-file",
+            "/scratch/msg.txt",
+        ]
     ]
 
 

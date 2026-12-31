@@ -20,8 +20,8 @@
 This module extracts the abstraction documented in
 ``tools/github/source-control.md`` into runnable code: one abstract
 :class:`VCSBackend` interface listing the operations the dev-loop skills
-need, and complete Git, Mercurial, Fossil, Subversion, and Jujutsu
-backends. Further VCS bridges (Perforce #605) plug in as new backends.
+need, and complete Git, Mercurial, Fossil, Subversion, Jujutsu, and
+Perforce backends.
 
 A skill calls the abstract operation (``magpie-vcs diff``) instead of a raw
 ``git`` command; the active backend is detected from the working copy (or
@@ -52,6 +52,7 @@ __all__ = [
     "GitBackend",
     "JujutsuBackend",
     "MercurialBackend",
+    "PerforceBackend",
     "SubversionBackend",
     "VCSBackend",
     "VCSError",
@@ -202,6 +203,23 @@ class VCSBackend(ABC):
         """
         raise VCSError(f"{self.name}: changed-paths listing is not implemented")
 
+    def prepare_paths(self, paths: Sequence[str]) -> None:
+        """Prepare paths for editing when the VCS requires it before a write.
+
+        Most backends need nothing: files are writable as they are. Perforce
+        opens a revisioned file for edit, add or delete with ``p4 edit`` /
+        ``p4 add`` / ``p4 delete`` before it can be changed.
+        """
+        return None
+
+    def checkpoint(self, message: str) -> None:
+        """Save the staged change without publishing it.
+
+        Distributed backends record a local commit; Perforce shelves the open
+        files. A backend whose only record operation publishes (svn) refuses.
+        """
+        raise VCSError(f"{self.name}: checkpoint is not supported on this backend")
+
 
 def _run(
     args: Sequence[str],
@@ -210,6 +228,7 @@ def _run(
     capture: bool = True,
     check: bool = True,
     extra_env: dict[str, str] | None = None,
+    input_text: str | None = None,
 ) -> str:
     """Run a subprocess, returning stdout. Raise :class:`VCSError` on failure."""
     try:
@@ -220,6 +239,7 @@ def _run(
             capture_output=capture,
             check=False,
             env=_clean_env() | (extra_env or {}),
+            input=input_text,
         )
     except FileNotFoundError as exc:  # binary not installed
         raise VCSError(f"{args[0]}: command not found") from exc
@@ -318,6 +338,10 @@ class GitBackend(VCSBackend):
     @override
     def commit(self, message: str) -> None:
         _run(["git", "commit", "-m", message], self.root, capture=False)
+
+    @override
+    def checkpoint(self, message: str) -> None:
+        self.commit(message)
 
     @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
@@ -448,6 +472,10 @@ class MercurialBackend(VCSBackend):
     @override
     def commit(self, message: str) -> None:
         _run(["hg", "commit", "-m", message], self.root, capture=False)
+
+    @override
+    def checkpoint(self, message: str) -> None:
+        self.commit(message)
 
     @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
@@ -628,6 +656,10 @@ class FossilBackend(VCSBackend):
     @override
     def commit(self, message: str) -> None:
         _run(["fossil", "commit", "-m", message, "--no-warnings"], self.root, capture=False)
+
+    @override
+    def checkpoint(self, message: str) -> None:
+        self.commit(message)
 
     @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
@@ -851,6 +883,10 @@ class JujutsuBackend(VCSBackend):
         self._stage_file.unlink(missing_ok=True)
         for name in advance:
             _run(["jj", "bookmark", "set", name, "-r", "@-"], self.root)
+
+    @override
+    def checkpoint(self, message: str) -> None:
+        self.commit(message)
 
     @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
@@ -1209,6 +1245,448 @@ class SubversionBackend(VCSBackend):
         return self._svn("cat", f"{root}{quote(target)}@{rev}")
 
 
+def _parse_ztag(text: str) -> list[dict[str, str]]:
+    """Parse ``p4 -ztag`` output into one dictionary per record.
+
+    Each field is a ``... key value`` line. Records are separated by a blank
+    line, and a repeated key also starts a new record (``p4 -ztag opened``
+    repeats ``depotFile`` per file without a blank line in some releases).
+    """
+    records: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            if current:
+                records.append(current)
+                current = {}
+            continue
+        if not line.startswith("..."):
+            continue
+        key, _, value = line[3:].lstrip().partition(" ")
+        if key in current:
+            records.append(current)
+            current = {}
+        current[key] = value.strip()
+    if current:
+        records.append(current)
+    return records
+
+
+class PerforceBackend(VCSBackend):
+    """Perforce / Helix Core (``p4``) binding of the source-control capability.
+
+    Perforce is centralized: an opened file lives in the default changelist or
+    a numbered pending changelist, and ``commit`` submits it to the depot with
+    ``p4 submit``. ``stage`` opens the actual workspace changes with
+    ``p4 reconcile``; ``prepare-paths`` opens explicit paths for edit, add or
+    delete before they are modified; and ``checkpoint`` shelves a pending
+    changelist without submitting it. Branches are server-side streams, so
+    ``create-branch`` and ``switch`` are not managed here.
+    """
+
+    name = "p4"
+    distributed = False
+
+    @classmethod
+    @override
+    def detect(cls, start: Path) -> Path | None:
+        # P4CONFIG names the config file searched for in a working directory and
+        # its parents; the default is .p4config. An absolute value is not a
+        # per-directory filename, so use its basename instead of matching everything.
+        config = os.environ.get("P4CONFIG") or ".p4config"
+        if os.path.isabs(config):
+            config = Path(config).name
+        for d in (start, *start.parents):
+            if (d / config).is_file():
+                return d
+        return None
+
+    @classmethod
+    @override
+    def is_available(cls) -> bool:
+        try:
+            subprocess.run(["p4", "-V"], capture_output=True, check=True)
+        except OSError, subprocess.CalledProcessError:
+            return False
+        return True
+
+    def _p4(
+        self,
+        *args: str,
+        capture: bool = True,
+        check: bool = True,
+        input_text: str | None = None,
+    ) -> str:
+        return _run(["p4", *args], self.root, capture=capture, check=check, input_text=input_text)
+
+    def _relative(self, path: str) -> str:
+        p = Path(path)
+        if p.is_absolute():
+            try:
+                p = p.resolve().relative_to(self.root.resolve())
+            except ValueError as exc:
+                raise VCSError(f"p4: {path} is outside the workspace root {self.root}") from exc
+        return p.as_posix()
+
+    def _pathspec(self, path: str) -> str:
+        if path.startswith("//"):
+            return path
+        rel = self._relative(path)
+        # A leading dash would read as an option; ./ keeps it a pathname.
+        return f"./{rel}" if rel.startswith("-") else rel
+
+    def _normalise_status_path(self, raw: str) -> str | None:
+        raw = raw.strip()
+        p = Path(raw)
+        if p.is_absolute():
+            try:
+                return p.resolve().relative_to(self.root.resolve()).as_posix()
+            except ValueError:
+                return None
+        return p.as_posix().removeprefix("./")
+
+    @staticmethod
+    def _client_relative(client_file: str) -> str | None:
+        # //client/relative/path: the first component is the client name,
+        # whose root is the workspace root.
+        rest = client_file.removeprefix("//")
+        _, sep, rel = rest.partition("/")
+        return rel if sep else None
+
+    def _opened(self) -> list[dict[str, str]]:
+        """Opened workspace files with workspace-relative path, action and changelist."""
+        try:
+            out = self._p4("-ztag", "opened")
+        except VCSError as exc:
+            if "not opened on this client" in str(exc).lower():
+                return []
+            raise
+        opened: list[dict[str, str]] = []
+        for rec in _parse_ztag(out):
+            depot_file = rec.get("depotFile", "")
+            if not depot_file:
+                continue
+            rel: str | None = None
+            host_path = rec.get("path")
+            if host_path:
+                try:
+                    rel = Path(host_path).resolve().relative_to(self.root.resolve()).as_posix()
+                except ValueError:
+                    rel = None
+            if rel is None:
+                rel = self._client_relative(rec.get("clientFile", ""))
+            if rel is None:
+                continue
+            opened.append(
+                {
+                    "path": rel,
+                    "action": rec.get("action", "").lower(),
+                    "change": rec.get("change", "default").lower(),
+                    "depotFile": depot_file,
+                }
+            )
+        return opened
+
+    @staticmethod
+    def _status_letter(action: str) -> str:
+        if action in ("add", "branch", "move/add", "import"):
+            return "A"
+        if action in ("delete", "move/delete", "purge", "archive"):
+            return "D"
+        return "M"
+
+    @override
+    def status(self) -> str:
+        entries: dict[str, str] = {}
+        for item in self._opened():
+            entries[item["path"]] = self._status_letter(item["action"])
+        try:
+            out = self._p4("status")
+        except VCSError as exc:
+            if "no files to reconcile" in str(exc).lower():
+                out = ""
+            else:
+                raise
+        for line in out.splitlines():
+            match = re.match(r"^(.*?) - reconcile to (add|edit|delete)\b", line)
+            if not match:
+                continue
+            raw_path, action = match.groups()
+            rel = self._normalise_status_path(raw_path)
+            if rel is None:
+                continue
+            entries[rel] = {"add": "A", "edit": "M", "delete": "D"}[action]
+        return "".join(f"{letter} {path}\n" for path, letter in sorted(entries.items()))
+
+    @override
+    def changed_paths(self) -> list[tuple[str, str]]:
+        added = {"add", "branch", "move/add", "import"}
+        deleted = {"delete", "move/delete", "purge", "archive"}
+        out: list[tuple[str, str]] = []
+        for item in self._opened():
+            if item["action"] in added:
+                out.append(("added", item["path"]))
+            elif item["action"] in deleted:
+                out.append(("deleted", item["path"]))
+            else:
+                out.append(("modified", item["path"]))
+        return sorted(out, key=lambda change: change[1])
+
+    def _info(self) -> dict[str, str]:
+        records = _parse_ztag(self._p4("-ztag", "info"))
+        return records[0] if records else {}
+
+    @override
+    def current_branch(self) -> str:
+        info = self._info()
+        stream = info.get("clientStream")
+        if stream:
+            return stream
+        return info.get("clientName", "")
+
+    @override
+    def diff(self, base: str | None = None, cached: bool = False, paths: Sequence[str] = ()) -> str:
+        # Perforce has no staging area: opened files are the staged set, and
+        # `p4 diff` compares them with their synced revisions.
+        args = ["diff", "-du"]
+        specs = [self._pathspec(p) for p in paths]
+        if base:
+            suffix = base if base.startswith(("#", "@")) else f"@{base}"
+            specs = [f"{spec}{suffix}" for spec in specs] if specs else [f"@{base}"]
+        args.extend(specs)
+        try:
+            return self._p4(*args)
+        except VCSError as exc:
+            message = str(exc).lower()
+            if "no files to diff" in message or "not opened on this client" in message:
+                return ""
+            raise
+
+    @override
+    def log(
+        self,
+        max_count: int | None = None,
+        grep: str | None = None,
+        author: str | None = None,
+        since: str | None = None,
+        paths: Sequence[str] = (),
+    ) -> str:
+        if max_count is not None and max_count <= 0:
+            return ""
+        try:
+            grep_re = re.compile(grep) if grep else None
+            author_re = re.compile(author) if author else None
+        except re.error as exc:
+            raise VCSError(f"p4 log: invalid pattern: {exc}") from exc
+        since_dt: datetime | None = None
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise VCSError(f"p4 log --since needs an ISO 8601 date, got {since!r}") from exc
+            if since_dt.tzinfo is None:
+                since_dt = since_dt.astimezone()
+        specs: list[str] = []
+        for path in paths:
+            spec = self._pathspec(path)
+            if not spec.startswith("//") and (self.root / spec).is_dir():
+                spec = f"{spec}/..."
+            specs.append(spec)
+        args = ["-ztag", "changes", "-s", "submitted"]
+        filtered = bool(grep_re or author_re or since_dt)
+        if max_count is not None and not filtered:
+            args.extend(["-m", str(max_count)])
+        args.extend(specs)
+        lines: list[str] = []
+        for rec in _parse_ztag(self._p4(*args)):
+            desc = rec.get("desc", "")
+            first_line = desc.splitlines()[0] if desc else ""
+            if grep_re and not grep_re.search(desc):
+                continue
+            user = rec.get("user", "")
+            if author_re and not author_re.search(user):
+                continue
+            if since_dt is not None:
+                stamp = rec.get("time")
+                if not stamp:
+                    continue
+                try:
+                    when = datetime.fromtimestamp(int(stamp), tz=since_dt.tzinfo)
+                except ValueError, OSError:
+                    continue
+                if when < since_dt:
+                    continue
+            lines.append(f"{rec.get('change', '')} {first_line}".rstrip())
+            if max_count is not None and len(lines) >= max_count:
+                break
+        return "".join(f"{line}\n" for line in lines)
+
+    @override
+    def create_branch(self, name: str) -> None:
+        raise VCSError(
+            "p4: branches are server-side streams and are not created by magpie-vcs; "
+            "create the stream in Perforce and switch to it with `p4 switch`, then sync "
+            "(see tools/perforce/README.md)"
+        )
+
+    @override
+    def switch(self, ref: str) -> None:
+        raise VCSError(
+            "p4: stream switching is not managed by magpie-vcs; use `p4 switch <stream>` "
+            "and `p4 sync` (see tools/perforce/README.md)"
+        )
+
+    @override
+    def stage(self, paths: Sequence[str]) -> None:
+        if not paths:
+            raise VCSError("stage: refusing to stage nothing (pass explicit paths)")
+        specs = [self._pathspec(p) for p in paths]
+        try:
+            # reconcile opens only the real changes: modified files for edit,
+            # new files for add and missing ones for delete.
+            self._p4("reconcile", "-e", "-a", "-d", *specs)
+        except VCSError as exc:
+            if "no files to reconcile" in str(exc).lower():
+                return
+            raise
+
+    @override
+    def prepare_paths(self, paths: Sequence[str]) -> None:
+        if not paths:
+            raise VCSError("prepare-paths: refusing to prepare nothing (pass explicit paths)")
+        opened = {item["path"] for item in self._opened()}
+        edits: list[str] = []
+        adds: list[str] = []
+        deletes: list[str] = []
+        for path in paths:
+            spec = self._pathspec(path)
+            rel = self._relative(path)
+            if rel in opened:
+                continue
+            if not os.path.lexists(self.root / rel):
+                deletes.append(spec)
+            elif self._tracked(spec):
+                edits.append(spec)
+            else:
+                adds.append(spec)
+        if edits:
+            self._p4("edit", *edits)
+        if adds:
+            self._p4("add", *adds)
+        if deletes:
+            self._p4("delete", *deletes)
+
+    def _tracked(self, spec: str) -> bool:
+        try:
+            return bool(self._p4("files", spec).strip())
+        except VCSError as exc:
+            if "no such file" in str(exc).lower():
+                return False
+            raise
+
+    def _numbered_changelist(self, message: str) -> str:
+        """Put the opened files in one numbered pending changelist described by ``message``."""
+        opened = self._opened()
+        if not opened:
+            raise VCSError("p4 checkpoint: nothing is opened to shelve")
+        changes = sorted({item["change"] for item in opened})
+        if changes == ["default"]:
+            form = self._p4("--field", f"Description={message}", "change", "-o")
+            created = self._p4("change", "-i", input_text=form)
+            match = re.search(r"Change (\d+) created", created)
+            if not match:
+                raise VCSError(f"p4 checkpoint: could not read the new changelist number from {created!r}")
+            return match[1]
+        if len(changes) == 1 and changes[0] != "default":
+            change = changes[0]
+            form = self._p4("--field", f"Description={message}", "change", "-o", change)
+            self._p4("change", "-i", input_text=form)
+            return change
+        raise VCSError(
+            f"p4 checkpoint: opened files span several changelists ({', '.join(changes)}); "
+            "use one pending changelist"
+        )
+
+    @override
+    def checkpoint(self, message: str) -> None:
+        change = self._numbered_changelist(message)
+        try:
+            self._p4("shelve", "-c", change)
+        except VCSError as exc:
+            if "already shelved" in str(exc).lower():
+                self._p4("shelve", "-r", "-c", change)
+            else:
+                raise
+
+    @override
+    def commit(self, message: str) -> None:
+        opened = self._opened()
+        if not opened:
+            raise VCSError("p4 commit: nothing is opened to submit (run stage or prepare-paths first)")
+        changes = sorted({item["change"] for item in opened})
+        if changes == ["default"]:
+            self._p4("submit", "-d", message, capture=False)
+            return
+        if len(changes) == 1 and changes[0] != "default":
+            change = changes[0]
+            form = self._p4("--field", f"Description={message}", "change", "-o", change)
+            self._p4("change", "-i", input_text=form)
+            self._p4("submit", "-c", change, capture=False)
+            return
+        raise VCSError(
+            f"p4 commit: opened files span several changelists ({', '.join(changes)}); "
+            "submit one changelist at a time"
+        )
+
+    @override
+    def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
+        # Nothing to sync: opened files and history live on the server, and
+        # `p4 sync` changes the working copy, which fetch must not do.
+        return None
+
+    @override
+    def update(self) -> None:
+        self._p4("sync", capture=False)
+
+    @classmethod
+    @override
+    def checkout(cls, url: str, dest: Path) -> None:
+        raise VCSError(
+            "p4: checkout is not supported; create a Perforce workspace with `p4 client` "
+            "and sync it (see tools/perforce/README.md)"
+        )
+
+    @override
+    def push(self, remote: str, ref: str, set_upstream: bool = False) -> None:
+        raise VCSError(
+            "p4 is centralized: `commit` already submits the opened change to the depot with "
+            "`p4 submit`; there is nothing to push"
+        )
+
+    @override
+    def reset_worktree(self) -> None:
+        opened = self._opened()
+        if opened:
+            self._p4("revert", *(item["depotFile"] for item in opened))
+        # clean restores unopened edits and removes untracked files in the
+        # client view, like `git clean -fd` plus `git checkout -- .`.
+        self._p4("clean", check=False)
+
+    @override
+    def cat(self, rev: str, path: str) -> str:
+        spec = self._pathspec(path)
+        if rev.startswith(("#", "@")):
+            filespec = f"{spec}{rev}"
+        elif re.fullmatch(r"\d+", rev) or "/" in rev:
+            # A change number (what `log` prints), date or label.
+            filespec = f"{spec}@{rev}"
+        else:
+            # A revision such as head, have or none, or a revision number.
+            filespec = f"{spec}#{rev}"
+        return self._p4("print", "-q", filespec)
+
+
 # Registry, in detection-priority order. New VCS bridges register here.
 # Jujutsu precedes Git: a colocated jj/Git repository carries both .jj and
 # .git at the same root, and detection keeps the first match on a tie.
@@ -1218,6 +1696,7 @@ BACKENDS: tuple[type[VCSBackend], ...] = (
     MercurialBackend,
     FossilBackend,
     SubversionBackend,
+    PerforceBackend,
 )
 
 _BACKENDS_BY_NAME: dict[str, type[VCSBackend]] = {b.name: b for b in BACKENDS}
@@ -1384,7 +1863,7 @@ def probe(start: Path) -> dict[str, object]:
     Read-only and offline: it reads working-copy metadata (``svn info``, ``.svn/wc.db``,
     git config, ``.git/svn/.metadata``, HEAD's message) and never runs a command that
     reaches a server. ``kind`` is ``svn-working-copy``, ``git-svn-clone``, ``git-svn-mirror``,
-    another backend's name (``git``, ``hg``, ``fossil``, ``jj``) or ``none``; ``proposal`` holds the
+    another backend's name (``git``, ``hg``, ``fossil``, ``jj``, ``p4``) or ``none``; ``proposal`` holds the
     ``project.md`` values a Subversion-hosted project would declare, else ``None``.
     """
     notes: list[str] = []
@@ -1477,7 +1956,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("stage", help="stage paths for commit")
     p.add_argument("paths", nargs="+")
 
+    p = sub.add_parser("prepare-paths", help="open paths for edit/add/delete before changing them")
+    p.add_argument("paths", nargs="+")
+
     p = sub.add_parser("commit", help="record the staged change")
+    msg = p.add_mutually_exclusive_group(required=True)
+    msg.add_argument("-m", "--message")
+    msg.add_argument("-F", "--message-file", help="read the message from this file")
+    _add_scrub_args(p, gate=True)
+
+    p = sub.add_parser("checkpoint", help="save the staged change without publishing it")
     msg = p.add_mutually_exclusive_group(required=True)
     msg.add_argument("-m", "--message")
     msg.add_argument("-F", "--message-file", help="read the message from this file")
@@ -1649,16 +2137,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             backend.switch(ns.ref)
         elif ns.op == "stage":
             backend.stage(ns.paths)
+        elif ns.op == "prepare-paths":
+            backend.prepare_paths(ns.paths)
         elif ns.op == "commit":
             message = ns.message if ns.message is not None else _read(ns.message_file)
             if ns.scrub:
                 # What the commit publishes: staged changes on a distributed
-                # backend, every change in the working copy on svn.
+                # backend, every change in the working copy on a centralized one.
                 diff = backend.diff(cached=True) if backend.distributed else backend.diff()
                 refused = _gate(ns, message=message, diff=diff)
                 if refused:
                     return refused
             backend.commit(message)
+        elif ns.op == "checkpoint":
+            message = ns.message if ns.message is not None else _read(ns.message_file)
+            if ns.scrub:
+                diff = backend.diff(cached=True) if backend.distributed else backend.diff()
+                refused = _gate(ns, message=message, diff=diff)
+                if refused:
+                    return refused
+            backend.checkpoint(message)
         elif ns.op == "scrub":
             result = publication.scrub(
                 message=_read(ns.message_file) if ns.message_file else None,

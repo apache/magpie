@@ -19,8 +19,9 @@
 
 On a distributed backend a change becomes public at ``push`` (and, for the
 security fix flow, when the pull request opens). On a centralized backend
-(Subversion) it becomes public at ``commit`` and ``new-branch``, which write
-straight to the server. This module holds the deterministic pieces a skill
+(Subversion, Perforce) it becomes public at ``commit``, which writes straight
+to the server (and at ``new-branch`` on Subversion, where a branch is a
+server-side copy). This module holds the deterministic pieces a skill
 needs to gate that moment:
 
 - :func:`fix_flow` — the fix flow for the working copy's backend, checked
@@ -61,7 +62,12 @@ DECLARED_ALIASES: dict[str, str] = {
     "fossil": "fossil",
     "jj": "jj",
     "jujutsu": "jj",
+    "p4": "p4",
+    "perforce": "p4",
 }
+
+#: Centralized backends, whose commit is the publication point.
+CENTRALIZED_BACKENDS: frozenset[str] = frozenset({"svn", "p4"})
 
 FLOW_PULL_REQUEST = "pull-request"
 FLOW_PATCH_THEN_COMMIT = "patch-then-commit"
@@ -218,14 +224,21 @@ def fix_flow(detected: str | None, distributed: bool | None, declared: str | Non
         )
     backend = detected or want
     if distributed is None:
-        distributed = backend != "svn"
+        distributed = backend not in CENTRALIZED_BACKENDS
+    if distributed:
+        publishes_at = ["push"]
+    elif backend == "p4":
+        # Perforce has no server-side branch copy in magpie-vcs: commit submits.
+        publishes_at = ["commit"]
+    else:
+        publishes_at = ["new-branch", "commit"]
     return {
         "backend": backend,
         "declared": declared,
         "detected": detected,
         "distributed": distributed,
         "flow": FLOW_PULL_REQUEST if distributed else FLOW_PATCH_THEN_COMMIT,
-        "publishes_at": ["push"] if distributed else ["new-branch", "commit"],
+        "publishes_at": publishes_at,
     }
 
 
@@ -363,9 +376,9 @@ def commit_proposal(
 ) -> dict[str, Any]:
     """Build the scrubbed commit proposal for a centralized working copy.
 
-    Lists what the commit would publish (SVN commits every versioned change in
-    the working copy), the paths outside ``expect`` (the agreed file list,
-    required) that would ride along, and
+    Lists what the commit would publish (SVN and Perforce commit every versioned
+    or opened change in the working copy), the paths outside ``expect`` (the
+    agreed file list, required) that would ride along, and
     the scrub result over the message, the diff, the new files and the branch
     name. ``commands`` is filled only when nothing blocks; each command that
     publishes carries ``--scrub`` so the gate runs again at execution time.
@@ -377,7 +390,8 @@ def commit_proposal(
         )
     if not expect:
         raise PublicationError(
-            "name the agreed file list (--expect): SVN commits every change in the working copy"
+            "name the agreed file list (--expect): a centralized backend commits every change in "
+            "the working copy"
         )
     changes = backend.changed_paths()
     to_commit = [p for item, p in changes if item in ("modified", "added", "deleted", "replaced")]
@@ -416,15 +430,16 @@ def commit_proposal(
     base = [*tool, "-C", str(backend.root)]
     commands: list[list[str]] = []
     if not blocked:
-        if branch:
+        if branch and backend.name != "p4":
             commands.append([*base, "new-branch", *gate, branch])
         if to_stage:
             commands.append([*base, "stage", *to_stage])
         commands.append([*base, "commit", *gate, "--message-file", message_file])
+    publishes_at = ["commit"] if backend.name == "p4" else ["new-branch", "commit"]
     return {
         "backend": backend.name,
         "flow": FLOW_PATCH_THEN_COMMIT,
-        "publishes_at": ["new-branch", "commit"],
+        "publishes_at": publishes_at,
         "line_of_work": backend.current_branch(),
         "would_commit": sorted(set(to_commit + to_stage)),
         "unexpected_paths": unexpected,

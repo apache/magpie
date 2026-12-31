@@ -22,17 +22,20 @@ from pathlib import Path
 
 import pytest
 
+import magpie_vcs
 from magpie_vcs import (
     BACKENDS,
     FossilBackend,
     GitBackend,
     JujutsuBackend,
     MercurialBackend,
+    PerforceBackend,
     SubversionBackend,
     VCSError,
     detect_backend,
     get_backend,
     main,
+    probe,
 )
 
 # Tests shell out to `git` in temp repos. If the process inherits
@@ -1176,3 +1179,373 @@ def test_jj_push_and_fetch(tmp_path: Path, jj_config: Path) -> None:
         == 0
     )
     assert backend.fetch("origin", "fix/thing") is None
+
+
+# -- perforce backend operations ------------------------------------------
+
+
+class FakeP4:
+    """Records p4 argv and returns canned output from a handler."""
+
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls: list[tuple[list[str], str | None]] = []
+
+    def __call__(
+        self,
+        args,
+        cwd,
+        *,
+        capture=True,
+        check=True,
+        extra_env=None,
+        input_text=None,
+    ):
+        self.calls.append((list(args), input_text))
+        return self.handler(list(args), input_text)
+
+
+@pytest.fixture
+def p4_workspace(tmp_path: Path) -> Path:
+    root = tmp_path / "p4ws"
+    root.mkdir()
+    (root / ".p4config").write_text("P4PORT=perforce:1666\n")
+    (root / "existing.py").write_text("old\n")
+    (root / "new.py").write_text("new\n")
+    return root
+
+
+def _use_p4(monkeypatch: pytest.MonkeyPatch, handler) -> FakeP4:
+    fake = FakeP4(handler)
+    monkeypatch.setattr(magpie_vcs, "_run", fake)
+    return fake
+
+
+def _ztag(**fields: str) -> str:
+    return "".join(f"... {key} {value}\n" for key, value in fields.items())
+
+
+def test_p4_detect_config_file_and_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "checkout"
+    nested = root / "src"
+    nested.mkdir(parents=True)
+    (root / ".p4config").write_text("P4PORT=perforce:1666\n")
+    assert PerforceBackend.detect(nested) == root
+    assert isinstance(detect_backend(nested), PerforceBackend)
+
+    custom = tmp_path / "custom"
+    custom.mkdir()
+    (custom / "p4.conf").write_text("P4PORT=perforce:1666\n")
+    monkeypatch.setenv("P4CONFIG", "p4.conf")
+    assert PerforceBackend.detect(custom) == custom
+    assert PerforceBackend.detect(root) is None
+
+
+def test_p4_probe_reports_the_backend(p4_workspace: Path) -> None:
+    result = probe(p4_workspace)
+    assert result["backend"] == "p4"
+    assert result["kind"] == "p4"
+    assert result["svn_hosted"] is False
+    assert result["proposal"] is None
+
+
+def test_p4_status_and_changed_paths(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="default",
+    ) + _ztag(
+        depotFile="//depot/renamed.py",
+        clientFile="//ws/renamed.py",
+        action="move/add",
+        change="42",
+    )
+    status = (
+        "existing.py - opened for edit\n"
+        "new.py - reconcile to add //depot/new.py#1\n"
+        "gone.py - reconcile to delete //depot/gone.py#3\n"
+        "unchanged.py - no changes\n"
+    )
+    fake = _use_p4(
+        monkeypatch,
+        lambda args, _input: opened if args[1:] == ["-ztag", "opened"] else status,
+    )
+    backend = PerforceBackend(p4_workspace)
+    assert backend.status().splitlines() == ["M existing.py", "D gone.py", "A new.py", "A renamed.py"]
+    assert not backend.is_clean()
+    assert backend.changed_paths() == [
+        ("modified", "existing.py"),
+        ("added", "renamed.py"),
+    ]
+    assert fake.calls[0][0] == ["p4", "-ztag", "opened"]
+    assert ["p4", "status"] in [args for args, _ in fake.calls]
+
+
+def test_p4_status_clean_when_nothing_changed(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _use_p4(monkeypatch, lambda args, _input: "")
+    backend = PerforceBackend(p4_workspace)
+    assert backend.status() == ""
+    assert backend.is_clean()
+    assert backend.changed_paths() == []
+
+
+def test_p4_diff_args_and_base(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _use_p4(monkeypatch, lambda args, _input: "diff output\n")
+    backend = PerforceBackend(p4_workspace)
+    assert backend.diff(paths=["existing.py"]) == "diff output\n"
+    assert fake.calls[-1][0] == ["p4", "diff", "-du", "existing.py"]
+    assert backend.diff(base="42", paths=["existing.py", "new.py"]) == "diff output\n"
+    assert fake.calls[-1][0] == ["p4", "diff", "-du", "existing.py@42", "new.py@42"]
+    assert backend.diff(base="2026/12/01") == "diff output\n"
+    assert fake.calls[-1][0] == ["p4", "diff", "-du", "@2026/12/01"]
+    assert backend.diff(cached=True, paths=["existing.py"]) == "diff output\n"
+    assert fake.calls[-1][0] == ["p4", "diff", "-du", "existing.py"]
+
+
+def test_p4_stage_and_prepare_paths(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(args, _input):
+        if args[1:] == ["-ztag", "opened"]:
+            return _ztag(
+                depotFile="//depot/already.py",
+                clientFile="//ws/already.py",
+                action="edit",
+                change="default",
+            )
+        if args[1] == "files":
+            if args[2] == "existing.py":
+                return "//depot/existing.py#1 - edit change 1 (text)\n"
+            raise VCSError("`p4 files new.py` failed (rc=1): new.py - no such file(s).")
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    backend.stage(["existing.py", "new.py"])
+    assert fake.calls[-1][0] == ["p4", "reconcile", "-e", "-a", "-d", "existing.py", "new.py"]
+    with pytest.raises(VCSError, match="refusing to stage nothing"):
+        backend.stage([])
+
+    (p4_workspace / "already.py").write_text("opened\n")
+    (p4_workspace / "gone.py").unlink(missing_ok=True)
+    backend.prepare_paths(["already.py", "existing.py", "new.py", "gone.py"])
+    commands = [args for args, _ in fake.calls if args[1] in ("edit", "add", "delete")]
+    assert commands == [
+        ["p4", "edit", "existing.py"],
+        ["p4", "add", "new.py"],
+        ["p4", "delete", "gone.py"],
+    ]
+
+
+def test_p4_prepare_paths_turns_server_error_into_vcserror(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(args, _input):
+        if args[1:] == ["-ztag", "opened"]:
+            return ""
+        if args[1] == "files":
+            raise VCSError("`p4 files existing.py` failed (rc=1): perforce: password invalid")
+        return ""
+
+    _use_p4(monkeypatch, handler)
+    with pytest.raises(VCSError, match="password invalid"):
+        PerforceBackend(p4_workspace).prepare_paths(["existing.py"])
+
+
+def test_p4_commit_default_changelist(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="default",
+    )
+    fake = _use_p4(monkeypatch, lambda args, _input: opened if args[1:3] == ["-ztag", "opened"] else "")
+    backend = PerforceBackend(p4_workspace)
+    backend.commit("Tighten path checks")
+    assert fake.calls[-1][0] == ["p4", "submit", "-d", "Tighten path checks"]
+
+
+def test_p4_commit_numbered_changelist_updates_description(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="42",
+    )
+    form = "Change: 42\nDescription:\n\told message\nFiles:\n\t//depot/existing.py#1\n"
+
+    def handler(args, _input):
+        if args[1:3] == ["-ztag", "opened"]:
+            return opened
+        if args[1] == "--field":
+            return form
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    backend.commit("Tighten path checks")
+    assert fake.calls[-3][0] == ["p4", "--field", "Description=Tighten path checks", "change", "-o", "42"]
+    assert fake.calls[-2][0][:3] == ["p4", "change", "-i"]
+    assert fake.calls[-2][1] == form
+    assert fake.calls[-1][0] == ["p4", "submit", "-c", "42"]
+
+
+def test_p4_commit_refuses_nothing_opened_or_several_changelists(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_p4(monkeypatch, lambda args, _input: "")
+    with pytest.raises(VCSError, match="nothing is opened to submit"):
+        PerforceBackend(p4_workspace).commit("msg")
+
+    opened = _ztag(depotFile="//depot/a.py", clientFile="//ws/a.py", action="edit", change="default") + _ztag(
+        depotFile="//depot/b.py", clientFile="//ws/b.py", action="edit", change="42"
+    )
+    _use_p4(monkeypatch, lambda args, _input: opened if args[1:3] == ["-ztag", "opened"] else "")
+    with pytest.raises(VCSError, match="span several changelists"):
+        PerforceBackend(p4_workspace).commit("msg")
+
+
+def test_p4_checkpoint_shelves_default_changelist(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="default",
+    )
+    form = "Change: new\nDescription:\n\t<enter description here>\nFiles:\n\t//depot/existing.py#1\n"
+
+    def handler(args, _input):
+        if args[1:3] == ["-ztag", "opened"]:
+            return opened
+        if args[1] == "--field":
+            return form
+        if args[1:3] == ["change", "-i"]:
+            return "Change 77 created.\n"
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    backend.checkpoint("Save work in progress")
+    assert fake.calls[-3][0] == [
+        "p4",
+        "--field",
+        "Description=Save work in progress",
+        "change",
+        "-o",
+    ]
+    assert fake.calls[-2][0][:3] == ["p4", "change", "-i"]
+    assert fake.calls[-2][1] == form
+    assert fake.calls[-1][0] == ["p4", "shelve", "-c", "77"]
+
+
+def test_p4_checkpoint_replaces_existing_shelf(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="42",
+    )
+
+    def handler(args, _input):
+        if args[1:3] == ["-ztag", "opened"]:
+            return opened
+        if args[1] == "--field":
+            return "Change: 42\n"
+        if args[1:2] == ["shelve"] and "-r" not in args:
+            raise VCSError("`p4 shelve -c 42` failed (rc=1): change 42 is already shelved")
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    backend.checkpoint("Refresh shelf")
+    assert fake.calls[-1][0] == ["p4", "shelve", "-r", "-c", "42"]
+
+
+def test_p4_branch_info_and_update(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(args, _input):
+        if args[1:] == ["-ztag", "info"]:
+            return _ztag(clientName="ws", clientStream="//depot/main")
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    assert backend.current_branch() == "//depot/main"
+    backend.update()
+    assert fake.calls[-1][0] == ["p4", "sync"]
+    assert backend.fetch() is None
+    assert len(fake.calls) == 2  # fetch made no p4 call
+    assert probe(p4_workspace)["backend"] == "p4"
+
+    _use_p4(monkeypatch, lambda args, _input: _ztag(clientName="ws-only"))
+    assert PerforceBackend(p4_workspace).current_branch() == "ws-only"
+
+    with pytest.raises(VCSError, match="server-side streams"):
+        backend.create_branch("fix")
+    with pytest.raises(VCSError, match="stream switching"):
+        backend.switch("main")
+    with pytest.raises(VCSError, match="nothing to push"):
+        backend.push("origin", "main")
+    with pytest.raises(VCSError, match="checkout is not supported"):
+        PerforceBackend.checkout("p4://depot/main", p4_workspace / "clone")
+
+
+def test_p4_reset_worktree_and_cat(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="default",
+    )
+    fake = _use_p4(monkeypatch, lambda args, _input: opened if args[1:3] == ["-ztag", "opened"] else "file\n")
+    backend = PerforceBackend(p4_workspace)
+    backend.reset_worktree()
+    assert ["p4", "revert", "//depot/existing.py"] in [args for args, _ in fake.calls]
+    assert fake.calls[-1][0] == ["p4", "clean"]
+
+    assert backend.cat("42", "existing.py") == "file\n"
+    assert fake.calls[-1][0] == ["p4", "print", "-q", "existing.py@42"]
+    assert backend.cat("#3", "existing.py") == "file\n"
+    assert fake.calls[-1][0] == ["p4", "print", "-q", "existing.py#3"]
+    assert backend.cat("head", "existing.py") == "file\n"
+    assert fake.calls[-1][0] == ["p4", "print", "-q", "existing.py#head"]
+
+
+def test_p4_cli_detect_prepare_paths_and_checkpoint(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="default",
+    )
+
+    def handler(args, _input):
+        if args[1:3] == ["-ztag", "opened"]:
+            return opened
+        if args[1:3] == ["change", "-i"]:
+            return "Change 88 created.\n"
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    assert main(["-C", str(p4_workspace), "detect"]) == 0
+    assert capsys.readouterr().out.strip() == "p4"
+    assert main(["-C", str(p4_workspace), "checkpoint", "-m", "Shelf this"]) == 0
+    assert ["p4", "shelve", "-c", "88"] in [args for args, _ in fake.calls]
+
+    _use_p4(monkeypatch, lambda args, _input: "")
+    assert main(["-C", str(p4_workspace), "prepare-paths", "existing.py", "new.py"]) == 0
+
+
+def test_checkpoint_defaults_and_svn_refusal(git_repo: Path, tmp_path: Path) -> None:
+    backend = GitBackend(git_repo)
+    (git_repo / "file.txt").write_text("changed\n")
+    backend.stage(["file.txt"])
+    backend.checkpoint("local checkpoint")
+    assert backend.is_clean()
+    assert "local checkpoint" in backend.log(max_count=1)
+    with pytest.raises(VCSError, match="not supported"):
+        SubversionBackend(tmp_path).checkpoint("publishes")
