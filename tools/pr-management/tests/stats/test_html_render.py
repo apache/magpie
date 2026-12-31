@@ -98,7 +98,13 @@ def test_triage_cards_count_only_non_draft_contributor_prs():
     ai_marker = f"{ctx['triage_marker']}\n{ctx['ai_footer']}"
     prs = [
         make_pr(1, comments=[comment("Reviewed")]),
-        make_pr(2, comments=[comment(ctx["triage_marker"])]),
+        make_pr(
+            2,
+            comments=[
+                comment(ctx["triage_marker"]),
+                comment("Updated", author="contributor", assoc="CONTRIBUTOR", days_ago=1),
+            ],
+        ),
         make_pr(3, assoc="MEMBER", comments=[comment("Reviewed")]),
         make_pr(4, is_draft=True, comments=[comment("Reviewed")]),
         make_pr(5),
@@ -119,7 +125,7 @@ def test_triage_cards_count_only_non_draft_contributor_prs():
         '>2</div><div class="sub">AI-assisted · 66.7% of marked open non-bot PRs (3 total)' in result["html"]
     )
 
-    summary = "8 open · 3 triaged (37.5%)"
+    summary = "8 open · 3 triaged (37.5%) · 1 responded (33.3% of triaged)"
     assert summary in result["html"]
     assert summary in build.render_markdown(result, ctx)
     assert result["intermediates"]["engaged_count"] == 8
@@ -140,6 +146,7 @@ def test_collaborator_engagement_does_not_raise_contributor_coverage():
 
     assert '>0</div><div class="sub">0.0% of contributor non-drafts (engaged, no marker)' in result["html"]
     assert result["intermediates"]["hero"]["defacto"] == 1
+    assert "0 responded (0.0% of triaged)" in result["html"]
 
 
 def test_triage_cards_without_non_draft_contributor_prs():

@@ -1381,8 +1381,11 @@ def render_title(ctx, *, lag_warning=False, partial_fetch=False, cap_note=None):
 
 
 def render_hero_rows(hero, health, *, coverage=None):
+    """Render triage coverage for contributor non-drafts when coverage is supplied.
+
+    With coverage=None, use the saved hero counts for all open non-bot PRs.
+    """
     rating, rating_colour = health
-    # A saved JSON hero alone has only the broader counts.
     if coverage is None:
         coverage = hero
         total, population = hero["open_total"], "open non-bot PRs"
@@ -2111,13 +2114,15 @@ def render_legend(*, fast_closed=False, cap_note=None):
 
 def triage_summary(hero):
     triaged = hero["qc_triaged"]
-    return f"{hero['open_total']} open · {triaged} triaged ({pct(triaged, hero['open_total'])}%)"
+    return (
+        f"{hero['open_total']} open · {triaged} triaged ({pct(triaged, hero['open_total'])}%) · "
+        f"{hero['responded']} responded ({pct(hero['responded'], triaged)}% of triaged)"
+    )
 
 
 def render_summary(hero, recent_drafts):
     return (
         f'<div class="footer">Summary: {triage_summary(hero)} · '
-        f"{hero['responded']} responded · "
         f"{hero['ready']} ready for review · "
         f"{recent_drafts} drafted by triager in last 7d.</div>"
     )

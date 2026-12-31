@@ -361,10 +361,8 @@ def build(
 
 def _summary_line(hero: dict[str, Any], recent_drafts: int) -> str:
     """the stats spec § End-of-output summary — one stable plain-text line."""
-    triaged = hero["qc_triaged"]
     return (
-        f"Summary: {dashboard.triage_summary(hero)} · {hero['responded']} responded "
-        f"({dashboard.pct(hero['responded'], triaged)}% of triaged) · {hero['ready']} ready for review · "
+        f"Summary: {dashboard.triage_summary(hero)} · {hero['ready']} ready for review · "
         f"{recent_drafts} drafted by triager in last 7d."
     )
 
