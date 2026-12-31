@@ -263,7 +263,8 @@ publication, with a human gate and an audit-log entry at every step.
   are open with the same single scope label and neither `duplicate`,
   applies the CVE rules (a CVE only on the dropped side means swap, a
   `public` record refuses, the kept CVE must be at least as far along and
-  the dropped one is retracted, unless both trackers carry the same CVE),
+  the dropped one's ID is kept for the next issue or retracted, unless both
+  trackers carry the same CVE),
   reads both bodies' fields (the CVE JSON
   attachment cut off), and rewrites the kept body field by field through
   github-body-field's `replace_field`, so the attachment and extra fields
@@ -418,7 +419,7 @@ publication, with a human gate and an audit-log entry at every step.
   `security-issue-triage` Step 6 posts two or more confirmed proposals as one manifest from `<sm> post-plan` (`batch-post.md`), and `security-issue-import` posts its rejections-ledger records and cross-thread comments as one manifest from `<sm> comment-plan`; with one item, or under `each`, both return the single calls (#2825, #2826).
   `security-issue-invalidate` bulk mode runs two manifests from `<sm> batch-plan` when two or more trackers are confirmed: every rollup entry first, then each tracker's closing comment, labels, close and board archive; the reporter drafts are created before them, one by one (#3073).
   `post-plan` takes only positive issue numbers; `comment-plan` also takes Jira and local-files tracker IDs and refuses a body file outside the workspace, a `..` path or a file listed twice; a batch is capped at 200 entries, and a stopped batch is read back before resuming with its resume command, so nothing posts twice.
-  `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, and the CVE JSON and any retraction after the batch.
+  `security-issue-deduplicate` Step 5 applies one or several confirmed merges as one manifest from `<sm> batch-plan` (`batch-apply.md`): each kept tracker's body first, each duplicate's close last, a kept CVE ID's writes before that close, and the CVE JSON and any retraction after the batch.
   GitHub advisory receipts and fold-ins stay single calls.
   A batch that stops mid-way keeps its manifest as
   `<name>.stopped-at-<N>.json` and resumes with `--start-at` under the same
@@ -846,6 +847,18 @@ publication, with a human gate and an audit-log entry at every step.
   `defense-in-depth` close ends on *file the public hardening PR*. The close
   state stays `not planned`. Triage's recap routes DEFENSE-IN-DEPTH and
   INFO-ONLY to `security-issue-invalidate <N> as <reason>`.
+- **An unused CVE ID waits for the next issue.** `cve_authority.unused_ids`
+  is `reuse` (the default) or `retract`. When a merge, an invalid close or a
+  tracker joining another's CVE leaves a reserved ID without an issue,
+  `security-management unused-cve` keeps it only while its record is
+  `allocated` and nobody outside the team was given it, asks when that is
+  unknown, and has it retracted otherwise. The tracker's field and label are
+  cleared before a `<!-- unused-cve-v1 -->` comment on the `rejections-ledger`
+  issue offers the ID, so a closed tracker never claims it.
+  `security-cve-allocate` Step 3 offers a kept ID before it reserves a new
+  one, posts a `used` record first, and goes on only when that record is the
+  first after the `kept` one, so no ID reaches two trackers. The old title and
+  text go with the normal record push.
 - **A defense-in-depth tracker stays open until its hardening lands.**
   `defense-in-depth` takes a mode, `as defense-in-depth fix` or `… close`;
   a plain one, and `invalidate proposed`, take

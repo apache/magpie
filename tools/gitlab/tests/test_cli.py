@@ -241,3 +241,47 @@ def test_cli_issue_comment_with_yes(mock_urlopen, mock_env, monkeypatch, capsys,
     )
     assert main() == 0
     assert json.loads(capsys.readouterr().out)["id"] == 42
+
+
+def test_cli_activity_list_filed(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response(
+        [
+            {
+                "iid": 4,
+                "web_url": "https://gitlab.example.com/group/project/-/issues/4",
+                "created_at": "2026-01-04T00:00:00Z",
+                "closed_at": None,
+                "labels": ["bug"],
+            }
+        ]
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "activity",
+            "list-filed",
+            "group/project",
+            "alice",
+            "--since",
+            "2026-01-01T00:00:00Z",
+            "--end",
+            "2026-01-31T00:00:00Z",
+        ],
+    )
+    assert main() == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res[0]["id"] == "4"
+
+
+def test_cli_activity_first_reply_null(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.side_effect = [
+        build_mock_response({"iid": 4, "web_url": "https://gitlab.example.com/group/project/-/issues/4"}),
+        build_mock_response([]),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "activity", "first-reply", "group/project", "4", "--maintainer", "maint"],
+    )
+    assert main() == 0
+    assert capsys.readouterr().out.strip() == "null"

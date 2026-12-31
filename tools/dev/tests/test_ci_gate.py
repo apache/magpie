@@ -16,13 +16,14 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Exercise the actual tests-ok shell gate, including discovery failures.
+"""Exercise the actual `ci-ok` shell gate of `ci.yml`, and the skips it relies on.
 
 The field reader supports literal needs lists (inline or block), scalar
 conditions, quotes, and comments. It is not a general YAML parser: aliases,
 tags, and folded scalars are outside this workflow test's supported syntax.
 """
 
+import itertools
 import os
 import re
 import shlex
@@ -34,9 +35,20 @@ from typing import NoReturn
 
 import pytest
 
-_WORKFLOW = Path(__file__).resolve().parents[3] / ".github/workflows/tests.yml"
+_WORKFLOWS = Path(__file__).resolve().parents[3] / ".github/workflows"
 _RESULTS = ("success", "failure", "cancelled", "skipped")
+_NEEDS = ("changes", "prek", "tests", "codeql")
+_ENV = {"changes": "CHANGES", "prek": "PREK", "tests": "TESTS", "codeql": "CODEQL"}
 _BASH_FLAGS = ("--noprofile", "--norc", "-e", "-o", "pipefail")
+_STEP = "- name: Assert every CI job passed"
+
+
+def _job(workflow: str, name: str) -> str:
+    # Read only this job's literal block; no YAML dependency is needed.
+    text = (_WORKFLOWS / workflow).read_text(encoding="utf-8")
+    match = re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  \S|\Z)", text)
+    assert match is not None, f"{workflow} has no {name} job"
+    return match[1]
 
 
 def _field(job: str, name: str, indent: int = 4) -> str:
@@ -55,7 +67,7 @@ def _field(job: str, name: str, indent: int = 4) -> str:
                 break
             value.append(stripped)
         return "\n".join(value)
-    raise AssertionError(f"tests-ok is missing {name}")
+    raise AssertionError(f"the job is missing {name}")
 
 
 def _tokens(value: str, sequence: bool = False) -> list[str]:
@@ -70,7 +82,7 @@ def _expression(value: str, require_wrapper: bool = False) -> str:
     value = " ".join(_tokens(value)).strip()
     wrapped = value.startswith("${{") and value.endswith("}}")
     if require_wrapper:
-        assert wrapped, "the environment value must evaluate an Actions expression"
+        assert wrapped, "the value must evaluate an Actions expression"
     if wrapped:
         value = value[3:-2].strip()
     return value
@@ -78,7 +90,7 @@ def _expression(value: str, require_wrapper: bool = False) -> str:
 
 def _assert_dependencies(job: str) -> None:
     needs = [token for token in _tokens(_field(job, "needs"), sequence=True) if token != "-"]
-    assert set(needs) == {"members", "pytest", "packaged-tools"}
+    assert set(needs) == set(_NEEDS)
     assert _expression(_field(job, "if")) == "always()"
 
 
@@ -97,8 +109,8 @@ def _working_bash() -> str:
         _unusable_bash("not found")
     try:
         probe = subprocess.run(
-            [executable, *_BASH_FLAGS, "-c", '[ "${BATCHES:-}" = "[]" ]'],
-            env={**os.environ, "BATCHES": "[]"},
+            [executable, *_BASH_FLAGS, "-c", '[ "${CHANGES:-}" = "success" ]'],
+            env={**os.environ, "CHANGES": "success"},
             capture_output=True,
             text=True,
             timeout=5,
@@ -114,10 +126,7 @@ def _working_bash() -> str:
 
 @pytest.fixture(scope="module")
 def gate_job() -> str:
-    # Read only this job's literal block; no YAML dependency is needed.
-    match = re.search(r"(?ms)^  tests-ok:\n(.*?)(?=^  \S|\Z)", _WORKFLOW.read_text(encoding="utf-8"))
-    assert match is not None, "tests-ok job is missing"
-    return match[1]
+    return _job("ci.yml", "ci-ok")
 
 
 @pytest.fixture(scope="module")
@@ -129,38 +138,32 @@ def test_gate_waits_for_every_job_and_runs_after_failure(gate_job: str) -> None:
     _assert_dependencies(gate_job)
 
 
-def test_gate_reads_batches_from_discovery(gate_job: str) -> None:
-    value = _field(gate_job, "BATCHES", indent=10)
-    assert _expression(value, require_wrapper=True) == "needs.members.outputs.batches"
+@pytest.mark.parametrize("need", _NEEDS)
+def test_gate_reads_each_result(gate_job: str, need: str) -> None:
+    value = _field(gate_job, _ENV[need], indent=10)
+    assert _expression(value, require_wrapper=True) == f"needs.{need}.result"
+
+
+def test_gate_reads_the_codeql_selection(gate_job: str) -> None:
+    value = _field(gate_job, "LANGUAGES", indent=10)
+    assert _expression(value, require_wrapper=True) == "needs.changes.outputs.languages"
 
 
 def _run_gate(
-    gate_job: str,
-    bash: str,
-    members_result: str,
-    pytest_result: str,
-    batches: str | None = "[]",
-    packaged_result: str = "success",
+    gate_job: str, bash: str, results: dict[str, str], languages: str = '["python"]'
 ) -> subprocess.CompletedProcess[str]:
     # The assert step's own `run: |` block, found by its name, so a step added
     # before it can never be the script under test.
     run = re.search(
-        r"(?ms)^      - name: Assert member discovery, pytest matrix, and packaged-tool results\n.*?^        run: \|\n((?:          .*\n|\n)+)",
+        rf"(?ms)^      {re.escape(_STEP)}\n.*?^        run: \|\n((?:          .*\n|\n)+)",
         gate_job,
     )
-    assert run is not None, "tests-ok shell assertion is missing"
+    assert run is not None, "ci-ok shell assertion is missing"
     script = dedent(run[1])
-    for job, result in (
-        ("members", members_result),
-        ("pytest", pytest_result),
-        ("packaged-tools", packaged_result),
-    ):
-        script = script.replace("${{ needs." + job + ".result }}", result)
-    assert "${{" not in script, "unresolved Actions expression in the gate"
-    env = os.environ.copy()
-    env.pop("BATCHES", None)
-    if batches is not None:
-        env["BATCHES"] = batches
+    assert "${{" not in script, "the gate must read its results from env, not expressions"
+    env = {key: value for key, value in os.environ.items() if key not in _ENV.values()}
+    env.update({_ENV[need]: result for need, result in results.items()})
+    env["LANGUAGES"] = languages
     return subprocess.run(
         [bash, *_BASH_FLAGS, "-c", script],
         env=env,
@@ -171,69 +174,78 @@ def _run_gate(
     )
 
 
-def _assert_result(completed: subprocess.CompletedProcess[str], code: int, diagnostic: str) -> None:
+@pytest.mark.parametrize("languages", ["[]", '["python"]'])
+@pytest.mark.parametrize(
+    "combination",
+    list(itertools.product(_RESULTS, repeat=len(_NEEDS))),
+    ids=lambda combination: "-".join(combination),
+)
+def test_gate_results(gate_job: str, bash: str, combination: tuple[str, ...], languages: str) -> None:
+    results = dict(zip(_NEEDS, combination, strict=True))
+    completed = _run_gate(gate_job, bash, results, languages)
     details = f"exit={completed.returncode}\n{completed.stdout}{completed.stderr}"
-    assert completed.returncode == code, details
-    assert diagnostic in completed.stdout, details
-
-
-@pytest.mark.parametrize("members_result", _RESULTS)
-@pytest.mark.parametrize("pytest_result", _RESULTS)
-def test_gate_results(gate_job: str, bash: str, members_result: str, pytest_result: str) -> None:
-    completed = _run_gate(gate_job, bash, members_result, pytest_result)
-    if members_result != "success":
-        _assert_result(completed, 1, f"workspace member discovery result: {members_result}")
-    elif pytest_result not in ("success", "skipped"):
-        _assert_result(completed, 1, f"pytest matrix result: {pytest_result}")
+    for need, result in results.items():
+        assert f"{need}={result}" in completed.stdout, details
+    # GitHub reports a called workflow whose jobs were all skipped as `skipped`:
+    # `codeql` on a pull request with nothing for CodeQL to analyse.
+    no_codeql = languages == "[]" and results["codeql"] == "skipped"
+    if all(result == "success" or (need == "codeql" and no_codeql) for need, result in results.items()):
+        assert completed.returncode == 0, details
+        assert "CI gate satisfied" in completed.stdout, details
     else:
-        _assert_result(completed, 0, f"pytest gate satisfied (matrix result: {pytest_result})")
+        assert completed.returncode == 1, details
+        assert "CI gate failed" in completed.stdout, details
 
 
-@pytest.mark.parametrize("packaged_result", ["failure", "cancelled", "skipped"])
-def test_packaged_tool_failure_fails_the_gate(gate_job: str, bash: str, packaged_result: str) -> None:
-    completed = _run_gate(gate_job, bash, "success", "success", packaged_result=packaged_result)
-    _assert_result(completed, 1, f"packaged tools result: {packaged_result}")
+@pytest.mark.parametrize("languages", ["", " ", "null", "[ ]", '[""]'])
+def test_only_an_exactly_empty_selection_excuses_a_skipped_codeql(
+    gate_job: str, bash: str, languages: str
+) -> None:
+    results = {"changes": "success", "prek": "success", "tests": "success", "codeql": "skipped"}
+    completed = _run_gate(gate_job, bash, results, languages)
+    assert completed.returncode == 1, completed.stdout
+
+
+def test_missing_results_fail_the_gate(gate_job: str, bash: str) -> None:
+    completed = _run_gate(gate_job, bash, {})
+    assert completed.returncode == 1, completed.stdout
+
+
+# The gate accepts a called workflow's `success`, which a job skipped by its
+# own `if:` does not spoil, and `codeql`'s `skipped` on an empty selection. So
+# each skip must be exactly an empty selection: any other value runs the
+# matrix, and a malformed one fails it.
+@pytest.mark.parametrize(
+    ("workflow", "job", "condition"),
+    [
+        ("tests.yml", "pytest", "inputs.batches != '[]'"),
+        ("codeql.yml", "analyze", """(inputs.languages || '["python","actions"]') != '[]'"""),
+    ],
+)
+def test_matrix_skips_only_an_empty_selection(workflow: str, job: str, condition: str) -> None:
+    assert " ".join(_field(_job(workflow, job), "if").split()) == f"${{{{ {condition} }}}}"
 
 
 @pytest.mark.parametrize(
-    "batches",
-    [None, "", "[ ]", '[{"name":"dev"}]', "not-json", "$(exit 23)", "`exit 24`"],
-    ids=["missing", "empty", "noncanonical-empty", "nonempty", "malformed", "substitution", "backticks"],
+    ("workflow", "job", "output"),
+    [("tests", "batches", "batches"), ("codeql", "languages", "languages")],
 )
-def test_skipped_matrix_needs_a_confirmed_empty_selection(
-    gate_job: str, bash: str, batches: str | None
-) -> None:
-    completed = _run_gate(gate_job, bash, "success", "skipped", batches)
-    _assert_result(completed, 1, "pytest matrix skipped without an empty selection")
-
-
-@pytest.mark.parametrize("members_result", ["failure", "cancelled", "skipped"])
-def test_discovery_failure_is_reported_before_invalid_skip(
-    gate_job: str, bash: str, members_result: str
-) -> None:
-    completed = _run_gate(gate_job, bash, members_result, "skipped", '[{"name":"dev"}]')
-    _assert_result(completed, 1, f"workspace member discovery result: {members_result}")
-
-
-def test_successful_matrix_accepts_a_nonempty_selection(gate_job: str, bash: str) -> None:
-    completed = _run_gate(gate_job, bash, "success", "success", '[{"name":"dev"}]')
-    _assert_result(completed, 0, "pytest gate satisfied (matrix result: success)")
+def test_called_workflows_take_the_changes_selection(workflow: str, job: str, output: str) -> None:
+    caller = _job("ci.yml", workflow)
+    assert _expression(_field(caller, "needs")) == "changes"
+    value = _field(caller, job, indent=6)
+    assert _expression(value, require_wrapper=True) == f"needs.changes.outputs.{output}"
 
 
 @pytest.mark.parametrize(
     ("needs", "condition"),
     [
-        ("[members, pytest, packaged-tools]", "always()"),
-        ("[members, pytest, packaged-tools]  # comment", "always()"),
-        ("['members', 'pytest', 'packaged-tools']", "always()"),
-        ('["members", "pytest", "packaged-tools"]', "always()"),
-        ("\n      - members\n      - pytest\n      - packaged-tools", "always()"),
-        (
-            "\n      - 'members'\n      - 'pytest'\n      - 'packaged-tools'  # comment",
-            "${{ always() }}",
-        ),
-        ("[members, pytest, packaged-tools]", "${{ always() }}"),
-        ("[members, pytest, packaged-tools]", "'${{ always() }}'  # comment"),
+        ("[changes, prek, tests, codeql]", "always()"),
+        ("[changes, prek, tests, codeql]  # comment", "always()"),
+        ("['changes', 'prek', 'tests', 'codeql']", "always()"),
+        ("\n      - changes\n      - prek\n      - tests\n      - codeql", "always()"),
+        ("[changes, prek, tests, codeql]", "${{ always() }}"),
+        ("[changes, prek, tests, codeql]", "'${{ always() }}'  # comment"),
     ],
 )
 def test_equivalent_dependency_declarations(needs: str, condition: str) -> None:
@@ -243,12 +255,11 @@ def test_equivalent_dependency_declarations(needs: str, condition: str) -> None:
 @pytest.mark.parametrize(
     ("needs", "condition"),
     [
-        ("[pytest]", "always()"),
-        ("[members]", "always()"),
-        ("[members, pytest]", "always()"),
-        ("[members, pytest, packaged-tools]", "success()"),
-        ("[members, pytest, packaged-tools]", "al ways()"),
-        ("[members, pytest, packaged-tools, other]", "always()"),
+        ("[prek, tests, codeql]", "always()"),
+        ("[changes, prek, tests]", "always()"),
+        ("[changes, prek, tests, codeql]", "success()"),
+        ("[changes, prek, tests, codeql]", "al ways()"),
+        ("[changes, prek, tests, codeql, other]", "always()"),
     ],
 )
 def test_incorrect_dependency_declarations_are_rejected(needs: str, condition: str) -> None:
@@ -278,12 +289,12 @@ def test_bash_probe_skips_shell_without_gate_environment(bash: str, monkeypatch:
     monkeypatch.setattr(shutil, "which", lambda name: bash)
     run = subprocess.run
 
-    def without_batches(*args, **kwargs):
+    def without_results(*args, **kwargs):
         env = kwargs.get("env", os.environ).copy()
-        env.pop("BATCHES", None)
+        env.pop("CHANGES", None)
         return run(*args, **{**kwargs, "env": env})
 
-    monkeypatch.setattr(subprocess, "run", without_batches)
+    monkeypatch.setattr(subprocess, "run", without_results)
     with pytest.raises(pytest.skip.Exception, match="needs a working Bash"):
         _working_bash()
 
@@ -296,7 +307,7 @@ def test_unusable_bash_fails_on_ci(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_gate_step_runs_with_the_tested_shell_flags(gate_job: str) -> None:
-    step = gate_job.split("- name: Assert member discovery, pytest matrix, and packaged-tool results", 1)[1]
+    step = gate_job.split(_STEP, 1)[1]
     assert re.search(r"(?m)^        shell: bash\s*$", step), (
         "the gate step must set `shell: bash` to match _BASH_FLAGS"
     )
