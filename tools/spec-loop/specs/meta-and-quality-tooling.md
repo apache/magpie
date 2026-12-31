@@ -719,7 +719,9 @@ trustworthy as it grows.
   Their checks are named `<caller job> / <job>`.
   Its `changes` job picks the pytest jobs and the CodeQL analyses once, and hands them to the called workflows as inputs;
   its `ci-ok` job, the one check `.asf.yaml` requires of it, runs `if: always()` and passes only when `changes` and every called workflow ended `success`.
-  A called workflow skips its matrix only on an exactly empty `[]` selection, which leaves it a success.
+  A called workflow skips its matrix only on an exactly empty `[]` selection.
+  That leaves `tests.yml` a success, since its packaged-tools job still runs, but `codeql.yml` has no other job and ends `skipped`,
+  which `ci-ok` accepts only when the CodeQL selection is exactly `[]`.
 - **`main` is checked by a scheduled canary, not per merge.**
   `ci.yml`, `rat.yml` and `zizmor.yml` run on `main` four times a day and when started by hand, not on each push to it;
   release branches still run on every push.
