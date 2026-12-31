@@ -788,15 +788,20 @@ repos:
         entry: tools/dev/run-workspace-check.sh pytest "pytest --color=yes -n auto"
         # Each member's tests run in parallel (`pytest-xdist`, from the
         # shared `magpie-dev` toolchain). Only the members the changed
-        # files touch run, with the members depending on them.
+        # files touch run, with the members depending on them: the
+        # selection of a pull request's `tests` workflow
+        # (`ci-pytest-batches.py`), on commit and under `--from-ref` /
+        # `--to-ref` (the pre-PR gate in `AGENTS.md`) alike.
         # Pass Markdown and inputs outside member directories through
         # to `ci-pytest-batches.py`, which applies declared `reads` before
-        # its default exclusions. Leave root `pyproject.toml`, `uv.lock`,
-        # and the `ci.yml` / `tests.yml` workflows out so dev-version bumps
-        # and workflow edits do not run every member locally. CI still
-        # runs them all for these inputs. Serial, so one invocation sees
-        # every file.
-        exclude: ^(pyproject\.toml|uv\.lock|\.github/workflows/(ci|tests)\.yml)$
+        # its default exclusions. The root `pyproject.toml` and `uv.lock`
+        # are read by content against the base the wrapper passes, so a
+        # dev-version bump runs nothing and a lock change runs only the
+        # members whose locked dependencies it touched. The `ci.yml` /
+        # `tests.yml` workflows stay out, so a workflow edit does not run
+        # every member locally; CI still runs them all for it. Serial, so
+        # one invocation sees every file.
+        exclude: ^\.github/workflows/(ci|tests)\.yml$
         require_serial: true
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.
