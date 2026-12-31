@@ -32,7 +32,7 @@ from typing import Any, NoReturn
 
 import pytest
 
-from vetted_ops import batch, cli, config, cve_tool, ops, procedures, transient
+from vetted_ops import agent_identity, batch, cli, config, cve_tool, ops, procedures, transient
 from vetted_ops.safe_read import rename_regular_file
 
 TRACKER = "acme/tracker"
@@ -1306,3 +1306,32 @@ def test_a_failed_record_push_stops_with_an_unknown_outcome_and_says_where_to_lo
     kept = report["resume"]["manifest"]
     assert _main(cfg, monkeypatch, ["--caller", SYNC, "--expect", digest, "--start-at", "2", kept]) == 0
     assert os.listdir(workspace) == []
+
+
+def test_identity_refusal_resumes_at_the_unsent_entry(
+    cfg: config.Config, workspace: Path, gh: Gh, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    manifest = _three(workspace)
+    digest = _check(cfg, "security-issue-import", manifest).short
+    monkeypatch.setenv(agent_identity.INSTANCE, "session-1")
+    operations = []
+
+    def exchange(**event):
+        operations.append(event["operation"])
+        if len(operations) == 2:
+            raise agent_identity.IdentityError
+        return {"ok": True, "instance_id": "session-1", "principal_id": "person-1"}
+
+    monkeypatch.setattr(agent_identity, "_exchange", exchange)
+    assert _run(cfg, monkeypatch, digest, manifest) == cli.EXIT_POLICY
+    assert operations == ["issue-create-labeled", "issue-add-label"]
+    assert len(gh.writes) == 1
+    captured = capsys.readouterr()
+    report = json.loads(captured.out.strip().splitlines()[-1])
+    kept = workspace / "batch.stopped-at-2.json"
+    assert report["failed_before_request"] is True
+    assert report["resume"] == {"manifest": str(kept), "start_at": 2}
+    assert "outcome is unknown" not in captured.err
+    assert _run(cfg, monkeypatch, digest, str(kept), "--start-at", "2") == cli.EXIT_OK
+    assert operations == ["issue-create-labeled", "issue-add-label", "issue-add-label", "issue-comment"]
+    assert len(gh.writes) == 3

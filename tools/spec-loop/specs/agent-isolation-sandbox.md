@@ -800,7 +800,10 @@ See `docs/adapters/harnesses/junie.md`.
   operator's choice, outside the allowlist guarantee), and starts the
   proxy with those arguments explicitly, as `proxy.Proxy(input_args=…)`
   plus `sleep_loop()`, rather than letting proxy.py parse the process
-  argv (#1774). Capability: `substrate:sandbox`.
+  argv (#1774). With the optional [identity adapter](../../agent-identity/README.md),
+  a dedicated gateway binds each allowed connection to its instance.
+  HTTPS tunnels stay opaque. Only an explicitly selected loopback HTTP relay
+  receives attribution headers, never a credential. Capability: `substrate:sandbox`.
   The allowlist check reads the whole host name: brackets hold an IPv6 literal and only a numeric port may follow, and any other text refuses the connection (#3345).
 - `.claude/settings.json` — the committed floor: the `sandbox` block
   (filesystem allow/deny, the core network `allowedDomains`, the vetted-ops

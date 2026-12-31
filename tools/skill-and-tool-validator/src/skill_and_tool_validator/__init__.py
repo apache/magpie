@@ -384,6 +384,7 @@ SKILL_CAPABILITIES = {
 #   contract:<name>   — implements a capability contract under tools/<contract>/
 #   substrate:<name>  — framework substrate (replaces the old setup capability)
 TOOL_CAPABILITIES = {
+    "contract:agent-identity",
     "contract:tracker",
     "contract:source-control",
     "contract:change-request",
