@@ -461,7 +461,7 @@ def step_adopt_script() -> list[tuple[str, str]]:
         (FG, "    .claude/settings.json     derived from it"),
         (FG, "    .apache-magpie-overrides/ the project's configuration"),
         (FG, ""),
-        (OK, "  ✓ a contributor who clones this arrives with the floor"),
+        (OK, "  ✓ everyone who clones this can install the same floor"),
         (OK, "  ✓ review it and commit it like any other change"),
         (FG, ""),
         (MUTED, "  It limits nobody: anyone may install more, run a newer"),

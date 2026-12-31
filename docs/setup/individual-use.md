@@ -365,7 +365,7 @@ user-scope symlinks you set up under the fallback path in Step 1.
 ## Cross-references
 
 - [**Team adoption**](team-adoption.md) — the other half of this pair: what a
-  repo commits so every contributor gets a recommended set on arrival.
+  repo commits to recommend the same set to every contributor.
 - [**The Apache Magpie Marketplace**](marketplace.md) — installing the plugins
   this page runs.
 - [`agentic-overrides.md`](agentic-overrides.md) — the full contract for
