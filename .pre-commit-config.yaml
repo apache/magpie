@@ -103,10 +103,10 @@ repos:
   - repo: local
     hooks:
       - id: add-license-headers
-        name: Stamp SPDX licence header into Markdown
+        name: Stamp SPDX licence header into Markdown and YAML
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/add-license-headers.py
-        files: \.md$
+        files: \.(md|ya?ml)$
         exclude: ^tools/skill-evals/evals/pr-management-code-review/step-4-third-party-license/fixtures/.*$
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

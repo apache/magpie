@@ -40,7 +40,7 @@ concurrency:
 # Apache RAT (Release Audit Tool) verifies every source file carries an
 # approved licence header — the same check ASF Infra runs on release
 # artefacts, run here on every PR so header drift is caught before merge.
-# Source files carry the full ASF header; Markdown carries an SPDX
+# Source files carry the full ASF header; Markdown and YAML carry an SPDX
 # identifier stamped by tools/dev/add-license-headers.py (also a prek
 # hook). Intentional header-less files (generated artefacts, empty
 # markers, licence-detection fixtures) are listed in `.rat-excludes`.
@@ -105,7 +105,7 @@ jobs:
           echo "----- Apache RAT unapproved-licenses report -----"
           cat "${report}"
           if grep -qE '^  /' "${report}"; then
-            echo "::error::Apache RAT found files with a missing or unapproved licence header (listed above). Add an ASF/SPDX header (Markdown: run tools/dev/add-license-headers.py), or add an intentional exception to .rat-excludes."
+            echo "::error::Apache RAT found files with a missing or unapproved licence header (listed above). Add an ASF/SPDX header (Markdown and YAML: run tools/dev/add-license-headers.py), or add an intentional exception to .rat-excludes."
             exit 1
           fi
           if [ "${rc}" -ne 0 ]; then
