@@ -56,6 +56,8 @@ jobs:
     # success; any other value runs the matrix, so a malformed one fails it.
     if: ${{ inputs.batches != '[]' }}
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     strategy:
       fail-fast: false
@@ -133,15 +135,25 @@ jobs:
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          # One slot per batch: each syncs only its own members, so a shared
-          # key would race and store the wrong contents. A batch's key is
-          # stable across runs (the split is deterministic), and a single
-          # member's key is its name. The one job of a multi-core runner is
-          # `all`, saved by whichever selection runs first after a lock
-          # change: uv fetches what it lacks, and a slot per selection would
-          # crowd the repository's cache.
-          cache-suffix: "tests-${{ matrix.batch.key }}"
+          enable-cache: false
+      # uv's cache lives in an ASF stash (`apache/infrastructure-actions/stash`,
+      # a workflow artifact), not in the Actions cache: artifacts have no
+      # repository-wide 10 GB limit to evict from. A stash is looked up in this
+      # run, then this branch, then a pull request's base branch, by its exact
+      # key, so the key holds no lock hash: uv fetches what an older cache
+      # lacks. One stash per runner, shared by every batch: each member's sync draws
+      # on it, and only the first job of a matrix saves it, since a save
+      # replaces the same key's stash of this run.
+      # A stash that cannot be read only means uv downloads again.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache
+        id: uv-stash
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-pytest-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
       # Node runs the TypeScript tests of the Pi extension
       # (tools/agent-isolation/pi/, via `node --test` type stripping), which
       # the agent-isolation suite wraps; without it those tests skip.
@@ -229,6 +241,21 @@ jobs:
             echo "::error::pytest failed for: ${failed[*]}"
             exit 1
           fi
+      # Saved on `main` (the canary keeps the base branch's stash fresh) and on
+      # a pull request only when it found none to restore. `--ci` keeps what
+      # uv built from source and drops downloaded wheels, which fetch as fast
+      # as a stash restores (what `setup-uv` pruned to before).
+      - name: Prune uv's cache for the stash
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') && strategy.job-index == 0 }}
+        run: uv cache prune --ci
+      - name: Save uv's cache
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') && strategy.job-index == 0 }}
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/save@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-pytest-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
+          include-hidden-files: true
 
   # The copies under `plugins/*/tools/` are what an adopter actually installs.
   # Nothing started them, so a copy uv could not resolve shipped twice
@@ -240,6 +267,8 @@ jobs:
     # pull request moves this job to `ubuntu-24.04` (`ci.yml`).
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-24.04' || 'ubuntu-slim' }}
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -253,10 +282,39 @@ jobs:
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          cache-suffix: "packaged-tools"
-          cache-dependency-glob: "**/pyproject.toml"
+          enable-cache: false
+      # uv's cache lives in an ASF stash (`apache/infrastructure-actions/stash`,
+      # a workflow artifact), not in the Actions cache: artifacts have no
+      # repository-wide 10 GB limit to evict from. A stash is looked up in this
+      # run, then this branch, then a pull request's base branch, by its exact
+      # key, so the key holds no lock hash: uv fetches what an older cache
+      # lacks. This job keeps a stash of its own.
+      # A stash that cannot be read only means uv downloads again.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache
+        id: uv-stash
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-packaged-tools
+          path: ${{ runner.temp }}/uv-cache
       - name: Install Python 3.14 (magpie-python never downloads one)
         run: uv python install 3.14
       - name: Start every copied tool once
         run: sh plugins/magpie-setup/launcher/magpie-python tools/dev/start-packaged-tools.py
+      # Saved on `main` (the canary keeps the base branch's stash fresh) and on
+      # a pull request only when it found none to restore. `--ci` keeps what
+      # uv built from source and drops downloaded wheels, which fetch as fast
+      # as a stash restores (what `setup-uv` pruned to before).
+      - name: Prune uv's cache for the stash
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        run: uv cache prune --ci
+      - name: Save uv's cache
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/save@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-packaged-tools
+          path: ${{ runner.temp }}/uv-cache
+          include-hidden-files: true

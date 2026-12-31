@@ -767,6 +767,11 @@ trustworthy as it grows.
   The jobs share one uv cache and one prek hook-env cache, and only the hooks
   job saves them, after building every hook's environment, so parallel jobs
   never race to save the same key.
+  uv's cache in the prek, pytest and packaged-tools jobs is an ASF stash
+  (`apache/infrastructure-actions/stash`, a workflow artifact), not an Actions
+  cache, under a stable key per job and runner: restored before uv runs, and
+  saved after `uv cache prune --ci` on `main` and on a pull request that found
+  none, by one job per key.
   The pre-PR gate is `prek run --all-files --skip workspace-pytest` then
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).

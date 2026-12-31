@@ -208,6 +208,8 @@ jobs:
     # `self-repository` audit asks `$/` for; `./` is what actionlint parses.
     uses: ./.github/workflows/pre-commit.yml  # zizmor: ignore[self-repository]
     permissions:
+      # The stash restore of uv's cache lists the artifacts.
+      actions: read
       contents: read
     with:
       # The `changes` job's `RUNNER`, repeated so this job need not wait for it.
@@ -228,6 +230,8 @@ jobs:
     needs: changes
     uses: ./.github/workflows/tests.yml  # zizmor: ignore[self-repository] (see prek)
     permissions:
+      # The stash restore of uv's cache lists the artifacts.
+      actions: read
       contents: read
     with:
       runner: ${{ needs.changes.outputs.runner }}

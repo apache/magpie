@@ -89,6 +89,8 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -107,23 +109,32 @@ jobs:
       # (`tools/dev/run-workspace-check.sh`, `uv run --directory <member>`) and
       # the `uv tool install prek` below. Minimum version: root
       # `pyproject.toml`, `[tool.uv] required-version`.
-      # The two jobs share one uv cache and one prek hook-env cache, and
-      # this job is the only one that saves either. Two jobs that enable the
-      # cache under the same key otherwise race to save it when they run
-      # concurrently — "Unable to reserve cache with key …, another job may be
-      # creating this cache" — so the other restores with saving turned off.
-      #
-      # `cache-suffix` still sets this workflow's slot apart from the other
-      # workflows' (`setup-uv` derives its key from the runner, arch, Python
-      # version and lock files only), and must match in both jobs.
+      # The two jobs share one uv stash and one prek hook-env cache, and this
+      # job is the only one that saves either: two concurrent saves of one key
+      # would race.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          cache-suffix: "prek"
+          enable-cache: false
+      # uv's cache lives in an ASF stash (`apache/infrastructure-actions/stash`,
+      # a workflow artifact), not in the Actions cache: artifacts have no
+      # repository-wide 10 GB limit to evict from. A stash is looked up in this
+      # run, then this branch, then a pull request's base branch, by its exact
+      # key, so the key holds no lock hash: uv fetches what an older cache
+      # lacks. `types-links-mods` restores this job's stash.
+      # A stash that cannot be read only means uv downloads again.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache
+        id: uv-stash
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
       # `--all-packages` because the root has `package = false`: without it the
       # member packages and their `[project.scripts]` entry points are skipped.
       # `--group dev` brings ruff (and the rest of the shared toolchain).
@@ -214,12 +225,29 @@ jobs:
       - name: Prune unused prek hook environments
         if: ${{ !cancelled() }}
         run: prek cache gc
+      # Saved on `main` (the canary keeps the base branch's stash fresh) and on
+      # a pull request only when it found none to restore. `--ci` keeps what
+      # uv built from source and drops downloaded wheels, which fetch as fast
+      # as a stash restores (what `setup-uv` pruned to before).
+      - name: Prune uv's cache for the stash
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        run: uv cache prune --ci
+      - name: Save uv's cache
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.uv-stash.outputs.stash-hit != 'true') }}
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/save@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
+          include-hidden-files: true
 
   types-links-mods:
     name: prek (type check, links, Claude Code mods)
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
+      # `actions: read`: the stash restore lists this repository's artifacts.
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -228,16 +256,22 @@ jobs:
           # Full history on a pull request for the type-check and floor steps'
           # `--from-ref`; see `hooks`.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # The `hooks` job's uv cache, restored only: that job alone saves it.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         env:
           # Outside the directories above the checkout, which magpie-python
           # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
           UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
         with:
-          enable-cache: true
-          cache-suffix: "prek"
-          save-cache: false
+          enable-cache: false
+      # The `hooks` job's uv stash, restored only: that job alone saves it.
+      - name: Point uv's cache at the stash directory
+        run: echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+      - name: Restore uv's cache (saved by the hooks job)
+        continue-on-error: true
+        uses: apache/infrastructure-actions/stash/restore@a297329e09e76c339990b333484a0c5351f1d0b3  # main # zizmor: ignore[ref-version-mismatch] tracks infrastructure-actions main; monorepo has no per-action version tags
+        with:
+          key: uv-prek-${{ inputs.runner }}
+          path: ${{ runner.temp }}/uv-cache
       # `check-claude-floor` runs through `magpie-python`, which only runs an
       # installed interpreter; `uv sync` installs one but links none onto
       # PATH, so install 3.14 explicitly, as the `hooks` job does.
