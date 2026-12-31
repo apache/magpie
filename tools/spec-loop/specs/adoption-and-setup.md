@@ -908,10 +908,18 @@ committed version with drift detection.
   the working directory or above makes it read `CLAUDE.md` files only. A root
   `CLAUDE.md` that only points at `AGENTS.md` is proposed for removal in the
   same commit; one with content of its own is left, and the user is told it
-  shadows `AGENTS.md`. The secure setup's `claude-code` floor is 2.1.281
-  (2.1.277 still read `CLAUDE.md` only on a third-party provider or with
-  telemetry off, and 2.1.277–2.1.280 reject Magpie's hook modules); verify
-  check 5 hard-fails below it.
+  shadows `AGENTS.md`. (2.1.277 still read `CLAUDE.md` only on a
+  third-party provider or with telemetry off, and 2.1.277–2.1.280 reject
+  Magpie's hook modules.)
+- **The committed default set recommends, it does not install.** Claude Code
+  2.1.349 and later does not load a plugin that only the project's
+  `enabledPlugins` names until the contributor installs it, so on a fresh
+  clone no Magpie skill runs and `magpie-agent-guard` checks nothing.
+  `adopt`'s report prints the per-clone commands (`claude plugin install
+  <plugin>@apache-magpie --scope project` for each floor plugin, then a new session or `/reload-plugins`),
+  suggests them for the project's contributing guide, and never says that no
+  install step is needed. The secure setup's `claude-code` floor is 2.1.349,
+  the first release with that behaviour; verify check 5 hard-fails below it.
 - **Commit attribution is a project choice** (#1385). `adopt` always asks
   the maintainer for the convention (`generated-by`, the default and the
   ASF convention; `assisted-by`; `co-authored-by`; `none`;
@@ -972,7 +980,8 @@ committed version with drift detection.
 2. Adoption commits only the bootstrap skill + lock/override scaffold.
 3. The committed lock re-installs the same version on a fresh clone on the
    snapshot methods, and on `method: marketplace` brings a fresh clone up to
-   the recorded floor without capping it there.
+   the recorded floor, once `magpie-setup` or another family is installed on
+   the machine, without capping it there.
 4. Drift between local and committed locks is surfaced with a remedy that
    fits it: a missing local lock proposes `/magpie-setup:setup`; a differing
    `ref` or `commit` proposes `/magpie-setup-upgrade`, which runs `setup update`; a differing `method`

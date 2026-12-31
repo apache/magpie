@@ -24,7 +24,7 @@ committed for other people.
 | Who decides | You | The repo's maintainers |
 | What it commits | Nothing — configuration lives in your clone's git directory, `<git-common-dir>/apache-magpie/` | The floor, and the project's configuration in `.apache-magpie-overrides/` |
 | Which repos | Any — adopted or not, whether or not your teammates use Magpie | The one repo, for everyone who clones it |
-| What a teammate sees | Nothing at all | The default families already enabled on arrival |
+| What a teammate sees | Nothing at all | The recommended plugins named in the repo, [installed once per clone](../setup/team-adoption.md#what-a-contributor-gets-on-clone) |
 | Undone by | You, any time | A maintainer, via a PR |
 
 **Individual use is the default, and it is not a waiting room.** You can work
