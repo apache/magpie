@@ -1,0 +1,6 @@
+{
+  "id": "FINDING-032",
+  "disposition_bucket": "import-as-tracker",
+  "creates_tracker": true,
+  "grounding": "Violates the per-workflow read boundary for an authenticated in-scope user; open PR #70413 covers only the list route, and the batch route stays open."
+}

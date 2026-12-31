@@ -54,8 +54,8 @@ import string
 from collections.abc import Mapping
 from typing import Any
 
-from security_management.cve_allocate.gate import record_url
 from security_management.shared import drafting, recipients, refs
+from security_management.shared.cve_tool import record_url
 from security_management.shared.rollup import code, one_line
 
 CVSS = "Never propagate a reporter-supplied CVSS score"

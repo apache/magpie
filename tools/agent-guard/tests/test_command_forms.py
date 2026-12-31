@@ -670,6 +670,58 @@ def test_a_word_after_a_quoted_target_that_reads_as_an_operator_is_refused(
     assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
 
 
+# lines that shells split into different commands, one per form the lexer refuses
+SPLIT_DIFFERENTLY = [
+    "<<<'' cat; {}",
+    "{} 2>'&' x",
+    "x=(1)a; {}",
+    ">f {{ {}; }}",
+    "x=(1) case x in x) {};; esac",
+    "echo (a) if {}; then :; fi",
+    "time >f {{ {}; }}",
+    "time {{ case x in\ny\nx) {};; esac; }}",
+    "case x in y; x) {};; esac",
+    "time {{ case x in (x) {};; esac; }}",
+]
+
+
+@pytest.mark.parametrize("form", SPLIT_DIFFERENTLY)
+@pytest.mark.parametrize("name", ["lefthook install --force", "vetted-op --caller x pr-add-label 1 y", "cat"])
+def test_a_line_shells_split_differently_is_refused_whatever_it_names(
+    form: str, name: str, tmp_path: Path
+) -> None:
+    line = form.format(name)
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+# the forms with a `case` pattern stay out: its `)` would close a `$(…)`
+@pytest.mark.parametrize(
+    "form", [form for form in SPLIT_DIFFERENTLY if "case" not in form or "x=(1)" in form]
+)
+@pytest.mark.parametrize("name", ["git status", "g$()it status", "$CMD status", "make"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat <<E\n$({})\nE",
+        "cat <<-E\n\t`{}`\n\tE",
+        "tee f <<E\na $(echo $({})) b\nE",
+        "cat <<A <<B\nA\n$({})\nB",
+    ],
+)
+def test_such_a_line_in_a_heredoc_substitution_is_refused(
+    heredoc: str, form: str, name: str, tmp_path: Path
+) -> None:
+    line = heredoc.replace("{}", form.format(name))
+    assert "agent-guard[" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize("form", SPLIT_DIFFERENTLY)
+@pytest.mark.parametrize("heredoc", ["cat <<'E'\n$({})\nE", "cat <<E\n{}\nE", "cat <<'E' >f\n{}\nE\nmake"])
+def test_such_a_line_in_heredoc_text_is_allowed(heredoc: str, form: str, tmp_path: Path) -> None:
+    line = heredoc.replace("{}", form.format("make"))
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
 @pytest.mark.parametrize("line", [">'|x' git status", ">'(x' git status", "<<<'' cat $x"])
 def test_a_word_after_a_quoted_target_that_reads_as_another_operator_is_refused(
     line: str, tmp_path: Path

@@ -66,6 +66,7 @@ Implemented commands and compatibility stubs:
 - `magpie-bitbucket auth-check`
 - `magpie-bitbucket repo get`
 - `magpie-bitbucket repo restrictions`
+- `magpie-bitbucket pipeline get <uuid>` (Cloud-only read)
 - `magpie-bitbucket issue list-open` (fail-closed compatibility stub; native Cloud issue tracker removed)
 - `magpie-bitbucket issue get <id>` (fail-closed compatibility stub; native Cloud issue tracker removed)
 - `magpie-bitbucket issue comments <id>` (fail-closed compatibility stub; native Cloud issue tracker removed)
@@ -99,7 +100,7 @@ Remaining candidate read-only gaps include:
 
 - broader repository permission context
 - broader Jira handoff context beyond Data Center PR-linked issue discovery
-- deeper Pipelines/build run, log, and artifact read coverage
+- pipeline listing, step logs, and artifacts
 
 The `pr reviews` command provides partial read-only review-state coverage,
 including reviewers, approvals, change-request signals, and related review
@@ -149,6 +150,7 @@ This implementation primarily covers read-only operations, plus narrowly scoped 
 16. **Pull-request tasks fetch:** list Bitbucket Cloud pull-request tasks and fetch one task as partial read-only change-request context.
 17. **Pull-request merge-check context fetch:** fetch known read-only mergeability, conflict, status-check, and review blocker context while preserving unknown values where the backend does not expose a clear signal.
 18. **Pull-request status fetch:** fetch build/status checks for the pull request as normalized read-only output.
+19. **Pipeline lookup** reads a specific Bitbucket Cloud run by UUID, including runs without a pull request.
 
 The bridge supports two Bitbucket API flavours behind one command
 surface:
@@ -162,6 +164,7 @@ surface:
 |---|---|---|---|
 | Repository metadata | `repo get` | Supported read-only context | Reads repository metadata from Bitbucket Cloud or Data Center for Bitbucket PR workflows. This does not make the bridge a complete `contract:source-control` backend. |
 | Repository restrictions | `repo restrictions` | Partial read-only | Fetches repository branch restriction / branch permission policy context where the configured backend and credentials expose it. Data Center may require `REPO_ADMIN`. This does not mutate branch rules or repository permissions. |
+| CI | `pipeline get <uuid>` | Partial read-only, Cloud only | Fetches a pipeline run by UUID. Data Center rejects the command before making a request. |
 | Change requests | `list_open` / `pr list-open` | Supported read-only | Lists open pull requests with pagination. |
 | Change requests | `pr create --source <branch> --target <branch> --title <title> [--body-file <path>]` | Partial write | Creates a same-repository pull request on Bitbucket Cloud or Data Center after explicit caller-side confirmation. Source and target are short branch names in the configured repository; fork/cross-repository creation is not supported by this command. |
 | Change requests | `pr edit <id> --expected-version <n> [--title <title>] [--body-file <path>]` | Partial write, Data Center only | Edits title and/or description of an OPEN pull request after caller-side confirmation. Fetches existing metadata and sends one versioned PUT; stale versions fail without automatic retry. An omitted body file preserves the description; a zero-byte file clears it. Cloud fails closed pending verification of field preservation and concurrency guarantees. Reviewer/draft round-trip behavior across Data Center versions remains to be verified. |
@@ -272,7 +275,13 @@ uv run --project tools/bitbucket magpie-bitbucket pr merge-task-status 123 task-
 
 # Fetch pull request build/status checks
 uv run --project tools/bitbucket magpie-bitbucket pr status 123
+
+# Fetch one Cloud run using its pipeline UUID, with or without braces
+uv run --project tools/bitbucket magpie-bitbucket pipeline get '{82f06422-bd5d-4cde-8ab3-a682e0c52350}'
 ```
+
+For `pipeline get`, use a Cloud API token with `read:pipeline:bitbucket` or an OAuth token with `pipeline` scope.
+Inside a Bitbucket Cloud build, `BITBUCKET_PIPELINE_UUID` identifies the current run.
 
 ## Configuration
 
@@ -299,6 +308,12 @@ injected by the caller as `BITBUCKET_TOKEN` / `BITBUCKET_CLOUD_USER`.
 
 Every successful command emits JSON to stdout. Failures return a
 non-zero exit code with a human-readable error on stderr.
+
+`pipeline get` returns the run's `uuid`, `build_number`, target `commit` hash and build page `url`.
+It reports Bitbucket's `state` and `result` alongside a normalized `status`
+(`pending`, `success`, `failure`, `cancelled`, or `unknown`).
+A completed run with a missing or unrecognized result has status `unknown`.
+The summary omits pipeline variables.
 
 Fetched repository branch restriction policy, branch matcher patterns, users, groups, access keys, issue titles/descriptions, fetched or created issue comments, attachment names, uploader names when present, attachment links, raw attachment payloads, issue reporter/assignee/commenter names, issue links,
 pull request descriptions, commit messages, diff hunks, file paths, comments,
@@ -365,4 +380,4 @@ Follow-up PRs can extend this bridge with:
   Jira issue discovery is implemented, while Jira remains the tracker backend.
 - Remaining pull-request review operations and broader merge coverage.
 - Broader repository permission reads.
-- Fuller Bitbucket Pipelines run/log/retry coverage beyond read-only pull-request status reads.
+- Bitbucket Pipelines run listing, logs, and retries.

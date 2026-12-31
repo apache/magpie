@@ -259,7 +259,8 @@ same directory; the behaviour is unchanged.
   groups in presentation order with the documents each one needs. A decision
   that depends on data the sweep lacks (a truncated rollup page, commits
   behind, a login's permission, live mergeability) comes back under `needs`
-  as a vetted read; the skill runs it and classifies again. Every mutation is
+  as a vetted read; the skill runs it and classifies again.
+  A cut-off review-thread page is unknown, never clean: triage skips a passing PR whose first thread page is a prefix, since another thread may be an unresolved collaborator thread, and the code-review disposition lists "N of M review threads were not read" as a gate (#3679). Every mutation is
   preceded by `triage guard` on fresh reads (moved head, pending workflow
   approval, unknown or conflicting mergeability), and every contributor-facing
   body comes from `triage render`, which allows only the author's
@@ -563,9 +564,12 @@ same directory; the behaviour is unchanged.
   Once the maintainer curates, the mod writes the findings to
   `<file>.curated.json` (an envelope carrying the PR number and the source
   file's SHA-256) and the keep answer to `<file>.curated.keep` beside the
-  findings file; the first `disposition` run writes neither, and a write
-  failure, empty findings or a PR mismatch writes an invalidation marker
-  instead, since the mod API cannot delete files (#2005).
+  findings file; a `disposition` run writes neither, and a write failure
+  writes an invalidation marker instead, since the mod API cannot delete
+  files (#2005).
+  After a `disposition` run whose sidecars do not match the decisions shown,
+  the pane and `status` say they are not saved until the maintainer makes a
+  choice; `render` refuses a sidecar of another PR or source hash.
   It refuses to write through a symlink (a dangling one included) or a
   non-regular file, judged on the shape the harness's `$.fs.stat` returns
   (`isLink`, `kind`), and refuses on any `stat` failure other than a missing

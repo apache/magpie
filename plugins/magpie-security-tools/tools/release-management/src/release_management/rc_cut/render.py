@@ -26,10 +26,10 @@ import posixpath
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from release_management.own_terminal import is_working_copy, tool_command
 from release_management.shell import comment, dq, w
 from release_management.validation import configured_slug
 
@@ -39,7 +39,6 @@ DIST_DEV_PREFIX = "/repos/dist/dev/"
 SHA512_HEX = re.compile(r"[0-9a-fA-F]{128}")
 DIGEST_TOOLS = {"sha512": "sha512sum", "sha256": "sha256sum"}
 STOP_ON = ["differs", "DIFFERS"]
-REPRO_TOOL = "tools/reproducible-archive"
 REBUILD_SRC = "rebuild/src"
 _UNRESOLVED_PLACEHOLDER = re.compile(r"<[A-Za-z0-9_.-]+>")
 _RC_NUMBER = re.compile(r"rc[1-9][0-9]*")
@@ -87,18 +86,6 @@ def _reject_unresolved(rendered: str, *, field: str) -> str:
     return rendered
 
 
-def default_framework() -> str | None:
-    """The framework root this tool runs from, when it carries `tools/reproducible-archive`.
-
-    `uv run --project <framework>/tools/release-management` installs the
-    package editable, so the module sits at
-    `<framework>/tools/release-management/src/release_management/rc_cut/`.
-    A copy installed anywhere else has no framework next to it: `None`.
-    """
-    root = Path(__file__).resolve().parents[5]
-    return str(root) if (root / REPRO_TOOL / "pyproject.toml").is_file() else None
-
-
 class RenderError(ValueError):
     """The configuration asks for something the skill must refuse to emit."""
 
@@ -141,20 +128,20 @@ class RcCut:
             build=loaded.get("build") or {},
             upstream=upstream or "<upstream>",
             project=project or "<project>",
-            framework=framework or default_framework(),
+            framework=framework or None,
         )
+        if framework and is_working_copy(framework):
+            raise RenderError(
+                f"--framework {framework} is the copy the skills run inside the sandbox: leave the option out, "
+                "or pass the release manager's own checkout of the framework"
+            )
         _ = cut.release_tags  # validate the optional wave model at the load boundary
         return cut
 
     @property
     def repro(self) -> str:
-        """The `repro-archive` invocation, with the framework path quoted (never a bare `<framework>`)."""
-        if not self.framework:
-            raise RenderError(
-                "the framework root is unknown (this tool is not running from a framework checkout): "
-                "pass --framework <path to the framework root>"
-            )
-        return f"uv run --project {dq(self.framework.rstrip('/') + '/' + REPRO_TOOL)} repro-archive"
+        """The `repro-archive` invocation, from the installed plugin or the RM's own checkout."""
+        return tool_command("reproducible-archive", "repro-archive", self.framework)
 
     def epoch_from_tool(self) -> str:
         return f'export SOURCE_DATE_EPOCH="$({self.repro} epoch --ref {dq(self.tag)})"'

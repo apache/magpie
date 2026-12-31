@@ -19,98 +19,34 @@
 name: tests
 
 on:  # yamllint disable-line rule:truthy
-  # Called by `ci.yml`, which owns the pull-request / push triggers and the
-  # concurrency group (a group here would share `ci.yml`'s name and cancel it).
+  # Called by `ci.yml`, which owns the triggers and the concurrency group (a
+  # group here would share `ci.yml`'s name and cancel it), picks the pytest
+  # jobs in its `changes` job, and gates the result in `ci-ok`.
   workflow_call:
+    inputs:
+      batches:
+        description: The pytest jobs, as `tools/dev/ci-pytest-batches.py` prints them; `[]` runs none.
+        type: string
+        required: true
 
 permissions: {}
 
 jobs:
-  # Discover workspace members from the root pyproject.toml so the
-  # pytest matrix below is data-driven — adding a new tool is a
-  # one-line edit to `[tool.uv.workspace] members` and the matrix
-  # picks it up automatically.
-  members:
-    name: list-workspace-members
-    runs-on: ubuntu-slim
-    permissions:
-      contents: read
-    outputs:
-      batches: ${{ steps.list.outputs.batches }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          # Full history so the PR path-filter below can diff the PR
-          # head against its merge base. Harmless on push events.
-          fetch-depth: 0
-      # The framework's helpers run on Python 3.14 through `magpie-python`,
-      # which only runs an installed interpreter: install it explicitly.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        env:
-          # Outside the directories above the checkout, which magpie-python
-          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
-          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
-        with:
-          enable-cache: false
-      - name: Install Python 3.14 (magpie-python never downloads one)
-        run: uv python install 3.14
-      - id: list
-        # `tools/dev/ci-pytest-batches.py` picks the members and groups
-        # them into jobs; its docstring has the rules. In short:
-        #
-        # - Applicability mirrors `tools/dev/run-workspace-check.sh`: a
-        #   member with `[tool.pytest.ini_options]` and no
-        #   `[tool.magpie.checks] skip = [..., "pytest"]`.
-        # - Path filter (PRs only): the helper selects members whose
-        #   eligible files or linked sources changed, plus their
-        #   dependents; `member_changed` documents the exclusions.
-        #   On push to `main`, and when a shared build input changes
-        #   (root `pyproject.toml`, `uv.lock`, the helpers, this workflow),
-        #   every member is selected.
-        # - Grouping: most of a job is setup, so up to six members get a
-        #   job each (named after the member, as before); more are split
-        #   into at most eight jobs balanced by test size.
-        #
-        # An empty selection skips the `pytest` job, which `tests-ok`
-        # treats as a pass (see below).
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          # Write the changed-file list to a file rather than exporting it
-          # as an env var: a repo-wide PR (e.g. a licence-header sweep) can
-          # list thousands of paths, and putting that into the environment
-          # overflows the exec arg/env size limit — Python then dies with
-          # "Argument list too long" (exit 126). A file path stays small.
-          if [ "${EVENT}" = "pull_request" ]; then
-            changed_file="${RUNNER_TEMP}/changed-files.txt"
-            git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${changed_file}"
-            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file "${changed_file}")
-          else
-            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py)
-          fi
-          echo "batches=${batches}" >> "$GITHUB_OUTPUT"
-          echo "pytest jobs:"
-          echo "${batches}" | jq .
-
-  # The pytest matrix, one entry per job from the `members` job. A
+  # The pytest matrix, one entry per job of the `batches` input. A
   # pull request touching a few projects gets one job per project, so
   # per-project pass/fail shows in the checks list; a full run batches
   # them, and each batch job prints a group and a summary row per
-  # member. The required `tests-ok` job below aggregates discovery
-  # and matrix results; the `prek` workflow skips workspace pytest.
+  # member. The required `ci-ok` job in `ci.yml` gates the result;
+  # the `prek` workflow skips workspace pytest.
   pytest:
     name: "pytest (${{ matrix.batch.name }})"
     runs-on: ubuntu-slim
-    needs: members
     # Guard against an empty selection. When the path filter selects no
-    # members, the batches output is `[]`. An empty `matrix` makes GitHub
+    # members, the batches input is `[]`. An empty `matrix` makes GitHub
     # mark this job `failure` ("matrix vector does not contain any values"), not
-    # `skipped` — which would fail `tests-ok`. Skipping the job on an
-    # empty list yields the `skipped` result `tests-ok` treats as a pass.
-    if: ${{ needs.members.outputs.batches != '[]' }}
+    # `skipped`. Skipping the job on exactly `[]` leaves the workflow a
+    # success; any other value runs the matrix, so a malformed one fails it.
+    if: ${{ inputs.batches != '[]' }}
     permissions:
       contents: read
     strategy:
@@ -120,7 +56,7 @@ jobs:
       # recommends 15: https://infra.apache.org/github-actions-policy.html
       max-parallel: 15
       matrix:
-        batch: ${{ fromJSON(needs.members.outputs.batches) }}
+        batch: ${{ fromJSON(inputs.batches) }}
     # GitHub Actions log viewer renders ANSI colour escapes; without
     # an attached TTY most tools default to monochrome. `FORCE_COLOR`
     # is the de-facto signal honoured by uv, ruff, ty, and pytest's
@@ -283,55 +219,3 @@ jobs:
         run: uv python install 3.14
       - name: Start every copied tool once
         run: sh plugins/magpie-setup/launcher/magpie-python tools/dev/start-packaged-tools.py
-
-  # Umbrella status check. `.asf.yaml`'s `required_status_checks`
-  # cannot use patterns or wildcards (GitHub's branch-protection and
-  # rulesets APIs both require exact context names), so a matrix job
-  # with N entries would otherwise force N `.asf.yaml` lines that
-  # must be kept in lock-step with the matrix. This single
-  # `tests-ok` job is the only pytest-related context required by
-  # branch protection — it requires successful member discovery, a
-  # passing matrix (or a confirmed empty selection) and a successful
-  # packaged-tool probe. Matrix changes no longer require `.asf.yaml`
-  # updates.
-  tests-ok:
-    name: tests-ok
-    runs-on: ubuntu-slim
-    needs: [members, pytest, packaged-tools]
-    # `always()` — without it, this job would be skipped (not
-    # failed) when an upstream matrix entry fails, and a skipped
-    # required check does not block merging. Run unconditionally and
-    # assert on discovery as well: its failure skips the matrix too.
-    if: always()
-    steps:
-      - name: Assert member discovery, pytest matrix, and packaged-tool results
-        # Explicit, so the runner uses the same flags the gate test runs it
-        # with (`--noprofile --norc -eo pipefail`), not the `bash -e` default.
-        shell: bash
-        env:
-          BATCHES: ${{ needs.members.outputs.batches }}
-        # `success` — every selected member passed.
-        # `skipped` — accepted only after successful discovery with an
-        #   explicitly empty batches output, confirming nothing was selected.
-        # Anything else (`failure` / `cancelled`) fails the gate.
-        run: |
-          members_result="${{ needs.members.result }}"
-          if [ "${members_result}" != "success" ]; then
-            echo "workspace member discovery result: ${members_result}"
-            exit 1
-          fi
-          result="${{ needs.pytest.result }}"
-          if [ "${result}" = "skipped" ] && [ "${BATCHES:-}" != "[]" ]; then
-            echo "pytest matrix skipped without an empty selection"
-            exit 1
-          fi
-          if [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
-            echo "pytest matrix result: ${result}"
-            exit 1
-          fi
-          packaged="${{ needs.packaged-tools.result }}"
-          if [ "${packaged}" != "success" ]; then
-            echo "packaged tools result: ${packaged}"
-            exit 1
-          fi
-          echo "pytest gate satisfied (matrix result: ${result})"

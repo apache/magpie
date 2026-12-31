@@ -33,6 +33,7 @@ from adversarial_review.prompt import (
     pr_input,
     render_prompt,
     tracker_warning,
+    without_filters,
 )
 
 DIFF = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
@@ -100,7 +101,7 @@ def test_diff_for_branch(git_repo):
 
 
 def test_diff_for_branch_bad_base_is_an_input_error(git_repo):
-    with pytest.raises(InputError, match="git diff"):
+    with pytest.raises(InputError, match="--base 'no-such-ref'"):
         diff_for_branch(git_repo, "no-such-ref")
 
 
@@ -109,6 +110,40 @@ def test_diff_for_branch_refuses_an_option_as_the_base(git_repo, base):
     with pytest.raises(InputError, match="not an option"):
         diff_for_branch(git_repo, base)
     assert not (git_repo / "out.txt").exists()
+
+
+def _with_a_clean_filter(git_repo, marker, path):
+    """Track ``path`` under a filter driver whose command writes ``marker``, then change it."""
+
+    def run(*args):
+        subprocess.run(["git", "-C", str(git_repo), *args], check=True, capture_output=True)
+
+    (git_repo / path).write_text("one\n", encoding="utf-8")
+    run("add", path)
+    run("commit", "-q", "-m", "add a file")
+    (git_repo / ".git" / "info" / "attributes").write_text("* filter=a.b\n", encoding="utf-8")
+    run("config", "filter.a.b.clean", f"touch '{marker}'; cat")
+    run("config", "filter.a.b.required", "true")
+    (git_repo / path).write_text("another line\n", encoding="utf-8")
+
+
+def test_diff_for_branch_never_reads_the_base_as_a_file_name(git_repo, tmp_path):
+    marker = tmp_path / "marker"
+    _with_a_clean_filter(git_repo, marker, "no-such-ref...HEAD")
+    with pytest.raises(InputError, match="--base 'no-such-ref'"):
+        diff_for_branch(git_repo, "no-such-ref")
+    assert not marker.exists()
+
+
+def test_without_filters_runs_no_configured_filter(git_repo, tmp_path):
+    marker = tmp_path / "marker"
+    _with_a_clean_filter(git_repo, marker, "notes.txt")
+    env = without_filters(os.environ, git_repo)
+    shown = subprocess.run(
+        ["git", "-C", str(git_repo), "diff"], env=env, capture_output=True, text=True, check=True
+    ).stdout
+    assert "+another line" in shown
+    assert not marker.exists()
 
 
 def test_diff_for_branch_runs_no_textconv_filter(git_repo, tmp_path):
