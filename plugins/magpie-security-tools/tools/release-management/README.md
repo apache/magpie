@@ -81,8 +81,10 @@ The renderer refuses an unresolved token shaped like `<name>` in an artefact nam
 For a date-named multi-component wave, `release-build.md` may declare a
 `wave_tag` and a `release_components` list. The release identifier remains
 the ATR version and dist folder; the wave tag is the source ref; and every
-component supplies its own version, next free `rc_number`, and rendered
-`rc_tag`. With no wave fields, the renderer continues to use the single
+component supplies its own version and `rc_tag` pattern. Set `rc_number: auto`
+to choose one above the highest matching RC, starting at `rc1`, or pin an explicit number.
+Follow the [Step 0 procedure](https://github.com/apache/magpie/blob/main/plugins/magpie-release-management/skills/rc-cut/build-configuration.md#step-0-tag-availability)
+to save the resolved configuration once. With no wave fields, the renderer continues to use the single
 `<version>-<rcN>` tag exactly as before.
 
 ## Commands
@@ -97,6 +99,7 @@ component supplies its own version, next free `rc_number`, and rendered
 
 | Command | Prints |
 |---|---|
+| `resolve-tags --load F [--refs-dir D]` | Without `D`, prints `tag_reads` with one prefix and filename per upstream read. With `D`, returns the complete load with concrete component RCs and tags for Steps 2–4. Missing or malformed reads, occupied fixed tags and duplicate resolved tags block rendering. |
 | `tag-exists --refs <file> <version>-<rcN>` | `rc_tag_exists`: whether `refs/tags/<version>-<rcN>` is among the refs the `tags` read printed. Exact match only, so `rc1` is not found among `rc10`. An empty read is `false`; a read holding any line that is not a `refs/tags/` ref is `null`, with a `blocker`. |
 | `render --step 2` | Sections 1–4: signed tag(s) and one push (the conventional RC tag, or the wave tag plus every component RC tag), the source build from the conventional/wave tag (`repro-archive build` for `git-archive`, the verbatim `build_command` for `custom`, both under `SOURCE_DATE_EPOCH`), one build block per independently built convenience artefact (`build: source` entries are already produced by the project build and get no second build), one `gpg --detach-sign --armor` per artefact and one checksum per artefact and digest. Sections 3–4 are empty under `signing_mode: ci-automated`; under it CI always uploads to ATR, so `atr_project_check` leads Section 1 before the tag push. |
 | `render --step 2b [--skip-repro-check] [--epoch N]` | The reproducibility self-check: a detached worktree of the RC tag at `rebuild/src` where every build command runs, source lint, rebuild and `compare --require-identical`; one rebuild-and-compare block per convenience artefact by its own `reproducibility` mode, rendered with its own `version`; then the worktree's removal. Skipped when the source check is off and no artefact resolves to a mode other than `off`, or on `--skip-repro-check` unless `ci-automated` makes it mandatory. |

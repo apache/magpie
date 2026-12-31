@@ -59,6 +59,11 @@ uv run --project <framework>/tools/release-config release-config preflight --ski
 
 `blockers` are hard stops, worded for the RM; `warnings` are surfaced and do not stop the skill; `values` carry what the skill's Step 0 JSON reports (`archive_reviewed`, `non_asf`, `dist_backend`, `rm_is_pmc`, `staging_url`, `promote_clear_after_utc`, …), plus `convenience_versions` (each convenience artefact's `version`, `version_scheme` and `valid` / `invalid` / `unvalidated`) for the skills that handle artefacts.
 
+For an `rc-cut` wave, omit the global RC argument. Set a component's `rc_number` to `auto` to leave
+one `<rcN>` slot in its versioned `rc_tag`. Both `preflight` and `load` preserve this slot
+for [`rc-cut resolve-tags`](../release-management/README.md#rc-cut), which reads saved upstream refs.
+An explicit `rcN` still produces a concrete tag.
+
 ### `load` — the parsed config and a skill's Step 1 metadata
 
 ```bash
