@@ -251,9 +251,10 @@ Before any work, verify:
 
 3. **Hard-stop blockers** (apply *before* doing any other work):
 
-   Write `{state, labels, body, cve_state}` and run `<sm> hard-stops`; act on its `verdict` and print its `message`:
-   `noop` (already closed), `stop` (a CVE in `allocated` / `review-ready` must be **retracted** at the CVE tool first; an advisory label means a published advisory),
-   `escalate` (`publish-ready` / `public`: to `governance.escalation_contact`), `probe` (run the CVE-state probe in [`outcomes/hard-stops.md`](outcomes/hard-stops.md) and pass the state it prints), `ask` (an `unknown` state with a CVE signal), `proceed`.
+   Write `{state, labels, body, cve_state, unused_ids, shared, ledger}` and run `<sm> hard-stops`; act on its `verdict` and print its `message`:
+   `noop` (already closed), `keep` (an `allocated` CVE nobody outside the team was given can be **kept for the next issue**: propose that in Step 5, and close only with it),
+   `stop` (any other CVE in `allocated` / `review-ready` must be **retracted** at the CVE tool first; an advisory label means a published advisory),
+   `escalate` (`publish-ready` / `public`: to `governance.escalation_contact`), `probe` (run the CVE-state probe in [`outcomes/hard-stops.md`](outcomes/hard-stops.md) and pass the state it prints), `ask` (an `unknown` state with a CVE signal, or it is not known whether the CVE was shared), `proceed`.
    The table, the generic CVE states and why both stops are deliberate: [`outcomes/hard-stops.md`](outcomes/hard-stops.md).
 4. **Privacy-LLM contract.** The skill reads the original report to mine the team's reasoning (Step 3) and assembles an outbound draft (Step 6).
    Run the gate-check first — non-zero exit is a hard stop:
@@ -367,7 +368,7 @@ Its `bare_refs` must be empty.
 ## What this skill does **not** do
 
 - **Does not host the validity discussion.** The team decides in the tracker comments; the skill applies the decision.
-- **Does not mark the CVE record REJECTED in Vulnogram.** That is a separate flow, gated by the Step 0 hard stop;
+- **Does not mark the CVE record REJECTED in Vulnogram.** A CVE that cannot be kept for the next issue takes that separate flow, gated by the Step 0 hard stop;
   once the CVE is REJECTED, the user re-invokes this skill.
 - **Does not delete the tracker, its comments, or its history.** The audit trail of who decided what stays;
   only the project-board item is archived (5c).

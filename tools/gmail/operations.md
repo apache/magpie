@@ -190,7 +190,7 @@ backend:
   `threads.get?format=metadata&metadataHeaders=Message-ID`:
 
   ```bash
-  uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
+  UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft \
     oauth-draft-message-id <threadId> [<threadId> ...]
   # → one TSV line per thread: <threadId>\t<message-id>
   # → or --json for a {threadId: message-id} object

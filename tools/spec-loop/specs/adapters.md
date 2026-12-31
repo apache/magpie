@@ -372,7 +372,9 @@ by swapping the adapter, not the skill.
   Operations: `repo get`, `issue list` / `issue get`, `issue create` /
   `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
   `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
-  `mr pipelines` / `mr discussions`, and `pipeline status`, all printing JSON.
+  `mr pipelines` / `mr discussions`, `pipeline status`, and
+  `activity list-filed` / `list-triaged` / `list-commented` / `list-created` /
+  `first-reply`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and

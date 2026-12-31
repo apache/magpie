@@ -873,7 +873,10 @@ def test_step3_svnpubsub_command_has_no_bare_placeholder() -> None:
     assert staging[0].startswith('svn import "<local-artefact-dir>/"')
 
 
-INSTALLED_REPRO = "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+INSTALLED_REPRO = (
+    'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache" '
+    "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive"
+)
 
 
 @pytest.mark.parametrize("method", ["git-archive", "custom"])
@@ -915,8 +918,9 @@ def test_repro_commands_quote_the_path_of_an_own_checkout() -> None:
     )
     build = render.step2(c)["section_2_build_command"]
     tool = '"/opt/magpie fw/tools/reproducible-archive"'
-    assert f"uv run --project {tool} repro-archive build" in build
-    assert f'export SOURCE_DATE_EPOCH="$(uv run --project {tool} repro-archive epoch' in build
+    cache = 'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache"'
+    assert f"{cache} uv run --project {tool} repro-archive build" in build
+    assert f'export SOURCE_DATE_EPOCH="$({cache} uv run --project {tool} repro-archive epoch' in build
     check = render.step2b(c, epoch="1")
     assert all(tool in cmd for cmd in check["source_check_commands"] if "repro-archive" in cmd)
     assert "<framework>" not in build + check["text"]

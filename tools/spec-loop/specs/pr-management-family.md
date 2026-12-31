@@ -564,9 +564,12 @@ same directory; the behaviour is unchanged.
   Once the maintainer curates, the mod writes the findings to
   `<file>.curated.json` (an envelope carrying the PR number and the source
   file's SHA-256) and the keep answer to `<file>.curated.keep` beside the
-  findings file; the first `disposition` run writes neither, and a write
-  failure, empty findings or a PR mismatch writes an invalidation marker
-  instead, since the mod API cannot delete files (#2005).
+  findings file; a `disposition` run writes neither, and a write failure
+  writes an invalidation marker instead, since the mod API cannot delete
+  files (#2005).
+  After a `disposition` run whose sidecars do not match the decisions shown,
+  the pane and `status` say they are not saved until the maintainer makes a
+  choice; `render` refuses a sidecar of another PR or source hash.
   It refuses to write through a symlink (a dangling one included) or a
   non-regular file, judged on the shape the harness's `$.fs.stat` returns
   (`isLink`, `kind`), and refuses on any `stat` failure other than a missing

@@ -277,16 +277,19 @@ def put_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
     return _write_json("PUT", url, config, payload)
 
 
-def get_paged_json(
+def fetch_paged_json(
     url: str,
     config: GitLabConfig,
     limit: int | None = None,
     max_pages: int | None = DEFAULT_MAX_PAGES,
-) -> list[Any]:
-    """Fetch a paginated JSON collection, following ``X-Next-Page`` up to ``limit`` or ``max_pages``."""
+    *,
+    warn_on_truncate: bool = True,
+) -> tuple[list[Any], bool]:
+    """Fetch a paginated JSON collection and report whether more pages remained at the cap."""
     validate_instance_url(url)
     headers = _auth_headers(config)
     items: list[Any] = []
+    truncated = False
     separator = "&" if "?" in url else "?"
     current_url: str | None = f"{url}{separator}per_page=100" if "per_page=" not in url else url
     pages_fetched = 0
@@ -301,7 +304,7 @@ def get_paged_json(
                     items.extend(data)
                 else:
                     if not items:
-                        return [data]
+                        return [data], False
                     raise GitLabError("Unexpected non-list response during pagination")
 
                 pages_fetched += 1
@@ -310,14 +313,17 @@ def get_paged_json(
 
                 if limit is not None and len(items) >= limit:
                     items = items[:limit]
+                    truncated = has_more
                     break
 
                 if limit is None and max_pages is not None and pages_fetched >= max_pages:
                     if has_more:
-                        print(
-                            f"[magpie-gitlab] Note: Results capped at {len(items)} items ({pages_fetched} pages); use --limit to fetch more.",
-                            file=sys.stderr,
-                        )
+                        truncated = True
+                        if warn_on_truncate:
+                            print(
+                                f"[magpie-gitlab] Note: Results capped at {len(items)} items ({pages_fetched} pages); use --limit to fetch more.",
+                                file=sys.stderr,
+                            )
                     break
 
                 if not data:
@@ -338,6 +344,17 @@ def get_paged_json(
         except Exception as exc:
             raise GitLabError(f"Request failed: {exc}") from exc
 
+    return items, truncated
+
+
+def get_paged_json(
+    url: str,
+    config: GitLabConfig,
+    limit: int | None = None,
+    max_pages: int | None = DEFAULT_MAX_PAGES,
+) -> list[Any]:
+    """Fetch a paginated JSON collection, following ``X-Next-Page`` up to ``limit`` or ``max_pages``."""
+    items, _ = fetch_paged_json(url, config, limit=limit, max_pages=max_pages)
     return items
 
 

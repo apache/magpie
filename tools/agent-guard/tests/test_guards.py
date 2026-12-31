@@ -2505,7 +2505,7 @@ def test_git_run_pins_each_config_key(monkeypatch, pin):
     assert seen["env"]["GIT_NO_LAZY_FETCH"] == "1"
 
 
-def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
+def test_non_git_run_keeps_the_inherited_environment_but_path(monkeypatch):
     import subprocess
 
     seen = {}
@@ -2516,8 +2516,10 @@ def test_non_git_run_keeps_the_inherited_environment(monkeypatch):
 
     monkeypatch.setattr(agent_guard.subprocess, "run", fake_run)
     monkeypatch.setattr(agent_guard, "find_program", lambda name, cwd=None: f"/opt/bin/{name}")
+    monkeypatch.setenv("PATH", os.pathsep.join(["bin", "/usr/bin", "", "/bin"]))
     agent_guard._run(["gh", "--version"])
-    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": None}
+    env = {**os.environ, "PATH": os.pathsep.join(["/usr/bin", "/bin"])}
+    assert seen == {"args": ["/opt/bin/gh", "--version"], "env": env}
 
 
 def _program(directory, name="gh"):
@@ -2574,6 +2576,55 @@ def test_find_program_skips_the_files_of_the_checkout_it_runs_in(monkeypatch, tm
     (tmp_path / "home" / ".git").mkdir()
     monkeypatch.setenv("PATH", str(installed.parent))
     assert agent_guard.find_program("gh", str(tmp_path / "home")) == str(installed)
+
+
+def test_a_program_the_guard_starts_finds_none_of_the_project(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    own = _program(project / "node_modules" / ".bin", "helper")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    installed.write_text("#!/bin/sh\nhelper\n")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    assert agent_guard._run(["gh", "--version"]) is None
+    _program(installed.parent, "helper")
+    assert agent_guard._run(["gh", "--version"]) == "ran"
+
+
+@pytest.mark.parametrize(
+    ("variable", "event"),
+    [
+        ("CLAUDE_PROJECT_DIR", {"tool_name": "Bash", "tool_input": {"command": "true"}}),
+        ("GROK_WORKSPACE_ROOT", {"toolName": "run_terminal_command", "toolInput": {"command": "true"}}),
+    ],
+)
+def test_find_program_skips_the_project_the_harness_names(monkeypatch, tmp_path, variable, event):
+    project = tmp_path / "project"
+    (project / ".git").mkdir(parents=True)
+    (project / "sub").mkdir()
+    own = _program(project / "bin")
+    installed = _program(tmp_path / "home" / ".local" / "bin")
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), str(installed.parent)]))
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.setenv(variable, str(project / "sub"))
+    handle = agent_guard.claude_event if "tool_name" in event else agent_guard.grok_event
+    try:
+        handle({**event, "cwd": str(tmp_path / "elsewhere")})
+        assert agent_guard.find_program("gh", str(tmp_path / "elsewhere")) == str(installed)
+        assert agent_guard._run(["gh", "--version"]) == "ran"
+    finally:
+        agent_guard.set_project_dir(None)
+
+
+def test_a_git_program_of_the_project_is_known(monkeypatch, tmp_path):
+    own = _program(tmp_path / "project" / "bin", "git-extra")
+    monkeypatch.chdir(tmp_path / "project")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own.parent), os.environ["PATH"]]))
+    monkeypatch.setattr(agent_guard, "_git_programs_cache", None)
+    assert agent_guard._is_git_program("extra")
 
 
 def test_find_program_keeps_the_programs_under_home(monkeypatch, tmp_path):

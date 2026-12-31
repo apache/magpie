@@ -1,0 +1,79 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+# One page of a Projects V2 board: its single-select fields with their options,
+# and its items with what decides where each belongs, for
+# `gh api graphql --paginate --slurp`. The items connection's pageInfo is the
+# document's only one, so `gh --paginate` follows it.
+#
+# $owner is supplied by the dispatcher from policy (the owner of the upstream
+# repository), never by the caller, so only that owner's boards can be read.
+query($owner: String!, $number: Int!, $endCursor: String) {
+  repositoryOwner(login: $owner) {
+    ... on ProjectV2Owner {
+      projectV2(number: $number) {
+        id
+        number
+        title
+        fields(first: 50) {
+          nodes {
+            ... on ProjectV2SingleSelectField { id name options { id name color description } }
+          }
+        }
+        items(first: 50, after: $endCursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id
+            isArchived
+            fieldValues(first: 30) {
+              nodes {
+                ... on ProjectV2ItemFieldSingleSelectValue {
+                  name
+                  field { ... on ProjectV2SingleSelectField { name } }
+                }
+              }
+            }
+            content {
+              __typename
+              ... on Issue {
+                number
+                title
+                state
+                repository { nameWithOwner }
+                milestone { title }
+                labels(first: 50) { nodes { name } }
+                subIssuesSummary { total completed }
+                closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { number state } }
+                timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 30) {
+                  nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number state } } } }
+                }
+              }
+              ... on PullRequest {
+                number
+                title
+                state
+                isDraft
+                repository { nameWithOwner }
+                milestone { title }
+                labels(first: 50) { nodes { name } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

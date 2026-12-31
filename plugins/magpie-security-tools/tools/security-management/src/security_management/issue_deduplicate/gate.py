@@ -22,7 +22,8 @@
   neither `duplicate` — and the CVE rules of *Inputs*: a CVE only on the
   dropped side means swap the sides, a `public` record on either side
   refuses the merge (that is an errata, not a dedupe), and with two CVEs the
-  kept one must be at least as far along, and the dropped one is retracted.
+  kept one must be at least as far along, and the dropped one's ID is unused:
+  `unused` says whether it is kept for the next issue or retracted.
 - `fields`: the template fields of both bodies through github-body-field
   (`shared.fields`, fail closed), whether each carries a CVE JSON
   attachment, and the two conflicts: different CWEs (a blocker for the
@@ -34,7 +35,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from security_management.shared import fields as body_fields
-from security_management.shared import refs, selectors
+from security_management.shared import refs, selectors, unused_cve
 from security_management.shared.rollup import one_line
 from security_management.shell import w
 
@@ -224,6 +225,11 @@ def classify(data: Mapping[str, Any]) -> dict[str, Any]:
         "scope_label": keep_scopes[0] if not found and keep_scopes else None,
         "keep_cve": keep_cve,
         "retract": retract,
+        "unused": unused_cve.decide(
+            {**data, "cve_id": retract, "state": states["drop"], "shared": drop.get("cve_shared")}
+        )
+        if retract and not found
+        else None,
     }
 
 
