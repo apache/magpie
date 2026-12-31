@@ -57,6 +57,7 @@ deny > ask > allow for bash, asked commands refused without a UI, native reads o
 and native writes of those, agent settings, Pi's own configuration and git directories refused too,
 except the personal layer and `info/exclude` in a git directory.
 Paths are compared with symlinks and macOS's alternate spellings resolved; a path that exists but cannot be resolved is refused.
+A native write outside the working folder asks for one place: it is refused when the path's spellings lead to different ones, checked again after the approval, and handed to Pi as the approved path.
 Bash runs in `@anthropic-ai/sandbox-runtime` (pinned) with the baseline's `denyRead` / `allowRead` / `allowWrite`,
 domain allowlist and credential-variable denies, plus the baseline's `Read()` denies as Claude Code applies them,
 so `cat .env` fails there as the native read does (Goose too, #2757); only a plain-words command the baseline allows and excludes from the
