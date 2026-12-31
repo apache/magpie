@@ -251,10 +251,6 @@ github:
           - "v*-test"
           - "v*-stable"
       required_linear_history: true
-      # Temporary: lets `v0-9-test` move back to the head of the backport sync
-      # PR #3774, which was squash-merged instead of fast-forwarded. Remove
-      # this line right after that push, so force pushes are blocked again.
-      restrict_force_push: false
     # `vX-Y-test` takes changes through PRs, as `main` does: the backport sync
     # PR, the occasional label-driven backport PR and line-only release
     # preparation. Same review settings as `main`, including the temporarily
