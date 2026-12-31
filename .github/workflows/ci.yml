@@ -189,9 +189,13 @@ jobs:
   #
   # `always()`: without it this job is *skipped* when a needed job fails, and a
   # skipped required check counts as passing. Each needed job must end
-  # `success`: a called workflow does when every job in it passed or was
-  # skipped on purpose (an empty pytest or CodeQL selection), and `failure`
-  # or `cancelled` (a job that hit its timeout) when any did not.
+  # `success`: a called workflow does when at least one job in it ran and none
+  # failed, and it ends `failure` or `cancelled` (a job that hit its timeout)
+  # when any did. A called workflow whose jobs were all skipped ends `skipped`.
+  # `codeql.yml` has a single job, so that is its result when the pull request
+  # changes nothing CodeQL analyses, and the gate takes it only then: when
+  # `changes` printed exactly the empty selection `[]`. In `tests.yml` the
+  # packaged-tools job always runs, so `tests` never has a reason to be skipped.
   ci-ok:
     name: ci-ok
     runs-on: ubuntu-slim
@@ -209,10 +213,15 @@ jobs:
           PREK: ${{ needs.prek.result }}
           TESTS: ${{ needs.tests.result }}
           CODEQL: ${{ needs.codeql.result }}
+          LANGUAGES: ${{ needs.changes.outputs.languages }}
         run: |
           status=0
           for pair in "changes=$CHANGES" "prek=$PREK" "tests=$TESTS" "codeql=$CODEQL"; do
             echo "$pair"
+            if [ "$pair" = "codeql=skipped" ] && [ "$LANGUAGES" = "[]" ]; then
+              echo "  no CodeQL analysis was selected"
+              continue
+            fi
             [ "${pair#*=}" = "success" ] || status=1
           done
           if [ "$status" -ne 0 ]; then

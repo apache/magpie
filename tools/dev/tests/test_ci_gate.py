@@ -144,7 +144,14 @@ def test_gate_reads_each_result(gate_job: str, need: str) -> None:
     assert _expression(value, require_wrapper=True) == f"needs.{need}.result"
 
 
-def _run_gate(gate_job: str, bash: str, results: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def test_gate_reads_the_codeql_selection(gate_job: str) -> None:
+    value = _field(gate_job, "LANGUAGES", indent=10)
+    assert _expression(value, require_wrapper=True) == "needs.changes.outputs.languages"
+
+
+def _run_gate(
+    gate_job: str, bash: str, results: dict[str, str], languages: str = '["python"]'
+) -> subprocess.CompletedProcess[str]:
     # The assert step's own `run: |` block, found by its name, so a step added
     # before it can never be the script under test.
     run = re.search(
@@ -156,6 +163,7 @@ def _run_gate(gate_job: str, bash: str, results: dict[str, str]) -> subprocess.C
     assert "${{" not in script, "the gate must read its results from env, not expressions"
     env = {key: value for key, value in os.environ.items() if key not in _ENV.values()}
     env.update({_ENV[need]: result for need, result in results.items()})
+    env["LANGUAGES"] = languages
     return subprocess.run(
         [bash, *_BASH_FLAGS, "-c", script],
         env=env,
@@ -166,23 +174,36 @@ def _run_gate(gate_job: str, bash: str, results: dict[str, str]) -> subprocess.C
     )
 
 
+@pytest.mark.parametrize("languages", ["[]", '["python"]'])
 @pytest.mark.parametrize(
     "combination",
     list(itertools.product(_RESULTS, repeat=len(_NEEDS))),
     ids=lambda combination: "-".join(combination),
 )
-def test_gate_results(gate_job: str, bash: str, combination: tuple[str, ...]) -> None:
+def test_gate_results(gate_job: str, bash: str, combination: tuple[str, ...], languages: str) -> None:
     results = dict(zip(_NEEDS, combination, strict=True))
-    completed = _run_gate(gate_job, bash, results)
+    completed = _run_gate(gate_job, bash, results, languages)
     details = f"exit={completed.returncode}\n{completed.stdout}{completed.stderr}"
     for need, result in results.items():
         assert f"{need}={result}" in completed.stdout, details
-    if all(result == "success" for result in combination):
+    # GitHub reports a called workflow whose jobs were all skipped as `skipped`:
+    # `codeql` on a pull request with nothing for CodeQL to analyse.
+    no_codeql = languages == "[]" and results["codeql"] == "skipped"
+    if all(result == "success" or (need == "codeql" and no_codeql) for need, result in results.items()):
         assert completed.returncode == 0, details
         assert "CI gate satisfied" in completed.stdout, details
     else:
         assert completed.returncode == 1, details
         assert "CI gate failed" in completed.stdout, details
+
+
+@pytest.mark.parametrize("languages", ["", " ", "null", "[ ]", '[""]'])
+def test_only_an_exactly_empty_selection_excuses_a_skipped_codeql(
+    gate_job: str, bash: str, languages: str
+) -> None:
+    results = {"changes": "success", "prek": "success", "tests": "success", "codeql": "skipped"}
+    completed = _run_gate(gate_job, bash, results, languages)
+    assert completed.returncode == 1, completed.stdout
 
 
 def test_missing_results_fail_the_gate(gate_job: str, bash: str) -> None:
@@ -191,8 +212,9 @@ def test_missing_results_fail_the_gate(gate_job: str, bash: str) -> None:
 
 
 # The gate accepts a called workflow's `success`, which a job skipped by its
-# own `if:` does not spoil. So each skip must be exactly an empty selection:
-# any other value runs the matrix, and a malformed one fails it.
+# own `if:` does not spoil, and `codeql`'s `skipped` on an empty selection. So
+# each skip must be exactly an empty selection: any other value runs the
+# matrix, and a malformed one fails it.
 @pytest.mark.parametrize(
     ("workflow", "job", "condition"),
     [
