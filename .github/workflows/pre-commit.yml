@@ -19,9 +19,14 @@
 name: prek
 
 on:  # yamllint disable-line rule:truthy
-  # Called by `ci.yml`, which owns the pull-request / push triggers and the
-  # concurrency group (a group here would share `ci.yml`'s name and cancel it).
+  # Called by `ci.yml`, which owns the triggers and the concurrency group (a
+  # group here would share `ci.yml`'s name and cancel it), and picks the runner.
   workflow_call:
+    inputs:
+      runner:
+        description: The GitHub-hosted runner label both jobs run on (`ci.yml` picks it).
+        type: string
+        required: true
 
 permissions: {}
 
@@ -50,20 +55,20 @@ permissions: {}
 # them: it builds every hook env first, so what it saves serves the other job.
 # Parallel jobs saving the same key would race, and the loser saves nothing.
 #
-# Each job runs in two shapes, split by event.
+# Both jobs run on the runner `ci.yml` picks: `ubuntu-latest` (4 vCPUs) unless
+# the pull request asks for another with a `ci-runner:<label>` label. Pull
+# requests ran on `ubuntu-slim` for a while, since a diff of a handful of files
+# gives prek's extra cores little to split, but that queue grew long enough
+# that a slim job waited many times longer for a runner than it ran.
 #
-# On a pull request the hooks run only over the files the PR changed
-# (`--from-ref` / `--to-ref`, see `PREK_SCOPE`), which is a handful of files
-# rather than ~4.9k, so the extra cores prek would split file lists across buy
-# nothing and the PR run sits on `ubuntu-slim` (1 vCPU, container-based, 5 GB,
-# killed at 15 minutes) with the other jobs #1190 moved there.
+# Each job runs in two shapes, split by event. On a pull request the hooks run
+# only over the files the PR changed (`--from-ref` / `--to-ref`, see
+# `PREK_SCOPE`). On the canary of `main` they run over the whole tree
+# (`--all-files`), the run that has to be exhaustive: it sees files a PR did
+# not touch.
 #
-# On the canary of `main` the hooks run over the whole tree (`--all-files`), which
-# is where the cores do pay, and it is the run that has to be exhaustive — it
-# sees files a PR did not touch — so it stays on `ubuntu-latest`.
-#
-# `ubuntu-slim`'s 15-minute container kill does not apply on `ubuntu-latest`,
-# so every job sets `timeout-minutes: 15` to keep that ceiling on `main` too
+# `ubuntu-slim` stops a job at 15 minutes and the other runners do not, so
+# every job sets `timeout-minutes: 15` to keep that ceiling everywhere
 # (~4x the slowest run observed, including a 674s outlier on a throttled host)
 # instead of the 6-hour default.
 #
@@ -81,9 +86,7 @@ permissions: {}
 jobs:
   hooks:
     name: prek (hooks)
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
-      || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -160,10 +163,12 @@ jobs:
             ~/.cache/prek/*
             !~/.cache/prek/cache
           # Bump the version whenever the archive must start over rather than
-          # carry the previous one forward through `restore-keys`.
-          key: prek-v4-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          # carry the previous one forward through `restore-keys`. The
+          # architecture is in the key because the hook envs hold native
+          # binaries, which an arm64 runner cannot use from an x64 archive.
+          key: prek-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
           restore-keys: |
-            prek-v4-${{ runner.os }}-
+            prek-v4-${{ runner.os }}-${{ runner.arch }}-
       # Install prek via uv (rather than via the `j178/prek-action` action) so
       # the `[tool.uv] exclude-newer` cooldown in the root `pyproject.toml`
       # applies to the prek install as well.
@@ -212,9 +217,7 @@ jobs:
 
   types-links-mods:
     name: prek (type check, links, Claude Code mods)
-    runs-on: >-
-      ${{ github.event_name == 'pull_request' && 'ubuntu-slim'
-      || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -258,9 +261,9 @@ jobs:
           path: |
             ~/.cache/prek/*
             !~/.cache/prek/cache
-          key: prek-v4-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+          key: prek-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
           restore-keys: |
-            prek-v4-${{ runner.os }}-
+            prek-v4-${{ runner.os }}-${{ runner.arch }}-
       - name: Install prek
         run: uv tool install prek
       # The link check runs over the whole repository on every event, `main`
@@ -283,20 +286,27 @@ jobs:
       # hook is `language: rust`, so prek would `cargo install` it, a
       # multi-minute compile on `ubuntu-slim`'s one vCPU and the biggest thing
       # in the hook-env cache (#2175). The release tarball is pinned by version
-      # and SHA-256 (the digest GitHub reports for the asset); the static musl
-      # build runs on both runner images. The arguments are the hook's own,
+      # and SHA-256 (the digest GitHub reports for each asset), one per runner
+      # architecture; the static musl builds run on every runner image. The
+      # arguments are the hook's own,
       # from `.pre-commit-config.yaml`: keep the two in step. Contributors
       # still run the hook locally through prek.
       - name: Install lychee (pinned prebuilt release)
         env:
           LYCHEE_VERSION: "0.24.2"
-          LYCHEE_SHA256: "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
+          LYCHEE_SHA256_X64: "73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5"
+          LYCHEE_SHA256_ARM64: "5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535"
         run: |
+          case "${RUNNER_ARCH}" in
+            X64) arch=x86_64; sha="${LYCHEE_SHA256_X64}" ;;
+            ARM64) arch=aarch64; sha="${LYCHEE_SHA256_ARM64}" ;;
+            *) echo "::error::no pinned lychee build for ${RUNNER_ARCH}"; exit 1 ;;
+          esac
           dir="$RUNNER_TEMP/lychee"
           mkdir -p "$dir/bin"
           curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o "$dir/lychee.tar.gz" \
-            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-musl.tar.gz"
-          echo "${LYCHEE_SHA256}  $dir/lychee.tar.gz" | sha256sum --check --strict
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-${arch}-unknown-linux-musl.tar.gz"
+          echo "${sha}  $dir/lychee.tar.gz" | sha256sum --check --strict
           tar -xzf "$dir/lychee.tar.gz" -C "$dir"
           bin="$(find "$dir" -path "$dir/bin" -prune -o -type f -name lychee -print | head -n 1)"
           test -n "$bin"

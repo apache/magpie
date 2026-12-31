@@ -70,8 +70,25 @@ jobs:
   # "pytest"]`; on a pull request only members whose files or linked sources
   # changed, and their dependents, are selected; every other event, and a
   # change to a shared build input (root `pyproject.toml`, `uv.lock`, the
-  # helpers, this workflow), selects every member. Up to six members get a job
-  # each; more are split into at most eight jobs balanced by test size.
+  # helpers, this workflow), selects every member. The root `pyproject.toml`
+  # and `uv.lock` are read by content against the base (`--base-ref`): a
+  # version-only bump selects nothing, and a lock change selects the members
+  # whose locked dependencies it touched. On a multi-core runner
+  # every picked member runs in one job (`--single-job`): one runner to wait
+  # for, one setup, and each member's tests spread over the cores. On
+  # `ubuntu-slim` up to six members get a job each and more are split into at
+  # most eight jobs balanced by test size, since one vCPU gains nothing from
+  # running them together.
+  #
+  # The runner: `ubuntu-latest` unless the pull request carries a
+  # `ci-runner:<label>` label naming another GitHub-hosted runner that
+  # `RUNNER` below lists (`ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04-arm`,
+  # ...). The expression yields only those literals, so a label cannot put
+  # anything else into `runs-on`; with several such labels the first listed
+  # wins. Labels are read from the event, so adding one takes effect on the
+  # next push (labelling starts no run). The same expression gives the `prek`
+  # job's runner below, which does not wait for this job: keep the two
+  # identical (`tools/dev/tests/test_ci_runner.py` checks).
   #
   # CodeQL: on a pull request, `python` runs only when a `.py` file changed and
   # `actions` only when something under `.github/` did; a change to
@@ -87,6 +104,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      runner: ${{ steps.pytest.outputs.runner }}
       batches: ${{ steps.pytest.outputs.batches }}
       languages: ${{ steps.codeql.outputs.languages }}
     steps:
@@ -116,17 +134,32 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/changed-files.txt"
       - id: pytest
-        name: Pick the pytest jobs
+        name: Pick the runner and the pytest jobs
         env:
           EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUNNER: >-
+            ${{
+            contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && 'ubuntu-slim'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+            || 'ubuntu-latest' }}
         run: |
+          args=()
           if [ "${EVENT}" = "pull_request" ]; then
-            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py \
-              --changed-file "${RUNNER_TEMP}/changed-files.txt")
-          else
-            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py)
+            args+=(--changed-file "${RUNNER_TEMP}/changed-files.txt" --base-ref "${BASE_SHA}")
           fi
+          if [ "${RUNNER}" != "ubuntu-slim" ]; then
+            args+=(--single-job)
+          fi
+          batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}")
+          echo "runner=${RUNNER}" >> "$GITHUB_OUTPUT"
           echo "batches=${batches}" >> "$GITHUB_OUTPUT"
+          echo "runner: ${RUNNER}"
           echo "pytest jobs:"
           echo "${batches}" | jq .
       - id: codeql
@@ -157,6 +190,18 @@ jobs:
     uses: ./.github/workflows/pre-commit.yml  # zizmor: ignore[self-repository]
     permissions:
       contents: read
+    with:
+      # The `changes` job's `RUNNER`, repeated so this job need not wait for it.
+      runner: >-
+        ${{
+        contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && 'ubuntu-slim'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+        || 'ubuntu-latest' }}
 
   tests:
     name: tests
@@ -165,6 +210,7 @@ jobs:
     permissions:
       contents: read
     with:
+      runner: ${{ needs.changes.outputs.runner }}
       batches: ${{ needs.changes.outputs.batches }}
 
   codeql:

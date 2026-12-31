@@ -660,16 +660,36 @@ trustworthy as it grows.
   one, unless a shared build input (root `pyproject.toml`, `uv.lock`, the two
   selection scripts, `tests.yml`) changed; on any other event, every member
   (#1717).
-  Up to six picked members get one job each, named after the member; more
-  are split into at most eight jobs balanced by test size, and each job
-  syncs only its members' packages.
+  With the base commit (`--base-ref`, which `ci.yml` passes on a pull request)
+  the root `pyproject.toml` and `uv.lock` are read by content instead: a change
+  to `[project] version` alone selects nothing, and a `uv.lock` change selects
+  the members whose locked dependency closure holds a package whose entry
+  changed. A root lock entry changed beyond its version, a lock change outside
+  the package entries and resolution markers, or a base that cannot be read
+  still selects every member.
+  On a multi-core runner every picked member runs in one job (`--single-job`);
+  on `ubuntu-slim` up to six picked members get one job each, named after the
+  member, and more are split into at most eight jobs balanced by test size.
+  Each job syncs only its members' packages, and runs each member with one
+  xdist worker per CPU of the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
+  the cgroup CPU quota).
+- **A pull request label picks the prek and pytest runner.**
+  `ubuntu-latest` by default; a `ci-runner:<label>` label naming one of the
+  GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, the pinned Ubuntu
+  versions and their `-arm` twins) runs both on that runner instead, from the
+  next push. The `runs-on` expression yields only those literals, the first
+  listed label wins, and the downloads pinned by SHA-256 (Jujutsu, lychee)
+  carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
   path separators normalised (#1767); `--paths` feeds the local
   `workspace-pytest` hook, which runs the same members a pull request would,
-  in parallel (`pytest -n auto`), except that its file filter leaves out the
-  root `pyproject.toml`, `uv.lock`, `.github/workflows/ci.yml` and
-  `.github/workflows/tests.yml`, so dev-version bumps and edits to these
-  workflows do not run every member locally; CI still does (#1764).
+  in parallel (`pytest -n auto`), except that its file filter leaves out
+  `.github/workflows/ci.yml` and `.github/workflows/tests.yml`, so edits to
+  these workflows do not run every member locally; CI still does (#1764).
+  The hook passes the range prek exports for a `--from-ref` / `--to-ref` run
+  (`PRE_COMMIT_FROM_REF` / `PRE_COMMIT_TO_REF`) as `--base-ref` / `--head-ref`,
+  else `HEAD` as the base on commit, so a dev-version bump runs no member
+  locally either.
   `reads` lists repository-relative POSIX paths or glob patterns, matched
   case-sensitively against changed names before the Markdown/manifest exclusions.
   It covers inputs outside the member and deleted files without reading the
@@ -900,7 +920,7 @@ uv run --project tools/skill-and-tool-validator --group dev pytest
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 uv run --project tools/skill-evals --group dev pytest tools/skill-evals/tests
 uv run --project tools/spec-inventory --group dev pytest tools/spec-inventory/tests
-uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tools/dev/tests/test_ci_tests_gate.py tools/dev/tests/test_check_claude_floor.py
+uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tools/dev/tests/test_ci_gate.py tools/dev/tests/test_ci_runner.py tools/dev/tests/test_workspace_pytest_refs.py tools/dev/tests/test_check_claude_floor.py
 ```
 
 ## Known gaps

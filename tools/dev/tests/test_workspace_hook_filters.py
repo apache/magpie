@@ -107,13 +107,12 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         "tools/example/.claude-plugin/plugin.json",
     ):
         assert included(path), path
-    # CI covers global build inputs; local commits must not run every member.
-    for path in (
-        "pyproject.toml",
-        "uv.lock",
-        ".github/workflows/ci.yml",
-        ".github/workflows/tests.yml",
-    ):
+    # The selector reads these by content against the base, so a version-only
+    # bump runs nothing and a lock change runs only the members it reaches.
+    for path in ("pyproject.toml", "uv.lock"):
+        assert included(path), path
+    # CI runs every member for a workflow edit; local commits must not.
+    for path in (".github/workflows/ci.yml", ".github/workflows/tests.yml"):
         assert not included(path), path
 
 
