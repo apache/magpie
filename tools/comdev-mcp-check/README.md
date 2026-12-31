@@ -39,13 +39,13 @@ so **the operator runs it in their own terminal**, never the agent.
 From an installed plugin (the `SessionStart` hook links `~/.claude/magpie/security-tools` to it):
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
 ```
 
 From a framework checkout:
 
 ```bash
-uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check
 ```
 
 Without arguments it only reports: one line per registered server,
@@ -54,7 +54,7 @@ the commit on `main` it compared with, and a compare link.
 Read the changes, then run it again with that commit:
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check --refresh <the commit after 'main at'>
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check --refresh <the commit after 'main at'>
 ```
 
 That run fetches again but fast-forwards to the commit reviewed, never past it,

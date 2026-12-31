@@ -470,7 +470,7 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 | Dependabot (H-DP-04) | `github.dependabot_alerts` | Version-update rules stay in `.github/dependabot.yml` |
 | Monitoring and disclosure (H-MN-01, H-CC-02) | Nothing | Secret scanning, push protection, private advisory intake |
 | Cloud environments and trust (H-CL-10) | Environment protections in `github.environments` | Trust and workflow changes in their own PRs |
-| ASF-only (H-ASF-01, H-ASF-03 to H-ASF-05) | Remove teams; `oidc_subject` matching the cloud trust (H-CL-08); environment protections | INFRA for blocked check names or tooling errors |
+| ASF-only (H-ASF-01, H-ASF-03 to H-ASF-06) | Remove teams; `oidc_subject` matching the cloud trust (H-CL-08); environment protections | INFRA for blocked check names or tooling errors |
 
 ### Code and review
 
@@ -588,6 +588,7 @@ The [full capability table](#what-asfyaml-manages) names the keys and their pitf
 - [H-ASF-03](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-03.md) .asf.yaml changes verified after merge
 - [H-ASF-04](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-04.md) ASF release policy followed
 - [H-ASF-05](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-05.md) .asf.yaml check names match workflow jobs
+- [H-ASF-06](../../plugins/magpie-repo-health/skills/hardening-audit/checks/H-ASF-06.md) No action relies on a `*` allowlist entry
 
 ## Output
 

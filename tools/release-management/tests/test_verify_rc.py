@@ -278,6 +278,7 @@ def test_case_1_clean_podling_staged_set(tmp_path: Path) -> None:
     assert out["status"] == "PASS"
     assert out["pom_findings"] == [] and out["companion_findings"] == []
     assert out["paste_recipe"].startswith(
+        'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/maven-artifact-verify/uv-cache" '
         "uvx --from ~/.claude/magpie/security-tools/maven-artifact-verify \\\n  maven-artifact-verify "
     )
     assert "<framework>" not in out["paste_recipe"]
@@ -1023,6 +1024,7 @@ def test_case_4_content_identical_ci_signed_fail() -> None:
     assert "--require-identical" in out["paste_recipe"]
     assert (
         out["paste_recipe"].count(
+            'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/reproducible-archive/uv-cache" '
             "uvx --from ~/.claude/magpie/security-tools/reproducible-archive repro-archive "
         )
         == 3

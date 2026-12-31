@@ -83,7 +83,7 @@ def test_required_rules_follow_the_claude_baseline() -> None:
     assert "command(git push)" in ask
     assert "command(gh pr create)" in ask
     assert ask.count(GH_API_MUTATION) == 1
-    assert not any("~/.claude" in rule for rule in deny + ask)
+    assert [rule for rule in deny + ask if "~/.claude" in rule] == ["read_file(~/.claude/.credentials.json)"]
 
 
 def _allow_errors(rule: str, *deny: str) -> list[str]:

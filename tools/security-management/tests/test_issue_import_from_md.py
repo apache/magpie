@@ -55,6 +55,23 @@ def parse(capsys, path: Path | str) -> dict[str, Any]:
     return out
 
 
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("ai-review_2026.05.md", "ai-review_2026.05"),
+        ("a b's $(date) `id`;x.md", "a-b-s-date-id-x"),
+        ("line\nbreak.md", "line-break"),
+        ("x" * 200 + ".md", "x" * 100),
+    ],
+)
+def test_parse_prints_a_name_that_is_safe_in_a_path_and_a_command(
+    capsys, tmp_path: Path, name: str, label: str
+) -> None:
+    text = (FIXTURES / "case-1-well-formed-single.txt").read_text(encoding="utf-8")
+    out = parse(capsys, write(tmp_path, name, text))
+    assert out["basename"] == label
+
+
 def subset(out: dict[str, Any]) -> dict[str, Any]:
     return {
         "findings": [{k: f[k] for k in KEYS + HAS} for f in out["findings"]],

@@ -13,6 +13,7 @@ gh issue view <drop>  --repo <tracker> --json number,title,state,body,labels,mil
 Keep `comments` (Step 2's CVE-JSON-attachment check, Step 5's fold-legacy sub-step) and `createdAt` (orders the mailing threads in Step 3, earliest report first).
 
 Write `{tracker, scope_labels, keep, drop}` — each side `{number, state, labels, cve_link, cve_state}`, the *CVE tool link* read from its body — and run `<sm> classify`.
+When both sides carry a CVE, also pass `unused_ids`, `ledger` and the dropped side's `cve_shared`, per [when an ID may be kept](../cve-allocate/kept-cve.md#when-an-id-may-be-kept).
 Its `verdict` is `proceed`, `blocked` (show every `blockers` entry) or `probe` (run `cve-tool fetch --cve-id <CVE-ID> --state-only --pmc <pmc>` for each `probe` CVE, with `<pmc>` the project's `cna_private_owner` from `<project-config>/project.md`, pass the state it prints as `cve_state`, and classify again).
 It checks:
 
@@ -25,7 +26,7 @@ It checks:
 - Neither tracker is already labelled `duplicate`.
   That would mean a partial merge was left half-done: surface it as a blocker and let the user decide how to recover.
 - The CVE rules of *Inputs*: a CVE only on the dropped side means keep that side instead, a `public` record refuses the merge,
-  and with two CVEs the kept one must be at least as far along; its `retract` names the dropped side's CVE that item 7 retracts.
+  and with two CVEs the kept one must be at least as far along; its `retract` names the dropped side's CVE, which item 7 keeps for the next issue or retracts as `unused.action` says (`ask`: put its `reason` to the user first).
 
 ## Step 2 — Extract the per-field values from both
 

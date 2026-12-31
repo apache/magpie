@@ -474,7 +474,12 @@ for adopters still on an older runtime — they must upgrade to
 `@latest` (which they should be doing anyway) before the setup will
 verify.
 
-The floor is **2.1.281**, the first release that reads `AGENTS.md` natively in every session.
+The floor is **2.1.349**, the first release that does not load a plugin a project's committed `enabledPlugins` names until the contributor installs it.
+Older releases load it as soon as the folder is trusted.
+[Team adoption](team-adoption.md#what-a-contributor-gets-on-clone) tells each contributor to install the recommended plugins, so every supported release behaves the way that page describes.
+
+The floor also covers two older needs.
+2.1.281 is the first release that reads `AGENTS.md` natively in every session.
 Magpie keeps its agent instructions in `AGENTS.md` only, with no `CLAUDE.md` beside it.
 2.1.277 reads `AGENTS.md` too, except on a third-party provider such as Amazon Bedrock or with telemetry disabled, where it still reads `CLAUDE.md` files only
 ([Claude Code → AGENTS.md](https://code.claude.com/docs/en/memory#agents-md)).
@@ -775,9 +780,12 @@ The full block below is the two merged, annotated.
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
       "Read(~/.config/git/credentials)",        // the same store's second default file
       "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Read(~/.npmrc)", "Read(~/.pypirc)",      // npm and PyPI upload tokens
+      "Read(~/.codex/auth.json)", "Read(~/.claude/.credentials.json)", "Read(~/.config/goose/secrets.yaml)",  // other harnesses' sign-ins and keys
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
+      "Read(~/.subversion/auth/**)",            // Subversion's saved passwords
       "Read(~/.docker/**)", "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",                  // neither the agent nor sandboxed bash; only the excluded `gh` reads it
       "Read(~/.config/apache-magpie/**)",      // includes Gmail OAuth and the dedicated cloud profiles
@@ -986,7 +994,7 @@ which Claude Code starts outside the sandbox. That is why neither
 `oauth2.googleapis.com` nor `gmail.googleapis.com` is in
 `allowedDomains`. The `oauth-draft-*` CLIs still work, but only
 outside the sandbox: run them from the installed plugin
-(`uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
+(`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft …`), which
 sandboxed commands cannot write, and approve each run. Do not add a
 `sandbox.excludedCommands` entry for them. `sandbox-lint` refuses the
 token path in `allowRead`.
@@ -5012,7 +5020,7 @@ anything — I will decide what to apply:
    `github.com/apache/comdev/compare/<sha>...main` link. If the
    sandbox keeps you from reading where they are registered, give
    me the `comdev-mcp-check` command to run in my own terminal
-   (`uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
+   (`UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check`),
    never a command with a placeholder in it. These
    servers track `main` by design — no manifest bump, no cooldown.
 5. Diff my project `.claude/settings.json` `permissions.allow`
