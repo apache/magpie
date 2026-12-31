@@ -267,6 +267,11 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     declared = declared_branches(args.repo, args.project_config)
     patterns = tuple(args.pattern) or DEFAULT_PATTERNS
     unreadable: list[dict[str, str]] = []
+    if args.from_state:
+        recorded, problem = _state_branches(args.repo, args.preflight_dir)
+        args.previous = [*args.previous, *recorded]
+        if problem:
+            unreadable.append({"branch": "repo-health-state.json", "reason": problem})
     # A declared or previously confirmed name is a glob too, so a branch no pattern matches is
     # still read.  A name the branch-heads read refuses is reported, never asked for.
     wanted: dict[str, str] = {}
@@ -324,6 +329,21 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         "unreadable": unreadable,
         "out": str(args.out),
     }, 0
+
+
+def _state_branches(root: Path, explicit: Path | None) -> tuple[list[str], str | None]:
+    """The branches recorded by the last audit for *root*, and why none could be read."""
+    from repo_hardening import results  # deferred: only --from-state needs the pre-flight state module
+
+    try:
+        rhs = results.state_module(results.preflight_dir(explicit, root))
+    except results.InputError as exc:
+        return [], f"the recorded branches were not read: {exc}"
+    try:
+        state = rhs.load(root.resolve())
+    except (rhs.StateError, OSError, ValueError) as exc:
+        return [], f"the recorded branches were not read: {exc}"
+    return results.recorded_release_branches(state), None
 
 
 def _tree_paths(reads: Reads, branch: str) -> list[str]:
@@ -400,6 +420,12 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument(
         "--previous", action="append", default=[], metavar="B", help="branch of an earlier summary"
     )
+    plan.add_argument(
+        "--from-state",
+        action="store_true",
+        help="also take as --previous the branches the last audit recorded in repo-health-state.json",
+    )
+    plan.add_argument("--preflight-dir", type=Path, help=argparse.SUPPRESS)
     plan.add_argument("--today", type=date.fromisoformat, help=argparse.SUPPRESS)
     plan.add_argument("--out", type=Path, required=True)
     plan.set_defaults(handler=run_plan)

@@ -106,8 +106,8 @@ Suites are currently implemented for:
 - **pr-management-shepherd** — 6 cases across 1 suite (step-3-triage)
 - **pr-management-stack-review** — 11 cases across 2 suites (step-3-structural-findings, step-4-reading-plan); the gate, mechanical findings, verdict and posting are pytest-tested in `tools/pr-management`
 - **security-submit-to-oss-scan** — 4 cases across 2 suites (step-5-derive, pointer-routing)
-- **repo-hardening-apply** — 11 cases across 3 suites (step-pr-confirmation, step-publish-drafts, step-settings-routing)
-- **repo-hardening-audit** — 26 cases across 5 suites (step-profile-selection, step-project-type, step-summary-reporting, step-confirmations, step-cloud)
+- **repo-hardening-apply** — 13 cases across 3 suites (step-pr-confirmation, step-publish-drafts, step-settings-routing)
+- **repo-hardening-audit** — 35 cases across 7 suites (step-profile-selection, step-project-type, step-branch-confirmation, step-summary-reporting, step-confirmations, step-cloud, step-asf-report)
 - **repo-hardening-guide** — 23 cases across 6 suites (step-learning-choice, step-measure-depth, step-plan-defer-pull, step-pause-pointer, step-saved-session-resume, step-guardrails); the session state, plan and reconcile are pytest-tested in `tools/repo-hardening`
 
 ## Prerequisites

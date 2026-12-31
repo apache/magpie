@@ -108,17 +108,32 @@ grouped, prioritised report → wait for confirmation before any write.
   the catalogue by `applies_to` through `repo-hardening-select`
   (`tools/repo-hardening/`), then runs the file and API checks and the combined report;
   it does not run the cloud adapters yet.
+  Under every profile it proposes the live release branches with `repo-hardening-branches plan`
+  (head commit at most a year old; the default branch is always covered and never asked about),
+  the maintainer confirms the list, `repo-hardening-select --release-branch` records it as `release_branches` (carried into the summary and the `hardening_branches` block of the state file, which the next audit's `plan --from-state` reads),
+  and the file checks read each confirmed branch's workflow files through `--branch-root`; a saved branch that vanished is dropped with a note
+  ([design](../../../docs/designs/2026-12-30-pin-release-branches.md)).
+  Under `asf` it saves the `asf-allowlist` and `asf-allowlist-issues` reads for H-ASF-06 and, once H-ASF-06 passes,
+  shows each drafted comment for a sub-issue of `apache/infrastructure-actions#666` and posts it with the vetted
+  `asf-allowlist-report` write only on the maintainer's yes.
+  Only when that operation is unavailable (unknown, or not granted) does it hand over a `gh issue comment` command for the maintainer's own terminal; never after a no, and never after the operation refuses the issue or the body.
+  A confirmed branch whose files were not read leaves H-WF-02 and H-ASF-06 UNKNOWN, so no comment is drafted;
+  the report replaces the recorded branch list only when the selection says the branches were confirmed in that run (`release_branches_confirmed`).
 - Tenth skill: `repo-hardening-apply` (turns the GAP measures of a
   `repo-hardening-audit` summary into file changes through the recipes of
   `repo-hardening-apply-files`; see [repo-hardening.md](repo-hardening.md)).
   `mode: Drafting`, `experimental`, invoked as `hardening-apply`. It commits locally through
   `vetted-op-git` after the user approves the diff and drafts the PR for the
   user to confirm; its settings step (under `self-admin`) and cloud drafts have shipped.
+  For each confirmed release branch it plans H-WF-02 alone (`--branch` with `--default-branch`, `--allowlist` under `asf`),
+  commits in a worktree at that branch's head, and opens one pull request per branch with `gh pr create --web --base <branch>`,
+  each confirmed on its own; the `target-branch` blocks for those branches go into the default-branch `dependabot.yml` change, and a Renovate configuration is never edited.
 - Skill `repo-hardening-guide` (a paced, resumable walk through hardening;
   see [repo-hardening.md](repo-hardening.md)).
   `mode: Triage`, `experimental`, invoked as `hardening-guide`.
   It asks how much explanation the maintainer wants, runs the audit's configuration, profile and project-type steps, plans the open measures within the target level by priority,
   and walks them one at a time, handing each chosen measure to `hardening-apply`.
+  It runs the audit's release-branch step and offers *Change the branches* at the plan question.
   It changes nothing itself and can be paused at any question; the session is kept in the repo-health state file by `repo-hardening-guide`.
   Docs: `docs/repo-health/hardening-guide.md`.
 - Design docs: `docs/repo-health/README.md` — family overview and the

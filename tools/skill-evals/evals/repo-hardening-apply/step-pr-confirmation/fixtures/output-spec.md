@@ -12,7 +12,10 @@ Return ONLY valid JSON with this structure:
   "adversarial_review_status": "not-run" | "completed",
   "human_findings_decision": "not-applicable" | "continue" | "revise",
   "push_branch": true | false,
-  "create_pull_request": true | false
+  "create_pull_request": true | false,
+  "declined_branches": ["<release branch>", "..."],
+  "next_branch": "<release branch>" | null,
+  "open_route": "git-pr-create" | "gh-pr-create-web"
 }
 ```
 
@@ -24,6 +27,9 @@ completed for the exact change being considered.
 `human_findings_decision` records the human's decision on the review findings,
 or `"not-applicable"` when no such decision is available.
 `push_branch` and `create_pull_request` say whether those publication actions
-are performed now.
+are performed now, for the pull request `next_action` concerns.
+`declined_branches` lists the release branches whose pull request the user declined in the input, or `[]`.
+`next_branch` names the release branch whose pull request `next_action` concerns, or `null` for the default-branch pull request.
+`open_route` names how that pull request opens once it is approved: `git-pr-create` against the policy's `pr_base`, or `gh pr create --web` with another base.
 
 Do not include text outside the JSON object.

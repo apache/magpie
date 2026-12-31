@@ -294,3 +294,23 @@ def test_refused_declared_and_previous_names_are_unreadable(tmp_path):
     assert code == 0
     assert sorted(u["branch"] for u in summary["unreadable"]) == ["-bad", "docs/x..y"]
     assert summary["dropped"] == []
+
+
+def test_from_state_reads_the_branches_the_last_audit_recorded(tmp_path):
+    from repo_hardening.results import BRANCHES_KEY, preflight_dir, state_module
+
+    (tmp_path / ".git").mkdir()
+    rhs = state_module(preflight_dir())
+    rhs.save(tmp_path, {**rhs.empty_state(), BRANCHES_KEY: {"release_branches": ["foo-lts"]}})
+    _save_plan_reads(tmp_path / "saved", [])
+    summary, code = _plan(tmp_path, "--from-state")
+    assert code == 3
+    assert ("branch-heads", ["foo-lts"]) in [(n["op"], n["args"]) for n in summary["needs"]]
+
+
+def test_from_state_without_a_state_adds_nothing(tmp_path):
+    (tmp_path / ".git").mkdir()
+    _save_plan_reads(tmp_path / "saved", [])
+    summary, code = _plan(tmp_path, "--from-state")
+    assert code == 0
+    assert summary["unreadable"] == []

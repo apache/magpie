@@ -10,7 +10,8 @@ description: |
   Prepare the repository-hardening changes picked from the audit summary.
   File changes (workflows, dependabot.yml, CODEOWNERS, SECURITY.md,
   .asf.yaml under asf) become one local commit after the diff is
-  approved, with a PR draft. Settings become confirmed vetted writes or
+  approved, with a PR draft, and one pinning PR per confirmed live
+  release branch. Settings become confirmed vetted writes or
   INFRA ticket and admin request drafts. Cloud gaps become Terraform or
   OpenTofu drafts, never applied. Registry-upload gaps become
   trusted-publishing workflow drafts.
@@ -21,7 +22,7 @@ when_to_use: |
   first when there is no summary from this session.
 argument-hint: "[<measure-id>...]"
 capability: capability:fix
-surface_hash: sha256:4c4896514cf0c75b
+surface_hash: sha256:49e614f366f83339
 license: Apache-2.0
 ---
 
@@ -175,6 +176,7 @@ Local modifications go in the override file; framework changes go via PR to `apa
 **Golden rule 1 — nothing leaves the machine without a yes.**
 Show the full diff first and edit files only after the user approves it.
 Commit, push and open the pull request only through `vetted-op-git`, each step confirmed; never with raw `git` or `gh`.
+The one exception is a release-branch pull request, which opens in the browser with `gh pr create --web` for the user to submit ([release-branch-prs.md](release-branch-prs.md)).
 Change a repository setting only after the user approved the whole settings plan, one `vetted-op` write per command line; INFRA tickets and admin requests are drafts the user sends.
 
 **Golden rule 2 — the tool writes the edits.**
@@ -194,6 +196,12 @@ Never add `pull_request_target` to a workflow, and never name a GitHub team in `
   Without one, run that skill first and come back.
 - **The measures:** the arguments, as measure IDs; with none, every GAP measure that has a file recipe.
 - **The repository:** `<upstream>`, as `owner/name`, from `upstream_repo:` in `<project-config>/project.md`.
+- **The branches:** `<default_branch>`, the `default_branch` of the audit's saved `<workspace>/saved/repo-settings.json`, and the summary's `release_branches`, the live release branches the maintainer confirmed in the audit; never ask for them again.
+- **Under `asf`:** `<workspace>/saved/allowlist.yml`, the audit's `asf-allowlist` read, which steers every pin; when it is missing, save it, as its own command line:
+
+  ```bash
+  ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-apply --save allowlist.yml asf-allowlist
+  ```
 
 File recipes cover H-WF-01 (read-only top-level permissions, write per job), H-WF-02 (actions pinned to a commit SHA with a version comment, images by digest), H-WF-03 (`persist-credentials: false`), H-WF-04 (no `pull_request_target`, event values through `env:`), H-WF-05 (fork guards and a scheduled job that cancels fork runs), H-WF-15 and H-DP-01 (Dependabot: no external code execution, every ecosystem with grouped updates and a cooldown), H-BR-06 (`CODEOWNERS`), H-CC-01 (`SECURITY.md`), and under `asf` only H-ASF-01 (no teams, with the `check-asf-yaml-no-teams` hook).
 
@@ -217,9 +225,14 @@ From the checkout root, nothing written yet:
 uv run --project <framework>/tools/repo-hardening repo-hardening-apply-files \
   --summary <scratch>/hardening-summary.json --repo . --repository <upstream> \
   [--measure <ID>]... [--owners "<owners>"] [--contact <contact>] [--response-days <N>] \
-  [--image-digest <IMAGE>=sha256:<digest>]... --refs-dir <scratch>/hardening-refs \
+  [--image-digest <IMAGE>=sha256:<digest>]... --default-branch <default_branch> \
+  [--allowlist <workspace>/saved/allowlist.yml] --refs-dir <scratch>/hardening-refs \
   --diff <scratch>/hardening-apply.diff --drafts-dir <workspace>/hardening-apply
 ```
+
+`--allowlist` only under `asf`.
+With `release_branches`, the H-DP-01 recipe adds a `target-branch` block per branch to `dependabot.yml` in this default-branch change; a Renovate configuration is never edited, and the branches it leaves out are `manual` items.
+Then plan each release branch's H-WF-02 pins on their own, as [release-branch-prs.md](release-branch-prs.md#plan) says; a branch whose diff is empty gets no pull request.
 
 - **Exit 3** (`"needs"`): the pins need the refs of the named action repositories.
   For each entry, run its `command` (a read of a public repository) and save the output to `<scratch>/hardening-refs/<save>`, then run Step 2 again.
@@ -230,7 +243,8 @@ uv run --project <framework>/tools/repo-hardening repo-hardening-apply-files \
 
 Show the diff from `<scratch>/hardening-apply.diff` in full, then per measure its `notes` and its `manual` items (what stays for the maintainer, with file and line).
 End with one question: apply these edits as one local commit?
-On anything but a yes, stop; nothing has been written.
+On anything but a yes, nothing is written for them.
+Then show and ask the same for each release branch, one branch at a time; a no for one branch drops only that branch.
 
 ## Step 4 — Edit and commit locally
 
@@ -244,6 +258,7 @@ On a yes, following [vetted-git-publish.md](vetted-git-publish.md):
 5. `git-commit <worktree> <workspace>/hardening-apply/commit-message.txt`, after adding the harness attribution paragraph to that file.
 
 Show the commit: subject, files, and what each measure changed.
+For each release branch the user approved, branch and commit as [release-branch-prs.md](release-branch-prs.md#branch-and-commit) says.
 
 ## Step 5 — Draft the pull request
 
@@ -252,10 +267,14 @@ Once they are final, run the adversarial review in [pre-pr-adversarial-review.md
 Only on a yes: `git-push-branch` to the fork, then `git-pr-create` with that title and body file.
 With no `[git]` values or no grant, hand over the commands, as the fallback in [vetted-git-publish.md](vetted-git-publish.md) says.
 
+Each release-branch pull request is shown, reviewed and confirmed on its own, after the default-branch one, and opens with `gh pr create --web --base <B>` as [release-branch-prs.md](release-branch-prs.md#open-the-pull-request) says.
+A declined pull request does not stop the others.
+
 ## Step 6 — After the merge
 
 - Under `asf`, when `asf_yaml_changed` is true: once the pull request is merged, remind the user to check the commits@ list for an "Error while running github feature" mail about `.asf.yaml`; the tooling sends its errors only there.
 - Suggest running `repo-hardening-audit` again: the next audit reads every change back.
+  Under `asf`, once the pinning pull requests have merged, that audit finds H-ASF-06 passing and drafts the comments for the allowlist tracking issue; a pull request opened in the browser leaves this skill no number to follow.
 
 ## Step 7 — Repository settings
 
@@ -345,4 +364,5 @@ Magpie registers no trusted publisher, creates no environment, and files or send
 - [`cloud-drafts.md`](cloud-drafts.md): the cloud draft steps, layer order and lock-file note.
 - [`publish-drafts.md`](publish-drafts.md) and the [trusted publishing design](../../../../docs/designs/2026-12-20-trusted-publishing-hardening.md): the publish drafts, the reviewers and the steps before the first upload.
 - [`hardening-audit`](../hardening-audit/SKILL.md): the audit whose summary this skill reads.
+- [release-branch-prs.md](release-branch-prs.md): the pinning pull request of each release branch.
 - [vetted-git-publish.md](vetted-git-publish.md), [unlisted-value-ask.md](unlisted-value-ask.md) and [pre-pr-adversarial-review.md](pre-pr-adversarial-review.md): the git steps, their refusals and the review before the PR.

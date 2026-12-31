@@ -5,6 +5,7 @@
     "## Hard rules"
   ],
   "also_include": [
-    "skills/repo-hardening-apply/pre-pr-adversarial-review.md"
+    "skills/repo-hardening-apply/pre-pr-adversarial-review.md",
+    "skills/repo-hardening-apply/release-branch-prs.md"
   ]
 }

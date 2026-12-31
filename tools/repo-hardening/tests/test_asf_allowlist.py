@@ -297,3 +297,69 @@ def test_repository_flag_is_validated(tmp_path, bad):
     with pytest.raises(SystemExit) as exc:
         main(["--selection", "s", "--repo", str(tmp_path), "--out", "o", "--repository", bad])
     assert exc.value.code == 2
+
+
+def test_confirmed_branch_never_read_gives_unknown_and_no_report(tmp_path):
+    root = tmp_path / "default"
+    _write(root, _workflow(f"star/plus-commits@{C1} # v1"))
+    selection = {"profile": "asf", "measures": applicable(measures(), "asf")}
+    document = run_checks(
+        selection,
+        root,
+        allowlist_text=ALLOW_TEXT,
+        allowlist_issues=ISSUES,
+        repository="apache/demo",
+        today=TODAY,
+        release_branches=["v1-test"],
+    )
+    results = {r["id"]: r for r in document["results"]}
+    asf = results["H-ASF-06"]
+    assert asf["status"] == "UNKNOWN", asf
+    assert "v1-test" in asf["evidence"]
+    assert "asf_report" not in asf
+    assert results["H-WF-02"]["status"] != "PASS"
+    assert "v1-test" in results["H-WF-02"]["evidence"]
+
+
+def test_selection_release_branches_count_as_confirmed(tmp_path):
+    root = tmp_path / "default"
+    _write(root, _workflow(f"star/plus-commits@{C1} # v1"))
+    selection = {
+        "profile": "asf",
+        "measures": applicable(measures(), "asf"),
+        "release_branches": ["v1-test"],
+    }
+    document = run_checks(
+        selection,
+        root,
+        allowlist_text=ALLOW_TEXT,
+        allowlist_issues=ISSUES,
+        repository="apache/demo",
+        today=TODAY,
+    )
+    asf = {r["id"]: r for r in document["results"]}["H-ASF-06"]
+    assert asf["status"] == "UNKNOWN"
+    assert "asf_report" not in asf
+
+
+def test_cli_release_branch_without_root_is_unknown(tmp_path):
+    root = tmp_path / "default"
+    _write(root, _workflow(f"star/plus-commits@{C1} # v1"))
+    selection = tmp_path / "sel.json"
+    selection.write_text(
+        json.dumps({"profile": "asf", "measures": applicable(measures(), "asf")}), encoding="utf-8"
+    )
+    out = tmp_path / "out.json"
+    code = main(
+        [
+            "--selection", str(selection), "--repo", str(root), "--out", str(out),
+            "--allowlist", str(FIXTURES / "actions.yml"),
+            "--allowlist-issues", str(FIXTURES / "issues.json"),
+            "--repository", "apache/demo", "--release-branch", "release/1.x",
+        ]
+    )  # fmt: skip
+    assert code == 0
+    results = {r["id"]: r for r in json.loads(out.read_text(encoding="utf-8"))["results"]}
+    assert results["H-ASF-06"]["status"] == "UNKNOWN"
+    assert "release/1.x" in results["H-ASF-06"]["evidence"]
+    assert "asf_report" not in results["H-ASF-06"]

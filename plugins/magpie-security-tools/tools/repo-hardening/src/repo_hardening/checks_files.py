@@ -191,6 +191,8 @@ class Context:
     allowlist_issues: list[Any] | None = None
     #: ``owner/repo`` of the audited repository, for the marker of the sub-issue comment.
     repository: str | None = None
+    #: The release branches the maintainer confirmed; one without a branch root was never read.
+    confirmed: list[str] = field(default_factory=list)
     today: date = field(default_factory=date.today)
 
     @classmethod
@@ -207,6 +209,14 @@ class Context:
     @property
     def release_branches(self) -> list[str]:
         return sorted(self.branches)
+
+    def unread_branches(self) -> list[str]:
+        """A line per confirmed release branch whose files were not read, for ``Outcome.unreadable``."""
+        return [
+            f"{name}: the branch's workflow files were not read"
+            for name in dict.fromkeys(self.confirmed)
+            if name not in self.branches
+        ]
 
     @property
     def readable(self) -> list[Workflow]:
@@ -679,6 +689,7 @@ def _uses_entries(workflow: Workflow) -> Iterator[tuple[str, str, int]]:
 @check("H-WF-02")
 def check_pinning(ctx: Context) -> Outcome:
     outcome = _pinning_gaps(ctx, "")
+    outcome.unreadable.extend(ctx.unread_branches())
     for name in ctx.release_branches:
         branch = _pinning_gaps(ctx.branches[name], f"{name}: ")
         outcome.gaps.extend(branch.gaps)
@@ -2176,6 +2187,8 @@ def check_asf_allowlist(ctx: Context) -> Outcome:
     gaps_found = False
     seen: list[tuple[str, str, str, str]] = []  # (action, ref, branch label) of pinned uses that are done
     roots = [("", "the default branch", ctx)] + [(f"{n}: ", n, ctx.branches[n]) for n in ctx.release_branches]
+    # A confirmed branch never read must not let the measure pass, or a comment report it clean.
+    outcome.unreadable.extend(ctx.unread_branches())
     for prefix, label, root in roots:
         outcome.unreadable.extend(prefix + u for u in root.unreadable())
         for workflow in root.readable_all:
@@ -2229,10 +2242,21 @@ def run_checks(
     allowlist_issues: list[Any] | None = None,
     repository: str | None = None,
     today: date | None = None,
+    release_branches: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The result document for every selected measure the file checks own."""
+    """The result document for every selected measure the file checks own.
+
+    The confirmed branches are *release_branches* and the selection's ``release_branches``;
+    one with no entry in *branch_roots* leaves H-WF-02 and H-ASF-06 UNKNOWN.
+    """
     profile = str(selection.get("profile") or "")
     ctx = Context.load(root, profile, branch_roots)
+    selected = selection.get("release_branches")
+    ctx.confirmed = [
+        b
+        for b in [*(release_branches or []), *(selected if isinstance(selected, list) else [])]
+        if isinstance(b, str) and b
+    ]
     ctx.allowlist_text = allowlist_text
     ctx.allowlist_issues = allowlist_issues
     ctx.repository = repository
@@ -2279,6 +2303,13 @@ def _parser() -> argparse.ArgumentParser:
         default=[],
         metavar="BRANCH=DIR",
         help="a covered release branch and the directory holding its workflow files; repeatable",
+    )
+    parser.add_argument(
+        "--release-branch",
+        action="append",
+        default=[],
+        metavar="B",
+        help="a confirmed release branch; one with no --branch-root leaves H-WF-02 and H-ASF-06 UNKNOWN; repeatable",
     )
     parser.add_argument(
         "--allowlist",
@@ -2333,6 +2364,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         allowlist_text=allowlist_text,
         allowlist_issues=allowlist_issues,
         repository=args.repository,
+        release_branches=list(args.release_branch),
     )
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = dict.fromkeys(STATUSES, 0)

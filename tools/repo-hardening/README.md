@@ -245,11 +245,14 @@ uv run --project tools/repo-hardening repo-hardening-branches files --saved-dir 
 - **`plan`.** Needs one `branch-heads <pattern>` read per pattern (`--pattern`, default `DEFAULT_PATTERNS` in `branches.py`) and one per declared branch, plus `run-list`.
   A branch is live when its head commit is at most 365 days old; a recent workflow run is shown as `last_run` and never makes a branch live.
   Declared branches come from the `Release branches currently in flight` bullets of `release-trains.md` (`--project-config`, else the config layers) and the `target-branch` entries of `.github/dependabot.yml`; a declared branch with no head is listed under `missing`.
-  `--previous B` (repeatable) names the branches of an earlier summary; those that no longer exist are listed under `dropped`.
+  `--previous B` (repeatable) names the branches of an earlier summary, and `--from-state` adds the ones the last audit recorded in `repo-health-state.json`; those that no longer exist are listed under `dropped`.
+  A state that cannot be read is listed under `unreadable` and adds no branch.
   `--out` writes `{"candidates", "missing", "dropped", "unreadable"}`.
 - **`files`.** For each `--branch`, needs `repo-tree <branch>`, then `repo-file-text <path> <branch>` for each `.github/workflows/*.yml|yaml` and each `action.yml|yaml`, and writes them under `<out-dir>/<branch_dir>/`, where `/` in the branch name becomes `__`.
   A branch whose name the read operations refuse as a ref (a `+`, for example) is reported under `unreadable`, and no read is asked for it.
 - **Selection.** `repo-hardening-select --release-branch B` (repeatable) records the confirmed branches as `release_branches` in the selection file and the summary.
+  `--branches-confirmed` (implied by `--release-branch`) sets `release_branches_confirmed`, also for an empty list; only such a run replaces the list recorded in the state.
+- **Coverage.** `repo-hardening-check-files --release-branch B` (repeatable, on top of the selection's `release_branches`) names the confirmed branches: one without a `--branch-root` leaves H-WF-02 and H-ASF-06 UNKNOWN with the branch named, so no sub-issue comment is drafted.
 
 ## Cloud contract
 
@@ -398,6 +401,7 @@ Every check command writes the same result file, and `--results` takes one or mo
   then the open measures beyond the target, listed apart.
 - The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](../../plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
+  The selection's `release_branches` go into the `--out` summary (`[]` when none), and into a `hardening_branches` block of the state, which the next audit's `repo-hardening-branches plan --from-state` reads; the block sits at the top level, so a pre-flight checker that predates it still reads the file.
   The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (the copy under `projects/<key>/` installed for this very tree, then the shared one), or from `--preflight-dir`, which is never replaced by that fallback.
   A state file that does not load is left as it is, and the summary says so.
 
