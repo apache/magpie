@@ -364,6 +364,12 @@ def _load_registry_tool(
             raise ValueError(
                 f"tools/{tool_name}: **Registry:** '{reg_rel}' has an empty adapter key {name!r}"
             )
+        if any(ord(ch) < 0x20 or ch == "|" for ch in name):
+            raise ValueError(
+                f"tools/{tool_name}: **Registry:** '{reg_rel}' adapter key {name!r} "
+                "contains a control character or '|', which would break the generated "
+                "score table"
+            )
         normalized = name.strip().casefold()
         if normalized in seen:
             raise ValueError(

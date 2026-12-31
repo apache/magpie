@@ -258,6 +258,16 @@ def test_load_tools_reads_registry_adapters(tmp_path) -> None:
             json.dumps({"adapters": {"prek": {}, " prek ": {}}}),
             "has duplicate adapter names 'prek' and ' prek '",
         ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"pre\nk": {}}}),
+            "adapter key 'pre\\nk' contains a control character",
+        ),
+        (
+            "registry.json",
+            json.dumps({"adapters": {"pre|k": {}}}),
+            "adapter key 'pre|k' contains a control character or '|'",
+        ),
     ],
 )
 def test_load_tools_rejects_bad_registry(
@@ -607,6 +617,27 @@ def test_in_place_cli_exit_codes(tmp_path) -> None:
     # First run rewrites the file → exit 1; second run is already in sync → exit 0.
     assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 1
     assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 0
+
+
+def test_in_place_cli_rejects_malformed_registry_without_writing(tmp_path, capsys) -> None:
+    d = tmp_path / "tools" / "hook-manager"
+    d.mkdir(parents=True)
+    (d / "README.md").write_text(
+        "# hook-manager\n\n**Capability:** contract:hook-manager\n"
+        "**Kind:** interface\n**Vendor:** agnostic\n**Registry:** registry.json\n",
+        encoding="utf-8",
+    )
+    (d / "registry.json").write_text(json.dumps({"adapters": {"pre|k": {}}}), encoding="utf-8")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "labels-and-capabilities.md").write_text("# labels\n", encoding="utf-8")
+    doc = tmp_path / vns.DOC_RELPATH
+    stale = f"# Vendor neutrality\n\n{vns.DOC_BEGIN} -->\n\nSTALE\n\n{vns.DOC_END}\n"
+    doc.write_text(stale, encoding="utf-8")
+
+    assert vns.main(["--in-place", "--repo-root", str(tmp_path)]) == 2
+    assert "adapter key 'pre|k'" in capsys.readouterr().err
+    assert doc.read_bytes() == stale.encode("utf-8")
 
 
 def test_render_doc_raises_without_markers(tmp_path) -> None:
