@@ -234,7 +234,8 @@ Before parsing the file, verify:
 2. **The input path is readable.** `Read` the file. If it does not
    exist or is empty, stop and surface a one-line ask for the
    correct path.
-3. **The file is markdown of the expected shape.** Run `<sm> parse <file> --upstream <upstream>` and keep its output for Step 1.
+3. **The file is markdown of the expected shape.** Run `<sm> parse '<file>' --upstream <upstream>`, the path in single quotes, and keep its output for Step 1.
+   A path that itself holds a single quote is not passed: ask the user to rename the file.
    Exit `2` with `refused: not-a-findings-file` (no `# ` title heading or no `**Severity:**` line, or no block pairs into a finding): stop and surface [the expected-shape ask](outcomes/not-a-findings-file.md).
 4. **Privacy-LLM contract.** The file can carry third-party PII like a `<security-list>` mail body (researcher names in a finding, victim emails in a reproduction step).
    Run the gate-check first — non-zero exit is a hard stop:
@@ -269,7 +270,7 @@ duplicate.
 The finding title comes from the source markdown, so the keyword string is **attacker-controlled**:
 inside a double-quoted `gh search issues "<keywords>"`, `$(...)` and backticks would expand ([why the file route](outcomes/keyword-safety.md)).
 **Use the Write tool** (not Bash) to put the raw keyword into
-`<scratch>/import-md-<basename>-<index>-kw.txt` (`<basename>` is the source filename without `.md`), then clean it:
+`<scratch>/import-md-<basename>-<index>-kw.txt` (`<basename>` is the source filename without `.md`, exactly as `parse` printed it in `basename`), then clean it:
 
 ```bash
 uvx --from <framework>/tools/security-management security-management issue-import-from-md keyword --file <scratch>/import-md-<basename>-<index>-kw.txt --tracker <tracker>
@@ -324,7 +325,7 @@ the skill still sets `Status` to `Needs triage` with `updateProjectV2ItemFieldVa
 
 The first entry on the tracker's status rollup ([`tools/github/status-rollup.md`](../../../../tools/github/status-rollup.md)).
 Write `basename`, `date` and `finding` to `<scratch>/import-md-<basename>-<index>-rollup.json` and run
-`<sm> render-rollup --input <that file> --k <K> --n <N>`: it prints the action `label` (`Import from markdown (<basename>, finding <K>/<N>)`, refused when it would hold `<`, `>` or `·`)
+`<sm> render-rollup --input <that file> --k <K> --n <N>`: it prints the action `label` (`Import from markdown (<basename>, finding <K>/<N>)`, refused when it would hold `<`, `>` or `·`), the same label quoted for the shell as `label_shell`,
 and the entry `text`, every line at column 0; Step 5d's tool writes the `<details>` envelope and creates the rollup with its marker line.
 
 ---
