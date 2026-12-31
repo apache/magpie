@@ -352,6 +352,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
 "issue-stale-sweep"     = ["repo-issue-list", "repo-issue-view", "repo-issue-comment",
                            "repo-issue-close"]
 "issue-backlog-stats"   = ["repo-issue-list"]
+"issue-board-sync"      = ["gql-board-items", "gql-board-open-issues", "gql-board-open-prs"]
 # Public Discussions archive reads.
 "mail-archive" = [
     "discussions-search-thread-url",

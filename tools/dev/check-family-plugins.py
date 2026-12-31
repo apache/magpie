@@ -451,6 +451,8 @@ SECURITY_TOOLS = {
     # the `repo_health.hardening` config loader it reads first.
     "tools/repo-hardening": "repo_hardening",
     "tools/repo-health-config": "repo_health_config",
+    # The rules `issue-board-sync` plans by.
+    "tools/board-sync": "board_sync",
 }
 SECURITY_STATS_DASHBOARD_FILES = (
     "run.sh",

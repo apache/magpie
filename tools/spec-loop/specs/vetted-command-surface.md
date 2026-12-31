@@ -444,6 +444,10 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    commits-behind, a team's roster, and the stats open and closed reads
    (#1570); and per-family reads for quick-merge, pr-stale-sweep,
    stack-review and code-review (#1580, #1581, #1582, #1585).
+   `issue-board-sync` reads one Projects board of the upstream's owner
+   (`gql-board-items`) and the open upstream issues and pull requests with the
+   boards each is on (`gql-board-open-issues`, `gql-board-open-prs`); its
+   writes stay confirmed `gh` calls.
    Each search string is built by the operation with `repo:<upstream>` from
    policy first, so its parameter narrows a sweep and cannot re-aim it; this
    is a fixed shape, unlike the free-text search refused below.
