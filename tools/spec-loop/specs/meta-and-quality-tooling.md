@@ -670,8 +670,11 @@ trustworthy as it grows.
   On a multi-core runner every picked member runs in one job (`--single-job`);
   on `ubuntu-slim` up to six picked members get one job each, named after the
   member, and more are split into at most eight jobs balanced by test size.
-  Each job syncs only its members' packages, and runs each member with one
-  xdist worker per CPU of the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
+  Before each member's tests the job syncs the environment exactly to that
+  member's packages and the root dev group (`uv sync --package`), removing
+  the other members', so an undeclared sibling import fails even when many
+  members share one job; it runs each member with one xdist worker per CPU of
+  the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
   the cgroup CPU quota).
 - **A pull request label picks the prek and pytest runner.**
   `ubuntu-24.04` by default (`ubuntu-latest` is Ubuntu 26.04, whose fossil the

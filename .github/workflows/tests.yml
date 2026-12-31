@@ -154,23 +154,6 @@ jobs:
       # PATH alone.
       - name: Install Python 3.14 (magpie-python never downloads one)
         run: uv python install 3.14
-      - name: Sync the batch's members (and ruff / ty / pytest from the root dev group)
-        # Dev-group deps live in the root pyproject (`[dependency-groups]
-        # dev`) and only land in the shared workspace `.venv` when an
-        # explicit `--group dev` sync runs. One `--package` per member
-        # installs that member, its `[project.scripts]` entry points and
-        # what it declares — workspace siblings included — and nothing
-        # else, so a test that imports a sibling it does not declare
-        # fails here rather than passing by accident. `--frozen`: the
-        # lock is the input, never rewritten in CI.
-        env:
-          MEMBER_PACKAGES: ${{ matrix.batch.packages }}
-        run: |
-          args=()
-          for package in ${MEMBER_PACKAGES}; do
-            args+=(--package "${package}")
-          done
-          uv sync --frozen --group dev "${args[@]}"
       # `pytest -n auto` (below) starts one xdist worker per CPU it sees, and
       # without `psutil` that is the CPUs the OS reports. In a container such
       # as `ubuntu-slim` those can be the host's, many more than the job may
@@ -191,12 +174,20 @@ jobs:
           echo "pytest workers: ${cpus} (nproc $(nproc))"
           echo "PYTEST_XDIST_AUTO_NUM_WORKERS=${cpus}" >> "${GITHUB_ENV}"
       - name: Run pytest
+        # Before each member's tests, the workspace `.venv` is synced to that
+        # member alone: `uv sync --package <member> --group dev` installs it,
+        # its `[project.scripts]` entry points, what it declares (workspace
+        # siblings included) and the root dev group (ruff / ty / pytest /
+        # xdist), and, being exact, removes every other member's packages.
+        # A test that imports a sibling its member does not declare fails
+        # here rather than passing by accident, however many members share
+        # the job. `--frozen`: the lock is the input, never rewritten in CI.
+        # `uv run --no-sync` then runs the tests in that environment as is.
+        #
         # `--directory` (not `--project`) — both move uv's project
         # context, but `--directory` also changes cwd, which pytest
         # needs because each project's `pyproject.toml` declares
-        # `testpaths = ["tests"]` relative to its own root. No
-        # `--group` flag here because the sync above already
-        # installed the dev tools into the shared workspace venv.
+        # `testpaths = ["tests"]` relative to its own root.
         #
         # `-n auto` runs each member's tests in parallel (`pytest-xdist`,
         # from the shared `magpie-dev` toolchain), one worker per CPU (see
@@ -207,16 +198,25 @@ jobs:
         # fails at the end, and the summary table names which member did.
         env:
           MEMBER_PATHS: ${{ matrix.batch.paths }}
+          MEMBER_PACKAGES: ${{ matrix.batch.packages }}
         run: |
+          read -r -a paths <<< "${MEMBER_PATHS}"
+          read -r -a packages <<< "${MEMBER_PACKAGES}"
+          if [ "${#paths[@]}" -ne "${#packages[@]}" ]; then
+            echo "::error::${#paths[@]} member paths but ${#packages[@]} packages"
+            exit 1
+          fi
           failed=()
           {
             echo "| Project | pytest |"
             echo "|---|---|"
           } >> "${GITHUB_STEP_SUMMARY}"
-          for path in ${MEMBER_PATHS}; do
+          for index in "${!paths[@]}"; do
+            path="${paths[index]}"
             name="${path##*/}"
             echo "::group::pytest (${name})"
-            if uv run --directory "${path}" pytest --color=yes -n auto; then
+            if uv sync --frozen --group dev --package "${packages[index]}" \
+              && uv run --frozen --no-sync --directory "${path}" pytest --color=yes -n auto; then
               result="passed"
             else
               result="**failed**"
