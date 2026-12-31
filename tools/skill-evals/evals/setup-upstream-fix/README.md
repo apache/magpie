@@ -45,6 +45,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | `98974316` (fix/pi-and-antigravity-paths) | `opus[1m]` | 1 | pass |  |
 | 2026-11-29 | `4dd46e60` (opt/budget-sweep) | `opus[1m]` | 7 | `step-0-preflight/case-4-no-session-messaging` failed 1 of 2; `step-0-preflight/case-6-live-session-busy` failed 1 of 2 |  |
 | 2026-11-27 | `92fbe17b` (feat/shared-handoff-block-2) | `opus[1m]` | 2 | pass |  |
 | 2026-11-27 | `49523780` (feat/shared-handoff-block) | `opus[1m]` | 1 | pass |  |

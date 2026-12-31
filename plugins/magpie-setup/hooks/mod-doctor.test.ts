@@ -44,7 +44,7 @@ describe('magpie-mod-doctor command', () => {
     assertStrictEqual(calls.length, 1);
     assertStrictEqual(
       JSON.stringify(calls[0]?.argv),
-      JSON.stringify(['sh', launcherPath, scriptPath, '--format', 'md', '--repo', workspaceDir])
+      JSON.stringify(['/bin/sh', launcherPath, scriptPath, '--format', 'md', '--repo', workspaceDir])
     );
   });
 
@@ -59,7 +59,7 @@ describe('magpie-mod-doctor command', () => {
     assertStrictEqual(res.text, '{"verdict":"clean"}');
     assertStrictEqual(
       JSON.stringify(calls[0]?.argv),
-      JSON.stringify(['sh', launcherPath, scriptPath, '--format', 'json', '--pretty', '--repo', workspaceDir])
+      JSON.stringify(['/bin/sh', launcherPath, scriptPath, '--format', 'json', '--pretty', '--repo', workspaceDir])
     );
   });
 

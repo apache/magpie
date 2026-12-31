@@ -57,3 +57,12 @@ def test_generated_tables_link_the_real_template_directory():
     assert Path("plugins/magpie-setup/templates") == mod.TEMPLATE_DIR
     assert (REPO_ROOT / mod.TEMPLATE_DIR / "project.md").is_file()
     assert not (REPO_ROOT / mod.TEMPLATE_DIR).is_symlink()
+
+
+def test_a_toml_config_file_is_known_like_a_markdown_one(tmp_path: Path):
+    (tmp_path / "SKILL.md").write_text(
+        "Reads `<project-config>/board-sync.toml` and `<project-config>/project.md`."
+    )
+    assert mod.referenced(tmp_path) == {"board-sync.toml", "project.md"}
+    row = "| [`board-sync.toml`](board-sync.toml) | The boards to keep in step. |"
+    assert mod._INDEX_ROW.findall(row) == [("board-sync.toml", "The boards to keep in step.")]

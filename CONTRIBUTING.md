@@ -223,23 +223,7 @@ every piece of context it needs from some combination of the four
 │   └── _template         # Link to plugins/magpie-setup/templates/
 │
 ├── tools/                # Project-agnostic adapters per external system
-│   ├── github/           # Forge + tracker bridge (read + write)
-│   ├── jira/             # Tracker bridge (read + write, Python stdlib)
-│   ├── gmail/            # Mail backend (read + write + drafts)
-│   ├── ponymail/         # Archive viewer (read-only)
-│   ├── mail-source/      # Abstract mail-backend contract; imap/ + mbox/ stubs
-│   ├── cve-tool-vulnogram/  # ASF CVE allocation and records (Python)
-│   ├── cve-org/          # MITRE CVE Services v2 (publication check)
-│   ├── privacy-llm/      # Redactor + checker (per RFC-AI-0004 §6)
-│   ├── agent-isolation/  # Bubblewrap sandbox + network allowlist
-│   ├── sandbox-lint/     # Lint settings.json for sandbox correctness
-│   ├── skill-and-tool-validator/  # Validate SKILL.md frontmatter + links + placeholders
-│   ├── skill-evals/      # Behavioral eval harness for skill steps
-│   ├── dashboard-generator/  # HTML dashboard reference impl (Python stdlib)
-│   ├── pr-management/    # Deterministic core of the pr-management skills (triage, stats dashboard)
-│   ├── security-tracker-stats-dashboard/  # Security-side stats
-│   ├── probe-templates/  # Boilerplate for sandbox-probe scripts
-│   └── dev/              # Local checkers (placeholders, agent pre-commit)
+│                         # (full list: docs/labels-and-capabilities.md)
 │
 ├── .pre-commit-config.yaml   # prek hook set (see "Running the dev loop")
 ├── pyproject.toml            # Workspace-level Python config
@@ -308,15 +292,10 @@ subtree has a `tool.md` or `README.md` documenting the adapter
 surface and what variables the active project's `<project-config>/`
 needs to fill in.
 
-| Family | Tools | What they bridge to |
-|---|---|---|
-| Forge / tracker | `github/`, `gitlab/`, `forgejo/`, `bitbucket/`, `sourcehut/`, `fossil/`, `jira/` | GitHub Issues + PRs (full); GitLab (partial, read-only); Forgejo / Gitea (partial); Bitbucket Cloud + Data Center pull requests (partial); SourceHut; Fossil; JIRA (read + write Python bridge) |
-| Mail | `gmail/`, `ponymail/`, `mail-source/imap/`, `mail-source/mbox/` | Gmail (full); PonyMail archive (read-only); IMAP + mbox stubs |
-| CVE workflow | `vulnogram/`, `cve-org/` | ASF Vulnogram (CVE allocation + JSON generation); MITRE CVE Services v2 |
-| Runtime / safety | `agent-isolation/`, `privacy-llm/`, `sandbox-lint/` | Bubblewrap + network-allowlist sandbox; redactor + checker for privacy-LLM gating; settings.json linter |
-| Dev loop | `skill-and-tool-validator/`, `skill-evals/`, `dev/` | SKILL.md validation; behavioral eval harness; local placeholder + pre-commit checkers |
-| Reporting | `dashboard-generator/`, `pr-management/`, `security-tracker-stats-dashboard/` | HTML dashboards for maintainer + security review |
-| Authoring | `probe-templates/` | Boilerplate scaffold for sandbox probes |
+The full inventory is the capability-to-tool map in
+[`docs/labels-and-capabilities.md`](docs/labels-and-capabilities.md#capability-to-tool-map);
+keep this file out of the business of listing tools, so the two lists
+cannot drift.
 
 New tool subtrees follow the same pattern: a `tool.md` or
 `README.md`, an adapter-surface declaration with variables the
@@ -437,16 +416,9 @@ All Python lives under `tools/`, each as its own `uv`-managed
 package with `pyproject.toml`. The workspace's `uv.lock` at the
 repo root pins versions across all packages.
 
-| Package | Purpose |
-|---|---|
-| [`tools/cve-tool-vulnogram/generate-cve-json/`](tools/cve-tool-vulnogram/generate-cve-json/) | Emits paste-ready CVE 5.x JSON from a tracker body. Invoked by `security-issue-sync` and `security-cve-allocate`. |
-| [`tools/cve-tool-vulnogram/oauth-api/`](tools/cve-tool-vulnogram/oauth-api/) | OAuth helper for Vulnogram API authentication. |
-| [`tools/gmail/oauth-draft/`](tools/gmail/oauth-draft/) | Gmail OAuth helper for the drafts-only mail-source flow. |
-| [`tools/skill-and-tool-validator/`](tools/skill-and-tool-validator/) | Validates `SKILL.md` frontmatter, internal links, and placeholder discipline. |
-| [`tools/skill-evals/`](tools/skill-evals/) | Behavioral eval harness for skill steps. Pure-stdlib runner; no third-party deps. |
-| [`tools/sandbox-lint/`](tools/sandbox-lint/) | Lints `settings.json` for sandbox-correctness regressions. |
-| [`tools/privacy-llm/checker/`](tools/privacy-llm/checker/) | Verifies that data destined for an LLM matches the privacy-LLM policy. |
-| [`tools/privacy-llm/redactor/`](tools/privacy-llm/redactor/) | Redacts reporter PII before content reaches a non-approved LLM. |
+The authoritative list of Python packages is the workspace's
+`[tool.uv.workspace].members` in the root [`pyproject.toml`](pyproject.toml);
+each member has its own `pyproject.toml`.
 
 The packages require Python 3.14, and the workspace runs on it (the root
 `.python-version` pins it for `uv`, locally and in CI). Nothing runs on the
@@ -884,14 +856,17 @@ Separate GitHub workflows:
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
   so the Actions UI nests their jobs under one run, and their checks
-  are named `<caller job> / <job>`: the required ones are
-  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  are named `<caller job> / <job>`.
+  Its `changes` job picks the pytest jobs and CodeQL analyses a pull request needs,
+  and its `ci-ok` job, the one required check, passes only when all of them did.
+  `main` gets no run per merge: `ci.yml`, `rat.yml` and `zizmor.yml` run on it four times a day instead (a canary),
+  and `canary-report.yml` opens an issue when one of those runs fails.
+  Release branches still run on every push.
 - **`pre-commit.yml`** — runs prek in CI as two parallel jobs
   (the hooks; and the workspace type check with the link and Claude Code
-  mod checks), gathered by its `prek-ok` job.
-  Each runs in two shapes. On a pull
+  mod checks). Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
-  `--to-ref`) on `ubuntu-slim`; on a push to `main` they run
+  `--to-ref`) on `ubuntu-slim`; on the canary of `main` they run
   `--all-files` on `ubuntu-latest`. So a green PR check is not a
   whole-repo result — run `prek run --all-files --skip workspace-pytest`
   locally before you push.
@@ -909,7 +884,7 @@ The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
 `pre-commit.yml` workflow above (over the whole tree on every event,
 pull request and `main` alike), and so is part of the required
-`prek / prek-ok` status check. It is a **hard gate**: a
+`ci-ok` status check. It is a **hard gate**: a
 single broken internal link or dead `#anchor` fragment fails `prek`
 and blocks merge. It runs offline, so external URLs are not checked. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
@@ -1033,7 +1008,7 @@ and the required checks are not pinned to the GitHub Actions app, so the status 
 Until a run reports, its checks show on the PR as `pending`:
 `dispatch-pr-ci.yml` posts them as soon as it dispatches the run, so the PR never looks green while checks are still running.
 Each first links to the run, then to its job once the run has planned it
-(for a gate check such as `prek / prek-ok`, the first job of its group, where the work runs).
+(for a check named `<group> / <job>`, the first job of its group, where the work runs).
 It then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
 It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
 `skill-size` is dispatched only when the PR changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
@@ -1100,8 +1075,8 @@ change.
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
 - **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
-  the `rat` licence-header check, every entry in the `tests-ok` pytest-matrix umbrella, and the
-  CodeQL analyses (`codeql-ok`) must pass.
+  the `rat` licence-header check, and every pytest job and CodeQL analysis gathered by `ci-ok`
+  must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any
   change that edits [`AGENTS.md`](AGENTS.md), an RFC, or a skill
@@ -1127,17 +1102,20 @@ integration branch and a `vX-Y-stable` release branch (see
 | Target branch | What goes here | Who opens / how it merges |
 |---|---|---|
 | `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
-| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | The backport sync PR ([`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md)) lands by a committer's fast-forward to its head once its CI is green, so every picked commit stays. Committers may bypass the branch's pull-request rule only for that fast-forward to a sync PR's head whose required checks are green (`git-fast-forward-pr`); never push other commits to `vX-Y-test` directly. A label-driven backport PR lands by squash, and line-only release preparation goes through a PR. |
 | `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
 
 **Backporting a fix from `main`:**
 
 1. Land and review the fix on `main` first.
-2. When a fix should also ship in the next release of a supported
-   line, apply the `backport-to-vX-Y-test` label (for example
-   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
-   reason on the PR.
-3. When the PR merges to `main`,
+2. Give the PR the milestone of the release it should ship in (`0.9.0` for the `0.9.x` line).
+   The milestone marks a change for a line, and is the one thing to set.
+3. The [`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md) skill brings every merged PR of that milestone to `vX-Y-test`
+   in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
+   Run it periodically and always before a release, as `release-prepare prep` starts with one.
+   A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
+   When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
    commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
    against `vX-Y-test` that links the original, with its required checks started.
@@ -1146,7 +1124,7 @@ integration branch and a `vX-Y-stable` release branch (see
    After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
    ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
    so later backports land in the next milestone.
-   Review and merge it like any other PR.
+   Review and merge it like any other PR; the next sync replaces it.
    A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
    with the commit SHA and the target branch.
    When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.
@@ -1197,7 +1175,7 @@ Good entry points, in rough order of ramp-up cost:
    gap or a stale reference, fix it. The `docs/setup/`,
    `docs/security/`, and `docs/pr-management/` trees are all
    actively curated and welcome refinement.
-   The `lychee` hook in the `pre-commit` workflow checks in-repo links and heading anchors on every pull request and push to `main`,
+   The `lychee` hook in the `pre-commit` workflow checks in-repo links and heading anchors on every pull request and on the canary of `main`,
    but it runs offline and never fetches external URLs.
    Finding and fixing a dead external link by hand is therefore high-value work.
 

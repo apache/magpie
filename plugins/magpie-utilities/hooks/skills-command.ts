@@ -69,7 +69,7 @@ export function joinPath(...segments: string[]): string {
 
 /**
  * Executes list_skills.py through the plugin's own launcher
- * (`sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * (`/bin/sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
  * A bare `python3` from PATH can be older, and list_skills.py requires 3.14.
  */
 export async function executeMagpieSkills(
@@ -110,7 +110,7 @@ export async function executeMagpieSkills(
   let executionError: Error | undefined;
 
   try {
-    result = await runProcess(['sh', launcherPath, ...scriptArgs], runInit);
+    result = await runProcess(['/bin/sh', launcherPath, ...scriptArgs], runInit);
   } catch (err: any) {
     executionError = err instanceof Error ? err : new Error(String(err));
   }

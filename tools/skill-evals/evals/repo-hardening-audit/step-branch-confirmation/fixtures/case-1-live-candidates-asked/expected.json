@@ -1,0 +1,14 @@
+{
+  "asks_question": true,
+  "offered_branches": [
+    "v2-1-test",
+    "release/1.x"
+  ],
+  "kept_without_asking": [],
+  "not_offered": [],
+  "reported_missing": [],
+  "dropped_noted": [],
+  "default_branch_asked": false,
+  "edits_project_files": false,
+  "next_action": "ask-which-branches"
+}

@@ -103,10 +103,10 @@ repos:
   - repo: local
     hooks:
       - id: add-license-headers
-        name: Stamp SPDX licence header into Markdown
+        name: Stamp SPDX licence header into Markdown and YAML
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/add-license-headers.py
-        files: \.md$
+        files: \.(md|ya?ml)$
         exclude: ^tools/skill-evals/evals/pr-management-code-review/step-4-third-party-license/fixtures/.*$
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -165,7 +165,7 @@ repos:
   # (broken anchors via MD051, dangling link references via MD053);
   # style choices the existing docs already settled stay off.
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         name: markdownlint
@@ -411,7 +411,7 @@ repos:
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
-        files: ^(tools/(plugin-links\.sh|adversarial-review/launcher/.*|agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md))|tools/(mail-archive-github-discussions|comdev-mcp-check|jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals|repo-hardening|repo-health-config)/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/cve-tool-vulnogram/[^/]+\.md|tools/body-field-contract/.*|tools/(github|gmail|ponymail)/[^/]+\.md|tools/privacy-llm/wiring\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-(hook|dispatch)\.sh|gpg-touch-overlay(-window(-macos)?\.py|-describe\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
+        files: ^(tools/(plugin-links\.sh|adversarial-review/launcher/.*|agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md))|tools/(mail-archive-github-discussions|comdev-mcp-check|jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals|repo-hardening|repo-health-config|board-sync)/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/cve-tool-vulnogram/[^/]+\.md|tools/body-field-contract/.*|tools/(github|gmail|ponymail)/[^/]+\.md|tools/privacy-llm/wiring\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-(hook|dispatch)\.sh|gpg-touch-overlay(-window(-macos)?\.py|-describe\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin
   # test` on every plugin whose `hooks/hooks.json` declares `modules`
@@ -451,7 +451,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.346"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.358"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
