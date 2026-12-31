@@ -228,8 +228,8 @@ def _read_trust_bytes(path: Path) -> bytes | None:
     o_nofollow = getattr(os, "O_NOFOLLOW", None)
     o_directory = getattr(os, "O_DIRECTORY", None)
     o_nonblock = getattr(os, "O_NONBLOCK", 0)
+    config_dir = path.parent.parent
     if o_nofollow is not None and o_directory is not None:
-        config_dir = path.parent.parent
         try:
             config_fd = os.open(config_dir, os.O_RDONLY | o_directory | o_nofollow)
         except FileNotFoundError:
