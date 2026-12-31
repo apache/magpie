@@ -81,11 +81,17 @@ def test_allowed_command_is_silent(
         ".azure/config",
         ".config/apache-magpie/cloud/aws/config",
         ".git-credentials",
+        ".npmrc",
+        ".pypirc",
+        ".codex/auth.json",
+        ".claude/.credentials.json",
+        ".config/goose/secrets.yaml",
         ".gnupg/private-keys-v1.d/x",
         ".config/git/credentials",
         ".local/share/uv/credentials/credentials.toml",
         ".cache/huggingface/token",
         ".ponymail-mcp/session.json",
+        ".subversion/auth/svn.simple/0123456789abcdef",
     ],
 )
 def test_native_file_tool_denies_sensitive_home_paths(

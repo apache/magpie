@@ -13,5 +13,5 @@ Surface `refused` as written and stop; never compose the block by hand.
 | `release_publish_command_template` | `self-hosted` backend without the template | Set the template in `release-management-config.md` |
 | unknown `release_dist_backend` | Typo or unsupported backend | Use `svnpubsub`, `atr`, `github-releases`, `s3` or `self-hosted` |
 | `--asf-id` | Step 3 under `svnpubsub` without the RM's ASF id | Rerun Step 3 with `--asf-id <the RM's ASF id>` (from `user.md`, or ask the RM) |
-| `--framework` | The tool does not run from a framework checkout, so the `repro-archive` path is unknown | Rerun the render with `--framework <path to the framework root>` |
+| `--framework` | The option names the copy the skills run inside the sandbox (`<framework>`) | Rerun the render without it, or with the RM's own checkout of the framework |
 | Step 3 under `ci-automated` | CI stages in that mode | Skip Step 3; Step 2c recorded the run |

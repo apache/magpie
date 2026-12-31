@@ -60,8 +60,11 @@ for the user's GitHub fork that `gh pr create` can push to.
 ## Backport labels
 
 `backport-to-vX-Y-test`, one per release line in flight (`backport-to-v0-9-test` for `0.9.x`).
-Fix PRs always target `main`; a fix the line needs carries the label,
-and when the PR merges a workflow opens the cherry-pick PR against that `vX-Y-test` branch.
+Fix PRs always target `main`.
+A fix the line needs gets the milestone of the line's next release,
+and the [backport sync](../plugins/magpie-release-management/skills/backport-sync/SKILL.md) brings it over to `vX-Y-test`.
+The `backport-to-vX-Y-test` label is for a fix that cannot wait for the next sync, and security fixes default to it:
+when the PR merges, a workflow opens the cherry-pick PR against that `vX-Y-test` branch.
 The lines in flight are in [`release-trains.md`](release-trains.md#release-branches-currently-in-flight),
 the rules in [`CONTRIBUTING.md`](../CONTRIBUTING.md#release-branches-and-backports).
 

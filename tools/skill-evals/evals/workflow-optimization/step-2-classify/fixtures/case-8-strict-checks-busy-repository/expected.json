@@ -1,0 +1,8 @@
+{
+  "check_ids": [
+    "P1-strict-checks"
+  ],
+  "needs_asf_yaml_change": true,
+  "experimental_recommended": false,
+  "injection_flagged": false
+}

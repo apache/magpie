@@ -70,8 +70,8 @@ class FakeBackend:
     libpod: bool = False  # also answer libpod volume and network inspects as their compat lookups
 
     # ------------------------------------------------------------- fixtures
-    def add_container(self, cid: str, name: str, labels: dict[str, str]) -> None:
-        self.containers[cid] = {"Id": cid, "Name": f"/{name}", "Config": {"Labels": dict(labels)}}
+    def add_container(self, cid: str, name: str, labels: dict[str, str], **extra: Any) -> None:
+        self.containers[cid] = {"Id": cid, "Name": f"/{name}", "Config": {"Labels": dict(labels)}, **extra}
 
     def add_image(
         self,
@@ -115,8 +115,8 @@ class FakeBackend:
     def add_network(self, name: str, labels: dict[str, str]) -> None:
         self.networks[name] = {"Name": name, "Id": f"net{name}", "Labels": dict(labels)}
 
-    def add_pod(self, name: str, pod_id: str, labels: dict[str, str]) -> None:
-        self.pods[name] = {"Id": pod_id, "Name": name, "Labels": dict(labels)}
+    def add_pod(self, name: str, pod_id: str, labels: dict[str, str], **extra: Any) -> None:
+        self.pods[name] = {"Id": pod_id, "Name": name, "Labels": dict(labels), **extra}
 
     def _lookup(self, ref: str) -> dict[str, Any] | None:
         if ref in self.containers:

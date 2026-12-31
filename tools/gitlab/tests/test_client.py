@@ -26,12 +26,17 @@ from magpie_gitlab.client import (
     GitLabError,
     _auth_headers,
     _build_opener,
+    _build_write_opener,
+    _NoRedirectHandler,
     _SafeRedirectHandler,
     get_json,
     get_paged_json,
     get_project,
     load_config,
+    post_json,
+    put_json,
     quote_path,
+    require_confirmation,
 )
 
 from .conftest import build_mock_response
@@ -511,3 +516,59 @@ def test_get_project(mock_urlopen, mock_env):
     assert project == {"id": 42, "name": "my-project"}
     req = mock_urlopen.call_args[0][0]
     assert req.full_url == "https://gitlab.example.com/api/v4/projects/group%2Fmy-project"
+
+
+# ---------------------------------------------------------------------------
+# Write helpers & confirmation
+# ---------------------------------------------------------------------------
+
+
+def test_require_confirmation_blocks_without_yes():
+    with pytest.raises(GitLabError, match="without explicit confirmation"):
+        require_confirmation(False, "close issue #1")
+
+
+def test_require_confirmation_allows_with_yes():
+    require_confirmation(True, "close issue #1")
+
+
+def test_post_json_and_put_json(mock_urlopen, mock_env):
+    mock_urlopen.return_value = build_mock_response({"ok": True})
+    cfg = load_config()
+    res_post = post_json("https://gitlab.example.com/api/v4/projects/g%2Fp/issues", cfg, {"title": "Hi"})
+    assert res_post == {"ok": True}
+    req = mock_urlopen.call_args[0][0]
+    assert req.get_method() == "POST"
+    assert req.headers.get("Content-type") == "application/json"
+
+    res_put = put_json("https://gitlab.example.com/api/v4/projects/g%2Fp/issues/1", cfg, {"title": "New"})
+    assert res_put == {"ok": True}
+    req2 = mock_urlopen.call_args[0][0]
+    assert req2.get_method() == "PUT"
+
+
+def test_write_json_rejects_unauthenticated():
+    cfg = GitLabConfig(token=None, instance_url="https://gitlab.example.com")
+    with pytest.raises(GitLabError, match="without authentication"):
+        post_json("https://gitlab.example.com/api/v4/projects/g%2Fp/issues", cfg, {"title": "Hi"})
+
+
+def test_no_redirect_handler_refuses_post_redirect():
+    """A 301/302/303 redirect on POST must fail loudly instead of turning into a GET."""
+    opener = _build_write_opener()
+    assert any(isinstance(h, _NoRedirectHandler) for h in getattr(opener, "handlers", []))
+    handler = _NoRedirectHandler()
+    req = _ur.Request(
+        "https://gitlab.example.com/api/v4/projects/old%2Frepo/issues",
+        data=b'{"title":"Hi"}',
+        method="POST",
+    )
+    with pytest.raises(GitLabError, match="Redirect refused for POST request \\(HTTP 301\\)"):
+        handler.redirect_request(
+            req,
+            None,
+            301,
+            "Moved Permanently",
+            {},
+            "https://gitlab.example.com/api/v4/projects/new%2Frepo/issues",
+        )

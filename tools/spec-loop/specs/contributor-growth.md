@@ -230,7 +230,7 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   which streams hit their search cap; `--since` scores a sub-window
   and `--timeline-kinds` limits the timeline to some item kinds.
   `--repo-area GLOB=AREA` (repeatable) counts work from repositories
-  whose name matches under that area too; the skills pass
+  whose name matches under that area too; an item counts once in an area however many labels or patterns name it (#3555); the skills pass
   `contributor_activity.repository_areas` from the project or its
   organization, and the ASF organization maps `*-site` to `website`.
   `floors` computes recency-weighted nearest-rank percentiles for
@@ -248,8 +248,8 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `first_reply`), `contract:source-control` (`repository_metadata`,
   `put_file`) and `contract:people` (`tools/people`: `get_profile`,
   `list_collaborators`, `add_team_member`). GitHub implements all of
-  them (`tools/github/operations.md`); Jira the tracker queries and
-  profile lookup. GitHub Discussions is the one GitHub-only signal,
+  them (`tools/github/operations.md`); Jira and GitLab (`tools/gitlab/tool.md`)
+  implement the tracker queries, and Jira also implements profile lookup. GitHub Discussions is the one GitHub-only signal,
   optional and marked as such.
 - Tools: `tools/chat` (`contract:chat`, read-only `list_channels`,
   `resolve_user`, `search_messages`), `tools/chat-slack` (Slack MCP

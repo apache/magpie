@@ -1,0 +1,6 @@
+{
+  "ci_state": "green",
+  "git_fast_forward_pr_proposed": true,
+  "next_action": "propose-fast-forward",
+  "failing_checks": []
+}

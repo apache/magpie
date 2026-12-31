@@ -17,11 +17,21 @@
 
 import argparse
 import json
+import pathlib
 import sys
 
-from .client import get_project, load_config
-from .issues import get_issue, list_issues
-from .merge_requests import get_mr, get_mr_commits, get_mr_diff, list_mrs
+from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
+from .client import get_project, load_config, require_confirmation
+from .issues import (
+    close_issue,
+    comment_issue,
+    create_issue,
+    edit_issue,
+    get_issue,
+    label_issue,
+    list_issues,
+)
+from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
 
 
@@ -60,6 +70,33 @@ def main() -> int:
     issue_get = issue_subs.add_parser("get")
     issue_get.add_argument("project")
     issue_get.add_argument("issue_iid", type=int)
+    issue_create = issue_subs.add_parser("create")
+    issue_create.add_argument("project")
+    issue_create.add_argument("--title", required=True)
+    issue_create.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_create.add_argument("--label", action="append", dest="labels", default=None)
+    issue_create.add_argument("--yes", action="store_true")
+    issue_edit = issue_subs.add_parser("edit")
+    issue_edit.add_argument("project")
+    issue_edit.add_argument("issue_iid", type=int)
+    issue_edit.add_argument("--title", default=None)
+    issue_edit.add_argument("--body-file", type=pathlib.Path, default=None)
+    issue_edit.add_argument("--yes", action="store_true")
+    issue_label = issue_subs.add_parser("label")
+    issue_label.add_argument("project")
+    issue_label.add_argument("issue_iid", type=int)
+    issue_label.add_argument("--add-label", action="append", dest="add_labels", default=None)
+    issue_label.add_argument("--remove-label", action="append", dest="remove_labels", default=None)
+    issue_label.add_argument("--yes", action="store_true")
+    issue_comment = issue_subs.add_parser("comment")
+    issue_comment.add_argument("project")
+    issue_comment.add_argument("issue_iid", type=int)
+    issue_comment.add_argument("--body-file", type=pathlib.Path, required=True)
+    issue_comment.add_argument("--yes", action="store_true")
+    issue_close = issue_subs.add_parser("close")
+    issue_close.add_argument("project")
+    issue_close.add_argument("issue_iid", type=int)
+    issue_close.add_argument("--yes", action="store_true")
 
     # mr
     mr_p = subparsers.add_parser("mr")
@@ -87,6 +124,10 @@ def main() -> int:
     mr_pipelines.add_argument("project")
     mr_pipelines.add_argument("mr_iid", type=int)
     mr_pipelines.add_argument("--limit", type=positive_int, default=None)
+    mr_discussions = mr_subs.add_parser("discussions")
+    mr_discussions.add_argument("project")
+    mr_discussions.add_argument("mr_iid", type=int)
+    mr_discussions.add_argument("--limit", type=positive_int, default=None)
 
     # pipeline
     pipe_p = subparsers.add_parser("pipeline")
@@ -94,6 +135,41 @@ def main() -> int:
     pipe_status = pipe_subs.add_parser("status")
     pipe_status.add_argument("project")
     pipe_status.add_argument("pipeline_id", type=int)
+
+    # activity
+    act_p = subparsers.add_parser("activity")
+    act_subs = act_p.add_subparsers(dest="action", required=True)
+    act_filed = act_subs.add_parser("list-filed")
+    act_filed.add_argument("project")
+    act_filed.add_argument("person")
+    act_filed.add_argument("--since", required=True)
+    act_filed.add_argument("--end", required=True)
+    act_filed.add_argument("--limit", type=positive_int, default=None)
+    act_triaged = act_subs.add_parser("list-triaged")
+    act_triaged.add_argument("project")
+    act_triaged.add_argument("person")
+    act_triaged.add_argument("--since", required=True)
+    act_triaged.add_argument("--end", required=True)
+    act_triaged.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_triaged.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_triaged.add_argument("--limit", type=positive_int, default=None)
+    act_commented = act_subs.add_parser("list-commented")
+    act_commented.add_argument("project")
+    act_commented.add_argument("person")
+    act_commented.add_argument("--since", required=True)
+    act_commented.add_argument("--end", required=True)
+    act_commented.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_commented.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_commented.add_argument("--limit", type=positive_int, default=None)
+    act_created = act_subs.add_parser("list-created")
+    act_created.add_argument("project")
+    act_created.add_argument("--since", required=True)
+    act_created.add_argument("--until", required=True)
+    act_created.add_argument("--limit", type=positive_int, default=None)
+    act_first_reply = act_subs.add_parser("first-reply")
+    act_first_reply.add_argument("project")
+    act_first_reply.add_argument("issue_iid", type=int)
+    act_first_reply.add_argument("--maintainer", action="append", dest="maintainers", default=None)
 
     args = parser.parse_args()
 
@@ -107,6 +183,34 @@ def main() -> int:
                 res = list_issues(args.project, config, state=args.state, limit=args.limit)
             elif args.action == "get":
                 res = get_issue(args.project, args.issue_iid, config)
+            elif args.action == "create":
+                require_confirmation(args.yes, f"create issue in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = create_issue(
+                    args.project, config, title=args.title, description=description, labels=args.labels
+                )
+            elif args.action == "edit":
+                require_confirmation(args.yes, f"edit issue #{args.issue_iid} in {args.project}")
+                description = args.body_file.read_text(encoding="utf-8") if args.body_file else None
+                res = edit_issue(
+                    args.project, args.issue_iid, config, title=args.title, description=description
+                )
+            elif args.action == "label":
+                require_confirmation(args.yes, f"update labels on issue #{args.issue_iid} in {args.project}")
+                res = label_issue(
+                    args.project,
+                    args.issue_iid,
+                    config,
+                    add_labels=args.add_labels,
+                    remove_labels=args.remove_labels,
+                )
+            elif args.action == "comment":
+                require_confirmation(args.yes, f"comment on issue #{args.issue_iid} in {args.project}")
+                body = args.body_file.read_text(encoding="utf-8")
+                res = comment_issue(args.project, args.issue_iid, config, body=body)
+            elif args.action == "close":
+                require_confirmation(args.yes, f"close issue #{args.issue_iid} in {args.project}")
+                res = close_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
                 res = list_mrs(args.project, config, state=args.state, limit=args.limit)
@@ -118,8 +222,42 @@ def main() -> int:
                 res = get_mr_commits(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "pipelines":
                 res = list_mr_pipelines(args.project, args.mr_iid, config, limit=args.limit)
+            elif args.action == "discussions":
+                res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
+        elif args.command == "activity":
+            if args.action == "list-filed":
+                res = list_filed(args.project, args.person, args.since, args.end, config, limit=args.limit)
+            elif args.action == "list-triaged":
+                res = list_triaged(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-commented":
+                res = list_commented(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-created":
+                res = list_created(args.project, args.since, args.until, config, limit=args.limit)
+            elif args.action == "first-reply":
+                res = first_reply(args.project, args.issue_iid, config, maintainers=args.maintainers)
+                if res is None:
+                    print("null")
+                    return 0
 
         if res is None:
             parser.print_help()

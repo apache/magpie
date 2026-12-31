@@ -84,6 +84,20 @@ def test_cli_mr_pipelines(mock_urlopen, mock_env, monkeypatch, capsys):
     assert res[0]["status"] == "success"
 
 
+def test_cli_mr_discussions(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response([{"id": "d1", "notes": [{"body": "nit"}]}, {"id": "d2"}])
+    monkeypatch.setattr(
+        "sys.argv", ["magpie-gitlab", "mr", "discussions", "group/project", "5", "--limit", "1"]
+    )
+
+    assert main() == 0
+
+    captured = capsys.readouterr()
+    res = json.loads(captured.out)
+    assert len(res) == 1
+    assert res[0]["id"] == "d1"
+
+
 def test_cli_pipeline_status(mock_urlopen, mock_env, monkeypatch, capsys):
     mock_urlopen.return_value = build_mock_response({"id": 55, "status": "running"})
     monkeypatch.setattr("sys.argv", ["magpie-gitlab", "pipeline", "status", "group/project", "55"])
@@ -148,3 +162,126 @@ def test_cli_no_args_fails(monkeypatch):
     with pytest.raises(SystemExit) as exc_info:
         main()
     assert exc_info.value.code != 0
+
+
+def test_cli_issue_create_requires_yes(mock_urlopen, mock_env, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["magpie-gitlab", "issue", "create", "group/project", "--title", "Bug"])
+    assert main() == 1
+    assert "without explicit confirmation" in capsys.readouterr().err
+    mock_urlopen.assert_not_called()
+
+
+def test_cli_issue_create_with_yes(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    body_file = tmp_path / "body.md"
+    body_file.write_text("Issue body", encoding="utf-8")
+    mock_urlopen.return_value = build_mock_response({"iid": 7, "title": "Bug"})
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "issue",
+            "create",
+            "group/project",
+            "--title",
+            "Bug",
+            "--body-file",
+            str(body_file),
+            "--label",
+            "bug",
+            "--yes",
+        ],
+    )
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["iid"] == 7
+
+
+def test_cli_issue_close_with_yes(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response({"iid": 7, "state": "closed"})
+    monkeypatch.setattr("sys.argv", ["magpie-gitlab", "issue", "close", "group/project", "7", "--yes"])
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "closed"
+
+
+def test_cli_issue_edit_with_yes(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response({"iid": 7, "title": "Updated"})
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "issue", "edit", "group/project", "7", "--title", "Updated", "--yes"],
+    )
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["title"] == "Updated"
+
+
+def test_cli_issue_label_with_yes(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response({"iid": 7, "labels": ["bug"]})
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "issue", "label", "group/project", "7", "--add-label", "bug", "--yes"],
+    )
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["labels"] == ["bug"]
+
+
+def test_cli_issue_comment_with_yes(mock_urlopen, mock_env, monkeypatch, capsys, tmp_path):
+    body_file = tmp_path / "comment.md"
+    body_file.write_text("Looks good", encoding="utf-8")
+    mock_urlopen.return_value = build_mock_response({"id": 42, "body": "Looks good"})
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "issue",
+            "comment",
+            "group/project",
+            "7",
+            "--body-file",
+            str(body_file),
+            "--yes",
+        ],
+    )
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["id"] == 42
+
+
+def test_cli_activity_list_filed(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response(
+        [
+            {
+                "iid": 4,
+                "web_url": "https://gitlab.example.com/group/project/-/issues/4",
+                "created_at": "2026-01-04T00:00:00Z",
+                "closed_at": None,
+                "labels": ["bug"],
+            }
+        ]
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "activity",
+            "list-filed",
+            "group/project",
+            "alice",
+            "--since",
+            "2026-01-01T00:00:00Z",
+            "--end",
+            "2026-01-31T00:00:00Z",
+        ],
+    )
+    assert main() == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res[0]["id"] == "4"
+
+
+def test_cli_activity_first_reply_null(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.side_effect = [
+        build_mock_response({"iid": 4, "web_url": "https://gitlab.example.com/group/project/-/issues/4"}),
+        build_mock_response([]),
+    ]
+    monkeypatch.setattr(
+        "sys.argv",
+        ["magpie-gitlab", "activity", "first-reply", "group/project", "4", "--maintainer", "maint"],
+    )
+    assert main() == 0
+    assert capsys.readouterr().out.strip() == "null"

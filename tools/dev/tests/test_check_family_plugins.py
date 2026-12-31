@@ -69,9 +69,13 @@ def _hook_env(home: Path, plugin: Path) -> dict[str, str]:
     ).stdout.strip()
     bin_dir = home / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    for name, source in (("uv", uv), ("magpie-python", REPO_ROOT / mod.LAUNCHER)):
-        if not (bin_dir / name).exists():
-            (bin_dir / name).symlink_to(source)
+    # The launcher refuses a uv linked into a temporary directory, so it gets the real one's.
+    launcher = bin_dir / "magpie-python"
+    launcher.write_text(
+        f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}" exec /bin/sh "{REPO_ROOT / mod.LAUNCHER}" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
     return {
         **os.environ,
         "UV_PYTHON_INSTALL_DIR": python_dir,

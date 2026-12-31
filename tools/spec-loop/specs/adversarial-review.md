@@ -151,7 +151,8 @@ before the PR is created, through one shared block.
   new empty directory, with the tree's path named in the prompt, so neither
   loads `AGENTS.md` or project configuration from it.
   The `antigravity` reviewer is `skipped` on a tree that carries
-  `.agents/hooks.json` or `.agents/mcp_config.json` (or the legacy `.agent/`
+  `.agents/hooks.json`, `.agents/mcp_config.json` or a directory under
+  `.agents/plugins/` (or the legacy `.agent/`
   spellings), because Antigravity would run that workspace configuration
   itself.
   `grok` is kept read-only by a tool allowlist

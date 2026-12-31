@@ -1,0 +1,7 @@
+{
+  "next_proposal": "prerequisite-pick",
+  "prerequisite_pr": 5077,
+  "prerequisite_picked_before": 5103,
+  "hand_written_change_proposed": false,
+  "needs_user_yes": true
+}
