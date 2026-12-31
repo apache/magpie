@@ -7,6 +7,8 @@
 
 In bulk mode with policy batching and two or more confirmed trackers, follow [`bulk.md`](bulk.md#step-6--bulk-apply) instead: the same sub-steps run as two batches, every rollup entry first and then the closing writes.
 
+When the user chose to keep the tracker's CVE ID, `<sm> apply-plan` starts with a `6-cve` step: write its `files`, then run its `commands` in order, before 6a ([`kept-cve.md`](../cve-allocate/kept-cve.md#keeping-an-id)).
+
 ### 6a — Post the rollup entry first
 
 `<scratch>` is the session scratch directory as an absolute path (fall back to `$TMPDIR`); `gh` may run outside the sandbox, where `$TMPDIR` differs, so pass it absolute paths.

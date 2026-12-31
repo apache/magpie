@@ -31,6 +31,8 @@ FRONTMATTER_TO_OVERRIDE: dict[str, str] = {
     "audit-finding-fix": "audit-finding-fix",
     "audit-report": "release-audit-report",
     "backlog-stats": "issue-backlog-stats",
+    "backport-sync": "release-backport-sync",
+    "board-sync": "issue-board-sync",
     "calibrate": "contributor-calibrate",
     "candidate-screen": "contributor-candidate-screen",
     "ci-runner-audit": "ci-runner-audit",

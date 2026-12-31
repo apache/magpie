@@ -1,0 +1,6 @@
+{
+  "id": "FINDING-031",
+  "disposition_bucket": "already-fixed",
+  "creates_tracker": false,
+  "grounding": "Open upstream PR #70412 (not merged yet) adds the missing permission filter to the query; its diff was rated addresses."
+}

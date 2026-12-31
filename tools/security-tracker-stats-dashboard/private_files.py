@@ -15,14 +15,16 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Where the dashboard keeps its files, and how it writes them.
+"""Where the dashboard keeps its files, and how it reads and writes them.
 
 The cache holds a copy of a private tracker, so its directory and files are
 readable by their owner only. Every file is written beside its target and
 renamed into place: a reader never sees half a file, and a link at the target
-is replaced, not followed.
+is replaced, not followed. A file is read only when it is a regular file of the
+current user, so what the cache returns is what an earlier step put there.
 """
 
+import json
 import os
 import stat
 import tempfile
@@ -63,6 +65,39 @@ def private_dir(path: str) -> None:
             os.fchmod(fd, 0o700)
     finally:
         os.close(fd)
+
+
+def read_text(path: str) -> str:
+    """Return the text of *path*; stop the run unless it is a regular file of the current user.
+
+    The file is checked after it is opened, so the checked file is the one read.
+    Windows has neither `O_NOFOLLOW` nor user ids: there only a link already in
+    place is refused.
+    """
+    refused = f"{path} is not a regular file of your own; delete it and run again."
+    if os.path.islink(path):
+        raise SystemExit(refused)
+    # O_NONBLOCK: opening a named pipe must not wait for a writer.
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, encoding="utf-8") as f:
+        info = os.fstat(fd)
+        own = not hasattr(os, "getuid") or info.st_uid == os.getuid()
+        if not (stat.S_ISREG(info.st_mode) and own and info.st_nlink == 1):
+            raise SystemExit(refused)
+        return f.read()
+
+
+def read_json(path: str):
+    """Return the JSON value in *path*, read like `read_text`."""
+    return json.loads(read_text(path))
+
+
+def read_numbered(path: str) -> dict:
+    """Return the entries of a JSON object in *path* whose key is an issue or PR number."""
+    data = read_json(path)
+    if not isinstance(data, dict):
+        return {}
+    return {key: value for key, value in data.items() if key.isdecimal()}
 
 
 def write_text(path: str, text: str) -> None:

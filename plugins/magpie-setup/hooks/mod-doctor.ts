@@ -21,7 +21,7 @@ import { executeMagpiePythonCommand, type ProcessRunner } from './status-command
 
 /**
  * Executes inspect_mods.py through the plugin's own launcher
- * (`sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
+ * (`/bin/sh <plugin>/launcher/magpie-python`), the Python 3.14 every Magpie tool runs on.
  */
 export async function executeMagpieModDoctor(
   runProcess: ProcessRunner,

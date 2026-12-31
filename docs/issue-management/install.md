@@ -13,7 +13,7 @@
 
 # Install & first runs
 
-Install just this family — one plugin, 8 skills. General-issue lifecycle: triage, reproduction, dedup, backlog.
+Install just this family — one plugin, 9 skills. General-issue lifecycle: triage, reproduction, dedup, backlog, project boards.
 
 Once you have [added the marketplace](../setup/marketplace-install.md):
 
@@ -61,6 +61,7 @@ says which file is missing.
 
 | File | What it carries | Read by |
 |---|---|---|
+| [`board-sync.toml`](../../plugins/magpie-setup/templates/board-sync.toml) | The GitHub Projects boards to keep in step: their columns, scope, and the swimlane filled from labels. | `board-sync` |
 | [`fix-workflow.md`](../../plugins/magpie-setup/templates/fix-workflow.md) | Fork / clone / toolchain specifics, backport-label policy, commit-trailer wording, PR scrubbing, private-PR fallback. | `fix-workflow` |
 | [`issue-tracker-config.md`](../../plugins/magpie-setup/templates/issue-tracker-config.md) | Tracker URL, project key, auth model, default query templates. | `backlog-stats`, `deduplicate`, `reassess`, `reassess-stats`, `reproducer`, `stale-sweep`, `triage` |
 | [`project.md`](../../plugins/magpie-setup/templates/project.md) | Project manifest. Identity, repositories, mailing lists, tools enabled, CVE tooling, GitHub project-board + issue-template field declarations. The single file every skill reads to resolve project-scoped references. | `stale-sweep`, `triage` |

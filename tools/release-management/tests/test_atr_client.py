@@ -429,7 +429,13 @@ def test_all_six_atr_skill_preflights_keep_the_blocking_guard() -> None:
             f"{path} no longer stops on an ATR client blocker"
         )
     shared_text = shared.read_text(encoding="utf-8")
-    assert "release-management atr-client check" in shared_text, "the shipped reference lost the command"
+    command = (
+        'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/release-management/uv-cache" '
+        "uvx --from ~/.claude/magpie/security-tools/release-management release-management atr-client check"
+    )
+    mirror = root / "docs/release-management/atr-client-preflight.md"
+    for text in (shared_text, mirror.read_text(encoding="utf-8")):
+        assert command in text, "the command no longer starts the installed plugin's copy"
     assert "in their own terminal" in shared_text, "the shared check no longer hands the check to the RM"
     assert "same machine and in the same environment where they will run `atr`" in shared_text, (
         "the shared check no longer names the RM's `atr` environment"

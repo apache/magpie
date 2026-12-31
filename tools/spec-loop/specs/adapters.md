@@ -74,6 +74,7 @@ by swapping the adapter, not the skill.
   `maildir-draft-find` lists every matching message in the Drafts Maildir except those with the `T` (trashed) flag,
   including drafts saved without the `D` flag (Thunderbird, mutt);
   its `draft_flag` field says whether `D` is set (#3034).
+  The subject it matches on is decoded from its RFC 2047 encoded words, as `maildir`'s archive reader decodes it (#3549).
   It is also the vendor home for the
   local-files `contract:mail-source` backend: `maildir-source-threads`,
   `maildir-source-read` and `maildir-source-thread-url` read a static
@@ -326,6 +327,10 @@ by swapping the adapter, not the skill.
   comments-only pull-request discussion fetching, read-only pull-request
   review-state fetching, read-only merge-check context fetching, and
   read-only pull-request status fetching behind one CLI surface.
+  Cloud `pipeline get <uuid>` reads a single run by UUID with optional braces.
+  It reports the build number, target commit, state, result, normalized status
+  and build page URL, omitting pipeline variables.
+  Invalid UUIDs and Data Center lookups fail before any request.
   On Cloud, `pr status` fetches the pull request first and reports its
   state and source commit alongside the `/statuses` build checks, matching
   the Data Center payload (#1526).
@@ -366,12 +371,16 @@ by swapping the adapter, not the skill.
   a report built from a private source goes only to a `private` store, and otherwise stays a local file.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
-- `tools/gitlab/` (`magpie-gitlab`) — partial, read-only GitLab REST API v4
-  bridge, declared `contract:tracker + contract:source-control +
-  contract:change-request` with `**Coverage:** partial`.
-  Operations: `repo get`, `issue list` / `issue get`, `mr list` / `mr get` /
-  `mr diff` / `mr commits` / `mr pipelines`, and `pipeline status`, all
-  printing JSON.
+- `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
+  (read-only for merge requests and source control), declared
+  `contract:tracker + contract:source-control + contract:change-request` with
+  `**Coverage:** partial`.
+  Operations: `repo get`, `issue list` / `issue get`, `issue create` /
+  `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
+  `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
+  `mr pipelines` / `mr discussions`, `pipeline status`, and
+  `activity list-filed` / `list-triaged` / `list-commented` / `list-created` /
+  `first-reply`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
@@ -512,6 +521,7 @@ by swapping the adapter, not the skill.
   printing one JSON document; `create_draft` only `APPEND`s to the drafts
   folder and never sends, and an operation whose folder is unset or missing
   declines with exit 3 so the resolution chain falls through (#1466).
+  A folder exists when a `LIST` entry names it, whether the server sends the name unquoted (Dovecot, Cyrus, Fastmail), quoted or as a literal; an entry flagged `\NonExistent` or `\Noselect` does not count, and `INBOX` is compared without regard to case (#3614).
   It connects with a verified TLS context (`ssl.create_default_context()`,
   #1862).
   Every thread operation accepts a bare Message-ID as well as the bracketed

@@ -3,6 +3,9 @@
 
 # Step 2 — Draft the prep PR (sub-command: `prep`)
 
+**Start with a backport sync.** When `<release-branch-base>` is a release branch, run [`release-backport-sync`](../backport-sync/SKILL.md) for the line's `vX-Y-test` branch first and land its PR,
+so the prep covers every merged change of the release's milestone.
+
 `prepare <command>` below stands for
 `uv run --project <framework>/tools/release-management release-management prepare <command>`
 ([`tools/release-management`](../../../../tools/release-management/README.md#prepare)); every command prints JSON and runs nothing,

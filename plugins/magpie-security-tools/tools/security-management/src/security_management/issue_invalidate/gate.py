@@ -45,7 +45,7 @@ from itertools import batched
 from typing import Any
 
 from security_management.issue_invalidate import reasons
-from security_management.shared import dispositions, fields, selectors, threads
+from security_management.shared import dispositions, fields, selectors, threads, unused_cve
 from security_management.shell import dq, w
 
 _AS_REASON = re.compile(r"\s+as\s+([A-Za-z_ -]+?)\s*$", re.IGNORECASE)
@@ -253,7 +253,12 @@ def _labels(value: Any) -> list[str]:
 
 
 def hard_stops(data: Mapping[str, Any]) -> dict[str, Any]:
-    """`verdict`: `proceed`, `noop`, `stop`, `escalate`, `probe` (run the CVE-state probe first) or `ask`."""
+    """`verdict`: `proceed`, `noop`, `stop`, `escalate`, `probe` (run the CVE-state probe first), `keep` or `ask`.
+
+    `keep` means the CVE ID can wait for the next issue instead of being
+    retracted (`shared.unused_cve.decide`): on the user's yes `apply.plan`
+    takes the ID off this tracker before it closes.
+    """
     labels = {lbl.lower() for lbl in _labels(data.get("labels"))}
     cve_label = str(data.get("cve_allocated_label") or "cve allocated").lower()
     state = str(data.get("state") or "").upper()
@@ -288,6 +293,14 @@ def hard_stops(data: Mapping[str, Any]) -> dict[str, Any]:
         return {"verdict": "probe", "cve_id": cve_id, "message": f"Run fetch_current_state({cve_id}) first."}
     probe = str(probe or "unknown")
     if probe in ("allocated", "review-ready"):
+        unused = unused_cve.decide({**data, "cve_id": cve_id, "state": probe}) if cve_id else None
+        if unused and unused["action"] in ("keep", "ask"):
+            return {
+                "verdict": unused["action"],
+                "cve_id": cve_id,
+                "cve_tool_link": link or None,
+                "message": f"This tracker has CVE `{cve_id}` allocated, and closing it leaves the ID unused: {unused['reason']}.",
+            }
         return {
             "verdict": "stop",
             "cve_id": cve_id,

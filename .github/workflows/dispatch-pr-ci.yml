@@ -107,7 +107,7 @@ jobs:
           # step with the `results` of those jobs.
           checks_of() {
             case "$1" in
-              ci.yml) printf '%s\n' "prek / prek-ok" "tests / tests-ok" "codeql / codeql-ok" ;;
+              ci.yml) echo ci-ok ;;
               rat.yml) echo rat ;;
               zizmor.yml) echo zizmor ;;
               skill-size.yml) echo skill-size ;;
@@ -166,9 +166,9 @@ jobs:
           fi
 
           # Point each pending check at its job once the run has planned it:
-          # the job named as the check, or, for a gate check such as
-          # `prek / prek-ok`, the first job of its group (`prek / prek (hooks)`),
-          # where the work runs. Only a status that is still pending is
+          # the job named as the check, or, for a check named
+          # `<group> / <job>`, the first job of its group, where the work
+          # runs. Only a status that is still pending is
           # re-pointed, so a result its run already reported is never
           # overwritten. Prints the runs that still have a check to link.
           link_jobs() {
