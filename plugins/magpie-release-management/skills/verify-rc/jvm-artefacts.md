@@ -49,6 +49,8 @@ It prints `SKIP` with `skip_reason` when the gate fails;
 otherwise `paste_recipe`, the `maven-artifact-verify` run with `--digests` from `jvm_digest_set` (else the § Digest set, default `sha512`)
 and `--podling` when the config's `project_stage` is `incubating` — the same signal Step 5 uses, so the two steps never disagree.
 Only when `project_stage` is unset does it fall back to a `DISCLAIMER` / `DISCLAIMER-WIP` at the unpacked source root.
+The recipe is for the voter's own terminal and starts the installed `magpie-security-tools` plugin's copy; without that plugin the voter uses `tools/maven-artifact-verify` in their own checkout of the framework, never `<framework>`.
+Inside the sandbox, run the same arguments with `uv run --project <framework>/tools/maven-artifact-verify maven-artifact-verify`.
 Run it (offline, read-only: any voter may), save the JSON report, and re-run the command with `--report <report.json>`:
 the output is this step's JSON, the recipe now carrying the companion `gpg --verify` lines.
 

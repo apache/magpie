@@ -58,7 +58,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 91 skills into your agent and is complete
+> A marketplace install drops the 93 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -153,13 +153,14 @@ A third, `magpie-security-tools`, carries the framework tools the skills run as
 `<framework>/tools/<tool>`: tracker field and rollup edits, CVE JSON and the scan
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
 setup's permission audit. Despite the historical name it goes with every family that
-runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
+runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
 installs by default. Its session hook materialises a copy of
 them once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
 skills' `uv run --project <framework>/tools/<tool> …` works unchanged (and so does
-`uvx --from`). The tools run sandboxed, so the writable copy grants nothing new.
+`uvx --from`). Those commands run sandboxed, so the writable copy grants nothing new.
+A command for your own terminal runs outside the sandbox, so the skills give it with the plugin's copy, `~/.claude/magpie/security-tools/<tool>`, instead.
 The copy is made with the `magpie-python` launcher in `~/.local/bin`: until that is installed the hook copies nothing and says so when the session starts, so start a new session after you install it.
 The hook looks for uv in the system directories, `~/.local/bin`, `~/.cargo/bin`, Homebrew, Linuxbrew, MacPorts and the Nix profile, not on the session's `PATH`.
 The hook writes only through real directories you own, so it leaves the copy (or `~/.claude/magpie/security-tools`) alone, and says so when the session starts, when a directory on the way, such as `~/.cache`, is a symbolic link.
@@ -186,10 +187,10 @@ can say so, because it is the floor everything else is managed from.
 |---|---|---|
 | `magpie-security` | 16 | ~2.1k |
 | `magpie-setup` | 12 | ~1.6k |
-| `magpie-release-management` | 10 | ~1.5k |
+| `magpie-release-management` | 11 | ~1.6k |
 | `magpie-pr-management` | 10 | ~1.7k |
-| `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 11 | ~1.9k |
+| `magpie-issue` | 9 | ~1.5k |
+| `magpie-repo-health` | 11 | ~2.0k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |
@@ -609,8 +610,8 @@ user-scope store — `~/.claude/plugins/` (`known_marketplaces.json` and
 the terminal, the VS Code extension, and the JetBrains plugin alike. Install
 from any one of them and the skills are there in the others. The same holds for
 the [auto-install](#auto-install-arriving-magpie-ready) block: it lives in the
-project's `.claude/settings.json`, so opening that project in IntelliJ picks it
-up exactly as opening it in a terminal does.
+project's `.claude/settings.json`, so opening that project in IntelliJ reads it
+exactly as opening it in a terminal does.
 
 Project-scope installs are keyed by the project's **path**, so a repo opened at
 the same path in the IDE and in a terminal shares them; a second clone
@@ -631,22 +632,24 @@ elsewhere is a separate project and installs separately.
 
 ## Auto-install: arriving Magpie-ready
 
-Everything above is a person typing an install command. A project can instead
-commit the wiring, so a contributor who clones it and opens their agent finds
-Magpie already there. **Only Claude Code can actually do this**, and the
-difference is structural rather than a gap someone forgot to fill.
+Everything above is a person choosing what to install. A project can also
+commit a recommendation, so everyone who clones it is pointed at the same
+marketplace and plugins. How far that goes depends on the agent: Codex installs
+its default plugin, and Claude Code records the set but leaves the install to
+each contributor. The differences are structural rather than a gap someone
+forgot to fill.
 
 ### What each harness supports
 
 | Harness | Auto-install | Mechanism |
 |---|---|---|
-| **Claude Code** | ✅ per-family | `extraKnownMarketplaces` + `enabledPlugins` in the project's `.claude/settings.json` |
+| **Claude Code** | ⚠️ recommended per family, installed by each contributor | `extraKnownMarketplaces` + `enabledPlugins` in the project's `.claude/settings.json`. Since 2.1.349 a session does not load a plugin that only the project enables until [the contributor installs it](team-adoption.md#what-a-contributor-gets-on-clone) |
 | **OpenAI Codex CLI** | ✅ the floor | `policy.installation: "INSTALLED_BY_DEFAULT"` on `magpie-setup` in `.agents/plugins/marketplace.json`; every other family stays `AVAILABLE` |
 | **VS Code / GitHub Copilot** | ❌ | No repo-side mechanism. The catalogue advertises; it cannot pre-install |
 | **Google Antigravity** | ❌ | Install is explicit-only. Plugins are installed per user under `~/.gemini/config/plugins/`; there is no repo-side plugin declaration |
 | **Pi** | ❌ by design | `pi install -l` could record the package in a project's `.pi/settings.json`, but Magpie's Pi package carries the secure setup, which is per user; install it with `pi install git:github.com/apache/magpie` instead |
 | **Goose** | ❌ by design | A project's `.agents/plugins/` could carry a plugin, but Magpie's Goose plugin carries the secure setup, which is per user; install it with `goose plugin install https://github.com/apache/magpie` instead |
-| **JetBrains IDEs** | ✅ inherited | Whatever the agent running inside the IDE supports. With Claude Code's JetBrains plugin that is the row above — the project's `.claude/settings.json` applies unchanged, because plugin state is one user-scope store shared by every host of the same CLI |
+| **JetBrains IDEs** | Inherited | Whatever the agent running inside the IDE supports. With Claude Code's JetBrains plugin that is the row above — the project's `.claude/settings.json` applies unchanged, because plugin state is one user-scope store shared by every host of the same CLI |
 
 Codex's `INSTALLED_BY_DEFAULT` is per-plugin, so it can express exactly the
 floor this page argues for: `magpie-setup` arrives installed, every other
@@ -666,8 +669,9 @@ value drifts.
 
 ### Claude Code: the default set
 
-Add to the project's `.claude/settings.json` — committed, so it applies to
-everyone who trusts the repo:
+Add to the project's `.claude/settings.json` — committed, so everyone who
+trusts the repo gets the same recommendation. It does not install anything:
+each contributor [installs the plugins once](team-adoption.md#what-a-contributor-gets-on-clone).
 
 ```json
 {
@@ -709,7 +713,8 @@ prematurely, leaking security language onto a public thread, emptying a PR via
 force-push). It is in the default set because a guard nobody remembered to
 install guards nothing: it costs no always-on context — it is a hook, not
 skills — and it is most valuable in exactly the sessions where nobody was
-thinking about it. It only ever *denies*, so the failure mode of having it on
+thinking about it. Listing it here does not turn it on: like the others, it
+runs only once the contributor has installed it. It only ever *denies*, so the failure mode of having it on
 is a blocked command with a stated reason, not a silent action.
 
 `magpie-vetted-ops` is the other substrate plugin, and the one entry that is
@@ -723,9 +728,9 @@ configured. Without the sandbox every vetted operation keeps its prompt.
 
 > [!NOTE]
 > The guard runs from the installed plugin, so no repository or worktree needs
-> a local copy — and a contributor who has not enabled it is not protected by
-> it. That asymmetry is the argument for defaulting it on rather than
-> documenting it as optional.
+> a local copy — and a contributor who has not installed it is not protected by
+> it. That asymmetry is the argument for putting it in the default set, and for
+> naming the install commands in the project's contributing guide.
 
 Point the marketplace at a release ref, for example `"repo": "apache/magpie@stable"`,
 if the project would rather not track `main`

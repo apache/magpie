@@ -90,18 +90,26 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 
 
 def _cmd_apply(args: argparse.Namespace) -> int:
-    settings_path = Path(args.settings_path).resolve()
+    # Not resolved: `apply_changes` refuses a settings file that is a link.
+    settings_path = Path(args.settings_path).absolute()
+    if settings_path.parent.is_symlink():
+        sys.stderr.write(f"{settings_path.parent}: is a symbolic link; pass the path of the real file\n")
+        return 2
     additions = list(args.add or [])
     removals = list(args.remove or [])
     if not additions and not removals:
         sys.stderr.write("nothing to do — pass --add and/or --remove\n")
         return 2
-    outcome = apply_changes(
-        settings_path=settings_path,
-        additions=additions,
-        removals=removals,
-        create_if_missing=args.create_if_missing,
-    )
+    try:
+        outcome = apply_changes(
+            settings_path=settings_path,
+            additions=additions,
+            removals=removals,
+            create_if_missing=args.create_if_missing,
+        )
+    except (OSError, RuntimeError, ValueError) as e:
+        sys.stderr.write(f"{e}\n")
+        return 2
     output = {
         "settings_path": str(settings_path),
         "file_was_created": outcome.file_was_created,

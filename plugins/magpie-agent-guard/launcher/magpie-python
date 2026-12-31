@@ -38,10 +38,14 @@
 #     which for a skill is someone else's repository, and `--no-cache`, so a
 #     sandbox that cannot write ~/.cache/uv does not stop uv from looking;
 #   - it skips every interpreter, and refuses a uv, whose real path lies where
-#     a sandboxed agent can write: the launch directory and the directories
-#     above it (a checkout), temporary directories, ~/.cache. The same rule
-#     as `agent-iso.sh`'s trusted python3 (tools/agent-isolation). Started in
-#     home or above it, it refuses outright: the sandbox can then write home;
+#     a sandboxed agent can write: the launch directory, the project the
+#     harness names (CLAUDE_PROJECT_DIR, GROK_WORKSPACE_ROOT) and the
+#     directories above them (a checkout), temporary directories, ~/.cache.
+#     The same rule as `agent-iso.sh`'s trusted python3
+#     (tools/agent-isolation). A uv found in one of these is refused even
+#     when it is a link out of it, and uv gets PATH without them, since it
+#     starts each Python it finds there. Started in home or above it, it
+#     refuses outright: the sandbox can then write home;
 #   - it runs the first one left in place, by its real path, so nothing comes
 #     from uv's cache either.
 # Installing an interpreter is `uv python install 3.14`, run by the user.
@@ -50,7 +54,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=8
+MAGPIE_PYTHON_LAUNCHER_VERSION=9
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -61,7 +65,8 @@ fi
 # The launch directory, home and every sandbox-writable directory, resolved
 # once, in one subshell: the launcher sits in front of every hook call, and a
 # subshell per directory per check would cost more than uv and Python together.
-# Line 1 is the launch directory, line 2 home, the rest the writable places.
+# Line 1 is the launch directory, line 2 home, lines 3 and 4 the project each
+# harness names (empty without one), the rest the writable places.
 # A sandbox can let `cd -P` in yet deny getcwd (macOS Seatbelt hiding a
 # parent directory): `pwd -P` then prints nothing in bash, an empty line with
 # status 0 in dash, and, with status 0, `.` in a zsh started there or the
@@ -72,12 +77,21 @@ fi
 # `/`); and each writable place is listed as given and, where it resolves,
 # resolved too, so one that cannot be read back is never dropped from the list
 # (a stale zsh answer only adds a directory already listed).
+# `_physical` keeps its argument where `pwd -P` gives no path to it.
+_physical() {
+  _d=$(cd -P -- "$1" 2>/dev/null && pwd -P 2>/dev/null) && [ "$_d" -ef "$1" ] || _d=
+  case $_d in /*) ;; *) _d=$1 ;; esac
+}
 _resolved=$(
   _d=$(pwd -P 2>/dev/null) || _d=
   printf '%s\n' "$_d"
   _d=
   [ -z "${HOME%/}" ] || { _d=$(cd -P -- "${HOME%/}" 2>/dev/null && pwd -P 2>/dev/null) && [ "$_d" -ef "${HOME%/}" ]; } || _d=
   printf '%s\n' "${_d:-${HOME%/}}"
+  for dir in "${CLAUDE_PROJECT_DIR:-}" "${GROK_WORKSPACE_ROOT:-}"; do
+    case $dir in (/*) _physical "$dir" ;; (*) _d= ;; esac
+    printf '%s\n' "$_d"
+  done
   for dir in "${TMPDIR:-/tmp}" /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders "${HOME%/}/.cache" "${XDG_CACHE_HOME:-}"; do
     [ -n "$dir" ] || continue
     printf '%s\n' "${dir%/}"
@@ -89,6 +103,10 @@ nl='
 here=${_resolved%%"$nl"*}
 _rest=${_resolved#*"$nl"}
 home=${_rest%%"$nl"*}
+_rest=${_rest#*"$nl"}
+claude_project=${_rest%%"$nl"*}
+_rest=${_rest#*"$nl"}
+grok_project=${_rest%%"$nl"*}
 writable=${_rest#*"$nl"}
 
 case $here in
@@ -122,13 +140,11 @@ if [ -n "$_home_writable" ]; then
   exit 2
 fi
 
-# True when real path $1 lies where a sandboxed agent can write. No subshells:
-# string matching only, against the directories resolved above.
-_sandbox_writable() {
-  real=$1
-  # Any directory above the launch directory may be a checkout, up to the
-  # root, apart from home itself, its parents, and system install locations.
-  up=$here
+# True when $real lies in directory $1 or one above it. Any of those may be a
+# checkout, up to the root, apart from home itself, its parents, and system
+# install locations.
+_in_checkout() {
+  up=$1
   while [ -n "$up" ] && [ "$up" != / ]; do
     case $up in
       "$home" | /usr | /usr/local | /opt | /opt/homebrew | /opt/local | /nix | /nix/store | /bin | /sbin | /Library | /System | /Applications) ;;
@@ -141,6 +157,20 @@ _sandbox_writable() {
     esac
     up=${up%/*}
   done
+  return 1
+}
+
+# True when real path $1 lies in the checkout of the launch directory or of a
+# project the harness names.
+_in_project() {
+  real=$1
+  _in_checkout "$here" || _in_checkout "$claude_project" || _in_checkout "$grok_project"
+}
+
+# True when real path $1 lies where a sandboxed agent can write. No subshells:
+# string matching only, against the directories resolved above.
+_sandbox_writable() {
+  if _in_project "$1"; then return 0; fi
   # A newline-split `for`, not a here-document: sh writes a here-document to a
   # temporary file, and where it cannot (a sandbox, a read-only tmp) the loop
   # would see no directories and pass everything.
@@ -179,7 +209,43 @@ for arg in "$@"; do
   esac
 done
 
-uv=$(command -v uv 2>/dev/null) && uv=$(_realpath "$uv" 2>/dev/null) || uv=
+# PATH without relative entries and what the sandbox can write, for uv. Resolved
+# in one subshell, as above; never empty, which would mean the working directory.
+# `(` before each pattern: bash 3.2 needs it here.
+_entries=$(
+  set -f
+  IFS=:
+  for dir in $PATH; do
+    case $dir in (/*) ;; (*) continue ;; esac
+    cd -P -- "$dir" 2>/dev/null || continue
+    pwd -P 2>/dev/null || printf '%s\n' "$dir"
+  done
+)
+uv_path=
+_ifs=$IFS
+IFS=$nl
+for entry in $_entries; do
+  IFS=$_ifs
+  case $entry in /*) ;; *) continue ;; esac
+  _sandbox_writable "$entry" || uv_path=${uv_path:+$uv_path:}$entry
+done
+IFS=$_ifs
+uv_path=${uv_path:-/dev/null}
+
+# The directory uv is found in counts even when uv is a link out of it.
+link=$(command -v uv 2>/dev/null) || link=
+case $link in
+  */*)
+    _physical "${link%/*}/"
+    if _sandbox_writable "$_d"; then
+      echo "magpie-python: refused the uv on PATH ($link): it is in a directory the agent's sandbox can write." >&2
+      echo "Put a uv installed outside it (e.g. ~/.local/bin/uv) first on PATH, then retry." >&2
+      exit 2
+    fi
+    ;;
+esac
+uv=$link
+[ -z "$uv" ] || uv=$(_realpath "$uv" 2>/dev/null) || uv=
 if [ -z "$uv" ]; then
   echo "magpie-python: Magpie runs on uv, which is not on PATH." >&2
   echo "Install uv (https://docs.astral.sh/uv/getting-started/installation/), then retry." >&2
@@ -201,9 +267,9 @@ fi
 # true and only `-d` fails, under a write denial `-d` passes and `-w` fails.
 _uv() {
   if { [ -z "${TMPDIR:-}" ] || ! { [ -d "$TMPDIR" ] && [ -w "$TMPDIR" ]; }; } && [ -d /tmp ] && [ -w /tmp ]; then
-    TMPDIR=/tmp "$uv" "$@"
+    TMPDIR=/tmp PATH=$uv_path "$uv" "$@"
   else
-    "$uv" "$@"
+    PATH=$uv_path "$uv" "$@"
   fi
 }
 

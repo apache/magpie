@@ -44,7 +44,9 @@ suggestion the human signs off on.
   `issue-stale-sweep` (configurable inactivity sweep: nudge or
   propose-close after a warning window; waits for confirmation before
   posting), `issue-deduplicate` (merge two open issues describing the same
-  root cause — proposes a close + cross-reference, waits for confirmation).
+  root cause — proposes a close + cross-reference, waits for confirmation),
+  `issue-board-sync` (project boards kept in line with their issues and pull
+  requests — changes the boards only, waits for confirmation per board).
   Companion reporting skills: `issue-reassess-stats` (read-only dashboard
   over `verdict.json` files produced by `issue-reassess` campaigns) and
   `issue-backlog-stats` (read-only maintainer dashboard over the open

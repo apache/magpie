@@ -564,6 +564,47 @@ def test_the_other_gates_block(capsys, tmp_path, data, gate):
     assert (out["action"], out["gate_failed"]) == ("block", gate)
 
 
+PLACEHOLDER = (
+    "A user could store JavaScript. Users are advised to upgrade apache-airflow to NEXT VERSION or later."
+)
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        PLACEHOLDER,
+        "A user could store JavaScript. Fix this by upgrading apache-airflow to <NEXT VERSION> or later.",
+    ],
+)
+def test_the_next_version_placeholder_is_warned_but_pushed_on_a_draft(capsys, tmp_path, summary):
+    """No release carries the fix yet, so there is no version to name."""
+    out = decide(
+        capsys,
+        tmp_path,
+        session="valid",
+        record_state="DRAFT",
+        record=record(state="DRAFT", summary=summary),
+        push_exit=0,
+    )
+    assert (out["action"], out["gate_failed"]) == ("push", None)
+    assert any("NEXT VERSION" in w for w in out["warnings"])
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"record": record(state="REVIEW", summary=PLACEHOLDER)},
+        {"record": record(state="PUBLIC", summary=PLACEHOLDER)},
+        {"record": record(state="DRAFT", summary=PLACEHOLDER), "fix_released_transition": True},
+        {"record": record(state="DRAFT", summary="Upgrade to the version that contains the fix.")},
+        {"record": record(state="DRAFT", summary="A user could store JavaScript.")},
+    ],
+)
+def test_the_placeholder_passes_only_on_a_draft_before_the_release(capsys, tmp_path, data):
+    out = decide(capsys, tmp_path, session="valid", record_state="DRAFT", **data)
+    assert (out["action"], out["gate_failed"], out["next"]) == ("block", "upgrade_target_version", None)
+
+
 def test_an_unjudged_gate_is_asked_for_and_a_failed_push_hands_off(capsys, tmp_path):
     out = decide(capsys, tmp_path, judged={"trigger_conditions": True})
     assert (out["action"], out["next"]) == ("pending", "incomplete_fix_clause")
