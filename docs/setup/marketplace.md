@@ -190,7 +190,7 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-release-management` | 10 | ~1.5k |
 | `magpie-pr-management` | 10 | ~1.7k |
 | `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 11 | ~1.9k |
+| `magpie-repo-health` | 11 | ~2.0k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |

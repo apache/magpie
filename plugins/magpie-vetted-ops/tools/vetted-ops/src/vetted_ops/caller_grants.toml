@@ -357,7 +357,12 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "actions-permissions", "actions-selected-actions",
                            "actions-workflow-permissions", "actions-fork-pr-approval",
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
-                           "repo-viewer-permissions"]
+                           "repo-viewer-permissions",
+                           # Live release branches and their workflow files.
+                           "run-list", "repo-tree", "repo-file-text", "branch-heads",
+                           # H-ASF-06 (asf profile): the allowlist, its sub-issues, and the
+                           # one comment per sub-issue the maintainer confirms.
+                           "asf-allowlist", "asf-allowlist-issues", "asf-allowlist-report"]
 # Writes that only add or tighten protection. `environment-put` is left out on
 # purpose: it can lower a wait timer (see "Repository settings").
 "repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
@@ -367,6 +372,8 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "ruleset-get", "environment-get", "environment-branch-policies",
                            "actions-workflow-permissions", "repo-settings",
                            "dependabot-alerts-status", "repo-viewer-permissions",
+                           # H-ASF-06 pin targets (asf profile).
+                           "asf-allowlist", "asf-allowlist-issues",
                            # The file changes: one local commit, then the PR the user confirms.
                            "git-fetch", "git-worktree-add", "git-worktree-sync",
                            "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
