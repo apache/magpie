@@ -253,11 +253,18 @@ jobs:
   # it replaces the three gates the called workflows had, each of which waited
   # for a runner of its own to run for a few seconds.
   #
-  # `always()`: without it this job is *skipped* when a needed job fails, and a
-  # skipped required check counts as passing. Each needed job must end
-  # `success`: a called workflow does when at least one job in it ran and none
-  # failed, and it ends `failure` or `cancelled` (a job that hit its timeout)
-  # when any did. A called workflow whose jobs were all skipped ends `skipped`.
+  # `!cancelled()`: without a status function this job is *skipped* when a
+  # needed job fails, and a skipped required check counts as passing; with
+  # it, the job runs after a failure and fails. Not `always()`, which also
+  # runs it in a run that was cancelled: the next push to a pull request
+  # cancels the old run, but its `ci-ok` still waited for a runner and held
+  # the concurrency group, so the new run sat "waiting for CI #... to
+  # complete". A cancelled run belongs to a commit that is no longer the
+  # pull request's head, and the new run reports `ci-ok` for the head.
+  # Each needed job must end `success`: a called workflow does when at least
+  # one job in it ran and none failed, and it ends `failure` or `cancelled`
+  # (a job that hit its timeout) when any did. A called workflow whose jobs
+  # were all skipped ends `skipped`.
   # `codeql.yml` has a single job, so that is its result when the pull request
   # changes nothing CodeQL analyses, and the gate takes it only then: when
   # `changes` printed exactly the empty selection `[]`. In `tests.yml` the
@@ -267,7 +274,7 @@ jobs:
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 5
     needs: [changes, prek, tests, codeql]
-    if: always()
+    if: ${{ !cancelled() }}
     permissions: {}
     steps:
       - name: Assert every CI job passed

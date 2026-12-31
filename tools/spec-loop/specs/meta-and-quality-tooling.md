@@ -745,7 +745,7 @@ trustworthy as it grows.
   `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
   Their checks are named `<caller job> / <job>`.
   Its `changes` job picks the pytest jobs and the CodeQL analyses once, and hands them to the called workflows as inputs;
-  its `ci-ok` job, the one check `.asf.yaml` requires of it, runs `if: always()` and passes only when `changes` and every called workflow ended `success`.
+  its `ci-ok` job, the one check `.asf.yaml` requires of it, runs `if: ${{ !cancelled() }}` (after a failure, but not in a run a newer push cancelled) and passes only when `changes` and every called workflow ended `success`.
   A called workflow skips its matrix only on an exactly empty `[]` selection.
   That leaves `tests.yml` a success, since its packaged-tools job still runs, but `codeql.yml` has no other job and ends `skipped`,
   which `ci-ok` accepts only when the CodeQL selection is exactly `[]`.
