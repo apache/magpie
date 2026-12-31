@@ -9,20 +9,17 @@ requires_config:
 description: |
   Read-only audit of how a GitHub repository is set up against the
   repository-hardening catalogue. Picks the management profile on every
-  run (asf, self-admin or delegated) and the catalogue measures that apply
-  to it, checks them, and shows PASS, GAP, UNKNOWN or OPTED-OUT per
-  measure, on the default branch and each live release branch the
-  maintainer confirms. Changes no setting; writes only its state file and,
-  once the maintainer confirms, the cloud keys of repo-health-config.md and,
-  under asf, each comment reporting the repository clean to the ASF
-  allowlist tracking issue.
+  run (asf, self-admin or delegated), checks the measures that apply to
+  it, on the default branch and each live release branch the maintainer
+  confirms, and shows PASS, GAP, UNKNOWN or OPTED-OUT per measure.
+  Changes no setting; writes only its state file and, once the maintainer
+  confirms, the cloud keys of repo-health-config.md and, under asf, the
+  comments on the ASF allowlist tracking issues.
 when_to_use: |
   Invoke when a maintainer asks to "audit repository hardening", "check
   how the repo is set up", "run the hardening audit", or when a
   pre-flight suggests the hardening audit. Skip when asked to change a
-  setting; this skill only reads, and writes only its state file and,
-  once confirmed, the cloud keys of repo-health-config.md and, under
-  asf, the allowlist tracking-issue comments.
+  setting.
 argument-hint: ""
 capability: capability:triage
 surface_hash: sha256:16d120699a403304
