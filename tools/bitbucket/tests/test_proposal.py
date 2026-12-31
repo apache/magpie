@@ -154,6 +154,11 @@ def test_proposal_needs_the_source_commit(backend: MagicMock) -> None:
     with pytest.raises(BitbucketError, match="did not report the pull request's source commit"):
         main(["pr", "get", "7", "--proposal"])
 
+    # It fails on the first answer, before the diff, commits and checks are read.
+    backend.get_pull_request_diff.assert_not_called()
+    backend.get_pull_request_commits.assert_not_called()
+    backend.get_pull_request_status.assert_not_called()
+
 
 def test_get_without_the_flag_reads_only_the_pull_request(
     backend: MagicMock, capsys: pytest.CaptureFixture[str]

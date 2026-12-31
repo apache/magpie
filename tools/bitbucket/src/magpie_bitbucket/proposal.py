@@ -37,6 +37,11 @@ def get_proposal(backend: Any, config: BitbucketConfig, pull_request_id: str) ->
         backend.get_repository(config)
         return None
 
+    # The parts come from separate requests, so a push in between would pair
+    # one revision's diff with another revision's checks. Read the revision
+    # first, so a pull request without a source commit fails before the rest.
+    before = _revision(config.kind, raw)
+
     diff = normalize.pull_request_diff(config.kind, backend.get_pull_request_diff(config, pull_request_id))
     commits = normalize.pull_request_commits(
         config.kind, backend.get_pull_request_commits(config, pull_request_id)
@@ -45,14 +50,11 @@ def get_proposal(backend: Any, config: BitbucketConfig, pull_request_id: str) ->
         config.kind, backend.get_pull_request_status(config, pull_request_id)
     )
 
-    # The parts come from separate requests, so a push in between would pair
-    # one revision's diff with another revision's checks.
-    before = _revision(config.kind, raw)
     if before != _revision(config.kind, backend.get_pull_request(config, pull_request_id)):
         raise BitbucketError(f"Pull request {pull_request_id} changed while it was being read; run it again")
 
     proposal = normalize.pull_request(config.kind, raw)
-    del proposal["raw"]
+    proposal.pop("raw", None)
     proposal["base"] = proposal["target"]
     proposal["diff"] = diff["diff"]
     proposal["commits"] = commits["commits"]
