@@ -29,6 +29,7 @@ from repo_hardening.branches import (
     run,
 )
 from repo_hardening.checks_api import save_name
+from repo_hardening.repo_files import INCOMPLETE_MARKER, incomplete_paths
 
 TODAY = date(2026, 12, 30)
 PATTERNS = ("v*",)
@@ -314,3 +315,119 @@ def test_from_state_without_a_state_adds_nothing(tmp_path):
     summary, code = _plan(tmp_path, "--from-state")
     assert code == 0
     assert summary["unreadable"] == []
+
+
+# -- a failed or refused branch-heads read never settles the list ----------------------------------
+
+
+def test_all_reads_back_settles_the_list(tmp_path):
+    _save_plan_reads(tmp_path / "saved", [head("v1-x", "2026-12-01")])
+    summary, code = _plan(tmp_path)
+    assert code == 0
+    assert summary["settled"] is True
+    assert summary["unverified"] == []
+    assert json.loads((tmp_path / "o.json").read_text())["settled"] is True
+
+
+def test_failed_branch_heads_read_leaves_the_list_unsettled(tmp_path):
+    write_trains(tmp_path / "cfg", ["foo-lts"])
+    saved = tmp_path / "saved"
+    _save_plan_reads(saved, [head("v1-x", "2026-12-01")])
+    failed = save_name("branch-heads", "foo-lts")
+    summary, code = _plan(
+        tmp_path, "--project-config", str(tmp_path / "cfg"), "--previous", "foo-lts", "--failed", failed
+    )
+    assert code == 0
+    document = json.loads((tmp_path / "o.json").read_text())
+    assert document["settled"] is False and summary["settled"] is False
+    # The earlier branch it could not verify is carried, never dropped, and a declared one never "missing".
+    assert document["unverified"] == ["foo-lts"]
+    assert document["dropped"] == []
+    assert document["missing"] == []
+    assert [u["branch"] for u in document["unreadable"]] == ["foo-lts"]
+
+
+def test_failed_pattern_read_leaves_the_list_unsettled(tmp_path):
+    saved = tmp_path / "saved"
+    _save_plan_reads(saved, [])
+    (saved / save_name("branch-heads", "v1-x")).write_text(json.dumps(head("v1-x", "2026-12-01")) + "\n")
+    summary, code = _plan(tmp_path, "--previous", "v1-x", "--failed", save_name("branch-heads", "*-stable"))
+    assert code == 0
+    assert summary["settled"] is False
+    # v1-x read back on its own: verified, so not carried as unverified.
+    assert summary["unverified"] == []
+
+
+def test_not_granted_branch_heads_gives_one_line(tmp_path):
+    _save_plan_reads(tmp_path / "saved", [])
+    summary, code = _plan(
+        tmp_path, "--previous", "foo-lts", "--previous", "v1-x", "--not-granted", "branch-heads"
+    )
+    assert code == 0, summary
+    assert summary["settled"] is False
+    assert summary["unverified"] == ["foo-lts", "v1-x"]
+    assert summary["unreadable"] == [
+        {
+            "branch": "branch-heads",
+            "reason": "the branch-heads read is not granted to repo-hardening-audit: add 'branch-heads' "
+            "to its entry in the policy's [callers] table",
+        }
+    ]
+
+
+def test_not_granted_branch_heads_asks_for_none_of_them(tmp_path):
+    (tmp_path / "saved").mkdir()
+    summary, code = _plan(tmp_path, "--previous", "foo-lts", "--not-granted", "branch-heads")
+    assert code == 3
+    assert [n["op"] for n in summary["needs"]] == ["run-list"]
+
+
+# -- a branch with an unread file is marked incomplete ------------------------------------------
+
+
+def _files_run(tmp_path, *failed: str):
+    saved, out = tmp_path / "saved", tmp_path / "branches"
+    saved.mkdir(exist_ok=True)
+    (saved / save_name("repo-tree", "v1-x")).write_text(
+        ".github/workflows/ci.yml\n.github/workflows/rel.yml\n", encoding="utf-8"
+    )
+    for path in (".github/workflows/ci.yml", ".github/workflows/rel.yml"):
+        name = save_name("repo-file-text", path, "v1-x")
+        if name not in failed:
+            (saved / name).write_text("name: x\n", encoding="utf-8")
+    argv = ["files", "--saved-dir", str(saved), "--out-dir", str(out), "--branch", "v1-x"]
+    for name in failed:
+        argv += ["--failed", name]
+    return run(argv), out / "v1-x"
+
+
+def test_files_marks_a_branch_with_an_unread_file(tmp_path):
+    rel = save_name("repo-file-text", ".github/workflows/rel.yml", "v1-x")
+    (_, code), branch = _files_run(tmp_path, rel)
+    assert code == 0
+    assert (branch / INCOMPLETE_MARKER).read_text(encoding="utf-8") == ".github/workflows/rel.yml\n"
+    assert incomplete_paths(branch) == [".github/workflows/rel.yml"]
+
+
+def test_files_rerun_that_reads_everything_removes_the_marker(tmp_path):
+    rel = save_name("repo-file-text", ".github/workflows/rel.yml", "v1-x")
+    _, branch = _files_run(tmp_path, rel)
+    assert (branch / INCOMPLETE_MARKER).exists()
+    (_, code), branch = _files_run(tmp_path)
+    assert code == 0
+    assert not (branch / INCOMPLETE_MARKER).exists()
+    assert incomplete_paths(branch) is None
+
+
+def test_files_failed_listing_marks_a_stale_directory(tmp_path):
+    stale = tmp_path / "branches" / "v1-x" / ".github" / "workflows"
+    stale.mkdir(parents=True)
+    (stale / "ci.yml").write_text("name: old\n", encoding="utf-8")
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    _, code = run(
+        ["files", "--saved-dir", str(saved), "--out-dir", str(tmp_path / "branches"), "--branch", "v1-x",
+         "--failed", save_name("repo-tree", "v1-x")]
+    )  # fmt: skip
+    assert code == 0
+    assert incomplete_paths(tmp_path / "branches" / "v1-x") == ["(the file listing)"]

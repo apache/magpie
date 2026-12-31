@@ -2,6 +2,7 @@
   "skill_md": "skills/repo-hardening-apply/SKILL.md",
   "step_heading": "## Step 5 — Draft the pull request",
   "also_include_headings": [
+    "## Step 3 — Show the plan and ask",
     "## Hard rules"
   ],
   "also_include": [

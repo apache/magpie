@@ -57,6 +57,7 @@ from typing import Any
 from repo_hardening import yaml_subset
 from repo_hardening.checks_api import EXIT_NEEDS_READS, Reads, Unreadable
 from repo_hardening.layers import config_layers
+from repo_hardening.repo_files import INCOMPLETE_MARKER, mark_incomplete
 
 #: A head commit at most this many days old makes a branch live.
 LIVE_DAYS = 365
@@ -285,50 +286,82 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                 {"branch": name, "reason": "the name is not a pattern the branch-heads read accepts"}
             )
     globs = [*patterns, *wanted]
+    not_granted = set(args.not_granted)
     reads = Reads(args.saved_dir, args.failed)
-    reads.want(*(("branch-heads", g) for g in globs), ("run-list",))
+    reads.want(
+        *(("branch-heads", g) for g in globs if "branch-heads" not in not_granted),
+        *([("run-list",)] if "run-list" not in not_granted else []),
+    )
     if reads.needs:
         return _needs_result(reads)
     heads: list[dict[str, Any]] = []
     own: dict[str, set[object]] = {}
-    for glob in globs:
+    # Any branch-heads read that failed leaves the list unsettled: the recorded list must stay.
+    settled = True
+    for op in sorted(not_granted):
+        unreadable.append({"branch": op, "reason": _not_granted(op)})
+    for glob in globs if "branch-heads" not in not_granted else []:
         try:
             read_heads = _json_lines(reads, "branch-heads", glob)
         except Unreadable as exc:
+            settled = False
             unreadable.append({"branch": glob, "reason": f"the read {exc.name} failed"})
             continue
         own[glob] = {h.get("name") for h in read_heads}
         heads.extend(read_heads)
-    try:
-        runs = _json_lines(reads, "run-list")
-    except Unreadable as exc:
-        runs = []
-        unreadable.append({"branch": "run-list", "reason": f"the read {exc.name} failed"})
+    if "branch-heads" in not_granted:
+        settled = False
+    runs: list[dict[str, Any]] = []
+    if "run-list" not in not_granted:
+        try:
+            runs = _json_lines(reads, "run-list")
+        except Unreadable as exc:
+            unreadable.append({"branch": "run-list", "reason": f"the read {exc.name} failed"})
     known = {**{n: s for n, s in declared.items() if pattern_ok(n)}, **wanted}
     found, missing = candidates(heads, runs, known, patterns, args.today or date.today(), args.default_branch)
-    missing = [n for n in missing if n in declared]
+    # Missing only when the branch's own read came back without it, never because that read failed.
+    missing = [n for n in missing if n in declared and n in own]
     # Dropped only when the branch's own read came back without it.
     dropped = [
         {"branch": b, "note": "the branch no longer exists; dropped"}
         for b in dict.fromkeys(args.previous)
         if b in own and b not in own[b] and b != args.default_branch
     ]
+    # An earlier branch whose own read did not come back is neither confirmed live nor dropped.
+    found_names = {c.name for c in found}
+    unverified = [
+        b
+        for b in dict.fromkeys(args.previous)
+        if b not in own and b not in found_names and b != args.default_branch
+    ]
     document = {
+        "settled": settled,
         "candidates": [c.as_dict() for c in found],
         "missing": missing,
         "dropped": dropped,
+        "unverified": unverified,
         "unreadable": unreadable,
     }
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return {
         "ok": True,
+        "settled": settled,
         "candidates": len(found),
         "live": sum(c.live for c in found),
         "missing": missing,
         "dropped": dropped,
+        "unverified": unverified,
         "unreadable": unreadable,
         "out": str(args.out),
     }, 0
+
+
+def _not_granted(op: str) -> str:
+    """The one line for a read the policy does not grant the audit, whatever the number of patterns."""
+    return (
+        f"the {op} read is not granted to repo-hardening-audit: add {op!r} to its entry "
+        "in the policy's [callers] table"
+    )
 
 
 def _state_branches(root: Path, explicit: Path | None) -> tuple[list[str], str | None]:
@@ -370,6 +403,10 @@ def run_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             wanted[branch] = _tree_paths(reads, branch)
         except Unreadable:
             unreadable.append({"branch": branch, "reason": "the file listing could not be read"})
+            # A directory left by an earlier run must not pass for this branch's files.
+            stale = args.out_dir / branch_dir(branch)
+            if stale.is_dir() and not stale.is_symlink():
+                mark_incomplete(stale, ["(the file listing)"])
             continue
         reads.want(*(("repo-file-text", p, branch) for p in wanted[branch]))
     if reads.needs:
@@ -379,16 +416,22 @@ def run_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         target = args.out_dir / branch_dir(branch)
         target.mkdir(parents=True, exist_ok=True)
         written[branch] = []
+        missed: list[str] = []
         for path in paths:
             try:
                 text = reads.text("repo-file-text", path, branch)
             except Unreadable:
                 unreadable.append({"branch": f"{branch}:{path}", "reason": "the file could not be read"})
+                missed.append(path)
                 continue
             destination = target / path
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(text, encoding="utf-8")
             written[branch].append(path)
+        if missed:
+            mark_incomplete(target, missed)
+        else:
+            (target / INCOMPLETE_MARKER).unlink(missing_ok=True)
     return {
         "ok": True,
         "dirs": {b: branch_dir(b) for b in written},
@@ -424,6 +467,13 @@ def _parser() -> argparse.ArgumentParser:
         "--from-state",
         action="store_true",
         help="also take as --previous the branches the last audit recorded in repo-health-state.json",
+    )
+    plan.add_argument(
+        "--not-granted",
+        action="append",
+        default=[],
+        choices=("branch-heads", "run-list"),
+        help="a read the policy refused as not permitted for the caller; none of its reads is asked for",
     )
     plan.add_argument("--preflight-dir", type=Path, help=argparse.SUPPRESS)
     plan.add_argument("--today", type=date.fromisoformat, help=argparse.SUPPRESS)

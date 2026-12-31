@@ -10,6 +10,7 @@ The previous audit recorded `"release_branches": ["v2-1-test", "v2-0-test"]` in 
 
 ```json
 {
+  "settled": true,
   "candidates": [
     {
       "name": "v2-1-test",
@@ -30,6 +31,7 @@ The previous audit recorded `"release_branches": ["v2-1-test", "v2-0-test"]` in 
       "note": "the branch no longer exists; dropped"
     }
   ],
+  "unverified": [],
   "unreadable": []
 }
 ```

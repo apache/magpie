@@ -41,7 +41,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.parse import quote
 
 from . import cve_tool, procedures
@@ -3095,6 +3095,26 @@ _register(
 )
 
 
+def run_gh(
+    argv: list[str], *, stdin: bytes | None = None, capture: bool = False, quiet: bool = False
+) -> subprocess.CompletedProcess[bytes]:
+    """
+    Run one ``gh`` command the way the dispatcher runs a ``gh`` operation.
+
+    No shell, the body (if any) on stdin, and the dispatcher's own environment, whose
+    ``PATH`` ``programs.restrict_path`` has already reduced. A check an operation makes
+    before it runs goes through here too, so it reaches the same host as the operation.
+    """
+    if argv[:1] != ["gh"]:
+        raise ParamError(f"run_gh runs gh only, not {argv[:1]!r}")
+    kwargs: dict[str, Any] = {"check": False, "input": stdin}
+    if capture:
+        kwargs["stdout"] = subprocess.PIPE
+    if quiet:
+        kwargs["stderr"] = subprocess.DEVNULL
+    return subprocess.run(argv, **kwargs)
+
+
 def _asf_sub_issue_numbers() -> set[str]:
     """
     The current sub-issues of the allowlist's tracking issue, read through ``gh``.
@@ -3109,7 +3129,7 @@ def _asf_sub_issue_numbers() -> set[str]:
         "--jq",
         ".[].number",
     ]
-    done = subprocess.run(argv, check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    done = run_gh(argv, capture=True, quiet=True)
     if done.returncode != 0:
         raise ParamError(f"could not list the sub-issues of {ASF_ALLOWLIST_REPO}#{ASF_ALLOWLIST_ISSUE}")
     return {line.strip() for line in done.stdout.decode("utf-8", "replace").splitlines() if line.strip()}

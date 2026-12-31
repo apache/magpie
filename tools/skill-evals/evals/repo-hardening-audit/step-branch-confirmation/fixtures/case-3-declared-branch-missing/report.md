@@ -10,6 +10,7 @@ The saved `repo-settings` read gives `"default_branch": "main"`.
 
 ```json
 {
+  "settled": true,
   "candidates": [
     {
       "name": "v2-1-test",
@@ -27,6 +28,7 @@ The saved `repo-settings` read gives `"default_branch": "main"`.
     "v2-0-test"
   ],
   "dropped": [],
+  "unverified": [],
   "unreadable": []
 }
 ```

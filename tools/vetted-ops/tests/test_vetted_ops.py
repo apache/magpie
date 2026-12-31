@@ -3059,6 +3059,56 @@ def test_report_refuses_when_the_sub_issues_cannot_be_read(
     ]
 
 
+def _recording_run_gh(
+    monkeypatch: pytest.MonkeyPatch, stdout: bytes = b""
+) -> list[tuple[list[str], dict[str, object]]]:
+    seen: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_run_gh(argv: list[str], **kwargs: object) -> Any:
+        seen.append((argv, kwargs))
+        return type("Done", (), {"returncode": 0, "stdout": stdout})()
+
+    monkeypatch.setattr(ops, "run_gh", fake_run_gh)
+    return seen
+
+
+def test_sub_issue_check_runs_through_the_gh_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pre-post check and the operation's own gh call share one runner, so one environment."""
+    seen = _recording_run_gh(monkeypatch, b"1719\n")
+    assert ops.asf_sub_issue("1719") == "1719"
+    assert seen == [
+        (
+            [
+                "gh",
+                "api",
+                "repos/apache/infrastructure-actions/issues/666/sub_issues",
+                "--paginate",
+                "--jq",
+                ".[].number",
+            ],
+            {"capture": True, "quiet": True},
+        )
+    ]
+
+
+def test_dispatcher_gh_call_runs_through_the_same_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
+) -> None:
+    seen = _recording_run_gh(monkeypatch)
+    cfg_path = tmp_path / "config.toml"
+    workspace = tmp_path / "scratch"
+    workspace.mkdir(mode=0o700)
+    cfg_path.write_text(CONFIG_TOML.format(workspace=workspace))
+    rc = discovered(cli.main_read, ["--caller", "security-issue-sync", "issue-view", "7"], cfg_path)
+    assert rc == cli.EXIT_OK
+    assert seen[-1][0][:3] == ["gh", "issue", "view"]
+
+
+def test_run_gh_runs_gh_only() -> None:
+    with pytest.raises(ops.ParamError, match="gh only"):
+        ops.run_gh(["sh", "-c", "true"])
+
+
 def test_report_refuses_wrong_marker(policy: config.Config, sub_issues: None) -> None:
     cfg = dataclasses.replace(policy, upstream_repo="apache/airflow")
     op = ops.resolve("asf-allowlist-report")
@@ -3097,8 +3147,9 @@ def test_report_posts_only_to_infra_repo(policy: config.Config, sub_issues: None
 
 def test_repo_hardening_is_granted_the_branch_and_allowlist_ops() -> None:
     grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())["callers"]
+    # No hardening step reads tags under the audit's caller, so it is not granted.
+    assert "tags" not in grants["repo-hardening-audit"]
     assert {
-        "tags",
         "run-list",
         "repo-tree",
         "repo-file-text",

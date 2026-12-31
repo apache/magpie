@@ -1403,14 +1403,43 @@ def select(summary: dict[str, Any], requested: list[str], branch: str = "") -> t
     return [m for m in ORDER if m in chosen], problems
 
 
+#: The note on an H-DP-01 the pins brought in, so the maintainer sees why it is in the change.
+UPDATE_BOT_NOTE = (
+    "planned with H-WF-02: the pins on the release branches need an update bot to keep them current"
+)
+
+
 def plan(root: Path, chosen: list[str], params: Params) -> tuple[Tree, list[Outcome]]:
-    """Run the recipes for *chosen* on *root*; nothing is written."""
+    """Run the recipes for *chosen* on *root*; nothing is written.
+
+    On the default branch, pinning with release branches to cover brings in the update bot:
+    under Dependabot H-DP-01 is planned with H-WF-02, under Renovate (never edited) the
+    branches it leaves out are ``manual`` items.
+    """
     tree = Tree(root)
     outcomes: list[Outcome] = []
+    bot_follows = (
+        not params.branch
+        and bool(params.release_branches)
+        and RELEASE_MEASURE in chosen
+        and "H-DP-01" not in chosen
+    )
+    renovate: Outcome | None = None
+    if bot_follows:
+        probe = Outcome("H-DP-01")
+        if _renovate_uncovered(tree, params, probe):
+            probe.notes.append(UPDATE_BOT_NOTE)
+            renovate = probe
+        else:
+            chosen = sorted({*chosen, "H-DP-01"}, key=lambda m: ORDER.index(m) if m in ORDER else len(ORDER))
     for measure_id in chosen:
         outcome = Outcome(measure_id)
         RECIPES[measure_id](tree, params, outcome)
+        if bot_follows and measure_id == "H-DP-01":
+            outcome.notes.append(UPDATE_BOT_NOTE)
         outcomes.append(outcome)
+    if renovate is not None:
+        outcomes.append(renovate)
     return tree, outcomes
 
 

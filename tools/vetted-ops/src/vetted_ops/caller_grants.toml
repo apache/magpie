@@ -379,7 +379,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
                            "repo-viewer-permissions",
                            # Live release branches and their workflow files.
-                           "tags", "run-list", "repo-tree", "repo-file-text", "branch-heads",
+                           "run-list", "repo-tree", "repo-file-text", "branch-heads",
                            # H-ASF-06 (asf profile): the allowlist, its sub-issues, and the
                            # one comment per sub-issue the maintainer confirms.
                            "asf-allowlist", "asf-allowlist-issues", "asf-allowlist-report"]

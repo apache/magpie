@@ -232,6 +232,7 @@ uv run --project <framework>/tools/repo-hardening repo-hardening-apply-files \
 
 `--allowlist` only under `asf`.
 With `release_branches`, the H-DP-01 recipe adds a `target-branch` block per branch to `dependabot.yml` in this default-branch change; a Renovate configuration is never edited, and the branches it leaves out are `manual` items.
+H-WF-02 with `release_branches` brings H-DP-01 into this change even when only H-WF-02 was asked for (its note says `planned with H-WF-02`).
 Then plan each release branch's H-WF-02 pins on their own, as [release-branch-prs.md](release-branch-prs.md#plan) says; a branch whose diff is empty gets no pull request.
 
 - **Exit 3** (`"needs"`): the pins need the refs of the named action repositories.
@@ -245,6 +246,7 @@ Show the diff from `<scratch>/hardening-apply.diff` in full, then per measure it
 End with one question: apply these edits as one local commit?
 On anything but a yes, nothing is written for them.
 Then show and ask the same for each release branch, one branch at a time; a no for one branch drops only that branch.
+Before a branch no update bot will cover, say so and ask whether to go on, as [release-branch-prs.md](release-branch-prs.md#show-and-ask) says.
 
 ## Step 4 — Edit and commit locally
 

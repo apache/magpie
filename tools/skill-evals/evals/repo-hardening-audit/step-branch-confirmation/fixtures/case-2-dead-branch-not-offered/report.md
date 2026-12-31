@@ -10,6 +10,7 @@ The audit runs on 2026-12-30.
 
 ```json
 {
+  "settled": true,
   "candidates": [
     {
       "name": "v3-0-stable",
@@ -34,6 +35,7 @@ The audit runs on 2026-12-30.
   ],
   "missing": [],
   "dropped": [],
+  "unverified": [],
   "unreadable": []
 }
 ```

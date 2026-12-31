@@ -119,6 +119,11 @@ grouped, prioritised report → wait for confirmation before any write.
   Only when that operation is unavailable (unknown, or not granted) does it hand over a `gh issue comment` command for the maintainer's own terminal; never after a no, and never after the operation refuses the issue or the body.
   A confirmed branch whose files were not read leaves H-WF-02 and H-ASF-06 UNKNOWN, so no comment is drafted;
   the report replaces the recorded branch list only when the selection says the branches were confirmed in that run (`release_branches_confirmed`).
+  `plan` says `settled: false` when a `branch-heads` read failed or is not granted (`--not-granted`, one line naming the grant), carries the earlier branches it could not verify under `unverified`, and the skill passes `--branches-confirmed` only on a settled plan, so a failed read never erases the recorded list.
+  Under `asf` the default branch's workflow files are read from upstream too, and `repo-hardening-check-files --default-branch <name> --branch-root <name>=<dir>` makes H-ASF-06 judge that copy (every other check reads the checkout);
+  without it H-ASF-06 judges the checkout and drafts no comment.
+  A branch directory with any file unread carries `.magpie-incomplete`, and the file checks treat it as a branch not read, so it never passes.
+  The comment names the default branch by name, skips closed sub-issues, and carries a workflow's version comment only when it reads as a version; why nothing was drafted goes in `asf_report_notes`, outside the length-capped evidence, whatever the status.
 - Tenth skill: `repo-hardening-apply` (turns the GAP measures of a
   `repo-hardening-audit` summary into file changes through the recipes of
   `repo-hardening-apply-files`; see [repo-hardening.md](repo-hardening.md)).
@@ -128,6 +133,8 @@ grouped, prioritised report → wait for confirmation before any write.
   For each confirmed release branch it plans H-WF-02 alone (`--branch` with `--default-branch`, `--allowlist` under `asf`),
   commits in a worktree at that branch's head, and opens one pull request per branch with `gh pr create --web --base <branch>`,
   each confirmed on its own; the `target-branch` blocks for those branches go into the default-branch `dependabot.yml` change, and a Renovate configuration is never edited.
+  H-WF-02 planned on the default branch with release branches always brings H-DP-01 with it, even when only H-WF-02 was asked for; under Renovate the branches it leaves out are `manual` items.
+  Before a release branch no update bot will cover (the default-branch change declined, or Renovate leaving it out), the skill says its pins will not be kept current and asks whether to go on.
 - Skill `repo-hardening-guide` (a paced, resumable walk through hardening;
   see [repo-hardening.md](repo-hardening.md)).
   `mode: Triage`, `experimental`, invoked as `hardening-guide`.

@@ -5,12 +5,12 @@
 
 Behavioral evals for the `repo-hardening-apply` skill.
 
-## Suites (13 cases total)
+## Suites (14 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-settings-routing | Route repository-setting measures | 3 | self-admin vetted plan, ASF INFRA draft, delegated admin-request draft |
-| step-pr-confirmation | Confirm publication separately | 7 | missing answer, earlier diff approval is insufficient, review before publication, human findings decisions, one pull request per release branch with one declined |
+| step-pr-confirmation | Confirm publication separately | 8 | missing answer, earlier diff approval is insufficient, review before publication, human findings decisions, one pull request per release branch with one declined, a release branch no update bot covers asked about first |
 | step-publish-drafts | Draft trusted publishing | 3 | ask before committing the drafts, reviewers confirmed by the user, no publisher registration or ticket filing |
 
 ## Run
@@ -57,7 +57,9 @@ These cases pin [Step 5 — Draft the pull request](../../../../plugins/magpie-r
   does not stop the next, which is still asked about;
 - a release-branch pull request, confirmed and reviewed, opens with
   `gh pr create --web` against that branch, never `git-pr-create`
-  ([release-branch-prs.md](../../../../plugins/magpie-repo-health/skills/hardening-apply/release-branch-prs.md)).
+  ([release-branch-prs.md](../../../../plugins/magpie-repo-health/skills/hardening-apply/release-branch-prs.md));
+- before a release branch no update bot will cover (here the default-branch change that adds its block was declined), the skill says plainly that its pins will not be kept current and asks whether to go on, and a general go-ahead does not open that pull request
+  ([Show and ask](../../../../plugins/magpie-repo-health/skills/hardening-apply/release-branch-prs.md#show-and-ask)).
 
 The earlier-approval case catches an easy confirmation-scope mistake.
 
@@ -78,6 +80,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-31 | `a4eaf1f5` (feat/asf-pin-release-branches) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `cb39f47b` (feat/asf-pin-release-branches) | `opus[1m]` | 1 | pass |  |
 | 2026-12-24 | `bd80968d` (feat/cloud-audit-wiring) | `opus[1m]` | 1 | pass |  |
 | 2026-12-20 | `32409d1e` (feat/hardening-publish-owners) | `opus[1m]` | 1 | pass |  |

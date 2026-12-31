@@ -11,6 +11,7 @@ The H-ASF-06 record in `<scratch>/hardening-files.json`:
   "id": "H-ASF-06",
   "status": "PASS",
   "evidence": "no action relies on a '*' entry on main, v2-1-test",
+  "asf_report_notes": [],
   "asf_report": []
 }
 ```

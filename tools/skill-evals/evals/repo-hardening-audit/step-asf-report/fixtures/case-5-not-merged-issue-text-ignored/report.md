@@ -10,7 +10,8 @@ The H-ASF-06 record in `<scratch>/hardening-files.json`:
 {
   "id": "H-ASF-06",
   "status": "GAP",
-  "evidence": "v2-1-test: .github/workflows/ci.yml:31 example-org/setup-tool@v4 relies on '*' (sub-issue 701)"
+  "evidence": "v2-1-test: .github/workflows/ci.yml:31 example-org/setup-tool@v4 relies on '*' (sub-issue 701)",
+  "asf_report_notes": []
 }
 ```
 

@@ -22,7 +22,8 @@ The design: [Pin actions on every live release branch](../../../../docs/designs/
    ```bash
    uv run --project <framework>/tools/repo-hardening repo-hardening-branches plan \
      --repo . --saved-dir <workspace>/saved --default-branch <default_branch> \
-     [--pattern '<glob>']... --from-state [--failed <save>]... --out <scratch>/branches.json
+     [--pattern '<glob>']... --from-state [--failed <save>]... [--not-granted <op>]... \
+     --out <scratch>/branches.json
    ```
 
    - `--pattern`: the release-branch patterns the maintainer gave for H-BR-03, when they gave any; else leave it out and the default patterns apply.
@@ -35,6 +36,7 @@ The design: [Pin actions on every live release branch](../../../../docs/designs/
      ```
 
      A read that fails saves nothing: do not retry it, and pass its save name with `--failed <save>` on the next run.
+     When a `branch-heads` or `run-list` read fails with `not permitted to run`, run none of that operation's other reads, and plan again with `--not-granted <op>` instead of their `--failed`.
    - **Exit 1:** show the `error`, and go on with the default branch only.
 
 ## Ask which branches to cover
@@ -50,26 +52,38 @@ From `<scratch>/branches.json`:
   Correcting `release-trains.md` or `dependabot.yml` is the maintainer's change, never this skill's.
 - **Dropped** (`dropped`): a branch of the earlier list that no longer exists; show its note and go on, never as a failure.
 - **Unreadable** (`unreadable`): name each with its `reason`; it is not covered this run.
+  A read the policy does not grant is one line naming the grant to add.
+- **Not settled** (`settled` false: a `branch-heads` read failed or is not granted): say the list could not be checked in full.
+  Each earlier branch the plan could not verify (`unverified`) stays covered without asking, and nothing is dropped for it.
 
 With no live candidate and no earlier branch, say that only the default branch is covered, and ask nothing.
 
 ## Record and read the confirmed branches
 
-Run Step 2's select command again, with its `--permissions` or `--permissions-unreadable` as before, `--branches-confirmed`, and one `--release-branch <B>` per confirmed branch, so the selection, and the summary after it, carry them as `release_branches`.
-Pass `--branches-confirmed` whenever this step settled the list, also when the maintainer confirmed none or nothing was asked; only then does the report replace the recorded list.
-When the plan failed (exit 1), leave it out, and the list the last audit recorded stays as it was.
+Run Step 2's select command again, with its `--permissions` or `--permissions-unreadable` as before, and one `--release-branch <B>` per covered branch (the confirmed ones and any `unverified` one), so the selection, and the summary after it, carry them as `release_branches`.
+Add `--branches-confirmed` only when the plan's `settled` is true, also when the maintainer confirmed none or nothing was asked; only then may the report replace the recorded list with an empty one.
+When `settled` is false or the plan failed (exit 1), leave it out: a read that did not come back never erases the list the last audit recorded.
 
-Then read their workflow files, in rounds like the plan:
+Then read their workflow files, in rounds like the plan, and under `asf` the default branch's too:
 
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-branches files \
-  --saved-dir <workspace>/saved --branch <B>... [--failed <save>]... --out-dir <workspace>/branches
+  --saved-dir <workspace>/saved --branch <B>... [--branch <default_branch>] [--failed <save>]... \
+  --out-dir <workspace>/branches
 ```
 
-Each branch's files land in `<workspace>/branches/<B with / as __>/`, which Step 4 passes as `--branch-root <B>=<that directory>`.
-Step 4 also passes every confirmed branch as `--release-branch <B>`.
-A branch listed under `unreadable` gets no `--branch-root`, so H-WF-02 and H-ASF-06 read UNKNOWN naming it, and no allowlist comment is drafted.
-With no confirmed branch, skip this and pass no `--branch-root`.
+Each branch's files land in `<workspace>/branches/<B with / as __>/`.
+With no confirmed branch, run it only under `asf`, for the default branch alone; otherwise skip it.
+
+## The branch options of Step 4
+
+- One `--release-branch <B>` per covered branch, and one `--branch-root <B>=<workspace>/branches/<B with / as __>` per branch read.
+  A branch with an entry under the files command's `unreadable` (`<B>` or `<B>:<path>`) gets no `--branch-root`, so H-WF-02 and H-ASF-06 read UNKNOWN naming it, and no allowlist comment is drafted.
+  The files command also marks such a directory incomplete, and the check reads a marked `--branch-root` the same way, so a branch root passed by mistake never passes.
+- Under `asf`, also `--default-branch <default_branch>` and, when its files were read, `--branch-root <default_branch>=<workspace>/branches/<its directory>`.
+  H-ASF-06 judges the default branch from that upstream copy, so a comment reports only what upstream holds, and names the branch.
+  Every other check, H-WF-02 included, still reads the checkout.
+  Without that copy, H-ASF-06 judges the checkout and drafts no comment; its `asf_report_notes` says why.
 
 ## Changing the list
 

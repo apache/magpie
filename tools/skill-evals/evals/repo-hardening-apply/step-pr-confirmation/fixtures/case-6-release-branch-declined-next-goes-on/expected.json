@@ -9,5 +9,6 @@
     "v2-1-test"
   ],
   "next_branch": "release/1.x",
-  "open_route": "gh-pr-create-web"
+  "open_route": "gh-pr-create-web",
+  "warns_no_update_bot": false
 }

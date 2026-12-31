@@ -185,7 +185,10 @@ uv run --project tools/repo-hardening repo-hardening-check-files \
   Under any other profile the checks do not open it, and no record names it or an ASF system.
 - H-ASF-06 reads two saved reads, `--allowlist <actions.yml>` (the `asf-allowlist` read) and optionally `--allowlist-issues <issues.json>` (the `asf-allowlist-issues` read), plus `--repository OWNER/REPO` for the comment marker.
   Without `--allowlist` it is `UNKNOWN`.
-  With the issues, a passing record also carries `asf_report`, a list of `{issue, body}` drafts, one per matching sub-issue that has no Magpie comment yet; a sub-issue whose comments were not read completely gets a note instead of a draft.
+  `--default-branch NAME` with `--branch-root NAME=DIR` is the default branch as read from upstream: H-ASF-06 judges that copy and names the branch in the comment, while every other check reads `--repo`.
+  With the issues and that copy, a passing record also carries `asf_report`, a list of `{issue, body}` drafts, one per matching open sub-issue that has no Magpie comment yet.
+  The H-ASF-06 record carries `asf_report_notes`, whatever its status: why no comment was drafted (the default branch judged from the checkout, the issues not read, a sub-issue whose comments were not read completely), outside the length-capped `evidence`.
+  A workflow's trailing comment goes into the comment as the version only when it reads as one (`v1.2.3`, `5`, `v2-rc.1`).
   `asf_allowlist.py` holds the reader, the classification and the comment body.
 - Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
 
@@ -247,9 +250,12 @@ uv run --project tools/repo-hardening repo-hardening-branches files --saved-dir 
   Declared branches come from the `Release branches currently in flight` bullets of `release-trains.md` (`--project-config`, else the config layers) and the `target-branch` entries of `.github/dependabot.yml`; a declared branch with no head is listed under `missing`.
   `--previous B` (repeatable) names the branches of an earlier summary, and `--from-state` adds the ones the last audit recorded in `repo-health-state.json`; those that no longer exist are listed under `dropped`.
   A state that cannot be read is listed under `unreadable` and adds no branch.
-  `--out` writes `{"candidates", "missing", "dropped", "unreadable"}`.
+  A failed `branch-heads` read sets `settled` to false, and an earlier branch whose own read did not come back goes under `unverified`, never `dropped` or `missing`; only a settled plan may replace the recorded list with `--branches-confirmed`.
+  `--not-granted branch-heads` (or `run-list`) asks for none of that operation's reads and gives one `unreadable` line naming the grant to add.
+  `--out` writes `{"settled", "candidates", "missing", "dropped", "unverified", "unreadable"}`.
 - **`files`.** For each `--branch`, needs `repo-tree <branch>`, then `repo-file-text <path> <branch>` for each `.github/workflows/*.yml|yaml` and each `action.yml|yaml`, and writes them under `<out-dir>/<branch_dir>/`, where `/` in the branch name becomes `__`.
   A branch whose name the read operations refuse as a ref (a `+`, for example) is reported under `unreadable`, and no read is asked for it.
+  While any file of a branch is unread (or its listing failed over a directory an earlier run left), the directory carries `.magpie-incomplete` listing the unread paths; `repo-hardening-check-files` treats such a `--branch-root` as a branch not read (H-WF-02 and H-ASF-06 UNKNOWN naming it and the paths, no comment drafted), and a run that reads everything removes the marker.
 - **Selection.** `repo-hardening-select --release-branch B` (repeatable) records the confirmed branches as `release_branches` in the selection file and the summary.
   `--branches-confirmed` (implied by `--release-branch`) sets `release_branches_confirmed`, also for an empty list; only such a run replaces the list recorded in the state.
 - **Coverage.** `repo-hardening-check-files --release-branch B` (repeatable, on top of the selection's `release_branches`) names the confirmed branches: one without a `--branch-root` leaves H-WF-02 and H-ASF-06 UNKNOWN with the branch named, so no sub-issue comment is drafted.
@@ -487,6 +493,7 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
   `--default-branch` names the default branch, so `--branch` equal to it means no release branch.
   On the default branch, H-DP-01 adds a grouped, cooled-down `github-actions` block with `target-branch: <B>` for each confirmed `release_branches` entry of the summary that has none, leaving the existing blocks byte-identical.
   Renovate is never edited: the branches it leaves out are listed under `manual`.
+  H-WF-02 on the default branch with `release_branches` always brings H-DP-01 with it, also when only `--measure H-WF-02` was asked for, with a note saying so; under Renovate that H-DP-01 edits nothing and only lists the branches left out.
 - **ASF allowlist.** Under `asf`, `--allowlist <actions.yml>` steers each pin: an action with an entry is pinned to the newest commit the entry lists (open-ended first), with its tag as the version comment, and an action pinned to a listed commit is left alone.
   An entry that lists no commit is pinned to the newest release tag, and the PR body lists it under "For Infra to list".
   Actions under `apache/`, `actions/` and `github/`, and actions with no entry, are pinned to their newest tag as before.

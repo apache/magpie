@@ -25,7 +25,7 @@ when_to_use: |
   asf, the allowlist tracking-issue comments.
 argument-hint: ""
 capability: capability:triage
-surface_hash: sha256:b0ce7931cb3bc7a6
+surface_hash: sha256:16d120699a403304
 license: Apache-2.0
 ---
 
@@ -283,12 +283,11 @@ Under `asf` only, first save the allowlist and the sub-issues of its tracking is
 ~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit --save allowlist-issues.json asf-allowlist-issues
 ```
 
-Then, from the repository root, with one `--release-branch` per branch Step 3b confirmed, one `--branch-root` per branch it read, and the `asf` options only under `asf`, leaving out a read that failed:
+Then, from the repository root, with the branch options [release-branches.md](release-branches.md#the-branch-options-of-step-4) lists and the `asf` options only under `asf`, leaving out a read that failed:
 
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-check-files \
-  --selection <scratch>/hardening-selection.json --repo . --repository <upstream> \
-  [--release-branch <B>]... [--branch-root <B>=<workspace>/branches/<B with / as __>]... \
+  --selection <scratch>/hardening-selection.json --repo . --repository <upstream> [<branch options>] \
   [--allowlist <workspace>/saved/allowlist.yml] [--allowlist-issues <workspace>/saved/allowlist-issues.json] \
   --out <scratch>/hardening-files.json
 ```

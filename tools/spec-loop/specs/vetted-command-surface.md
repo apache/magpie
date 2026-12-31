@@ -376,7 +376,8 @@ Ruleset and environment documents are read from the workspace and checked before
 `pattern` follows the `[git] pr_base` branch-name rule plus `*`, and refuses `..`; `repo-tree` and `repo-file-text` keep the shared git-ref rule, which already reads `release/1.x` like `main` and refuses `..`.
 `asf-allowlist` reads `actions.yml` of `apache/infrastructure-actions` raw, and `asf-allowlist-issues` the sub-issues of its #666 with only the comments whose first line carries Magpie's `<!-- magpie-h-asf-06:` marker; repository and issue are fixed in the operations, which take no parameter.
 `asf-allowlist-report <sub_issue> <body>` comments on `apache/infrastructure-actions` only, refuses an issue the operation's own read does not find among #666's current sub-issues, and refuses a body whose first line is not `<!-- magpie-h-asf-06: <upstream> -->` for the policy's upstream (`Op.check_body` also receives `upstream_repo`).
-`repo-hardening-audit` is granted the four with `tags`, `run-list`, `repo-tree` and `repo-file-text`; `repo-hardening-apply` the two allowlist reads, never the report.
+That pre-post read runs through `ops.run_gh`, the runner the dispatcher's own `gh` calls use, so it reaches the same host with the same environment as the comment.
+`repo-hardening-audit` is granted the four with `run-list`, `repo-tree` and `repo-file-text` (not `tags`, which no hardening step reads); `repo-hardening-apply` the two allowlist reads, never the report.
 
 **Every skill carries the sandbox golden rule** (#2162).
 The shared block `tools/dev/blocks/sandbox-golden-rule.md`, kept in sync by

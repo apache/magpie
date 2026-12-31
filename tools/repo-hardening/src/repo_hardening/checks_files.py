@@ -56,6 +56,7 @@ from repo_hardening.repo_files import (
     all_steps,
     as_list,
     effective_permissions,
+    incomplete_paths,
     is_false,
     is_true,
     joined,
@@ -141,14 +142,18 @@ class Outcome:
     #: The file part itself could not be decided (no unreadable file involved).
     undecided: str | None = None
     undecided_confirm: str | None = None
-    #: Extra fields copied into the result record (H-ASF-06's ``asf_report``).
+    #: Extra fields copied into the result record of a PASS (H-ASF-06's ``asf_report``).
     extra: dict[str, Any] = field(default_factory=dict)
+    #: Extra fields copied into the result record whatever its status (H-ASF-06's
+    #: ``asf_report_notes``), so the evidence's length limit never cuts them off.
+    extra_always: dict[str, Any] = field(default_factory=dict)
 
 
 def finish(measure: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
     result = _finish(measure, outcome)
     if result["status"] == "PASS":
         result.update(outcome.extra)
+    result.update(outcome.extra_always)
     return result
 
 
@@ -193,17 +198,38 @@ class Context:
     repository: str | None = None
     #: The release branches the maintainer confirmed; one without a branch root was never read.
     confirmed: list[str] = field(default_factory=list)
+    #: The default branch's name, when given; it is never one of the release *branches*.
+    default_branch: str | None = None
+    #: The default branch's workflow and action files as read from upstream, for H-ASF-06 only;
+    #: every other check reads the checkout.
+    default_upstream: Context | None = None
+    #: Branch roots whose directory carries the ``files`` command's incomplete marker, to the paths not read.
+    incomplete: dict[str, list[str]] = field(default_factory=dict)
     today: date = field(default_factory=date.today)
 
     @classmethod
-    def load(cls, root: Path, profile: str, branch_roots: dict[str, Path] | None = None) -> Context:
+    def load(
+        cls,
+        root: Path,
+        profile: str,
+        branch_roots: dict[str, Path] | None = None,
+        default_branch: str | None = None,
+    ) -> Context:
         repo = Repo(root)
         ctx = cls(repo, profile, load_workflows(repo), load_actions(repo))
+        ctx.default_branch = default_branch or None
         for name, branch_root in (branch_roots or {}).items():
+            missed = incomplete_paths(branch_root)
+            if missed is not None:
+                # Some of its files were not read: the branch counts as not read at all.
+                ctx.incomplete[name] = missed
+                continue
             branch_repo = Repo(branch_root)
-            ctx.branches[name] = cls(
-                branch_repo, profile, load_workflows(branch_repo), load_actions(branch_repo)
-            )
+            loaded = cls(branch_repo, profile, load_workflows(branch_repo), load_actions(branch_repo))
+            if name == ctx.default_branch:
+                ctx.default_upstream = loaded
+            else:
+                ctx.branches[name] = loaded
         return ctx
 
     @property
@@ -211,12 +237,14 @@ class Context:
         return sorted(self.branches)
 
     def unread_branches(self) -> list[str]:
-        """A line per confirmed release branch whose files were not read, for ``Outcome.unreadable``."""
-        return [
-            f"{name}: the branch's workflow files were not read"
-            for name in dict.fromkeys(self.confirmed)
-            if name not in self.branches
-        ]
+        """A line per release branch whose files were not read, or not all of them, for ``Outcome.unreadable``."""
+        names = [*self.confirmed, *(n for n in self.incomplete if n != self.default_branch)]
+        return [self.unread_line(name) for name in dict.fromkeys(names) if name not in self.branches]
+
+    def unread_line(self, name: str) -> str:
+        if name in self.incomplete:
+            return f"{name}: not every workflow file was read ({', '.join(self.incomplete[name])})"
+        return f"{name}: the branch's workflow files were not read"
 
     @property
     def readable(self) -> list[Workflow]:
@@ -2116,14 +2144,21 @@ def check_asf_required_checks(ctx: Context) -> Outcome:
     return outcome
 
 
+#: What a version comment may be; any other comment text never reaches the public sub-issue comment.
+_VERSION_COMMENT = re.compile(r"^v?\d+(\.\d+)*([-.+][0-9A-Za-z.-]+)?$")
+
+
 def _version_comment(workflow: Workflow, line: int) -> str:
-    """The trailing ``# vX`` comment of a ``uses:`` line, or ``""``."""
+    """The trailing ``# vX`` comment of a ``uses:`` line when it is a version, or ``""``."""
     lines = workflow.text.splitlines()
     if not 0 < line <= len(lines):
         return ""
     raw = lines[line - 1]
     code = strip_comment(raw)
-    return raw[len(code) :].lstrip().lstrip("#").strip() if "#" in raw[len(code) :] else ""
+    if "#" not in raw[len(code) :]:
+        return ""
+    comment = raw[len(code) :].lstrip().lstrip("#").strip()
+    return comment if _VERSION_COMMENT.fullmatch(comment) else ""
 
 
 def _asf_report(
@@ -2137,10 +2172,13 @@ def _asf_report(
     repository = ctx.repository
     if not repository:
         return [], ["no repository given: no sub-issue comment drafted"]
-    branches = ["the default branch", *ctx.release_branches]
+    branches = [str(ctx.default_branch), *ctx.release_branches]
     reports: list[dict[str, str]] = []
     for issue in issues:
         if not isinstance(issue, dict):
+            continue
+        # A closed sub-issue is done with: nothing is drafted for it.
+        if str(issue.get("state") or "").upper() != "OPEN":
             continue
         number = issue.get("number")
         key_uses = [u for u in uses if asf_allowlist.sub_issues_for(u[0], [issue])]
@@ -2186,9 +2224,20 @@ def check_asf_allowlist(ctx: Context) -> Outcome:
     awaiting: list[str] = []
     gaps_found = False
     seen: list[tuple[str, str, str, str]] = []  # (action, ref, branch label) of pinned uses that are done
-    roots = [("", "the default branch", ctx)] + [(f"{n}: ", n, ctx.branches[n]) for n in ctx.release_branches]
+    # The comment tells Infra what upstream holds, so only the default branch's upstream copy can
+    # back it; without that copy the checkout decides the measure and no comment is drafted.
+    default = ctx.default_branch
+    upstream = ctx.default_upstream if default else None
+    upstream_default = upstream is not None
+    if upstream is not None and default:
+        first = (f"{default}: ", default, upstream)
+    else:
+        first = ("", default or "the checkout", ctx)
+    roots = [first] + [(f"{n}: ", n, ctx.branches[n]) for n in ctx.release_branches]
     # A confirmed branch never read must not let the measure pass, or a comment report it clean.
     outcome.unreadable.extend(ctx.unread_branches())
+    if default and default in ctx.incomplete:
+        outcome.unreadable.append(ctx.unread_line(default))
     for prefix, label, root in roots:
         outcome.unreadable.extend(prefix + u for u in root.unreadable())
         for workflow in root.readable_all:
@@ -2214,16 +2263,24 @@ def check_asf_allowlist(ctx: Context) -> Outcome:
         notes.append(f"listed commits expiring soon: {summarize(expiring)}")
     if awaiting:
         notes.append(f"awaiting Infra: {summarize(awaiting)}")
+    report_notes: list[str] = []
+    outcome.extra_always["asf_report_notes"] = report_notes
     if gaps_found:
         outcome.gaps.extend(f"note: {n}" for n in notes)
         return outcome
     outcome.passed = "no action relies on a '*' allowlist entry on the covered branches"
-    if ctx.allowlist_issues is None:
-        notes.append("sub-issues of #666 not read (--allowlist-issues): no comment drafted")
-        reports: list[dict[str, str]] = []
+    reports: list[dict[str, str]] = []
+    if not upstream_default:
+        name = f"the default branch ({default})" if default else "the default branch"
+        report_notes.append(
+            f"{name} was judged from the local checkout, not from its upstream copy: no comment drafted"
+        )
+    elif ctx.allowlist_issues is None:
+        report_notes.append("sub-issues of #666 not read (--allowlist-issues): no comment drafted")
     else:
         reports, extra = _asf_report(ctx, allow, issues, seen)
-        notes.extend(extra)
+        report_notes.extend(extra)
+    notes.extend(report_notes)
     outcome.extra["asf_report"] = reports
     if notes:
         outcome.passed += "; " + "; ".join(notes)
@@ -2243,19 +2300,22 @@ def run_checks(
     repository: str | None = None,
     today: date | None = None,
     release_branches: list[str] | None = None,
+    default_branch: str | None = None,
 ) -> dict[str, Any]:
     """The result document for every selected measure the file checks own.
 
     The confirmed branches are *release_branches* and the selection's ``release_branches``;
     one with no entry in *branch_roots* leaves H-WF-02 and H-ASF-06 UNKNOWN.
+    The entry of *branch_roots* named *default_branch* is that branch's upstream copy: only H-ASF-06
+    reads it, and only with it does H-ASF-06 draft a sub-issue comment.
     """
     profile = str(selection.get("profile") or "")
-    ctx = Context.load(root, profile, branch_roots)
+    ctx = Context.load(root, profile, branch_roots, default_branch)
     selected = selection.get("release_branches")
     ctx.confirmed = [
         b
         for b in [*(release_branches or []), *(selected if isinstance(selected, list) else [])]
-        if isinstance(b, str) and b
+        if isinstance(b, str) and b and b != ctx.default_branch
     ]
     ctx.allowlist_text = allowlist_text
     ctx.allowlist_issues = allowlist_issues
@@ -2302,7 +2362,14 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="BRANCH=DIR",
-        help="a covered release branch and the directory holding its workflow files; repeatable",
+        help="a covered release branch, or the --default-branch as read from upstream, and the "
+        "directory holding its workflow files; repeatable",
+    )
+    parser.add_argument(
+        "--default-branch",
+        metavar="NAME",
+        help="the default branch: H-ASF-06 judges its --branch-root (the upstream copy) and names it "
+        "in the sub-issue comment; every other check reads --repo",
     )
     parser.add_argument(
         "--release-branch",
@@ -2365,6 +2432,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
         allowlist_issues=allowlist_issues,
         repository=args.repository,
         release_branches=list(args.release_branch),
+        default_branch=args.default_branch,
     )
     args.out.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     counts = dict.fromkeys(STATUSES, 0)

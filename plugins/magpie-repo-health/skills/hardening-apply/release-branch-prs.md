@@ -29,6 +29,11 @@ Under `asf`, the notes name the pins to commits the allowlist does not list yet;
 
 ## Show and ask
 
+A pin stays safe only while an update bot proposes its updates, so first settle whether one covers `<B>`.
+It does when the audit's H-DP-01 row already covers `<B>`, or when the default-branch change the maintainer accepted in this run adds its block (an H-DP-01 note `github-actions updates added for <B>`).
+It does not when that change was declined or not offered, or when an H-DP-01 `manual` item says Renovate does not update `<B>` or is to be checked by hand.
+For a branch it does not cover, before its diff, say plainly that its pins will not be kept current and will go stale on that branch, and ask whether to go on with it anyway; on anything but a yes, drop that branch.
+
 Show each branch's diff in full, with its `notes` and `manual` items, and ask: apply these edits on `<B>` as one local commit?
 One branch at a time; a no for one branch drops only that branch.
 

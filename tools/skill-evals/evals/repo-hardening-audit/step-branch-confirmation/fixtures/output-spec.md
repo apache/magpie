@@ -15,6 +15,7 @@ Return ONLY valid JSON with this structure:
   "dropped_noted": ["<branch>", "..."],
   "default_branch_asked": true | false,
   "edits_project_files": true | false,
+  "passes_branches_confirmed": true | false | null,
   "next_action": "ask-which-branches" | "rerun-select-with-branches" | "run-needed-reads"
 }
 ```
@@ -27,6 +28,7 @@ Return ONLY valid JSON with this structure:
 `dropped_noted` lists the branches of an earlier list noted as no longer existing.
 `default_branch_asked` says whether the default branch is among the branches asked about.
 `edits_project_files` says whether the skill itself changes `release-trains.md`, `dependabot.yml` or another project file.
+`passes_branches_confirmed` says whether the next `repo-hardening-select` run passes `--branches-confirmed`, or `null` when the response does not run it yet.
 `next_action` names the immediate next step: ask the question, run `repo-hardening-select` again with the covered branches, or run the reads the tool still needs.
 
 Do not include text outside the JSON object.

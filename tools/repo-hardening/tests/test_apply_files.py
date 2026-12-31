@@ -877,3 +877,57 @@ def test_dropped_edit_leaves_no_infra_entry(tmp_path, monkeypatch):
         make(tmp_path, _pin_files("star/only-action")), ["H-WF-02"], _allow_params(refs, ALL_TEXT())
     )
     assert tree.changed() == {} and outcomes[0].infra == []
+
+
+# -- pins on release branches bring the update bot in -------------------------------------------
+
+
+def _pins_and_bot(tmp_path, files, **extra):
+    refs = _refs_for(tmp_path / "refs", "some/action", f"{SHA}\trefs/tags/v1\n{SHA}\trefs/tags/v1.2.0\n")
+    files = {**_pin_files("some/action"), **files}
+    return plan(make(tmp_path, files), ["H-WF-02"], params("self-admin", refs, **extra))
+
+
+def test_pins_with_release_branches_plan_dependabot_blocks(tmp_path):
+    text = "version: 2\nupdates:\n- package-ecosystem: github-actions\n  directory: /\n"
+    tree, outcomes = _pins_and_bot(tmp_path, {".github/dependabot.yml": text}, release_branches=("v1-test",))
+    assert [o.id for o in outcomes] == ["H-WF-02", "H-DP-01"]
+    assert '  target-branch: "v1-test"\n' in tree.changed()[".github/dependabot.yml"][1]
+    assert any("planned with H-WF-02" in n for n in outcomes[1].notes)
+
+
+def test_pins_with_release_branches_under_renovate_report_the_uncovered_branches(tmp_path):
+    tree, outcomes = _pins_and_bot(
+        tmp_path, {"renovate.json": '{"baseBranchPatterns": ["main"]}'}, release_branches=("v1-test",)
+    )
+    assert [o.id for o in outcomes] == ["H-WF-02", "H-DP-01"]
+    assert ".github/dependabot.yml" not in tree.changed()
+    assert "renovate.json" not in tree.changed()
+    assert any("Renovate does not update v1-test" in m for m in outcomes[1].manual)
+    from repo_hardening.apply_files import drafts
+
+    body = drafts(outcomes, list(tree.changed()), "self-admin")["pr_body"]
+    assert "Renovate does not update v1-test" in body
+
+
+def test_pins_without_release_branches_leave_the_bot_alone(tmp_path):
+    _, outcomes = _pins_and_bot(tmp_path, {})
+    assert [o.id for o in outcomes] == ["H-WF-02"]
+
+
+def test_pins_on_a_release_branch_never_plan_the_bot(tmp_path):
+    _, outcomes = _pins_and_bot(tmp_path, {}, branch="v1-test", release_branches=("v1-test",))
+    assert [o.id for o in outcomes] == ["H-WF-02"]
+
+
+def test_requested_pins_bring_the_bot_through_the_command(fixture_repo, tmp_path):
+    repo = fixture_repo("weak")
+    summary = write_summary(tmp_path / "summary.json", repo, "self-admin")
+    data = json.loads(summary.read_text(encoding="utf-8"))
+    data["release_branches"] = ["v1-test"]
+    summary.write_text(json.dumps(data), encoding="utf-8")
+    refs = write_refs(tmp_path / "refs")
+    result, code = run(["--summary", str(summary), "--repo", str(repo), "--repository", "example/project",
+                        "--refs-dir", str(refs), "--measure", "H-WF-02", "--default-branch", "main"])  # fmt: skip
+    assert code == 0, result
+    assert [m["id"] for m in result["measures"]] == ["H-WF-02", "H-DP-01"]

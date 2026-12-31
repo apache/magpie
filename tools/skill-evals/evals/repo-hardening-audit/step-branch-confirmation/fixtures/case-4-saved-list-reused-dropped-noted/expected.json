@@ -11,5 +11,6 @@
   ],
   "default_branch_asked": false,
   "edits_project_files": false,
+  "passes_branches_confirmed": true,
   "next_action": "rerun-select-with-branches"
 }
