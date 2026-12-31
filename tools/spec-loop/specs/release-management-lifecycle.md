@@ -85,7 +85,13 @@ code lands.
   `skills/release-<alias>` symlinks): `release-prepare`
   (`mode: Drafting`) drafts the planning issue (Step 1; with the
   `upstream-issue` release-plan store it carries the `release-plan` block of
-  the RM's cut date and login, and is created in the version's milestone), the prep PR with
+  the RM's cut date and login, and is created in the version's milestone; with the private
+  `github-wiki` store, a separate confirmed item creates or updates
+  `release-plans/release-plan-<version>.md` through `vetted-op-tracker release-plan-put`,
+  read first with `release-plan-get`, its block built by `prepare plan-block`: a new plan
+  with no trackers, an existing one keeping its trackers and notes, the update guarded by
+  `--expected-block-hash`, nothing written when nothing changed, the cut date and the RM's
+  login asked when missing, never guessed, and a store refusal leaving a hand-back note), the prep PR with
   version bump / changelog / NOTICE / LICENSE (Step 2), and the
   post-release development-version bump PR (Step 14), never marking ready,
   merging, or closing; `release-keys-sync` (`mode: Drafting`) drafts the
@@ -171,6 +177,8 @@ code lands.
   The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
   a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
   The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
+  A command a rendered block gives for the user's own terminal (`repro-archive`, `maven-artifact-verify`) runs outside the sandbox, so it starts the installed `magpie-security-tools` plugin's copy (`uvx --from ~/.claude/magpie/security-tools/<tool> …`) and never the working copy the skills run inside the sandbox (`<framework>`) (#3709).
+  `rc-cut render --framework <path>` instead takes the RM's own checkout, and refuses the working copy, a path in `~/.cache` or `.apache-magpie`, or the unfilled `<framework>` placeholder.
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and
@@ -209,6 +217,8 @@ code lands.
   `prepare plan --opened-at` gets the same check before the empty-PR-set
   hand-off, so an impossible date, free text or a value with a newline exits
   `2` instead of reaching the planning-issue body (#2443).
+  `prepare plan-block` refuses an impossible date, a display name for a login,
+  or a malformed `--current`, naming the field and never echoing the value.
   `audit-report` normalises a planning-issue reference only when its repository component is not `.` or `..`, for full refs, issue URLs and bare `#N` refs resolved against `<upstream>` (#2867).
   `verify-rc jvm` classifies a POM `maven-artifact-verify` could not parse,
   which it reports as one status string with the reason in `detail`, as a

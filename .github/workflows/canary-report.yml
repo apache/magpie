@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Reports a failed canary of `main`. `main` gets no run per merge: `ci.yml`,
+# `rat.yml` and `zizmor.yml` run on it four times a day instead (see the
+# trigger comment in `ci.yml`), and nobody watches a scheduled run. When one of
+# those scheduled runs fails, this opens an issue, or comments on the one still
+# open, so the failure is seen and the merges since the last green canary get
+# looked at.
+#
+# It holds a token that can write issues, so it checks out and runs nothing:
+# it reads the finished run's name, URL and commit from the event, and only for
+# a scheduled run, which GitHub starts on the default branch. A run of any
+# other event skips the job without taking a runner.
+---
+name: "Canary report"
+
+"on":
+  workflow_run:  # zizmor: ignore[dangerous-triggers] -- scheduled runs of main only, no PR input; see header
+    workflows: ["CI", "rat", "GitHub Actions Security Analysis"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    name: Report a failed canary
+    if: >-
+      github.repository == 'apache/magpie' &&
+      github.event.workflow_run.event == 'schedule' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'),
+               github.event.workflow_run.conclusion)
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write  # open or comment on the canary issue
+    steps:
+      - name: Open or update the canary issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$RUN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::unexpected head SHA"; exit 1
+          fi
+          title="Scheduled CI failing on main"
+          body_file="$RUNNER_TEMP/canary.md"
+          {
+            echo "The scheduled \`$RUN_NAME\` run on \`main\` ended \`$CONCLUSION\` at commit $RUN_SHA."
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "The cause is among the pull requests merged since the last green scheduled run."
+            echo "Close this issue once a scheduled run passes again."
+          } > "$body_file"
+          existing=$(gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file "$body_file"
+            echo "Commented on #$existing"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body-file "$body_file"
+          fi

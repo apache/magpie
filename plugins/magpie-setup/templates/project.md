@@ -133,7 +133,7 @@ for ASF projects) is org-level — inherited from your organization's
 | Source control (VCS) | `github` (Git, default), or `svn` / `asf-svn` (Subversion) — see [Source control](#source-control); replaceable with another non-Git VCS | [`../../tools/github/source-control.md`](../../../tools/github/source-control.md), [`tools/asf-svn/source-control.md`](../../../tools/asf-svn/source-control.md), [`tools/vcs/`](../../../tools/vcs/) | `vcs_backend`, `upstream_repo`, `upstream_default_branch`; for `svn` also `svn_url`, `svn_repository_root`. On Subversion `security-issue-fix` shares a private patch and commits only once the team clears it, instead of opening a PR (see [`fix-workflow.md`](fix-workflow.md#subversion-projects)) |
 | Inbound email / drafts | `<one or more mail-source backends>` | [`../../tools/mail-source/contract.md`](../../../tools/mail-source/contract.md) (abstract) + per-backend adapter dirs (`tools/gmail/`, `tools/ponymail/`, `tools/mail-source/imap/`, `tools/mail-source/mbox/`, ...) | See [Mail sources](#mail-sources) below — declare each backend's role (primary / preferred-for-`<op>` / fallback / optional) and `mandatory` flag |
 | CVE allocation + record mgmt | *org-level* — inherited from `organizations/<org>/organization.md → cve_authority.tool`; for ASF: `vulnogram` ([`tools/cve-tool-vulnogram/`](../../../tools/cve-tool-vulnogram/)), for independent: `mitre-form` | — | override in [CVE authority](#cve-authority) only if this project differs from its org |
-| Security cross-ref | `osv` | [`../../tools/osv/`](../../../tools/osv/) | `security_cross_ref.tool`, `security_cross_ref.ecosystem` |
+| Security cross-ref | `osv` (default), `ghsa`, or `none` | [`../../tools/osv/`](../../../tools/osv/), [`../../tools/ghsa/`](../../../tools/ghsa/) | `security_cross_ref.tool`, `security_cross_ref.ecosystem` |
 | Project metadata (rosters / people / releases) | *org-level* — inherited from `organizations/<org>/organization.md → project_metadata.kind`; for ASF: `apache-projects` ([`tools/apache-projects/`](../../../tools/apache-projects/)), for independent: `none` | — | override in [Project metadata](#project-metadata) only if this project differs from its org |
 | Project chat | TODO: `slack`, `discord`, or `none` | [`../../tools/chat/`](../../../tools/chat/) (abstract) + adapter dirs (`tools/chat-slack/`, `tools/chat-discord/`) | `chat.kind`, `chat.channels`, `chat.guild_id` — see [Project chat](#project-chat) below; read-only, public channels only |
 | Release comms | TODO: the backend that carries release announcements — for ASF: `dev_list` / `announce_list` / `users_list`; for GitHub Releases leave blank | — | whichever release-comms keys the org default or per-project override declares |
@@ -466,12 +466,12 @@ here only if this project uses a different metadata source.
 
 ### Security cross-reference
 
-Vulnerability cross-referencing and alias lookup configuration (OSV.dev / NVD).
+Configure vulnerability cross-referencing and alias lookup with OSV.dev or the GitHub Advisory Database.
 Declare this project's default package ecosystem and tool adapter:
 
 ```yaml
 security_cross_ref:
-  # Tool adapter: osv (tools/osv/) | none
+  # Tool adapter: osv (tools/osv/) | ghsa (tools/ghsa/) | none
   tool: osv
   # Default package ecosystem for vulnerability queries (e.g. PyPI, Maven, npm, Go, crates.io)
   ecosystem: PyPI
@@ -581,6 +581,10 @@ records each one as a comment on a single dedicated **ledger issue** in
 `tracker.labels.rejections_ledger` value (default `rejections-ledger`)
 and **not** carrying the security-marker label.
 
+The same issue records CVE IDs kept for the next issue
+(`cve_authority.unused_ids: reuse`), under their own
+`<!-- unused-cve-v1 -->` marker, which the dashboard does not count.
+
 Adopters who want the *rejected without tracker* dashboard stat must:
 
 1. **Create the ledger issue** once in `tracker_repo` and label it
@@ -590,8 +594,8 @@ Adopters who want the *rejected without tracker* dashboard stat must:
 2. **Set the dashboard knob.** Point
    `security-tracker-stats.md → rejections_ledger_label` (or the
    `rejections_ledger_label:` key in the renderer's YAML overlay) at the
-   same label. Set it to `null` to disable the stat — then no ledger
-   issue is needed.
+   same label. Set it to `null` to disable the stat — then only
+   kept CVE IDs need the ledger issue.
 
 Each rejection comment carries a machine-parseable block
 (`<!-- rejection v1 -->` with `date:` / `reporter:` / `canned:` /

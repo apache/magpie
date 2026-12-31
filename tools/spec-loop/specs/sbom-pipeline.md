@@ -42,8 +42,9 @@ deterministic tool.
   `tools/vendor-neutrality-score` (`VENDOR_BACKED`, ❌ until two adapters
   ship), `docs/labels-and-capabilities.md` and the generated
   `.github/labeler.yml` rule.
+- Shipping adapter: `tools/sbom-pipeline-python/` (`python`).
 - Planned, not present: `tools/sbom-pipeline-<ecosystem>/` adapters
-  (maven, gradle, js, python, go, rust) and the `sbom-pipeline-integrate`
+  (maven, gradle, js, go, rust) and the `sbom-pipeline-integrate`
   and `sbom-pipeline-verify` skills.
 
 ## Behaviour & contract
@@ -109,8 +110,8 @@ uv run --project tools/vendor-neutrality-score vendor-neutrality-score --markdow
 
 ## Known gaps
 
-- **No adapter, tool or skill implements the contract yet.**
-  Every adapter and both consumer skills are `planned`.
+- **Only the Python adapter doc ships so far; no tool or skill implements the contract yet.**
+  The remaining adapters (`maven`, `gradle`, `js`, `go`, `rust`) and both consumer skills are `planned`.
   <!-- gap-closes-when: path-exists:tools/sbom-pipeline-maven -->
 - **Open questions in the contract are unresolved.**
   The source release's `purl` type, the supplier configuration key, and

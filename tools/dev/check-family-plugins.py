@@ -451,6 +451,8 @@ SECURITY_TOOLS = {
     # the `repo_health.hardening` config loader it reads first.
     "tools/repo-hardening": "repo_hardening",
     "tools/repo-health-config": "repo_health_config",
+    # The rules `issue-board-sync` plans by.
+    "tools/board-sync": "board_sync",
 }
 SECURITY_STATS_DASHBOARD_FILES = (
     "run.sh",
@@ -662,9 +664,10 @@ SUBSTRATE_PLUGINS: dict[str, dict] = {
                             }
                         ],
                     },
-                    # Claude Code's other shell tools; apart, since Grok reads this file too
+                    # Claude Code's other shell tools, and Grok's `monitor`, which Grok does not
+                    # map from `Monitor`; apart from `Bash`, since Grok reads this file too
                     {
-                        "matcher": "Monitor|PowerShell",
+                        "matcher": "Monitor|PowerShell|monitor",
                         "hooks": [
                             {
                                 "type": "command",

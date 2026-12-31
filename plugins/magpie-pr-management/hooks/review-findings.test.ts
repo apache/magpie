@@ -63,6 +63,7 @@ import {
   updateAndSyncReviewFindingsState,
   updateFindingInState,
   updateSelectedIndexInState,
+  UNSAVED_DECISIONS,
 } from './review-findings.js';
 import type { ReviewFinding, ReviewFindingsState } from './types.js';
 
@@ -2222,7 +2223,7 @@ End of observations.
       assertStrictEqual(state?.findings[2]?.action, 'accept');
     });
 
-    test('disposition cleans up orphaned curated files when findings become empty', async () => {
+    test('disposition leaves curated files alone when findings become empty', async () => {
       const test$ = createMockEngine({
         session: {
           root: async () => '/work/repo',
@@ -2242,14 +2243,11 @@ End of observations.
       const state = await getReviewFindingsState(test$);
       assertStrictEqual(state, null);
 
-      // Verify orphaned sidecars were marked as invalidated on disk
+      // `render` refuses them by their source hash
       const jsonContent = await test$.fs.read('/work/repo/saved/findings-empty.json.curated.json');
-      const parsed = JSON.parse(jsonContent);
-      assertStrictEqual(parsed.invalidated, true);
-      assertStrictEqual(parsed.findings.length, 0);
-
+      assertStrictEqual(jsonContent, '[{"file":"old.py"}]');
       const keepContent = await test$.fs.read('/work/repo/saved/findings-empty.json.curated.keep');
-      assertStrictEqual(keepContent, 'INVALIDATED');
+      assertStrictEqual(keepContent, '1');
     });
 
     test('strict token validation rejects letters and decouples gN in keep and drop commands', async () => {
@@ -2507,7 +2505,7 @@ End of observations.
       assert(!test$.fs._files.has('/work/nonexistent/findings.json.curated.keep'));
     });
 
-    test('handleBashToolCall re-syncs curated sidecars on disposition re-run after edit', async () => {
+    test('a disposition re-run after an edit writes no sidecar, the next choice does', async () => {
       const test$ = createMockEngine({
         session: {
           root: async () => '/work/repo',
@@ -2537,7 +2535,7 @@ End of observations.
 
       // 3. Maintainer edits raw findings file (e.g. via [E]dit) and re-runs disposition
       const editedSource = JSON.stringify([
-        { file: 'app.py', line: 10, severity: 'minor', explanation: 'Rewritten note 1' },
+        { file: 'app.py', line: 10, severity: 'minor', explanation: 'Initial note 1' },
         { file: 'app.py', line: 20, severity: 'minor', explanation: 'Rewritten note 2' },
       ]);
       test$.fs._files.set('/work/repo/saved/findings-run.json', editedSource);
@@ -2548,14 +2546,45 @@ End of observations.
         () => {}
       );
 
-      // Verify sidecars on disk were re-synced with editedSource's new hash and curation preserved
+      // The sidecar keeps the old hash, which `render` refuses; the pane keeps the choice and says so
+      curatedOnDisk = JSON.parse(await test$.fs.read('/work/repo/saved/findings-run.json.curated.json'));
+      assertStrictEqual(curatedOnDisk.source_sha256, computeFindingsHash(initialSource));
+      const state = await getReviewFindingsState(test$);
+      assertStrictEqual(state?.findings[0]?.action, 'skip');
+      assertStrictEqual(state?.syncError, UNSAVED_DECISIONS);
+      const status = await handleFindingsCommand(test$, { args: 'status' });
+      assert(status.text.includes(UNSAVED_DECISIONS));
+
+      // Any choice saves them all for the edited file
+      await handleFindingsCommand(test$, { args: 'drop 1' });
+      assertStrictEqual((await getReviewFindingsState(test$))?.syncError, null);
+      assertStrictEqual(await test$.fs.read('/work/repo/saved/findings-run.json.curated.keep'), '2');
       curatedOnDisk = JSON.parse(await test$.fs.read('/work/repo/saved/findings-run.json.curated.json'));
       assertStrictEqual(curatedOnDisk.pr, 100);
       assertStrictEqual(curatedOnDisk.source_sha256, computeFindingsHash(editedSource));
       assertStrictEqual(curatedOnDisk.findings.length, 2);
     });
 
-    test('handleBashToolCall invalidates curated sidecars on PR mismatch when path is reused', async () => {
+    test('disposition says when saved decisions differ from the ones shown', async () => {
+      const test$ = createMockEngine({ session: { root: async () => '/work/repo', cwd: async () => '/work/repo' } });
+      const path = '/work/repo/saved/findings-again.json';
+      test$.fs._files.set(path, JSON.stringify([{ file: 'a.py', line: 5, severity: 'minor', explanation: 'A' }]));
+      const rerun = async () => {
+        const command = `uv run pr-management code-review disposition --findings ${path} --pr 100`;
+        await handleBashToolCall(test$, { command }, () => {});
+        return (await getReviewFindingsState(test$))?.syncError ?? null;
+      };
+      assertStrictEqual(await rerun(), null);
+      await handleFindingsCommand(test$, { args: 'drop 1' });
+      assertStrictEqual(await rerun(), null);
+
+      // A new session shows every finding accepted; the sidecar on disk still drops one
+      await setReviewFindingsState(test$, null);
+      assertStrictEqual(await rerun(), UNSAVED_DECISIONS);
+      assertStrictEqual(await test$.fs.read(`${path}.curated.keep`), 'NONE');
+    });
+
+    test('disposition leaves the sidecars of another PR alone when the path is reused', async () => {
       const test$ = createMockEngine({
         session: {
           root: async () => '/work/repo',
@@ -2581,13 +2610,14 @@ End of observations.
         () => {}
       );
 
-      // Existing sidecar on disk must be marked as invalidated
+      // `render` refuses them by their PR number
       const jsonContent = await test$.fs.read('/work/repo/saved/findings-shared.json.curated.json');
       const parsed = JSON.parse(jsonContent);
-      assertStrictEqual(parsed.invalidated, true);
+      assertStrictEqual(parsed.pr, 100);
+      assertStrictEqual(parsed.invalidated, undefined);
 
       const keepContent = await test$.fs.read('/work/repo/saved/findings-shared.json.curated.keep');
-      assertStrictEqual(keepContent, 'INVALIDATED');
+      assertStrictEqual(keepContent, '1');
     });
 
     test('syncCuratedStateToDisk refuses to write sidecars when source file does not exist', async () => {
