@@ -272,6 +272,7 @@ to input.
 | `contributor-activity-sweep` | Single-contributor activity card | 10K–40K | Activity volume in the configured window | Not measured |
 | `contributor-sentiment` | Full sentiment gate report | 20K–80K | Number of threads and signals sampled | Not measured |
 | `contributor-nomination` | Nomination evidence brief, per candidate | 20K–70K | Contributor activity breadth read, plus the conversations on up to 50 authored items, 50 comment threads and 20 reviews for the automated-contribution discount, and any project expectation documents; several candidates multiply it, and the `[DISCUSS]` email step adds `discuss.md` (~2K) once per run | Not measured |
+| `repo-hardening-audit` | One repository: the default branch and each confirmed live release branch | 25K–90K | Estimated. The step pages that run (cloud, release branches, under `asf` the allowlist report) and the printed summary; the saved reads and each branch's workflow files stay in files the tools read. Each live candidate shown and each allowlist comment drafted adds a little | Not measured |
 
 **Illustrative planning assumption, not a measured average:** assuming 10K-30K
 tokens per item and 50 items per week gives 500K-1.5M tokens/week. The measured
@@ -324,6 +325,7 @@ source files in addition to the issue or report.
 | `release-backport-sync` | One milestone sync into a release test branch (about 10 picks) | 30K–120K | Estimated. Reads the milestone's PR list and the branch log (kept in files; the `candidates` helper does the matching), then one vetted call per pick, the checks, the PR body and the fast-forward. Scales with the number of picks and with conflicts redone by hand. Not yet measured. | Not measured |
 | `security-model-update` | One update cycle | 40K–200K | Dominated by the corpus: closed trackers with discussion, the reporter threads, and the model itself. Scales with the window, not the diff | Not measured |
 | `security-model-prepare` | First model for one project | 150K–600K+ | The deep surface pass over in-scope entry points is the cost, and it is meant to be — a model written from the README alone is a summary of marketing copy. Budget it as a project, not an invocation | Not measured |
+| `repo-hardening-apply` | File recipes for one audit summary, one pull request per branch | 20K–80K | Estimated. Each diff is shown in full: once for the default branch, and once per release branch whose pins change, so the cost scales with the branches and workflows changed; the settings, cloud and publish steps add their own drafts | Not measured |
 
 **Unvalidated planning assumptions for Agentic Drafting:** 15K-25K tokens
 for reporter replies and 50K-100K tokens for code-producing invocations
