@@ -23,6 +23,15 @@
 # each `backport-to-vX-Y-test` label. A push with no pull request, or one with
 # no such label, backports nothing.
 #
+# A Dependabot security update needs no label. Dependabot opens those against
+# the default branch only, so this backports each one to every release line that
+# `.github/dependabot.yml` has a `target-branch` entry for. Dependabot does not
+# mark them, but their branch name tells: every version update here is grouped,
+# and a grouped branch ends in a ten-digit hash (`pi-package-34d9929d12`), while
+# a security update's ends in the new version (`ws-8.23.4`) or starts with
+# `multi-`. Keep every `dependabot.yml` entry grouped under `*`, and grouped
+# security updates off, or this can no longer tell them apart.
+#
 # The standard way to backport is the milestone and the `release-backport-sync`
 # skill, which brings a whole milestone to the branch in one pull request; this
 # label is the exception, for a change that cannot wait for the next sync.
@@ -40,7 +49,7 @@ permissions: {}
 
 jobs:
   find-targets:
-    name: Read the backport labels
+    name: Find the backport targets
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -49,7 +58,7 @@ jobs:
     outputs:
       targets: ${{ steps.labels.outputs.targets }}
     steps:
-      - name: Read the merged pull request's labels
+      - name: Read the merged pull request
         id: labels
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,11 +66,22 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          labels=$(gh api "repos/$REPO/commits/$SHA/pulls" \
-            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first | .labels // [] | .[].name')
-          targets=$(grep -E '^backport-to-v[0-9]+-[0-9]+-test$' <<< "$labels" \
-            | sed 's/^backport-to-//' | jq -R -s -c 'split("\n") | map(select(length > 0))' || true)
-          targets=${targets:-[]}
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | first // {}')
+          branches=$(jq -r '.labels // [] | .[].name' <<< "$pr" \
+            | sed -n -E 's/^backport-to-(v[0-9]+-[0-9]+-test)$/\1/p')
+          author=$(jq -r '.user.login // ""' <<< "$pr")
+          head=$(jq -r '.head.ref // ""' <<< "$pr")
+          grouped='-[0-9a-f]{10}$'
+          if [[ "$author" == 'dependabot[bot]' ]] \
+            && [[ "$head" == */multi-* || ! "$head" =~ $grouped ]]; then
+            echo "A Dependabot security update: backported to every release line." >> "$GITHUB_STEP_SUMMARY"
+            config=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$REPO/contents/.github/dependabot.yml?ref=$SHA")
+            lines=$(sed -n -E 's/^ *target-branch: *"?(v[0-9]+-[0-9]+-test)"? *$/\1/p' <<< "$config")
+            branches=$(printf '%s\n%s\n' "$branches" "$lines")
+          fi
+          targets=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | unique' <<< "$branches")
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
           echo "Backport targets of $SHA: $targets" >> "$GITHUB_STEP_SUMMARY"
 

@@ -620,7 +620,8 @@ trustworthy as it grows.
   `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`; otherwise it posts that
   status directly.
   `automatic-backport.yml` runs on each push to `main` and calls `backport-commit.yml`
-  once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`);
+  once per `backport-to-vX-Y-test` label of the merged PR (no `pull_request_target`),
+  and for a Dependabot security update, which needs no label, once per `target-branch` in `dependabot.yml`;
   `backport-commit.yml`, also run by hand from the Actions tab,
   cherry-picks the commit with `-x` onto a branch from the target's tip, commits it signed
   through `gh-signed-commit.py` (copied out of the tree before the pick; it keeps file modes and symlinks,

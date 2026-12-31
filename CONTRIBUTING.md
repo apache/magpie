@@ -1129,6 +1129,11 @@ integration branch and a `vX-Y-stable` release branch (see
    with the commit SHA and the target branch.
    When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.
 
+Dependabot opens its security updates against `main` only.
+When one merges, `automatic-backport.yml` backports it without a label to every `vX-Y-test` branch
+that [`dependabot.yml`](.github/dependabot.yml) names as a `target-branch`.
+Dependabot never targets a `vX-Y-stable` branch: those only move by promotion.
+
 ### Stacking dependent pull requests
 
 The rule the agent instructions in [`AGENTS.md`](AGENTS.md#commit-and-pr-conventions) point to before one change is split into several PRs that build on each other.

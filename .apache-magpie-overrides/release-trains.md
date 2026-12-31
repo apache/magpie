@@ -35,6 +35,8 @@ release branch opens, or a security-team member joins / rotates off.
   The line is promoted by fast-forward onto `v0-9-stable`.
   Dependabot proposes patch-version updates to it directly, from the `target-branch` entries in
   [`dependabot.yml`](../.github/dependabot.yml): add such entries when a line is cut, remove them at its end-of-life.
+  The same entries make `automatic-backport.yml` backport each Dependabot security update merged to `main`.
+  `vX-Y-stable` branches get no Dependabot entries.
   New security fixes land on `main` first and default to a backport here.
 - **`v0-9-stable`** — what the `0.9.x` releases are tagged from (`<version>-rcN`, then `<version>`), cut from `main` on 2026-12-21.
   It only moves by a promotion PR from `v0-9-test`, approved by a PMC member other than the Release Manager.

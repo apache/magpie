@@ -121,8 +121,11 @@ updates:
   # its own entries here: add them when the line is cut, remove them when it
   # reaches end-of-life.
   # These are version updates. Dependabot alerts and security updates cover
-  # `main` only: backport a security bump with the `backport-to-vX-Y-test`
-  # label.
+  # `main` only, and `automatic-backport.yml` backports each merged security
+  # update to every `target-branch` named here. It tells them from version
+  # updates by the branch name, so keep every entry grouped under `*`.
+  # Never add an entry for a `vX-Y-stable` branch: it only moves by promotion
+  # from its `vX-Y-test`.
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "v0-9-test"
