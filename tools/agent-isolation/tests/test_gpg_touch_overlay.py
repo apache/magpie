@@ -44,6 +44,15 @@ from pathlib import Path
 
 import pytest
 
+# One xdist worker runs this whole module, one test at a time. Its watchers
+# look for signers across the whole machine (`pgrep`), so a look-alike
+# signer that a test on another worker started is one these tests see:
+# with several workers on several cores, a watch never ended, a record was
+# not cleaned up, a "no signer running" check found one. `--dist loadgroup`
+# (this project's `addopts`) honours the group; the other modules still
+# spread over every worker.
+pytestmark = pytest.mark.xdist_group("host-wide-signers")
+
 SCRIPT = Path(__file__).parent.parent / "gpg-touch-overlay.sh"
 
 # The card is never asked: a gpg that is not there makes the touch policy

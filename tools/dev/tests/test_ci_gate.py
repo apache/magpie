@@ -91,7 +91,7 @@ def _expression(value: str, require_wrapper: bool = False) -> str:
 def _assert_dependencies(job: str) -> None:
     needs = [token for token in _tokens(_field(job, "needs"), sequence=True) if token != "-"]
     assert set(needs) == set(_NEEDS)
-    assert _expression(_field(job, "if")) == "always()"
+    assert _expression(_field(job, "if")) == "!cancelled()"
 
 
 def _unusable_bash(reason: str) -> NoReturn:
@@ -240,12 +240,11 @@ def test_called_workflows_take_the_changes_selection(workflow: str, job: str, ou
 @pytest.mark.parametrize(
     ("needs", "condition"),
     [
-        ("[changes, prek, tests, codeql]", "always()"),
-        ("[changes, prek, tests, codeql]  # comment", "always()"),
-        ("['changes', 'prek', 'tests', 'codeql']", "always()"),
-        ("\n      - changes\n      - prek\n      - tests\n      - codeql", "always()"),
-        ("[changes, prek, tests, codeql]", "${{ always() }}"),
-        ("[changes, prek, tests, codeql]", "'${{ always() }}'  # comment"),
+        ("[changes, prek, tests, codeql]", "${{ !cancelled() }}"),
+        ("[changes, prek, tests, codeql]  # comment", "${{ !cancelled() }}"),
+        ("['changes', 'prek', 'tests', 'codeql']", "${{ !cancelled() }}"),
+        ("\n      - changes\n      - prek\n      - tests\n      - codeql", "${{ !cancelled() }}"),
+        ("[changes, prek, tests, codeql]", "'${{ !cancelled() }}'  # comment"),
     ],
 )
 def test_equivalent_dependency_declarations(needs: str, condition: str) -> None:
@@ -255,11 +254,14 @@ def test_equivalent_dependency_declarations(needs: str, condition: str) -> None:
 @pytest.mark.parametrize(
     ("needs", "condition"),
     [
-        ("[prek, tests, codeql]", "always()"),
-        ("[changes, prek, tests]", "always()"),
+        ("[prek, tests, codeql]", "${{ !cancelled() }}"),
+        ("[changes, prek, tests]", "${{ !cancelled() }}"),
         ("[changes, prek, tests, codeql]", "success()"),
-        ("[changes, prek, tests, codeql]", "al ways()"),
-        ("[changes, prek, tests, codeql, other]", "always()"),
+        # `always()` runs the gate in a cancelled run, which then holds the
+        # concurrency group and stalls the pull request's next run.
+        ("[changes, prek, tests, codeql]", "always()"),
+        ("[changes, prek, tests, codeql]", "${{ ! cancelled() }}"),
+        ("[changes, prek, tests, codeql, other]", "${{ !cancelled() }}"),
     ],
 )
 def test_incorrect_dependency_declarations_are_rejected(needs: str, condition: str) -> None:
