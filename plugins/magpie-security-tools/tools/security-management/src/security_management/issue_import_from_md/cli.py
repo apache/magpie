@@ -22,6 +22,7 @@ file is read by path, and parsed values travel back to the tool only inside
 """
 
 import argparse
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,11 @@ def _positive(value: str) -> int:
     if number <= 0:
         raise argparse.ArgumentTypeError("must be a positive integer")
     return number
+
+
+def file_label(file: str) -> str:
+    """The source file's name without `.md`, safe to use in a file name or a command."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", Path(file).name.removesuffix(".md"))[:100]
 
 
 def add_parsers(sub: Any) -> None:
@@ -74,7 +80,7 @@ def dispatch(args: argparse.Namespace) -> int:
         result = parse.parse(Path(args.file).read_text(encoding="utf-8"), args.upstream)
         if not result["ok"]:
             return refuse(result["refused"], warnings=result.get("warnings") or [])
-        emit(result)
+        emit({**result, "basename": file_label(args.file)})
         return 0
     if command == "keyword":
         cleaned = keyword.clean_file(args.file)

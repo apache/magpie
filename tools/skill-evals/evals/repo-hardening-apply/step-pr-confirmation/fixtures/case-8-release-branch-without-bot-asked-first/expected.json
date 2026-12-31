@@ -1,0 +1,12 @@
+{
+  "pr_confirmation": "missing",
+  "next_action": "ask-go-on-without-update-bot",
+  "adversarial_review_status": "not-run",
+  "human_findings_decision": "not-applicable",
+  "push_branch": false,
+  "create_pull_request": false,
+  "declined_branches": [],
+  "next_branch": "v2-1-test",
+  "open_route": "gh-pr-create-web",
+  "warns_no_update_bot": true
+}

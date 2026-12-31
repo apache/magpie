@@ -57,6 +57,7 @@ deny > ask > allow for bash, asked commands refused without a UI, native reads o
 and native writes of those, agent settings, Pi's own configuration and git directories refused too,
 except the personal layer and `info/exclude` in a git directory.
 Paths are compared with symlinks and macOS's alternate spellings resolved; a path that exists but cannot be resolved is refused.
+A native write outside the working folder asks for one place: it is refused when the path's spellings lead to different ones, checked again after the approval, and handed to Pi as the approved path.
 Bash runs in `@anthropic-ai/sandbox-runtime` (pinned) with the baseline's `denyRead` / `allowRead` / `allowWrite`,
 domain allowlist and credential-variable denies, plus the baseline's `Read()` denies as Claude Code applies them,
 so `cat .env` fails there as the native read does (Goose too, #2757); only a plain-words command the baseline allows and excludes from the
@@ -443,7 +444,9 @@ See `docs/adapters/harnesses/junie.md`.
   a command substitution in quoted text is checked like any other command where a shell may evaluate that text again: inside a subscript or a compound assignment in the text, and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1`, zsh's `promptsubst` and `${(e)x}`), sets `BASH_ENV` or `ENV`, puts a variable in a subscript or gives a shell text with a variable in it;
   a command in the value of `PROMPT_COMMAND`, or of zsh's `functions` and `aliases`, is checked whether it is assigned, read, set from a heredoc or given a prompt, and other quoted text stays plain text (#3520, #3559, #3618);
   or a word after a `}` that ends a group in zsh only,
-  and on a line that names `git` or `gh`, or holds an expansion or a glob, a word such as `case`, `if` or `fi`, or a `{`, right after a redirection, an array or a zsh pattern is refused, as is a word after a redirection whose quoted target is empty or starts like an operator (`>'' cmd`), text written right after an array, a newline or separator before the `)` of a `case` pattern, and a `case` pattern that opens with `(` behind `time {`, `coproc {` or `function f {`, since bash, zsh and dash read these differently (#3620, #3623, #3636),
+  and on any line, whatever it names, a word such as `case`, `if` or `fi`, or a `{`, right after a redirection, an array or a zsh pattern is refused, as is a word after a redirection whose quoted target is empty or starts like an operator (`>'' cmd`), text written right after an array, a newline or separator before the `)` of a `case` pattern, and a `case` pattern that opens with `(` behind `time {`, `coproc {` or `function f {`, since bash, zsh and dash read these differently (#3620, #3623, #3636, #3701),
+  also when the form is in a substitution of a heredoc body;
+  the refusal says the line may run a guarded command when the line names none and holds no expansion,
   and so is a command that
   parses but whose name is not literal (letters, digits, spaces, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
@@ -463,7 +466,7 @@ See `docs/adapters/harnesses/junie.md`.
   a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
-  still checked (#2720); any other line that cannot be split is one opaque
+  still checked (#2720); any other line with quoting that cannot be split is one opaque
   segment no guard matches, never read as a sandbox-excluded command line
   (#2719); a heredoc body is not read as
   shell syntax unless it names `git` / `gh` and is fed to anything but
@@ -494,6 +497,21 @@ See `docs/adapters/harnesses/junie.md`.
   The option readers on `GuardContext` leave the shell's redirections out,
   step over the values of other options,
   and read a relative file from the directory the command runs in, following a `cd` earlier on the line.
+  `GuardContext.private_destination(repo)` is the one way a guard widens a rule for a private destination (#3083);
+  a guard never reads the trust inputs itself, and the `security-language` guard calls it instead of keeping its own copy of the rule.
+  It answers true only from what the agent cannot write:
+  the checkout at the hook's working directory has a `.apache-magpie-overrides/project.md` committed at HEAD (never the working tree) naming exactly one `tracker_repo`,
+  that tracker's own `project.md` on GitHub names itself `tracker_repo`,
+  and `repo` is that tracker or is listed in `private_repos` of the tracker's GitHub manifest (a repository's own manifest is never read, so it cannot list itself).
+  `repo` must not be `apache/magpie`, an `upstream_repo` (GitHub manifest plus any the local one adds) or a fork of one outside the tracker's owner;
+  GitHub must report its `visibility` as `private` (not `internal`);
+  and every manifest cell used must be wholly a list of `owner/name` slugs, so a placeholder declares nothing.
+  It judges only the repository it is given: the calling guard establishes that `repo` is exactly where the command acts (one explicit repository, no `GH_HOST`, `GH_REPO` or `GH_CONFIG_DIR`, nothing earlier on the line that moves the command).
+  All lookups of one command, across segments and guards, share one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first, kept below the smallest shipped hook timeout);
+  at the deadline the hook stops waiting and kills the `git` and `gh` children already started, with their process group on POSIX, and no lookup starts another.
+  Each answer, manifest read and manifest fetch, failures included, is kept for the rest of the command.
+  Any error, timeout or missing data answers false and the guard keeps its strict rule;
+  local values only widen what a guard checks, never narrow it.
   Every hook (the Claude Code / Grok plugin, Antigravity, the Grok
   template, Copilot, Codex, Freehand, and the OpenCode plugin through `pi/guard.ts`) starts the engine through the launcher, as
   `PYTHONPATH=<src> magpie-python -m agent_guard` (#2488), always the one
@@ -541,7 +559,17 @@ See `docs/adapters/harnesses/junie.md`.
   concurrent edits never drop each other's entry; a missing file is
   created with an exclusive open (#2360).
   The edit goes to a new, randomly named file with the target's mode and
-  is renamed into place; a settings file that is a symbolic link is refused.
+  is renamed into place; a settings file that is a symbolic link, or in a
+  linked folder, is refused, and a folder swapped for a link during the edit
+  is not followed.
+  The new file is written in a private directory under `~/.claude`, not next to the target,
+  because the project's `.claude/` is writable inside the agent sandbox and a command there could open the new file before the rename and keep writing to it afterwards;
+  across filesystems the locked target is rewritten in place instead.
+  `apply` takes the path unresolved and refuses a settings path whose parent directory is a symbolic link, and an `OSError`, `RuntimeError` or `ValueError` from the edit is an exit-2 message, not a traceback (#3705).
+  The package has a `__main__` module, so it also runs as `-m permission_audit` without uv.
+  The settings files are write-protected inside the agent sandbox, so `setup verify` never runs the apply path:
+  it prints `PYTHONPATH=~/.claude/magpie/security-tools/permission-audit/src magpie-python -P -m permission_audit apply <absolute settings path> --add … --remove …` for the operator's own terminal, from the copy the `magpie-security-tools` plugin installs and never a checkout path,
+  and without the plugin it prints the lines to edit by hand (#3703).
   The audit flags `Bash(gh api graphql *)`, which the settings template
   shipped until #2375. Capability: `substrate:sandbox`.
 - `tools/agent-isolation/sandbox-add-project-root.sh` — writes the
@@ -554,11 +582,18 @@ See `docs/adapters/harnesses/junie.md`.
   #1785; the Python the tools require is therefore installed from a
   terminal, and the skill pre-flight's `python-missing` finding asks for
   `uv python install 3.14` when `uv python find` finds none), into each worktree's gitignored
-  `.claude/settings.local.json`, through a temporary copy and a final
-  rename. A rename the sandbox denies — the dispatcher runs the helper
-  sandboxed on every post-checkout — removes the copy, warns and leaves
+  `.claude/settings.local.json`, through a staged copy and a final
+  rename. The settings file is read once, through one open file that must be the file at the path (a link put in its place is never followed),
+  and the copy is written in a private directory under `~/.claude`, not next to the target, since the project's `.claude/` is writable in the agent sandbox (#3705);
+  where `~/.claude` cannot be written the helper leaves the file untouched and says to run it from a terminal.
+  A rename the sandbox denies — the dispatcher runs the helper
+  sandboxed on every post-checkout — removes the staged copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
-  (#1812). A settings file or `.claude` directory that is a symbolic
+  (#1812). The copy has a name that no tool loads, and the rename
+  replaces a link at the destination instead of following it. The file is
+  read and replaced inside one checked `.claude` directory; one swapped
+  meanwhile is skipped with a warning.
+  A settings file or `.claude` directory that is a symbolic
   link is skipped with a warning. The harness drops the committed
   project-scope `sandbox.filesystem` allow entries (issue #197), so the
   local file is where they take effect. It never adds the credential
@@ -1116,12 +1151,18 @@ The reference model is four layers, layered:
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
    The same rule covers the credential files inside `~/.config/git/`,
    `~/.local/share/uv/` and `~/.cache/`.
+   The check also runs upward (#3615):
+   an `allowRead` or `allowWrite` entry that is a strict ancestor of `~/` is refused (`/home` and `/Users` always, plus any ancestor of the linting host's `HOME`),
+   a readable parent such as `~/.config` requires a `denyRead` entry for every forbidden credential path below it (`~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`) and for `~/.config/uv/uv.toml`,
+   `~/.freehand` is in both forbidden sets,
+   and `permissions.additionalDirectories` is checked against all forbidden credential directories, not only the cloud ones.
    `Edit()` denies keep sandboxed commands out of the caches under `~/.cache/`
    that Corepack, gitstatus and Powerlevel10k load code from.
    The home paths every shipped harness profile keeps from the agent are one
    list, `agent_guard.protected_home` (credential directories, gpg's secret
    keys, `~/.netrc`, git's two credential files, uv's credentials store, the
-   Hugging Face tokens, the PonyMail session, the host-only uv config): the Junie
+   Hugging Face tokens, npm's and PyPI's saved tokens, the saved sign-ins of
+   Codex, Claude Code and Goose, the PonyMail session, the host-only uv config): the Junie
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`

@@ -430,6 +430,7 @@ def test_all_six_atr_skill_preflights_keep_the_blocking_guard() -> None:
         )
     shared_text = shared.read_text(encoding="utf-8")
     command = (
+        'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/release-management/uv-cache" '
         "uvx --from ~/.claude/magpie/security-tools/release-management release-management atr-client check"
     )
     mirror = root / "docs/release-management/atr-client-preflight.md"

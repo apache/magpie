@@ -20,7 +20,9 @@
 folds oldest first and then its rollup entry, 4 the `duplicate` label, 5 the
 close (`not planned`: GitHub's duplicate reason is not exposed on every `gh`),
 6 the kept side's CVE JSON (and `push_update` with no state transition when
-it has a CVE), 7 the governance-gated retraction of the dropped side's CVE.
+it has a CVE), 7 the dropped side's CVE ID: kept for the next issue
+(`unused_action: keep`, with the `shared.unused_cve` fields in `keep_cve`) or
+the governance-gated retraction.
 A plan with an open blocker is refused, and the close re-checks the sides:
 the kept tracker stays open.
 """
@@ -29,8 +31,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from security_management.issue_deduplicate.gate import DUPLICATE
-from security_management.issue_deduplicate.render import labels
-from security_management.shared import cve_json, selectors
+from security_management.issue_deduplicate.render import keeps, labels
+from security_management.shared import cve_json, selectors, unused_cve
 from security_management.shared.rollup import one_line
 from security_management.shell import dq, w
 
@@ -38,6 +40,28 @@ CALLER = "--caller security-issue-deduplicate"
 TRACKER_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-tracker {CALLER}"
 READ_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read {CALLER}"
 WRITE_OP = f"~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op {CALLER}"
+
+
+def keep_unused(data: Mapping[str, Any], workspace: object) -> dict[str, Any]:
+    """The writes that take the dropped side's CVE ID off its tracker and record it as kept."""
+    given = data.get("keep_cve")
+    if not isinstance(given, Mapping):
+        return {"ok": False, "refused": "keep_cve is required: state, shared, ledger, unused_ids, date"}
+    if one_line(data.get("retract_cve")).upper() == one_line(data.get("cve_id")).upper():
+        return {"ok": False, "refused": "cve_id and retract_cve are the same: the kept tracker still uses it"}
+    return unused_cve.keep_plan(
+        {
+            **given,
+            "cve_id": data.get("retract_cve"),
+            "tracker": data["tracker"],
+            "platform": data.get("platform"),
+            "issue_url": data["drop"].get("url"),
+            "number": data["drop"]["number"],
+            "labels": data["drop"].get("labels"),
+            "workspace": workspace,
+            "caller": CALLER.removeprefix("--caller "),
+        }
+    )
 
 
 def plan(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -155,16 +179,29 @@ def plan(data: Mapping[str, Any]) -> dict[str, Any]:
             )
     if 7 in chosen:
         if not retract or not cve_id:
-            return {"ok": False, "refused": "item 7 retracts the dropped side's CVE and needs both CVE IDs"}
+            return {"ok": False, "refused": "item 7 is about the dropped side's CVE and needs both CVE IDs"}
         if retract == cve_id:
-            return {"ok": False, "refused": f"item 7 would retract {cve_id}, the kept tracker's CVE"}
-        steps.append(
-            {
-                "item": 7,
-                "command": f'the CVE tool\'s retract({retract}, "merged into {cve_id} per {tracker}#{keep} on {one_line(data.get("date"))}")',
-                "gate": "governance.cve_allocation_gate: confirm the user holds it before firing",
-            }
-        )
+            return {"ok": False, "refused": f"item 7 would give up {cve_id}, the kept tracker's CVE"}
+        if keeps(data):
+            kept = keep_unused(data, data.get("workspace"))
+            if kept["ok"] is False:
+                return kept
+            steps.append(
+                {
+                    "item": 7,
+                    "files": kept["files"],
+                    "commands": kept["commands"],
+                    "on_failure": kept["on_failure"],
+                }
+            )
+        else:
+            steps.append(
+                {
+                    "item": 7,
+                    "command": f'the CVE tool\'s retract({retract}, "merged into {cve_id} per {tracker}#{keep} on {one_line(data.get("date"))}")',
+                    "gate": "governance.cve_allocation_gate: confirm the user holds it before firing",
+                }
+            )
     if platform == "local-files" and steps:
         steps.append(
             {"item": None, "command": f"{READ_OP} tracker-pending", "then": "propose tracker-publish"}
