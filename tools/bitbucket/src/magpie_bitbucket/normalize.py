@@ -1076,12 +1076,21 @@ def _review_verdicts(kind: str, raw: dict[str, Any]) -> list[dict[str, Any]]:
         for item in (values if isinstance(values, list) else [])
         if isinstance(item, dict) and (event := read_event(item)) is not None
     ]
-    events.sort(key=lambda event: event["date"] or "")
+    events.sort(key=lambda event: _event_time(event["date"]))
 
     verdicts: list[dict[str, Any]] = []
     for event in events:
         if event["kind"] == "approval_removed":
-            verdicts = [verdict for verdict in verdicts if verdict["author"] != event["author"]]
+            # A withdrawn approval takes back that author's approvals only: an
+            # earlier change request stays in the history, and an event with no
+            # author withdraws nothing it cannot tie to someone.
+            author = event["author"]
+            if author is not None:
+                verdicts = [
+                    verdict
+                    for verdict in verdicts
+                    if not (verdict["author"] == author and verdict["kind"] == "approval")
+                ]
             continue
         verdict_kind = _VERDICT_KINDS.get(event["kind"])
         if verdict_kind is None:
@@ -1101,6 +1110,21 @@ def _review_verdicts(kind: str, raw: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return verdicts
+
+
+def _event_time(value: str | None) -> datetime:
+    """Order review events by the instant they happened, whatever offset they carry.
+
+    A missing or unreadable date sorts first, so it never reads as the latest.
+    """
+    if value:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            pass
+        else:
+            return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+    return datetime.min.replace(tzinfo=UTC)
 
 
 def _current_review_signals(

@@ -98,6 +98,34 @@ def test_a_changed_verdict_keeps_its_history(kind: str) -> None:
     assert _entries(result)[1:] == [("change-request", "Bob"), ("approval", "Bob")]
 
 
+def test_a_withdrawn_approval_keeps_an_earlier_change_request(kind: str) -> None:
+    result = _discussion(kind, ("change-request", "Bob", 3), ("approval", "Bob", 4), ("withdrawn", "Bob", 5))
+
+    assert _entries(result)[1:] == [("change-request", "Bob")]
+
+
+def test_a_withdrawal_without_an_author_removes_nothing() -> None:
+    raw = {
+        "values": [
+            {"action": "APPROVED", "user": None, "createdDate": START + 3 * DAY},
+            {"action": "UNAPPROVED", "user": None, "createdDate": START + 4 * DAY},
+        ]
+    }
+
+    assert [entry["kind"] for entry in pull_request_discussion("datacenter", raw)["comments"]] == ["approval"]
+
+
+def test_cloud_verdicts_sort_by_instant_across_offsets() -> None:
+    activity = [
+        # 01:00 at +02:00 is 23:00 UTC the day before, so it came first.
+        {"approval": {"user": {"display_name": "Bob"}, "date": "2026-06-04T01:00:00+02:00"}},
+        {"changes_requested": {"user": {"display_name": "Carol"}, "date": "2026-06-03T23:30:00Z"}},
+    ]
+    result = pull_request_discussion("cloud", {"values": [], "activity": {"values": activity}})
+
+    assert _entries(result) == [("approval", "Bob"), ("change-request", "Carol")]
+
+
 def test_cloud_without_activity_has_no_verdicts() -> None:
     result = pull_request_discussion("cloud", {"values": []})
 
