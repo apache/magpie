@@ -83,15 +83,28 @@ def api_post(access_token: str, path: str, payload: dict) -> dict:
         raise SystemExit(f"Gmail API {path} failed ({e.code}): {e.read().decode(errors='replace')}") from e
 
 
+# ``threads.get`` lists a thread's drafts and trashed messages too. Neither is
+# a message anyone else received, so a reply must never name one as its parent.
+_NOT_A_PARENT = frozenset({"DRAFT", "TRASH"})
+
+
 def headers_from_thread(thread: dict) -> tuple[str | None, str | None]:
-    """Return ``(in_reply_to, references)`` derived from ``thread``'s last message.
+    """Return ``(in_reply_to, references)`` derived from ``thread``'s last delivered message.
+
+    Drafts and trashed messages are skipped: when a draft is already on the
+    thread (a second draft for the same reply, say), taking it as the parent
+    gives the new draft an ``In-Reply-To`` naming a message that is never
+    delivered under that ID, or none at all when the earlier draft has no
+    ``Message-ID`` yet, and the list archive files the reply as a new thread.
 
     Pure helper — accepts the parsed ``threads.get`` response so it can
     be unit-tested without hitting the Gmail API. The companion
     :func:`latest_reply_headers` does the network round-trip and
     delegates the parsing here.
     """
-    messages = thread.get("messages") or []
+    messages = [
+        m for m in thread.get("messages") or [] if not _NOT_A_PARENT.intersection(m.get("labelIds") or [])
+    ]
     if not messages:
         return (None, None)
     last = messages[-1]
@@ -111,7 +124,7 @@ def headers_from_thread(thread: dict) -> tuple[str | None, str | None]:
 
 
 def latest_reply_headers(access_token: str, thread_id: str) -> tuple[str | None, str | None]:
-    """Return ``(in_reply_to, references)`` for the last message in ``thread_id``."""
+    """Return ``(in_reply_to, references)`` for the last delivered message in ``thread_id``."""
     thread = api_get(access_token, f"/threads/{thread_id}?format=full")
     return headers_from_thread(thread)
 

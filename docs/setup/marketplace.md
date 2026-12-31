@@ -58,7 +58,7 @@ Magpie**. The [pinned snapshot install](../quick-start/other-install-methods.md)
 for the cases it does not cover.
 
 > [!IMPORTANT]
-> A marketplace install drops the 92 skills into your agent and is complete
+> A marketplace install drops the 93 skills into your agent and is complete
 > for day-to-day use. What it does **not** set up on its own is the
 > repo-side machinery — the committed pin, the gitignored snapshot, drift
 > detection, agentic overrides — or the secure-agent setup, which you run
@@ -153,7 +153,7 @@ A third, `magpie-security-tools`, carries the framework tools the skills run as
 `<framework>/tools/<tool>`: tracker field and rollup edits, CVE JSON and the scan
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
 setup's permission audit. Despite the historical name it goes with every family that
-runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
+runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
 installs by default. Its session hook materialises a copy of
 them once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
@@ -189,8 +189,8 @@ can say so, because it is the floor everything else is managed from.
 | `magpie-setup` | 12 | ~1.6k |
 | `magpie-release-management` | 11 | ~1.6k |
 | `magpie-pr-management` | 10 | ~1.7k |
-| `magpie-issue` | 8 | ~1.4k |
-| `magpie-repo-health` | 11 | ~1.9k |
+| `magpie-issue` | 9 | ~1.5k |
+| `magpie-repo-health` | 11 | ~2.0k |
 | `magpie-utilities` | 8 | ~1.1k |
 | `magpie-contributor-growth` | 9 | ~1.4k |
 | `magpie-mentoring` | 5 | ~0.9k |

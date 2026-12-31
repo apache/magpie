@@ -693,3 +693,52 @@ def test_subject_file_needs_exactly_one_line(tmp_path, content):
 def test_subject_and_subject_file_exclude_each_other():
     with pytest.raises(SystemExit):
         parse_args(["--to", "x@example.com", "--subject", "S", "--subject-file", "f"])
+
+
+def _msg(message_id: str | None, *labels: str, references: str | None = None) -> dict:
+    headers = [{"name": "Subject", "value": "Re: Thing"}]
+    if message_id:
+        headers.append({"name": "Message-ID", "value": message_id})
+    if references:
+        headers.append({"name": "References", "value": references})
+    return {"labelIds": list(labels), "payload": {"headers": headers}}
+
+
+def test_headers_from_thread_skips_an_earlier_draft_on_the_thread():
+    # A second draft on the same thread must reply to the last *sent or
+    # received* message, not to the first draft, which is never delivered
+    # under that Message-ID (or at all, once it is discarded).
+    thread = {
+        "messages": [
+            _msg("<root@example.com>", "INBOX"),
+            _msg("<reply@example.com>", "INBOX", references="<root@example.com>"),
+            _msg("<draft-1@example.com>", "DRAFT", references="<root@example.com> <reply@example.com>"),
+        ]
+    }
+    assert headers_from_thread(thread) == ("<reply@example.com>", "<root@example.com> <reply@example.com>")
+
+
+def test_headers_from_thread_skips_a_draft_with_no_message_id():
+    # A draft composed in the Gmail UI carries no Message-ID until it is
+    # sent: taking it as the parent used to drop In-Reply-To altogether.
+    thread = {"messages": [_msg("<root@example.com>", "INBOX"), _msg(None, "DRAFT")]}
+    assert headers_from_thread(thread) == ("<root@example.com>", "<root@example.com>")
+
+
+def test_headers_from_thread_skips_trashed_messages():
+    thread = {"messages": [_msg("<root@example.com>", "INBOX"), _msg("<gone@example.com>", "TRASH")]}
+    assert headers_from_thread(thread) == ("<root@example.com>", "<root@example.com>")
+
+
+def test_headers_from_thread_keeps_a_sent_reply_as_parent():
+    thread = {
+        "messages": [
+            _msg("<root@example.com>", "INBOX"),
+            _msg("<mine@example.com>", "SENT", references="<root@example.com>"),
+        ]
+    }
+    assert headers_from_thread(thread) == ("<mine@example.com>", "<root@example.com> <mine@example.com>")
+
+
+def test_headers_from_thread_with_only_drafts_returns_none_pair():
+    assert headers_from_thread({"messages": [_msg("<d@example.com>", "DRAFT")]}) == (None, None)

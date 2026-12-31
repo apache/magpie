@@ -248,8 +248,8 @@ Adopter config scaffolds live in `plugins/magpie-setup/templates/`
   `first_reply`), `contract:source-control` (`repository_metadata`,
   `put_file`) and `contract:people` (`tools/people`: `get_profile`,
   `list_collaborators`, `add_team_member`). GitHub implements all of
-  them (`tools/github/operations.md`); Jira the tracker queries and
-  profile lookup. GitHub Discussions is the one GitHub-only signal,
+  them (`tools/github/operations.md`); Jira and GitLab (`tools/gitlab/tool.md`)
+  implement the tracker queries, and Jira also implements profile lookup. GitHub Discussions is the one GitHub-only signal,
   optional and marked as such.
 - Tools: `tools/chat` (`contract:chat`, read-only `list_channels`,
   `resolve_user`, `search_messages`), `tools/chat-slack` (Slack MCP
