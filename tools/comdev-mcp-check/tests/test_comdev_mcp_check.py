@@ -91,7 +91,11 @@ class DocsTest(unittest.TestCase):
 
     def test_the_check_names_the_command(self) -> None:
         text = COMDEV_MCP.read_text(encoding="utf-8")
-        self.assertIn("uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check", text)
+        self.assertIn(
+            'UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" '
+            "uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check",
+            text,
+        )
         self.assertNotIn("```bash\n(\nrefresh=", text, "the pasted script is gone")
 
 

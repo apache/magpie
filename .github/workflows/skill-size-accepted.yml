@@ -20,7 +20,10 @@
 # label itself starting a workflow (see the header of skill-size.yml for why
 # it does not).
 #
-# Every 10 minutes, and runnable from the Actions tab (*Run workflow*). Each
+# Hourly, and runnable from the Actions tab (*Run workflow*) for a maintainer
+# who does not want to wait for the next pass. It ran every 10 minutes, but
+# its runs waited longer than that for a runner, so half of them were
+# replaced by the next before they started. Each
 # run lists the open pull requests with the label, finds the latest
 # `skill-size` run on each one's head commit, and re-runs its failed job when
 # that run failed. The re-run reads the labels again and passes. A run still
@@ -39,7 +42,7 @@ name: skill-size accepted
 
 on:  # yamllint disable-line rule:truthy
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "37 * * * *"
   workflow_dispatch:
 
 permissions: {}

@@ -60,8 +60,8 @@ def test_junie_iso_requires_it(path: str) -> None:
 @pytest.mark.parametrize("path", PATHS)
 def test_the_junie_sandbox_example_denies_it(path: str) -> None:
     doc = (REPO_ROOT / "docs/adapters/harnesses/junie.md").read_text()
-    line = next(line for line in doc.splitlines() if line.endswith("in `filesystem.denyRead`."))
-    assert f"`~/{path}`" in line
+    lines = [line for line in doc.splitlines() if line.endswith("in `filesystem.denyRead`.")]
+    assert any(f"`~/{path}`" in line for line in lines)
 
 
 @pytest.mark.parametrize("path", PATHS)
