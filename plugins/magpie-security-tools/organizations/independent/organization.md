@@ -70,6 +70,7 @@ cve_authority:
   publication_propagation: manual
   emits_allocation_email: false
   reviewer_channel: github-pr
+  unused_ids: reuse                   # keep an unused CVE ID for the next issue (or: retract)
   cve_tool_url: https://www.cve.org
 ```
 

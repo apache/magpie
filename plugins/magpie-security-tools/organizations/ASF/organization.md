@@ -96,6 +96,7 @@ cve_authority:
   publication_propagation: poll        # Vulnogram has no webhook
   emits_allocation_email: true         # Vulnogram auto-emails the assigner list
   reviewer_channel: mailing-list       # PMC reviews on the private list
+  unused_ids: reuse                    # keep an unused CVE ID for the next issue (or: retract)
   # Resolves the <cve-tool-url> placeholder used in agnostic skills:
   cve_tool_url: https://cveprocess.apache.org
   vulnogram:

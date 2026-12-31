@@ -89,7 +89,7 @@ You work on a project with an issue tracker and/or PR queue, and you want agent 
 
 ### Maintainers adopting Magpie for their project
 
-You want contributors to arrive with a sensible set of families already enabled, and the repo's own conventions encoded where the skills will read them.
+You want the repo to recommend a sensible set of families to every contributor, and the repo's own conventions encoded where the skills will read them.
 
 → [Team adoption](setup/team-adoption.md) — what a repo commits, how to decide it, and how to keep it current. Adoption is a recommendation to your contributors, not a requirement on them.
 

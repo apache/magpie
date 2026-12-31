@@ -101,6 +101,8 @@ APPLY_READS = frozenset(
         "repo-settings",
         "dependabot-alerts-status",
         "repo-viewer-permissions",
+        "asf-allowlist",
+        "asf-allowlist-issues",
     }
 )
 

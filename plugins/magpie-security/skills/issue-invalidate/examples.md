@@ -48,8 +48,8 @@ invalidate 257
 ```
 
 Step 0 sees `cve allocated` label and *CVE tool link* populated
-with `<cve-tool-url>`. The
-skill stops:
+with `<cve-tool-url>`. The reporter was already told the CVE ID,
+so it cannot be kept for another issue, and the skill stops:
 
 > Tracker `#257` has CVE `CVE-2026-XXXXX` allocated.
 > Closing as invalid here would orphan a public CVE record.

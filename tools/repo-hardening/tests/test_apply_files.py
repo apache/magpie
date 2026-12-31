@@ -691,3 +691,243 @@ def test_codeowners_refuses_owners_read_from_the_file_that_are_not_owners(tmp_pa
     out, outcomes, _ = one(tmp_path, files, "H-BR-06")
     assert out == {}
     assert outcomes[0].manual == ["CODEOWNERS needs the owners to assign (--owners)"]
+
+
+# -- release branches and the ASF allowlist -----------------------------------------------------
+
+ALLOW = Path(__file__).parent / "fixtures" / "asf-allowlist" / "actions.yml"
+LISTED = "1111111111111111111111111111111111111111"
+NEWEST = "9" * 40
+
+
+def _allow_params(refs: Path, text: str, **extra) -> Params:
+    from repo_hardening import asf_allowlist
+
+    return params("asf", refs, allowlist=asf_allowlist.load_allowlist(text), **extra)
+
+
+def _refs_for(directory: Path, repository: str, body: str) -> Path:
+    directory.mkdir(exist_ok=True)
+    (directory / (repository.replace("/", "__") + ".txt")).write_text(body, encoding="utf-8")
+    return directory
+
+
+def test_dependabot_adds_target_branch_block(tmp_path):
+    text = (
+        "version: 2\nupdates:\n- package-ecosystem: github-actions\n  directory: /\n"
+        "  cooldown:\n    default-days: 5\n  groups:\n    github-actions-versions:\n"
+        "      applies-to: version-updates\n      patterns: ['*']\n"
+        "    github-actions-security:\n      applies-to: security-updates\n      patterns: ['*']\n"
+    )
+    out, _, root = one(
+        tmp_path,
+        {".github/dependabot.yml": text, WF: "on: push\njobs: {}\n"},
+        "H-DP-01",
+        release_branches=("v1-test",),
+    )
+    new = out[".github/dependabot.yml"]
+    assert new.startswith(text)
+    assert '  target-branch: "v1-test"\n' in new
+    safe_write(root, ".github/dependabot.yml", new)
+    ctx_ok = run_checks(selection("self-admin"), root, {"v1-test": root})
+    assert passes({r["id"]: r for r in ctx_ok["results"]}["H-DP-01"])
+    # a second run finds the branch covered and changes nothing
+    tree, _ = plan(root, ["H-DP-01"], params("self-admin", release_branches=("v1-test",)))
+    assert tree.changed() == {}
+
+
+def test_dependabot_not_on_release_branch(tmp_path):
+    text = "version: 2\nupdates:\n- package-ecosystem: github-actions\n  directory: /\n"
+    out, _, _ = one(
+        tmp_path,
+        {".github/dependabot.yml": text, WF: "on: push\njobs: {}\n"},
+        "H-DP-01",
+        branch="v1-test",
+        release_branches=("v1-test",),
+    )
+    assert out == {}
+
+
+def test_dependabot_reports_renovate_uncovered_branches(tmp_path):
+    out, outcomes, _ = one(
+        tmp_path,
+        {"renovate.json": '{"baseBranchPatterns": ["main"]}', WF: "on: push\njobs: {}\n"},
+        "H-DP-01",
+        release_branches=("v1-test",),
+    )
+    assert ".github/dependabot.yml" not in out or "target-branch" not in out[".github/dependabot.yml"]
+    assert any("Renovate does not update v1-test" in m for m in outcomes[0].manual)
+
+
+def _pin_files(action: str) -> dict[str, str]:
+    return {WF: f"on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: {action}@v1\n"}
+
+
+def test_asf_pin_uses_listed_commit(tmp_path):
+    refs = _refs_for(tmp_path / "refs", "star/plus-commits", f"{NEWEST}\trefs/tags/v3.0.0\n")
+    tree, _ = plan(
+        make(tmp_path, _pin_files("star/plus-commits")), ["H-WF-02"], _allow_params(refs, ALL_TEXT())
+    )
+    text = next(iter(tree.changed().values()))[1]
+    # the newest tag is v3.0.0, but the allowlist lists v1.2.0 (open-ended) and v1.3.0 (expiring)
+    assert f"star/plus-commits@{LISTED}  # v1.2.0\n" in text
+    assert NEWEST not in text
+
+
+def ALL_TEXT() -> str:
+    return ALLOW.read_text(encoding="utf-8")
+
+
+def test_asf_pin_needs_infra(tmp_path):
+    refs = _refs_for(tmp_path / "refs", "star/only-action", f"{NEWEST}\trefs/tags/v3.0.0\n")
+    prm = _allow_params(refs, ALL_TEXT())
+    tree, outcomes = plan(make(tmp_path, _pin_files("star/only-action")), ["H-WF-02"], prm)
+    text = next(iter(tree.changed().values()))[1]
+    assert f"star/only-action@{NEWEST}  # v3.0.0" in text
+    from repo_hardening.apply_files import drafts
+
+    body = drafts(outcomes, list(tree.changed()), "asf")["pr_body"]
+    assert "For Infra to list" in body and f"star/only-action@{NEWEST}" in body
+
+
+def test_asf_pin_ungated_and_unlisted_keep_newest_tag(tmp_path):
+    files = {
+        WF: "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n"
+        "      - uses: actions/checkout@v4\n      - uses: other/unlisted@v1\n"
+    }
+    refs = tmp_path / "refs"
+    for name in ("actions/checkout", "other/unlisted"):
+        _refs_for(refs, name, f"{SHA}\trefs/tags/v4\n{SHA}\trefs/tags/v4.2.2\n{SHA}\trefs/tags/v1\n")
+    tree, outcomes = plan(make(tmp_path, files), ["H-WF-02"], _allow_params(refs, ALL_TEXT()))
+    text = next(iter(tree.changed().values()))[1]
+    assert f"actions/checkout@{SHA}" in text and f"other/unlisted@{SHA}" in text
+    assert any("other/unlisted has no entry" in n for n in outcomes[0].notes)
+
+
+def test_release_title_and_base(fixture_repo, tmp_path):
+    repo = fixture_repo("weak")
+    summary = write_summary(tmp_path / "summary.json", repo, "asf")
+    refs = write_refs(tmp_path / "refs")
+    result, code = run(["--summary", str(summary), "--repo", str(repo), "--repository", "example/project",
+                        "--refs-dir", str(refs), "--branch", "release/1.x", "--default-branch", "main"])  # fmt: skip
+    assert code == 0
+    assert result["pr_title"].endswith(" on release/1.x")
+    assert result["base"] == "release/1.x"
+    assert [m["id"] for m in result["measures"]] == ["H-WF-02"]
+    default, code = run(["--summary", str(summary), "--repo", str(repo), "--repository", "example/project",
+                         "--refs-dir", str(refs), "--branch", "main", "--default-branch", "main"])  # fmt: skip
+    assert code == 0 and "base" not in default and not default["pr_title"].endswith("main")
+
+
+def test_after_apply_checks_pass(tmp_path):
+    from repo_hardening import asf_allowlist
+
+    text = ALL_TEXT()
+    files = {
+        WF: "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n"
+        "      - uses: star/plus-commits@v1\n      - uses: star/only-action@v1\n      - uses: actions/checkout@v4\n"
+    }
+    root = make(tmp_path, files)
+    refs = tmp_path / "refs"
+    _refs_for(refs, "star/plus-commits", f"{NEWEST}\trefs/tags/v3.0.0\n{NEWEST}\trefs/tags/v1\n")
+    _refs_for(refs, "star/only-action", f"{NEWEST}\trefs/tags/v3.0.0\n{NEWEST}\trefs/tags/v1\n")
+    _refs_for(refs, "actions/checkout", f"{SHA}\trefs/tags/v4\n{SHA}\trefs/tags/v4.2.2\n")
+    apply(root, ["H-WF-02"], params("asf", refs, allowlist=asf_allowlist.load_allowlist(text)))
+    results = {r["id"]: r for r in run_checks(selection("asf"), root, allowlist_text=text)["results"]}
+    assert results["H-WF-02"]["status"] == "PASS"
+    assert results["H-ASF-06"]["status"] == "PASS"
+
+
+def test_asf_bare_unlisted_sha_is_not_repointed(tmp_path):
+    other = "7" * 40
+    files = _pin_files("star/plus-commits")
+    files[WF] = files[WF].replace("@v1", f"@{other}")
+    refs = _refs_for(
+        tmp_path / "refs", "star/plus-commits", f"{other}\trefs/tags/v1.1.0\n{NEWEST}\trefs/tags/v3.0.0\n"
+    )
+    tree, _ = plan(make(tmp_path, files), ["H-WF-02"], _allow_params(refs, ALL_TEXT()))
+    text = next(iter(tree.changed().values()))[1]
+    assert f"star/plus-commits@{other}  # v1.1.0\n" in text
+    assert LISTED not in text and NEWEST not in text
+
+
+def test_asf_awaiting_infra_sha_is_noted(tmp_path):
+    other = "7" * 40
+    files = _pin_files("star/only-action")
+    files[WF] = files[WF].replace("@v1", f"@{other}")
+    refs = _refs_for(tmp_path / "refs", "star/only-action", f"{other}\trefs/tags/v1.1.0\n")
+    tree, outcomes = plan(make(tmp_path, files), ["H-WF-02"], _allow_params(refs, ALL_TEXT()))
+    assert f"star/only-action@{other}  # v1.1.0\n" in next(iter(tree.changed().values()))[1]
+    assert any("awaiting Infra" in n for n in outcomes[0].notes)
+
+
+def test_branch_requires_default_branch(fixture_repo, tmp_path):
+    repo = fixture_repo("weak")
+    summary = write_summary(tmp_path / "summary.json", repo, "asf")
+    result, code = run(["--summary", str(summary), "--repo", str(repo), "--branch", "release/1.x"])
+    assert code == 2 and "--default-branch" in result["error"]
+
+
+def test_dropped_edit_leaves_no_infra_entry(tmp_path, monkeypatch):
+    from repo_hardening import apply_files
+
+    refs = _refs_for(tmp_path / "refs", "star/only-action", f"{NEWEST}\trefs/tags/v3.0.0\n")
+    monkeypatch.setattr(apply_files, "_commit", lambda *a, **k: None)
+    tree, outcomes = plan(
+        make(tmp_path, _pin_files("star/only-action")), ["H-WF-02"], _allow_params(refs, ALL_TEXT())
+    )
+    assert tree.changed() == {} and outcomes[0].infra == []
+
+
+# -- pins on release branches bring the update bot in -------------------------------------------
+
+
+def _pins_and_bot(tmp_path, files, **extra):
+    refs = _refs_for(tmp_path / "refs", "some/action", f"{SHA}\trefs/tags/v1\n{SHA}\trefs/tags/v1.2.0\n")
+    files = {**_pin_files("some/action"), **files}
+    return plan(make(tmp_path, files), ["H-WF-02"], params("self-admin", refs, **extra))
+
+
+def test_pins_with_release_branches_plan_dependabot_blocks(tmp_path):
+    text = "version: 2\nupdates:\n- package-ecosystem: github-actions\n  directory: /\n"
+    tree, outcomes = _pins_and_bot(tmp_path, {".github/dependabot.yml": text}, release_branches=("v1-test",))
+    assert [o.id for o in outcomes] == ["H-WF-02", "H-DP-01"]
+    assert '  target-branch: "v1-test"\n' in tree.changed()[".github/dependabot.yml"][1]
+    assert any("planned with H-WF-02" in n for n in outcomes[1].notes)
+
+
+def test_pins_with_release_branches_under_renovate_report_the_uncovered_branches(tmp_path):
+    tree, outcomes = _pins_and_bot(
+        tmp_path, {"renovate.json": '{"baseBranchPatterns": ["main"]}'}, release_branches=("v1-test",)
+    )
+    assert [o.id for o in outcomes] == ["H-WF-02", "H-DP-01"]
+    assert ".github/dependabot.yml" not in tree.changed()
+    assert "renovate.json" not in tree.changed()
+    assert any("Renovate does not update v1-test" in m for m in outcomes[1].manual)
+    from repo_hardening.apply_files import drafts
+
+    body = drafts(outcomes, list(tree.changed()), "self-admin")["pr_body"]
+    assert "Renovate does not update v1-test" in body
+
+
+def test_pins_without_release_branches_leave_the_bot_alone(tmp_path):
+    _, outcomes = _pins_and_bot(tmp_path, {})
+    assert [o.id for o in outcomes] == ["H-WF-02"]
+
+
+def test_pins_on_a_release_branch_never_plan_the_bot(tmp_path):
+    _, outcomes = _pins_and_bot(tmp_path, {}, branch="v1-test", release_branches=("v1-test",))
+    assert [o.id for o in outcomes] == ["H-WF-02"]
+
+
+def test_requested_pins_bring_the_bot_through_the_command(fixture_repo, tmp_path):
+    repo = fixture_repo("weak")
+    summary = write_summary(tmp_path / "summary.json", repo, "self-admin")
+    data = json.loads(summary.read_text(encoding="utf-8"))
+    data["release_branches"] = ["v1-test"]
+    summary.write_text(json.dumps(data), encoding="utf-8")
+    refs = write_refs(tmp_path / "refs")
+    result, code = run(["--summary", str(summary), "--repo", str(repo), "--repository", "example/project",
+                        "--refs-dir", str(refs), "--measure", "H-WF-02", "--default-branch", "main"])  # fmt: skip
+    assert code == 0, result
+    assert [m["id"] for m in result["measures"]] == ["H-WF-02", "H-DP-01"]

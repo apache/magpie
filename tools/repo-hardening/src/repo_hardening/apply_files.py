@@ -47,9 +47,11 @@ import stat
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any, override
 
+from repo_hardening import asf_allowlist
 from repo_hardening import measures as catalogue_measures
 from repo_hardening.checks_files import (
     _CANCEL,
@@ -74,7 +76,9 @@ from repo_hardening.checks_files import (
     Context,
     _has_comment,
     _images,
+    _renovate_config,
     _uses_entries,
+    branch_coverage,
     codeowners_rules,
     ecosystems,
     install_gaps,
@@ -294,6 +298,10 @@ class Outcome:
     notes: list[str] = field(default_factory=list)
     manual: list[str] = field(default_factory=list)
     needs: list[dict[str, Any]] = field(default_factory=list)
+    #: ``(action, sha, version)`` pins to a commit the ASF allowlist does not list yet.
+    infra: list[tuple[str, str, str]] = field(default_factory=list)
+    #: Infra pins of the workflow being edited; moved to ``infra`` once its edits are written.
+    pending_infra: list[tuple[str, str, str]] = field(default_factory=list)
 
     def touched(self, rel: str) -> None:
         if rel not in self.files:
@@ -310,6 +318,13 @@ class Params:
     refs_dir: Path | None = None
     resolve: bool = True
     image_digests: dict[str, str] = field(default_factory=dict)
+    #: The release branch this run edits (its own worktree); empty for the default branch.
+    branch: str = ""
+    #: The confirmed release branches of the summary; the default-branch run covers them in Dependabot.
+    release_branches: tuple[str, ...] = ()
+    #: The parsed ASF allowlist steering pins under the ``asf`` profile; ``None`` when not given.
+    allowlist: dict[str, asf_allowlist.Entry] | None = None
+    today: date = field(default_factory=date.today)
 
 
 Recipe = Callable[[Tree, Params, Outcome], None]
@@ -479,6 +494,9 @@ def recipe_pinning(tree: Tree, params: Params, outcome: Outcome) -> None:
                     if edit:
                         edits.append(edit)
         _commit(tree, workflow, edits, outcome)
+        if workflow.path in outcome.files:
+            outcome.infra.extend(p for p in outcome.pending_infra if p not in outcome.infra)
+        outcome.pending_infra.clear()
     for workflow, job_id, _job, step in all_steps(_workflows(tree, Outcome("scratch"), actions=True)):
         run = run_of(step)
         if _DOWNLOAD.search(run) and not _CHECKSUM.search(run):
@@ -517,6 +535,10 @@ def _pin_uses(
         return None
     if SHA_REF.search(value) and _has_comment(workflow, index + 1):
         return None
+    if params.profile == "asf" and params.allowlist is not None:
+        edit = _pin_by_allowlist(workflow, index, match, params, outcome, needed)
+        if edit is not _FALL_THROUGH:
+            return edit
     refs = _read_refs(params, repository)
     if refs is None:
         if params.resolve:
@@ -530,6 +552,71 @@ def _pin_uses(
         return None
     sha, version = resolved
     return Edit(index, 1, [f"{match.group('head')}{target}@{sha}  # {version}"])
+
+
+_FALL_THROUGH: Any = object()
+_RELEASE_TAG = re.compile(r"^v?\d+(?:\.\d+)*$")
+
+
+def _newest_release_tag(refs: dict[str, str]) -> tuple[str, str] | None:
+    tags = [name[len("refs/tags/") :] for name in refs if name.startswith("refs/tags/")]
+    tags = [t for t in tags if _RELEASE_TAG.fullmatch(t)]
+    if not tags:
+        return None
+    best = max(tags, key=lambda t: (_version_key(t), len(t)))
+    return refs[f"refs/tags/{best}"], best
+
+
+def _pin_by_allowlist(
+    workflow: Workflow, index: int, match: re.Match[str], params: Params, outcome: Outcome, needed: set[str]
+) -> Edit | Any | None:
+    """Pin to what the ASF allowlist lists; ``_FALL_THROUGH`` when the newest-tag pin applies as today."""
+    allow = params.allowlist or {}
+    value = match.group("value")
+    target = value.partition("@")[0]
+    where = workflow.where(index + 1)
+    kind = asf_allowlist.classify(value, allow, params.today)
+    if kind in ("listed", "expiring"):
+        commit = allow[asf_allowlist.action_key(value)].commits[asf_allowlist.ref_of(value)]
+        if commit.tag and not _has_comment(workflow, index + 1):
+            return Edit(index, 1, [f"{match.group('head')}{value}  # {commit.tag}"])
+        return None
+    if _FULL_SHA.fullmatch(asf_allowlist.ref_of(value)):
+        # Already a commit: never re-pointed, it only gains a version comment below.
+        if kind == "awaiting-infra":
+            note = (
+                f"{where}: {value} is pinned to a commit the ASF allowlist does not list yet (awaiting Infra)"
+            )
+            if note not in outcome.notes:
+                outcome.notes.append(note)
+        return _FALL_THROUGH
+    entry = allow.get(asf_allowlist.action_key(value))
+    if kind == "ungated":
+        return _FALL_THROUGH
+    if entry is None:
+        note = f"{target} has no entry in the ASF allowlist; pinned to its newest tag"
+        if note not in outcome.notes:
+            outcome.notes.append(note)
+        return _FALL_THROUGH
+    newest: tuple[str, str] | None = None
+    if not entry.commits:
+        repository = "/".join(target.split("/")[:2])
+        refs = _read_refs(params, repository)
+        if refs is None:
+            if params.resolve:
+                needed.add(repository.lower())
+            else:
+                outcome.manual.append(f"{where}: {value} not resolved to a commit SHA")
+            return None
+        newest = _newest_release_tag(refs)
+        if newest is None:
+            outcome.manual.append(f"{where}: {target} has no release tag to pin to")
+            return None
+    sha, version, needs_infra = asf_allowlist.pin_target(entry, newest)
+    if needs_infra and (target, sha, version) not in outcome.pending_infra:
+        outcome.pending_infra.append((target, sha, version))
+    comment = f"  # {version}" if version else ""
+    return Edit(index, 1, [f"{match.group('head')}{target}@{sha}{comment}"])
 
 
 def _pin_image(
@@ -871,11 +958,12 @@ def _groups_lines(eco: str, col: int, version: bool = True, security: bool = Tru
     return out
 
 
-def _entry_lines(eco: str, directory: str, dash: int) -> list[str]:
+def _entry_lines(eco: str, directory: str, dash: int, target_branch: str = "") -> list[str]:
     col = dash + 2
     return [
         f"{_pad(dash)}- package-ecosystem: {eco}",
         f'{_pad(col)}directory: "{directory}"',
+        *([f'{_pad(col)}target-branch: "{target_branch}"'] if target_branch else []),
         f"{_pad(col)}schedule:",
         f"{_pad(col + 2)}interval: weekly",
         f"{_pad(col)}cooldown:",
@@ -896,16 +984,55 @@ def _dependabot(tree: Tree, outcome: Outcome) -> tuple[str | None, Any]:
         return rel, None
 
 
+_BRANCH_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
+
+
+def _release_blocks(params: Params, outcome: Outcome, covered: set[str], dash: int) -> list[str]:
+    """Update blocks for the release branches no ``github-actions`` block targets yet."""
+    new: list[str] = []
+    for name in params.release_branches:
+        if name in covered:
+            continue
+        if not _BRANCH_NAME.fullmatch(name) or ".." in name:
+            outcome.manual.append(f"release branch {name!r}: add its github-actions update block by hand")
+            continue
+        new += _entry_lines("github-actions", "/", dash, name)
+        outcome.notes.append(f"github-actions updates added for {name} (target-branch)")
+    return new
+
+
+def _renovate_uncovered(tree: Tree, params: Params, outcome: Outcome) -> bool:
+    """Report the release branches a Renovate configuration leaves out; ``True`` when Renovate is in use."""
+    ctx = Context(tree, params.profile, load_workflows(tree), load_actions(tree))
+    ctx.branches = dict.fromkeys(params.release_branches, ctx)
+    if _renovate_config(ctx)[0] is None:
+        return False
+    for name, state in branch_coverage(ctx).items():
+        if state is False:
+            outcome.manual.append(
+                f"Renovate does not update {name}: add it to baseBranchPatterns with the github-actions manager"
+            )
+        elif state is None:
+            outcome.manual.append(f"check by hand that Renovate updates github-actions on {name}")
+    return True
+
+
 @recipe("H-DP-01")
 def recipe_dependabot(tree: Tree, params: Params, outcome: Outcome) -> None:
+    if params.branch:
+        outcome.notes.append("the update bot is configured on the default branch; nothing edited here")
+        return
     wanted = _ecosystem_entries(tree, params)
     rel, data = _dependabot(tree, outcome)
     if rel is None:
-        if not wanted:
-            return
+        renovate = bool(params.release_branches) and _renovate_uncovered(tree, params, outcome)
         body = ["version: 2", "updates:"]
         for eco, directory in wanted:
             body += _entry_lines(eco, directory, 2)
+        if not renovate:
+            body += _release_blocks(params, outcome, set(), 2)
+        if len(body) == 2:
+            return
         tree.put(_DEPENDABOT[0], "\n".join(body) + "\n")
         outcome.touched(_DEPENDABOT[0])
         return
@@ -964,15 +1091,22 @@ def recipe_dependabot(tree: Tree, params: Params, outcome: Outcome) -> None:
         if tail:
             edits.append(Edit(end, 0, tail))
     configured: set[str] = set()
+    targeted: set[str] = set()
     for update in updates:
         if isinstance(update, Map):
-            configured.add(str(update.get("package-ecosystem")))
+            target = str(update.get("target-branch"))
+            if target in params.release_branches:
+                if update.get("package-ecosystem") == "github-actions":
+                    targeted.add(target)
+            else:
+                configured.add(str(update.get("package-ecosystem")))
     missing = [(eco, d) for eco, d in wanted if not configured & _accepted(eco)]
-    if missing:
+    new = []
+    for eco, directory in missing:
+        new += _entry_lines(eco, directory, dash)
+    new += _release_blocks(params, outcome, targeted, dash)
+    if new:
         at = block_end(lines, data.line_of("updates") - 1, 0)
-        new: list[str] = []
-        for eco, directory in missing:
-            new += _entry_lines(eco, directory, dash)
         edits.append(Edit(at, 0, new))
     if edits:
         tree.put(rel, apply_edits(text, edits))
@@ -1221,6 +1355,9 @@ def _add_no_teams_hook(tree: Tree, outcome: Outcome) -> None:
 
 # -- the plan and the files ----------------------------------------------------------------------
 
+#: The one measure a release-branch run applies.
+RELEASE_MEASURE = "H-WF-02"
+
 #: Order the recipes run in: triggers before the guards that depend on them.
 ORDER = (
     "H-WF-04",
@@ -1236,10 +1373,17 @@ ORDER = (
 )
 
 
-def select(summary: dict[str, Any], requested: list[str]) -> tuple[list[str], list[str]]:
-    """``(measures to apply, problems)``: the requested ones, else the summary's GAP measures with a recipe."""
+def select(summary: dict[str, Any], requested: list[str], branch: str = "") -> tuple[list[str], list[str]]:
+    """``(measures to apply, problems)``: the requested ones, else the summary's GAP measures with a recipe.
+
+    On a release branch (*branch*) only the pinning recipe applies: the update bot lives in the default
+    branch's configuration, and that branch's own PR carries it.
+    """
     profile = str(summary.get("profile") or "")
     problems: list[str] = []
+    if branch:
+        problems = [f"{m}: applies only on the default branch" for m in requested if m != RELEASE_MEASURE]
+        return ([RELEASE_MEASURE] if not problems else []), problems
     if requested:
         chosen = []
         for measure_id in requested:
@@ -1259,14 +1403,43 @@ def select(summary: dict[str, Any], requested: list[str]) -> tuple[list[str], li
     return [m for m in ORDER if m in chosen], problems
 
 
+#: The note on an H-DP-01 the pins brought in, so the maintainer sees why it is in the change.
+UPDATE_BOT_NOTE = (
+    "planned with H-WF-02: the pins on the release branches need an update bot to keep them current"
+)
+
+
 def plan(root: Path, chosen: list[str], params: Params) -> tuple[Tree, list[Outcome]]:
-    """Run the recipes for *chosen* on *root*; nothing is written."""
+    """Run the recipes for *chosen* on *root*; nothing is written.
+
+    On the default branch, pinning with release branches to cover brings in the update bot:
+    under Dependabot H-DP-01 is planned with H-WF-02, under Renovate (never edited) the
+    branches it leaves out are ``manual`` items.
+    """
     tree = Tree(root)
     outcomes: list[Outcome] = []
+    bot_follows = (
+        not params.branch
+        and bool(params.release_branches)
+        and RELEASE_MEASURE in chosen
+        and "H-DP-01" not in chosen
+    )
+    renovate: Outcome | None = None
+    if bot_follows:
+        probe = Outcome("H-DP-01")
+        if _renovate_uncovered(tree, params, probe):
+            probe.notes.append(UPDATE_BOT_NOTE)
+            renovate = probe
+        else:
+            chosen = sorted({*chosen, "H-DP-01"}, key=lambda m: ORDER.index(m) if m in ORDER else len(ORDER))
     for measure_id in chosen:
         outcome = Outcome(measure_id)
         RECIPES[measure_id](tree, params, outcome)
+        if bot_follows and measure_id == "H-DP-01":
+            outcome.notes.append(UPDATE_BOT_NOTE)
         outcomes.append(outcome)
+    if renovate is not None:
+        outcomes.append(renovate)
     return tree, outcomes
 
 
@@ -1311,15 +1484,27 @@ def safe_write(root: Path, rel: str, text: str) -> None:
         handle.write(text)
 
 
-def drafts(outcomes: list[Outcome], files: list[str], profile: str) -> dict[str, str]:
+def drafts(outcomes: list[Outcome], files: list[str], profile: str, branch: str = "") -> dict[str, str]:
     """Commit message, PR title and PR body for the applied measures; the user confirms them."""
     titles = {str(m["id"]): str(m["title"]) for m in catalogue_measures()}
     changed = [o for o in outcomes if o.files]
     subject = "Tighten workflow, dependency and contact files"
+    if branch:
+        subject = f"Pin actions to commit SHAs on {branch}"
     lines = [f"- {o.id}: {titles.get(o.id, '')}" for o in changed]
     manual = [f"- {o.id}: {item}" for o in outcomes for item in o.manual]
     commit = subject + "\n\n" + "\n".join(lines) + "\n"
     body = ["## What this changes", "", *lines, "", "## Files", "", *[f"- `{f}`" for f in files]]
+    infra = sorted({pin for o in outcomes for pin in o.infra})
+    if infra:
+        body += [
+            "",
+            "## For Infra to list",
+            "",
+            "These actions are pinned to a commit the ASF actions allowlist does not list yet:",
+            "",
+            *[f"- `{action}@{sha}`" + (f" ({version})" if version else "") for action, sha, version in infra],
+        ]
     if manual:
         body += ["", "## Left for a follow-up", "", *manual]
     if profile == "asf" and ASF_FILE in files:
@@ -1350,6 +1535,21 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--image-digest", action="append", default=[], help="IMAGE=sha256:DIGEST (repeatable)"
     )
+    parser.add_argument(
+        "--branch",
+        default="",
+        help="the release branch this checkout is (a worktree of it); only H-WF-02 applies, the PR targets it",
+    )
+    parser.add_argument(
+        "--default-branch",
+        default="",
+        help="the default branch; --branch equal to it means no release branch",
+    )
+    parser.add_argument(
+        "--allowlist",
+        type=Path,
+        help="the saved actions.yml of apache/infrastructure-actions; under asf it steers the pin targets",
+    )
     parser.add_argument("--diff", type=Path, help="write the unified diff to this file")
     parser.add_argument(
         "--drafts-dir", type=Path, help="write commit-message.txt, pr-body.md and paths.txt here"
@@ -1358,7 +1558,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _params(args: argparse.Namespace, profile: str) -> tuple[Params | None, str]:
+def _params(args: argparse.Namespace, profile: str, summary: dict[str, Any]) -> tuple[Params | None, str]:
     digests: dict[str, str] = {}
     for item in args.image_digest:
         image, _, digest = item.partition("=")
@@ -1372,9 +1572,27 @@ def _params(args: argparse.Namespace, profile: str) -> tuple[Params | None, str]
         return None, "--owners takes @user, @org/team or an e-mail address"
     if not 1 <= args.response_days <= 90:
         return None, "--response-days must be between 1 and 90"
+    branch = args.branch.strip()
+    if branch and not args.default_branch.strip():
+        return None, "--branch requires --default-branch"
+    if branch == args.default_branch.strip():
+        branch = ""
+    if branch and (not _BRANCH_NAME.fullmatch(branch) or ".." in branch):
+        return None, f"--branch {branch!r} is not a branch name"
+    allowlist = None
+    if args.allowlist is not None:
+        if profile != "asf":
+            return None, "--allowlist applies only under the asf profile"
+        try:
+            allowlist = asf_allowlist.load_allowlist(args.allowlist.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError, YamlError) as exc:
+            return None, f"cannot read --allowlist: {exc}"
     return (
         Params(
             profile=profile,
+            branch=branch,
+            release_branches=tuple(str(b) for b in as_list(summary.get("release_branches"))),
+            allowlist=allowlist,
             repository=args.repository,
             owners=owners,
             contact=args.contact.strip(),
@@ -1398,10 +1616,10 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     if not args.repo.is_dir():
         return {"ok": False, "error": f"not a directory: {args.repo}"}, 1
     profile = str(summary.get("profile") or "")
-    params, error = _params(args, profile)
+    params, error = _params(args, profile, summary)
     if params is None:
         return {"ok": False, "error": error}, EXIT_USAGE
-    chosen, problems = select(summary, args.measure)
+    chosen, problems = select(summary, args.measure, params.branch)
     if problems:
         return {"ok": False, "error": "; ".join(problems)}, 1
     tree, outcomes = plan(args.repo, chosen, params)
@@ -1413,7 +1631,7 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
     diff = unified_diff(tree)
     if args.diff:
         args.diff.write_text(diff, encoding="utf-8", newline="\n")
-    texts = drafts(outcomes, files, profile)
+    texts = drafts(outcomes, files, profile, params.branch)
     if args.drafts_dir:
         args.drafts_dir.mkdir(parents=True, exist_ok=True)
         (args.drafts_dir / "commit-message.txt").write_text(texts["commit_message"], encoding="utf-8")
@@ -1434,6 +1652,8 @@ def run(argv: list[str] | None = None) -> tuple[dict[str, Any], int]:
             for o in outcomes
         ],
     }
+    if params.branch:
+        result["base"] = params.branch
     return result, 0
 
 
