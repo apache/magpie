@@ -77,8 +77,9 @@ The line gets its fixes from its own release branch, while `main` moves on to th
   and a runtime picked by the language of the reproducer.
 - **Releases** — releases through Apache Trusted Releases from end to end, reproducible source archives,
   checks of JVM artefacts, and release branches with backports.
-- **Repository health** — a hardening audit with a guided way to apply its results, for GitHub, AWS, Google Cloud and Azure;
-  and a check of what the workflows cost to run.
+- **Repository health** — a hardening audit with a guided way to apply its results, for GitHub, AWS, Google Cloud and Azure.
+  It also covers the release branches a project still builds, and checks an ASF project's actions against the ASF allowlist.
+  A separate check shows what the workflows cost to run.
 - **Mentoring** — pull requests worth studying for newcomers.
 - **Committer readiness and onboarding** — candidate screening that shows data and does not rank people,
   identity mapping, and thresholds calibrated from past decisions.
