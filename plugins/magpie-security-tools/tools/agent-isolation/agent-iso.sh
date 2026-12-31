@@ -292,7 +292,7 @@ _agent_iso_under_any() {
 _agent_iso_holds_home() {
   local up
   up="$(_agent_iso_realdir "${HOME%/}")"
-  while [[ -n "$up" ]]; do
+  while [[ "$up" == /* ]]; do
     [[ "$1" -ef "$up" ]] && return 0
     up="${up%/*}"
   done
