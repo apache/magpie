@@ -49,6 +49,7 @@ from magpie_bitbucket.normalize import (
     issue_comments,
     issue_list,
     merged_pull_request,
+    pipeline,
     posted_pull_request_review,
     pull_request,
     pull_request_approval,
@@ -299,6 +300,91 @@ def test_cloud_get_repository_url(mock_build_opener: MagicMock, cloud_env: None)
     assert request.full_url == "https://api.bitbucket.org/2.0/repositories/apache/magpie"
     assert opener.open.call_args.kwargs["timeout"] == 30
     assert result["name"] == "Magpie"
+
+
+PIPELINE_UUID = "82f06422-bd5d-4cde-8ab3-a682e0c52350"
+
+
+@patch("urllib.request.build_opener")
+@pytest.mark.parametrize("uuid", [PIPELINE_UUID, f"{{{PIPELINE_UUID.upper()}}}"])
+def test_cli_pipeline_get_cloud(
+    mock_build_opener: MagicMock,
+    uuid: str,
+    cloud_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("BITBUCKET_WORKSPACE", "a/b")
+    monkeypatch.setenv("BITBUCKET_REPO_SLUG", "repo #1")
+    opener = mock_opener(
+        mock_build_opener,
+        {
+            "uuid": f"{{{PIPELINE_UUID}}}",
+            "build_number": 42,
+            "target": {"commit": {"hash": "abc123def456"}},
+            "state": {"name": "COMPLETED", "result": {"name": "FAILED"}},
+            "links": {"self": {"href": "https://api.bitbucket.org/2.0/unused"}},
+            "variables": [{"key": "INTERNAL", "value": "private"}],
+        },
+    )
+
+    assert package_main(["pipeline", "get", uuid]) == 0
+    opener.open.assert_called_once()
+    request = opener.open.call_args.args[0]
+    assert request.get_method() == "GET"
+    assert request.full_url == (
+        f"https://api.bitbucket.org/2.0/repositories/a%2Fb/repo%20%231/pipelines/%7B{PIPELINE_UUID}%7D"
+    )
+    assert json.loads(capsys.readouterr().out) == {
+        "backend": "bitbucket-cloud",
+        "coverage": "partial-read-only",
+        "uuid": f"{{{PIPELINE_UUID}}}",
+        "build_number": 42,
+        "commit": "abc123def456",
+        "state": "COMPLETED",
+        "result": "FAILED",
+        "status": "failure",
+        "url": "https://bitbucket.org/a%2Fb/repo%20%231/pipelines/results/42",
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ({"name": "PENDING"}, "pending"),
+        ({"name": "IN_PROGRESS", "stage": {"name": "RUNNING"}}, "pending"),
+        ({"name": "COMPLETED", "result": {"name": "SUCCESSFUL"}}, "success"),
+        ({"name": "COMPLETED", "result": {"name": "ERROR"}}, "failure"),
+        ({"name": "COMPLETED", "result": {"name": "STOPPED"}}, "cancelled"),
+        ({"name": "COMPLETED", "result": {"name": "EXPIRED"}}, "cancelled"),
+        ({"name": "COMPLETED", "result": None}, "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_pipeline_status(state, expected: str) -> None:
+    url = "https://bitbucket.org/team/repo/pipelines/results/7"
+    run = {"state": state, "target": None, "links": {"html": {"href": url}}}
+    summary = pipeline({"pipeline": run})
+    assert summary["status"] == expected
+    assert summary["commit"] is None
+    assert summary["url"] == url
+
+
+@patch("urllib.request.build_opener")
+@pytest.mark.parametrize("uuid", ["", "42", "../steps", PIPELINE_UUID + "?q=1", "{" + PIPELINE_UUID])
+def test_pipeline_get_rejects_invalid_uuid(mock_build_opener: MagicMock, uuid: str, cloud_env: None) -> None:
+    with pytest.raises(BitbucketError, match="pipeline UUID"):
+        main(["pipeline", "get", uuid])
+    mock_build_opener.assert_not_called()
+
+
+@patch("urllib.request.build_opener")
+def test_pipeline_get_rejects_datacenter(
+    mock_build_opener: MagicMock, datacenter_env: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert package_main(["pipeline", "get", PIPELINE_UUID]) == 1
+    assert "Data Center does not support pipeline get" in capsys.readouterr().err
+    mock_build_opener.assert_not_called()
 
 
 @patch("urllib.request.build_opener")
