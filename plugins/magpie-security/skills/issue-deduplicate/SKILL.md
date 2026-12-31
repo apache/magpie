@@ -233,8 +233,7 @@ does **not** auto-pick. Practical guidance to offer when asked:
   the rich content survives in the "Second independent report" section of Step 3.
 - If **both** trackers carry an allocated CVE ID, keep the one whose record is further along the state machine
   (`publish-ready` over `review-ready`, `review-ready` over `allocated`).
-  The Step 5 apply loop then retracts the duplicate's CVE record with `cve-tool retract` (the contract's `retract(cve_id, reason)`) per
-  [`tools/cve-tool/README.md`](../../../../tools/cve-tool/README.md#retractcve_id-reason-to-ok).
+  The duplicate's CVE ID is then unused: Step 5 keeps it for the next issue ([when it may be kept](../cve-allocate/kept-cve.md#when-an-id-may-be-kept)), else retracts it.
   **Refuse the merge** if either CVE record is already `public`:
   folding a shipped advisory into another tracker is an errata announcement (Step 16 of the handling process), not a dedupe.
 
@@ -303,8 +302,8 @@ Kept-side and dropped-side rollup entries: [`merge-templates.md`](merge-template
 
 ## Step 5 — Confirm with the user, then apply sequentially
 
-Write `{tracker, keep, drop, cve_id, retract_cve, blockers}` and run `<sm> proposal`; present its numbered items
-(1 the merged body, 2 and 3 the two rollup entries, 4 the `duplicate` label, 5 the close, 6 the CVE JSON, 7 the retraction only when both trackers had a CVE)
+Write `{tracker, keep, drop, cve_id, retract_cve, unused_action, blockers}` and run `<sm> proposal`; present its numbered items
+(1 the merged body, 2 and 3 the two rollup entries, 4 the `duplicate` label, 5 the close, 6 the CVE JSON, 7 the dropped side's CVE ID, kept or retracted, only when both trackers had a CVE)
 with any blockers, and the merged body rendered in full (not a diff), so the user can proofread end to end before confirming.
 
 Confirmation forms:
@@ -319,7 +318,7 @@ Write `{reply, items}` and run `<sm> parse-reply`: nothing applies by default, a
 
 When `vetted-op-read policy` prints `approval.private_tracker_writes` as `batch` or `none`, apply one or several confirmed merges per [batch-apply.md](batch-apply.md) instead of the steps below.
 Otherwise, after confirmation, apply **sequentially** (never in parallel).
-Write `{tracker, platform, keep, drop, scratch, items, cve_id, retract_cve, date, blockers, title, review}` (each side's accepted legacy comments as `legacy_comments`) and run `<sm> apply-plan`;
+Write `{tracker, platform, keep, drop, scratch, workspace, items, cve_id, retract_cve, unused_action, keep_cve, date, blockers, title, review}` (each side's accepted legacy comments as `legacy_comments`) and run `<sm> apply-plan`;
 it refuses while a blocker is open. Run its `steps` in order, writing each `write` file first with the Write tool:
 
 1. the merged body — the load-bearing write;
@@ -329,7 +328,9 @@ it refuses while a blocker is open. Run its `steps` in order, writing each `writ
 5. the close of the dropped tracker as `not planned` (with the label, the same signal as a `duplicate` reason) — re-check that it is the dropped side;
 6. the kept tracker's CVE JSON — a report with any non-empty array (a merge can leave a field twice) goes through the [CVE JSON fallback](../issue-sync/outcomes/cve-json-fallback.md) — and, when it has a CVE, `uv run --project <framework>/tools/cve-tool cve-tool push --cve-id <CVE-ID> --json-file <path>` (the contract's `push_update(cve_id, fields)`) per
    [`tools/cve-tool/README.md`](../../../../tools/cve-tool/README.md#push_updatecve_id-fields-state_transitionnone-to-diff) with no state transition, so the merged credits and references land on the record;
-7. only when both trackers carried a CVE, `cve-tool retract --cve-id <CVE-ID>` (the contract's `retract(cve_id, reason)`) per
+7. only when both trackers carried a CVE, the dropped side's ID.
+   With `unused_action: keep`, the dropped tracker gives it up and the ledger records it ([`kept-cve.md`](../cve-allocate/kept-cve.md#keeping-an-id)); `keep_cve` is `{state, shared, ledger, unused_ids, date}`, as classified.
+   Otherwise `cve-tool retract --cve-id <CVE-ID>` (the contract's `retract(cve_id, reason)`) per
    [`tools/cve-tool/README.md`](../../../../tools/cve-tool/README.md#retractcve_id-reason-to-ok) for the dropped side's —
    governance-gated (`governance.cve_allocation_gate`), so surface the gate before firing; the contract refuses a `public` record, which Step 1 already blocked.
    An adapter without `retract` exits `22` with a hint (for Vulnogram: reject the record in its UI); pass that ask to the user and record it in the recap.
@@ -346,7 +347,7 @@ Partial merges are recoverable as long as the body update (step 1) succeeded; th
 
 ## Step 6 — Recap
 
-After the apply loop, write `{tracker, keep, drop, applied, credits, cve_json_url, retract_cve, blockers, failed}` and run `<sm> render-recap`; print its `text`.
+After the apply loop, write `{tracker, keep, drop, applied, credits, cve_json_url, retract_cve, unused_action, blockers, failed}` and run `<sm> render-recap`; print its `text`.
 Pass every blocker surfaced during the merge (CWE conflict, unconfirmed credits, stale drafts) as `blockers`; the recap repeats them.
 Its `bare_refs` must be empty.
 

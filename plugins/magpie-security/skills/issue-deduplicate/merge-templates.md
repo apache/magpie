@@ -59,12 +59,12 @@ appended to each tracker's existing status-rollup comment via the upsert recipe 
 When either tracker has no rollup yet (legacy tracker pre-dating the convention),
 the append creates one, and Step 5 folds any pre-existing legacy bot comments in first.
 
-Write `{tracker, keep, drop, cve_id, record_url_template, retract_cve, headline, analysis, next_step, notification, field_changes, blockers, artifacts}` —
+Write `{tracker, keep, drop, cve_id, record_url_template, retract_cve, unused_action, headline, analysis, next_step, notification, field_changes, blockers, artifacts}` —
 each side `{number, credit, thread}` — and run `<sm> render-rollup-kept` and `<sm> render-rollup-dropped`.
 Each prints the entry body and its action label (`Merge (kept) (from #<drop>)`, `Merge (dropped) (into #<keep>)`); the Step 5 call writes the
 `<details><summary>YYYY-MM-DD · @user · <Action></summary>` envelope.
 
-- The kept entry links the dropped tracker, lists both credits and both threads, the CVE that stays allocated here (and the dropped side's being retracted),
+- The kept entry links the dropped tracker, lists both credits and both threads, the CVE that stays allocated here (and the dropped side's being kept for the next issue or retracted),
   the **Next:** step, the *Reporter notification* line, your analysis, the per-field hand-off (`field_changes`: *field* and its before → after) and every blocker.
 - The dropped entry links the kept tracker, says the content was merged there as *"Second independent report"* with both reporters credited,
   points all further work at the kept tracker, and carries your analysis and the merged artifacts (CVSS scoring, attack chain, PoC, remediation options).

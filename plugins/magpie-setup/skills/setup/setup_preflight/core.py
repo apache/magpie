@@ -93,6 +93,7 @@ COMPANIONS = dict.fromkeys(
         "magpie-release-management",
         "magpie-contributor-growth",
         "magpie-repo-health",
+        "magpie-issue",
         "magpie-utilities",
     ),
     "magpie-security-tools",

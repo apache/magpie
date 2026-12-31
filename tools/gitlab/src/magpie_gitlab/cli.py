@@ -20,6 +20,7 @@ import json
 import pathlib
 import sys
 
+from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
 from .issues import (
     close_issue,
@@ -135,6 +136,41 @@ def main() -> int:
     pipe_status.add_argument("project")
     pipe_status.add_argument("pipeline_id", type=int)
 
+    # activity
+    act_p = subparsers.add_parser("activity")
+    act_subs = act_p.add_subparsers(dest="action", required=True)
+    act_filed = act_subs.add_parser("list-filed")
+    act_filed.add_argument("project")
+    act_filed.add_argument("person")
+    act_filed.add_argument("--since", required=True)
+    act_filed.add_argument("--end", required=True)
+    act_filed.add_argument("--limit", type=positive_int, default=None)
+    act_triaged = act_subs.add_parser("list-triaged")
+    act_triaged.add_argument("project")
+    act_triaged.add_argument("person")
+    act_triaged.add_argument("--since", required=True)
+    act_triaged.add_argument("--end", required=True)
+    act_triaged.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_triaged.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_triaged.add_argument("--limit", type=positive_int, default=None)
+    act_commented = act_subs.add_parser("list-commented")
+    act_commented.add_argument("project")
+    act_commented.add_argument("person")
+    act_commented.add_argument("--since", required=True)
+    act_commented.add_argument("--end", required=True)
+    act_commented.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_commented.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_commented.add_argument("--limit", type=positive_int, default=None)
+    act_created = act_subs.add_parser("list-created")
+    act_created.add_argument("project")
+    act_created.add_argument("--since", required=True)
+    act_created.add_argument("--until", required=True)
+    act_created.add_argument("--limit", type=positive_int, default=None)
+    act_first_reply = act_subs.add_parser("first-reply")
+    act_first_reply.add_argument("project")
+    act_first_reply.add_argument("issue_iid", type=int)
+    act_first_reply.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+
     args = parser.parse_args()
 
     try:
@@ -190,6 +226,38 @@ def main() -> int:
                 res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
+        elif args.command == "activity":
+            if args.action == "list-filed":
+                res = list_filed(args.project, args.person, args.since, args.end, config, limit=args.limit)
+            elif args.action == "list-triaged":
+                res = list_triaged(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-commented":
+                res = list_commented(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-created":
+                res = list_created(args.project, args.since, args.until, config, limit=args.limit)
+            elif args.action == "first-reply":
+                res = first_reply(args.project, args.issue_iid, config, maintainers=args.maintainers)
+                if res is None:
+                    print("null")
+                    return 0
 
         if res is None:
             parser.print_help()

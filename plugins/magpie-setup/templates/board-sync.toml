@@ -1,0 +1,48 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# The GitHub Projects boards `issue-board-sync` keeps in step with the issues
+# and pull requests on them. Names only: ids are looked up on every run.
+# Never list the security tracker's board: `security-issue-sync` keeps that one.
+
+# Every repository whose items may be on these boards. A board that holds an
+# item from any other repository is refused as a whole.
+repositories = ["<owner>/<name>"]
+
+[[board]]
+number = 1                   # from the board's URL, .../projects/<number>
+issues = true                # open issues belong on this board
+pull_requests = false        # open pull requests belong on this board
+# milestone = "1.2.0"        # only items of this milestone belong here
+archive_closed = true        # archive closed and merged items
+
+[board.status]
+field = "Status"
+waiting = ["Todo"]           # not started; the first is where a new item goes
+in_progress = "In Progress"
+# in_review = "In Review"    # open, ready pull requests; default: in_progress
+done = "Done"
+keep = []                    # columns people set by hand; items there stay put
+
+# Optional: a single-select field filled from labels that share a prefix.
+# Group the board view by it to get swimlanes (a setting of the view).
+[board.swimlane]
+field = "Area"
+label_prefix = "area:"
+strip_prefix = true          # lane "docs" for the label "area:docs"
+add_options = false          # add a lane `order` names and the field lacks
+order = ["core", "docs"]     # an item with several labels gets the first match

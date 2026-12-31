@@ -80,9 +80,12 @@ The diff, the files it touches, and the PR title and body as they will be posted
 Reviewers can read files with their read-only tools, and that is the residual risk: the prompt is bounded, what a reviewer chooses to read is not.
 
 - `--repo-dir` must be a git work tree (a linked worktree included) or a directory under the temporary directory, such as a `git archive` export of the PR head.
+  The temporary directory is the system's own (`/tmp`, `/var/tmp` and macOS's per-user one), whatever `TMPDIR`, `TEMP` or `TMP` say; the same goes for `--body-file` and `diff:<path>`.
   `run` refuses (exit 2) any other directory, the home directory or a directory above it, and a directory in a git work tree rooted at one of those: the reviewers run there and can read every file under it.
   It also refuses when git fails for any reason other than reporting that no repository holds `--repo-dir`.
 - `run` removes every `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CEILING_DIRECTORIES`, …) from the environment once, so every git call and every reviewer works on `--repo-dir` itself.
+- `run` also switches off every filter driver (`filter.<name>.*`) git's configuration defines, so in a Git LFS checkout a reviewer that runs `git status` can see the LFS files as changed.
+- `--base` must name a commit: `run` resolves it first and refuses (exit 2) a name that does not resolve.
 - When `--repo-dir` is empty, the report carries a warning: reviewers given only the diff cannot read the code around it, so no findings there is not a clean review.
 - When `--repo-dir` is the project's private tracker, `run` refuses (exit 2). Pass `--allow-tracker-checkout` only when the tracker's own code is what is under review; the report then still says so in `warnings`.
 - `claude` runs from a new empty directory, created for the run and removed after it, with `--setting-sources user`,

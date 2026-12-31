@@ -474,6 +474,25 @@ read_regular() {
   exec 3<&-
 }
 
+# folder_id <dir>: its device and inode; of the link itself when it is one.
+folder_id() {
+  stat -c '%d:%i' -- "$1" 2>/dev/null || stat -f '%d:%i' -- "$1" 2>/dev/null
+}
+
+# in_folder <dir> <id> <command...>: run a command inside <dir>, only while
+# that is still the folder <id> names. The command uses names relative to the
+# folder, so it stays there whatever is put at the path <dir> meanwhile.
+in_folder() (
+  [ -n "$2" ] && CDPATH='' cd -- "$1" 2>/dev/null && [ "$(folder_id .)" = "$2" ] || exit 1
+  shift 2
+  "$@"
+)
+
+# has_file <file>: prints 1 when it is a file, else 0.
+has_file() {
+  if [ -f "$1" ]; then echo 1; else echo 0; fi
+}
+
 # replace_file <new> <file>: rename <new> to <file>, replacing a symbolic link
 # at that path instead of moving <new> into the directory it leads to.
 replace_file() {
@@ -559,12 +578,21 @@ update_settings() {
     fi
   fi
 
+  # Read and replaced inside this one folder: a link put in its place later is
+  # never followed. Empty in a dry run that has no folder yet.
+  local name folder
+  name="./$(basename "$file")"
+  folder=$(folder_id "$dir") || folder=''
+
   # The file is read once: a link put in its place later is never followed.
   local content='' exists=0
-  if [ -f "$file" ]; then
-    exists=1
-    if ! content=$(read_regular "$file"); then
-      warn "$file could not be read, or became a symbolic link — skipping."
+  if [ -n "$folder" ] && ! exists=$(in_folder "$dir" "$folder" has_file "$name"); then
+    warn "$dir was replaced while it was read — skipping."
+    return 0
+  fi
+  if [ "$exists" -eq 1 ]; then
+    if ! content=$(in_folder "$dir" "$folder" read_regular "$name"); then
+      warn "$file could not be read, or it or its folder was replaced — skipping."
       return 0
     fi
     if ! jq empty <<< "$content" >/dev/null 2>&1; then
@@ -695,9 +723,9 @@ update_settings() {
   # rename fails (the dispatcher's post-checkout runs this sandboxed). Under
   # `set -e` that used to exit here, leaving the staged copy behind and
   # skipping every remaining worktree.
-  if ! replace_file "$tmp" "$file"; then
+  if ! in_folder "$dir" "$folder" replace_file "$tmp" "$name"; then
     rm -rf "$stage"
-    warn "could not replace $file (write-protected inside the agent sandbox?) — leaving file untouched; run this script from a terminal."
+    warn "could not replace $file (write-protected inside the agent sandbox, or its folder was replaced?) — leaving file untouched; run this script from a terminal."
     return 0
   fi
   rm -rf "$stage"
