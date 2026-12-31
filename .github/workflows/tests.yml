@@ -236,7 +236,9 @@ jobs:
   # checkout, where no workspace can hide a broken packaged `pyproject.toml`.
   packaged-tools:
     name: packaged tools start
-    runs-on: ubuntu-slim
+    # A called workflow sees the caller's event, so `ci-runner:no-slim` on the
+    # pull request moves this job to `ubuntu-latest` (`ci.yml`).
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-latest' || 'ubuntu-slim' }}
     permissions:
       contents: read
     steps:

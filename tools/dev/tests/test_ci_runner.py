@@ -48,9 +48,14 @@ _HOSTED = {
     "ubuntu-24.04-arm",
     "ubuntu-26.04-arm",
 }
+_NO_SLIM = "ci-runner:no-slim"
+_GUARD = f" && !contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}')"
 _PAIR = re.compile(
-    r"contains\(github\.event\.pull_request\.labels\.\*\.name, '(ci-runner:[^']+)'\) && '([^']+)'"
+    r"contains\(github\.event\.pull_request\.labels\.\*\.name, '(ci-runner:[^']+)'\)"
+    rf"({re.escape(_GUARD)})? && '([^']+)'"
 )
+#: `runs-on` of a job that runs on `ubuntu-slim` unless the pull request says no.
+_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-latest' || 'ubuntu-slim' }}}}"
 _PICK = "- id: pytest"
 _HELPER = 'sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}"'
 
@@ -76,13 +81,13 @@ def _expressions() -> dict[str, str]:
 
 
 def _pairs(expression: str) -> list[tuple[str, str]]:
-    return _PAIR.findall(expression)
+    return [(label, value) for label, _, value in _PAIR.findall(expression)]
 
 
 def _evaluate(expression: str, labels: list[str]) -> str:
     """What the `a && 'x' || b && 'y' || 'default'` chain yields for these labels."""
-    for label, value in _pairs(expression):
-        if label in labels:
+    for label, guard, value in _PAIR.findall(expression):
+        if label in labels and not (guard and _NO_SLIM in labels):
             return value
     default = re.search(r"\|\| '([^']+)' \}\}$", expression)
     assert default is not None, "the chain must end in a quoted default"
@@ -127,6 +132,9 @@ def test_only_github_hosted_runners_can_be_selected():
         (["ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
         (["ci-runner:self-hosted"], "ubuntu-latest"),
         (["ci-runner:ubuntu-24.04-arm", "ci-runner:ubuntu-slim"], "ubuntu-slim"),
+        ([_NO_SLIM], "ubuntu-latest"),
+        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-latest"),
+        ([_NO_SLIM, "ci-runner:ubuntu-slim", "ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
     ],
 )
 def test_the_runner_for_these_labels(labels, runner):
@@ -140,6 +148,28 @@ def test_the_called_workflows_run_on_the_picked_runner():
     for name in ("hooks", "types-links-mods"):
         assert "    runs-on: ${{ inputs.runner }}\n" in _job(prek, name)
     assert "      runner: ${{ needs.changes.outputs.runner }}\n" in _job(_CI, "tests")
+
+
+def test_only_the_slim_choice_yields_to_no_slim():
+    guarded = [value for _, guard, value in _PAIR.findall(_expressions()["changes"]) if guard]
+    assert guarded == ["ubuntu-slim"]
+
+
+def test_no_slim_moves_every_slim_job_but_the_first():
+    tests = (_WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    codeql = (_WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
+    # The first job picks the runners and stays small.
+    assert "    runs-on: ubuntu-slim\n" in _job(_CI, "changes")
+    assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(_CI, "ci-ok")
+    assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(tests, "packaged-tools")
+    assert (
+        "    runs-on: ${{ (matrix.language == 'python' || contains(github.event.pull_request.labels.*.name, "
+        f"'{_NO_SLIM}')) && 'ubuntu-latest' || 'ubuntu-slim' }}}}\n"
+    ) in _job(codeql, "analyze")
+    # No other job of this run is left on a bare `ubuntu-slim`.
+    for name, text in (("ci.yml", _CI), ("tests.yml", tests), ("codeql.yml", codeql)):
+        bare = re.findall(r"(?m)^    runs-on: ubuntu-slim$", text)
+        assert len(bare) == (1 if name == "ci.yml" else 0), name
 
 
 def _pick_script() -> str:

@@ -862,6 +862,8 @@ Separate GitHub workflows:
   such as `ci-runner:ubuntu-slim` or `ci-runner:ubuntu-24.04-arm`.
   The label applies from the next push, since labelling a pull request starts no run.
   On a multi-core runner the picked pytest members run in one job; on `ubuntu-slim` they are split into several.
+  `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim` except the first, `changes`:
+  it overrides `ci-runner:ubuntu-slim` and moves `ci-ok`, the CodeQL Actions analysis and the packaged-tools check to `ubuntu-latest`.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,

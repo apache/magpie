@@ -678,7 +678,10 @@ trustworthy as it grows.
   GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, the pinned Ubuntu
   versions and their `-arm` twins) runs both on that runner instead, from the
   next push. The `runs-on` expression yields only those literals, the first
-  listed label wins, and the downloads pinned by SHA-256 (Jujutsu, lychee)
+  listed label wins, `ci-runner:no-slim` overrides `ci-runner:ubuntu-slim` and
+  moves every other job of the run that defaults to `ubuntu-slim` (`ci-ok`, the
+  CodeQL Actions analysis, the packaged-tools check) to `ubuntu-latest`, all but
+  the first job, `changes`, and the downloads pinned by SHA-256 (Jujutsu, lychee)
   carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
   path separators normalised (#1767); `--paths` feeds the local
