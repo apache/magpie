@@ -268,11 +268,22 @@ Pass the answer to Step 6 as `--review-policy rtc` or `--review-policy ctr`; wit
 
 ## Step 4 — Check the repository files
 
+Read the organization's default `SECURITY.md` from `<org>/.github`:
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-read --caller repo-hardening-audit \
+  --save org-community-health.json org-community-health
+```
+
+If it fails, do not retry it: pass `--org-health-failed` instead of `--org-health <workspace>/saved/org-community-health.json`.
+A failed read or unreadable organization's `.github` repository makes H-CC-01 UNKNOWN, not GAP.
+
 Run from the repository root:
 
 ```bash
 uv run --project <framework>/tools/repo-hardening repo-hardening-check-files \
-  --selection <scratch>/hardening-selection.json --repo . --out <scratch>/hardening-files.json
+  --selection <scratch>/hardening-selection.json --repo . --out <scratch>/hardening-files.json \
+  [--org-health <workspace>/saved/org-community-health.json | --org-health-failed]
 ```
 
 ## Step 5 — Check the settings through the API

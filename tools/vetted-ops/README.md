@@ -594,7 +594,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "actions-permissions", "actions-selected-actions",
                            "actions-workflow-permissions", "actions-fork-pr-approval",
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
-                           "repo-viewer-permissions"]
+                           "repo-viewer-permissions", "org-community-health"]
 # Writes that only add or tighten protection. `environment-put` is left out on
 # purpose: it can lower a wait timer (see "Repository settings").
 "repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
@@ -1289,6 +1289,7 @@ They live in [`ops_repo_settings.py`](src/vetted_ops/ops_repo_settings.py).
 | `immutable-releases` | read | — | `GET /repos/{o}/{r}/immutable-releases` |
 | `dependabot-alerts-status` | read | — | `GET /repos/{o}/{r}/vulnerability-alerts`: exit `0` when on, `4` when off or unreadable |
 | `repo-viewer-permissions` | read | — | `GET /repos/{o}/{r}`, projected to `.permissions` (`admin`, `maintain`, `push`, …) |
+| `org-community-health` | read | — | GraphQL read of `{o}/.github` `SECURITY.md` (`.github/`, root then `docs/`) |
 | `ruleset-create` | write | `body` | `POST /repos/{o}/{r}/rulesets`, the checked document on stdin |
 | `environment-put` | write | `environment body` | `PUT /repos/{o}/{r}/environments/{name}`, the checked document on stdin |
 | `environment-branch-policy-add` | write | `environment pattern pattern_type` | `POST …/environments/{name}/deployment-branch-policies` |

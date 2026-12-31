@@ -1175,7 +1175,7 @@ check_kind = ["R"]
 needs_admin = false
 applies_to = "all"
 priority = 2
-detect = "SECURITY.md in the repository root, .github/ or docs/"
+detect = "SECURITY.md in .github/, the root or docs/, or inherited from the organization's .github repository"
 zizmor_audits = []
 origin = "new (Scorecard)"
 

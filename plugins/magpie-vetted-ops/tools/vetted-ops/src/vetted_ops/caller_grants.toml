@@ -377,7 +377,7 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "actions-permissions", "actions-selected-actions",
                            "actions-workflow-permissions", "actions-fork-pr-approval",
                            "repo-settings", "immutable-releases", "dependabot-alerts-status",
-                           "repo-viewer-permissions"]
+                           "repo-viewer-permissions", "org-community-health"]
 # Writes that only add or tighten protection. `environment-put` is left out on
 # purpose: it can lower a wait timer (see "Repository settings").
 "repo-hardening-apply"  = ["ruleset-create", "environment-branch-policy-add",
