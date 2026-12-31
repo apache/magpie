@@ -127,6 +127,11 @@ def _build_parser() -> argparse.ArgumentParser:
     repo_subparsers.add_parser("get", help="Fetch repository metadata.")
     repo_subparsers.add_parser("restrictions", help="Fetch repository branch restrictions.")
 
+    pipeline_parser = subparsers.add_parser("pipeline", help="Read Bitbucket Cloud pipeline runs.")
+    pipeline_subparsers = pipeline_parser.add_subparsers(dest="pipeline_action", required=True)
+    pipeline_get = pipeline_subparsers.add_parser("get", help="Fetch a pipeline run by UUID.")
+    pipeline_get.add_argument("uuid", help="Pipeline UUID with or without braces.")
+
     issue_parser = subparsers.add_parser(
         "issue",
         help="Native issue commands (compatibility stubs; Bitbucket Cloud removed its issue tracker).",
@@ -400,6 +405,10 @@ def _dispatch(args: argparse.Namespace, config: BitbucketConfig) -> dict[str, An
     if args.subcommand == "repo" and args.repo_action == "restrictions":
         raw = backend.get_repository_restrictions(config)
         return normalize.repository_restrictions(config.kind, raw)
+
+    if args.subcommand == "pipeline" and args.pipeline_action == "get":
+        raw = backend.get_pipeline(config, args.uuid)
+        return normalize.pipeline(raw)
 
     if args.subcommand == "issue" and args.issue_action == "list-open":
         raw = backend.list_open_issues(config)
