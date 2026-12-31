@@ -309,8 +309,8 @@ def _date_runs_backwards(before: Any, after: Any) -> bool:
         return after_text < before_text
     if (before_date.tzinfo is None) != (after_date.tzinfo is None):
         return after_text < before_text
-    # Both naive or both aware after the check above, which ty cannot narrow.
-    return after_date < before_date  # ty: ignore[unsupported-operator]
+    # Both naive or both aware after the check above.
+    return after_date < before_date
 
 
 def tally(
