@@ -143,8 +143,14 @@ export PATH
 
 # The launcher is started from the path it is installed at. It looks uv up on
 # PATH, so it also gets the places uv is installed to, after the system's own.
+# The last is one user's NixOS profile, where home-manager installs when run as a
+# NixOS module with `useUserPackages`. `id` names the user; $USER can be overridden.
+nix_profile=""
+if nix_user=$(id -un 2>/dev/null) && [ -n "$nix_user" ]; then
+    nix_profile=":/etc/profiles/per-user/$nix_user/bin"
+fi
 run_launcher() {
-    PATH="$PATH:$HOME/.local/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.cargo/bin:$HOME/.nix-profile/bin" \
+    PATH="$PATH:$HOME/.local/bin:/opt/local/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.cargo/bin:$HOME/.nix-profile/bin$nix_profile" \
         "$HOME/.local/bin/magpie-python" "$@"
 }
 

@@ -53,7 +53,7 @@ NEEDS_TRUSTED_LAUNCHER = pytest.mark.usefixtures("_trusted_launcher")
 # uv's Python directory, resolved before a test moves HOME, so the launcher
 # still finds the installed Python 3.14.
 UV_PYTHON_DIR = subprocess.run(
-    ["uv", "python", "dir", "--no-config"], capture_output=True, text=True, check=False
+    ["uv", "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=False
 ).stdout.strip()
 
 ASF_HOSTS = [

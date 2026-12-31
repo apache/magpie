@@ -39,7 +39,7 @@ export async function executePrepareForAgents(
   }
 
   try {
-    const result = await runProcess(['sh', launcherPath, scriptPath, workspaceDir], {
+    const result = await runProcess(['/bin/sh', launcherPath, scriptPath, workspaceDir], {
       cwd: workspaceDir,
       env: { PYTHONIOENCODING: 'utf-8' },
       timeoutMs: PROCESS_TIMEOUT_MS,

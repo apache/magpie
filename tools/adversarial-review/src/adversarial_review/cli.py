@@ -51,12 +51,16 @@ from .prompt import (
     read_diff_file,
     render_prompt,
     tracker_warning,
+    without_filters,
     work_tree_root,
 )
 from .runner import ReviewerResult, run_all, terminate_all
 
 EXIT_OK = 0
 EXIT_USAGE = 2
+
+# macOS's name for the per-user temporary directory (<unistd.h>); `os.confstr_names` lacks it.
+_CS_DARWIN_USER_TEMP_DIR = 65537
 
 
 def _usage(message: str) -> int:
@@ -109,7 +113,15 @@ def _parse_reviewers(value: str) -> list[str]:
 
 
 def _temp_roots() -> list[Path]:
-    return [Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()]
+    """The system's own temporary directories. ``TMPDIR``, ``TEMP`` and ``TMP`` do not
+    count: they can name any directory, and files under these go to other models."""
+    if os.name != "posix":
+        return [Path(tempfile.gettempdir()).resolve()]
+    roots = ["/tmp", "/var/tmp"]
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, ValueError):
+            roots.append(os.confstr(_CS_DARWIN_USER_TEMP_DIR) or "/tmp")
+    return list(dict.fromkeys(Path(root).resolve() for root in roots))
 
 
 def _input_roots(repo_dir: Path) -> list[Path]:
@@ -297,7 +309,8 @@ def _report(
 def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
     # One environment for every git call and every reviewer: without GIT_DIR,
     # GIT_WORK_TREE and the other GIT_* variables, git works on --repo-dir only,
-    # and with the GIT_PINS no program --repo-dir's git config names runs.
+    # and with the GIT_PINS, and the filter drivers off once --repo-dir is
+    # known, no program --repo-dir's git config names runs.
     env = pinned_git_env(env)
     try:
         cfg = config.resolve(Path(args.project_root), env)
@@ -306,6 +319,7 @@ def cmd_run(args: argparse.Namespace, env: Mapping[str, str]) -> int:
         if args.timeout_minutes is not None and args.timeout_minutes <= 0:
             raise InputError("--timeout-minutes must be greater than 0")
         repo_dir, top = _check_repo_dir(Path(args.repo_dir), env)
+        env = without_filters(env, repo_dir)
         inp = _load_input(args, repo_dir, env)
     except ValueError as exc:  # ConfigError and InputError are ValueErrors too
         return _usage(str(exc))

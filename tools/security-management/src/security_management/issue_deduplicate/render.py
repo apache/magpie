@@ -26,16 +26,17 @@ around them is fixed.
 
 The proposal numbers the items: 1 the merged body, 2 and 3 the rollup
 entries, 4 the `duplicate` label, 5 the close, 6 the CVE JSON (and its
-`push_update` when the kept tracker has a CVE), 7 the retraction of the
-dropped side's CVE, only when both had one.
+`push_update` when the kept tracker has a CVE), 7 the dropped side's CVE ID,
+only when both had one: kept for the next issue (`unused_action: keep`) or
+retracted.
 """
 
 from collections.abc import Mapping
 from typing import Any
 
-from security_management.cve_allocate.gate import record_url
 from security_management.issue_deduplicate.gate import DUPLICATE
 from security_management.shared import refs, rollup
+from security_management.shared.cve_tool import record_url
 from security_management.shared.rollup import code, one_line
 from security_management.shell import dq
 
@@ -63,6 +64,14 @@ def _lines(value: object) -> list[str]:
     return [one_line(line) for line in str(value or "").split("\n") if line.strip()]
 
 
+def keeps(data: Mapping[str, Any]) -> bool:
+    """Whether the dropped side's CVE ID is kept for the next issue (`unused_action`) or retracted."""
+    action = one_line(data.get("unused_action")) or "retract"
+    if action not in ("keep", "retract"):
+        raise ValueError(f"unused_action {action!r} is not keep or retract: settle it with the user first")
+    return action == "keep"
+
+
 def _cve_line(data: Mapping[str, Any]) -> str:
     cve_id = one_line(data.get("cve_id"))
     drop = _ref(data, "drop")
@@ -72,7 +81,11 @@ def _cve_line(data: Mapping[str, Any]) -> str:
     line = f"- CVE: [`{cve_id}`]({url}) stays allocated here; {drop} is being closed as duplicate."
     retract = one_line(data.get("retract_cve"))
     if retract:
-        line += f" Its own {code(retract)} is retracted at the CVE tool."
+        line += (
+            f" Its own {code(retract)} is kept for the next issue that needs a CVE ID."
+            if keeps(data)
+            else f" Its own {code(retract)} is retracted at the CVE tool."
+        )
     return line
 
 
@@ -208,8 +221,11 @@ def proposal(data: Mapping[str, Any]) -> dict[str, Any]:
         items.append(
             {
                 "n": 7,
-                "key": "retract",
-                "text": f"Retract {code(retract)} at the CVE tool (governance-gated), merged into {code(cve_id)}",
+                "key": "keep" if keeps(data) else "retract",
+                "text": f"Keep {code(retract)} for the next issue that needs a CVE ID: take it off {drop} and "
+                "record it on the ledger issue"
+                if keeps(data)
+                else f"Retract {code(retract)} at the CVE tool (governance-gated), merged into {code(cve_id)}",
             }
         )
     blockers = [one_line(b) for b in data.get("blockers") or []]
@@ -248,7 +264,8 @@ def recap(data: Mapping[str, Any]) -> dict[str, Any]:
         url = one_line(data.get("cve_json_url"))
         lines.append(f"- CVE JSON: {url or 'regenerated'}")
     if 7 in applied:
-        lines.append(f"- Retracted: {code(data.get('retract_cve'))}")
+        done = "Kept for the next issue" if keeps(data) else "Retracted"
+        lines.append(f"- {done}: {code(data.get('retract_cve'))}")
     failed = data.get("failed")
     if failed:
         lines.append(f"- **Stopped at item {int(failed['item'])}:** {one_line(failed.get('error'))}.")

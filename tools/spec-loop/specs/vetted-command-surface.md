@@ -524,6 +524,11 @@ The settings, the skills' call sites, the agent-guard spelling rule and `sandbox
    `repo-file` and `repo-file-text`; `security-issue-triage` gains
    `issue-triage-replies` and `cr-path-commits`, the existing path-history read
    rather than a duplicate.
+   Keeping an unused CVE ID for the next issue adds no operation, only grants:
+   the ledger lookup for `security-cve-allocate`, `-deduplicate`, `-invalidate`
+   and `-sync`; `issue-comments-contain` and `issue-comment` for
+   `security-cve-allocate`; `body-field-set` for `-deduplicate` and
+   `-invalidate`; and `issue-remove-label` for `-deduplicate`.
 
    *Repo health, release management, contributor growth and mentoring have
    landed*, completing the pass over the families that touch the forge. They
@@ -672,18 +677,19 @@ to it; a branch it could not switch to is deleted again),
 clean linked worktree, to a commit whose harness files are those of `HEAD` and on disk there, or upstream's where it left `pr_base`, as for `git-switch`; the main checkout only as a fast-forward of `pr_base` to a commit in upstream's history, naming a changed vetted-ops policy that now needs approving again), `git-rebase` (a clean, non-protected topic branch with no
 merge commits onto a full SHA of the upstream `pr_base`, which the operation
 fetches itself from the policy URL and checks against that fetch's own result;
-refused unless the branch is at the caller's expected SHA, or if it
-moves while the rebase starts; re-signs as `commit.gpgSign` reads in that
+refused unless the branch is at the caller's expected SHA, also at the instant it is moved,
+or if another worktree has it checked out; `git rebase` never runs and no rebase state is read from the git directory:
+each commit is merged (`git merge-tree`) and committed (`git commit-tree`) in the object store, keeping its author, date, encoding and message,
+and the branch, the index and the files change once at the end, after the result's harness entries were verified; re-signs as `commit.gpgSign` reads in that
 repository (its own value or a matching `includeIf` section, pinned on the
 replaying command; a value git cannot read as a boolean refuses), and when that
 signs commits, refuses any replayed commit without the user's good signature,
-so a commit the agent made unsigned in the sandbox is never signed; with `rerere`,
-autostash, `updateRefs`, editors and hooks pinned off; a conflict names the
-paths and goes back to the commit checked before the start, never through
-`--abort`, and compares the harness files that going back wrote with the branch tip's verified entries, as after any other command (#3521), and a branch that moved meanwhile stays where it is, #3511), `git-cherry-pick` (one plain commit onto a clean
+so a commit the agent made unsigned in the sandbox is never signed; a conflict names the
+paths and changes nothing, #3511), `git-cherry-pick` (one plain commit onto a clean
 non-protected topic branch at the caller's expected SHA, to finish a
 conflicting rebase commit by commit; when the user signs, the commit must
-already carry their signature; a conflict is undone as for `git-rebase`, and a
+already carry their signature; a conflict goes back to the commit checked before the start, never through
+`--abort`, and a branch that moved meanwhile stays where it is, and a
 pick onto a moved branch is refused and left for the user to check), `git-backport-pick` (one plain commit of
 upstream's `pr_base` onto a clean non-protected topic branch at the caller's expected SHA, with `git cherry-pick -x`;
 the commit is reached from the `pr_base` the operation fetches through parent links re-hashed against their names,
@@ -760,7 +766,7 @@ the allowed-signers and revocation files, the default-key command, the minimum
 trust level, `user.signingKey`) pinned to the user's own values on every call
 (#2282), read for the validated repository from system and global scope only,
 so a signer set in a matching `includeIf` section is kept (#2716);
-refusal of a repository with `.git/info/grafts`, `.git/objects/info/alternates`
+refusal of a repository with `.git/info/grafts`, `.git/shallow`, `.git/objects/info/alternates`
 or a link git could write through in its git directory, the main one and a
 linked worktree's own (a symbolic or hard link at its top, a symbolic link
 under the directories git writes into, or a hard-linked reflog),
