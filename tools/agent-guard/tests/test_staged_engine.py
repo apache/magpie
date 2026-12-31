@@ -747,6 +747,8 @@ def test_staged_real_engine_denies_through_the_checkout_hook(
     harness: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
     home = tmp_path / "home"
+    project = tmp_path / "project"
+    project.mkdir()
     assert _stage(_real_framework(tmp_path, "0.0.0.dev1"), home, harness).returncode == 0
     env = launcher_env({**os.environ, "HOME": str(home)})
 
@@ -755,9 +757,9 @@ def test_staged_real_engine_denies_through_the_checkout_hook(
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
             "tool_input": {"command": command},
-            "cwd": str(REPO_ROOT),
+            "cwd": str(project),
         }
-        return _run_checkout_hook(harness, home, event=json.dumps(event), env=env)
+        return _run_checkout_hook(harness, home, cwd=project, event=json.dumps(event), env=env)
 
     denied = run("git commit --no-verify -m x")
     assert denied.returncode == 0, denied.stderr

@@ -110,7 +110,7 @@ def test_hook_without_the_launcher_blocks_and_prints_the_install_commands(
 
 
 def _antigravity_hook(
-    env: dict[str, str], payload: dict, engine: Path | None = None
+    env: dict[str, str], payload: dict, engine: Path | None = None, cwd: Path = REPO_ROOT
 ) -> subprocess.CompletedProcess[str]:
     """Run the shipped Antigravity hook, with its engine path pointed at ``engine`` if given."""
     command = _command(*ANTIGRAVITY_HOOK)
@@ -119,7 +119,7 @@ def _antigravity_hook(
         command = command.replace(ANTIGRAVITY_ENGINE, str(engine))
     return subprocess.run(
         ["/bin/sh", "-c", command],
-        cwd=REPO_ROOT,
+        cwd=cwd,
         env=env,
         input=json.dumps(payload),
         capture_output=True,
@@ -193,7 +193,11 @@ def test_antigravity_hook_denies_when_the_guard_crashes(
     (engine / "agent_guard").mkdir(parents=True)
     (engine / "agent_guard" / "__init__.py").write_text("")
     (engine / "agent_guard" / "__main__.py").write_text("raise RuntimeError('guard crashed')\n")
-    result = _antigravity_hook(launcher_env(dict(os.environ)), _run_command("git status"), engine=engine)
+    project = tmp_path / "project"
+    project.mkdir()
+    result = _antigravity_hook(
+        launcher_env(dict(os.environ)), _run_command("git status"), engine=engine, cwd=project
+    )
     assert "guard crashed" in result.stderr
     decision = _decision(result)
     assert decision["decision"] == "deny"
@@ -201,16 +205,22 @@ def test_antigravity_hook_denies_when_the_guard_crashes(
 
 
 def test_antigravity_hook_with_the_launcher_denies_and_allows_once(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
     env = launcher_env(dict(os.environ))
+    project = tmp_path / "project"
+    project.mkdir()
     trailer = "Co-Authored-By: A <a@b.c>"
     denied = _decision(
-        _antigravity_hook(env, _run_command(f"git commit -m x --trailer '{trailer}'"), engine=CHECKOUT_ENGINE)
+        _antigravity_hook(
+            env, _run_command(f"git commit -m x --trailer '{trailer}'"), engine=CHECKOUT_ENGINE, cwd=project
+        )
     )
     assert denied["decision"] == "deny"
     assert "agent-guard[" in denied["reason"]
-    allowed = _decision(_antigravity_hook(env, _run_command("git status"), engine=CHECKOUT_ENGINE))
+    allowed = _decision(
+        _antigravity_hook(env, _run_command("git status"), engine=CHECKOUT_ENGINE, cwd=project)
+    )
     assert allowed == {"decision": "allow"}
 
 
@@ -291,13 +301,15 @@ def _kiro_hook(
 
 
 def test_kiro_hook_with_the_launcher_denies_no_verify_and_allows_status(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
     env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
-    denied = _kiro_hook(env, "git commit --no-verify -m x")
+    project = tmp_path / "project"
+    project.mkdir()
+    denied = _kiro_hook(env, "git commit --no-verify -m x", cwd=project)
     assert denied.returncode == 2, denied.stderr
     assert "agent-guard[no-verify]" in denied.stderr
-    allowed = _kiro_hook(env, "git status --short")
+    allowed = _kiro_hook(env, "git status --short", cwd=project)
     assert allowed.returncode == 0, allowed.stderr
 
 
@@ -404,7 +416,9 @@ def test_kiro_hook_with_a_wrong_engine_path_blocks_with_exit_2(
         **launcher_env(dict(os.environ)),
         "MAGPIE_AGENT_GUARD_SRC": str(tmp_path / "nonexistent" / "src"),
     }
-    result = _kiro_hook(env, "git status --short")
+    project = tmp_path / "project"
+    project.mkdir()
+    result = _kiro_hook(env, "git status --short", cwd=project)
     # The engine exits 1 (module not found), which Kiro treats as a warning and allows.
     assert result.returncode == 2, result.stderr
     assert "failed to run (exit 1)" in result.stderr
@@ -421,10 +435,12 @@ def test_kiro_hook_matches_the_shell_category() -> None:
 @POSIX_SH
 @pytest.mark.parametrize("tool_name", ["execute_bash", "shell", "execute_cmd"])
 def test_kiro_hook_denies_under_every_shell_tool_name(
-    tool_name: str, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+    tool_name: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
     env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
-    denied = _kiro_hook(env, "git commit --no-verify -m x", tool_name)
+    project = tmp_path / "project"
+    project.mkdir()
+    denied = _kiro_hook(env, "git commit --no-verify -m x", tool_name, cwd=project)
     assert denied.returncode == 2, denied.stderr
     assert "agent-guard[no-verify]" in denied.stderr
 
@@ -484,11 +500,11 @@ def _engine_stub(tmp_path: Path, code: int) -> dict[str, str]:
 
 
 def _run_hook(
-    path: str, key: str, env: dict[str, str], event: str = EVENT
+    path: str, key: str, env: dict[str, str], event: str = EVENT, cwd: Path = REPO_ROOT
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["/bin/sh", "-c", _command(path, key)],
-        cwd=REPO_ROOT,
+        cwd=cwd,
         env=env,
         input=event,
         capture_output=True,
@@ -530,10 +546,13 @@ def test_hook_blocks_when_the_engine_cannot_import(
     # The real launcher with an engine directory that holds no agent_guard package: the
     # import error exits 1, which a harness would run as a non-blocking hook error.
     (tmp_path / "tools" / "agent-guard" / "src").mkdir(parents=True)
+    project = tmp_path / "project"
+    project.mkdir()
     env = launcher_env(dict(os.environ))
-    env["CLAUDE_PLUGIN_ROOT"] = env["GROK_WORKSPACE_ROOT"] = str(tmp_path)
+    env["CLAUDE_PLUGIN_ROOT"] = str(tmp_path)
+    env["GROK_WORKSPACE_ROOT"] = str(project)
     env["MAGPIE_AGENT_GUARD_SRC"] = str(tmp_path / "tools" / "agent-guard" / "src")
     env.pop("GROK_PLUGIN_ROOT", None)
-    result = _run_hook(path, key, env)
+    result = _run_hook(path, key, env, cwd=project)
     assert result.returncode == 2
     assert "agent-guard: blocked, the guard engine failed to run (exit 1)" in result.stderr

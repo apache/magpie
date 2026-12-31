@@ -330,17 +330,19 @@ def test_project_hook_template_runs_grok_adapter_end_to_end(
         check=True,
     )
 
+    project = tmp_path / "project"
+    project.mkdir()
     event = _captured_event(
         command="git commit -m 'x\\n\\nCo-Authored-By: A <a@b.c>'",
-        cwd=str(repo_root),
+        cwd=str(project),
         raw=raw,
     )
 
     result = subprocess.run(
         handler["command"],
         shell=True,
-        cwd=repo_root,
-        env=launcher_env({**os.environ, "HOME": str(home), "GROK_WORKSPACE_ROOT": str(repo_root)}),
+        cwd=project,
+        env=launcher_env({**os.environ, "HOME": str(home), "GROK_WORKSPACE_ROOT": str(project)}),
         input=json.dumps(event),
         text=True,
         capture_output=True,
@@ -357,7 +359,7 @@ def test_project_hook_template_runs_grok_adapter_end_to_end(
 
 @GROK_SHELL_EVENTS
 def test_marketplace_plugin_hook_denies_through_each_grok_shell_tool(
-    raw: str, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+    raw: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
 ) -> None:
     """The plugin entry Grok selects for the tool runs the Grok adapter and denies.
 
@@ -366,7 +368,9 @@ def test_marketplace_plugin_hook_denies_through_each_grok_shell_tool(
     repo_root = Path(agent_guard.__file__).resolve().parents[4]
     plugin = repo_root / "plugins" / "magpie-agent-guard"
     groups = json.loads((plugin / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"]
-    event = _captured_event(command="git commit --no-verify -m x", cwd=str(repo_root), raw=raw)
+    project = tmp_path / "project"
+    project.mkdir()
+    event = _captured_event(command="git commit --no-verify -m x", cwd=str(project), raw=raw)
     names = {"Bash"} if event["toolName"] == "run_terminal_command" else {event["toolName"]}
     selected = [group for group in groups if any(re.fullmatch(group["matcher"], name) for name in names)]
     assert len(selected) == 1
@@ -374,7 +378,7 @@ def test_marketplace_plugin_hook_denies_through_each_grok_shell_tool(
     result = subprocess.run(
         selected[0]["hooks"][0]["command"],
         shell=True,
-        cwd=repo_root,
+        cwd=project,
         env=launcher_env({**os.environ, "GROK_PLUGIN_ROOT": str(plugin)}),
         input=json.dumps(event),
         text=True,
