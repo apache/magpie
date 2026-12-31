@@ -227,7 +227,7 @@ code lands.
   `versions` of more than one train into `unmapped`, with a reason naming
   the trains, instead of giving it to the last train in `trains.json`;
   a train listing the same version twice is not an overlap (#2446).
-  A leading `YYYY-MM-DD` is the release part, and date versions need explicit train membership via `versions`.
+  A leading `YYYY-MM-DD` is the release part, and date versions need explicit train membership via `versions`; if a train's final releases include both date and dotted versions, all of them go to `unmapped`.
   `tools/release-verify` (#1511) runs `release-verify-rc`'s mechanical steps
   offline (`inventory`, `signatures`, `checksums`, `notice-license`,
   `binaries`, `symlinks`, `version`, `verdict`), verifying signatures in a
