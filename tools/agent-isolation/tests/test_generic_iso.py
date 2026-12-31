@@ -147,6 +147,62 @@ def _junie_policy(project: Path, network: dict) -> dict:
     }
 
 
+def _grok_sandbox(
+    *,
+    extends: str | None = "workspace",
+    restrict_network: bool | None = True,
+    read_write: list[str] | None = None,
+    deny: list[str] | None = None,
+) -> str:
+    deny_entries = (
+        deny
+        if deny is not None
+        else [
+            "~/.aws",
+            "~/.ssh",
+            "~/.docker",
+            "~/.kube",
+            "~/.config/gh",
+            "~/.config/apache-magpie",
+            "~/.config/gcloud",
+            "~/.azure",
+            "~/.gnupg/private-keys-v1.d",
+            "~/.local/share/uv/credentials",
+            "~/.ponymail-mcp",
+            "~/.subversion/auth",
+            "~/.netrc",
+            "~/.git-credentials",
+            "~/.config/git/credentials",
+            "~/.cache/huggingface/token",
+            "~/.cache/huggingface/stored_tokens",
+            "~/.npmrc",
+            "~/.pypirc",
+            "~/.codex/auth.json",
+            "~/.claude/.credentials.json",
+            "~/.config/goose/secrets.yaml",
+            "~/.config/uv/uv.toml",
+            "**/.env",
+            "**/.env.local",
+            "**/.env.*.local",
+        ]
+    )
+    lines = ["[profiles.magpie]"]
+    if extends is not None:
+        lines.append(f"extends = {json.dumps(extends)}")
+    if restrict_network is not None:
+        lines.append(f"restrict_network = {'true' if restrict_network else 'false'}")
+    lines.append(f"read_write = {json.dumps(read_write if read_write is not None else ['~/.cache'])}")
+    lines.append(f"deny = {json.dumps(deny_entries)}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_grok_sandbox(home: Path, text: str) -> Path:
+    path = home / ".grok" / "sandbox.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
 @pytest.mark.parametrize("entry", ["direct", "sourced"])
 @pytest.mark.parametrize(
     "allowed",
@@ -554,6 +610,179 @@ class TestGenericIsoDirectExec:
         assert "credential denyRead paths" in res.stderr
         assert not res.stdout
 
+    def test_grok_requires_sandbox_profile_and_forces_sandbox(self, tmp_path: Path) -> None:
+        home = fake_home(tmp_path)
+        _write_grok_sandbox(home, _grok_sandbox())
+
+        res = _run_direct(
+            tmp_path,
+            cli_name="grok",
+            extra_env={"HOME": str(home), "GH_TOKEN": "secret"},
+            extra_cli_args=["--help"],
+        )
+
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == ["--sandbox", "magpie", "--help"]
+        env = _parse_env(res.stdout)
+        assert env["HOME"] == str(home)
+        assert "GH_TOKEN" not in env
+
+    @pytest.mark.parametrize("extends", [None, "workspace", "strict"])
+    def test_grok_accepts_supported_base_profiles(self, tmp_path: Path, extends: str | None) -> None:
+        home = fake_home(tmp_path)
+        _write_grok_sandbox(home, _grok_sandbox(extends=extends))
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == ["--sandbox", "magpie", "--help"]
+
+    @pytest.mark.parametrize("extends", ["devbox", "read-only", "off", "custom"])
+    def test_grok_refuses_other_base_profiles(self, tmp_path: Path, extends: str) -> None:
+        home = fake_home(tmp_path)
+        _write_grok_sandbox(home, _grok_sandbox(extends=extends))
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert not res.stdout
+
+    @pytest.mark.parametrize(
+        "policy",
+        [
+            None,
+            "",
+            "not toml",
+            '[sandbox]\nprofile = "magpie"\n',
+            "[profiles.other]\nextends = \"workspace\"\n",
+            "[profiles.magpie]\nextends = \"workspace\"\nrestrict_network = true\ndeny = []\n",
+        ],
+    )
+    def test_grok_refuses_missing_or_unusable_sandbox(self, tmp_path: Path, policy: str | None) -> None:
+        home = fake_home(tmp_path)
+        if policy is not None:
+            _write_grok_sandbox(home, policy)
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert "[profiles.magpie]" in res.stderr
+        assert not res.stdout
+
+    @pytest.mark.parametrize("restrict_network", [False, None])
+    def test_grok_refuses_unrestricted_network(self, tmp_path: Path, restrict_network: bool | None) -> None:
+        home = fake_home(tmp_path)
+        _write_grok_sandbox(home, _grok_sandbox(restrict_network=restrict_network))
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert not res.stdout
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            "~/.aws",
+            "~/.ssh",
+            "~/.config/apache-magpie",
+            "~/.local/share/uv/credentials",
+            "~/.codex/auth.json",
+            "~/.config/uv/uv.toml",
+            "**/.env",
+            "**/.env.*.local",
+        ],
+    )
+    def test_grok_refuses_deny_list_missing_required_path(self, tmp_path: Path, entry: str) -> None:
+        home = fake_home(tmp_path)
+        deny = [item for item in json.loads(_grok_sandbox().split("deny = ", 1)[1]) if item != entry]
+        _write_grok_sandbox(home, _grok_sandbox(deny=deny))
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert not res.stdout
+
+    @pytest.mark.parametrize(
+        "read_write",
+        [
+            None,
+            [],
+            ["~"],
+            ["~/"],
+            ["/"],
+            ["~/.cache*"],
+            ["~/.cache/../.."],
+            ["~/.cache", "~/.local/share"],
+            ["~/.cache", "~/.local/share/apache-magpie/grok"],
+        ],
+    )
+    def test_grok_refuses_missing_or_writable_home_cache(self, tmp_path: Path, read_write: list[str] | None) -> None:
+        home = fake_home(tmp_path)
+        text = _grok_sandbox()
+        if read_write is None:
+            text = "\n".join(line for line in text.splitlines() if not line.startswith("read_write = ")) + "\n"
+        else:
+            text = _grok_sandbox(read_write=read_write)
+        _write_grok_sandbox(home, text)
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert not res.stdout
+
+    def test_grok_accepts_extra_grants_and_an_ancestor_deny(self, tmp_path: Path) -> None:
+        home = fake_home(tmp_path)
+        deny = [
+            item
+            for item in json.loads(_grok_sandbox().split("deny = ", 1)[1])
+            if item
+            not in (
+                "~/.config/gh",
+                "~/.config/apache-magpie",
+                "~/.config/gcloud",
+                "~/.config/uv/uv.toml",
+            )
+        ]
+        deny += ["~/.config", "/srv/shared-secrets"]
+        _write_grok_sandbox(
+            home,
+            _grok_sandbox(deny=deny, read_write=["~/.cache", "/tmp/scratch"]),
+        )
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 0, res.stderr
+        assert _argv(res.stdout) == ["--sandbox", "magpie", "--help"]
+
+    @pytest.mark.parametrize("override", ["--sandbox", "--sandbox=workspace", "--sandbox=magpie"])
+    def test_grok_refuses_sandbox_overrides(self, tmp_path: Path, override: str) -> None:
+        home = fake_home(tmp_path)
+        _write_grok_sandbox(home, _grok_sandbox())
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=[override])
+
+        assert res.returncode == 2
+        assert "do not override the required --sandbox" in res.stderr
+        assert not res.stdout
+
+    @pytest.mark.parametrize("target", ["home", "file"])
+    def test_grok_refuses_symlinked_sandbox(self, tmp_path: Path, target: str) -> None:
+        home = fake_home(tmp_path)
+        real = tmp_path / "real"
+        real.mkdir()
+        if target == "home":
+            (home / ".grok").symlink_to(real)
+            (real / "sandbox.toml").write_text(_grok_sandbox())
+        else:
+            (home / ".grok").mkdir()
+            (real / "sandbox.toml").write_text(_grok_sandbox())
+            (home / ".grok" / "sandbox.toml").symlink_to(real / "sandbox.toml")
+
+        res = _run_direct(tmp_path, cli_name="grok", extra_cli_args=["--help"])
+
+        assert res.returncode == 2
+        assert not res.stdout
+
     def test_worktree_flag_stripped_for_generic_cli(self, tmp_path: Path) -> None:
         # -w / --worktree is a Claude-only control flag; it must not leak into a
         # generic CLI's argv where it could be misparsed as a native flag.
@@ -958,6 +1187,8 @@ class TestGenericIsoSourced:
         self, tmp_path: Path, alias_name: str, cli_name: str
     ) -> None:
         _make_fake_cli(tmp_path, cli_name)
+        if cli_name == "grok":
+            _write_grok_sandbox(fake_home(tmp_path), _grok_sandbox())
         env = {
             "PATH": f"{fake_bin(tmp_path)}:{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HOME": str(fake_home(tmp_path)),

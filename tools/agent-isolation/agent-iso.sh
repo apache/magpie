@@ -32,8 +32,8 @@
 # Only the Claude Code path additionally injects the in-process `--settings`
 # sandbox grant below; OpenCode, Copilot and the other harnesses get no
 # filesystem isolation from this wrapper (that requires a sandbox the
-# adopter runs around the whole agent), except Junie, whose CLI sandbox is
-# forced, and Goose, which runs inside the sandbox runtime.
+# adopter runs around the whole agent), except Junie and Grok, whose CLI
+# sandboxes are forced, and Goose, which runs inside the sandbox runtime.
 #
 # Filesystem-level isolation (the bigger lift) is enforced by
 # Claude Code's `sandbox` feature — see the `.claude/settings.json`
@@ -775,6 +775,120 @@ PY
     if [[ "${1:-}" != "--sandbox" ]]; then
       set -- --sandbox "$@"
     fi
+  fi
+
+  # Grok Build's kernel sandbox is off by default. Refuse the secure launcher
+  # unless the user has configured the Magpie profile, then lock the session
+  # to it.
+  if [[ "$agent" == "grok" ]]; then
+    case "$(command -p uname -s 2>/dev/null)" in
+      Darwin|Linux) ;;
+      *) echo "grok-iso: Grok sandbox mode is supported only on macOS and Linux; not starting Grok." >&2; return 2 ;;
+    esac
+    local grok_policy="${HOME:-}/.grok/sandbox.toml"
+    local python_bin
+    python_bin="$(_agent_iso_trusted_bin python3 "$PWD" 2>/dev/null || true)"
+    if [[ -z "$python_bin" ]] || ! "$python_bin" -I -S -c 'import tomllib' 2>/dev/null; then
+      python_bin="$(_agent_iso_trusted_bin magpie-python "$PWD" 2>/dev/null || true)"
+    fi
+    if [[ -z "${HOME:-}" || -z "$python_bin" || -L "${HOME%/}/.grok" || -L "$grok_policy" || ! -f "$grok_policy" ]] || ! "$python_bin" -I -S - "$grok_policy" 2>/dev/null <<'PY'
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+with open(sys.argv[1], "rb") as policy_file:
+    policy = tomllib.load(policy_file)
+profiles = policy.get("profiles")
+if not isinstance(profiles, dict):
+    sys.exit(1)
+profile = profiles.get("magpie")
+if not isinstance(profile, dict):
+    sys.exit(1)
+if profile.get("extends", "workspace") not in ("workspace", "strict"):
+    sys.exit(1)
+if profile.get("restrict_network") is not True:
+    sys.exit(1)
+deny_entries = profile.get("deny")
+if not isinstance(deny_entries, list) or not all(isinstance(entry, str) and entry.strip() for entry in deny_entries):
+    sys.exit(1)
+required_deny = [
+    ".aws",
+    ".ssh",
+    ".docker",
+    ".kube",
+    ".config/gh",
+    ".config/apache-magpie",
+    ".config/gcloud",
+    ".azure",
+    ".gnupg/private-keys-v1.d",
+    ".local/share/uv/credentials",
+    ".ponymail-mcp",
+    ".subversion/auth",
+    ".netrc",
+    ".git-credentials",
+    ".config/git/credentials",
+    ".cache/huggingface/token",
+    ".cache/huggingface/stored_tokens",
+    ".npmrc",
+    ".pypirc",
+    ".codex/auth.json",
+    ".claude/.credentials.json",
+    ".config/goose/secrets.yaml",
+    ".config/uv/uv.toml",
+]
+if not all(glob in deny_entries for glob in ("**/.env", "**/.env.local", "**/.env.*.local")):
+    sys.exit(1)
+
+home = Path.home().resolve(strict=False)
+
+def normalized(entries, allow_globs=False):
+    if not isinstance(entries, list):
+        return None
+    paths = []
+    for entry in entries:
+        if not isinstance(entry, str) or not entry.strip():
+            return None
+        if any(char in entry for char in "*?["):
+            if allow_globs:
+                continue
+            return None
+        paths.append(Path(os.path.expanduser(entry)).resolve(strict=False))
+    return paths
+
+def covered(path, roots):
+    return any(path == root or path.is_relative_to(root) for root in roots)
+
+deny = normalized(deny_entries, allow_globs=True)
+read_write = normalized(profile.get("read_write"))
+if deny is None or read_write is None:
+    sys.exit(1)
+if not all(covered((home / path).resolve(strict=False), deny) for path in required_deny):
+    sys.exit(1)
+for root in (*deny, *read_write):
+    if root == Path(root.anchor) or root == home or home.is_relative_to(root):
+        sys.exit(1)
+staged_guard = (home / ".local/share/apache-magpie").resolve(strict=False)
+for root in read_write:
+    if root == staged_guard or staged_guard.is_relative_to(root) or root.is_relative_to(staged_guard):
+        sys.exit(1)
+if not covered((home / ".cache").resolve(strict=False), read_write):
+    sys.exit(1)
+PY
+    then
+      echo "grok-iso: configure a [profiles.magpie] profile in ~/.grok/sandbox.toml before launching Grok: extends workspace or strict, restrict_network = true, read_write covering ~/.cache, and deny covering the credential paths and .env globs in docs/adapters/harnesses/grok.md." >&2
+      return 2
+    fi
+    local grok_arg
+    for grok_arg in "$@"; do
+      case "$grok_arg" in
+        --sandbox|--sandbox=*)
+          echo "grok-iso: do not override the required --sandbox setting." >&2
+          return 2
+          ;;
+      esac
+    done
+    set -- --sandbox magpie "$@"
   fi
 
   # The minimal env every interactive shell needs. We deliberately

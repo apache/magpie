@@ -100,7 +100,8 @@ The project threat model states the [trust boundaries](../security/threat-model.
 | Pi | Yes: srt for shell commands | Yes | Experimental, validated on macOS only |
 | Goose | Yes: srt for the whole process | Yes | Experimental, validated on macOS only |
 | OpenCode, Kiro | No: the launcher strips the environment only ([#2546](https://github.com/apache/magpie/issues/2546)) | Yes | See the adapter pages |
-| Grok, Junie, GitHub Copilot | No (Junie has its own sandbox, not managed by Magpie) | Yes | Copilot: guide only |
+| Grok | Yes: Grok sandbox with credential deny list, user scope | Yes | Experimental, validated on macOS only |
+| Junie, GitHub Copilot | No (Junie has its own sandbox, not managed by Magpie) | Yes | Copilot: guide only |
 | Cursor, Aider, local models | No: the launcher strips the environment only | No | Aider: guide only |
 
 Sources: the [adapter registry](../adapters/registry.md) and the adapter page for each agent.

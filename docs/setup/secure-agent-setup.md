@@ -161,6 +161,7 @@ They route Goose to its [setup lifecycle](../adapters/harnesses/goose.md#setup-i
 They route the Junie CLI to its [setup lifecycle](../adapters/harnesses/junie.md): the hook checks shell commands and selected native file paths, while `junie-iso` requires a restricted global sandbox policy and forces `--sandbox`.
 Junie's hooks and MCP servers remain outside that sandbox, so this is not whole-process isolation.
 They route Kiro CLI to its [adapter page](../adapters/harnesses/kiro.md) and OpenCode to its [adapter page](../adapters/harnesses/opencode.md): a guard hook for Kiro and one symlinked guard plugin for OpenCode, each with a `*-iso` clean-environment wrapper and no Magpie OS-level sandbox.
+They route Grok to its [setup lifecycle](../adapters/harnesses/grok.md): `grok-iso` requires a `magpie` sandbox profile in `~/.grok/sandbox.toml` that denies credential reads and `.env` files, and forces `grok --sandbox magpie`.
 
 ### Agent-guided (recommended)
 
