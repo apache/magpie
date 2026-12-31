@@ -56,3 +56,16 @@ def get_mr_commits(
 ) -> list[Any]:
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests/{quote_path(str(mr_iid))}/commits"
     return get_paged_json(url, config, limit=limit)
+
+
+def get_mr_discussions(
+    project: str,
+    mr_iid: int | str,
+    config: GitLabConfig,
+    limit: int | None = None,
+) -> list[Any]:
+    url = (
+        f"{config.instance_url}/api/v4/projects/{quote_path(project)}"
+        f"/merge_requests/{quote_path(str(mr_iid))}/discussions"
+    )
+    return get_paged_json(url, config, limit=limit)

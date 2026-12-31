@@ -66,10 +66,16 @@ from .policy import (
     Deny,
     PolicyContext,
     check_container_binds,
+    has_bind_mount,
+    has_host_bind,
+    inherits_restart,
     named_containers,
     named_networks,
     named_pods,
     named_volumes,
+    restart_deny,
+    restart_policy_set,
+    restarts_itself,
 )
 from .routes import Family, Route, name_span
 from .routes import route as route_of
@@ -499,6 +505,56 @@ class Relay:
             pending += other.get("Dependencies") or []
         return None
 
+    def _restart_update_denial(self, allow: Allow, info: Any) -> bytes | None:
+        """Refuse an update that adds a restart policy to a container with a host-path bind.
+
+        The compat API takes the policy in the body, libpod in the query.
+        """
+        route = allow.route
+        if route.action != "update":
+            return None
+        body = allow.request.body
+        in_body = isinstance(body, dict) and restarts_itself(body)
+        in_query = any(
+            restart_policy_set(v)
+            for k, values in allow.request.query.items()
+            if k.casefold() == "restartpolicy"
+            for v in values
+        )
+        if not in_body and not in_query:
+            return None
+        # A pod's inspect payload does not list its containers' mounts.
+        if route.family is Family.PODS or has_bind_mount(info):
+            return _denial(restart_deny().reason)
+        return None
+
+    async def _pod_restart_denial(self, body: dict[str, Any]) -> bytes | None:
+        """The restart rule for a container that joins a pod.
+
+        podman gives it the pod's restart policy when it names none, and the
+        mounts of the pod's infra container.
+        """
+        for pod in named_pods(body):
+            status, info = await self._request_json("GET", _inspect_target(Family.PODS, str(pod), True))
+            if not _ok(status) or not isinstance(info, dict):
+                return _denial(f"restart-policy: pod {pod} could not be checked")
+            inherited = inherits_restart(body) and restart_policy_set(info.get("RestartPolicy"))
+            if not inherited and not restarts_itself(body):
+                continue
+            if has_host_bind(body):
+                return _denial(restart_deny().reason)
+            infra = info.get("InfraContainerID")
+            if not infra:
+                continue
+            if not isinstance(infra, str) or not _IDENT_RE.fullmatch(infra):
+                return _denial(f"restart-policy: pod {pod} could not be checked")
+            status, container = await self._request_json(
+                "GET", _inspect_target(Family.CONTAINERS, infra, True)
+            )
+            if not _ok(status) or has_bind_mount(container):
+                return _denial(restart_deny().reason)
+        return None
+
     async def _network_attach_denial(self, allow: Allow) -> bytes | None:
         """Label-check the container a network connect / disconnect names in its body.
 
@@ -593,7 +649,7 @@ class Relay:
                 return denial
         # Pods and containers next: like networks they are never created on
         # the caller's behalf, so they too go before the volume pass.
-        denial = await self._pin_named(body, route.libpod)
+        denial = await self._pin_named(body, route.libpod) or await self._pod_restart_denial(body)
         if denial is not None:
             return denial
         for name in named_volumes(body, route.libpod):
@@ -843,6 +899,10 @@ class Relay:
             if mounts_denied is not None:
                 log.info("deny %s %s: the container's mounts", req.method, req.path)
                 return await _refuse(writer, mounts_denied)
+            restart_denied = self._restart_update_denial(allow, info)
+            if restart_denied is not None:
+                log.info("deny %s %s: restart policy with a bind", req.method, req.path)
+                return await _refuse(writer, restart_denied)
             resolved_ident = ident
             if allow.name_in_query is not None:
                 # The name came out of the query (compat
@@ -1173,11 +1233,18 @@ class Relay:
         volumes = payload.get("Volumes") or []
         if not isinstance(containers, list) or not isinstance(volumes, list):
             raise ValueError("system df entries are not lists")
-        return {
-            **payload,
-            "Containers": [c for c in containers if isinstance(c, dict) and _str_in(c.get(id_key), ids)],
-            "Volumes": [v for v in volumes if isinstance(v, dict) and _str_in(v.get(name_key), names)],
-        }
+        # Built from known keys only, so a field a newer daemon adds is left out.
+        out = {k: v for k, v in payload.items() if k in _DF_SHARED_KEYS}
+        out["Containers"] = [c for c in containers if isinstance(c, dict) and _str_in(c.get(id_key), ids)]
+        out["Volumes"] = [v for v in volumes if isinstance(v, dict) and _str_in(v.get(name_key), names)]
+        for keys, item_key, owned in (
+            (_DF_CONTAINER_USAGE_KEYS, "Id", ids),
+            (_DF_VOLUME_USAGE_KEYS, "Name", names),
+        ):
+            for key in keys:
+                if payload.get(key) is not None:
+                    out[key] = _owned_usage(payload[key], item_key, owned)
+        return out
 
     def _owned_entries(self, entries: Any) -> list[Any]:
         if entries is None:
@@ -1221,6 +1288,40 @@ _PRUNE_REFUSED = (
 
 # Exec-instance actions (``/exec/<id>/...``), checked against the container the exec runs in.
 _EXEC_ACTIONS = ("exec_start", "exec_inspect", "exec_resize", "exec_remove")
+
+
+# ``system df`` members about images and the build cache, which projects share.
+_DF_SHARED_KEYS = frozenset(
+    {
+        "LayersSize",
+        "ImagesSize",
+        "Images",
+        "BuildCache",
+        "BuilderSize",
+        "ImageUsage",
+        "ImagesUsage",
+        "BuildCacheUsage",
+    }
+)
+# Docker API 1.52's usage objects; its changelog and its code spell the names differently.
+_DF_CONTAINER_USAGE_KEYS = ("ContainerUsage", "ContainersUsage")
+_DF_VOLUME_USAGE_KEYS = ("VolumeUsage", "VolumesUsage")
+
+
+def _owned_usage(usage: Any, item_key: str, owned: set[str]) -> dict[str, Any]:
+    """A ``system df`` usage object for this project: its items and their count.
+
+    The daemon's other totals cover the whole host, so they are left out.
+    """
+    if not isinstance(usage, dict):
+        raise ValueError("system df usage is not an object")
+    items = usage.get("Items")
+    if items is None:
+        return {"TotalCount": len(owned)}
+    if not isinstance(items, list):
+        raise ValueError("system df usage items are not a list")
+    kept = [i for i in items if isinstance(i, dict) and _str_in(i.get(item_key), owned)]
+    return {"TotalCount": len(kept), "Items": kept}
 
 
 def _str_in(value: Any, owned: set[str]) -> bool:

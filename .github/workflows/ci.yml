@@ -20,8 +20,9 @@
 # reusable workflow called from here, so the Actions UI nests their jobs under
 # one run ("CI" → "prek" → "prek (hooks)", …) instead of listing three
 # unrelated workflows. A called workflow's checks are named
-# "<job here> / <job there>": the required ones in `.asf.yaml` are
-# `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+# "<job here> / <job there>". The `changes` job below picks what the called
+# workflows run, and the one required check in `.asf.yaml` is `ci-ok`, which
+# gathers them all.
 #
 # Triggers and concurrency live here only. Inside a called workflow
 # `github.workflow` is *this* workflow's name, so a concurrency group of its
@@ -40,8 +41,16 @@ on:  # yamllint disable-line rule:truthy
   # workflow. Like a push, a dispatched run checks the whole tree, and its
   # `report` job posts the result where the PR sees it (`dispatch-statuses.yml`).
   workflow_dispatch:
+  # No `main` here: a merge does not start a run of its own. The scheduled
+  # canary below runs the whole suite on `main` four times a day instead,
+  # whatever was merged in between (`canary-report.yml` opens an issue when it
+  # fails). Merges came faster than these runs finished, so most push runs were
+  # replaced by the next before they started, and the result named no single
+  # merge anyway. Release branches still run on every push.
   push:
-    branches: [main, "v*-test", "v*-stable"]
+    branches: ["v*-test", "v*-stable"]
+  schedule:
+    - cron: "58 1,7,13,19 * * *"
 
 permissions: {}
 
@@ -50,6 +59,97 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What this run has to check, worked out once for the called workflows: the
+  # pytest jobs (`tests.yml`) and the CodeQL analyses (`codeql.yml`). One job
+  # instead of one per workflow, since each waited for a runner of its own
+  # for a few seconds of work.
+  #
+  # pytest: `tools/dev/ci-pytest-batches.py` picks the members and groups them
+  # into jobs; its docstring has the rules. In short, a member runs when it has
+  # `[tool.pytest.ini_options]` and no `[tool.magpie.checks] skip = [...,
+  # "pytest"]`; on a pull request only members whose files or linked sources
+  # changed, and their dependents, are selected; every other event, and a
+  # change to a shared build input (root `pyproject.toml`, `uv.lock`, the
+  # helpers, this workflow), selects every member. Up to six members get a job
+  # each; more are split into at most eight jobs balanced by test size.
+  #
+  # CodeQL: on a pull request, `python` runs only when a `.py` file changed and
+  # `actions` only when something under `.github/` did; a change to
+  # `codeql.yml` runs both. Every other event runs both, so the default
+  # branch's analysis, which pull requests are compared against, stays fresh.
+  # CodeQL is not required on its own (`.asf.yaml`).
+  #
+  # An empty selection is `[]`, and the called workflow skips that job.
+  changes:
+    name: changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      batches: ${{ steps.pytest.outputs.batches }}
+      languages: ${{ steps.codeql.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so a pull request's diff has its merge base.
+          fetch-depth: 0
+      # The framework's helpers run on Python 3.14 through `magpie-python`,
+      # which only runs an installed interpreter: install it explicitly.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        env:
+          # Outside the directories above the checkout, which magpie-python
+          # refuses: setup-uv's default, RUNNER_TEMP, is one of them.
+          UV_PYTHON_INSTALL_DIR: ${{ runner.tool_cache }}/uv-python
+        with:
+          enable-cache: false
+      - name: Install Python 3.14 (magpie-python never downloads one)
+        run: uv python install 3.14
+      # The changed-file list goes to a file, not an env var: a repo-wide pull
+      # request (a licence-header sweep, say) can list thousands of paths, which
+      # overflows the exec argument and environment size limit.
+      - name: List the pull request's changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${RUNNER_TEMP}/changed-files.txt"
+      - id: pytest
+        name: Pick the pytest jobs
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT}" = "pull_request" ]; then
+            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py \
+              --changed-file "${RUNNER_TEMP}/changed-files.txt")
+          else
+            batches=$(sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py)
+          fi
+          echo "batches=${batches}" >> "$GITHUB_OUTPUT"
+          echo "pytest jobs:"
+          echo "${batches}" | jq .
+      - id: codeql
+        name: Pick the CodeQL analyses
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT}" != "pull_request" ]; then
+            echo 'languages=["python","actions"]' >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          changed="${RUNNER_TEMP}/changed-files.txt"
+          picked=()
+          if grep -qx '\.github/workflows/codeql\.yml' "${changed}"; then
+            picked=(python actions)
+          else
+            grep -q '\.py$' "${changed}" && picked+=(python)
+            grep -q '^\.github/' "${changed}" && picked+=(actions)
+          fi
+          json=$(printf '%s\n' "${picked[@]}" | jq -R . | jq -cs 'map(select(length > 0))')
+          echo "languages=${json}" >> "${GITHUB_OUTPUT}"
+          echo "CodeQL analyses for this pull request: ${json}"
+
   prek:
     name: prek
     # `./` already resolves to this run's own commit, which is all zizmor's
@@ -60,12 +160,16 @@ jobs:
 
   tests:
     name: tests
+    needs: changes
     uses: ./.github/workflows/tests.yml  # zizmor: ignore[self-repository] (see prek)
     permissions:
       contents: read
+    with:
+      batches: ${{ needs.changes.outputs.batches }}
 
   codeql:
     name: codeql
+    needs: changes
     uses: ./.github/workflows/codeql.yml  # zizmor: ignore[self-repository] (see prek)
     # Code scanning uploads its results (`security-events: write`) and reads the
     # run's own workflow metadata (`actions: read`). A called workflow gets at
@@ -74,18 +178,59 @@ jobs:
       actions: read
       contents: read
       security-events: write
+    with:
+      languages: ${{ needs.changes.outputs.languages }}
 
-  # A dispatched run's checks reach no pull request: post the result as commit
-  # statuses under the required checks' names (see `dispatch-statuses.yml`).
+  # The one required check of this workflow (`.asf.yaml`: `ci-ok`). Required
+  # contexts must be exact names, so a check per job would need an `.asf.yaml`
+  # change whenever a job or a matrix entry is added; this job gathers them, and
+  # it replaces the three gates the called workflows had, each of which waited
+  # for a runner of its own to run for a few seconds.
+  #
+  # `always()`: without it this job is *skipped* when a needed job fails, and a
+  # skipped required check counts as passing. Each needed job must end
+  # `success`: a called workflow does when every job in it passed or was
+  # skipped on purpose (an empty pytest or CodeQL selection), and `failure`
+  # or `cancelled` (a job that hit its timeout) when any did not.
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    needs: [changes, prek, tests, codeql]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Assert every CI job passed
+        # Explicit, so the runner uses the same flags the gate test runs it
+        # with (`--noprofile --norc -eo pipefail`), not the `bash -e` default.
+        shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PREK: ${{ needs.prek.result }}
+          TESTS: ${{ needs.tests.result }}
+          CODEQL: ${{ needs.codeql.result }}
+        run: |
+          status=0
+          for pair in "changes=$CHANGES" "prek=$PREK" "tests=$TESTS" "codeql=$CODEQL"; do
+            echo "$pair"
+            [ "${pair#*=}" = "success" ] || status=1
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "CI gate failed"
+          else
+            echo "CI gate satisfied"
+          fi
+          exit "$status"
+
+  # A dispatched run's checks reach no pull request: post the result as a
+  # commit status under the required check's name (see `dispatch-statuses.yml`).
   report:
     name: report
-    needs: [prek, tests, codeql]
+    needs: [ci-ok]
     if: always() && github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/dispatch-statuses.yml  # zizmor: ignore[self-repository]
     permissions:
       statuses: write
     with:
       results: |
-        prek / prek-ok=${{ needs.prek.result }}
-        tests / tests-ok=${{ needs.tests.result }}
-        codeql / codeql-ok=${{ needs.codeql.result }}
+        ci-ok=${{ needs.ci-ok.result }}

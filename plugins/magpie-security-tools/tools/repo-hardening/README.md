@@ -12,6 +12,7 @@
   - [Profile and measure selection](#profile-and-measure-selection)
   - [File checks](#file-checks)
   - [API checks](#api-checks)
+  - [Release branches](#release-branches)
   - [Cloud contract](#cloud-contract)
     - [Google Cloud adapter](#google-cloud-adapter)
     - [AWS adapter](#aws-adapter)
@@ -182,6 +183,13 @@ uv run --project tools/repo-hardening repo-hardening-check-files \
 - A file the checks cannot parse gives `UNKNOWN` for the measures that read it, never a guess.
 - `.asf.yaml` is read only under the `asf` profile.
   Under any other profile the checks do not open it, and no record names it or an ASF system.
+- H-ASF-06 reads two saved reads, `--allowlist <actions.yml>` (the `asf-allowlist` read) and optionally `--allowlist-issues <issues.json>` (the `asf-allowlist-issues` read), plus `--repository OWNER/REPO` for the comment marker.
+  Without `--allowlist` it is `UNKNOWN`.
+  `--default-branch NAME` with `--branch-root NAME=DIR` is the default branch as read from upstream: H-ASF-06 judges that copy and names the branch in the comment, while every other check reads `--repo`.
+  With the issues and that copy, a passing record also carries `asf_report`, a list of `{issue, body}` drafts, one per matching open sub-issue that has no Magpie comment yet.
+  The H-ASF-06 record carries `asf_report_notes`, whatever its status: why no comment was drafted (the default branch judged from the checkout, the issues not read, a sub-issue whose comments were not read completely), outside the length-capped `evidence`.
+  A workflow's trailing comment goes into the comment as the version only when it reads as one (`v1.2.3`, `5`, `v2-rc.1`).
+  `asf_allowlist.py` holds the reader, the classification and the comment body.
 - Stdout is a short JSON summary (`profile`, `source`, `checked`, `counts`, `out`); a missing checkout or a selection without measures exits `1`.
 
 The checkout is untrusted input and is only read: regular files inside it, no symbolic links (a link reads as absent), no FIFOs or devices, nothing above 2 MiB, nothing executed or imported.
@@ -223,6 +231,34 @@ vetted-op-read --caller repo-hardening-audit --save ruleset-get-42.json ruleset-
   Stdout is a short summary with the count per status.
 
 Secret checks see names only: the reads never return a value, and the variable reads are not used.
+
+## Release branches
+
+`repo-hardening-branches` proposes the live release branches to audit besides the default branch, and reads their workflow files.
+It makes no network call: it reads only the vetted reads the audit saved.
+While reads are missing it exits `3` with `"needs"`, as `repo-hardening-check-api` does.
+
+```bash
+uv run --project tools/repo-hardening repo-hardening-branches plan --repo . --saved-dir <workspace>/saved \
+  --default-branch main --out <scratch>/branches.json
+uv run --project tools/repo-hardening repo-hardening-branches files --saved-dir <workspace>/saved \
+  --branch release/1.x --out-dir <workspace>/branches
+```
+
+- **`plan`.** Needs one `branch-heads <pattern>` read per pattern (`--pattern`, default `DEFAULT_PATTERNS` in `branches.py`) and one per declared branch, plus `run-list`.
+  A branch is live when its head commit is at most 365 days old; a recent workflow run is shown as `last_run` and never makes a branch live.
+  Declared branches come from the `Release branches currently in flight` bullets of `release-trains.md` (`--project-config`, else the config layers) and the `target-branch` entries of `.github/dependabot.yml`; a declared branch with no head is listed under `missing`.
+  `--previous B` (repeatable) names the branches of an earlier summary, and `--from-state` adds the ones the last audit recorded in `repo-health-state.json`; those that no longer exist are listed under `dropped`.
+  A state that cannot be read is listed under `unreadable` and adds no branch.
+  A failed `branch-heads` read sets `settled` to false, and an earlier branch whose own read did not come back goes under `unverified`, never `dropped` or `missing`; only a settled plan may replace the recorded list with `--branches-confirmed`.
+  `--not-granted branch-heads` (or `run-list`) asks for none of that operation's reads and gives one `unreadable` line naming the grant to add.
+  `--out` writes `{"settled", "candidates", "missing", "dropped", "unverified", "unreadable"}`.
+- **`files`.** For each `--branch`, needs `repo-tree <branch>`, then `repo-file-text <path> <branch>` for each `.github/workflows/*.yml|yaml` and each `action.yml|yaml`, and writes them under `<out-dir>/<branch_dir>/`, where `/` in the branch name becomes `__`.
+  A branch whose name the read operations refuse as a ref (a `+`, for example) is reported under `unreadable`, and no read is asked for it.
+  While any file of a branch is unread (or its listing failed over a directory an earlier run left), the directory carries `.magpie-incomplete` listing the unread paths; `repo-hardening-check-files` treats such a `--branch-root` as a branch not read (H-WF-02 and H-ASF-06 UNKNOWN naming it and the paths, no comment drafted), and a run that reads everything removes the marker.
+- **Selection.** `repo-hardening-select --release-branch B` (repeatable) records the confirmed branches as `release_branches` in the selection file and the summary.
+  `--branches-confirmed` (implied by `--release-branch`) sets `release_branches_confirmed`, also for an empty list; only such a run replaces the list recorded in the state.
+- **Coverage.** `repo-hardening-check-files --release-branch B` (repeatable, on top of the selection's `release_branches`) names the confirmed branches: one without a `--branch-root` leaves H-WF-02 and H-ASF-06 UNKNOWN with the branch named, so no sub-issue comment is drafted.
 
 ## Cloud contract
 
@@ -319,7 +355,7 @@ An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` cou
 
 ### Azure adapter
 
-[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, launching `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <subscription>] <operation> name=value …` without a shell.
 It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.
@@ -371,6 +407,7 @@ Every check command writes the same result file, and `--results` takes one or mo
   then the open measures beyond the target, listed apart.
 - The requests section lists the GAP and UNKNOWN measures within the target whose route under the selected profile is a request to someone else (INFRA under `asf`, the repository or organisation admins under `delegated`), grouped by recipient, with `admin_contact` as the channel.
 - The run is recorded in `repo-health-state.json` through [`setup_preflight/repo_health_state.py`](https://github.com/apache/magpie/blob/main/plugins/magpie-setup/skills/setup/setup_preflight/repo_health_state.py): `last_checked_at`, the catalogue version, the inputs fingerprint and the status per measure, from which the pre-flight suggestion counts the GAPs.
+  The selection's `release_branches` go into the `--out` summary (`[]` when none), and into a `hardening_branches` block of the state, which the next audit's `repo-hardening-branches plan --from-state` reads; the block sits at the top level, so a pre-flight checker that predates it still reads the file.
   The module is loaded from `plugins/magpie-setup/skills/setup` of the framework, else from the per-user `~/.cache/apache-magpie/preflight` of a marketplace install (the copy under `projects/<key>/` installed for this very tree, then the shared one), or from `--preflight-dir`, which is never replaced by that fallback.
   A state file that does not load is left as it is, and the summary says so.
 
@@ -452,6 +489,14 @@ uv run --project tools/repo-hardening repo-hardening-apply-files \
 - **Line edits.** A recipe finds the lines to change from the parsed file and inserts, replaces or removes only those, so comments and the formatting of the rest of the file stay as they are.
   Each recipe reads the state it changes first, so a second run changes nothing.
   What it cannot change safely (a download without a checksum, an unpinned install in a `run:` step, an `if:` written as a block scalar, an action ref that is not found) is listed under `manual` with the file and line.
+- **Release branches.** `--branch <B>` is for a worktree of release branch `B` (the skill checks it out and runs the tool there): only H-WF-02 applies, the PR title ends with ` on <B>`, and the result carries `"base": "<B>"`.
+  `--default-branch` names the default branch, so `--branch` equal to it means no release branch.
+  On the default branch, H-DP-01 adds a grouped, cooled-down `github-actions` block with `target-branch: <B>` for each confirmed `release_branches` entry of the summary that has none, leaving the existing blocks byte-identical.
+  Renovate is never edited: the branches it leaves out are listed under `manual`.
+  H-WF-02 on the default branch with `release_branches` always brings H-DP-01 with it, also when only `--measure H-WF-02` was asked for, with a note saying so; under Renovate that H-DP-01 edits nothing and only lists the branches left out.
+- **ASF allowlist.** Under `asf`, `--allowlist <actions.yml>` steers each pin: an action with an entry is pinned to the newest commit the entry lists (open-ended first), with its tag as the version comment, and an action pinned to a listed commit is left alone.
+  An entry that lists no commit is pinned to the newest release tag, and the PR body lists it under "For Infra to list".
+  Actions under `apache/`, `actions/` and `github/`, and actions with no entry, are pinned to their newest tag as before.
 - **Action refs.** The tool makes no network call.
   When a ref is missing it exits `3` with `"needs"`: one `{"repository", "save", "command"}` entry per action repository, where `command` is the `git ls-remote --heads --tags` read whose output goes to `<refs-dir>/<save>`.
   `--no-resolve` lists the unresolved refs under `manual` instead.

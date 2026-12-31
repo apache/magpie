@@ -271,7 +271,7 @@ trustworthy as it grows.
   small PR on an approved plan, published through `vetted-op-git` under its
   own `pre-release-sweep` caller, so `areas:A` alone is the spec sync a
   dev-version bump needs; `scripts/issue_refs.py` lists the commits on
-  a ref that close or reference each issue).
+  a ref that close or reference each issue: bare `#N` always counts, and `OWNER/REPO#N` only for the repository passed with `--repo`, each mention judged on its own so another repository's closing keyword cannot make a local reference a closing commit, #3558).
   The utility skills live at `plugins/magpie-utilities/skills/<alias>/`,
   reached through `skills/<name>` symlinks.
   A skill runs its own `scripts/` as
@@ -376,7 +376,7 @@ trustworthy as it grows.
   under inspection (git toplevel, or `--root`) and unions the agent-target
   directories an install writes into, the framework's own `skills/` when the
   repository is the framework checkout, the sibling plugins in the
-  marketplace cache when it is running from a plugin install, and the copy's
+  marketplace cache when it is running from a plugin install (of a sibling's cached versions it takes the running version's copy, else the newest, compared numerically: 0.9.10 outranks 0.9.9, and a release outranks its own dev build, as `tools/plugin-links.sh` orders them, #3556), and the copy's
   own `skills/` when it is running from an Antigravity plugin install, each
   named `/<plugin>:<name>` after its frontmatter `name:`, as Antigravity
   offers it, and the clone's own `skills/` when it is running from a Pi
@@ -549,13 +549,15 @@ trustworthy as it grows.
   The tree's own git configuration names no program the check runs: a
   repository that configures a filter driver or a partial clone itself,
   under an empty name (`[filter ""]`) too, reports nothing (#3504).
+  The working tree is compared with the base by hashing its files, never through `git diff`, so a filter driver configured after the listing does not start; a changed file is one whose content, as it is or with LF line endings, is not the base's blob (#3525).
   The required `skill-size` pull-request check runs the same measurement
   on every pull request and fails until the file is trimmed or a maintainer
   adds the `skill-size-accepted` label.
   A label never starts the check, so labelling a contributor's pull request
   leaves no run waiting for approval on a required check:
   `skill-size-accepted.yml` re-runs the failed check on labelled pull requests
-  every ten minutes, and the check reads the labels when it runs.
+  every hour, or at once when a maintainer runs it from the Actions tab,
+  and the check reads the labels when it runs.
   Its report goes to the job summary and, in a collapsible group, to the
   job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
@@ -711,42 +713,46 @@ trustworthy as it grows.
   `run-workspace-check.sh` passes as flags, since `ty check --config-file`
   would replace a member's own `[tool.ty]` (its path scope) instead of
   merging with it.
-- **One CI workflow nests prek, the tests and CodeQL.**
-  `ci.yml` owns the pull-request / push triggers and the concurrency group,
+- **One CI workflow nests prek, the tests and CodeQL, behind one gate.**
+  `ci.yml` owns the triggers and the concurrency group,
   and calls `pre-commit.yml`, `tests.yml` and `codeql.yml` as reusable
   workflows (which declare no concurrency of their own: there
   `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
-  Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
-  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  Their checks are named `<caller job> / <job>`.
+  Its `changes` job picks the pytest jobs and the CodeQL analyses once, and hands them to the called workflows as inputs;
+  its `ci-ok` job, the one check `.asf.yaml` requires of it, runs `if: always()` and passes only when `changes` and every called workflow ended `success`.
+  A called workflow skips its matrix only on an exactly empty `[]` selection, which leaves it a success.
+- **`main` is checked by a scheduled canary, not per merge.**
+  `ci.yml`, `rat.yml` and `zizmor.yml` run on `main` four times a day and when started by hand, not on each push to it;
+  release branches still run on every push.
+  `canary-report.yml` opens an issue, or comments on the one still open, when a scheduled run of them fails.
   The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
-  both keep a linear history, and `v*-test` takes changes only through a pull request (#3220).
-  `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
-  only when every selected analysis succeeded or the language selection was
-  confirmed empty.
-- **The `prek-ok` gate gathers two parallel jobs.**
+  both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
+  which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
+  `codeql.yml` keeps its own weekly schedule, which analyses both languages.
+- **The static checks run as two parallel jobs.**
   `pre-commit.yml` runs the hooks in one job, and the workspace type check,
-  lychee and the Claude Code mod and floor checks in the other, and its
-  `prek-ok` job passes only when both succeed.
+  lychee and the Claude Code mod and floor checks in the other; `ci-ok`
+  passes only when both succeed.
   The jobs share one uv cache and one prek hook-env cache, and only the hooks
   job saves them, after building every hook's environment, so parallel jobs
   never race to save the same key.
   The pre-PR gate is `prek run --all-files --skip workspace-pytest` then
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).
-  The required `tests-ok` job runs `if: always()` and fails unless member
-  discovery succeeded, the matrix either succeeded or was skipped on an
+  `ci-ok` fails unless member discovery (in `changes`) succeeded, the matrix either succeeded or was skipped on an
   explicitly empty `[]` selection (#1807), and every copied plugin tool
   started once from a temporary copy outside the checkout (#2170).
   CodeQL, not a required check, picks its analyses per pull request: `python`
   only when a `.py` file changed, `actions` only when something under
-  `.github/` did, both when the workflow itself changed or on a push to
+  `.github/` did, both when the workflow itself changed or on the canary of
   `main` or the weekly schedule (#1718); the Python analysis runs on
   `ubuntu-latest` with a 30-minute ceiling (#1719).
 - **Every required check runs on stacked PRs.** The `zizmor` workflow's
   `pull_request` trigger carries no `branches:` filter, because that filter
   matches the PR's base branch and a stacked PR based on another PR's branch
   would wait forever on the required `zizmor` check; its `push` trigger stays
-  limited to `main` (#1440).
+  limited to the release branches, and the canary covers `main` (#1440).
 - **Labels are pre-applied on every push, and only ever added.**
   `labeler-signal.yml` is a `pull_request` run with no permissions, checkout
   or code (on opened, reopened, synchronize, ready_for_review, edited and
@@ -758,6 +764,9 @@ trustworthy as it grows.
   one).
   A daily schedule labels any open non-bot PR still without a `family:*`
   label, and `workflow_dispatch` labels one PR or runs that safety net.
+  Runs queue per head SHA, so a signal from one PR never replaces another PR's pending run.
+  `cancel-merged-pr-runs.yml` cancels a merged PR's still-active runs on the push that merges it, with an hourly pass as a safety net;
+  it never cancels push runs or the labeler's own runs.
   A label a maintainer removes comes back only when the PR is pushed again and
   still matches the rule.
   The changed-files label limit is 20; a pull request over it gets
@@ -848,14 +857,14 @@ trustworthy as it grows.
 13. `check-claude-mods` fails a plugin whose hooks module does not pass
     `claude plugin validate --strict` or whose `claude plugin test` run
     fails or finds no tests, and CI runs it whole-repo on every pull
-    request and push to `main` (#1564).
+    request and on the canary of `main` (#1564).
 14. `vendor-neutrality-score` counts each `+`-joined `**Vendor:**` entry
     as a separate backend vendor, counts every adapter in a tool's
     `**Registry:**` JSON `adapters` object as a backend vendor, and
     rejects `agnostic` mixed with named vendors or an empty entry (#1575).
 15. A pull request's `tests` run picks only the workspace members its
-    changes affect, and the required `tests-ok` gate fails when member
-    discovery fails, the matrix is skipped without an empty selection,
+    changes affect, and the required `ci-ok` gate fails when member
+    discovery fails, the matrix fails or is skipped on anything but an exactly empty selection,
     or a packaged tool cannot start (#1717, #1807, #2170).
 16. `pre-release-sweep` changes nothing before its PR plan is approved,
     lands one concern per PR, and closes no issue on a commit message
@@ -864,7 +873,7 @@ trustworthy as it grows.
     by `tools/skill-evals/evals/pre-release-sweep/`.
 17. `check-claude-floor` fails when `claude plugin validate`, from the
     release that `min_version` names and without `--strict`, rejects the
-    marketplace or any plugin it lists. CI runs it on every push to `main`
+    marketplace or any plugin it lists. CI runs it on the canary of `main`
     and on each pull request that changes a plugin, the marketplace or the
     floor (#2248).
 18. The `skill-size` check and the pre-flight's `oversize` finding measure a

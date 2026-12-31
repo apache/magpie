@@ -45,6 +45,11 @@ from repo_hardening.cloud.contract import (
     _subject_claims,
 )
 
+#: The vetted-ops caller whose grant the repo-hardening audit's cloud reads use.
+CALLER = "repo-hardening-audit"
+#: The vetted-ops launcher, which runs the dispatchers on the protected uv cache.
+VETTED_OPS_LAUNCHER = "~/.claude/magpie/vetted-ops/launcher/vetted-op"
+
 CATALOGUE_OPERATIONS = frozenset(
     {
         "az-identity-federated-credential-list",
@@ -224,16 +229,12 @@ def classify_failure(exit: int, code: str | None, stderr: str) -> AzureCommandEr
 
 
 def default_azure_runner(op: str, params: Mapping[str, str], *, scope: str | None = None) -> Any:
-    """Invoke ``vetted-op-cloud`` for one Azure read operation."""
-    project_dir = os.path.expanduser("~/.claude/magpie/vetted-ops")
+    """Invoke ``vetted-op-cloud`` through the protected-cache launcher for one Azure read operation."""
     cmd = [
-        "uv",
-        "run",
-        "--project",
-        project_dir,
+        os.path.expanduser(VETTED_OPS_LAUNCHER),
         "vetted-op-cloud",
         "--caller",
-        "repo-hardening-audit",
+        CALLER,
         *(("--scope", scope) if scope else ()),
         op,
         *(f"{key}={value}" for key, value in params.items()),
