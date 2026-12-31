@@ -164,7 +164,7 @@ with pluggable backends already include:
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | ASF Security relay, huntr.com, HackerOne triagers |
 | [`tools/scan-format`](../tools/scan-format/) | security-scanner report formats (ASVS reference) |
 | [`tools/security-model`](../tools/security-model/) | threat-model implementations: built-in (rubric by URL), Alpha-Omega `threat-model`; Threagile as a candidate |
-| [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion, Jujutsu (complete); Perforce (extension points) |
+| [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion, Jujutsu, Perforce (complete) |
 | [`tools/typed-decision`](../tools/typed-decision/) | TypeSafe Jev API (cloud), in-tree local provider (Ollama / llama.cpp / vLLM) |
 | [`tools/people`](../tools/people/) | Forge / tracker accounts — GitHub (profile, collaborators, teams), Jira (profile lookup); GitLab, Forgejo, Bitbucket (extension points) |
 | [`tools/tracker`](../tools/tracker/) | Tracker activity queries — GitHub and Jira, both through [`tools/contributor-metrics`](../tools/contributor-metrics/) backends; GitLab, Forgejo, Bitbucket (extension points) |
@@ -217,7 +217,7 @@ contract for one vendor:
 | [`tools/forwarder-relay`](../tools/forwarder-relay/) | ASF-security ([`tools/gmail/asf-relay.md`](../tools/gmail/asf-relay.md)) | huntr.com, HackerOne |
 | [`tools/scan-format`](../tools/scan-format/) | ASVS | other scanner formats |
 | [`tools/security-model`](../tools/security-model/) | [`tools/security-model-built-in`](../tools/security-model-built-in/) (rubric by URL), [`tools/security-model-alpha-omega`](../tools/security-model-alpha-omega/) | Threagile (partial, pending its 1.0.0); pytm and OWASP Threat Dragon as `export` targets |
-| [`tools/vcs`](../tools/vcs/) | Git | Mercurial, Subversion, … |
+| [`tools/vcs`](../tools/vcs/) | Git, Mercurial, Fossil, Subversion, Jujutsu, Perforce | — |
 | [`tools/typed-decision`](../tools/typed-decision/) | TypeSafe Jev API, in-tree local provider (Ollama / llama.cpp / vLLM) ([#1431](https://github.com/apache/magpie/issues/1431)) | — |
 | [`tools/people`](../tools/people/) | [`tools/github`](../tools/github/operations.md#people) (every verb), [`tools/jira`](../tools/jira/README.md#people-and-contributor-activity-reads) (profile lookup) | GitLab, Forgejo, Bitbucket |
 | [`tools/tracker`](../tools/tracker/) | [`tools/github`](../tools/github/operations.md#contributor-activity-read-only), [`tools/jira`](../tools/jira/README.md#people-and-contributor-activity-reads) | GitLab, Forgejo, Bitbucket |
@@ -437,13 +437,18 @@ fixed that:
   (`magpie-vcs`) runs the *abstract* operation and detects the active
   backend from the working copy.
 
-Today: **Git, Mercurial, Fossil, Subversion, and Jujutsu are complete**.
+Today: **Git, Mercurial, Fossil, Subversion, Jujutsu, and Perforce are complete**.
 The Subversion binding ([#602](https://github.com/apache/magpie/issues/602))
 maps the operations onto SVN's centralized model: `commit` writes to the
 server, `fetch` has nothing to sync, and `push` is refused; the Jujutsu
 binding ([#603](https://github.com/apache/magpie/issues/603)) maps branches
 onto bookmarks and, as Jujutsu has no staging area, remembers the staged
-paths for the next `commit`. Adding a
+paths for the next `commit`. The Perforce binding
+([#605](https://github.com/apache/magpie/issues/605),
+[`tools/perforce/`](../tools/perforce/README.md)) maps the operations onto
+changelists: `stage` opens real changes with `p4 reconcile`, `checkpoint`
+shelves a pending changelist without submitting it, `commit` submits with
+`p4 submit`, and streams stay explicit `p4` operations. Adding a
 backend means writing one concrete `VCSBackend` subclass and registering
 it — detection, dispatch, the CLI, and every skill that calls
 `magpie-vcs` pick it up automatically. Nothing else changes.
@@ -456,12 +461,9 @@ and ASF committer/PMC authorization resolution. This means even a
 GitHub-hosted ASF project that uses Git for source control needs
 `tools/asf-svn` to steward its release flow through `dist.apache.org`.
 
-A tracking issue exists, labelled `good first issue`, for the remaining
-system:
-[Perforce](https://github.com/apache/magpie/issues/605) — so the
-extension points are public and labelled, not hypothetical. (The
-Bitbucket and SourceHut forges, which carry their own VCS surfaces, are tracked
-under the forge axis above.)
+All tracked generic VCS bridges have landed. (The Bitbucket and SourceHut
+forges, which carry their own VCS surfaces, are tracked under the forge
+axis above.)
 
 ### 6. Project governance
 
@@ -526,7 +528,7 @@ coverage without pretending one team can implement an open-ended set.
 | Agentic harness | ✅ by construction (`AGENTS.md` standard) | Claude Code; OpenCode; [Codex adapter](adapters/harnesses/codex.md) (experimental); [Antigravity adapter](adapters/harnesses/antigravity.md) (experimental); [Pi adapter](adapters/harnesses/pi.md) (experimental); [Goose adapter](adapters/harnesses/goose.md) (experimental); community use under Cursor, Copilot, Kiro | Remaining runtime adapters [#314–#322](https://github.com/apache/magpie/issues?q=is%3Aissue+state%3Aopen+adapter+in%3Atitle) |
 | Forge / tracker | ✅ by construction | GitHub, Jira, SourceHut; Bitbucket and GitLab `partial-read-only` foundations excluded from complete-backend counts; CVE/scan/relay via adapter contracts | Forgejo/Gitea [#310](https://github.com/apache/magpie/issues/310), Pagure [#312](https://github.com/apache/magpie/issues/312), full Bitbucket tracker/change-request/Jira coverage [#606](https://github.com/apache/magpie/issues/606), GitLab [#305](https://github.com/apache/magpie/issues/305), Bugzilla [#302](https://github.com/apache/magpie/issues/302) |
 | Communication channels | ✅ by construction | PonyMail / mail-archive reads; public GitHub Discussions archive ([`tools/mail-archive-github-discussions`](../tools/mail-archive-github-discussions/), all five verbs); Mailman 3 / Hyperkitty public-archive reads ([`tools/mail-source/mailman3`](../tools/mail-source/mailman3/)); Discourse topic reads, category activity lists and full-text search ([`tools/discourse`](../tools/discourse/), `partial`) | mbox [#304](https://github.com/apache/magpie/issues/304), IMAP [#303](https://github.com/apache/magpie/issues/303); Discourse [#307](https://github.com/apache/magpie/issues/307), Zulip [#308](https://github.com/apache/magpie/issues/309), Matrix [#309](https://github.com/apache/magpie/issues/309) |
-| Source control (VCS) | ✅ by construction | **Git**, **Mercurial**, **Fossil**, **Subversion**, **Jujutsu** (complete, [`tools/vcs`](../tools/vcs/)); ASF SVN surface ([`tools/asf-svn`](../tools/asf-svn/): source control + dist.apache.org + authorization) | Perforce [\#605](https://github.com/apache/magpie/issues/605) (tracked) |
+| Source control (VCS) | ✅ by construction | **Git**, **Mercurial**, **Fossil**, **Subversion**, **Jujutsu**, **Perforce** (complete, [`tools/vcs`](../tools/vcs/)); ASF SVN surface ([`tools/asf-svn`](../tools/asf-svn/): source control + dist.apache.org + authorization) | — |
 | Project governance | ✅ by construction | ASF + non-ASF adopter profiles | Adopter config (modes, thresholds) |
 
 ✅ "by construction" means the workflows carry no vendor assumption;
@@ -591,7 +593,7 @@ generated block below.
 | Capability contract | Neutral? | Class | Backends today | Basis |
 |---|---|---|---|---|
 | `contract:tracker` | ✅ | vendor-backed | Atlassian, Fossil, GitHub, SourceHut | 4 backend vendors: Atlassian, Fossil, GitHub, SourceHut; partial foundation, not counted: bitbucket, forgejo, gitlab |
-| `contract:source-control` | ✅ | vendor-backed | Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion | 7 backend vendors: Fossil, Git, GitHub, Jujutsu, Mercurial, SourceHut, Subversion; partial foundation, not counted: forgejo, gitlab |
+| `contract:source-control` | ✅ | vendor-backed | Fossil, Git, GitHub, Jujutsu, Mercurial, Perforce, SourceHut, Subversion | 8 backend vendors: Fossil, Git, GitHub, Jujutsu, Mercurial, Perforce, SourceHut, Subversion; partial foundation, not counted: forgejo, gitlab |
 | `contract:change-request` | ✅ | vendor-backed | Atlassian, GitHub, email | 3 backend vendors: Atlassian, GitHub, email; partial foundation, not counted: bitbucket, forgejo, gitlab |
 | `contract:mail-archive` | ✅ | vendor-backed | ASF, GitHub, Google, SourceHut | 4 backend vendors: ASF, GitHub, Google, SourceHut; partial foundation, not counted: discourse |
 | `contract:chat` | ✅ | vendor-backed | Discord, Slack | 2 backend vendors: Discord, Slack |

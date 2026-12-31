@@ -622,6 +622,7 @@ contract:source-control:
               - 'tools/fossil/**'
               - 'tools/github/**'
               - 'tools/gitlab/**'
+              - 'tools/perforce/**'
               - 'tools/sourcehut/**'
               - 'tools/vcs/**'
 

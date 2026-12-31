@@ -93,7 +93,7 @@ backend:
   authorization) for ASF projects
 - Jujutsu (jj) — apache/magpie#603 (generic VCS binding; [`tools/vcs/`](../vcs/))
 - Fossil — [`tools/fossil/`](../fossil/)
-- Perforce / Helix Core — apache/magpie#605
+- Perforce / Helix Core — apache/magpie#605 ([`tools/perforce/`](../perforce/README.md), with the runnable backend in [`tools/vcs/`](../vcs/))
 
 Forge bridges that pair a non-GitHub forge with this capability live
 alongside the tracker bridges ([`tools/gitlab/`](../gitlab/),

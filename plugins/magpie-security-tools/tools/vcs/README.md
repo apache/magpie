@@ -12,6 +12,7 @@
   - [Backends](#backends)
     - [Subversion (centralized model)](#subversion-centralized-model)
     - [Jujutsu (jj)](#jujutsu-jj)
+    - [Perforce (centralized model)](#perforce-centralized-model)
     - [Adding a backend](#adding-a-backend)
   - [Subversion-hosted projects](#subversion-hosted-projects)
     - [What `probe` detects](#what-probe-detects)
@@ -31,7 +32,7 @@
 
 **Kind:** implementation
 
-**Vendor:** Git + Mercurial + Fossil + Subversion + Jujutsu
+**Vendor:** Git + Mercurial + Fossil + Subversion + Jujutsu + Perforce
 
 Runnable implementation of the **source-control (VCS) capability**
 documented in
@@ -58,17 +59,22 @@ VCS the project enables under *Tools enabled → Source control*.
 - **CLIs:** Depends on the active backend — the tool shells out to the
   underlying VCS binary: `git`, `hg`, `fossil`, `svn` (Subversion
   1.9+, for `info --show-item` and `cleanup --remove-unversioned`; an
-  older `svn` is reported as not installed and every operation errors) or
+  older `svn` is reported as not installed and every operation errors),
   `jj` (Jujutsu; a release with `jj bookmark` and `jj git push --bookmark`,
-  tested with 0.48).
+  tested with 0.48) or `p4` (Perforce / Helix Core, a client release with
+  `-ztag`, `status`, `reconcile` and `--field`).
 - **Credentials / auth:** None of its own; operations that reach the
   remote inherit whatever auth the underlying VCS/remote needs. `svn`
   runs `--non-interactive`, so it uses a cached credential
-  (`~/.subversion/auth/`) and fails rather than prompting.
+  (`~/.subversion/auth/`) and fails rather than prompting. `p4` uses the
+  operator's cached Perforce ticket and `P4CONFIG` / `P4USER` / `P4PORT` /
+  `P4CLIENT` settings and never runs `p4 login`.
 - **Network:** For the distributed backends, local for read and
   local-write operations; `fetch` / `push` reach the project's remote
   (e.g. GitHub) over the network. For `svn` (centralized), `log`, `cat`,
   `diff --base`, `new-branch`, `switch` and `commit` reach the server.
+  For `p4` (centralized), `status`, `diff`, `log`, `cat`, `prepare-paths`,
+  `stage`, `checkpoint`, `commit` and `update` reach the Perforce server.
 
 ## Configuration
 
@@ -107,7 +113,9 @@ editing every skill.
 | Create line of work | `new-branch [--scrub] <name>` | write |
 | Switch ref | `switch <ref>` | write |
 | Stage | `stage <paths…>` | write |
+| Prepare paths before editing | `prepare-paths <paths…>` | write (no-op on most backends) |
 | Commit | `commit (-m <msg> \| -F <file>) [--scrub]` | write |
+| Save without publishing | `checkpoint (-m <msg> \| -F <file>) [--scrub]` | write |
 | Sync from forge | `fetch [remote] [ref]` | write |
 | Update the working copy (never merges) | `update` | write |
 | First checkout | `--backend <name> checkout <url> <dest>` | write |
@@ -135,6 +143,7 @@ scrub) must gate those operations instead.
 | `fossil` | **complete** | Fossil SCM; pairs with the [`tools/fossil`](https://github.com/apache/magpie/blob/main/tools/fossil) forge bridge |
 | `svn` (Subversion) | **complete** | centralized model (`distributed = False`); see below |
 | `jj` (Jujutsu) | **complete** | Jujutsu VCS support; see below |
+| `p4` (Perforce) | **complete** | centralized model (`distributed = False`); see below and [`tools/perforce/`](https://github.com/apache/magpie/blob/main/tools/perforce/README.md) |
 
 ### Subversion (centralized model)
 
@@ -206,13 +215,43 @@ registry lists `jj` before `git`, so detection resolves it to `jj`.
 Detection requires a Jujutsu release that provides `jj bookmark` and
 `jj git push --bookmark` (tested with 0.48).
 
+### Perforce (centralized model)
+
+The `p4` backend maps the operations onto Perforce / Helix Core's
+centralized changelist model.
+[`tools/perforce/`](https://github.com/apache/magpie/blob/main/tools/perforce/README.md) carries the full binding and
+changelist recipes; the short version:
+
+| Operation | Perforce behaviour |
+|---|---|
+| Detect workspace | a `P4CONFIG` file (default `.p4config`, or `P4CONFIG` env naming another file) at or above the path; the config file's directory is the workspace root |
+| `branch` | the workspace's stream (`clientStream` from `p4 -ztag info`), else its client name |
+| `status` | `p4 -ztag opened` plus the reconcile preview in `p4 status`, one `M` / `A` / `D` `<path>` line per changed path |
+| `diff [--base] [--cached]` | `p4 diff -du` over opened files; `--base REF` appends `@REF` (a change, date or label, or a `#rev` / `@rev` spec); opened files are the staged set, so `--cached` is the same |
+| `log` | `p4 -ztag changes -s submitted`, one `<change> <first description line>` per submitted change; `--grep` / `--author` are regexes, `--since` takes an ISO 8601 date |
+| `prepare-paths <paths…>` | `p4 edit` for tracked files, `p4 add` for untracked ones and `p4 delete` for missing ones, skipping files already opened |
+| `stage <paths…>` | `p4 reconcile -e -a -d`: opens modified, new and missing files on the given paths |
+| `checkpoint (-m \| -F)` | puts the opened files in one numbered pending changelist described by the message and runs `p4 shelve -c <change>`; re-shelves with `-r` if already shelved. Shelving does not submit or revert the files |
+| `commit (-m \| -F)` | `p4 submit -d <msg>` for the default changelist, or updates the single numbered changelist's description and runs `p4 submit -c <change>`; both publish the change |
+| `fetch` / `push` | `fetch` is a no-op; `push` refuses because `commit` already submitted |
+| `update` | `p4 sync` |
+| `checkout` | not supported: create the workspace with `p4 client`, then `p4 sync` |
+| `new-branch` / `switch` | refused: branches are server-side streams; create and switch them with `p4 stream`, `p4 switch` and `p4 sync` |
+| `reset-worktree` | `p4 revert` for the opened files, then `p4 clean` for unopened edits and untracked files |
+| `cat <rev> <path>` | `p4 print -q <path>@<change>` for a numeric change, date or label (what `log` prints); prefix `#` / `@` or pass `head` / `have` for a file revision |
+
+A workspace with no `P4CONFIG` file is not detected, and `magpie-vcs` never
+runs `p4 login` (an expired ticket fails as a `p4` error; the operator logs in
+in their own terminal). `blame` is not an abstract operation: run
+`p4 annotate` directly. Both `checkpoint` and `commit` refuse when the opened
+files span more than one changelist.
+
 ### Adding a backend
 
-A VCS bridge (e.g. #605 Perforce) implements a concrete `VCSBackend`
-subclass — `detect()`, the read operations, the write operations — and
-registers it in `BACKENDS`; nothing else changes: detection, dispatch,
-the CLI, and every skill that calls `magpie-vcs` pick it up
-automatically.
+A VCS bridge implements a concrete `VCSBackend` subclass — `detect()`, the
+read operations, the write operations — and registers it in `BACKENDS`;
+nothing else changes: detection, dispatch, the CLI, and every skill that
+calls `magpie-vcs` pick it up automatically.
 
 ## Subversion-hosted projects
 
@@ -242,7 +281,7 @@ It also carries `path`, `backend` and `root`, as `detect` and `root` would print
 | `svn-working-copy` | a `.svn/` directory at or above the path; read with `svn info --xml`, or from `.svn/wc.db` when `svn` 1.9+ is missing or fails | yes |
 | `git-svn-clone` | `svn-remote.<name>.url` in the git config; the line of work is that URL plus the `fetch` path | from `.git/svn/.metadata` once git-svn has fetched, else `null` |
 | `git-svn-mirror` | no `svn-remote`, but HEAD's message carries a `git-svn-id: <url>@<rev> <uuid>` trailer, as on a mirror built with git-svn | `null`: not knowable offline |
-| `git`, `hg`, `fossil`, `jj` | anything else that backend detects | — |
+| `git`, `hg`, `fossil`, `jj`, `p4` | anything else that backend detects | — |
 | `none` | no working copy | — |
 
 `layout` is `trunk/branches/tags` when the URL contains one of those markers (the rightmost wins, as in the [`svn` backend](#subversion-centralized-model)), and `other` otherwise.
@@ -283,6 +322,7 @@ On a project with `vcs_backend: svn`:
   They work against an SVN working copy only once they call `magpie-vcs`; until then they need a Git checkout.
 - **Skills that resolve `<default-branch>`** get `trunk`: the `issue` triage, stale-sweep, backlog and reassess-stats skills, `audit-finding-fix`, `flaky-test-triage`, the dependency and licence audits, `security-issue-invalidate`, `security-model-verify` and `release-prepare`.
   `trunk` is right wherever they only name the line of work; where they build a GitHub URL or a Git ref from it, they need the GitHub repository or Git checkout above.
+- **On a project with `vcs_backend: p4`**, `branch` reports the stream or client name, `new-branch` and `switch` refuse, and a change goes public at `commit`.
 
 ## Publication gate
 
@@ -291,10 +331,10 @@ which must not let a change reach a public surface before the security team clea
 
 - **`fix-flow [--declared VALUE]`** prints, as JSON, the backend, whether it is distributed,
   and the flow: `pull-request` (distributed; the change becomes public at `push`)
-  or `patch-then-commit` (`svn`; public at `new-branch` and `commit`).
+  or `patch-then-commit` (`svn`; public at `new-branch` and `commit`, or `p4`; public at `commit`).
   `--declared` takes the manifest's *Tools enabled → Source control* value
   (`github`, `git`, `asf-svn`, `svn`, `subversion`, `hg`, `fossil`, `jj`,
-  `jujutsu`);
+  `jujutsu`, `p4`, `perforce`);
   a working copy that contradicts it exits `2`, and with no working copy the declared value decides.
 - **`scrub`** checks a commit message (`-F`), the lines the working-copy diff adds (`--diff`) or a patch adds (`--diff-file`),
   and a branch name (`--branch`) for embargoed wording:

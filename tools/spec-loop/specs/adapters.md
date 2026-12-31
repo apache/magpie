@@ -490,19 +490,29 @@ by swapping the adapter, not the skill.
   active VCS backend, so skills call the abstract operation
   and the backend is detected from the working copy or forced with
   `--backend`/`$MAGPIE_VCS`.
-  `git`, `hg`, `fossil`, `svn`, and `jj` (Jujutsu) are complete backends;
-  `svn` maps the operations onto the centralized model — no staging area
-  (`commit` records every working-copy change), `fetch` a no-op, `push`
+  `git`, `hg`, `fossil`, `svn`, `jj` (Jujutsu) and `p4` (Perforce) are complete
+  backends; `svn` maps the operations onto the centralized model — no staging
+  area (`commit` records every working-copy change), `fetch` a no-op, `push`
   refused (#602). `jj` snapshots the working copy into `@` (`stage`
   remembers its paths and `commit` records only those, or all of `@` when
   none were staged, and starts a new change), models
   branches as bookmarks that advance with commits, and `update` fetches
   then rebases onto `trunk()` (#603).
+  `p4` maps the operations onto Perforce's centralized changelist model:
+  `detect` finds a `P4CONFIG` file, `status` combines `p4 opened` with the
+  `p4 status` reconcile preview, `prepare-paths` runs `p4 edit` / `p4 add` /
+  `p4 delete`, `stage` runs `p4 reconcile`, `checkpoint` creates or updates
+  one numbered pending changelist and shelves it, `commit` submits with
+  `p4 submit` (or `commit_proposal` lists opened files), `fetch` is a no-op,
+  `push` is refused, `create-branch` and `switch` refuse because streams are
+  server-side, and `cat` reads `p4 print` (#605).
   The `svn` backend needs Subversion 1.9+ (an older `svn` reports as
   unavailable) and runs every call `--non-interactive`, so a missing
   credential fails instead of prompting; on `svn` a change goes public at
   `commit` and `new-branch` (a server-side copy), so a skill's pre-publish
   gates belong there rather than at `push` (#1609).
+  On `p4` a change goes public at `commit` (submit), `checkpoint` shelves
+  without publishing, and workspace detection reads `P4CONFIG` offline.
   `magpie-vcs probe` reports, read-only and offline, whether a checkout is
   Subversion-hosted — an svn working copy, a git-svn clone, or a git-svn
   mirror (HEAD carries a `git-svn-id` trailer) — with its URL, repository
@@ -520,6 +530,11 @@ by swapping the adapter, not the skill.
   comment, status, fields), wiki and forum reads, by direct queries on the
   local repository database; it resolves the repository from the same
   `.fslckout` / `_FOSSIL_` markers or `-R/--repository`.
+- `tools/perforce/` — Perforce / Helix Core adapter documentation,
+  `contract:source-control`: the centralized changelist workflow (open,
+  diff, shelve, submit, describe), `p4` command recipes, and the mapping to
+  the runnable `p4` backend in `tools/vcs/`. Helix Swarm review integration
+  is out of scope (#605).
 - `tools/change-request/` — Markdown contract spec for the
   `contract:change-request` capability (PR / MR abstraction). Declares
   the interface: `list_open`, `get`, `get_discussion`, `post_review`,
@@ -666,11 +681,15 @@ by swapping the adapter, not the skill.
    privacy/credential handling, operations, and config keys.
 5. Mail-adapter tests prove private fetched content crosses the
    Privacy-LLM/redaction boundary before model-facing skill context.
-6. `magpie-vcs` drives Git, Mercurial, Fossil, Subversion, and Jujutsu
-   working copies through the same abstract operations; on Subversion
+6. `magpie-vcs` drives Git, Mercurial, Fossil, Subversion, Jujutsu and
+   Perforce working copies through the same abstract operations; on Subversion
    `fetch` is a no-op, `push` and `diff --cached` are refused, and every
    `svn` call is non-interactive (#1609); on Jujutsu `commit`
-   records only the staged paths, branches are bookmarks, and `update` rebases onto `trunk()` (#603).
+   records only the staged paths, branches are bookmarks, and `update` rebases onto `trunk()` (#603);
+   on Perforce `stage` opens real changes with `p4 reconcile`, `prepare-paths`
+   opens explicit paths, `checkpoint` shelves a numbered pending changelist
+   without submitting, `commit` submits with `p4 submit`, `push` is refused,
+   and `create-branch` / `switch` refuse (#605).
 7. The drafting backend is Gmail or Maildir: the person's
    `tools.mail_create.backend` in `user.md`, else the project's
    `mail_create.backend` in `project.md`, else `gmail`. Every security
