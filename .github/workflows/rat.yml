@@ -28,8 +28,11 @@ on:  # yamllint disable-line rule:truthy
   # workflow. Like a push, a dispatched run checks the whole tree, and its
   # `report` job posts the result where the PR sees it (`dispatch-statuses.yml`).
   workflow_dispatch:
+  # No `main`: the scheduled canary covers it, as in ci.yml, which says why.
   push:
-    branches: [main, "v*-test", "v*-stable"]
+    branches: ["v*-test", "v*-stable"]
+  schedule:
+    - cron: "52 1,7,13,19 * * *"
 
 permissions: {}
 
