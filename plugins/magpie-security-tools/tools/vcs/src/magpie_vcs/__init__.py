@@ -1248,26 +1248,32 @@ class SubversionBackend(VCSBackend):
 def _parse_ztag(text: str) -> list[dict[str, str]]:
     """Parse ``p4 -ztag`` output into one dictionary per record.
 
-    Each field is a ``... key value`` line. Records are separated by a blank
-    line, and a repeated key also starts a new record (``p4 -ztag opened``
-    repeats ``depotFile`` per file without a blank line in some releases).
+    Each field starts with ``... key value``. A repeated key starts a new
+    record (``p4 -ztag opened`` repeats ``depotFile`` and ``changes`` repeats
+    ``change``), and lines that do not start with ``...`` continue the previous
+    field value, so a multi-line description stays intact.
     """
     records: list[dict[str, str]] = []
     current: dict[str, str] = {}
+    last_key: str | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
-            if current:
-                records.append(current)
-                current = {}
+            if current and last_key is not None:
+                current[last_key] += "\n"
             continue
         if not line.startswith("..."):
+            if current and last_key is not None:
+                current[last_key] += (
+                    "\n" if current[last_key] and not current[last_key].endswith("\n") else ""
+                ) + line
             continue
         key, _, value = line[3:].lstrip().partition(" ")
         if key in current:
             records.append(current)
             current = {}
         current[key] = value.strip()
+        last_key = key
     if current:
         records.append(current)
     return records
@@ -1493,7 +1499,7 @@ class PerforceBackend(VCSBackend):
             if not spec.startswith("//") and (self.root / spec).is_dir():
                 spec = f"{spec}/..."
             specs.append(spec)
-        args = ["-ztag", "changes", "-s", "submitted"]
+        args = ["-ztag", "changes", "-l", "-s", "submitted"]
         filtered = bool(grep_re or author_re or since_dt)
         if max_count is not None and not filtered:
             args.extend(["-m", str(max_count)])
@@ -1537,15 +1543,28 @@ class PerforceBackend(VCSBackend):
             "and `p4 sync` (see tools/perforce/README.md)"
         )
 
+    def _active_changelist(self, opened: Sequence[dict[str, str]] | None = None) -> str | None:
+        """The one numbered pending changelist the opened files belong to, if any."""
+        items = self._opened() if opened is None else opened
+        changes = {item["change"] for item in items}
+        numbered = sorted(change for change in changes if change != "default")
+        if len(numbered) == 1 and "default" not in changes:
+            return numbered[0]
+        return None
+
     @override
     def stage(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("stage: refusing to stage nothing (pass explicit paths)")
         specs = [self._pathspec(p) for p in paths]
+        args = ["reconcile", "-e", "-a", "-d"]
+        change = self._active_changelist()
+        if change:
+            args.extend(["-c", change])
         try:
             # reconcile opens only the real changes: modified files for edit,
             # new files for add and missing ones for delete.
-            self._p4("reconcile", "-e", "-a", "-d", *specs)
+            self._p4(*args, *specs)
         except VCSError as exc:
             if "no files to reconcile" in str(exc).lower():
                 return
@@ -1555,7 +1574,9 @@ class PerforceBackend(VCSBackend):
     def prepare_paths(self, paths: Sequence[str]) -> None:
         if not paths:
             raise VCSError("prepare-paths: refusing to prepare nothing (pass explicit paths)")
-        opened = {item["path"] for item in self._opened()}
+        opened_items = self._opened()
+        opened = {item["path"] for item in opened_items}
+        change = self._active_changelist(opened_items)
         edits: list[str] = []
         adds: list[str] = []
         deletes: list[str] = []
@@ -1570,12 +1591,13 @@ class PerforceBackend(VCSBackend):
                 edits.append(spec)
             else:
                 adds.append(spec)
+        options = ["-c", change] if change else []
         if edits:
-            self._p4("edit", *edits)
+            self._p4("edit", *options, *edits)
         if adds:
-            self._p4("add", *adds)
+            self._p4("add", *options, *adds)
         if deletes:
-            self._p4("delete", *deletes)
+            self._p4("delete", *options, *deletes)
 
     def _tracked(self, spec: str) -> bool:
         try:

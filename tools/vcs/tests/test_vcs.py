@@ -1303,6 +1303,44 @@ def test_p4_diff_args_and_base(p4_workspace: Path, monkeypatch: pytest.MonkeyPat
     assert fake.calls[-1][0] == ["p4", "diff", "-du", "existing.py"]
 
 
+def test_p4_log_parses_changelists_and_filters(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    changes = _ztag(
+        change="102",
+        time="1796086800",
+        user="alice",
+        client="ws",
+        desc="Add parser\nsecond line mentions advisory",
+    ) + _ztag(
+        change="101",
+        time="1764464000",
+        user="bob",
+        client="ws",
+        desc="Initial import",
+    )
+    fake = _use_p4(monkeypatch, lambda args, _input: changes)
+    backend = PerforceBackend(p4_workspace)
+    assert backend.log().splitlines() == ["102 Add parser", "101 Initial import"]
+    assert fake.calls[-1][0] == ["p4", "-ztag", "changes", "-l", "-s", "submitted"]
+    assert backend.log(max_count=1).splitlines() == ["102 Add parser"]
+    assert fake.calls[-1][0][-2:] == ["-m", "1"]
+    assert backend.log(grep="advisory").splitlines() == ["102 Add parser"]
+    assert ["-m", "1"] not in fake.calls[-1][0]
+    assert backend.log(author="bob").splitlines() == ["101 Initial import"]
+    assert backend.log(author="ali").splitlines() == ["102 Add parser"]
+    assert backend.log(since="2026-11-01").splitlines() == ["102 Add parser"]
+    assert backend.log(max_count=1, author="alice").splitlines() == ["102 Add parser"]
+    (p4_workspace / "src").mkdir()
+    assert backend.log(paths=["src"]).splitlines() == ["102 Add parser", "101 Initial import"]
+    assert fake.calls[-1][0][-1] == "src/..."
+    assert backend.log(paths=["existing.py"]).splitlines() == ["102 Add parser", "101 Initial import"]
+    assert fake.calls[-1][0][-1] == "existing.py"
+    assert backend.log(max_count=0) == ""
+    with pytest.raises(VCSError, match="ISO 8601"):
+        backend.log(since="yesterday")
+    with pytest.raises(VCSError, match="invalid pattern"):
+        backend.log(grep="(")
+
+
 def test_p4_stage_and_prepare_paths(p4_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def handler(args, _input):
         if args[1:] == ["-ztag", "opened"]:
@@ -1334,6 +1372,32 @@ def test_p4_stage_and_prepare_paths(p4_workspace: Path, monkeypatch: pytest.Monk
         ["p4", "add", "new.py"],
         ["p4", "delete", "gone.py"],
     ]
+
+
+def test_p4_stage_and_prepare_paths_target_the_open_changelist(
+    p4_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = _ztag(
+        depotFile="//depot/existing.py",
+        clientFile="//ws/existing.py",
+        action="edit",
+        change="42",
+    )
+
+    def handler(args, _input):
+        if args[1:] == ["-ztag", "opened"]:
+            return opened
+        if args[1] == "files":
+            return "//depot/existing.py#1 - edit change 1 (text)\n"
+        return ""
+
+    fake = _use_p4(monkeypatch, handler)
+    backend = PerforceBackend(p4_workspace)
+    backend.stage(["new.py"])
+    assert fake.calls[-1][0] == ["p4", "reconcile", "-e", "-a", "-d", "-c", "42", "new.py"]
+    backend.prepare_paths(["existing.py", "new.py"])
+    commands = [args for args, _ in fake.calls if args[1] in ("edit", "add", "delete")]
+    assert commands == [["p4", "edit", "-c", "42", "new.py"]]
 
 
 def test_p4_prepare_paths_turns_server_error_into_vcserror(
