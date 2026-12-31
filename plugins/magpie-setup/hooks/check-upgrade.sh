@@ -3,12 +3,13 @@
 # https://www.apache.org/licenses/LICENSE-2.0
 #
 # Session-start hook for the Apache Magpie plugin. Wired by the magpie-setup
-# plugin twice, with the same event schema: for Claude Code in hooks/hooks.json,
-# and for Codex CLI in hooks/codex-hooks.json, which .codex-plugin/plugin.json
-# names because Codex cannot parse the Claude Code mods' keys in hooks.json.
-# Either way the plugin root is this plugin's own root. Codex runs it only once
-# the user has trusted it in `/hooks`. Agent Plugins 1.0 defines no hook
-# component, so an AP1-only client does not run this at all — see
+# plugin twice, with the same event schema: for Claude Code and Grok Build in
+# hooks/hooks.json (the matcher also accepts Grok's `new` source), and for
+# Codex CLI in hooks/codex-hooks.json, which .codex-plugin/plugin.json names
+# because Codex cannot parse the Claude Code mods' keys in hooks.json. Either
+# way the plugin root is this plugin's own root. Codex runs it only once the
+# user has trusted it in `/hooks`. Agent Plugins 1.0 defines no hook component,
+# so an AP1-only client does not run this at all — see
 # docs/setup/marketplace.md.
 #
 # Also warns, once per session, when the isolated setup is not configured on
@@ -45,11 +46,23 @@ export PATH
 # The event JSON on stdin: its `cwd` is the project as Claude Code reports it.
 payload="$(cat 2>/dev/null || true)"
 
+# Grok Build sends `SessionStart` with source `new` and shows the hook's JSON
+# `systemMessage` (not plain stdout) to the user. Its hook process may carry
+# any of these markers; the payload source covers a hook that carries none.
+grok=0
+case "${GROK_PLUGIN_ROOT:-}${GROK_WORKSPACE_ROOT:-}${GROK_SESSION_ID:-}" in
+  ?*) grok=1 ;;
+esac
+if [ "$grok" = 0 ] && [[ $payload =~ \"source\"[[:space:]]*:[[:space:]]*\"new\" ]]; then
+  grok=1
+fi
+
 # Claude Code exports `CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` to hook
 # processes; Codex exports `PLUGIN_ROOT` / `PLUGIN_DATA` (the Agent Plugins 1.0
-# names) *and* the `CLAUDE_*` pair for compatibility. There is no
+# names) *and* the `CLAUDE_*` pair for compatibility; Grok exports its own
+# `GROK_PLUGIN_ROOT` and reads Claude-compatible plugins. There is no
 # `CODEX_PLUGIN_ROOT`.
-root="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-.}}"
+root="${CLAUDE_PLUGIN_ROOT:-${GROK_PLUGIN_ROOT:-${PLUGIN_ROOT:-.}}}"
 
 # The final fallback is the XDG state dir — never a path inside `$root`, which
 # for a `marketplace add` install (or this repo's own local marketplace) is a
@@ -395,9 +408,14 @@ fi
 # stdout to the session context (stderr on a zero exit only reaches the debug
 # log). Writing the prompt to stderr would deliver it to nobody — and because
 # the marker is written first, the next session would see no change and stay
-# silent too.
+# silent too. Grok shows a JSON `systemMessage` but drops plain stdout, so
+# wrap a plain notice for it; JSON from the pre-flight already has it.
 if [ -n "$output" ]; then
-  printf '%s\n' "$output"
+  if [ "$grok" = 1 ] && [ "${output#\{}" = "$output" ]; then
+    printf '{"systemMessage": %s}\n' "$(json_str "$output")"
+  else
+    printf '%s\n' "$output"
+  fi
 fi
 
 exit 0

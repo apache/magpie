@@ -19,6 +19,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -30,7 +31,7 @@ HOOK = PLUGIN_ROOT / "hooks" / "check-upgrade.sh"
 
 def run_hook(cwd: Path, data: Path) -> subprocess.CompletedProcess[str]:
     env = {
-        **os.environ,
+        **{key: value for key, value in os.environ.items() if not key.startswith("GROK_")},
         "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
         "CLAUDE_PLUGIN_DATA": str(data),
         "CLAUDE_PROJECT_DIR": str(cwd),
@@ -205,6 +206,81 @@ def test_codex_loads_the_hook_from_its_own_file() -> None:
     assert manifest["hooks"] == "./hooks/codex-hooks.json"
     assert set(json.loads(CODEX_HOOKS_JSON.read_text(encoding="utf-8"))) <= {"description", "hooks"}
     assert "${PLUGIN_ROOT}/hooks/check-upgrade.sh" in _wired_command(CODEX_HOOKS_JSON)
+
+
+def test_the_shared_hook_file_matches_startup_and_grok_new_sessions() -> None:
+    data = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
+    matcher = data["hooks"]["SessionStart"][0]["matcher"]
+    assert re.fullmatch(matcher, "startup")
+    assert re.fullmatch(matcher, "new")
+
+
+@pytest.mark.parametrize("grok_root", [True, False])
+def test_grok_receives_the_upgrade_notice_as_json(project: Path, tmp_path: Path, grok_root: bool) -> None:
+    """Grok sends `SessionStart` with source `new` and shows only a JSON
+    `systemMessage`, not plain stdout. The notice must arrive as JSON whether
+    Grok identifies itself by `GROK_PLUGIN_ROOT` or only by the payload."""
+    data = tmp_path / "grok-data"
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {
+        **{
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GROK_") and key != "CLAUDE_PLUGIN_ROOT"
+        },
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_DATA": str(data),
+        "CLAUDE_PROJECT_DIR": str(project),
+    }
+    if grok_root:
+        env["GROK_PLUGIN_ROOT"] = str(PLUGIN_ROOT)
+    else:
+        env["CLAUDE_PLUGIN_ROOT"] = str(PLUGIN_ROOT)
+    done = subprocess.run(
+        ["bash", str(HOOK)],
+        input=json.dumps({"source": "new", "cwd": str(project)}),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=project,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    payload = json.loads(done.stdout)
+    assert "/magpie-setup:upgrade" in payload["systemMessage"]
+    assert (data / "magpie-plugin-version").read_text() == _plugin_version()
+
+
+def test_claude_plugin_root_wins_over_grok_plugin_root(project: Path, tmp_path: Path) -> None:
+    """A project must not redirect the hook by setting GROK_PLUGIN_ROOT beside CLAUDE_PLUGIN_ROOT."""
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "magpie-plugin-version").write_text("0.0.1")
+    decoy = tmp_path / "decoy"
+    (decoy / ".claude-plugin").mkdir(parents=True)
+    (decoy / ".claude-plugin" / "plugin.json").write_text('{"version": "999.0.0"}', encoding="utf-8")
+    env = {
+        **{key: value for key, value in os.environ.items() if not key.startswith("GROK_")},
+        "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
+        "GROK_PLUGIN_ROOT": str(decoy),
+        "CLAUDE_PLUGIN_DATA": str(data),
+        "CLAUDE_PROJECT_DIR": str(project),
+    }
+    done = subprocess.run(
+        ["bash", str(HOOK)],
+        input=json.dumps({"source": "new", "cwd": str(project)}),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=project,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    payload = json.loads(done.stdout)
+    assert f"Apache Magpie updated (0.0.1 -> {_plugin_version()})" in payload["systemMessage"]
+    assert "999.0.0" not in payload["systemMessage"]
+    assert (data / "magpie-plugin-version").read_text() == _plugin_version()
 
 
 @pytest.mark.parametrize("client", sorted(CLIENTS))

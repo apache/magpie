@@ -769,7 +769,7 @@ A pinned snapshot is asked on every harness: a snapshot behind the committed loc
 | **Copilot CLI** | `magpie-setup-upgrade` | the pinned snapshot: `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Pi** | `/skill:upgrade` | `pi update --extensions` | ❌ run it after updating |
 | **Goose** | `magpie:upgrade` | `goose plugin update magpie`, then the `npm ci` from [the Goose page](../adapters/harnesses/goose.md#install) | ❌ run it after updating |
-| **Grok Build** | `/magpie-setup:upgrade` | the Claude-compatible plugin update | not verified; run it after updating |
+| **Grok Build** | `/magpie-setup:upgrade` | `grok plugin update <plugin>` | ✅ when `grok plugin list --json` is readable; the session hook prompts once |
 | **Cursor, Junie, OpenCode, Aider** (`.agents/skills/` from a pinned snapshot) | `magpie-setup-upgrade` (Aider: load its `SKILL.md` with `/read-only`) | `upgrade` runs `setup update` | ✅ snapshot drift |
 | **Kiro** (setup snapshot, or a Kiro Power) | `setup-upgrade` for a snapshot | snapshot: `upgrade` runs `setup update`; Power in the CLI: pull or re-clone, then `kiro-cli powers install` again (no update command); Power in the IDE: **Check for updates** | snapshot: ✅ snapshot drift; Power: ❌ |
 
@@ -793,6 +793,7 @@ automatic while the *changes* stay confirmed.
 | **VS Code / Copilot, Cursor (AP1)** | None. Agent Plugins 1.0 specifies no hook component and VS Code ignores client extension directories, so there is nothing to fire. Run `/magpie-setup:upgrade` after updating. |
 | **Kiro** | None shipped. Magpie's manifest is Agent Plugins 1.0, which has no hook component; Kiro CLI 3.9.0 or later runs hooks only from a 1.1 manifest with `hooks.json`, which Magpie does not ship. Upgrade by the route's own step ([Kiro harness guide](../adapters/harnesses/kiro.md#upgrade-magpie)). |
 | **Antigravity** | None yet. Plugins can carry a `SessionStart` hook, but Magpie does not ship one for Antigravity until a plugin-root path for it is verified. Run `/magpie-setup:upgrade` after refreshing the plugin. |
+| **Grok Build** | The same [`plugins/magpie-setup/hooks/check-upgrade.sh`](../../plugins/magpie-setup/hooks/check-upgrade.sh) in [`plugins/magpie-setup/hooks/hooks.json`](../../plugins/magpie-setup/hooks/hooks.json). Grok's `SessionStart` source is `new`, which the hook's matcher accepts, and Grok shows its JSON `systemMessage` after the first prompt. |
 | **Pi** | None. Run `/skill:upgrade` after `pi update --extensions`. |
 | **Goose** | None. Run `magpie:upgrade` after `goose plugin update magpie` and the `npm ci` that restores the sandbox runtime. |
 | Other agents | Run `/magpie-setup:upgrade` manually after updating the package. |

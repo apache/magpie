@@ -28,14 +28,16 @@ catalogue entries are not installed versions. An unfamiliar name form or
 schema stays unknown. Require an exact floor plugin name before trusting
 a Codex listing, and the exact `magpie` plugin name on Antigravity.
 
-**Check the marketplace name first.** The commands below find the plugins
-through the name `apache-magpie`. When `facts.marketplace` is `null`, nothing
-the checker could read says which repository that name is on this machine: look
-it up in the harness's own list (`claude plugin marketplace list --json`,
-`codex plugin marketplace list`) before running a command. Not `apache/magpie`,
-or no answer → run nothing, say what you found, and let the user decide.
-Not listed at all → the user adds `apache/magpie` first. Antigravity's command
-names the repository itself and needs no lookup.
+**Check the marketplace name first.** The Claude Code and Codex commands below
+find the plugins through the name `apache-magpie`. When `facts.marketplace` is
+`null`, nothing the checker could read says which repository that name is on
+this machine: look it up in the harness's own list
+(`claude plugin marketplace list --json`, `codex plugin marketplace list`)
+before running a command. Not `apache/magpie`, or no answer → run nothing, say
+what you found, and let the user decide. Not listed at all → the user adds
+`apache/magpie` first. Antigravity's command names the repository itself and
+needs no lookup. Grok names its marketplace after the repository, `magpie`,
+so its plugin commands use `<plugin>@magpie` and never `@apache-magpie`.
 
 **The actions.**  The `below-floor` finding names the harness its listing
 came from (`facts.harness`); the commands differ per client, and naming one
@@ -46,6 +48,7 @@ the operator cannot run in this session wastes their turn:
 | Claude Code | `claude plugin install <plugin>@apache-magpie` | `claude plugin update <plugin>@apache-magpie` |
 | Codex | `codex plugin add <plugin>@apache-magpie` | `codex plugin marketplace upgrade apache-magpie` |
 | Antigravity | `agy plugin install https://github.com/apache/magpie` | `agy plugin install https://github.com/apache/magpie` |
+| Grok Build | `grok plugin install <plugin>@magpie --trust` | `grok plugin update <plugin>` |
 
 Antigravity installs the framework as one plugin, so on it the floor is
 carried by the `magpie` plugin as a whole: re-install that one plugin

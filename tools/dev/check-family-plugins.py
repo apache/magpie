@@ -86,7 +86,7 @@ UPGRADE_HOOK = Path("plugins/magpie-setup/hooks/check-upgrade.sh")  # magpie-set
 SETUP_HOOKS = {
     "SessionStart": [
         {
-            "matcher": "startup",
+            "matcher": "startup|new",
             "hooks": [
                 {
                     "type": "command",

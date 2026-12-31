@@ -86,6 +86,7 @@ HARNESS_ENV: dict[str, dict[str, str]] = {
     "copilot": {"COPILOT_CLI": "1"},
     "antigravity": {"ANTIGRAVITY_CONVERSATION_ID": "probe"},
     "pi": {"PI_SESSION_ID": "probe"},
+    "grok": {"GROK_SESSION_ID": "probe"},
     "goose": {"AGENT_SESSION_ID": "probe"},
     "claude": {"CLAUDECODE": "1"},
 }

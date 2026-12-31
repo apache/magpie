@@ -153,7 +153,10 @@ treating configuration presence as sufficient.
 ## Upgrade Magpie
 
 Ask *"upgrade magpie"* or run `/magpie-setup:upgrade` after the plugin update.
-Whether Grok runs the `magpie-setup` session-start upgrade notice is not verified, so run it after every update.
+Grok runs the `magpie-setup` session-start upgrade check through `hooks/hooks.json`:
+its `SessionStart` source is `new`, which the hook matches, and Grok shows the hook's JSON `systemMessage` after the first prompt.
+Every skill's pre-flight also reads `grok plugin list --json`, so it notices when the plugin has moved since the last upgrade and offers to run `upgrade`.
+Grok's marketplace is named `magpie`, so plugin commands use `<plugin>@magpie`, not `<plugin>@apache-magpie`.
 Every harness: [Upgrading Magpie](../../setup/marketplace.md#upgrading-magpie).
 
 ## Verify

@@ -47,6 +47,7 @@ HARNESS_LISTINGS: tuple[tuple[str, tuple[tuple[str, str | None], ...], list[str]
     ("copilot", (("COPILOT_CLI", None),), None),
     ("antigravity", (("ANTIGRAVITY_CONVERSATION_ID", None),), ["agy", "plugin", "list", "--json"]),
     ("pi", (("PI_SESSION_ID", None),), None),
+    ("grok", (("GROK_SESSION_ID", None),), ["grok", "plugin", "list", "--json"]),
     ("goose", (("AGENT_SESSION_ID", None),), None),
     ("claude", (("CLAUDECODE", "1"),), ["claude", "plugin", "list", "--json"]),
 )
