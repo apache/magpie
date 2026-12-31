@@ -768,6 +768,35 @@ def test_fossil_log_cli(
     assert [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()] == subjects
 
 
+@fossil_required
+def test_fossil_log_since_returns_all_entries_past_default_limit(
+    fossil_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for i in range(25):
+        name = f"extra{i}.txt"
+        (fossil_checkout / name).write_text(f"{i}\n", encoding="utf-8")
+        subprocess.run(["fossil", "add", name], cwd=fossil_checkout, check=True, capture_output=True)
+        subprocess.run(
+            [
+                "fossil",
+                "commit",
+                "--no-warnings",
+                "--date-override",
+                f"2024-01-02T13:{i:02d}:00Z",
+                "-m",
+                f"extra {i}",
+            ],
+            cwd=fossil_checkout,
+            check=True,
+            capture_output=True,
+        )
+    assert main(["-C", str(fossil_checkout), "log", "--since", "2024-01-02T00:00:00Z"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 28
+    assert lines[0].endswith("extra 24")
+    assert lines[-1].endswith("first")
+
+
 def test_fossil_log_rejects_unsupported_filters(tmp_path: Path) -> None:
     backend = FossilBackend(tmp_path)
     with pytest.raises(VCSError, match="needs an ISO 8601 date"):
