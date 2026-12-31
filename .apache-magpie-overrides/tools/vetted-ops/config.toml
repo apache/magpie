@@ -112,6 +112,8 @@ upstream_labels = [
 close_reasons = ["completed", "not planned"]
 labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
+# Release milestones the backport sync may list and set (pr-list-milestone, pr-set-milestone).
+milestones_patterns = ['\d+\.\d+\.\d+']
 # The security board (`tracker_project_board_url` in project.md); the ids are the
 # ones in project.md, "GitHub project board".
 board_project_id = "PVT_kwDNuP_OAakC_A"
@@ -376,6 +378,7 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
 "dependency-vulnerability-audit" = ["osv-query-package", "osv-query-commit", "osv-query-batch"]
 "flaky-test-triage" = ["run-list", "run-view", "pr-view"]
 "issue-backlog-stats" = ["repo-issue-list"]
+"issue-board-sync" = ["gql-board-items", "gql-board-open-issues", "gql-board-open-prs"]
 "license-compliance-audit" = ["repo-view", "repo-tree", "repo-file"]
 "release-verify-rc" = ["release-list", "release-view", "tags", "repo-file"]
 
@@ -724,6 +727,26 @@ board_status_field_id = "PVTSSF_lADNuP_OAakC_M4aKCCZ"
     "pr-add-label",
     "upstream-label-list",
 ]
+# A maintainer's own mid-session change (bounded by the policy's fork, upstream,
+# and pr_base; pr-management-code-review stays limited to git-push-pr-head).
+"maintainer-publish" = [
+    "git-commit",
+    "git-fetch",
+    "git-pr-create",
+    "git-push-branch",
+    "git-stage",
+    "git-worktree-add",
+    "git-worktree-remove",
+]
+# release-backport-sync: one sync PR brings a milestone's merged PRs to its
+# vX-Y-test branch, which a committer fast-forwards to it.
+"release-backport-sync" = [
+    "pr-list-milestone", "pr-list", "pr-view", "pr-checks",
+    "pr-comment", "pr-close", "pr-set-milestone",
+    "git-fetch", "git-worktree-add", "git-worktree-remove",
+    "git-backport-pick", "git-stage", "git-commit", "git-push-branch",
+    "git-fast-forward-pr", "git-delete-fork-branch",
+]
 
 [git]
 # Files beyond vetted-op-git's own HARNESS_PATHS that steer the agent outside
@@ -733,6 +756,9 @@ harness_paths = [
     "tools/agent-isolation/claude-settings.local.template.json",
     "plugins/magpie-setup/skills/setup/setup_preflight/family-mcp-allows.json",
 ]
+# Upstream branches git-fast-forward-pr may fast-forward to a pull
+# request's commits: the release test branches a backport sync lands on.
+fast_forward_bases = ["v*-test"]
 
 [approval]
 private_tracker_writes = "batch"

@@ -38,6 +38,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from security_management.shared import cve_tool, released, selectors
+from security_management.shared.cve_tool import record_url
 from security_management.shared.rollup import one_line
 from security_management.shell import dq, w
 
@@ -412,15 +413,6 @@ def cves(data: Mapping[str, Any]) -> dict[str, Any]:
         ],
         "pending": [n for n in issues if n not in allocated],
     }
-
-
-def record_url(template: str, cve_id: str) -> str:
-    if not selectors.CVE.match(cve_id):
-        raise ValueError(f"{cve_id!r} is not a CVE ID")
-    for token in ("<CVE-ID>", "{cve_id}", "<CVE-YYYY-NNNNN>", "{CVE-ID}"):
-        if token in template:
-            return template.replace(token, cve_id)
-    raise ValueError(f"record_url_template {template!r} has no <CVE-ID> placeholder")
 
 
 def allocate_result(data: Mapping[str, Any]) -> dict[str, Any]:

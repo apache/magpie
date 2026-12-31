@@ -145,10 +145,10 @@ does not cover, and what the design accepts:
   directory) are as writable through a subdirectory bind as they are to the
   sandboxed shell.
 - **Bind sources are checked on the host at create and at every start, and
-  re-resolved by the daemon at mount time.** A symlink swapped between the
-  last check and the mount, or before the daemon restarts a container on its
-  own under a restart policy, is not caught: they are two independent resolutions of the same path, and the
+  re-resolved by the daemon at mount time.** A symlink swapped in the short
+  time between the last check and the mount is not caught: they are two independent resolutions of the same path, and the
   gateway holds no lock on the filesystem in between.
+  A restart by the daemon itself has no check, so a restart policy is refused for a container with a host-path bind.
 - **Images are shared across projects by design.** Pull, list, inspect,
   history, save and build are allowed on any image the host holds; only
   remove and tag are label-checked. One project can see and run an image

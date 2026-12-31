@@ -282,8 +282,9 @@ def _validate_params(
         ops_mod.check_cve_record(body, resolved["cve_id"])
     if op.check_body is not None and body is not None:
         # The operation's own shape check (a ruleset or environment document),
-        # on the same bytes that will travel on stdin.
-        op.check_body(body, resolved)
+        # on the same bytes that will travel on stdin. It also sees the policy's
+        # upstream repo, for a body that has to name it (`asf-allowlist-report`).
+        op.check_body(body, {**resolved, "upstream_repo": config.upstream_repo})
     return resolved, body
 
 
@@ -860,7 +861,7 @@ def _dispatch(
         trust_tagged = not op.writes and op.name in trust.TRUST_TAGGED_OPS
         rendered = op.render is not None  # a gh read only: `ops._register` refuses anything else
         if trust_tagged or rendered or args.save is not None:
-            captured = subprocess.run(command, check=False, input=body, stdout=subprocess.PIPE)
+            captured = ops_mod.run_gh(command, stdin=body, capture=True)
             if captured.returncode != EXIT_OK:
                 print(f"vetted-op: {op.name} failed (gh exit {captured.returncode})", file=sys.stderr)
                 return EXIT_COMMAND
@@ -881,7 +882,7 @@ def _dispatch(
             returncode, _, stderr = retry.exec(transient.passthrough_exec, command, body)
             sys.stderr.write(stderr.decode("utf-8", "replace"))
         else:
-            returncode = subprocess.run(command, check=False, input=body).returncode
+            returncode = ops_mod.run_gh(command, stdin=body).returncode
         if returncode != EXIT_OK:
             print(f"vetted-op: {op.name} failed (gh exit {returncode})", file=sys.stderr)
             return EXIT_COMMAND

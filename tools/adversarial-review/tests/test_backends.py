@@ -396,6 +396,27 @@ def test_antigravity_refuses_a_subdirectory_of_a_tree_with_executable_config(tmp
     assert reason is not None and ".agents/hooks.json" in reason
 
 
+@pytest.mark.parametrize("directory", [".agents", ".agent"])
+@pytest.mark.parametrize("sub", ["", "sub"])
+def test_antigravity_refuses_a_tree_with_a_workspace_plugin(tmp_path, directory, sub):
+    (tmp_path / directory / "plugins" / "helper").mkdir(parents=True)
+    (tmp_path / "sub").mkdir()
+    refuse = BACKENDS["antigravity"].refuse
+    assert refuse is not None
+    reason = refuse(dataclasses.replace(CTX, repo_dir=tmp_path / sub))
+    assert reason is not None and f"{directory}/plugins/helper" in reason
+
+
+def test_antigravity_accepts_a_marketplace_file_and_the_users_own_plugins(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".agents" / "plugins" / "magpie").mkdir(parents=True)
+    tree = tmp_path / "tree"
+    (tree / ".agents" / "plugins").mkdir(parents=True)
+    (tree / ".agents" / "plugins" / "marketplace.json").write_text("{}", encoding="utf-8")
+    refuse = BACKENDS["antigravity"].refuse
+    assert refuse is not None and refuse(dataclasses.replace(CTX, repo_dir=tree)) is None
+
+
 def test_antigravity_accepts_a_tree_without_executable_workspace_config(tmp_path):
     (tmp_path / ".agents" / "skills").mkdir(parents=True)
     ctx = dataclasses.replace(CTX, repo_dir=tmp_path)

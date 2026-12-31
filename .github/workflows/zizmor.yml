@@ -19,8 +19,11 @@
 name: "GitHub Actions Security Analysis"
 
 on:  # yamllint disable-line rule:truthy
+  # No `main`: the scheduled canary covers it, as in ci.yml, which says why.
   push:
-    branches: [main, "v*-test", "v*-stable"]
+    branches: ["v*-test", "v*-stable"]
+  schedule:
+    - cron: "47 1,7,13,19 * * *"
   pull_request:
     # No `branches:` filter: it matches the PR's *base* branch, so a stacked
     # PR (based on the branch of the PR below it) never ran zizmor and sat on

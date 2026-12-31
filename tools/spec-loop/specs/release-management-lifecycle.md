@@ -177,6 +177,8 @@ code lands.
   The ATR staging list then runs `atr release start`, `atr release commit`, one `atr upload` per file, `atr check wait` and `atr check status`, in that order:
   a commit creates the revision, so committing before the uploads lets the checks run once, on the uploaded revision.
   The RM runs it in their own terminal, since an agent sandbox cannot read the client's configuration (#3205).
+  A command a rendered block gives for the user's own terminal (`repro-archive`, `maven-artifact-verify`) runs outside the sandbox, so it starts the installed `magpie-security-tools` plugin's copy (`uvx --from ~/.claude/magpie/security-tools/<tool> …`) and never the working copy the skills run inside the sandbox (`<framework>`) (#3709).
+  `rc-cut render --framework <path>` instead takes the RM's own checkout, and refuses the working copy, a path in `~/.cache` or `.apache-magpie`, or the unfilled `<framework>` placeholder.
   It also classifies `release-verify-rc`'s results from saved files only
   (#1619): `verify-rc args` emits the `release-verify` invocations from
   `release-build.md`, and `rat`, `source-tree`, `jvm`, `nexus`, `repro` and

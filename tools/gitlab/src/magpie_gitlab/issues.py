@@ -18,7 +18,7 @@
 import urllib.parse
 from typing import Any
 
-from .client import GitLabConfig, get_json, get_paged_json, quote_path
+from .client import GitLabConfig, GitLabError, get_json, get_paged_json, post_json, put_json, quote_path
 
 
 def list_issues(
@@ -35,3 +35,70 @@ def list_issues(
 def get_issue(project: str, issue_iid: int | str, config: GitLabConfig) -> Any:
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues/{quote_path(str(issue_iid))}"
     return get_json(url, config)
+
+
+def create_issue(
+    project: str,
+    config: GitLabConfig,
+    title: str,
+    description: str | None = None,
+    labels: list[str] | None = None,
+) -> Any:
+    url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues"
+    payload: dict[str, Any] = {"title": title}
+    if description is not None:
+        payload["description"] = description
+    if labels:
+        payload["labels"] = ",".join(labels)
+    return post_json(url, config, payload)
+
+
+def edit_issue(
+    project: str,
+    issue_iid: int | str,
+    config: GitLabConfig,
+    title: str | None = None,
+    description: str | None = None,
+) -> Any:
+    payload: dict[str, Any] = {}
+    if title is not None:
+        payload["title"] = title
+    if description is not None:
+        payload["description"] = description
+    if not payload:
+        raise GitLabError("edit_issue requires at least one of title or description")
+    url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues/{quote_path(str(issue_iid))}"
+    return put_json(url, config, payload)
+
+
+def label_issue(
+    project: str,
+    issue_iid: int | str,
+    config: GitLabConfig,
+    add_labels: list[str] | None = None,
+    remove_labels: list[str] | None = None,
+) -> Any:
+    payload: dict[str, Any] = {}
+    if add_labels:
+        payload["add_labels"] = ",".join(add_labels)
+    if remove_labels:
+        payload["remove_labels"] = ",".join(remove_labels)
+    if not payload:
+        raise GitLabError("label_issue requires at least one of add_labels or remove_labels")
+    url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues/{quote_path(str(issue_iid))}"
+    return put_json(url, config, payload)
+
+
+def comment_issue(
+    project: str,
+    issue_iid: int | str,
+    config: GitLabConfig,
+    body: str,
+) -> Any:
+    url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues/{quote_path(str(issue_iid))}/notes"
+    return post_json(url, config, {"body": body})
+
+
+def close_issue(project: str, issue_iid: int | str, config: GitLabConfig) -> Any:
+    url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/issues/{quote_path(str(issue_iid))}"
+    return put_json(url, config, {"state_event": "close"})

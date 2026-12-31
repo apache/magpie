@@ -27,6 +27,9 @@ previous one printed (`next` names the command to run and pass back):
    posted length of the JSON's own title; an `error` blocks, a `warning`
    over 100 characters is returned in `warnings` on every answer), an
    upgrade-target version in the summary, the `CWE-NNN: <Title>` long form.
+   While the fix is unreleased no version exists to name, so the `NEXT VERSION`
+   placeholder passes with a warning on a JSON whose state is still `allocated`,
+   outside a `fix released` transition; every later state needs the number.
    Four need judgement and come in as the model's verdicts (`judged`):
    trigger conditions, the incomplete-fix clause, the private-finder
    anonymisation, the conservative affected range. A verdict not given is
@@ -83,6 +86,8 @@ JUDGED = (
 NATIVE = {"DRAFT": "allocated", "REVIEW": "review-ready", "READY": "publish-ready", "PUBLIC": "public"}
 LATER = ("review-ready", "publish-ready", "public")
 _UPGRADE = re.compile(r"upgrade[^.\n]{0,80}?\b[A-Za-z][\w.-]{0,60} v?\d+\.\d+(?:\.\d+)?\b", re.IGNORECASE)
+# The project's sentinel for "the release that will carry the fix", bare or in angle brackets.
+_UPGRADE_PLACEHOLDER = re.compile(r"\bupgrad(?:e|ing)\b[^.\n]{0,80}?\bNEXT VERSION\b", re.IGNORECASE)
 _CWE_LONG = re.compile(r"^CWE-\d+: \S")
 
 
@@ -179,6 +184,16 @@ def _state(value: object) -> str | None:
     return NATIVE.get(text.upper(), text.lower() or None) if text else None
 
 
+def _awaits_release(data: Mapping[str, Any], record: Mapping[str, Any]) -> bool:
+    """Whether the summary may still say `NEXT VERSION`: an `allocated` record whose fix is not released."""
+    summary = " ".join(str(d.get("value") or "") for d in _cna(record).get("descriptions") or [])
+    return (
+        _state((record.get("CNA_private") or {}).get("state")) == "allocated"
+        and not data.get("fix_released_transition")
+        and bool(_UPGRADE_PLACEHOLDER.search(summary))
+    )
+
+
 def _pmc_args(data: Mapping[str, Any]) -> tuple[str, ...]:
     """`--pmc <pmc>` for the CVE-tool commands, or nothing when no PMC is given."""
     pmc = one_line(data.get("pmc"))
@@ -222,6 +237,12 @@ def decide(data: Mapping[str, Any]) -> dict[str, Any]:
         return {"ok": False, "refused": f"report_json could not be read: {exc}"}
     checks["title_length"] = title_blocked is None
     warnings.extend(found)
+    if not checks["upgrade_target_version"] and _awaits_release(data, data.get("record") or {}):
+        checks["upgrade_target_version"] = True
+        warnings.append(
+            "the summary still says NEXT VERSION: name the release that carries the fix once it is known; "
+            "a record past the allocated state is not pushed without it"
+        )
     judged = data.get("judged") or {}
     for gate in GATES:
         if gate in checks:

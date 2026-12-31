@@ -155,6 +155,37 @@ def pinned_git_env(env: Mapping[str, str]) -> dict[str, str]:
     return pinned
 
 
+def without_filters(env: Mapping[str, str], repo_dir: Path) -> dict[str, str]:
+    """pinned_git_env(env) with every filter driver that git's configuration
+    defines in repo_dir switched off: a diff or a status that reads the work
+    tree would otherwise run the driver's command."""
+    pinned = pinned_git_env(env)
+    try:
+        proc = subprocess.run(
+            ["git", "config", "--name-only", "-z", "--get-regexp", r"^filter\."],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            env=pinned,
+            check=False,
+        )
+    except OSError as exc:
+        raise InputError(f"cannot run git: {exc}") from None
+    # Exit 1 with no output: no filter driver is configured.
+    if proc.returncode not in (0, 1) or (proc.returncode == 1 and proc.stdout):
+        raise InputError(f"git config failed: {first_line(proc.stderr) or proc.returncode}")
+    # filter.<name>.<variable>: the name may itself contain dots.
+    names = sorted({key[7 : key.rfind(".")] for key in proc.stdout.split("\0") if key.count(".") >= 2})
+    count = len(GIT_PINS)
+    for name in names:
+        for variable in ("clean", "smudge", "process", "required"):
+            pinned[f"GIT_CONFIG_KEY_{count}"] = f"filter.{name}.{variable}"
+            pinned[f"GIT_CONFIG_VALUE_{count}"] = "false" if variable == "required" else ""
+            count += 1
+    pinned["GIT_CONFIG_COUNT"] = str(count)
+    return pinned
+
+
 #: git's exit code and message when no repository holds the directory.
 # git's repository-discovery failure, the whole first line of stderr: the
 # parent-directory form, or the filesystem-boundary form. Other exit-128
@@ -195,12 +226,20 @@ def work_tree_root(repo_dir: Path, env: Mapping[str, str] | None = None) -> Path
 def diff_for_branch(repo_dir: Path, base: str, env: Mapping[str, str] | None = None) -> str:
     if not base or base.startswith("-"):
         raise InputError(f"--base {base!r}: expected a ref, not an option")
+    try:
+        found = _run(
+            "git", repo_dir, ["rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"], env
+        )
+    except InputError as exc:
+        raise InputError(f"--base {base!r}: {exc}") from None
+    # A commit id and the final `--`: git never reads the range as a file name.
+    revisions = f"{found.strip()}...HEAD"
     return _run(
         "git",
         repo_dir,
         # --submodule=short: git does not pass the two flags before it on to
         # the diff it would otherwise run inside a changed submodule.
-        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", f"{base}...HEAD"],
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", revisions, "--"],
         env,
     )
 
