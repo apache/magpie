@@ -28,6 +28,8 @@ from pathlib import Path
 
 import pytest
 
+from agent_guard.protected_home import PROTECTED_HOME_FILES
+
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "agent_guard"
 ADAPTERS = sorted(p for p in (PACKAGE / "harnesses").glob("*.py") if p.name != "__init__.py")
 #: Modules under ``harnesses/`` that are not a harness: the hook schema Claude Code and Codex share.
@@ -161,6 +163,9 @@ def test_the_engine_uses_only_public_adapter_names(path):
 @pytest.mark.parametrize("path", ENGINE, ids=lambda p: p.stem)
 def test_the_engine_reads_no_harness_configuration(path):
     text = path.read_text(encoding="utf-8")
+    # a sign-in file named to be refused is not read
+    for name in PROTECTED_HOME_FILES:
+        text = text.replace(f'"{name}"', "")
     assert [name for name in HARNESS_CONFIG if name in text] == []
 
 
