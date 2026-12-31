@@ -186,6 +186,7 @@ Rules apply with **Deny > Ask > Allow** precedence, on top of the account's perm
 |---|---|
 | Native read or edit inside the workspace | Read proceeds; an edit opens the diff review. |
 | Native read or write outside the workspace | Ask (`allowNonWorkspaceAccess: false`). |
+| Native write to `~/.cache/uv`, `~/.cache/prek-sandbox`, or the `framework` and `handoff` directories of `~/.cache/apache-magpie` | Runs without a prompt; the rest of `~/.cache` asks, since shells and git hooks load code from some of it. |
 | Shell command that works inside the sandbox | Runs without a prompt, sandboxed. |
 | Shell command that needs to leave the sandbox | Ask. |
 | Listed read-only `gh` commands, such as `gh pr view` | Run without a prompt, outside the sandbox. |

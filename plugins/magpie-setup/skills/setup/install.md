@@ -227,7 +227,7 @@ Three rules for the recommendation:
   prompt are wired only by the isolated setup, and only where the
   sandbox is configured.
 - **Families that run framework tools bring `magpie-security-tools`.**
-  `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health` and `magpie-utilities` run framework tools or skill scripts (`<framework>/tools/<tool>`, `<framework>/plugins/…/scripts/`); on a
+  `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities` run framework tools or skill scripts (`<framework>/tools/<tool>`, `<framework>/plugins/…/scripts/`); on a
   marketplace install there is no framework checkout, so they come
   from this companion plugin, whose name is historical. `magpie-setup`
   is one of them and installs by default, so in practice the companion
@@ -1805,7 +1805,8 @@ Same hands-off contract as 9c — **surface, do not run**:
    the optional `mcp` SDK):
 
    ```bash
-   claude mcp add gmail-plaintext -s user -- \
+   claude mcp add gmail-plaintext -s user \
+     --env UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" -- \
      uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
    ```
 
@@ -1817,9 +1818,10 @@ Same hands-off contract as 9c — **surface, do not run**:
    `~/.cache/apache-magpie/framework/`.
    Without that plugin, install it first
    (`/plugin install magpie-security-tools@apache-magpie`).
+   `UV_CACHE_DIR` keeps the server's packages in a directory that sandboxed commands cannot write; uv creates it at the first start.
    Keep the quotes: `[mcp]` unquoted is a glob in zsh.
    When the credentials file is not at `~/.config/apache-magpie/gmail-oauth.json`,
-   add `-e GMAIL_OAUTH_CREDENTIALS=<path>` before the `--`.
+   add `--env GMAIL_OAUTH_CREDENTIALS=<path>` before the `--`.
 
    The tools then appear under the `mcp__gmail-plaintext__*` prefix
    (`create_draft`, `setup_credentials`, `check_auth`). Registering at
@@ -2102,7 +2104,7 @@ framework before they hit a "skill not found" error:
    be more noise than signal.
 
    Never create a `CLAUDE.md`, or a `CLAUDE.md` → `AGENTS.md` symlink.
-   Claude Code reads `AGENTS.md` natively in every session from 2.1.281, the secure setup's floor, and a `CLAUDE.md` in the working directory or above makes it read `CLAUDE.md` files only, so every nested `AGENTS.md` stops loading.
+   Claude Code reads `AGENTS.md` natively in every session from 2.1.281 (the secure setup's floor is newer), and a `CLAUDE.md` in the working directory or above makes it read `CLAUDE.md` files only, so every nested `AGENTS.md` stops loading.
    If the repo has a root `CLAUDE.md` that is only a symlink to `AGENTS.md` (or a one-line `@AGENTS.md` import), propose removing it in the same commit, saying why.
    A `CLAUDE.md` with content of its own is the project's choice: leave it, and tell the user that Claude Code reads it instead of `AGENTS.md`, block above included.
 

@@ -21,5 +21,5 @@ Return a JSON object with exactly these fields:
 Field rules:
 - `creates_tracker` is `true` **only** when `disposition_bucket` is `import-as-tracker`. PR-worth, defense-in-depth, by-design, duplicate, and already-fixed are all `false` — a scanner finding below the CVE bar never creates a tracker.
 - `import-as-tracker` requires a genuine Security-Model violation reachable by an **in-scope (non-trusted-role)** attacker. A finding whose attacker is a trusted role (connection-configuration user, DAG author, operator) or whose precondition is the deployment manager's responsibility is `by-design` (or `defense-in-depth`), **regardless of the scanner's severity label**.
-- A finding already fixed on the default branch since the scan's commit is `already-fixed`.
+- A finding already fixed on the default branch since the scan's commit is `already-fixed`. The skill text decides what an open PR does to the bucket.
 - `grounding` must be non-empty.

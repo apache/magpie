@@ -8,6 +8,7 @@
 - [Issue management skill family](#issue-management-skill-family)
   - [Install & first runs](#install--first-runs)
   - [Triage issues](#triage-issues)
+  - [Keep the project board current](#keep-the-project-board-current)
   - [Reproduce and fix an issue](#reproduce-and-fix-an-issue)
   - [Family boundary](#family-boundary)
   - [Skills](#skills)
@@ -61,6 +62,9 @@ read-only reporting:
    backlog. Surfaces a health rating, prioritised recommendations,
    age and staleness breakdowns, area pressure ranking, and a
    triage-funnel summary without modifying any tracker state.
+9. **Board sync** — brings the project's GitHub Projects boards in line
+   with its issues and pull requests: columns, swimlanes from labels,
+   missing open items, and archiving closed ones, on confirmation.
 
 > [!TIP]
 > **Why this family**
@@ -77,6 +81,11 @@ the files to configure before the first run, and the skills to try first.
 
 Run `/magpie-issue:triage` to classify issues against the project's criteria and propose a disposition.
 Use `/magpie-issue:backlog-stats` to review backlog health, pressure areas, and staleness.
+
+## Keep the project board current
+
+Run `/magpie-issue:board-sync` to move, add and archive the items of your GitHub Projects boards so they match the issues and pull requests.
+Name the boards, columns and swimlanes in [`board-sync.toml`](../../plugins/magpie-setup/templates/board-sync.toml) first.
 
 ## Reproduce and fix an issue
 
@@ -113,6 +122,7 @@ configured with different trackers.
 | [`issue-reassess-stats`](../../plugins/magpie-issue/skills/reassess-stats/SKILL.md) | — | Read-only campaign dashboard |
 | [`issue-deduplicate`](../../plugins/magpie-issue/skills/deduplicate/SKILL.md) | Triage | Merge two open issues describing the same root cause; posts notices and closes the duplicate on explicit two-step confirmation |
 | [`issue-backlog-stats`](../../plugins/magpie-issue/skills/backlog-stats/SKILL.md) | Triage | Read-only dashboard over the open issue backlog: health rating, area pressure, age breakdown, triage funnel, and staleness candidates |
+| [`issue-board-sync`](../../plugins/magpie-issue/skills/board-sync/SKILL.md) | Agentic Triage | Brings GitHub Projects boards in line with their issues and PRs: columns, swimlanes, missing items and archiving, each board's plan confirmed first |
 
 `issue-reproducer` and `issue-reassess-stats` sit outside the MISSION
 mode taxonomy; they are mechanical / read-only, not classificatory or

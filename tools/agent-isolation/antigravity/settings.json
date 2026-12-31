@@ -46,7 +46,10 @@
       "read_file(~/.config/git)",
       "read_file(~/.local/share/uv)",
       "read_file(~/.local/bin)",
-      "write_file(~/.cache)"
+      "write_file(~/.cache/uv)",
+      "write_file(~/.cache/prek-sandbox)",
+      "write_file(~/.cache/apache-magpie/framework)",
+      "write_file(~/.cache/apache-magpie/handoff)"
     ],
     "ask": [
       "command(git push)",
@@ -154,8 +157,14 @@
       "read_file(~/.config/git/credentials)",
       "read_file(~/.cache/huggingface/token)",
       "read_file(~/.cache/huggingface/stored_tokens)",
+      "read_file(~/.npmrc)",
+      "read_file(~/.pypirc)",
+      "read_file(~/.codex/auth.json)",
+      "read_file(~/.claude/.credentials.json)",
+      "read_file(~/.config/goose/secrets.yaml)",
       "read_file(~/.local/share/uv/credentials)",
       "read_file(~/.ponymail-mcp)",
+      "read_file(~/.subversion/auth)",
       "read_file(~/.docker)",
       "read_file(~/.kube)",
       "read_file(~/.config/gh)",

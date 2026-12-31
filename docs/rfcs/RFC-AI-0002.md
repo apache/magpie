@@ -341,7 +341,7 @@ The current constraints (from the reference implementation's [`tools/agent-isol
 |---|---|---|---|---|
 | `bubblewrap` | pin `0.11.2` | 2026-04-23 | 7d (default) | Linux user-namespace sandbox (filesystem layer). Required on Linux; macOS uses Seatbelt instead. |
 | `socat` | pin `1.8.1.3` | 2026-06-26 | 7d (default) | TCP relay for the sandbox network allowlist. Linux only. |
-| `claude-code` | floor `min_version ≥ 2.1.202`, install `@latest` | — | none | Agent harness. Unpinned; installed at the latest release, with a hard `min_version` floor enforced by verify (hard-fails below it under Claude Code). |
+| `claude-code` | floor `min_version ≥ 2.1.349`, install `@latest` | — | none | Agent harness. Unpinned; installed at the latest release, with a hard `min_version` floor enforced by verify (hard-fails below it under Claude Code). |
 
 The `pinned_at` field in the manifest is the day the manifest was last touched; it is the framework's promise that every *pinned* version above had at least its tool's cooldown to settle before being adopted.
 
