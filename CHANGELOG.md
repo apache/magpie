@@ -35,6 +35,10 @@ The line gets its fixes from its own release branch, while `main` moves on to th
 - Install, configure and adopt are separate steps.
   Installing changes only your machine, configuring writes files that are not committed,
   and adopting commits a small floor and the project's configuration for every contributor.
+- In a project that adopted Magpie, each contributor installs the recommended plugins once per clone.
+  Until then no Magpie skill is available there and the agent guard checks nothing;
+  the [team adoption page](docs/setup/team-adoption.md#what-a-contributor-gets-on-clone) has the commands.
+- The secure setup needs Claude Code 2.1.349 or newer.
 - Skills reach the forge, the tracker and git through `vetted-ops`, whose policy each project approves.
 - Every generated CVE record needs a package URL for each affected entry.
   Set `product.purl_type`, or set it to `none` to opt out.
