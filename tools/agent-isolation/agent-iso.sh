@@ -724,6 +724,7 @@ required_reads = [
         ".gnupg/private-keys-v1.d",
         ".local/share/uv/credentials",
         ".ponymail-mcp",
+        ".subversion/auth",
         ".netrc",
         ".git-credentials",
         ".config/git/credentials",

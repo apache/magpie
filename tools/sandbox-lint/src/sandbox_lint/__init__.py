@@ -108,6 +108,8 @@ FORBIDDEN_ALLOW_READ = {
     "~/.git-credentials",
     # The PonyMail MCP server's session cookie.
     "~/.ponymail-mcp",
+    # Subversion's saved passwords.
+    "~/.subversion/auth",
     "~/.docker",
     "~/.kube",
     "~/.azure",
@@ -297,6 +299,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.local/share/uv/credentials/**)",
     # The PonyMail MCP server's session cookie.
     "Read(~/.ponymail-mcp/**)",
+    # Subversion's saved passwords.
+    "Read(~/.subversion/auth/**)",
     "Read(~/.docker/**)",
     "Read(~/.kube/**)",
     "Read(~/.config/gh/**)",

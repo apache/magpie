@@ -130,6 +130,7 @@
       "Read(~/.cache/huggingface/stored_tokens)",
       "Read(~/.local/share/uv/credentials/**)",
       "Read(~/.ponymail-mcp/**)",
+      "Read(~/.subversion/auth/**)",
       "Read(~/.docker/**)",
       "Read(~/.kube/**)",
       "Read(~/.config/gh/**)",

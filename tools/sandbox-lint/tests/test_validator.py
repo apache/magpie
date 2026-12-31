@@ -892,6 +892,8 @@ def test_the_ponymail_session_directory_is_never_readable(baseline: dict[str, An
     settings = copy.deepcopy(baseline)
     settings["sandbox"]["filesystem"]["allowRead"].append("~/.ponymail-mcp/session.json")
     assert any("~/.ponymail-mcp" in e for e in check_invariants(settings))
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.subversion/auth/svn.simple")
+    assert any("~/.subversion/auth" in e for e in check_invariants(settings))
 
 
 @pytest.mark.parametrize("rule", sorted(HOST_CODE_CACHE_DENY))
