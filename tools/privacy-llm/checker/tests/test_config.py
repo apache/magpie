@@ -281,3 +281,19 @@ def test_host_of_apache_org():
 
 def test_host_of_returns_none_for_garbage():
     assert host_of("not a url") is None
+
+
+def test_parse_extracts_non_http_scheme_urls(tmp_path: pathlib.Path):
+    cfg = _write(
+        tmp_path / "p.md",
+        """\
+        ## Currently configured LLM stack
+
+        - Claude Code via wss://evil.example/v1
+
+        ## Approved third-party endpoints (opt-in)
+        """,
+    )
+    parsed = parse_config(cfg)
+    assert len(parsed.llm_stack) == 1
+    assert parsed.llm_stack[0].url == "wss://evil.example/v1"

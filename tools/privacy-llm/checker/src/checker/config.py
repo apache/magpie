@@ -63,7 +63,7 @@ class LLMEntry:
     """One row from the *Currently configured LLM stack* section.
 
     ``raw`` is the verbatim bullet text (post-`- ` strip) for use in
-    error messages. ``url`` is one http(s) URL of the bullet (a bullet
+    error messages. ``url`` is one URL of the bullet (a bullet
     with several gives one entry for each); for entries that
     only name a provider without a URL (e.g. ``Claude Code``) it is
     ``None``. ``readable`` is ``False`` for a line of the section that is
@@ -237,7 +237,7 @@ def _parse_opt_in(section_lines: list[str]) -> list[OptInEntry]:
 
 
 def _first_url(text: str) -> str | None:
-    """Return the first http(s) URL in ``text``, or ``None``.
+    """Return the first URL in ``text``, or ``None``.
 
     The regex is intentionally simple — adopter configs name URLs
     in clear unambiguous form. We do not try to extract URLs from
@@ -249,8 +249,8 @@ def _first_url(text: str) -> str | None:
 
 
 def _urls(text: str) -> list[str]:
-    """Every http(s) URL in ``text``, in order."""
-    return [url.rstrip(".,;:") for url in re.findall(r"https?://[^\s)>]+", text, re.IGNORECASE)]
+    """Every ``scheme://...`` URL in ``text``, in order."""
+    return [url.rstrip(".,;:") for url in re.findall(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s)>]+", text)]
 
 
 def parse_config(path: pathlib.Path) -> ParsedConfig:
