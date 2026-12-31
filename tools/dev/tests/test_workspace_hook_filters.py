@@ -122,3 +122,17 @@ def test_doc_sync_runs_even_when_no_changed_path_remains():
     assert re.search(r"^        always_run: true$", block, re.M)
     assert re.search(r"^        pass_filenames: false$", block, re.M)
     assert not re.search(r"^        files:", block, re.M)
+
+
+def test_markdown_runs_the_vetted_ops_doc_tests_and_not_its_whole_suite():
+    """vetted-ops scans every doc, but only its `repo_docs` tests do; the rest take minutes."""
+    block = hook_block("vetted-ops-doc-tests")
+    pattern = files_pattern("vetted-ops-doc-tests")
+    assert "-m repo_docs" in block
+    for path in ("README.md", "docs/modes.md", "tools/vetted-ops/README.md", MARKDOWN_ONLY_PATH):
+        assert re.search(pattern, path), path
+    member = tomllib.loads((REPO_ROOT / "tools/vetted-ops/pyproject.toml").read_text(encoding="utf-8"))[
+        "tool"
+    ]
+    assert not [r for r in member.get("magpie", {}).get("checks", {}).get("reads", []) if r.endswith(".md")]
+    assert any(m.startswith("repo_docs:") for m in member["pytest"]["ini_options"]["markers"])

@@ -58,6 +58,7 @@ def _upstream_label(value: str) -> str:
     return ops_mod.enum(policy.enum_values(key), policy.enum_patterns(key))(value)
 
 
+@pytest.mark.repo_docs
 def test_every_taxonomy_label_can_be_set_from_the_sandbox() -> None:
     """The framework-fix callers label their pull requests with `pr-add-label`, one dimension each.
 
