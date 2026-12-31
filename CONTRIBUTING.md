@@ -846,12 +846,26 @@ The hook set:
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
-  source) and the packages depending on them; a change to the root
-  `pyproject.toml` or `uv.lock` alone, such as a dev-version bump,
-  runs no tests locally. Each package's tests run in parallel
+  source) and the packages depending on them, the same selection as a
+  pull request's `tests` workflow, on commit. A change to the
+  root `pyproject.toml` or `uv.lock` is read by content: a dev-version bump
+  runs no tests, and a lock change runs only the packages whose locked
+  dependencies it touched. Each package's tests run in parallel
   (`pytest -n auto`, via `pytest-xdist`).
+  `WORKSPACE_CHECK_DRY_RUN=1` lists the packages a run would test
+  (`tools/dev/run-workspace-check.sh`).
 
 Separate GitHub workflows:
+
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-24.04`.
+  A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
+  such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-latest` (Ubuntu 26.04) or `ci-runner:ubuntu-24.04-arm`.
+  The label applies from the next push, since labelling a pull request starts no run.
+  On a multi-core runner the picked pytest members run in one job; on `ubuntu-slim` they are split into several.
+  The first job, "Determine build params", runs on the same runner.
+  `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
+  it overrides `ci-runner:ubuntu-slim`, moves `ci-ok` and the packaged-tools check to `ubuntu-24.04`,
+  and the CodeQL Actions analysis to `ubuntu-latest`, where the Python one runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
@@ -866,8 +880,7 @@ Separate GitHub workflows:
   (the hooks; and the workspace type check with the link and Claude Code
   mod checks). Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
-  `--to-ref`) on `ubuntu-slim`; on the canary of `main` they run
-  `--all-files` on `ubuntu-latest`. So a green PR check is not a
+  `--to-ref`); on the canary of `main` they run `--all-files`. So a green PR check is not a
   whole-repo result — run `prek run --all-files --skip workspace-pytest`
   locally before you push.
 - **`zizmor.yml`** — lints GitHub Actions workflows for known-bad

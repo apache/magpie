@@ -220,7 +220,10 @@ harness-neutral when it is `agnostic` or supports two or more harnesses.
 ### Standalone labels
 
 `marketing` (branding artefacts), `dependencies` (dependency-update
-PRs), `python:uv` (Python uv-managed code), plus the default GitHub
+PRs), `python:uv` (Python uv-managed code), `ci-runner:<label>` (the
+GitHub-hosted runner a pull request's prek and pytest run on; the list is in
+`.github/workflows/ci.yml`; `ci-runner:no-slim` keeps every CI job off
+`ubuntu-slim`), plus the default GitHub
 labels (`bug`, `enhancement`, `documentation`, `good first issue`,
 etc.).
 

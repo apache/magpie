@@ -42,8 +42,12 @@
 # For `pytest`, any further arguments are the changed files (the
 # `workspace-pytest` hook passes them): only the members those files
 # touch run, picked by `tools/dev/ci-pytest-batches.py`, the same
-# selection a pull request's `tests` workflow makes. With no files
-# every applicable member runs.
+# selection a pull request's `tests` workflow makes. A changed root
+# `pyproject.toml` or `uv.lock` is read by content against a base: the
+# range prek exports for a `--from-ref` / `--to-ref` run
+# (`PRE_COMMIT_FROM_REF` / `PRE_COMMIT_TO_REF`), else `HEAD`, which on
+# commit holds everything but the staged change. With no files every
+# applicable member runs.
 #
 # Per-member opt-out: a workspace member can skip one or more
 # checks by adding a `[tool.magpie.checks]` block:
@@ -56,6 +60,11 @@
 #   tools/dev/run-workspace-check.sh ruff-format "ruff format --check"
 #   tools/dev/run-workspace-check.sh ty          "ty check"
 #   tools/dev/run-workspace-check.sh pytest      "pytest --color=yes -n auto"
+#
+# `WORKSPACE_CHECK_DRY_RUN=1` lists the members the check would run and
+# runs none, e.g. to see what the pre-PR gate would test:
+#   WORKSPACE_CHECK_DRY_RUN=1 PRE_COMMIT_FROM_REF=origin/main PRE_COMMIT_TO_REF=HEAD \
+#     tools/dev/run-workspace-check.sh pytest pytest $(git diff --name-only origin/main...HEAD)
 #
 # Exit code: 0 iff the check succeeded on every applicable
 # member; 1 otherwise. The script does NOT short-circuit on the
@@ -170,7 +179,11 @@ fi
 if [ "$CHECK_KEY" = "pytest" ] && [ "$#" -gt 0 ]; then
   # The list goes through stdin, not a temp file: a sandboxed agent may
   # not be able to write the system temp directory.
-  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file - --paths | tr -d '\r')
+  refs=(--base-ref "${PRE_COMMIT_FROM_REF:-HEAD}")
+  if [ -n "${PRE_COMMIT_TO_REF:-}" ]; then
+    refs+=(--head-ref "${PRE_COMMIT_TO_REF}")
+  fi
+  applicable=$(printf '%s\n' "$@" | sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py --changed-file - "${refs[@]}" --paths | tr -d '\r')
   status=$?
   if [ "$status" -ne 0 ]; then
     exit "$status"
@@ -223,6 +236,13 @@ PY
     flag=${flag%$'\r'}
     [ -n "$flag" ] && TY_FLAGS+=("$flag")
   done <<< "$flags"
+fi
+
+# `WORKSPACE_CHECK_DRY_RUN=1` prints the members the check would run, one
+# per line, and runs none: to see what a commit or push would test.
+if [ "${WORKSPACE_CHECK_DRY_RUN:-}" = "1" ]; then
+  printf '%s\n' "${applicable//$'\r'/}"
+  exit 0
 fi
 
 count=$(echo "$applicable" | wc -l | tr -d ' ')
