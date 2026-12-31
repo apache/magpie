@@ -746,6 +746,11 @@ def test_invariant_missing_deny_read_root(baseline: dict[str, Any]) -> None:
         "~/.aws/",
         "~/.ssh",
         "~/.netrc",
+        "~/.npmrc",
+        "~/.pypirc",
+        "~/.codex/auth.json",
+        "~/.claude/.credentials.json",
+        "~/.config/goose/secrets.yaml",
         "~/.docker/",
         "~/.kube",
         "~/.azure",
@@ -1125,6 +1130,11 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.aws/**)",
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
+        "Read(~/.npmrc)",
+        "Read(~/.pypirc)",
+        "Read(~/.codex/auth.json)",
+        "Read(~/.claude/.credentials.json)",
+        "Read(~/.config/goose/secrets.yaml)",
         "Edit(~/.config/husky/**)",
         "Edit(~/.local/share/apache-magpie/**)",
         "Edit(~/.claude/plugins/cache/apache-magpie/**)",
@@ -2184,10 +2194,17 @@ def test_readable_config_parent_requires_all_config_credential_denies(baseline: 
     # Denying only the cloud subdirs still leaves gh, apache-magpie root, and host uv.toml readable.
     fs["denyRead"].extend(["~/.config/gcloud", "~/.config/apache-magpie/cloud"])
     errors = check_invariants(settings)
-    for path in ("~/.config/gh", "~/.config/apache-magpie", "~/.config/uv/uv.toml"):
+    for path in (
+        "~/.config/gh",
+        "~/.config/apache-magpie",
+        "~/.config/uv/uv.toml",
+        "~/.config/goose/secrets.yaml",
+    ):
         assert any("denyRead" in e and path in e for e in errors), errors
     # Denying all of them (apache-magpie covers apache-magpie/cloud too) satisfies the invariant.
-    fs["denyRead"].extend(["~/.config/gh", "~/.config/apache-magpie", "~/.config/uv/uv.toml"])
+    fs["denyRead"].extend(
+        ["~/.config/gh", "~/.config/apache-magpie", "~/.config/uv/uv.toml", "~/.config/goose/secrets.yaml"]
+    )
     assert check_invariants(settings) == []
 
 

@@ -11,7 +11,7 @@ Behavioral eval harness for Apache Magpie skills. Each eval suite tests a skill 
 
 Suites are currently implemented for:
 
-- **setup** — 212 cases across 43 steps (step-skill-sources-fetch, codex-profile-opt-in, verify-codex-profile, uninstall-codex-profile, step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, adopt-repo-health, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
+- **setup** — 214 cases across 44 steps (step-skill-sources-fetch, codex-profile-opt-in, verify-codex-profile, uninstall-codex-profile, step-verify-drift, step-overrides-surface, step-override-bypass, step-m3-baseline-pick, step-m4-install-gates, step-m5-no-repo-offer, step-m5-companion-offer, step-upgrade-companion-offer, step-update-source-pin, step-adopt-settings-merge, verify-default-set, uninstall-default-set, lock-marketplace-parse, adopt-write-floor, setup-prefill-from-floor, preflight-floor, upgrade-adoption-split, verify-floor, adopt-review-process, adopt-security-list, step-reconcile, step-reconcile-confirmation, step-verify, step-config-stamp, step-config-adversarial, step-config-mail, step-adopt-stamp, step-adopt-recap-install, step-upgrade-stamp, step-delegate-propose, config-vcs-backend, config-local-custom-parser, adopt-isolation-warning, adopt-repo-health, step-vetted-ops-no-policy, step-unknown-subaction, step-config-gateway-sockets)
 - **setup-isolated-setup-install** — 37 cases across 7 steps (pointer-routing, runtime-routing, step-snapshot-drift, step-scope-confirm, step-hardware-key, step-roborev-exclusion, step-hook-manager-shim)
 - **setup-privacy-llm** — 6 cases across 2 steps (step-1-resolve, step-4-gate)
 - **setup-shared-config-sync** — 17 cases across 4 steps (step-3-decide-action, step-5-draft-commit, step-sandboxed-handoff)
@@ -70,6 +70,7 @@ Suites are currently implemented for:
 - **good-first-issue-author** — 13 cases across 2 suites (readiness-check, suitability-gate)
 - **good-first-issue-sweep** — 15 cases across 3 suites (step-2-classify, step-3-present-proposals, item-failure-budget)
 - **issue-backlog-stats** — 17 cases across 6 suites (step-1-github-query, step-1-jira-query, step-2-classify, step-3-aggregate, step-4-recommend, step-5-render)
+- **issue-board-sync** — 9 cases across 3 suites (step-2-plan, step-3-apply, step-4-report); the rules that move, add and archive items are code, pytest-tested in `tools/board-sync`
 - **issue-deduplicate** — 12 cases across 3 suites (step-0-preflight, step-2-build-proposal, step-3-confirm)
 - **issue-reassess** — 16 cases across 5 suites (headline-extraction, skip-if-resolvable, step-1-pool-approval, step-2-resumability, item-failure-budget)
 - **issue-stale-sweep** — 38 cases across 10 suites (step-1-fetch-pool, step-1-github-query, step-1-jira-query, step-3-classify, step-4-compose-comment, step-5-confirm, step-6-post, step-7-recap, item-failure-budget, pointer-routing)
@@ -105,8 +106,8 @@ Suites are currently implemented for:
 - **pr-management-shepherd** — 6 cases across 1 suite (step-3-triage)
 - **pr-management-stack-review** — 11 cases across 2 suites (step-3-structural-findings, step-4-reading-plan); the gate, mechanical findings, verdict and posting are pytest-tested in `tools/pr-management`
 - **security-submit-to-oss-scan** — 4 cases across 2 suites (step-5-derive, pointer-routing)
-- **repo-hardening-apply** — 11 cases across 3 suites (step-pr-confirmation, step-publish-drafts, step-settings-routing)
-- **repo-hardening-audit** — 26 cases across 5 suites (step-profile-selection, step-project-type, step-summary-reporting, step-confirmations, step-cloud)
+- **repo-hardening-apply** — 14 cases across 3 suites (step-pr-confirmation, step-publish-drafts, step-settings-routing)
+- **repo-hardening-audit** — 37 cases across 7 suites (step-profile-selection, step-project-type, step-branch-confirmation, step-summary-reporting, step-confirmations, step-cloud, step-asf-report)
 - **repo-hardening-guide** — 23 cases across 6 suites (step-learning-choice, step-measure-depth, step-plan-defer-pull, step-pause-pointer, step-saved-session-resume, step-guardrails); the session state, plan and reconcile are pytest-tested in `tools/repo-hardening`
 
 ## Prerequisites
@@ -161,7 +162,7 @@ For unattended runs, pass `--cli "<shell command>"`. The runner pipes
 `<system_prompt>\n\n<user_prompt>` to the command on stdin, captures
 stdout, extracts the model's JSON, and compares against `expected.json`
 automatically. Per-case status is `PASS`, `FAIL`, `MANUAL` (structural
-expected.json — see below), or `ERROR` (CLI failure / non-JSON output);
+expected.json — see below), or `ERROR` (CLI or grader failure / non-JSON output);
 the runner exits non-zero on any `FAIL` or `ERROR`.
 
 An eval is a non-interactive run, and the runner is its caller; the CLI runs with `MAGPIE_NON_INTERACTIVE=1`.
@@ -211,6 +212,12 @@ PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python 
     tools/skill-evals/evals/
 # (or --cli "ollama run llama3.1:8b --nowordwrap --format json")
 ```
+
+Both `--cli` and `--grader-cli` are tokenised with `shlex.split` and run with `shell=False`,
+with the executable (`argv[0]`) resolved via `shutil.which` before launching.
+On Windows, this resolves `.cmd` and `.bat` shims installed by npm (such as `claude`, `gemini`, and `copilot`) via `PATHEXT` without requiring a shell.
+When either `--cli` or `--grader-cli` needs shell features such as pipelines, redirections, environment-variable prefixes, or command substitution — or a Git Bash environment on Windows — wrap the command in `bash -c '<pipeline>'` (passing the full path to Git Bash with forward slashes if `bash` resolves to WSL).
+If the grader CLI cannot be invoked, times out, exits non-zero, or returns no usable verdict, the affected case is reported as `ERROR` rather than `FAIL` so a broken or missing grader is not mistaken for a model regression (unless a deterministic check on the same case has already failed, in which case the runner reports `FAIL` with those failure notes plus a note that the grader-backed checks could not be graded).
 
 ### Running from inside the sandbox
 

@@ -474,7 +474,12 @@ for adopters still on an older runtime — they must upgrade to
 `@latest` (which they should be doing anyway) before the setup will
 verify.
 
-The floor is **2.1.281**, the first release that reads `AGENTS.md` natively in every session.
+The floor is **2.1.349**, the first release that does not load a plugin a project's committed `enabledPlugins` names until the contributor installs it.
+Older releases load it as soon as the folder is trusted.
+[Team adoption](team-adoption.md#what-a-contributor-gets-on-clone) tells each contributor to install the recommended plugins, so every supported release behaves the way that page describes.
+
+The floor also covers two older needs.
+2.1.281 is the first release that reads `AGENTS.md` natively in every session.
 Magpie keeps its agent instructions in `AGENTS.md` only, with no `CLAUDE.md` beside it.
 2.1.277 reads `AGENTS.md` too, except on a third-party provider such as Amazon Bedrock or with telemetry disabled, where it still reads `CLAUDE.md` files only
 ([Claude Code → AGENTS.md](https://code.claude.com/docs/en/memory#agents-md)).
@@ -775,6 +780,8 @@ The full block below is the two merged, annotated.
       "Read(~/.git-credentials)",               // git's plain-text credential store (`credential.helper store`)
       "Read(~/.config/git/credentials)",        // the same store's second default file
       "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
+      "Read(~/.npmrc)", "Read(~/.pypirc)",      // npm and PyPI upload tokens
+      "Read(~/.codex/auth.json)", "Read(~/.claude/.credentials.json)", "Read(~/.config/goose/secrets.yaml)",  // other harnesses' sign-ins and keys
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session

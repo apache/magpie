@@ -96,7 +96,7 @@ def gh(monkeypatch):
         def __call__(self, document, data=None, *, errors=None, code=0, raw=None):
             pending.append((document, data, errors, code, raw))
 
-    def run(command, *, input, env, text, capture_output, timeout, check):
+    def run(command, *, input, env, text, capture_output, timeout, check, encoding="latin-1"):
         assert command == [
             "gh",
             "api",
@@ -125,9 +125,9 @@ def gh(monkeypatch):
         body = {"data": data}
         if errors is not None:
             body["errors"] = errors
-        return subprocess.CompletedProcess(
-            command, code, raw if raw is not None else json.dumps(body), "PRIVATE stderr"
-        )
+        # Simulate gh's UTF-8 output on a host where subprocess defaults to Latin-1.
+        stdout = (raw if raw is not None else json.dumps(body, ensure_ascii=False)).encode("utf-8")
+        return subprocess.CompletedProcess(command, code, stdout.decode(encoding), "PRIVATE stderr")
 
     monkeypatch.setattr(subprocess, "run", run)
     yield Replay()
@@ -589,13 +589,15 @@ def test_empty_body_and_offset_cutoff(gh):
     assert result[0]["message_count"] == 1
 
 
-def test_cli_structured_thread_result(gh, capsys):
+def test_cli_structured_thread_result_preserves_utf8(gh, capsys):
     prepare(gh)
-    gh(queries.THREAD, repository(discussion=discussion()))
+    gh(queries.THREAD, repository(discussion=discussion(title="Café", body="한글 본문")))
     assert main(["--list", CHANNEL, "fetch-thread-by-url", CHANNEL + "/1"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["thread_id"] == "D1"
+    assert result["subject"] == "Café"
     assert len(result["messages"]) == 1
+    assert result["messages"][0]["body"] == "한글 본문"
 
 
 def test_advisory_scan_budget_exhaustion_is_not_no_match(gh):

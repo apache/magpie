@@ -53,6 +53,16 @@ PROTECTED_HOME_FILES = (
     # The Hugging Face client's saved tokens.
     ".cache/huggingface/token",
     ".cache/huggingface/stored_tokens",
+    # npm's registry tokens.
+    ".npmrc",
+    # PyPI upload tokens.
+    ".pypirc",
+    # Codex's sign-in.
+    ".codex/auth.json",
+    # Claude Code's sign-in.
+    ".claude/.credentials.json",
+    # Goose's provider keys.
+    ".config/goose/secrets.yaml",
     # The host-only uv config, which moves uv's cache outside the sandbox.
     ".config/uv/uv.toml",
 )

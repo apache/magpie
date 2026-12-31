@@ -1,0 +1,80 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Apache Magpie's project boards, for `issue-board-sync`. The keys are
+# explained in plugins/magpie-setup/templates/board-sync.toml.
+repositories = ["apache/magpie", "apache/magpie-site"]
+
+# Magpie Board: every open issue, in one lane per label family.
+[[board]]
+number = 627
+
+[board.status]
+waiting = ["Backlog", "Ready"]
+in_progress = "In progress"
+done = "Done"
+
+[board.swimlane]
+field = "Family"
+label_prefix = "family:"
+add_options = true
+# The families of docs/labels-and-capabilities.md. An item with several gets
+# the first here: the skill families, then what supports them.
+order = [
+  "security",
+  "release-management",
+  "repo-health",
+  "pr-management",
+  "issue",
+  "mentoring",
+  "contributor-growth",
+  "pairing",
+  "utilities",
+  "setup",
+  "tools",
+  "ci",
+  "docs",
+  "dev",
+  "cross-family",
+]
+
+# Magpie 0.9.0 release: the issues and pull requests of its milestone.
+[[board]]
+number = 704
+pull_requests = true
+milestone = "0.9.0"
+
+[board.status]
+waiting = ["Todo"]
+in_progress = "In progress"
+in_review = "In review"
+done = "Done"
+keep = ["Waiting for decision", "Blocked"]
+
+[board.swimlane]
+field = "Area"
+label_prefix = "family:"
+strip_prefix = false
+order = [
+  "security",
+  "repo-health",
+  "mentoring",
+  "contributor-growth",
+  "utilities",
+  "setup",
+  "tools",
+]
