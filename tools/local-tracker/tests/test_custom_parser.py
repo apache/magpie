@@ -581,6 +581,63 @@ def test_trust_parser_refuses_symlinked_trust_file_without_overwriting_target(
     assert victim.read_text(encoding="utf-8") == "{}\n"
 
 
+def test_a_directory_at_the_parser_path_is_refused(
+    capsys: pytest.CaptureFixture[str], repo: tuple[Path, Path]
+) -> None:
+    """A directory where the parser should be is refused, not an uncaught error."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    digest = _install(top)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    parser = top / PARSER
+    parser.unlink()
+    parser.mkdir()
+
+    _refused(capsys, root, "is not a regular file")
+
+
+def test_a_directory_at_the_trust_record_is_refused(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A directory where the trust record should be is refused, not an uncaught error."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    digest = _install(top)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    trust_dir = home / ".config" / "apache-magpie"
+    trust_dir.mkdir(parents=True)
+    (trust_dir / "local-tracker-parsers.json").mkdir()
+
+    _refused(capsys, root, "is not a regular file")
+
+
+def test_write_trust_bytes_refuses_a_symlinked_config_directory_without_creating_through_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write path refuses a symlinked ``~/.config`` before it creates anything inside it."""
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    linked = tmp_path / "linked-config"
+    linked.mkdir()
+    home.mkdir(parents=True)
+    (home / ".config").symlink_to(linked)
+    # The path that runs without O_NOFOLLOW has to refuse the link on its own.
+    monkeypatch.setattr(os, "O_NOFOLLOW", None, raising=False)
+
+    path = home / ".config" / "apache-magpie" / "local-tracker-parsers.json"
+    with pytest.raises(custom_parser.ParserRefused):
+        custom_parser._write_trust_bytes(path, b"{}")
+
+    assert list(linked.iterdir()) == []
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="mkfifo unavailable on this platform")
 def test_non_regular_trust_file_and_parser_fifo_are_refused_without_blocking(
     capsys: pytest.CaptureFixture[str],

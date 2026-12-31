@@ -144,6 +144,19 @@ def resolve(wc: WorkingCopy, relative: str) -> Path:
     return current
 
 
+def _is_regular_file(fd: int) -> bool:
+    """Whether the descriptor refers to a regular file.
+
+    The check has to run on the descriptor, before it is wrapped: ``os.fdopen``
+    refuses a directory outright, so a check after the wrap would turn the
+    refusal into an uncaught error and leave the descriptor open.
+    """
+    try:
+        return stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        return False
+
+
 def _read_handle(handle: BinaryIO, path: Path, *, require_owner: bool = False) -> bytes:
     """Verify an already-open file is a regular file (and owned by the user if requested), then read it.
 
@@ -202,6 +215,9 @@ def _read_parser(wc: WorkingCopy, relative: str) -> tuple[Path, bytes]:
                 raise _refuse(f"{target} cannot be read ({exc})") from exc
         finally:
             os.close(dir_fd)
+        if not _is_regular_file(file_fd):
+            os.close(file_fd)
+            raise _refuse(f"{target} is not a regular file")
         with os.fdopen(file_fd, "rb") as handle:
             return target, _read_handle(handle, target)
     current = wc.top
@@ -215,6 +231,9 @@ def _read_parser(wc: WorkingCopy, relative: str) -> tuple[Path, bytes]:
         raise _refuse(f"{target} does not exist") from exc
     except OSError as exc:
         raise _refuse(f"{target} cannot be read ({exc})") from exc
+    if not _is_regular_file(file_fd):
+        os.close(file_fd)
+        raise _refuse(f"{target} is not a regular file")
     with os.fdopen(file_fd, "rb") as handle:
         return target, _read_handle(handle, target)
 
@@ -270,6 +289,9 @@ def _read_trust_bytes(path: Path) -> bytes | None:
             if dir_fd != -1:
                 os.close(dir_fd)
             os.close(config_fd)
+        if not _is_regular_file(file_fd):
+            os.close(file_fd)
+            raise _refuse(f"{path} is not a regular file")
         with os.fdopen(file_fd, "rb") as handle:
             return _read_handle(handle, path, require_owner=True)
     try:
@@ -292,6 +314,9 @@ def _read_trust_bytes(path: Path) -> bytes | None:
         raise
     except OSError as exc:
         raise _refuse(f"{path} cannot be read ({exc})") from exc
+    if not _is_regular_file(file_fd):
+        os.close(file_fd)
+        raise _refuse(f"{path} is not a regular file")
     with os.fdopen(file_fd, "rb") as handle:
         return _read_handle(handle, path, require_owner=True)
 
@@ -380,10 +405,10 @@ def _write_trust_bytes(path: Path, payload: bytes) -> None:
             os.close(config_fd)
         return
     try:
-        with contextlib.suppress(FileExistsError):
-            os.mkdir(path.parent, 0o700)
         if vcs._redirects(config_dir):
             raise _refuse(f"{config_dir} is a symlink")
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(path.parent, 0o700)
         if vcs._redirects(path.parent):
             raise _refuse(f"{path.parent} is a symlink")
         if not path.parent.is_dir():
