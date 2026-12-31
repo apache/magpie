@@ -76,7 +76,8 @@ The line gets its fixes from its own release branch, while `main` moves on to th
 - **Issues** — panes for the stale sweep, duplicates and backlog statistics,
   and a runtime picked by the language of the reproducer.
 - **Releases** — releases through Apache Trusted Releases from end to end, reproducible source archives,
-  checks of JVM artefacts, and release branches with backports.
+  checks of JVM artefacts, and release branches with backports:
+  one pull request brings every change of a release's milestone to its branch.
 - **Repository health** — a hardening audit with a guided way to apply its results, for GitHub, AWS, Google Cloud and Azure.
   It also covers the release branches a project still builds, and checks an ASF project's actions against the ASF allowlist.
   A separate check shows what the workflows cost to run.
