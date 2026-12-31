@@ -57,6 +57,11 @@ under `~/.subversion/auth/` (the
 `svn.simple` / `svn.ssl.server` credential stores); a committer who has
 authenticated once on the machine has a cached credential there, and
 subsequent commands reuse it without re-prompting.
+On macOS the password itself goes to the Keychain, and on Linux to GNOME Keyring or KWallet when SVN is built with one;
+without them SVN offers to store the password in that directory in plain text.
+Answer no to that question, or keep `store-plaintext-passwords = no` in `~/.subversion/servers`.
+The secure agent setup denies the agent that directory, so run a command that needs the credential
+(a commit, a private path) in your own terminal.
 
 Every skill's Step 0 pre-flight must confirm two distinct things, which
 SVN exposes through two different checks. For read-only operations
@@ -86,26 +91,27 @@ svn info https://svn.apache.org/repos/asf/<project>/trunk \
 
 # List the cached credentials SVN already holds (the ~/.subversion/auth view)
 svn auth                      # SVN 1.9+; lists cached credential realms
-
-# If no cached credential, authenticate by running an interactive svn
-# command and letting svn PROMPT for the password. Do NOT pass the
-# password on the command line: anything in argv is visible to other
-# users via `ps`, and it is recorded in shell history and process logs.
-# On a shared or ephemeral machine that exposure is exactly what you are
-# trying to avoid, so keep the secret off argv entirely.
-#
-# In CI or a sandboxed agent, add --no-auth-cache so the credential is
-# NOT persisted to ~/.subversion/auth/. Let svn prompt for the password
-# (it reads the prompt from the controlling terminal / stdin); never put
-# the secret in argv.
-svn info https://svn.apache.org/repos/asf/<project>/trunk \
-  --username <asf-id> --no-auth-cache        # svn prompts for the password
 ```
+
+If no credential is cached, the user signs in with an interactive command **in their own terminal, never through an agent**:
+
+```bash
+# svn PROMPTS for the password. Do NOT pass it on the command line: anything
+# in argv is visible to other users via `ps`, and it is recorded in shell
+# history and process logs.
+# On a shared machine keep --no-auth-cache, so the credential is NOT saved
+# to ~/.subversion/auth/; svn then prompts at every command that needs it.
+svn info https://svn.apache.org/repos/asf/<project>/trunk \
+  --username <asf-id> --no-auth-cache
+```
+
+A CI job has no terminal to prompt in.
+Give it the password from the CI system's secret store on standard input, with `--non-interactive --no-auth-cache --password-from-stdin`, never in argv.
 
 A non-zero exit or `svn: E170001` (authentication error) on check 1 is a
 hard stop — the skill reports the failure and asks the user to
-authenticate (populate `~/.subversion/auth/` via an interactive `svn`
-command) rather than retrying. A `0` exit confirms only that the
+authenticate (an interactive `svn` command in their own terminal)
+rather than retrying. A `0` exit confirms only that the
 credential is valid and the path is reachable; whether the account may
 *write* is established by the roster check in
 [`authorization.md`](authorization.md). The ASF SVN password is the

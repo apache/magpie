@@ -159,6 +159,8 @@ If any command fails, stop the apply loop, report the failure, and ask the user 
 After the apply loop finishes — **every time**, not as a proposal — regenerate the CVE artifact, push it to the CVE tool and reconcile the release-manager hand-off comment (Steps 5, 5b and 5c):
 when the *CVE tool link* field is populated, read [`cve-regen-push.md`](cve-regen-push.md) and run it — unconditionally, not as a proposal — unless one of the skip conditions below holds.
 
+**A tracker that joins another tracker's CVE** and leaves its own ID unused: propose keeping that ID for the next issue, per [`kept-cve.md`](../cve-allocate/kept-cve.md#keeping-an-id), with `joined_cve`, before this step runs.
+
 ### When to skip
 
 Skip the regeneration **only** when one of the following is true, and call it out explicitly in the Step 6 recap:

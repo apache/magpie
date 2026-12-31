@@ -15,14 +15,15 @@
 # KIND, either express or implied.  See the License for the
 # specific language governing permissions and limitations
 # under the License.
-"""Insert an SPDX Apache-2.0 licence header into Markdown files.
+"""Insert an SPDX Apache-2.0 licence header into Markdown and YAML files.
 
 Apache RAT (see `.github/workflows/rat.yml`) requires every scanned file
 to carry an approved licence header. Markdown carries no comment header by
-convention, so this script stamps an SPDX identifier and the licence URL
+convention, and YAML data files such as test fixtures are easy to add
+without one, so this script stamps an SPDX identifier and the licence URL
 that RAT recognises as an approved licence.
 
-Two placements, chosen per file so the stamp never breaks downstream
+Three placements, chosen per file so the stamp never breaks downstream
 parsers:
 
 * **Plain Markdown** — a two-line HTML comment on the first line::
@@ -40,20 +41,24 @@ parsers:
       # https://www.apache.org/licenses/LICENSE-2.0
       name: ...
 
+* **YAML** (``.yml`` / ``.yaml``) — the same two YAML comment lines as the
+  first lines of the file, before any ``---`` document marker; a YAML
+  parser skips comments, so the data is unchanged.
+
 The operation is idempotent: a file that already carries any
-``SPDX-License-Identifier:`` declaration in its leading lines is left
-untouched, so a hand-written header in a different comment style is never
+``SPDX-License-Identifier:`` declaration, or the full ASF header, in its
+leading lines is left untouched, so a hand-written header in a different comment style is never
 double-stamped.
 
 Usage::
 
     # Stamp specific files (the pre-commit / prek entry point; prek passes
-    # the staged Markdown files as arguments). Exits non-zero if any file
+    # the staged Markdown and YAML files as arguments). Exits non-zero if any file
     # was modified, so the commit fails and the contributor re-stages the
     # now-stamped file — the same convention as end-of-file-fixer.
     tools/dev/add-license-headers.py path/to/file.md ...
 
-    # Stamp every tracked Markdown file in the repository.
+    # Stamp every tracked Markdown and YAML file in the repository.
     tools/dev/add-license-headers.py --all
 """
 
@@ -70,6 +75,13 @@ SPDX_HTML = f"<!-- SPDX-License-Identifier: Apache-2.0\n     {_LICENSE_URL} -->"
 # YAML front matter: the same two lines as YAML comments, inserted after
 # the opening `---` so line 1 stays `---` and no key is introduced.
 SPDX_YAML = f"# SPDX-License-Identifier: Apache-2.0\n# {_LICENSE_URL}"
+
+# The suffixes this script stamps; YAML ones get the comment header first.
+_YAML_SUFFIXES = (".yml", ".yaml")
+_SUFFIXES = (".md", *_YAML_SUFFIXES)
+
+# The first line of the full ASF source header, which RAT also approves.
+_ASF_HEADER = "Licensed to the Apache Software Foundation"
 
 # How many leading lines to scan for an existing SPDX declaration.
 _SCAN_LINES = 12
@@ -94,7 +106,7 @@ def _already_stamped(lines: list[str]) -> bool:
     SPDX) is not treated as a declaration, so such a file still gets a real
     header.
     """
-    return any("SPDX-License-Identifier:" in line for line in lines[:_SCAN_LINES])
+    return any("SPDX-License-Identifier:" in line or _ASF_HEADER in line for line in lines[:_SCAN_LINES])
 
 
 def stamp(path: Path) -> bool:
@@ -104,9 +116,11 @@ def stamp(path: Path) -> bool:
     if _already_stamped(lines):
         return False
     if not text:
-        # An empty Markdown file has no content to license; leave it be.
+        # An empty file has no content to license; leave it be.
         return False
-    if lines[0].rstrip("\n") == "---":
+    if path.suffix in _YAML_SUFFIXES:
+        new_text = SPDX_YAML + "\n" + text
+    elif lines[0].rstrip("\n") == "---":
         new_text = lines[0] + SPDX_YAML + "\n" + "".join(lines[1:])
     else:
         new_text = SPDX_HTML + "\n\n" + text
@@ -114,14 +128,14 @@ def stamp(path: Path) -> bool:
     return True
 
 
-def _tracked_markdown() -> list[Path]:
-    out = subprocess.check_output(["git", "ls-files", "*.md"], text=True)
+def _tracked_files() -> list[Path]:
+    out = subprocess.check_output(["git", "ls-files", *(f"*{suffix}" for suffix in _SUFFIXES)], text=True)
     return [Path(p) for p in out.splitlines()]
 
 
 def main(argv: list[str]) -> int:
     args = argv[1:]
-    targets = _tracked_markdown() if "--all" in args else [Path(a) for a in args if a.endswith(".md")]
+    targets = _tracked_files() if "--all" in args else [Path(a) for a in args if a.endswith(_SUFFIXES)]
 
     modified: list[Path] = []
     for path in targets:
