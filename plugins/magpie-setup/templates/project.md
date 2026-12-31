@@ -581,6 +581,10 @@ records each one as a comment on a single dedicated **ledger issue** in
 `tracker.labels.rejections_ledger` value (default `rejections-ledger`)
 and **not** carrying the security-marker label.
 
+The same issue records CVE IDs kept for the next issue
+(`cve_authority.unused_ids: reuse`), under their own
+`<!-- unused-cve-v1 -->` marker, which the dashboard does not count.
+
 Adopters who want the *rejected without tracker* dashboard stat must:
 
 1. **Create the ledger issue** once in `tracker_repo` and label it
@@ -590,8 +594,8 @@ Adopters who want the *rejected without tracker* dashboard stat must:
 2. **Set the dashboard knob.** Point
    `security-tracker-stats.md → rejections_ledger_label` (or the
    `rejections_ledger_label:` key in the renderer's YAML overlay) at the
-   same label. Set it to `null` to disable the stat — then no ledger
-   issue is needed.
+   same label. Set it to `null` to disable the stat — then only
+   kept CVE IDs need the ledger issue.
 
 Each rejection comment carries a machine-parseable block
 (`<!-- rejection v1 -->` with `date:` / `reporter:` / `canned:` /

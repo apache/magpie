@@ -396,3 +396,30 @@ def as_list(value: Any) -> list[Any]:
     if isinstance(value, (list, Seq)):
         return list(value)
     return [value]
+
+
+# -- the incomplete marker of a branch directory ------------------------------------------------
+
+#: Written into a branch's directory by ``repo-hardening-branches files`` while any of its files is
+#: unread; ``repo-hardening-check-files`` then treats the branch as not read.  A run that reads
+#: everything removes it.
+INCOMPLETE_MARKER = ".magpie-incomplete"
+
+
+def mark_incomplete(directory: Path, paths: list[str]) -> None:
+    """Record in *directory* the paths not read, so the checks never take it for the whole branch."""
+    (directory / INCOMPLETE_MARKER).write_text("".join(f"{p}\n" for p in paths), encoding="utf-8")
+
+
+def incomplete_paths(directory: Path) -> list[str] | None:
+    """The paths a branch directory's marker lists as not read; ``None`` when it has no marker."""
+    marker = directory / INCOMPLETE_MARKER
+    if not marker.exists() and not marker.is_symlink():
+        return None
+    text = ""
+    if marker.is_file() and not marker.is_symlink():
+        try:
+            text = marker.read_text(encoding="utf-8")
+        except OSError, UnicodeDecodeError:
+            text = ""
+    return [line.strip() for line in text.splitlines() if line.strip()] or ["(unknown files)"]

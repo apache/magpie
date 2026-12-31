@@ -325,6 +325,10 @@ by swapping the adapter, not the skill.
   comments-only pull-request discussion fetching, read-only pull-request
   review-state fetching, read-only merge-check context fetching, and
   read-only pull-request status fetching behind one CLI surface.
+  Cloud `pipeline get <uuid>` reads a single run by UUID with optional braces.
+  It reports the build number, target commit, state, result, normalized status
+  and build page URL, omitting pipeline variables.
+  Invalid UUIDs and Data Center lookups fail before any request.
   On Cloud, `pr status` fetches the pull request first and reports its
   state and source commit alongside the `/statuses` build checks, matching
   the Data Center payload (#1526).
@@ -372,7 +376,9 @@ by swapping the adapter, not the skill.
   Operations: `repo get`, `issue list` / `issue get`, `issue create` /
   `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
   `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
-  `mr pipelines` / `mr discussions`, and `pipeline status`, all printing JSON.
+  `mr pipelines` / `mr discussions`, `pipeline status`, and
+  `activity list-filed` / `list-triaged` / `list-commented` / `list-created` /
+  `first-reply`, all printing JSON.
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and

@@ -31,10 +31,10 @@ Take the roster file path and minimum approvals from `committer_governance_maint
   to `committer_governance_maintainer_roster.roster_file` in
   `<project-config>/`. Show the diff to the nominator and apply only
   after confirmation.
+  Add the line with the Edit tool, in the format the file already uses, never with a shell command:
 
-  ```bash
-  # Example roster append (substitute actual roster format):
-  echo "- @<github-handle> (<candidate name>)" >> <roster-file>
+  ```markdown
+  - @<github-handle> (<candidate name>)
   ```
 
 - [ ] **Commit and PR** — open a PR in the project's configuration

@@ -14,11 +14,11 @@
 After saving a release skill's `release-config preflight` output, give the RM this check to run in their own terminal, on the same machine and in the same environment where they will run `atr`:
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/release-management release-management atr-client check \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/release-management/uv-cache" uvx --from ~/.claude/magpie/security-tools/release-management release-management atr-client check \
   --preflight <preflight-json> > <scratch>/atr-client-check.json
 ```
 
-Name the installed plugin's copy exactly as above.
+Keep `UV_CACHE_DIR` and the installed plugin's copy exactly as above.
 Without the `magpie-security-tools` plugin, use `tools/release-management` in the RM's own checkout of the framework, never `<framework>`: sandboxed commands can write that copy, and this command runs outside the sandbox.
 
 Ask the RM to return the saved JSON, surface its `message` and `warnings`, and stop before every `atr` command when `blockers` is non-empty.

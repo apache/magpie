@@ -79,7 +79,7 @@ Env knobs (all optional):
 |---|---|---|
 | `TRACKER_STATS_REPO` | *(e.g. `airflow-s/airflow-s`)* | `<tracker>` repo slug |
 | `TRACKER_STATS_OUT` | `$TMPDIR/airflow_s_monthly.html` | output HTML path; the file is readable by you only (mode 600), so `chmod` it to share it |
-| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir: a real directory you own, which the run makes private to you (mode 700; on Windows it keeps its parent's access rules) |
+| `TRACKER_STATS_CACHE` | `$TMPDIR/tracker-stats-cache` | fetch cache dir: a real directory you own, which the run makes private to you (mode 700; on Windows it keeps its parent's access rules). A cached file that is a link or not your own stops the run: delete it and run again |
 | `TRACKER_STATS_CONFIG` | *(unset)* | path to a YAML overlay file |
 | `TRACKER_STATS_BUCKETS` | *(from config: `monthly`)* | `monthly` or `quarterly` |
 | `TRACKER_STATS_START` | *(from config: `null`)* | `YYYY-MM` or `YYYY-Qn` |

@@ -110,6 +110,14 @@ def get_repository_restrictions(config: BitbucketConfig) -> dict[str, Any]:
     return combined
 
 
+def get_pipeline(config: BitbucketConfig, pipeline_uuid: str) -> dict[str, Any]:
+    """Reject Cloud pipeline lookups on Data Center before any request."""
+    _ = (config, pipeline_uuid)
+    raise BitbucketError(
+        "Bitbucket Data Center does not support pipeline get. Use pr status for build checks."
+    )
+
+
 def list_open_issues(config: BitbucketConfig) -> dict[str, Any]:
     """Reject native Bitbucket issue listing for Data Center."""
     _ = config
