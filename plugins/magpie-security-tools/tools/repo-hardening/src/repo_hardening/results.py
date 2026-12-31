@@ -237,6 +237,10 @@ class Outcome:
     review_policy_answered: bool = False
     #: Measures whose priority depends on the review policy: id to (priority, ctr_priority).
     ctr_measures: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: The live release branches the maintainer confirmed, from the selection.
+    release_branches: list[str] = field(default_factory=list)
+    #: True when the branches were confirmed in this run (``release_branches_confirmed``); only then are they recorded.
+    release_branches_confirmed: bool = False
 
     def counts(self, category: str | None = None, priority: int | None = None) -> dict[str, int]:
         rows = [
@@ -569,7 +573,17 @@ def combine(
         target=resolve_target(config, inferred),
         review_policy=policy if isinstance(policy, str) else None,
         ctr_measures=ctr_measures if profile == "asf" else {},
+        release_branches=selected_release_branches(selection),
+        release_branches_confirmed=selection.get("release_branches_confirmed") is True,
     )
+
+
+def selected_release_branches(selection: Mapping[str, Any]) -> list[str]:
+    """The selection's ``release_branches``, the names only; ``[]`` when absent."""
+    branches = selection.get("release_branches")
+    if not isinstance(branches, list):
+        return []
+    return [b for b in branches if isinstance(b, str) and b]
 
 
 # --- requests -----------------------------------------------------------------
@@ -845,6 +859,7 @@ def as_json(outcome: Outcome, state: Mapping[str, Any]) -> dict[str, Any]:
         "by_category": {
             c: outcome.counts(c) for c in CATEGORIES if any(r.category == c for r in outcome.rows)
         },
+        "release_branches": list(outcome.release_branches),
         "results": [row.as_dict() for row in outcome.rows],
         "expired_opt_outs": outcome.expired,
         "unapplied_confirmations": outcome.unconfirmed,
@@ -927,6 +942,16 @@ def state_module(directory: Path) -> ModuleType:
     return importlib.import_module("setup_preflight.repo_health_state")
 
 
+#: The block of ``repo-health-state.json`` that keeps the confirmed release branches for the next audit.
+BRANCHES_KEY = "hardening_branches"
+
+
+def recorded_release_branches(state: Mapping[str, Any]) -> list[str]:
+    """The release branches the last audit recorded in *state*; ``[]`` when none were."""
+    block = state.get(BRANCHES_KEY)
+    return selected_release_branches(block) if isinstance(block, Mapping) else []
+
+
 def record_state(outcome: Outcome, root: Path, now: datetime, directory: Path) -> dict[str, Any]:
     """Write this run to ``repo-health-state.json``; returns where, the GAP count, or why it was not written."""
     rhs = state_module(directory)
@@ -935,6 +960,11 @@ def record_state(outcome: Outcome, root: Path, now: datetime, directory: Path) -
         updated = rhs.record_check(
             state, outcome.results_map(), outcome.catalogue_version, rhs.inputs_fingerprint(root), now
         )
+        # A top-level block of its own: the state module keeps blocks it does not know as they are,
+        # so a pre-flight checker that predates it still reads the file.  A run that did not confirm
+        # the branches keeps the recorded list as it is.
+        if outcome.release_branches_confirmed:
+            updated[BRANCHES_KEY] = {"release_branches": list(outcome.release_branches)}
         path = rhs.save(root, updated)
     except (rhs.StateError, OSError, ValueError) as exc:
         return {"written": None, "error": str(exc)}

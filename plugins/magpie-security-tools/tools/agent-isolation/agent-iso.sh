@@ -730,6 +730,11 @@ required_reads = [
         ".config/git/credentials",
         ".cache/huggingface/token",
         ".cache/huggingface/stored_tokens",
+        ".npmrc",
+        ".pypirc",
+        ".codex/auth.json",
+        ".claude/.credentials.json",
+        ".config/goose/secrets.yaml",
         ".config/uv/uv.toml",
         ".junie",
     )

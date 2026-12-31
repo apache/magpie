@@ -115,6 +115,8 @@ change, never by bypassing the dispatcher with raw `gh`, `curl`, or `git push`.
 Pi's file tools also try other spellings of a path: Unicode spaces as plain ones, a narrow no-break space before AM/PM, decomposed accents and a curly apostrophe.
 The rules above are checked for each of them.
 When the name as written does not exist but another spelling does, the call is denied, and the message shows the existing name with its unusual characters as `\uXXXX`.
+A write outside the working folder is also denied when its spellings lead to different places, for example through a link.
+The prompt shows the path with its unusual characters as `\uXXXX`, the check is repeated after you approve, and Pi gets the path you approved.
 Deny outranks ask, which outranks allow, as in Claude Code.
 A command leaves the sandbox only when it is plain words: quotes, escapes, expansions, redirections and operators keep it inside.
 

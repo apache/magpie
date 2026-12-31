@@ -37,7 +37,10 @@ silently clobber each other. The edit path is:
 6. Release the lock.
 
 A settings file that is a symbolic link is refused: the edit would
-replace the link with a copy of what it points at.
+replace the link with a copy of what it points at. So is one whose folder
+is a link. The folder is opened once, and the file is created, opened and
+replaced relative to it, so a link put in the folder's place meanwhile is
+never followed.
 
 The lock is taken on the **target file** itself. Two edit
 processes serialize without either losing work
@@ -74,27 +77,37 @@ class EditOutcome:
     file_was_created: bool
 
 
-def _is_file_at(fh: TextIO, path: Path) -> bool:
-    """True when `path` still names the file open on `fh`."""
+def _open_folder(folder: Path) -> int:
+    """Open `folder` itself, never what a link at that path leads to."""
+    try:
+        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as e:
+        if folder.is_symlink():
+            raise ValueError(f"{folder}: is a symbolic link; pass the path of the real folder") from e
+        raise
+
+
+def _is_file_at(fh: TextIO, name: str, folder_fd: int) -> bool:
+    """True when `name` in the open folder is still the file open on `fh`."""
     locked = os.fstat(fh.fileno())
     try:
-        current = os.stat(path)
+        current = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
     except FileNotFoundError:
         return False
     return os.path.samestat(locked, current)
 
 
-def _lock_current(settings_path: Path) -> TextIO | None:
-    """Open `settings_path` in r+ mode and take the exclusive lock on it.
+def _lock_current(settings_path: Path, folder_fd: int) -> TextIO | None:
+    """Open `settings_path`, in its open folder, in r+ mode and take the exclusive lock on it.
 
     Returns None when, by the time the lock is granted, the path no longer
     names the locked file: another writer's `os.replace` (or a removal)
     landed while we waited, so the lock and the content behind it are stale.
     """
     try:
-        fd = os.open(settings_path, os.O_RDWR | os.O_NOFOLLOW)
+        fd = os.open(settings_path.name, os.O_RDWR | os.O_NOFOLLOW, dir_fd=folder_fd)
     except OSError as e:
-        if settings_path.is_symlink():
+        if e.errno == errno.ELOOP:
             raise ValueError(
                 f"{settings_path}: is a symbolic link; pass the path of the file it points at"
             ) from e
@@ -102,7 +115,7 @@ def _lock_current(settings_path: Path) -> TextIO | None:
     fh = os.fdopen(fd, "r+", encoding="utf-8")
     try:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        if _is_file_at(fh, settings_path):
+        if _is_file_at(fh, settings_path.name, folder_fd):
             return fh
     except BaseException:
         fh.close()
@@ -138,35 +151,50 @@ def apply_changes(
     Raises:
         FileNotFoundError: if the file does not exist and
             `create_if_missing` is False.
-        ValueError: if the file is a symbolic link or not valid JSON, or
-            if `permissions.allow` is present but not a list.
+        ValueError: if the file or its folder is a symbolic link, if the
+            file is not valid JSON, or if `permissions.allow` is present
+            but not a list.
         RuntimeError: if another writer replaced the file every time
             the lock was granted, `_LOCK_ATTEMPTS` times in a row.
     """
+    if create_if_missing:
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
+    folder_fd = _open_folder(settings_path.parent)
+    try:
+        return _apply_in_folder(settings_path, folder_fd, additions, removals, create_if_missing)
+    finally:
+        os.close(folder_fd)
+
+
+def _apply_in_folder(
+    settings_path: Path,
+    folder_fd: int,
+    additions: Iterable[str],
+    removals: Iterable[str],
+    create_if_missing: bool,
+) -> EditOutcome:
+    """`apply_changes` on the settings file in the open folder `folder_fd`."""
     additions_list = list(additions)
     removals_set = set(removals)
     file_was_created = False
 
     for _attempt in range(_LOCK_ATTEMPTS):
-        if not settings_path.exists() and not settings_path.is_symlink():
-            if not create_if_missing:
-                raise FileNotFoundError(settings_path)
-            settings_path.parent.mkdir(parents=True, exist_ok=True)
-            # Exclusive create: a file another writer created since the
-            # check above is kept, locked and edited, never truncated.
-            try:
-                with settings_path.open("x", encoding="utf-8") as created:
-                    created.write("{}\n")
-                file_was_created = True
-            except FileExistsError:
-                # Another writer created it first: keep theirs and lock it below.
-                pass
         try:
-            locked_fh = _lock_current(settings_path)
+            locked_fh = _lock_current(settings_path, folder_fd)
         except FileNotFoundError:
-            # Removed between the check and the open: start again.
             if not create_if_missing:
                 raise
+            # Exclusive create: a file another writer created meanwhile is
+            # kept, locked and edited, never truncated.
+            try:
+                fd = os.open(
+                    settings_path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder_fd
+                )
+            except FileExistsError:
+                continue
+            with os.fdopen(fd, "w", encoding="utf-8") as created:
+                created.write("{}\n")
+            file_was_created = True
             continue
         if locked_fh is not None:
             break
@@ -226,7 +254,7 @@ def apply_changes(
                 staged.write_text(text, encoding="utf-8")
                 staged.chmod(stat.S_IMODE(os.fstat(fh.fileno()).st_mode))
                 try:
-                    os.replace(staged, settings_path)
+                    os.replace(staged, settings_path.name, dst_dir_fd=folder_fd)
                 except OSError as e:
                     if e.errno != errno.EXDEV:
                         raise
