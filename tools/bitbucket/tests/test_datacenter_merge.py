@@ -25,7 +25,7 @@ import pytest
 
 from magpie_bitbucket import datacenter
 from magpie_bitbucket.cli import main
-from magpie_bitbucket.client import BitbucketError, load_config
+from magpie_bitbucket.client import BitbucketError, WriteResponse, load_config
 
 
 @pytest.fixture(autouse=True)
@@ -62,13 +62,15 @@ def _merge(
     pin: str = HEAD,
     settings: dict[str, Any] | None = None,
     pull_request: dict[str, Any] = OPEN,
-    answer: dict[str, Any] | BitbucketError | None = MERGED,
+    answer: Any = MERGED,
+    status: int = 200,
 ) -> tuple[dict[str, Any] | BitbucketError, MagicMock, MagicMock]:
     """Run one merge against canned answers; return its result or error, and both mocks."""
     reads = [settings or _settings("no-ff", "squash", "rebase-ff-only"), pull_request]
+    response = answer if isinstance(answer, BitbucketError) else WriteResponse(status, None, answer)
     with (
         patch("magpie_bitbucket.datacenter.get_json", side_effect=reads) as get,
-        patch("magpie_bitbucket.datacenter.write_request", side_effect=[answer]) as write,
+        patch("magpie_bitbucket.datacenter.write_request_with_metadata", side_effect=[response]) as write,
     ):
         try:
             return datacenter.merge_pull_request(load_config(), "9", strategy, pin), get, write
@@ -149,6 +151,31 @@ def test_merge_reports_an_ambiguous_failure_as_unknown(answer: BitbucketError | 
     write.assert_called_once()
 
 
+@pytest.mark.parametrize("status", [None, 502, 503])
+def test_merge_keeps_the_http_status_of_an_ambiguous_failure(status: int | None) -> None:
+    result, _, _ = _merge(answer=BitbucketError("failed", status=status))
+
+    assert isinstance(result, BitbucketError)
+    assert "outcome unknown" in str(result)
+    assert result.status == status
+
+
+@pytest.mark.parametrize("answer", [[], "merged", 9])
+def test_merge_reports_a_non_object_answer_as_unknown(answer: Any) -> None:
+    result, _, _ = _merge(answer=answer)
+
+    assert isinstance(result, BitbucketError)
+    assert "not a pull request" in str(result)
+
+
+@pytest.mark.parametrize("status", [200, 201])
+def test_merge_reports_the_status_bitbucket_answered_with(status: int) -> None:
+    result, _, _ = _merge(status=status)
+
+    assert isinstance(result, dict)
+    assert result["http_status"] == status
+
+
 @pytest.mark.parametrize(
     "answer",
     [{**MERGED, "state": "OPEN"}, {**MERGED, "fromRef": {"latestCommit": OTHER}}, {"state": "MERGED"}],
@@ -169,7 +196,10 @@ def test_cli_merge(
 ) -> None:
     with (
         patch("magpie_bitbucket.datacenter.get_json", side_effect=[_settings("squash"), OPEN]),
-        patch("magpie_bitbucket.datacenter.write_request", return_value=answer),
+        patch(
+            "magpie_bitbucket.datacenter.write_request_with_metadata",
+            return_value=WriteResponse(200, None, answer),
+        ),
     ):
         code = main(["pr", "merge", "9", "--strategy", "squash", "--expected-source-commit", HEAD])
 

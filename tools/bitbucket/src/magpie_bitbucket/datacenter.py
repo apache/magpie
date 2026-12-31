@@ -621,30 +621,37 @@ def _post_pull_request_transition(
     action: str,
     version: int,
     payload: dict[str, Any],
-) -> dict[str, Any]:
-    """POST one lifecycle action; the server refuses it when the version is stale."""
+) -> tuple[dict[str, Any], int]:
+    """POST one lifecycle action; the server refuses it when the version is stale.
+
+    Returns the pull request Bitbucket answered with and the HTTP status it used.
+    """
     project_key = quote_path(require(config.project_key, "BITBUCKET_PROJECT_KEY"))
     repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
     pr_id = quote_path(pull_request_id)
     url = (
         f"{_api_base(config)}/projects/{project_key}/repos/{repo_slug}/"
-        f"pull-requests/{pr_id}/{action}?version={version}"
+        f"pull-requests/{pr_id}/{quote_path(action)}?version={version}"
     )
     unknown = f"Data Center PR {action} outcome unknown; inspect `pr get {pull_request_id}` before retrying"
 
     try:
-        pull_request = write_request(url, config, method="POST", payload=payload)
+        response = write_request_with_metadata(url, config, method="POST", payload=payload)
     except BitbucketError as exc:
         if exc.status is not None and 400 <= exc.status < 500 and exc.status != 408:
             # A definite refusal, such as 409 for a stale version or a merge veto.
             raise
         # A timeout, a transport failure or a server error can hide a success.
-        raise BitbucketError(f"{unknown}: {exc}") from exc
+        # Keep the status, so a caller can still tell a 503 from a dropped connection.
+        raise BitbucketError(f"{unknown}: {exc}", status=exc.status) from exc
 
+    pull_request = response.body
     if pull_request is None:
         raise BitbucketError(f"{unknown}: the response was empty")
+    if not isinstance(pull_request, dict):
+        raise BitbucketError(f"{unknown}: the response was not a pull request")
 
-    return pull_request
+    return pull_request, response.status
 
 
 def _current_user_slug(config: BitbucketConfig) -> str:
@@ -838,7 +845,7 @@ def merge_pull_request(
     source_commit = _pull_request_source_commit(pull_request)
     require_source_commit(expected, source_commit)
 
-    merged = _post_pull_request_transition(
+    merged, http_status = _post_pull_request_transition(
         config, pull_request_id, "merge", version, {"strategyId": backend_strategy}
     )
 
@@ -861,7 +868,7 @@ def merge_pull_request(
         "strategy": strategy,
         "backend_strategy": backend_strategy,
         "source_commit": source_commit,
-        "http_status": 200,
+        "http_status": http_status,
         "task_url": None,
         "result": merged,
     }
