@@ -25,9 +25,9 @@ on:  # yamllint disable-line rule:truthy
 
 permissions: {}
 
-# The static checks run as two parallel jobs, gathered by the `prek-ok` job at
-# the bottom. `ci.yml` calls this workflow from its own `prek` job, so the
-# required status check named in `.asf.yaml` is `prek / prek-ok`.
+# The static checks run as two parallel jobs. `ci.yml` calls this workflow
+# from its own `prek` job and gates the result in its `ci-ok` job, the
+# required status check named in `.asf.yaml`.
 #
 # Split because one serial job made every PR wait for the sum of its parts.
 # Measured on a PR run on `ubuntu-slim` (2026-11-28): ~50s of setup before the
@@ -58,7 +58,7 @@ permissions: {}
 # nothing and the PR run sits on `ubuntu-slim` (1 vCPU, container-based, 5 GB,
 # killed at 15 minutes) with the other jobs #1190 moved there.
 #
-# On a push to `main` the hooks run over the whole tree (`--all-files`), which
+# On the canary of `main` the hooks run over the whole tree (`--all-files`), which
 # is where the cores do pay, and it is the run that has to be exhaustive — it
 # sees files a PR did not touch — so it stays on `ubuntu-latest`.
 #
@@ -353,30 +353,3 @@ jobs:
             github.event.pull_request.base.sha)
             || '--all-files' }}
         run: prek run check-claude-floor --hook-stage manual --color=always $PREK_SCOPE
-
-  prek-ok:
-    # The required status check (`.asf.yaml`: `prek / prek-ok`, called from
-    # `ci.yml`). Gathering the jobs here
-    # means adding, removing or renaming one needs no `.asf.yaml` change.
-    name: prek-ok
-    runs-on: ubuntu-slim
-    needs: [hooks, types-links-mods]
-    # `always()` — without it this job is *skipped* when a needed job fails,
-    # and a skipped required check does not block merging.
-    if: always()
-    permissions: {}
-    steps:
-      - name: Assert every static-check job passed
-        shell: bash
-        env:
-          HOOKS: ${{ needs.hooks.result }}
-          TYPES_LINKS_MODS: ${{ needs.types-links-mods.result }}
-        # Each job always runs, so anything but `success` (`failure`,
-        # `cancelled`, or an unexpected `skipped`) fails the gate.
-        run: |
-          status=0
-          for pair in "hooks=$HOOKS" "types-links-mods=$TYPES_LINKS_MODS"; do
-            echo "$pair"
-            [ "${pair#*=}" = "success" ] || status=1
-          done
-          exit "$status"
