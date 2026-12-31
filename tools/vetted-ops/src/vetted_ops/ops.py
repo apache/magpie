@@ -2353,6 +2353,34 @@ _register(
 
 _register(
     Op(
+        name="pr-list-milestone",
+        params=("milestone", "base"),
+        summary="List upstream PRs merged into a base branch under a configured milestone, oldest merge first.",
+        enums={"milestone": "milestones"},
+        build=lambda cfg, milestone, base: [
+            "gh",
+            "pr",
+            "list",
+            "--repo",
+            _upstream(cfg),
+            "--state",
+            "merged",
+            "--base",
+            base,
+            "--search",
+            f'milestone:"{milestone}"',
+            "--limit",
+            "1000",
+            "--json",
+            "number,title,mergeCommit,mergedAt,labels",
+            "--jq",
+            "sort_by(.mergedAt)",
+        ],
+    )
+)
+
+_register(
+    Op(
         name="pr-diff",
         params=("number",),
         summary="Read one upstream PR's diff.",

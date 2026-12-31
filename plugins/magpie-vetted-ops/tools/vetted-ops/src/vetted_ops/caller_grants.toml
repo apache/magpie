@@ -124,6 +124,11 @@ board_status_field_id = "PVTSSF_…"    # its Status field id
                            "git-switch", "git-switch-create",
                            "git-stage", "git-commit", "git-push-branch",
                            "git-delete-fork-branch"]
+"release-backport-sync" = ["pr-list-milestone", "pr-list", "pr-view", "pr-checks",
+                           "pr-comment", "pr-close", "pr-set-milestone",
+                           "git-fetch", "git-worktree-add", "git-worktree-remove",
+                           "git-backport-pick", "git-stage", "git-commit", "git-push-branch",
+                           "git-fast-forward-pr", "git-delete-fork-branch"]
 "pr-management-shepherd" = ["git-fetch", "git-worktree-add", "git-worktree-sync",
                             "git-worktree-remove", "git-worktree-remove-batch", "git-rebase", "git-cherry-pick",
                             "git-switch", "git-switch-create",
