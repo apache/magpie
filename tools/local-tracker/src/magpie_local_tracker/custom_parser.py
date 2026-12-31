@@ -45,6 +45,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from types import ModuleType
+from typing import BinaryIO
 
 from . import vcs
 from .vcs import WorkingCopy
@@ -117,6 +118,7 @@ def _validate_relative(relative: str) -> PurePosixPath:
     rel = PurePosixPath(relative)
     if (
         not relative
+        or "\0" in relative
         or "\\" in relative
         or rel.is_absolute()
         or ".." in rel.parts
@@ -142,24 +144,23 @@ def resolve(wc: WorkingCopy, relative: str) -> Path:
     return current
 
 
-def _read_fd(fd: int, path: Path, *, require_owner: bool = False) -> bytes:
-    """Verify an already-open descriptor is a regular file (and owned by the user if requested), then read it."""
+def _read_handle(handle: BinaryIO, path: Path, *, require_owner: bool = False) -> bytes:
+    """Verify an already-open file is a regular file (and owned by the user if requested), then read it.
+
+    The caller opens the file and hands over the file object, so the descriptor is closed by the
+    caller's ``with`` block whichever way this returns.
+    """
     try:
-        st = os.fstat(fd)
+        st = os.fstat(handle.fileno())
         if not stat.S_ISREG(st.st_mode):
             raise _refuse(f"{path} is not a regular file")
         if require_owner and os.name == "posix" and st.st_uid != os.getuid():
             raise _refuse(f"{path} is not owned by the current account")
-        with os.fdopen(fd, "rb") as handle:
-            fd = -1
-            return handle.read()
+        return handle.read()
     except ParserRefused:
         raise
     except OSError as exc:
         raise _refuse(f"{path} cannot be read ({exc})") from exc
-    finally:
-        if fd != -1:
-            os.close(fd)
 
 
 def _read_parser(wc: WorkingCopy, relative: str) -> tuple[Path, bytes]:
@@ -201,7 +202,8 @@ def _read_parser(wc: WorkingCopy, relative: str) -> tuple[Path, bytes]:
                 raise _refuse(f"{target} cannot be read ({exc})") from exc
         finally:
             os.close(dir_fd)
-        return target, _read_fd(file_fd, target)
+        with os.fdopen(file_fd, "rb") as handle:
+            return target, _read_handle(handle, target)
     current = wc.top
     for part in rel.parts:
         current = current / part
@@ -213,7 +215,8 @@ def _read_parser(wc: WorkingCopy, relative: str) -> tuple[Path, bytes]:
         raise _refuse(f"{target} does not exist") from exc
     except OSError as exc:
         raise _refuse(f"{target} cannot be read ({exc})") from exc
-    return target, _read_fd(file_fd, target)
+    with os.fdopen(file_fd, "rb") as handle:
+        return target, _read_handle(handle, target)
 
 
 def sha256_of(data: bytes) -> str:
@@ -228,12 +231,14 @@ def _read_trust_bytes(path: Path) -> bytes | None:
     if o_nofollow is not None and o_directory is not None:
         config_dir = path.parent.parent
         try:
-            config_fd = os.open(config_dir, os.O_RDONLY | o_directory)
+            config_fd = os.open(config_dir, os.O_RDONLY | o_directory | o_nofollow)
         except FileNotFoundError:
             return None
         except PermissionError as exc:
             raise _unverifiable(path, exc) from exc
         except OSError as exc:
+            if exc.errno == errno.ELOOP or (exc.errno == errno.ENOTDIR and vcs._redirects(config_dir)):
+                raise _refuse(f"{config_dir} is a symlink") from exc
             raise _refuse(f"{path} cannot be read ({exc})") from exc
         dir_fd = -1
         try:
@@ -265,8 +270,11 @@ def _read_trust_bytes(path: Path) -> bytes | None:
             if dir_fd != -1:
                 os.close(dir_fd)
             os.close(config_fd)
-        return _read_fd(file_fd, path, require_owner=True)
+        with os.fdopen(file_fd, "rb") as handle:
+            return _read_handle(handle, path, require_owner=True)
     try:
+        if vcs._redirects(config_dir):
+            raise _refuse(f"{config_dir} is a symlink")
         if vcs._redirects(path.parent):
             raise _refuse(f"{path.parent} is a symlink")
         if not path.parent.exists():
@@ -284,7 +292,8 @@ def _read_trust_bytes(path: Path) -> bytes | None:
         raise
     except OSError as exc:
         raise _refuse(f"{path} cannot be read ({exc})") from exc
-    return _read_fd(file_fd, path, require_owner=True)
+    with os.fdopen(file_fd, "rb") as handle:
+        return _read_handle(handle, path, require_owner=True)
 
 
 def _records() -> dict[str, object]:
@@ -310,8 +319,10 @@ def _write_trust_bytes(path: Path, payload: bytes) -> None:
         raise _refuse(f"{path} cannot be written ({exc})") from exc
     if o_nofollow is not None and o_directory is not None:
         try:
-            config_fd = os.open(config_dir, os.O_RDONLY | o_directory)
+            config_fd = os.open(config_dir, os.O_RDONLY | o_directory | o_nofollow)
         except OSError as exc:
+            if exc.errno == errno.ELOOP or (exc.errno == errno.ENOTDIR and vcs._redirects(config_dir)):
+                raise _refuse(f"{config_dir} is a symlink") from exc
             raise _refuse(f"{path} cannot be written ({exc})") from exc
         dir_fd = -1
         tmp_name: str | None = None
@@ -371,6 +382,8 @@ def _write_trust_bytes(path: Path, payload: bytes) -> None:
     try:
         with contextlib.suppress(FileExistsError):
             os.mkdir(path.parent, 0o700)
+        if vcs._redirects(config_dir):
+            raise _refuse(f"{config_dir} is a symlink")
         if vcs._redirects(path.parent):
             raise _refuse(f"{path.parent} is a symlink")
         if not path.parent.is_dir():

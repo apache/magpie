@@ -239,6 +239,7 @@ def test_a_parser_never_confirmed_on_this_machine_is_refused(
         ".apache-magpie-overrides/tools/local-tracker/parsers/sub/key-value.py",
         ".apache-magpie-overrides/tools/local-tracker/parsers/key-value.txt",
         ".apache-magpie-overrides\\tools\\local-tracker\\parsers\\key-value.py",
+        ".apache-magpie-overrides/tools/local-tracker/parsers/key-value\0.py",
     ],
 )
 def test_a_path_outside_the_parser_directory_is_refused(
@@ -501,6 +502,59 @@ def test_symlinked_trust_directory_is_refused(
 
     _refused(capsys, root, "symlink")
     assert not marker.exists()
+
+
+def test_symlinked_config_directory_is_refused(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``~/.config`` that is a symlink is refused: the record may not come from a linked directory."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    marker = tmp_path / "executed"
+    digest = _install_marker_parser(top, marker)
+    _set_descriptor(root, field_layout="custom", body_parser={"path": PARSER, "sha256": digest})
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    linked = tmp_path / "linked-config"
+    (linked / "apache-magpie").mkdir(parents=True)
+    home.mkdir(parents=True)
+    (linked / "apache-magpie" / "local-tracker-parsers.json").write_text(
+        json.dumps({os.path.realpath(top): {PARSER: digest}}), encoding="utf-8"
+    )
+    (home / ".config").symlink_to(linked)
+
+    _refused(capsys, root, "is a symlink")
+    assert not marker.exists()
+
+
+def test_trust_parser_refuses_symlinked_config_directory_without_writing_through_it(
+    capsys: pytest.CaptureFixture[str],
+    repo: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``trust-parser`` refuses a symlinked ``~/.config`` and leaves the link target untouched."""
+    top, root = repo
+    _detect_and_write(capsys, root)
+    digest = _install(top)
+
+    home = tmp_path / "user-home"
+    monkeypatch.setattr(vcs, "account_home", lambda: home)
+    monkeypatch.setenv("HOME", str(home))
+    linked = tmp_path / "linked-config"
+    linked.mkdir()
+    home.mkdir(parents=True)
+    (home / ".config").symlink_to(linked)
+
+    code, out, err = run(capsys, root, "trust-parser", PARSER, "--sha256", digest)
+    assert code == 2 and "symlink" in err
+    assert out == ""
+    assert list(linked.iterdir()) == []  # nothing written through the link
 
 
 def test_trust_parser_refuses_symlinked_trust_file_without_overwriting_target(
