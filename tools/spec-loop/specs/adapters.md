@@ -46,6 +46,7 @@ by swapping the adapter, not the skill.
   (#1681). A draft threads on the inbound message one of three ways
   (`tools/gmail/threading.md`): attached to its Gmail `thread_id`, with
   `In-Reply-To` / `References` derived from the thread's last message
+  that is neither a draft nor in the trash (#3769)
   (a parent with no `References` but a single-id `In-Reply-To` passes that
   id on, so the thread root stays first in the chain, #2316);
   header-threaded by an explicit `in_reply_to` / `references`
@@ -74,6 +75,7 @@ by swapping the adapter, not the skill.
   `maildir-draft-find` lists every matching message in the Drafts Maildir except those with the `T` (trashed) flag,
   including drafts saved without the `D` flag (Thunderbird, mutt);
   its `draft_flag` field says whether `D` is set (#3034).
+  The subject it matches on is decoded from its RFC 2047 encoded words, as `maildir`'s archive reader decodes it (#3549).
   It is also the vendor home for the
   local-files `contract:mail-source` backend: `maildir-source-threads`,
   `maildir-source-read` and `maildir-source-thread-url` read a static
@@ -505,6 +507,7 @@ by swapping the adapter, not the skill.
   printing one JSON document; `create_draft` only `APPEND`s to the drafts
   folder and never sends, and an operation whose folder is unset or missing
   declines with exit 3 so the resolution chain falls through (#1466).
+  A folder exists when a `LIST` entry names it, whether the server sends the name unquoted (Dovecot, Cyrus, Fastmail), quoted or as a literal; an entry flagged `\NonExistent` or `\Noselect` does not count, and `INBOX` is compared without regard to case (#3614).
   It connects with a verified TLS context (`ssl.create_default_context()`,
   #1862).
   Every thread operation accepts a bare Message-ID as well as the bracketed

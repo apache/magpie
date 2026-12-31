@@ -417,7 +417,8 @@ See `docs/adapters/harnesses/junie.md`.
   refused, and so is the use of a name the line gives to either; the commands
   `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `git rebase --exec`,
   `git submodule foreach`, `git bisect run` and a project runner
-  start are checked; text naming `git` / `gh` that is piped into a shell is refused; `gh` and `git` value-taking flags are stepped
+  start are checked, as are the commands `git` starts from its own options, settings and variables (`-c core.editor=…`, `GIT_EDITOR=…`);
+  text naming `git` / `gh`, or built by the shell, that the line gives a shell to run is refused, whether by a pipe, a here-string, a process substitution or a start-up file (#3728); `gh` and `git` value-taking flags are stepped
   over as the tools do, and a repeated `--body` / `--title` is read at its
   last occurrence, as `gh` does (#2719). A segment
   nested past a generous depth limit, carrying an undocumented `env`
@@ -441,8 +442,14 @@ See `docs/adapters/harnesses/junie.md`.
   brace character or a backslash-newline, as is one with a quote or an
   escaped substitution inside an expansion or arithmetic that shells read
   differently (#3502),
-  or a word after a `}` that ends a group in zsh only, and so is a command that
-  parses but whose name is not literal (letters, digits, `_ . / + : @ % , -`
+  a command substitution in quoted text is checked like any other command where a shell may evaluate that text again: inside a subscript or a compound assignment in the text, and anywhere in it when the line expands a value again (`${x@P}`, a prompt such as `PS1`, zsh's `promptsubst` and `${(e)x}`), sets `BASH_ENV` or `ENV`, puts a variable in a subscript or gives a shell text with a variable in it;
+  a command in the value of `PROMPT_COMMAND`, or of zsh's `functions` and `aliases`, is checked whether it is assigned, read, set from a heredoc or given a prompt, and other quoted text stays plain text (#3520, #3559, #3618);
+  or a word after a `}` that ends a group in zsh only,
+  and on any line, whatever it names, a word such as `case`, `if` or `fi`, or a `{`, right after a redirection, an array or a zsh pattern is refused, as is a word after a redirection whose quoted target is empty or starts like an operator (`>'' cmd`), text written right after an array, a newline or separator before the `)` of a `case` pattern, and a `case` pattern that opens with `(` behind `time {`, `coproc {` or `function f {`, since bash, zsh and dash read these differently (#3620, #3623, #3636, #3701),
+  also when the form is in a substitution of a heredoc body;
+  the refusal says the line may run a guarded command when the line names none and holds no expansion,
+  and so is a command that
+  parses but whose name is not literal (letters, digits, spaces, `_ . / + : @ % , -`
   and a leading `~/`; `[` and `[[` aside), and redirections before the
   command name are skipped like leading assignments; each command notes
   which of its words are redirections, those written with an unquoted
@@ -460,7 +467,7 @@ See `docs/adapters/harnesses/junie.md`.
   a `case` statement's
   subject and patterns are read as words, not command names, while its
   clauses' commands and the substitutions in its subject and patterns are
-  still checked (#2720); any other line that cannot be split is one opaque
+  still checked (#2720); any other line with quoting that cannot be split is one opaque
   segment no guard matches, never read as a sandbox-excluded command line
   (#2719); a heredoc body is not read as
   shell syntax unless it names `git` / `gh` and is fed to anything but
@@ -541,6 +548,14 @@ See `docs/adapters/harnesses/junie.md`.
   is renamed into place; a settings file that is a symbolic link, or in a
   linked folder, is refused, and a folder swapped for a link during the edit
   is not followed.
+  The new file is written in a private directory under `~/.claude`, not next to the target,
+  because the project's `.claude/` is writable inside the agent sandbox and a command there could open the new file before the rename and keep writing to it afterwards;
+  across filesystems the locked target is rewritten in place instead.
+  `apply` takes the path unresolved and refuses a settings path whose parent directory is a symbolic link, and an `OSError`, `RuntimeError` or `ValueError` from the edit is an exit-2 message, not a traceback (#3705).
+  The package has a `__main__` module, so it also runs as `-m permission_audit` without uv.
+  The settings files are write-protected inside the agent sandbox, so `setup verify` never runs the apply path:
+  it prints `PYTHONPATH=~/.claude/magpie/security-tools/permission-audit/src magpie-python -P -m permission_audit apply <absolute settings path> --add … --remove …` for the operator's own terminal, from the copy the `magpie-security-tools` plugin installs and never a checkout path,
+  and without the plugin it prints the lines to edit by hand (#3703).
   The audit flags `Bash(gh api graphql *)`, which the settings template
   shipped until #2375. Capability: `substrate:sandbox`.
 - `tools/agent-isolation/sandbox-add-project-root.sh` — writes the
@@ -553,9 +568,12 @@ See `docs/adapters/harnesses/junie.md`.
   #1785; the Python the tools require is therefore installed from a
   terminal, and the skill pre-flight's `python-missing` finding asks for
   `uv python install 3.14` when `uv python find` finds none), into each worktree's gitignored
-  `.claude/settings.local.json`, through a temporary copy and a final
-  rename. A rename the sandbox denies — the dispatcher runs the helper
-  sandboxed on every post-checkout — removes the copy, warns and leaves
+  `.claude/settings.local.json`, through a staged copy and a final
+  rename. The settings file is read once, through one open file that must be the file at the path (a link put in its place is never followed),
+  and the copy is written in a private directory under `~/.claude`, not next to the target, since the project's `.claude/` is writable in the agent sandbox (#3705);
+  where `~/.claude` cannot be written the helper leaves the file untouched and says to run it from a terminal.
+  A rename the sandbox denies — the dispatcher runs the helper
+  sandboxed on every post-checkout — removes the staged copy, warns and leaves
   the file untouched rather than aborting the remaining worktrees
   (#1812). The copy has a name that no tool loads, and the rename
   replaces a link at the destination instead of following it. The file is
@@ -1125,7 +1143,7 @@ The reference model is four layers, layered:
    list, `agent_guard.protected_home` (credential directories, gpg's secret
    keys, `~/.netrc`, git's two credential files, uv's credentials store, the
    Hugging Face tokens, npm's and PyPI's saved tokens, the saved sign-ins of
-   Codex, Claude Code and Goose, the PonyMail session, the host-only uv config): the Junie
+   Codex, Claude Code and Goose, the PonyMail session, Subversion's saved credentials (#3704), the host-only uv config): the Junie
    guard reads it, and a parity test holds the literal lists to it (the Claude
    Code baseline and sandbox-lint's required denies, which Pi and Goose
    inherit, Antigravity's `settings.json`, `junie-iso`'s required `denyRead`

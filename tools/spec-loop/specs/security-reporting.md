@@ -79,6 +79,7 @@ health without navigating the tracker issue-by-issue.
   without a framework checkout (#1787; see
   [security-issue-lifecycle.md](security-issue-lifecycle.md)).
   The user runs it from a terminal, since it starts `gh` as a child process.
+  It reads a cache file only when that is a regular file of the current user, and stops at a link even when its target is missing (#3711).
 - **Private files.** The cache directory must be a real directory of the user's and is made mode 700;
   every cache file and the page are written to a new mode 600 file and renamed into place.
   `TRACKER_STATS_PY=uv-yaml` uses `uv tool run`, which reads no configuration of the current directory.

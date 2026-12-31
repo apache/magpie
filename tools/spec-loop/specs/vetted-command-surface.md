@@ -911,6 +911,8 @@ The check uses fixed CLI reads and file metadata only, never prints a credential
 - Google Cloud: an active non-service account, and no `auth/credential_file_override` or `auth/access_token_file`.
 - Azure: no service-principal entry in the dedicated folder, and an account of type `user`.
 
+Each cloud CLI starts in `/`, never in the caller's folder, so a call does not depend on where it is made, and `az` also gets `PYTHONSAFEPATH=1`; a version manager's shim therefore needs its version pinned at home level (#3567).
+
 A failed operation also prints the login command.
 
 `vetted-op-cloud batch` runs a plan of catalogue reads for one provider and scope in one call (#3440).

@@ -191,6 +191,7 @@ before the PR is created, through one shared block.
 - **Inputs are confined.** The tool runs outside the sandbox, so it refuses a
   `--body-file` or `diff:` path outside the repository or a temporary
   directory.
+  The temporary directories are the system's own (`/tmp`, `/var/tmp` and macOS's per-user one), never one that `TMPDIR`, `TEMP` or `TMP` names (#3739).
   It refuses a `--repo-dir` that is the project's private tracker (exit 2),
   because the reviewers can read every file there, unless
   `--allow-tracker-checkout` says the tracker's own code is under review; the
