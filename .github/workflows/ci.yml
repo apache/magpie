@@ -80,18 +80,22 @@ jobs:
   # most eight jobs balanced by test size, since one vCPU gains nothing from
   # running them together.
   #
-  # The runner: `ubuntu-latest` unless the pull request carries a
+  # The runner: `ubuntu-24.04` unless the pull request carries a
   # `ci-runner:<label>` label naming another GitHub-hosted runner that
-  # `RUNNER` below lists (`ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04-arm`,
-  # ...). The expression yields only those literals, so a label cannot put
+  # `RUNNER` below lists (`ci-runner:ubuntu-slim`, `ci-runner:ubuntu-latest`,
+  # `ci-runner:ubuntu-24.04-arm`, ...). Not `ubuntu-latest` by default: that
+  # is Ubuntu 26.04 now, whose fossil 2.26 the `vcs` tests do not pass yet,
+  # while `ubuntu-slim` and `ubuntu-24.04` are the 24.04 that `main` passes
+  # on. The expression yields only those literals, so a label cannot put
   # anything else into `runs-on`; with several such labels the first listed
-  # wins. `ci-runner:no-slim` keeps every job of this run off `ubuntu-slim`
-  # but this one, the first, which only picks: it beats `ci-runner:ubuntu-slim`
-  # here, and moves `ci-ok`, the CodeQL Actions analysis and the packaged-tools
-  # check to `ubuntu-latest`. Labels are read from the event, so adding one
-  # takes effect on the next push (labelling starts no run). The same expression gives the `prek`
-  # job's runner below, which does not wait for this job: keep the two
-  # identical (`tools/dev/tests/test_ci_runner.py` checks).
+  # wins. This job runs on that runner too. `ci-runner:no-slim` keeps every
+  # job of this run off `ubuntu-slim`: it beats `ci-runner:ubuntu-slim` here,
+  # moves `ci-ok` and the packaged-tools check to `ubuntu-24.04`, and the
+  # CodeQL Actions analysis to `ubuntu-latest`, beside the Python one. Labels
+  # are read from the event, so adding one takes effect on the next push
+  # (labelling starts no run). The same expression gives this job's own
+  # `runs-on` and the `prek` job's runner below, which does not wait for this
+  # job: keep the three identical (`tools/dev/tests/test_ci_runner.py` checks).
   #
   # CodeQL: on a pull request, `python` runs only when a `.py` file changed and
   # `actions` only when something under `.github/` did; a change to
@@ -101,8 +105,19 @@ jobs:
   #
   # An empty selection is `[]`, and the called workflow skips that job.
   changes:
-    name: changes
-    runs-on: ubuntu-slim
+    name: Determine build params
+    # The runner the pull request's labels pick, as for prek and pytest.
+    runs-on: >-
+      ${{
+      contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-slim') && !contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-slim'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04') && 'ubuntu-24.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04') && 'ubuntu-22.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04') && 'ubuntu-26.04'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
+      || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+      || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -150,7 +165,8 @@ jobs:
             || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
             || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
             || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
-            || 'ubuntu-latest' }}
+            || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+            || 'ubuntu-24.04' }}
         run: |
           args=()
           if [ "${EVENT}" = "pull_request" ]; then
@@ -204,7 +220,8 @@ jobs:
         || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-24.04-arm') && 'ubuntu-24.04-arm'
         || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-22.04-arm') && 'ubuntu-22.04-arm'
         || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-26.04-arm') && 'ubuntu-26.04-arm'
-        || 'ubuntu-latest' }}
+        || contains(github.event.pull_request.labels.*.name, 'ci-runner:ubuntu-latest') && 'ubuntu-latest'
+        || 'ubuntu-24.04' }}
 
   tests:
     name: tests
@@ -247,7 +264,7 @@ jobs:
   # packaged-tools job always runs, so `tests` never has a reason to be skipped.
   ci-ok:
     name: ci-ok
-    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-latest' || 'ubuntu-slim' }}
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-24.04' || 'ubuntu-slim' }}
     timeout-minutes: 5
     needs: [changes, prek, tests, codeql]
     if: always()

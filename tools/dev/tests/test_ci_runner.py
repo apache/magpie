@@ -55,7 +55,7 @@ _PAIR = re.compile(
     rf"({re.escape(_GUARD)})? && '([^']+)'"
 )
 #: `runs-on` of a job that runs on `ubuntu-slim` unless the pull request says no.
-_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-latest' || 'ubuntu-slim' }}}}"
+_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-24.04' || 'ubuntu-slim' }}}}"
 _PICK = "- id: pytest"
 _HELPER = 'sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}"'
 
@@ -77,6 +77,7 @@ def _expressions() -> dict[str, str]:
     return {
         "changes": _folded(_job(_CI, "changes"), "RUNNER", 10),
         "prek": _folded(_job(_CI, "prek"), "runner", 6),
+        "changes runs-on": _folded(_job(_CI, "changes"), "runs-on", 4),
     }
 
 
@@ -94,9 +95,9 @@ def _evaluate(expression: str, labels: list[str]) -> str:
     return default[1]
 
 
-def test_prek_and_pytest_use_the_same_runner_expression():
+def test_prek_pytest_and_the_first_job_use_the_same_runner_expression():
     expressions = _expressions()
-    assert expressions["changes"] == expressions["prek"]
+    assert expressions["changes"] == expressions["prek"] == expressions["changes runs-on"]
 
 
 def test_the_expression_is_only_label_checks_and_literals():
@@ -126,14 +127,15 @@ def test_only_github_hosted_runners_can_be_selected():
 @pytest.mark.parametrize(
     ("labels", "runner"),
     [
-        ([], "ubuntu-latest"),
-        (["family:ci", "capability:platform"], "ubuntu-latest"),
+        ([], "ubuntu-24.04"),
+        (["family:ci", "capability:platform"], "ubuntu-24.04"),
+        (["ci-runner:ubuntu-latest"], "ubuntu-latest"),
         (["ci-runner:ubuntu-slim"], "ubuntu-slim"),
         (["ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
-        (["ci-runner:self-hosted"], "ubuntu-latest"),
+        (["ci-runner:self-hosted"], "ubuntu-24.04"),
         (["ci-runner:ubuntu-24.04-arm", "ci-runner:ubuntu-slim"], "ubuntu-slim"),
-        ([_NO_SLIM], "ubuntu-latest"),
-        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-latest"),
+        ([_NO_SLIM], "ubuntu-24.04"),
+        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-24.04"),
         ([_NO_SLIM, "ci-runner:ubuntu-slim", "ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
     ],
 )
@@ -155,11 +157,9 @@ def test_only_the_slim_choice_yields_to_no_slim():
     assert guarded == ["ubuntu-slim"]
 
 
-def test_no_slim_moves_every_slim_job_but_the_first():
+def test_no_slim_moves_every_slim_job():
     tests = (_WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     codeql = (_WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
-    # The first job picks the runners and stays small.
-    assert "    runs-on: ubuntu-slim\n" in _job(_CI, "changes")
     assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(_CI, "ci-ok")
     assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(tests, "packaged-tools")
     assert (
@@ -169,7 +169,7 @@ def test_no_slim_moves_every_slim_job_but_the_first():
     # No other job of this run is left on a bare `ubuntu-slim`.
     for name, text in (("ci.yml", _CI), ("tests.yml", tests), ("codeql.yml", codeql)):
         bare = re.findall(r"(?m)^    runs-on: ubuntu-slim$", text)
-        assert len(bare) == (1 if name == "ci.yml" else 0), name
+        assert not bare, name
 
 
 def _pick_script() -> str:
