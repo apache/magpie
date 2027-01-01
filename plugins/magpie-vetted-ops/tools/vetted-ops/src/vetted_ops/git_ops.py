@@ -2007,6 +2007,10 @@ def _int(value: object) -> int:
 #: Paths that decide what the forge's required checks run and how a branch is protected:
 #: workflows, the local composite actions they run, and the ASF repository settings.
 GATE_PATHS = (".github/workflows", ".github/actions", ".asf.yaml")
+#: The required status that holds the merge button on a pull request which must land by
+#: fast-forward. It stays pending for as long as that pull request is open, and the operation
+#: it asks for is this one, so `git-fast-forward-pr` does not wait for it.
+FAST_FORWARD_ONLY = "fast-forward-only"
 #: Commits `git-fast-forward-pr` lands at once, at most.
 MAX_LANDING = 1000
 #: The line `git cherry-pick -x` ends a message with, naming the commit picked.
@@ -2140,7 +2144,8 @@ def fast_forward_pr(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: boo
     not. A committer's own push is not held by the branch's required checks,
     so this operation holds it instead: every required check of the base,
     across its active rulesets and its classic branch protection, must report
-    success on exactly ``expected``. The forge must report the pull request
+    success on exactly ``expected``, except `FAST_FORWARD_ONLY`, which only
+    holds the merge button. The forge must report the pull request
     open against upstream, at ``expected``, and the base's tip as upstream
     reports it now (never a local ref) must be an ancestor of ``expected``.
 
@@ -2200,7 +2205,7 @@ def fast_forward_pr(git: Git, policy: GitPolicy, p: dict[str, str], dry_run: boo
         _check_landing(git, policy, worktree, objects, base, tip, expected, between, fetch=not dry_run)
 
     upstream = policy.upstream_repo
-    required = _required_checks(git, policy, base)
+    required = _required_checks(git, policy, base) - {(FAST_FORWARD_ONLY, None)}
     if not required:
         raise GitRefused(
             f"{upstream} {base} has no required checks in its active rules or branch protection; this "

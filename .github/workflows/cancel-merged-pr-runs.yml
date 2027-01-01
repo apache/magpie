@@ -100,7 +100,7 @@ jobs:
             runs=$(gh api "repos/$REPO/actions/runs?head_sha=${sha}&per_page=100" \
               --jq '.workflow_runs[]
                 | select(.status != "completed" and .event != "push")
-                | select(.name != "Labeler signal" and .name != "Pull request labels")
+                | select(.name != "Labeler signal" and .name != "Pull request labels" and .name != "Fast-forward only")
                 | "\(.id) \(.name)"' </dev/null)
             [ -z "$runs" ] && continue
             while read -r id name; do
