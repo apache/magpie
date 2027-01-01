@@ -142,9 +142,10 @@ reviewers reported each, and every entry in `warnings` verbatim.
 ## Step 6 — Fast-forward and clean up
 
 1. **Wait for CI.** Read `pr-checks <N>` until every check has finished; report the result.
+   A `fast-forward-only` status stays pending on purpose, to hold the merge button: do not wait for it.
    A red check is fixed in the sync branch (a fix commit or a dropped pick, Step 3 again, then a leased push), never landed around.
    A fix in a workflow, `.asf.yaml` or harness path lands first through its own reviewed PR against `<branch>`, then the sync is rebuilt on the new tip.
-2. **Fast-forward.** With every check green, propose `git-fast-forward-pr <checkout> <N> <pushed-sha>`, the last SHA you pushed
+2. **Fast-forward.** With every other check green, propose `git-fast-forward-pr <checkout> <N> <pushed-sha>`, the last SHA you pushed
    (the operation refuses when the PR's head differs).
    It checks that the PR is open against `<branch>`, its head is `<pushed-sha>`, the branch's tip is an ancestor of it, every commit in the range is signed by a key the user trusts,
    no commit other than a verified pick changes a workflow, `.asf.yaml` or harness path, and every required check of `<branch>` reports success on `<pushed-sha>`;
