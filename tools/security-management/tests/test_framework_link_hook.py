@@ -501,3 +501,52 @@ def test_a_listed_cache_link_still_works_beside_a_listed_claude_path(tmp_path: P
     out = _run_out(home, _plugin(tmp_path, "1.0"), trusted=trusted)
     assert out == ""
     assert (elsewhere / "framework" / "1.0" / ".complete").is_file()
+
+
+def _hook_where_mkdir_shares_locks(tmp_path: Path) -> Path:
+    """A copy of the hook whose `mkdir` succeeds on a lock that is there, as two racing calls can on Ubuntu 26.04."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "mkdir").write_text(
+        '#!/bin/sh\nfor d in "$@"; do :; done\n'
+        'case "${d##*/}" in .lock.* | *.lock) [ -d "$d" ] && exit 0 ;; esac\n'
+        'exec /bin/mkdir "$@"\n'
+    )
+    (bin_dir / "sleep").write_text("#!/bin/sh\n")  # the wait for a held lock, without the waiting
+    for stub in bin_dir.iterdir():
+        stub.chmod(0o755)
+    hook = tmp_path / "copy" / "tools" / "security-management" / "hooks" / HOOK.name
+    hook.parent.mkdir(parents=True)
+    text = HOOK.read_text()
+    assert text.count("\nPATH=/usr/bin:") == 1
+    hook.write_text(text.replace("\nPATH=/usr/bin:", f"\nPATH={bin_dir}:/usr/bin:"))
+    shutil.copyfile(HOOK.parents[2] / "plugin-links.sh", tmp_path / "copy" / "tools" / "plugin-links.sh")
+    return hook
+
+
+def test_a_copy_lock_another_session_holds_is_kept(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    base = home / ".cache" / "apache-magpie" / "framework"
+    lock = base / ".lock.1.0"
+    lock.mkdir(parents=True)
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+    hook = _hook_where_mkdir_shares_locks(tmp_path)
+    env = _env(home, _plugin(tmp_path, "1.0"))
+    done = subprocess.run(
+        [BASH, "-p", str(hook)], env=env, input="", capture_output=True, check=True, text=True
+    )
+    assert (lock / "pid").read_text() == f"{os.getpid()}\n"
+    assert not (base / "1.0").exists()
+    assert ".lock.1.0 is held" in done.stderr
+
+
+def test_a_copy_lock_left_without_a_pid_is_reclaimed(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    base = home / ".cache" / "apache-magpie" / "framework"
+    lock = base / ".lock.1.0"
+    lock.mkdir(parents=True)
+    old = lock.stat().st_mtime - 120
+    os.utime(lock, (old, old))
+    _run(home, _plugin(tmp_path, "1.0"))
+    assert (base / "1.0" / ".complete").is_file()
+    assert not lock.exists()
