@@ -20,6 +20,8 @@
 import importlib.util
 import io
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from types import ModuleType
 
@@ -327,3 +329,154 @@ def test_the_real_workspace_splits_into_the_capped_batches():
     out = cpb.batches(paths, {p: cpb.weight(REPO_ROOT, p) for p in paths})
     assert len(out) == cpb.MAX_BATCHES
     assert sorted(p for b in out for p in b["paths"].split()) == sorted(paths)
+
+
+def test_single_job_puts_every_member_into_one_job():
+    paths = [f"tools/m{i:02}" for i in range(cpb.SOLO_MAX + 5)]
+    out = cpb.single_job(paths)
+    assert len(out) == 1
+    assert out[0]["key"] == "all"
+    assert out[0]["paths"].split() == paths
+    assert out[0]["name"] == f"{len(paths)} members: m00, m01, m02, +{len(paths) - 3}"
+
+
+def test_single_job_names_a_lone_member_after_it():
+    assert cpb.single_job(["tools/a"]) == [{"key": "all", "name": "a", "paths": "tools/a"}]
+
+
+def test_single_job_of_an_empty_selection_is_no_job():
+    # `[]` is what the workflow skips the pytest job on.
+    assert cpb.single_job([]) == []
+
+
+def test_the_cli_prints_a_single_job_with_its_packages(tmp_path, capsys):
+    members = {f"tools/m{i:02}": PYTEST for i in range(cpb.SOLO_MAX + 3)}
+    root = _workspace(tmp_path, members)
+    assert cpb.main(["--root", str(root), "--single-job"]) == 0
+    (job,) = json.loads(capsys.readouterr().out)
+    assert job["paths"].split() == sorted(members)
+    assert job["packages"].split() == [f"pkg-{p.rsplit('/', 1)[-1]}" for p in sorted(members)]
+
+
+def test_the_cli_prints_no_single_job_for_an_empty_selection(tmp_path, capsys):
+    root = _workspace(tmp_path, {"tools/a": PYTEST})
+    changed = tmp_path / "changed.txt"
+    changed.write_text("docs/unrelated.md\n")
+    assert cpb.main(["--root", str(root), "--changed-file", str(changed), "--single-job"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+# --- `--base-ref`: a root pyproject.toml or uv.lock read by content ---------
+
+_ROOT = '[project]\nname = "root"\nversion = "1.0.dev1"\n\n[tool.uv.workspace]\nmembers = ["tools/a", "tools/b", "tools/c"]\n'
+
+
+def _lock(entries: dict[str, tuple[str, list[str]]], top: str = "") -> str:
+    """`entries` maps a package name to its version and dependency names."""
+    out = ["version = 1", "revision = 3", 'requires-python = ">=3.14"', top, ""]
+    for name, (version, deps) in entries.items():
+        out += ["[[package]]", f'name = "{name}"', f'version = "{version}"']
+        if deps:
+            out.append("dependencies = [" + ", ".join(f'{{ name = "{d}" }}' for d in deps) + "]")
+        out.append("")
+    return "\n".join(out)
+
+
+_BASE_LOCK = {
+    "root": ("1.0.dev1", []),
+    "pkg-a": ("0.1", ["requests"]),
+    "pkg-b": ("0.1", ["pkg-c"]),
+    "pkg-c": ("0.1", ["idna"]),
+    "requests": ("2.0", ["idna"]),
+    "idna": ("3.0", []),
+}
+
+
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A workspace committed to git as the base; the test edits its files on top."""
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    _workspace(tmp_path, {"tools/a": PYTEST, "tools/b": PYTEST, "tools/c": PYTEST})
+    (tmp_path / "pyproject.toml").write_text(_ROOT)
+    (tmp_path / "uv.lock").write_text(_lock(_BASE_LOCK))
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "base")
+    return tmp_path
+
+
+def _select(root: Path, *changed: str, base: str | None = "HEAD") -> list[str]:
+    return cpb.select(root, list(changed), base)
+
+
+def test_a_version_only_root_bump_picks_nothing(repo):
+    (repo / "pyproject.toml").write_text(_ROOT.replace("1.0.dev1", "1.0.dev2"))
+    lock = dict(_BASE_LOCK, root=("1.0.dev2", []))
+    (repo / "uv.lock").write_text(_lock(lock))
+    assert _select(repo, "pyproject.toml", "uv.lock") == []
+
+
+def test_any_other_root_pyproject_change_picks_everything(repo):
+    (repo / "pyproject.toml").write_text(_ROOT + '\n[tool.uv]\nexclude-newer = "7 days"\n')
+    assert _select(repo, "pyproject.toml") == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_without_a_base_ref_a_shared_input_picks_everything(repo):
+    assert _select(repo, "uv.lock", base=None) == ["tools/a", "tools/b", "tools/c"]
+
+
+@pytest.mark.parametrize(
+    ("bumped", "picked"),
+    [
+        ("requests", ["tools/a"]),
+        # Reached through the member `pkg-c`, which `pkg-b` depends on.
+        ("idna", ["tools/a", "tools/b", "tools/c"]),
+        ("pkg-c", ["tools/b", "tools/c"]),
+    ],
+)
+def test_a_lock_change_picks_the_members_whose_closure_holds_it(repo, bumped, picked):
+    version, deps = _BASE_LOCK[bumped]
+    (repo / "uv.lock").write_text(_lock(dict(_BASE_LOCK, **{bumped: (version + ".1", deps)})))
+    assert _select(repo, "uv.lock") == picked
+
+
+def test_a_new_package_in_the_lock_picks_the_members_now_using_it(repo):
+    lock = dict(_BASE_LOCK, **{"pkg-a": ("0.1", ["requests", "certifi"]), "certifi": ("1.0", [])})
+    (repo / "uv.lock").write_text(_lock(lock))
+    assert _select(repo, "uv.lock") == ["tools/a"]
+
+
+def test_new_resolution_markers_alone_pick_nothing(repo):
+    (repo / "uv.lock").write_text(_lock(_BASE_LOCK, top="resolution-markers = [\"sys_platform == 'win32'\"]"))
+    assert _select(repo, "uv.lock") == []
+
+
+def test_a_lock_change_outside_the_packages_picks_everything(repo):
+    (repo / "uv.lock").write_text(_lock(_BASE_LOCK, top='[options]\nexclude-newer = "2026-01-01T00:00:00Z"'))
+    assert _select(repo, "uv.lock") == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_a_root_lock_entry_changed_beyond_its_version_picks_everything(repo):
+    (repo / "uv.lock").write_text(_lock(dict(_BASE_LOCK, root=("1.0.dev1", ["idna"]))))
+    assert _select(repo, "uv.lock") == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_an_unreadable_base_picks_everything(repo):
+    (repo / "uv.lock").write_text(_lock(dict(_BASE_LOCK, requests=("2.1", ["idna"]))))
+    assert _select(repo, "uv.lock", base="no-such-ref") == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_other_shared_inputs_still_pick_everything_with_a_base_ref(repo):
+    assert _select(repo, ".github/workflows/tests.yml") == ["tools/a", "tools/b", "tools/c"]
+
+
+def test_a_lock_change_adds_to_the_members_a_pull_request_touched(repo):
+    (repo / "uv.lock").write_text(_lock(dict(_BASE_LOCK, requests=("2.1", ["idna"]))))
+    # `tools/b` depends on `pkg-c` only in this fixture's lock, not in its
+    # pyproject.toml, which is where the dependents of a touched member come from.
+    assert _select(repo, "uv.lock", "tools/c/src/x.py") == ["tools/a", "tools/c"]

@@ -49,7 +49,10 @@ the operator cannot run in this session wastes their turn:
 
 Antigravity installs the framework as one plugin, so on it the floor is
 carried by the `magpie` plugin as a whole: re-install that one plugin
-rather than naming individual plugins. Its listing also shows plugins
+rather than naming individual plugins. The command installs the branch its
+URL names, and `main` without one: a user who installed from
+`…/apache/magpie/tree/<ref>` (such as `stable`) runs it with that same ending,
+so say that beside the command. Its listing also shows plugins
 without a version, such as Google's own; they are not Magpie's.
 
 `facts.harness` is `null` when the caller supplied the listing and no

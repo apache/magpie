@@ -355,7 +355,7 @@ An effective role identity-policy grant, with `s3:PutLifecycleConfiguration` cou
 
 ### Azure adapter
 
-[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, forwarding `--caller repo-hardening-audit` and optional `--scope` for multi-subscription policies.
+[`src/repo_hardening/cloud/azure.py`](src/repo_hardening/cloud/azure.py) calls only the Azure reads in the closed `vetted-op-cloud` catalogue through `default_azure_runner`, launching `~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit [--scope <subscription>] <operation> name=value …` without a shell.
 It normalizes federated credentials on Entra app registrations and user-assigned managed identities, password and certificate credentials, RBAC role assignments, and blob-service properties.
 Any `vetted-op-cloud` refusal, permission denial, missing launcher, or unparsable JSON response fails closed to `Unknown` rather than crashing or reporting empty permissions or credentials.
 Numeric `repository_id` and `repository_owner_id` pins and `environment` pinning are derived from the federated credential subject claims via `_subject_claims`, and multiple or missing issuers fail closed as `Unknown`.

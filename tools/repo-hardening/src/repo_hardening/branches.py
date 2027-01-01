@@ -29,7 +29,8 @@ most :data:`LIVE_DAYS` days old.  A recent workflow run is evidence shown to the
 maintainer, never a reason for liveness.  A branch the project declares (the
 ``release-trains.md`` branches in flight, the ``target-branch`` entries of
 ``dependabot.yml``) is listed even when it matches no pattern; a declared
-branch with no head is reported as missing.
+branch with no head is reported as missing.  The skill puts the planned names into
+commands, so a name :func:`ref_ok` refuses is only ever reported as ``unreadable``.
 
 ``files`` writes the workflow and action files of each confirmed branch under
 ``<out-dir>/<branch_dir(branch)>/``.  A branch whose name the ``repo-tree`` and
@@ -69,6 +70,8 @@ SOURCE_TRAINS = "release-trains"
 SOURCE_DEPENDABOT = "dependabot"
 SOURCE_PATTERN = "pattern"
 SOURCE_PREVIOUS = "previous"
+
+NOT_PLAIN = "the branch name is not a ref the read operations accept"
 
 RELEASE_TRAINS_FILE = "release-trains.md"
 TRAINS_HEADING = "release branches currently in flight"
@@ -279,12 +282,14 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     for name in [*declared, *args.previous]:
         if name in patterns or name in wanted:
             continue
-        if pattern_ok(name):
-            wanted[name] = declared.get(name, SOURCE_PREVIOUS)
-        else:
+        if not pattern_ok(name):
             unreadable.append(
                 {"branch": name, "reason": "the name is not a pattern the branch-heads read accepts"}
             )
+        elif not ref_ok(name):
+            unreadable.append({"branch": name, "reason": NOT_PLAIN})
+        else:
+            wanted[name] = declared.get(name, SOURCE_PREVIOUS)
     globs = [*patterns, *wanted]
     not_granted = set(args.not_granted)
     reads = Reads(args.saved_dir, args.failed)
@@ -317,8 +322,16 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
             runs = _json_lines(reads, "run-list")
         except Unreadable as exc:
             unreadable.append({"branch": "run-list", "reason": f"the read {exc.name} failed"})
-    known = {**{n: s for n, s in declared.items() if pattern_ok(n)}, **wanted}
+    known = {**{n: s for n, s in declared.items() if pattern_ok(n) and ref_ok(n)}, **wanted}
     found, missing = candidates(heads, runs, known, patterns, args.today or date.today(), args.default_branch)
+    # Git allows more characters in a branch name than the read operations do.
+    reported = {u["branch"] for u in unreadable}
+    unreadable.extend(
+        {"branch": c.name, "reason": NOT_PLAIN}
+        for c in found
+        if not ref_ok(c.name) and c.name not in reported
+    )
+    found = [c for c in found if ref_ok(c.name)]
     # Missing only when the branch's own read came back without it, never because that read failed.
     missing = [n for n in missing if n in declared and n in own]
     # Dropped only when the branch's own read came back without it.
@@ -332,7 +345,7 @@ def run_plan(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     unverified = [
         b
         for b in dict.fromkeys(args.previous)
-        if b not in own and b not in found_names and b != args.default_branch
+        if b not in own and b not in found_names and b != args.default_branch and ref_ok(b)
     ]
     document = {
         "settled": settled,
@@ -392,9 +405,7 @@ def run_files(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     wanted: dict[str, list[str]] = {}
     for branch in args.branch:
         if not ref_ok(branch):
-            unreadable.append(
-                {"branch": branch, "reason": "the branch name is not a ref the read operations accept"}
-            )
+            unreadable.append({"branch": branch, "reason": NOT_PLAIN})
             continue
         if reads.state("repo-tree", branch) == "missing":
             reads.want(("repo-tree", branch))

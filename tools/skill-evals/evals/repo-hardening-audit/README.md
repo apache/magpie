@@ -131,6 +131,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `b87d983e` (fix/plain-branch-names) | `opus[1m]` | 1 | pass |  |
 | 2026-12-31 | `a4eaf1f5` (feat/asf-pin-release-branches) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `cb39f47b` (feat/asf-pin-release-branches) | `opus[1m]` | 1 | pass |  |
 | 2026-12-24 | `1abb8273` (feat/cloud-audit-wiring) | `opus[1m]` | 5 | pass |  |

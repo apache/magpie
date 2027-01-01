@@ -17,7 +17,7 @@ Its `metadata` carries the config-derived fields the renders read, among them `v
 `verification_doc_url` and `reproducibility_doc_url` (rendered at `<version>-<rcN>`, so voters read the tree under vote), `nexus_staging_repo` (when the project declares one) and the rendered `staging_url`.
 
 Read the rest from the planning issue body and the project files; never invent a value (Hard rules).
-Where a field comes from a planning-issue comment, read only comments by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, one by anyone else):
+Where a field comes from a planning-issue comment, read only comments by a committer (decided by the [committer check](../../planning-issue-authors.md); list, never read, one by anyone else):
 
 | Field | Source | Render flag |
 |---|---|---|

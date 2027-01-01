@@ -64,11 +64,76 @@ _APACHE_ORG_CARVE_OUTS = {
     ),
 }
 
-# Free-text matches for the always-approved Claude Code entry.
-# Case-insensitive, matched as a substring of the bullet's raw
-# text. Adopters may write "Claude Code (the agent ...)" or
-# "Claude Code itself" or just "Claude Code" — all fine.
+# The always-approved Claude Code entry, case-insensitive. Adopters may
+# write "Claude Code (the agent ...)" or "Claude Code itself" or just
+# "Claude Code". The note may use only these words, which say nothing about
+# where the data goes: an entry that also names a provider, a gateway or a
+# host is another LLM hop, and no list of those could be complete.
 _CLAUDE_CODE_MATCH = "claude code"
+_CLAUDE_CODE_NOTE_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "this",
+        "that",
+        "it",
+        "its",
+        "itself",
+        "is",
+        "are",
+        "what's",
+        "which",
+        "we",
+        "our",
+        "my",
+        "i",
+        "your",
+        "for",
+        "of",
+        "in",
+        "on",
+        "by",
+        "to",
+    }
+    | {"claude", "code", "anthropic", "anthropic's", "opus", "sonnet", "haiku", "fable"}
+    | {"agent", "assistant", "cli", "coding", "harness", "instance", "session", "tool"}
+    | {
+        "run",
+        "runs",
+        "running",
+        "drive",
+        "drives",
+        "driving",
+        "execute",
+        "executes",
+        "executing",
+        "invoke",
+        "invokes",
+        "invoking",
+        "use",
+        "used",
+        "using",
+    }
+    | {"apache", "framework", "framework's", "magpie", "magpie's", "project", "project's", "skill", "skills"}
+    | {
+        "all",
+        "always",
+        "default",
+        "default-approved",
+        "approved",
+        "main",
+        "only",
+        "present",
+        "primary",
+        "llm",
+        "model",
+    }
+)
+# A model with its version; any other number could be a host or a port.
+_CLAUDE_MODEL_RE = re.compile(r"\b(opus|sonnet|haiku|fable)[ -]\d+(?:\.\d+)?(?![\w:]|\.\d)")
+# What may stand between those words.
+_CLAUDE_CODE_NOTE_RE = re.compile(r"[a-z]+(?:['-][a-z]+)*|[\s*_`()\[\],.;:\u2013\u2014\u2026-]")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,10 +145,20 @@ class Verdict:
     reason: str
 
 
+def _is_plain_claude_code(raw: str) -> bool:
+    """Whether ``raw`` names Claude Code and nothing else."""
+    text = _CLAUDE_MODEL_RE.sub(r"\1", raw.lower().replace("\u2019", "'"))
+    if _CLAUDE_CODE_MATCH not in text or _CLAUDE_CODE_NOTE_RE.sub("", text):
+        return False
+    return all(
+        token in _CLAUDE_CODE_NOTE_WORDS for token in _CLAUDE_CODE_NOTE_RE.findall(text) if token[0].isalpha()
+    )
+
+
 def _approve_by_default_rules(entry: LLMEntry) -> Verdict | None:
     """Return a verdict if the entry matches a default-approved rule;
     otherwise ``None`` (the caller falls back to the opt-in match)."""
-    if entry.url is None and _CLAUDE_CODE_MATCH in entry.raw.lower():
+    if entry.url is None and _is_plain_claude_code(entry.raw):
         return Verdict(entry, True, "Claude Code itself (default-approved)")
     if entry.url is not None:
         host = host_of(entry.url)
@@ -193,6 +268,12 @@ def check_stack(config: ParsedConfig) -> list[Verdict]:
         v = _approve_by_default_rules(entry)
         if v is None:
             v = _approve_by_opt_in(entry, config.opt_in)
+            if not v.approved and entry.url is None and _CLAUDE_CODE_MATCH in entry.raw.lower():
+                hint = (
+                    " Only Claude Code itself is approved by default: if this entry is nothing more, write it as "
+                    "`- Claude Code` and put the note in an HTML comment; give any other LLM its own `- ` line."
+                )
+                v = dataclasses.replace(v, reason=v.reason + hint)
         out.append(v)
     return out
 
