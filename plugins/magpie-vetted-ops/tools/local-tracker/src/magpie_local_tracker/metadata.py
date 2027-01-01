@@ -190,6 +190,8 @@ def split(text: str) -> tuple[Metadata, str]:
     if lines and lines[0].strip() == "---":
         meta = Metadata(style="front-matter")
         current_list: str | None = None
+        # The last line read as a key or a list item: where the block ends.
+        last_key = 0
         for idx in range(1, len(lines)):
             line = lines[idx].rstrip("\n").rstrip("\r")
             if line.strip() == "---":
@@ -205,6 +207,7 @@ def split(text: str) -> tuple[Metadata, str]:
                     meta.values[current_list] = existing
                 existing.append(_unquote(item))
                 meta.list_style = "block"
+                last_key = idx
                 continue
             if line.strip() == "":
                 continue
@@ -229,8 +232,12 @@ def split(text: str) -> tuple[Metadata, str]:
             else:
                 meta.values[key] = _parse_scalar_or_list(value)
                 current_list = None
-        # Unterminated front matter: treat the whole file as body.
-        return Metadata(style="front-matter"), text
+            last_key = idx
+        # Unterminated front matter: the keys read above are the report's, but
+        # the block never closes, so where the body starts cannot be told from
+        # it and a rewrite would lose it.
+        meta.unsupported = meta.unsupported or "an unterminated block (no closing '---')"
+        return meta, "".join(lines[last_key + 1 :]).lstrip("\n")
 
     meta = Metadata(style="bold-fields")
     title_line = ""
