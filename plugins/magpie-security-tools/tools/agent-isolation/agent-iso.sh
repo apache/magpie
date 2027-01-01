@@ -805,7 +805,7 @@ if not isinstance(profiles, dict):
 profile = profiles.get("magpie")
 if not isinstance(profile, dict):
     sys.exit(1)
-if profile.get("extends", "workspace") not in ("workspace", "strict"):
+if profile.get("extends") not in ("workspace", "strict"):
     sys.exit(1)
 if profile.get("restrict_network") is not True:
     sys.exit(1)

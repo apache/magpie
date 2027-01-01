@@ -627,8 +627,8 @@ class TestGenericIsoDirectExec:
         assert env["HOME"] == str(home)
         assert "GH_TOKEN" not in env
 
-    @pytest.mark.parametrize("extends", [None, "workspace", "strict"])
-    def test_grok_accepts_supported_base_profiles(self, tmp_path: Path, extends: str | None) -> None:
+    @pytest.mark.parametrize("extends", ["workspace", "strict"])
+    def test_grok_accepts_supported_base_profiles(self, tmp_path: Path, extends: str) -> None:
         home = fake_home(tmp_path)
         _write_grok_sandbox(home, _grok_sandbox(extends=extends))
 
@@ -637,8 +637,8 @@ class TestGenericIsoDirectExec:
         assert res.returncode == 0, res.stderr
         assert _argv(res.stdout) == ["--sandbox", "magpie", "--help"]
 
-    @pytest.mark.parametrize("extends", ["devbox", "read-only", "off", "custom"])
-    def test_grok_refuses_other_base_profiles(self, tmp_path: Path, extends: str) -> None:
+    @pytest.mark.parametrize("extends", [None, "devbox", "read-only", "off", "custom"])
+    def test_grok_refuses_missing_or_other_base_profiles(self, tmp_path: Path, extends: str | None) -> None:
         home = fake_home(tmp_path)
         _write_grok_sandbox(home, _grok_sandbox(extends=extends))
 
