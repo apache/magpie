@@ -19,6 +19,7 @@ import argparse
 import json
 import pathlib
 import sys
+from datetime import UTC, datetime, timedelta
 
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
@@ -45,6 +46,17 @@ def positive_int(value: str) -> int:
     if n < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
     return n
+
+
+def _days_ago(value: str) -> str:
+    """Convert a minimum age to an inclusive GitLab timestamp before pagination."""
+    try:
+        days = int(value)
+        if days < 0:
+            raise ValueError
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    except ValueError, OverflowError:
+        raise argparse.ArgumentTypeError(f"invalid nonnegative day count: {value!r}") from None
 
 
 def main() -> int:
@@ -102,7 +114,7 @@ def main() -> int:
     # mr
     mr_p = subparsers.add_parser("mr")
     mr_subs = mr_p.add_subparsers(dest="action", required=True)
-    mr_list = mr_subs.add_parser("list")
+    mr_list = mr_subs.add_parser("list", description="List merge requests, most recently updated first.")
     mr_list.add_argument("project")
     mr_list.add_argument(
         "--state",
@@ -110,6 +122,23 @@ def main() -> int:
         default="opened",
     )
     mr_list.add_argument("--limit", type=positive_int, default=None)
+    mr_list.add_argument("--author", help="GitLab username of the author")
+    mr_list.add_argument("--labels", help="Comma-separated label names")
+    mr_list.add_argument("--reviewer", help="GitLab username of the reviewer")
+    created = mr_list.add_mutually_exclusive_group()
+    created.add_argument("--created-before", help="Created on or before this ISO 8601 timestamp")
+    created.add_argument(
+        "--age-days", dest="created_before", type=_days_ago, metavar="N", help="Created at least N days ago"
+    )
+    updated = mr_list.add_mutually_exclusive_group()
+    updated.add_argument("--updated-before", help="Last updated on or before this ISO 8601 timestamp")
+    updated.add_argument(
+        "--stale-days",
+        dest="updated_before",
+        type=_days_ago,
+        metavar="N",
+        help="Last updated at least N days ago",
+    )
     mr_get = mr_subs.add_parser("get")
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
@@ -220,7 +249,17 @@ def main() -> int:
                 res = close_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
-                res = list_mrs(args.project, config, state=args.state, limit=args.limit)
+                res = list_mrs(
+                    args.project,
+                    config,
+                    state=args.state,
+                    limit=args.limit,
+                    author=args.author,
+                    labels=args.labels,
+                    reviewer=args.reviewer,
+                    created_before=args.created_before,
+                    updated_before=args.updated_before,
+                )
             elif args.action == "get":
                 res = get_mr(args.project, args.mr_iid, config)
             elif args.action == "diff":

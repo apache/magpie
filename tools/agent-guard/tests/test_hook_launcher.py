@@ -19,6 +19,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -119,7 +120,7 @@ def _antigravity_hook(
         command = command.replace(ANTIGRAVITY_ENGINE, str(engine))
     return subprocess.run(
         ["/bin/sh", "-c", command],
-        cwd=REPO_ROOT,
+        cwd=payload["toolCall"]["args"]["Cwd"],
         env=env,
         input=json.dumps(payload),
         capture_output=True,
@@ -146,14 +147,16 @@ def _stub_launcher(home: Path, script: str) -> str:
     return "/usr/bin:/bin"
 
 
-def _run_command(command: str) -> dict:
-    return {"toolCall": {"name": "run_command", "args": {"CommandLine": command, "Cwd": str(REPO_ROOT)}}}
+def _run_command(command: str, cwd: Path) -> dict:
+    return {"toolCall": {"name": "run_command", "args": {"CommandLine": command, "Cwd": str(cwd)}}}
 
 
 @POSIX_SH
 def test_antigravity_hook_without_the_launcher_denies_with_the_install_commands(tmp_path: Path) -> None:
     decision = _decision(
-        _antigravity_hook({"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}, _run_command("git status"))
+        _antigravity_hook(
+            {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}, _run_command("git status", REPO_ROOT)
+        )
     )
     assert decision["decision"] == "deny"
     assert "magpie-python) is not installed" in decision["reason"]
@@ -166,7 +169,9 @@ def test_antigravity_hook_without_the_launcher_denies_with_the_install_commands(
 def test_antigravity_hook_without_the_engine_names_the_plugin_path_not_the_launcher(tmp_path: Path) -> None:
     # A launcher that works: `magpie-python -c pass` would succeed, so it is not the fix to point at.
     path = _stub_launcher(tmp_path, "exit 0\n")
-    decision = _decision(_antigravity_hook({"PATH": path, "HOME": str(tmp_path)}, _run_command("git status")))
+    decision = _decision(
+        _antigravity_hook({"PATH": path, "HOME": str(tmp_path)}, _run_command("git status", REPO_ROOT))
+    )
     assert decision["decision"] == "deny"
     assert "guard engine is not at the PYTHONPATH" in decision["reason"]
     assert "agy plugin list --json" in decision["reason"]
@@ -178,7 +183,9 @@ def test_antigravity_hook_denies_when_the_launcher_refuses(tmp_path: Path) -> No
     path = _stub_launcher(tmp_path, "echo 'magpie-python: refused' >&2\nexit 2\n")
     decision = _decision(
         _antigravity_hook(
-            {"PATH": path, "HOME": str(tmp_path)}, _run_command("git status"), engine=CHECKOUT_ENGINE
+            {"PATH": path, "HOME": str(tmp_path)},
+            _run_command("git status", REPO_ROOT),
+            engine=CHECKOUT_ENGINE,
         )
     )
     assert decision["decision"] == "deny"
@@ -187,13 +194,15 @@ def test_antigravity_hook_denies_when_the_launcher_refuses(tmp_path: Path) -> No
 
 
 def test_antigravity_hook_denies_when_the_guard_crashes(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], launcher_project: Path, tmp_path: Path
 ) -> None:
     engine = tmp_path / "src"
     (engine / "agent_guard").mkdir(parents=True)
     (engine / "agent_guard" / "__init__.py").write_text("")
     (engine / "agent_guard" / "__main__.py").write_text("raise RuntimeError('guard crashed')\n")
-    result = _antigravity_hook(launcher_env(dict(os.environ)), _run_command("git status"), engine=engine)
+    result = _antigravity_hook(
+        launcher_env(dict(os.environ)), _run_command("git status", launcher_project), engine=engine
+    )
     assert "guard crashed" in result.stderr
     decision = _decision(result)
     assert decision["decision"] == "deny"
@@ -201,16 +210,22 @@ def test_antigravity_hook_denies_when_the_guard_crashes(
 
 
 def test_antigravity_hook_with_the_launcher_denies_and_allows_once(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], launcher_project: Path
 ) -> None:
     env = launcher_env(dict(os.environ))
     trailer = "Co-Authored-By: A <a@b.c>"
     denied = _decision(
-        _antigravity_hook(env, _run_command(f"git commit -m x --trailer '{trailer}'"), engine=CHECKOUT_ENGINE)
+        _antigravity_hook(
+            env,
+            _run_command(f"git commit -m x --trailer '{trailer}'", launcher_project),
+            engine=CHECKOUT_ENGINE,
+        )
     )
     assert denied["decision"] == "deny"
     assert "agent-guard[" in denied["reason"]
-    allowed = _decision(_antigravity_hook(env, _run_command("git status"), engine=CHECKOUT_ENGINE))
+    allowed = _decision(
+        _antigravity_hook(env, _run_command("git status", launcher_project), engine=CHECKOUT_ENGINE)
+    )
     assert allowed == {"decision": "allow"}
 
 
@@ -270,7 +285,7 @@ def test_plugin_hook_names_the_launcher_copy_inside_the_plugin(tmp_path: Path) -
 
 
 def _kiro_hook(
-    env: dict[str, str], command: str, tool_name: str = "execute_bash", cwd: Path = REPO_ROOT
+    env: dict[str, str], command: str, tool_name: str = "execute_bash", *, cwd: Path
 ) -> subprocess.CompletedProcess[str]:
     """Run the shipped Kiro V3 hook on a ``PreToolUse`` event for the shell tool."""
     event = {
@@ -291,13 +306,13 @@ def _kiro_hook(
 
 
 def test_kiro_hook_with_the_launcher_denies_no_verify_and_allows_status(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], launcher_project: Path
 ) -> None:
     env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
-    denied = _kiro_hook(env, "git commit --no-verify -m x")
+    denied = _kiro_hook(env, "git commit --no-verify -m x", cwd=launcher_project)
     assert denied.returncode == 2, denied.stderr
     assert "agent-guard[no-verify]" in denied.stderr
-    allowed = _kiro_hook(env, "git status --short")
+    allowed = _kiro_hook(env, "git status --short", cwd=launcher_project)
     assert allowed.returncode == 0, allowed.stderr
 
 
@@ -325,6 +340,7 @@ def _without_override(env: dict[str, str]) -> dict[str, str]:
 def test_kiro_hook_without_an_override_or_a_staged_engine_blocks_with_exit_2(
     shape: str,
     current: str,
+    launcher_project: Path,
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
     tmp_path: Path,
 ) -> None:
@@ -335,7 +351,7 @@ def test_kiro_hook_without_an_override_or_a_staged_engine_blocks_with_exit_2(
     elif shape == "missing-copy":
         _stage_kiro(home, engine=None)
     env = _without_override(launcher_env({**os.environ, "HOME": str(home)}))
-    result = _kiro_hook(env, "git status --short")
+    result = _kiro_hook(env, "git status --short", cwd=launcher_project)
     # Kiro lets a call through on any non-zero exit other than 2, so this must be 2.
     assert result.returncode == 2
     assert "no staged guard engine for Kiro" in result.stderr
@@ -351,7 +367,7 @@ def test_kiro_hook_blocks_a_current_that_is_not_a_version(current: str, tmp_path
     home = tmp_path / "home"
     _stage_kiro(home, version=current)
     path = _stub_launcher(home, f'touch "{tmp_path}/ran"\nexit 0\n')
-    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
+    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short", cwd=REPO_ROOT)
     assert result.returncode == 2
     assert "no staged guard engine for Kiro" in result.stderr
     assert f"current: {current})" in result.stderr
@@ -363,7 +379,7 @@ def test_kiro_hook_loads_the_staged_current_copy(tmp_path: Path) -> None:
     home = tmp_path / "home"
     src = _stage_kiro(home)
     path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
-    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short")
+    result = _kiro_hook({"PATH": path, "HOME": str(home)}, "git status --short", cwd=REPO_ROOT)
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(src)
 
@@ -374,7 +390,7 @@ def test_kiro_hook_override_wins_over_the_staged_copy(tmp_path: Path) -> None:
     _stage_kiro(home)
     path = _stub_launcher(home, f'printf %s "$PYTHONPATH" > "{tmp_path}/pythonpath"\nexit 0\n')
     env = {"PATH": path, "HOME": str(home), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
-    result = _kiro_hook(env, "git status --short")
+    result = _kiro_hook(env, "git status --short", cwd=REPO_ROOT)
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "pythonpath").read_text(encoding="utf-8") == str(CHECKOUT_ENGINE)
 
@@ -382,15 +398,13 @@ def test_kiro_hook_override_wins_over_the_staged_copy(tmp_path: Path) -> None:
 @POSIX_SH
 def test_kiro_hook_blocks_when_the_staged_engine_cannot_run(
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_project: Path,
     tmp_path: Path,
 ) -> None:
     home = tmp_path / "home"
     _stage_kiro(home)  # an empty agent_guard/__init__.py: ``-m agent_guard`` has no __main__ and exits 1
     env = _without_override(launcher_env({**os.environ, "HOME": str(home)}))
-    # A project directory beside home: the launcher refuses a launch directory that holds home.
-    project = tmp_path / "project"
-    project.mkdir()
-    result = _kiro_hook(env, "git status --short", cwd=project)
+    result = _kiro_hook(env, "git status --short", cwd=launcher_project)
     assert result.returncode == 2, result.stderr
     assert "agent-guard: blocked, the guard engine failed to run (exit 1)" in result.stderr
 
@@ -398,13 +412,14 @@ def test_kiro_hook_blocks_when_the_staged_engine_cannot_run(
 @POSIX_SH
 def test_kiro_hook_with_a_wrong_engine_path_blocks_with_exit_2(
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_project: Path,
     tmp_path: Path,
 ) -> None:
     env = {
         **launcher_env(dict(os.environ)),
         "MAGPIE_AGENT_GUARD_SRC": str(tmp_path / "nonexistent" / "src"),
     }
-    result = _kiro_hook(env, "git status --short")
+    result = _kiro_hook(env, "git status --short", cwd=launcher_project)
     # The engine exits 1 (module not found), which Kiro treats as a warning and allows.
     assert result.returncode == 2, result.stderr
     assert "failed to run (exit 1)" in result.stderr
@@ -421,17 +436,21 @@ def test_kiro_hook_matches_the_shell_category() -> None:
 @POSIX_SH
 @pytest.mark.parametrize("tool_name", ["execute_bash", "shell", "execute_cmd"])
 def test_kiro_hook_denies_under_every_shell_tool_name(
-    tool_name: str, launcher_env: Callable[[dict[str, str]], dict[str, str]]
+    tool_name: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], launcher_project: Path
 ) -> None:
     env = {**launcher_env(dict(os.environ)), "MAGPIE_AGENT_GUARD_SRC": str(CHECKOUT_ENGINE)}
-    denied = _kiro_hook(env, "git commit --no-verify -m x", tool_name)
+    denied = _kiro_hook(env, "git commit --no-verify -m x", tool_name, cwd=launcher_project)
     assert denied.returncode == 2, denied.stderr
     assert "agent-guard[no-verify]" in denied.stderr
 
 
 def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
-    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_env: Callable[[dict[str, str]], dict[str, str]], launcher_project: Path
 ) -> None:
+    env = launcher_env(dict(os.environ))
+    staged = Path(env["HOME"]) / ".local/share/apache-magpie/copilot/agent-guard"
+    shutil.copytree(CHECKOUT_ENGINE, staged / "1.2.3/tools/agent-guard/src")
+    (staged / "current").write_text("1.2.3\n", encoding="utf-8")
     trailer = "Co-Authored-By: A <a@b.c>"
     payload = {
         "toolName": "bash",
@@ -439,15 +458,17 @@ def test_copilot_hook_with_the_launcher_denies_a_forbidden_commit(
     }
     result = subprocess.run(
         ["/bin/sh", "-c", _command(*HOOKS[-1])],
-        cwd=REPO_ROOT,
-        env=launcher_env(dict(os.environ)),
+        cwd=launcher_project,
+        env=env,
         input=json.dumps(payload),
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["permissionDecision"] == "deny"
+    decision = json.loads(result.stdout)
+    assert decision["permissionDecision"] == "deny"
+    assert "commit-trailer" in decision["permissionDecisionReason"]
 
 
 def test_hooks_that_only_exit_2_are_the_plugin_and_the_kiro_template() -> None:
@@ -484,11 +505,11 @@ def _engine_stub(tmp_path: Path, code: int) -> dict[str, str]:
 
 
 def _run_hook(
-    path: str, key: str, env: dict[str, str], event: str = EVENT
+    path: str, key: str, env: dict[str, str], event: str = EVENT, *, cwd: Path
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["/bin/sh", "-c", _command(path, key)],
-        cwd=REPO_ROOT,
+        cwd=cwd,
         env=env,
         input=event,
         capture_output=True,
@@ -501,7 +522,7 @@ def _run_hook(
 @pytest.mark.parametrize("code", [0, 2])
 @pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_passes_the_engine_decision_through(path: str, key: str, code: int, tmp_path: Path) -> None:
-    result = _run_hook(path, key, _engine_stub(tmp_path, code))
+    result = _run_hook(path, key, _engine_stub(tmp_path, code), cwd=REPO_ROOT)
     assert result.returncode == code
     assert result.stdout == "engine-out\n"
     assert "engine-err" in result.stderr
@@ -514,7 +535,7 @@ def test_hook_passes_the_engine_decision_through(path: str, key: str, code: int,
 @pytest.mark.parametrize("code", [1, 3, 126, 127, 137])
 @pytest.mark.parametrize(("path", "key"), EXIT_2_HOOKS)
 def test_hook_blocks_when_the_engine_fails(path: str, key: str, code: int, tmp_path: Path) -> None:
-    result = _run_hook(path, key, _engine_stub(tmp_path, code))
+    result = _run_hook(path, key, _engine_stub(tmp_path, code), cwd=REPO_ROOT)
     assert result.returncode == 2
     assert f"agent-guard: blocked, the guard engine failed to run (exit {code})" in result.stderr
 
@@ -525,15 +546,19 @@ def test_hook_blocks_when_the_engine_cannot_import(
     path: str,
     key: str,
     launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_project: Path,
     tmp_path: Path,
 ) -> None:
     # The real launcher with an engine directory that holds no agent_guard package: the
     # import error exits 1, which a harness would run as a non-blocking hook error.
-    (tmp_path / "tools" / "agent-guard" / "src").mkdir(parents=True)
+    plugin = tmp_path / "plugin"
+    src = plugin / "tools" / "agent-guard" / "src"
+    src.mkdir(parents=True)
     env = launcher_env(dict(os.environ))
-    env["CLAUDE_PLUGIN_ROOT"] = env["GROK_WORKSPACE_ROOT"] = str(tmp_path)
-    env["MAGPIE_AGENT_GUARD_SRC"] = str(tmp_path / "tools" / "agent-guard" / "src")
+    env["CLAUDE_PLUGIN_ROOT"] = str(plugin)
+    env["GROK_WORKSPACE_ROOT"] = str(launcher_project)
+    env["MAGPIE_AGENT_GUARD_SRC"] = str(src)
     env.pop("GROK_PLUGIN_ROOT", None)
-    result = _run_hook(path, key, env)
+    result = _run_hook(path, key, env, cwd=launcher_project)
     assert result.returncode == 2
     assert "agent-guard: blocked, the guard engine failed to run (exit 1)" in result.stderr

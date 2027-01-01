@@ -184,7 +184,9 @@ Clone the default branch shallowly into a scratch directory with a plain `gh rep
 - `.github/dependabot.yml` (or the Renovate config);
 - `.asf.yaml`, for required status checks and their `strict` setting on each protected branch, the merge queue, `allow_update_branch`, `allow_auto_merge` and `creation_cap`.
 
-A ruleset can hold the same settings, so read the rules of the default branch and of each active release branch too, one call per branch:
+A ruleset can hold the same settings, so read the rules of the default branch and of each active release branch too, one call per branch.
+Here and below, put a branch name into a command only when it starts with a letter or digit, holds only letters, digits, `.`, `_`, `/` and `-`, and has no `..`;
+report any other branch as not read:
 
 ```bash
 gh api "repos/<owner/repo>/rules/branches/<branch>" \

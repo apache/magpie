@@ -17,6 +17,9 @@ The design: [Pin actions on every live release branch](../../../../docs/designs/
      --save repo-settings.json repo-settings
    ```
 
+   Put it into a command only when it starts with a letter or digit, holds only letters, digits, `.`, `_`, `/` and `-`, and has no `..`.
+   Otherwise run no command of this file: say that the default branch's name cannot be used, and leave the release branches out.
+
 2. Plan, from the repository root:
 
    ```bash
@@ -51,7 +54,7 @@ From `<scratch>/branches.json`:
 - **Declared but missing** (`missing`): name each declared branch that has no head upstream.
   Correcting `release-trains.md` or `dependabot.yml` is the maintainer's change, never this skill's.
 - **Dropped** (`dropped`): a branch of the earlier list that no longer exists; show its note and go on, never as a failure.
-- **Unreadable** (`unreadable`): name each with its `reason`; it is not covered this run.
+- **Unreadable** (`unreadable`): name each with its `reason`; it is not covered this run, and its name never goes into a command.
   A read the policy does not grant is one line naming the grant to add.
 - **Not settled** (`settled` false: a `branch-heads` read failed or is not granted): say the list could not be checked in full.
   Each earlier branch the plan could not verify (`unverified`) stays covered without asking, and nothing is dropped for it.

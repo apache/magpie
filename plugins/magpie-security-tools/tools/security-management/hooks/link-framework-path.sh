@@ -273,11 +273,22 @@ if [ ! -f "$version/.complete" ]; then
   # replace the tree, or the second deletes one the first is already using.
   lock=".lock.$version"
   tries=0
-  until mkdir "$lock" 2>/dev/null; do
+  # The pid file decides who holds the lock: two concurrent `mkdir` calls can
+  # both succeed on Ubuntu 26.04. It is created new, inside the directory just
+  # made: `set -C` refuses a file or link that is already there.
+  until mkdir "$lock" 2>/dev/null &&
+    (cd "$lock" && [ "$(pwd -P)" = "$real_path/$lock" ] && set -C && echo $$ >pid) 2>/dev/null; do
+    if [ -L "$lock" ] || [ -L "$lock/pid" ]; then
+      rm -rf "$lock" # removes a link, never follows it
+      report "$base/$lock changed while it was taken, so the framework tools were not copied to $target. Start a new session to try again."
+      exit 0
+    fi
     # An installer killed mid-copy leaves its lock behind: reclaim it once its
-    # owner is gone, so no later session is locked out of this version.
+    # owner is gone, or after a minute without a pid, so no later session is
+    # locked out of this version.
     owner="$(cat "$lock/pid" 2>/dev/null || true)"
-    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+    if { [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; } ||
+      { [ -z "$owner" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
       rm -rf "$lock"
       continue
     fi
@@ -286,12 +297,6 @@ if [ ! -f "$version/.complete" ]; then
     sleep 0.2
   done
   trap 'rm -rf "$lock" 2>/dev/null || true; emit_notes' EXIT
-  # The pid file is created new, inside the directory just made: `set -C`
-  # refuses a file or link that is already there.
-  if ! (cd "$lock" && [ "$(pwd -P)" = "$real_path/$lock" ] && set -C && echo $$ >pid) 2>/dev/null; then
-    report "$base/$lock changed while it was taken, so the framework tools were not copied to $target. Start a new session to try again."
-    exit 0
-  fi
   if [ ! -f "$version/.complete" ]; then
     if ! problem="$(run_launcher -I -c "$copy_framework" "$root" "$version" 2>&1)"; then
       report "the framework tools were not copied to $target: $problem"

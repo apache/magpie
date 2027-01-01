@@ -190,6 +190,9 @@ and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-g
 The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c`, `npx -c`,
 `git rebase --exec`, `git submodule foreach` and `git bisect run` start are checked as well,
 and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`, `pnpm git …`, `mise exec -c '…'`).
+The runner's options are not known,
+so the name of a command right after one is read both as the option's value and as the command
+(`uv run --directory jobs git …`).
 So are the commands `git` itself starts from its options, settings and variables
 (`git -c core.editor=…`, `git filter-branch --msg-filter`, `git difftool --extcmd`, `GIT_EDITOR=…`);
 a program named by one plain variable (`GIT_EDITOR="$EDITOR"`) is left alone.
@@ -258,6 +261,7 @@ The descriptor rule is bash's:
 zsh reads a descriptor of more than one digit (`10<`) or one a line
 continuation joins to its operator as an argument, and bash 3.2 has no `{fd}`,
 so on a `git` or `gh` command such a redirection is refused as unparsable.
+So is one in front of the operand of a wrapper (`timeout 10>f …`): zsh takes its `10` as the duration.
 After `>&` or `<&`, bash reads a `-` as the close it names, blanks between or
 not, and starts a new word after it: `>&--t` is `>&-` and the argument `-t`,
 where zsh reads one redirection to a file.
@@ -398,9 +402,11 @@ for (default `ready for maintainer review`).
 Install the `magpie-agent-guard` plugin:
 
 ```text
-/plugin marketplace add apache/magpie
+/plugin marketplace add apache/magpie@stable
 /plugin install magpie-agent-guard@apache-magpie
 ```
+
+`@stable` follows the latest release and starts with `0.9.0`; use `@main` for the development version and until that release is out.
 
 That is the whole installation.
 The plugin's
@@ -526,7 +532,7 @@ The extension is installed **once per user**, never per repository, by the
 framework's Pi package:
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 It resolves the engine's source directory relative to its own file, so the installed package carries everything it runs except `magpie-python`, which is installed once to `~/.local/bin`.

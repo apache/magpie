@@ -344,16 +344,69 @@ def pull_request_jira_issues(
     }
 
 
-def pull_request_list(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a Bitbucket pull-request list response."""
+def _matches_author(kind: str, author: object, login: str) -> bool:
+    """Match the account behind the summary's display name."""
+    if not isinstance(author, dict):
+        return False
+    if kind == "cloud":
+        if login in (author.get("account_id"), author.get("uuid")):
+            return True
+        names = (author.get("nickname"), author.get("username"))
+    else:
+        user = author.get("user")
+        if not isinstance(user, dict):
+            user = author
+        names = (user.get("name"), user.get("slug"))
+    return any(isinstance(name, str) and name.casefold() == login.casefold() for name in names)
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    """Compare normalized timestamps by instant, independent of the local time zone."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def pull_request_list(
+    kind: str,
+    raw: dict[str, Any],
+    *,
+    author: str | None = None,
+    age_days: int | None = None,
+    stale_days: int | None = None,
+) -> dict[str, Any]:
+    """Filter and order summaries across all pages, preserving the raw response."""
     values = raw.get("values")
     if not isinstance(values, list):
         values = []
 
+    now = datetime.now(UTC)
+    matches: list[tuple[datetime | None, dict[str, Any]]] = []
+    for item in values:
+        if not isinstance(item, dict):
+            continue
+        if author is not None and not _matches_author(kind, item.get("author"), author):
+            continue
+        summary = pull_request_summary(kind, item)
+        if age_days is not None:
+            created = _parse_timestamp(summary["created"])
+            if created is None or (now - created).days < age_days:
+                continue
+        updated = _parse_timestamp(summary["updated"])
+        if stale_days is not None and (updated is None or (now - updated).days < stale_days):
+            continue
+        matches.append((updated, summary))
+
+    # Preserve page order for ties and put unknown update times last.
+    matches.sort(key=lambda entry: (entry[0] is not None, entry[0]), reverse=True)
     return {
         "backend": "bitbucket-cloud" if kind == "cloud" else "bitbucket-datacenter",
         "coverage": "read-only-partial-change-request",
-        "pull_requests": [pull_request_summary(kind, item) for item in values if isinstance(item, dict)],
+        "pull_requests": [summary for _, summary in matches],
         "raw": raw,
     }
 
@@ -1531,8 +1584,13 @@ def _cloud_timestamp(value: object) -> str | None:
 
 def _epoch_millis_to_iso(value: object) -> str | None:
     """Convert Bitbucket Data Center epoch milliseconds to UTC ISO-8601."""
+    if isinstance(value, bool):
+        return None
     if isinstance(value, int | float):
-        return datetime.fromtimestamp(value / 1000, tz=UTC).isoformat().replace("+00:00", "Z")
+        try:
+            return datetime.fromtimestamp(value / 1000, tz=UTC).isoformat().replace("+00:00", "Z")
+        except ValueError, OverflowError, OSError:
+            return None
     return _string(value)
 
 

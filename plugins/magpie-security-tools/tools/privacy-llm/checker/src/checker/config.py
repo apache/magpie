@@ -155,7 +155,8 @@ def _parse_llm_stack(section_lines: list[str]) -> list[LLMEntry]:
 
     Every Markdown list marker counts (``-``, ``*``, ``+``, ``1.``). An
     indented line below an entry continues it. Each further URL of an entry
-    becomes one more ``LLMEntry``, so every host is checked. Any other text
+    becomes one more ``LLMEntry``, so every host is checked. A heading without
+    a URL is skipped; a ``#`` does not comment an entry out. Any other text
     is kept as an unreadable entry: skipping it would approve a stack with
     an LLM nobody looked at.
     """
@@ -167,13 +168,14 @@ def _parse_llm_stack(section_lines: list[str]) -> list[LLMEntry]:
             continue
         m = re.match(r"\s*(?:[-*+]|\d+[.)])\s+(.+)$", line)
         text = m.group(1).strip() if m else line.strip()
-        if text.startswith("#"):
+        urls = _urls(text)
+        # A heading between the entries; one behind a list marker or with a URL is an entry.
+        if not m and not urls and re.match(r"#{1,6}(?:\s|$)", text):
             current = None
             continue
         # Skip the literal placeholder/example entry from the template.
         if _is_none_note(text):
             continue
-        urls = _urls(text)
         if m:
             current = text
             entries.extend(LLMEntry(raw=text, url=url) for url in urls or [None])

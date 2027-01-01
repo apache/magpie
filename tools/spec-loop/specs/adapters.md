@@ -294,8 +294,9 @@ by swapping the adapter, not the skill.
   user, and refuses with exit 4 when that entry's action differs, so another
   writer's entry is never overwritten), `fold` (moves one legacy bot comment
   into the rollup with its own date and author, then deletes it; refuses to
-  fold the rollup itself, or text that would not stay one entry: an unpaired
-  `<details>` tag or an entry-shaped summary line), `list`, and `latest`.
+  fold the rollup itself, or text that would not stay one entry: a
+  `<details>` tag that is unpaired, in code or not at the start of its line,
+  a code fence or comment left open, or an entry-shaped summary line), `list`, and `latest`.
   `append` and `amend-latest` refuse such a body too, with exit 4 and before
   any `gh` call, as do `rollup-append` and `rollup-amend-latest` in vetted-ops.
   An `append --now` that is not an ISO-8601 timestamp is an argument error, not a traceback (#2761).
@@ -319,7 +320,9 @@ by swapping the adapter, not the skill.
   [`vetted-command-surface.md`](vetted-command-surface.md)).
 - `tools/bitbucket/` — partial Bitbucket Cloud and Bitbucket
   Data Center bridge foundation. Supports repository metadata reads,
-  read-only branch restriction context, open pull-request listing,
+  read-only branch restriction context, open pull-request listing
+  (`pr list-open` orders summaries across pages by most recent update and accepts
+  `--author`, `--age-days` since creation and `--stale-days` since the last update),
   single pull-request fetching, read-only
   pull-request commit fetching, read-only pull-request diff fetching,
   comments-only pull-request discussion fetching, read-only pull-request
@@ -373,6 +376,11 @@ by swapping the adapter, not the skill.
   (read-only for merge requests and source control), declared
   `contract:tracker + contract:source-control + contract:change-request` with
   `**Coverage:** partial`.
+  `mr list` defaults to `opened` and combines `--state` with `--author`, `--labels` (comma-separated) and `--reviewer`.
+  `--age-days` and `--stale-days` set inclusive minimum days since creation and last update respectively.
+  `--created-before` and `--updated-before` accept equivalent inclusive ISO 8601 cutoffs.
+  GitLab filters and orders the results by `updated_at` descending before pagination.
+  The bridge returns the original MR records in that order.
   Operations: `repo get`, `issue list` / `issue get`, `issue create` /
   `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
   `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
