@@ -317,6 +317,55 @@ def test_a_heredoc_does_not_hide_the_lines_after_it(heredoc: str, unreadable: st
     assert g.dispatch(f"{heredoc}\necho hi >! f\necho done", str(tmp_path)) is None
 
 
+@pytest.mark.parametrize("unreadable", ["echo hi >! f", "echo $'\\c'"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "bash <<'E'\n{body}\nE",
+        "sh -s <<-'E'\n\t{body}\n\tE",
+        "cat <<'E' | bash\n{body}\nE",
+        ". /dev/stdin <<'E'\n{body}\nE",
+        "{{ bash; }} <<'E'\n{body}\nE",
+        "tee >(bash) <<'E'\n{body}\nE",
+        "env bash <<'E'\n{body}\nE",
+        "/bin/b'as'h <<'E'\n{body}\nE",
+        "cat <<'E' <<'F' | bash\nx\nE\n{body}\nF",
+    ],
+)
+def test_a_heredoc_a_shell_reads_is_not_dropped(heredoc: str, unreadable: str, tmp_path: Path) -> None:
+    """When the line is read again without its heredocs, a body a shell runs
+    still counts: an expansion in it may build any command."""
+    for line in ("{0}\n{1}", "{1}\n{0}"):
+        built = line.format(heredoc.format(body=BUILT), unreadable)
+        assert g.dispatch(built, str(tmp_path)) is not None, built
+        plain = line.format(heredoc.format(body="echo done"), unreadable)
+        # `$`, `(` or `{` left on a line that cannot be read is refused on its own
+        if not set("$({") & set(unreadable + heredoc.replace("{{", "(").replace("{body}", "")):
+            assert g.dispatch(plain, str(tmp_path)) is None, plain
+
+
+@pytest.mark.parametrize("end", ["", "echo \"it's\n"])
+@pytest.mark.parametrize("runner", ["", "env ", "uv run ", "poetry run ", "xargs -n1 "])
+def test_a_shell_a_runner_starts_reads_its_heredoc(runner: str, end: str, tmp_path: Path) -> None:
+    shell = "bash -c" if "xargs" in runner else "bash"
+    line = f"{runner}{shell} <<'E'\n{{}}\n{end}E"
+    assert g.dispatch(line.format(BUILT), str(tmp_path)) is not None
+    if not end:
+        assert g.dispatch(line.format("echo done"), str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat > n.txt <<'E'\n$x `y` don't\nE",
+        "python3 - <<'E'\nprint('${x}')\nE",
+        "cat <<'E' | sort > bash.txt\n$x\nE",
+    ],
+)
+def test_an_expansion_in_a_heredoc_no_shell_reads_is_text(heredoc: str, tmp_path: Path) -> None:
+    assert g.dispatch(f"{heredoc}\necho hi >! f", str(tmp_path)) is None
+
+
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
