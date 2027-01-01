@@ -903,7 +903,8 @@ The dispatcher looks up `gh`, `git` and `uv` the same way.
 The launcher and the dispatcher take the project, `~/.cache`, `$XDG_CACHE_HOME`, the temporary directories and relative entries off `PATH`, for themselves and for every program they start.
 Homebrew, `/usr/local/bin`, `~/.local/bin`, Nix profiles, and mise and asdf shims stay.
 When a program is only in a directory that was taken off, for example a project's `.venv/bin`, the operation is refused with the path that was found: install the program outside the project and retry.
-The launcher also unsets the variables that would point uv or Python at other code or another environment, such as `PYTHONPATH`, `UV_PROJECT_ENVIRONMENT` and `VIRTUAL_ENV`.
+The launcher also unsets the variables that would point uv or Python at other code or another environment: `PYTHONPATH`, `VIRTUAL_ENV` and the like, and every `UV_*` variable but the cache directory it sets itself.
+A setting uv needs on your machine, such as a package index or `native-tls`, goes in your own `~/.config/uv/uv.toml`, which the launcher leaves in force.
 
 The skills, the permission rules and the sandbox exclusions all name this launcher, and nothing else: the older `uv run --project ~/.claude/magpie/vetted-ops …` and `uvx --from ~/.claude/magpie/vetted-ops …` forms are no longer allowed or excluded.
 Because the rules match the bare launcher command line, a launch with `MAGPIE_VETTED_OPS_UV_CACHE` set in front of it runs inside the sandbox and fails there.
