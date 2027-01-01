@@ -1935,7 +1935,13 @@ wrap() {
     local signer=""
     case "${program##*/}" in
         ssh-keygen) [[ ${1:-} == -Y && ${2:-} == sign ]] && signer=1 || _exec_real "$real" "$@" ;;
-        gpg|gpg2)   [[ " $* " == *" -bsau "* ]] && signer=1 || _exec_real "$real" "$@" ;;
+        gpg|gpg2)
+            if [[ " $* " == *" -bsau "* ]]; then
+                signer=1
+            else
+                _verify_with_trust_copy "$real" "$@"
+                _exec_real "$real" "$@"
+            fi ;;
     esac
 
     # The card slot this program waits on: gpg signs with `sig`, everything
@@ -2035,6 +2041,30 @@ wrap() {
         PATH=$USER_PATH "$real" "$@" || status=$?
     fi
     return "$status"
+}
+
+# gpg opens its trust database for writing even to check a signature, and
+# under a sandbox that only lets it be read it stops with "can't open
+# trustdb.gpg: Operation not permitted". So where the file can be read but
+# not opened for writing, `--verify` gets a private copy, removed when gpg
+# returns: the same trust, and no write access to the real file. Returns, and
+# the caller runs gpg as usual, in every other case.
+_verify_with_trust_copy() {
+    local word verify="" db=${GNUPGHOME:-$HOME/.gnupg}/trustdb.gpg copy status=0
+    for word in "${@:2}"; do
+        case $word in
+            --verify) verify=1 ;;
+            --homedir|--homedir=*|--trustdb-name|--trustdb-name=*) return 0 ;;
+        esac
+    done
+    [[ -n $verify && -f $db && -r $db ]] || return 0
+    ( : <>"$db" ) 2>/dev/null && return 0
+    copy=$(umask 077; mktemp "${TMPDIR:-/tmp}/magpie-trustdb.XXXXXX" 2>/dev/null) || return 0
+    # shellcheck disable=SC2064  # the name is fixed now, when the trap is set
+    trap "rm -f -- $(printf '%q' "$copy")" EXIT
+    cat -- "$db" > "$copy" 2>/dev/null || return 0
+    PATH=$USER_PATH "$1" --no-auto-check-trustdb --trustdb-name "$copy" "${@:2}" || status=$?
+    exit "$status"
 }
 
 # Become the real program, in $@, with the caller's own PATH.
