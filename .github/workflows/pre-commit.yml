@@ -55,7 +55,7 @@ permissions: {}
 # them: it builds every hook env first, so what it saves serves the other job.
 # Parallel jobs saving the same key would race, and the loser saves nothing.
 #
-# Both jobs run on the runner `ci.yml` picks: `ubuntu-latest` (4 vCPUs) unless
+# Both jobs run on the runner `ci.yml` picks: `ubuntu-26.04` (4 vCPUs) unless
 # the pull request asks for another with a `ci-runner:<label>` label. Pull
 # requests ran on `ubuntu-slim` for a while, since a diff of a handful of files
 # gives prek's extra cores little to split, but that queue grew long enough
