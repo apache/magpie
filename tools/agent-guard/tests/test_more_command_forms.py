@@ -408,6 +408,23 @@ def test_a_quoted_argument_of_a_runner_that_looks_like_a_redirection(line: str, 
     assert g.dispatch(line, str(tmp_path)) is not None, line
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uv run -v aws 2>/tmp/git s3 rm s3://bucket --recursive",
+        "uv run -v aws > /tmp/git s3 ls",
+        f"echo '{G}' | uv run -v bash 2>/tmp/git",
+        f"uv run -q > /tmp/git timeout 5 git 2>/tmp/f {G.removeprefix('git ')}",
+        f"uv run -q > /tmp/git bash <<< '{G}'",
+        f"echo '{G}' | uv run -q > /tmp/git bash 2>/tmp/f",
+        f"uv run -v bash 2>/tmp/git --rcfile '>' -c '{G}'",
+        f"uv run --env-file git bash 2>f --rcfile '>' -c '{G}'",
+    ],
+)
+def test_a_redirection_to_a_file_named_like_a_command(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
 @pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "{fd}>f", "2>&1", "<f"])
 @pytest.mark.parametrize("script", [G, f">f {G}"])
 @pytest.mark.parametrize(
@@ -452,6 +469,8 @@ def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> Non
         "cat 10<<E\nx\nE",
         "flock /tmp/l make test 2>f",
         "bash 2>f -c 'make test'",
+        "uv run -v pytest > /tmp/git",
+        "uv run pytest 2>&1 > /tmp/log",
         "bash -c 2>f '>f git status'",
         "uv run bash 2>f -c 'git status'",
         "bash 2>f script.sh",

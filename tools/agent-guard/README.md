@@ -331,8 +331,9 @@ and the tokens carry no quoting to tell, so such a wrapper is refused
 (`agent-guard[wrapper]`).
 A launcher with such a word before its command (`flock 2>f /tmp/l make`) is refused too, whatever it starts:
 write the redirection at the end of the command.
-A project runner's line is read both with such words and without them,
-and so is the line of a shell that is given a string to run (`bash 2>f -c '…'`), unless its quoting is known.
+On a project runner's line (`uv run >f git …`) and that of a shell given a string to run (`bash 2>f -c '…'`),
+the words as written tell a redirection from a quoted argument;
+where they are not known and the two readings differ, the line is refused.
 A heredoc's body is data, not shell syntax: an apostrophe in it does not make
 the line unparsable. That holds for a body naming `git` or `gh` only when it is
 fed to a bare `cat`, `/bin/cat`, `/usr/bin/cat` or `tee` (plain file arguments
