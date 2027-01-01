@@ -1132,7 +1132,9 @@ def _heredoc_ends(parts: list[str], delim: str, strip_tabs: bool) -> bool:
 
 def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str | None, str] | None:
     """The heredocs ``line`` opens, the quote still open at its end, and
-    ``line`` without its heredoc operators.
+    ``line`` without its heredoc operators. The descriptor of an operator
+    (``3<<E``) goes with it: left behind, it would be read as a word, or as the
+    name of the command after it.
 
     ``quote`` is the quote open when ``line`` starts (``'``, ``"``, ``$'`` or
     None). A ``<<`` inside quotes or a ``#`` comment opens no heredoc: bash
@@ -1143,8 +1145,16 @@ def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str 
     rest: list[str] = []
     i = kept = 0
     n = len(line)
+    # Where the word being read starts, None between words. A redirection stays
+    # in one word with its target, so the `3` of `>&3<<E` is no descriptor.
+    word_start = None if quote is None else 0
     while i < n:
         ch = line[i]
+        if quote is None:
+            if ch in "();`" or (ch in " \t&|" and (i == 0 or line[i - 1] not in "<>")):
+                word_start = None
+            elif word_start is None:
+                word_start = i
         if quote == "'":
             if ch == "'":
                 quote = None
@@ -1180,8 +1190,11 @@ def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str 
                 return None
             delim, quoted, i = word
             found.append((delim, strip_tabs, quoted))
+            if word_start is not None and _DESCRIPTOR_RE.fullmatch(line[word_start:start]):
+                start = word_start
             rest.append(line[kept:start])
             kept = i
+            word_start = None
             continue
         i += 1
     rest.append(line[kept:])

@@ -317,6 +317,52 @@ def test_a_heredoc_does_not_hide_the_lines_after_it(heredoc: str, unreadable: st
     assert g.dispatch(f"{heredoc}\necho hi >! f\necho done", str(tmp_path)) is None
 
 
+@pytest.mark.parametrize("body", ["$(case x in x) :;; esac)", "${x#'!'}"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "<<E {G}\n{body}\nE",
+        "0<<E {G}\n{body}\nE",
+        "3<<-E 4<<F {G}\n{body}\n\tE\n{body}\nF",
+        "{{fd}}<<E {G}\n{body}\nE",
+        ">log 2<<E>f {G}\n{body}\nE",
+        "true;0<<E {G}\n{body}\nE",
+        "true&&0<<E {G}\n{body}\nE",
+        "true|0<<E {G}\n{body}\nE",
+        "(0<<E {G}\n{body}\nE\n)",
+        "cat <(0<<E {G}\n{body}\nE\n)",
+        "echo `0<<E {G}\n{body}\nE\n`",
+        "X=1 0<<E {G}\n{body}\nE",
+        "git 0<<E {ARGS}\n{body}\nE",
+    ],
+)
+def test_a_heredoc_descriptor_is_not_read_as_the_command(line: str, body: str, tmp_path: Path) -> None:
+    """A body the lexer does not read: the line is read again without its
+    heredocs, and a descriptor goes with its operator."""
+    text = line.format(G=G, ARGS=ARGS, body=body)
+    assert g.dispatch(text, str(tmp_path)) is not None, text
+
+
+@pytest.mark.parametrize(
+    ("line", "rest"),
+    [
+        ("3<<E cat", "  cat"),
+        ("{fd}<<E cat", "  cat"),
+        ("cat 3<<E 4<<F", "cat    "),
+        ("cat<<E", "cat "),
+        # not descriptors: part of a longer word, quoted, or a target
+        ("echo a3<<E", "echo a3 "),
+        ("echo '3'<<E", "echo '3' "),
+        ("echo \\ 3<<E", "echo \\ 3 "),
+        ("echo >&3<<E", "echo >&3 "),
+    ],
+)
+def test_only_a_descriptor_goes_with_the_heredoc_operator(line: str, rest: str) -> None:
+    opened = g._heredocs_opened(line, None)
+    assert opened is not None
+    assert opened[2] == rest
+
+
 @pytest.mark.parametrize("unreadable", ["echo hi >! f", "echo $'\\c'"])
 @pytest.mark.parametrize(
     "heredoc",
