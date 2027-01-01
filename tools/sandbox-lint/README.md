@@ -100,6 +100,14 @@ uv run --project tools/sandbox-lint sandbox-lint \
 
 These are static checks; the account's permission preset and live enforcement require [runtime verification](../../docs/adapters/harnesses/antigravity.md#verify).
 
+**OpenSandbox whole-agent request.** `--opensandbox sandbox-request.json --opensandbox-server server.toml` checks an [OpenSandbox](../../docs/adapters/harnesses/opensandbox.md) sandbox request and its server configuration. It requires a default-deny network policy, the Credential Vault enabled, sensitive `env` values kept as vault placeholders, a single repository volume that is not a home, credential or socket path, a Kata or Firecracker server runtime, and `dns+nft` egress mode. A runtime that cannot enforce egress or the vault, including gVisor, is refused.
+
+```bash
+uv run --project tools/sandbox-lint sandbox-lint \
+  --opensandbox sandbox-request.json \
+  --opensandbox-server server.toml
+```
+
 **Harnesses without a dedicated config profile (Cursor, Grok, …).** `--any-harness`
 validates the harness-neutral OS-level security posture: checks that the
 two enforcement components shared across all runtimes —
