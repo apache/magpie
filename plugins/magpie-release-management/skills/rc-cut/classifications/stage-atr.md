@@ -28,6 +28,30 @@ The block is a proposal like the rest; the RM runs it in their own terminal unde
 The `atr` client's config (like `gh`'s token) is unreadable inside an agent sandbox, so never run credentialed `atr` commands from the agent —
 emit them for the RM's own terminal only, or they will fail or appear to hang.
 
+**ATR project metadata pre-flight (before the first release).**
+Read the ATR project's Metadata tab at `<atr_platform_url>/projects/<atr-project>` for empty fields, and propose a value with its source for each one:
+`homepage` (the project site),
+`download_page` (the page listing the source tarball with its `.asc`, `.sha512` and `KEYS`, which may use `{{VERSION}}`),
+and `repositories` (the GitHub repositories that build the release, which also gates which repositories' workflows may upload).
+Suggest the optional `lifecycle_page` only where it applies (leave it empty for sub-projects such as Airflow providers), plus `bug_database` and `mailing_lists` where the project has them.
+Show both ways to apply the values: the Metadata tab at `<atr_platform_url>/projects/<atr-project>`, and a ready `project.metadata` block for an adopter PR to `.asf.yaml`:
+
+```yaml
+project:
+  metadata:
+    homepage: https://<project>.apache.org/
+    download_page: https://<project>.apache.org/download/
+    repositories:
+      - https://github.com/<upstream>.git
+    # optional: lifecycle_page, bug_database, mailing_lists
+```
+
+**Default publish location (before the first release).**
+Check the Finish tab's Default publish location against the existing `dist/release` layout before starting or uploading anything; ATR cannot move files once published.
+For a sub-project ATR defaults to `<committee>/<project>-{{VERSION}}/`.
+Where the project publishes a different layout, such as the flat `providers/` tree used by Airflow providers, set `policy.download_path_suffix` in `.asf.yaml` (or change the Finish tab setting) so Finish resolves to the existing path before the first release.
+Candidates stay per version inside ATR either way.
+
 **Pre-upload SSH check (when using `atr rsync`).**
 The render emits per-file `atr upload` commands by default;
 if the RM uses `atr rsync` instead, suggest a dry `ssh -p 2222 <asf-id>@<atr_platform_url host>` login first (using the host from `atr_platform_url` in `release-management-config.md`) so a missing key does not fail mid-upload with `Permission denied (publickey)`.

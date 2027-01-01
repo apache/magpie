@@ -12,6 +12,7 @@
   - [What ATR does *not* change](#what-atr-does-not-change)
   - [State-change boundaries (unchanged from `svnpubsub`)](#state-change-boundaries-unchanged-from-svnpubsub)
   - [Prerequisites](#prerequisites)
+    - [ATR project metadata and publish location](#atr-project-metadata-and-publish-location)
   - [One-time setup: the `atr` client](#one-time-setup-the-atr-client)
   - [Step A: Prep + version bump (unchanged)](#step-a-prep--version-bump-unchanged)
   - [Step B: `KEYS` in ATR (Step 3)](#step-b-keys-in-atr-step-3)
@@ -222,6 +223,44 @@ Before you start, confirm:
   ([`release-prepare`](../../plugins/magpie-release-management/skills/prepare/SKILL.md), Step 2).
 - **`git`, `gpg`, and Python 3.12+** are installed locally (the `atr`
   client needs 3.12+).
+- **The ATR project metadata and publish location are set up** for a
+  first release; see [ATR project metadata and publish location](#atr-project-metadata-and-publish-location)
+  below.
+
+### ATR project metadata and publish location
+
+Before the first release through ATR, read the project's Metadata tab at
+`<atr_platform_url>/projects/<atr-project>` and fill any empty field with a
+source-backed value:
+
+| Field | Proposed value and source |
+|---|---|
+| `homepage` | the project site |
+| `download_page` | the page listing the source tarball with its `.asc`, `.sha512` and `KEYS`; may use `{{VERSION}}` |
+| `repositories` | the GitHub repositories that build the release; this also gates which repositories' workflows may upload |
+| `lifecycle_page` (optional) | leave empty where it does not fit, such as Airflow providers |
+| `bug_database`, `mailing_lists` (optional) | the project's issue tracker and mailing-list page |
+
+Apply the values from the Metadata tab, or propose an adopter PR with a
+`project.metadata` block in `.asf.yaml`:
+
+```yaml
+project:
+  metadata:
+    homepage: https://<project>.apache.org/
+    download_page: https://<project>.apache.org/download/
+    repositories:
+      - https://github.com/<upstream>.git
+```
+
+Then check the Finish tab's **Default publish location** against the existing
+`dist/release` layout before starting or uploading anything; ATR cannot move
+files once published. A sub-project defaults to
+`<committee>/<project>-{{VERSION}}/`. Where the project publishes a different
+layout, such as the flat `providers/` tree used by Airflow providers, set
+`policy.download_path_suffix` in `.asf.yaml` or change the Finish tab setting
+so Finish resolves to the existing path before the first release. Candidates
+stay per version inside ATR either way.
 
 ## One-time setup: the `atr` client
 
@@ -544,6 +583,7 @@ repository for a worked GitHub Actions example.
 - [ ] `atr` client installed (Python 3.12+) and authenticated
       (`atr set asf.uid` / `atr set tokens.pat`, prompted, never with the token as an argument / `atr jwt refresh`)
 - [ ] OpenPGP public key registered with the Magpie committee in ATR
+- [ ] ATR project metadata filled from the project sources, and the Finish tab Default publish location matches the existing `dist/release` layout
 - [ ] Prep PR merged; version strings, `CHANGELOG`, `NOTICE`/`LICENSE` correct
 - [ ] Signed tag `<version>-<rc>` created and pushed
 - [ ] Source artefact built from the tag (`git archive`, no `.git/`, no binaries)
