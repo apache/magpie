@@ -33,7 +33,7 @@ from .issues import (
     label_issue,
     list_issues,
 )
-from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
+from .merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, get_mr_status, list_mrs
 from .pipelines import get_pipeline_status, list_mr_pipelines
 
 
@@ -142,6 +142,9 @@ def main() -> int:
     mr_get = mr_subs.add_parser("get")
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
+    mr_status = mr_subs.add_parser("status")
+    mr_status.add_argument("project")
+    mr_status.add_argument("mr_iid", type=int)
     mr_diff = mr_subs.add_parser("diff")
     mr_diff.add_argument("project")
     mr_diff.add_argument("mr_iid", type=int)
@@ -262,6 +265,8 @@ def main() -> int:
                 )
             elif args.action == "get":
                 res = get_mr(args.project, args.mr_iid, config)
+            elif args.action == "status":
+                res = get_mr_status(args.project, args.mr_iid, config)
             elif args.action == "diff":
                 res = get_mr_diff(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "commits":
