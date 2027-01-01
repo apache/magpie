@@ -2870,7 +2870,7 @@ def split_segments(
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
-            return split_segments(
+            segments = split_segments(
                 without_bodies,
                 _depth,
                 _bodies_stripped=True,
@@ -2878,6 +2878,11 @@ def split_segments(
                 _initial_buildkit_state=_initial_buildkit_state,
                 _initial_dirs=_initial_dirs,
             )
+            expansions = len(_EXPANSION_RE.findall(command)) - len(_EXPANSION_RE.findall(without_bodies))
+            if not expansions or not _may_run_input(segments, without_bodies):
+                return segments
+            # a shell may read a body that was left out, and an expansion in it
+            # can build any word: the line is refused like any other unread one
         seg = Segment([], command, command)
         seg.parse_head = _guarded_word(command)
         seg.untokenised = bool(
@@ -2967,7 +2972,10 @@ def split_segments(
             seg.unparsed = True
         if not cmd.scope:
             built_scopes.clear()  # they were substitutions of this command
-        scripts = [body for body in cmd.bodies if not _guarded_word(body)] if _runs_stdin(seg) else []
+        # `uv run bash`, `xargs bash -c`: a shell a runner starts gets the body too
+        by_xargs = bool(seg.from_xargs and seg.argv and seg.argv[0] in _SHELLS)
+        runs_body = inner or by_xargs or _runs_stdin(seg)
+        scripts = [body for body in cmd.bodies if not _guarded_word(body)] if runs_body else []
         if _runs_stdin(seg) and (piped or given_text):
             scripts += written
         fed.append(_fed_text(tokens, cmd.bodies))
@@ -3632,6 +3640,21 @@ def _runs_stdin(seg: Segment) -> bool:
         if operands[:1] == ["--"]:
             operands = operands[1:]
     return bool(operands) and _supplied_script(operands[0])
+
+
+# A word that may start one of those, or run each line it reads.
+_INPUT_RUNNER_RE = re.compile(
+    rf"(?<![\w.-])(?:{'|'.join(sorted(map(re.escape, _SHELLS)))}|source|g?parallel)(?![\w./-])|(?<!\S)\.(?=\s)"
+)
+
+
+def _may_run_input(segments: list[Segment], text: str) -> bool:
+    """Whether a command of ``text``, read as ``segments``, may run what it
+    reads from its input. Where ``text`` could not be split, any word that
+    names a shell counts."""
+    if any(not seg.argv for seg in segments):
+        return _INPUT_RUNNER_RE.search(_QUOTE_CHARS_RE.sub("", text)) is not None
+    return any(_runs_stdin(seg) or (seg.from_xargs and seg.argv[0] in _SHELLS) for seg in segments)
 
 
 # A directive of a `printf` format.
