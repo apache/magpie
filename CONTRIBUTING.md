@@ -1143,17 +1143,20 @@ integration branch and a `vX-Y-stable` release branch (see
 | Target branch | What goes here | Who opens / how it merges |
 |---|---|---|
 | `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
-| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata). | The backport sync PR ([`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md)) lands by a committer's fast-forward to its head once its CI is green, so every picked commit stays. Committers may bypass the branch's pull-request rule only for that fast-forward to a sync PR's head whose required checks are green (`git-fast-forward-pr`); never push other commits to `vX-Y-test` directly. A label-driven backport PR lands by squash, and line-only release preparation goes through a PR. |
 | `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
 
 **Backporting a fix from `main`:**
 
 1. Land and review the fix on `main` first.
-2. When a fix should also ship in the next release of a supported
-   line, apply the `backport-to-vX-Y-test` label (for example
-   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
-   reason on the PR.
-3. When the PR merges to `main`,
+2. Give the PR the milestone of the release it should ship in (`0.9.0` for the `0.9.x` line).
+   The milestone marks a change for a line, and is the one thing to set.
+3. The [`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md) skill brings every merged PR of that milestone to `vX-Y-test`
+   in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
+   Run it periodically and always before a release, as `release-prepare prep` starts with one.
+   A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
+   When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
    commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
    against `vX-Y-test` that links the original, with its required checks started.
@@ -1162,7 +1165,7 @@ integration branch and a `vX-Y-stable` release branch (see
    After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
    ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
    so later backports land in the next milestone.
-   Review and merge it like any other PR.
+   Review and merge it like any other PR; the next sync replaces it.
    A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
    with the commit SHA and the target branch.
    When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.

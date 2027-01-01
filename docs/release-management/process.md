@@ -166,6 +166,10 @@ drafts the version-bump PR (e.g. `pom.xml`, `pyproject.toml`,
 draft until the RM marks it ready; the agent never marks ready, never
 merges.
 
+On a line with a `vX-Y-test` branch, the RM first runs `release-backport-sync`,
+which brings every merged PR of the release's milestone to that branch in one sync PR landed by fast-forward,
+so the prep PR starts from a branch that is up to date.
+
 For non-ASF adopters with no release-train concept the planning step
 collapses to a tag-and-PR pair; the skill detects the absence of
 [`<project-config>/release-trains.md`](../../plugins/magpie-setup/templates/release-trains.md)
