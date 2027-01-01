@@ -3043,13 +3043,15 @@ def _wrapped_test_signer(
     named_dir = tmp_path / "named"
     named_dir.mkdir()
     named = named_dir / "ssh-keygen"
-    sleep = shutil.which("sleep")
-    assert sleep is not None
-    named.symlink_to(sleep)
+    # The interpreter, as in `process_named`: a multi-call `sleep` (Ubuntu 26.04)
+    # refuses to run under another name.
+    named.symlink_to(os.path.realpath(sys.executable))
     pid_file = tmp_path / "actual-signer"
     program = binary_dir / "ssh-keygen"
     _executable(
-        program, f'#!/bin/sh\nprintf "%s\\n" "$$" > "{pid_file}"\nexec "{named}" 30\n'
+        program,
+        f'#!/bin/sh\nprintf "%s\\n" "$$" > "{pid_file}"\n'
+        f'exec "{named}" -I -c "import time;time.sleep(30)"\n',
     )
     env = {
         **os.environ,
