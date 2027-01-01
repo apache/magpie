@@ -126,6 +126,8 @@ FORBIDDEN_ALLOW_READ = {
     # gh's token (hosts.yml). `gh *` runs outside the sandbox and reads it
     # there; a sandboxed command never needs it.
     "~/.config/gh",
+    # Freehand's auth token (auth.json) and pre_bash hook config.
+    "~/.freehand",
 }
 
 # allowWrite must be even more restrictive than allowRead. A path
@@ -144,6 +146,7 @@ FORBIDDEN_ALLOW_WRITE = {
     "~/.config/gcloud",
     "~/.docker",
     "~/.kube",
+    "~/.freehand",
 }
 
 # Sub-paths of a forbidden root that the shipped baseline reads on purpose.
@@ -156,6 +159,14 @@ ALLOWED_READ_SUBPATHS = {
     "~/.docker/bin",
     "~/.docker/cli-plugins",
 }
+
+# Standard platform home parent roots. Refusing both regardless of the linting
+# host's HOME ensures Linux CI catches ``/Users`` for macOS contributors and
+# macOS hosts catch ``/home`` for Linux contributors.
+STANDARD_HOME_PARENTS = (
+    "/home",
+    "/Users",
+)
 
 # Read-only vetted ops must never prompt: bulk skills call the read
 # dispatcher from background gatherer agents, which cannot surface a prompt,
@@ -485,6 +496,7 @@ CLOUD_CREDENTIAL_DIRS = (
 NESTED_CREDENTIAL_DENY_READ = (
     "~/.gnupg/private-keys-v1.d",
     "~/.config/git/credentials",
+    "~/.config/uv/uv.toml",
     "~/.local/share/uv/credentials",
     "~/.cache/huggingface/token",
     "~/.cache/huggingface/stored_tokens",
@@ -912,6 +924,26 @@ def _tilde_form(path: str) -> str:
     return path
 
 
+def _is_home_ancestor(path: str) -> bool:
+    """Whether ``path`` is a standard home parent or strict ancestor of ``~``.
+
+    Opening ``/Users`` on macOS or ``/home`` on Linux re-opens ``~/`` and every
+    credential inside it, while remaining outside ``_tilde_form``'s rewrite.
+    Both standard platform home parents are always refused regardless of the
+    linting host's ``HOME``; ``/`` is excluded here because
+    ``FORBIDDEN_ALLOW_READ`` and ``FORBIDDEN_ALLOW_WRITE`` already forbid it.
+    """
+    normalised = _normalise(path)
+    if normalised in ("", "/"):
+        return False
+    if normalised in STANDARD_HOME_PARENTS:
+        return True
+    home = _normalise(os.path.expanduser("~"))
+    if home in ("", "/", "~"):
+        return False
+    return normalised != home and _under(home, normalised)
+
+
 def _allowed_read_subpath(path: str) -> bool:
     """Whether a normalised allowRead entry is the Docker CLI carve-out."""
     return any(_under(path, _normalise(allowed)) for allowed in ALLOWED_READ_SUBPATHS)
@@ -1174,12 +1206,28 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
 
         if expanded is not None:
             for credential_dir in CLOUD_CREDENTIAL_DIRS:
-                directory = os.path.expanduser(credential_dir)
+                directory = os.path.normpath(os.path.expanduser(credential_dir))
                 if _under(expanded, directory) or _under(directory, expanded):
                     errors.append(
                         f"permissions.additionalDirectories: {entry!r} opens cloud credentials in {credential_dir}"
                     )
                     break
+            else:
+                for credential_dir in sorted(
+                    (FORBIDDEN_ALLOW_READ | FORBIDDEN_ALLOW_WRITE) - {"~/", "/"} - set(CLOUD_CREDENTIAL_DIRS)
+                ):
+                    directory = os.path.normpath(os.path.expanduser(credential_dir))
+                    if _under(expanded, directory) or _under(directory, expanded):
+                        errors.append(
+                            f"permissions.additionalDirectories: {entry!r} opens credentials in {credential_dir}"
+                        )
+                        break
+                else:
+                    if _is_home_ancestor(expanded):
+                        errors.append(
+                            f"permissions.additionalDirectories: {entry!r} is an ancestor of '~/' "
+                            "(opens credentials)"
+                        )
 
     # uv's interpreters, tool venvs and credentials, which uv runs outside the
     # sandbox for hooks, MCP servers and the excluded uvx / uv run commands: a
@@ -1337,17 +1385,32 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                         f"sandbox.filesystem.allowRead: {entry!r} is under {forbidden!r} (credential/root path)"
                     )
                     break
+        for entry in sorted(e for e in read_home if _is_home_ancestor(e)):
+            errors.append(
+                f"sandbox.filesystem.allowRead: {entry!r} is an ancestor of '~/' (credential/root path)"
+            )
         # A credential directory inside a readable one (gpg's secret keys
-        # under `~/.gnupg/`): naming it, or a path in it, in allowRead opens
-        # it outright; an allowRead entry above it opens it too unless
-        # denyRead names it.
+        # under `~/.gnupg/`, or `~/.config/gh` / `~/.config/apache-magpie` /
+        # `~/.config/uv/uv.toml` under `~/.config/`): naming it, or a path in
+        # it, in allowRead opens it outright; an allowRead entry above it opens
+        # it too unless denyRead names it.
         # Absolute spellings of home paths count as their `~` form.
         allow_home = {_tilde_form(e) for e in allow_read}
         deny_home = {_tilde_form(d) for d in deny_read}
+        nested_deny_targets = tuple(
+            dict.fromkeys(
+                (
+                    *NESTED_CREDENTIAL_DENY_READ,
+                    *(p for p in sorted(FORBIDDEN_ALLOW_READ) if _normalise(p) not in ("~", "/")),
+                )
+            )
+        )
         for nested in NESTED_CREDENTIAL_DENY_READ:
             target = _normalise(nested)
             for entry in sorted(e for e in allow_home if _under(e, target)):
                 errors.append(f"sandbox.filesystem.allowRead: {entry!r} opens {nested!r} (credential path)")
+        for nested in nested_deny_targets:
+            target = _normalise(nested)
             # The deny has to sit below the allowRead entry: one at or above
             # it is the very path the entry re-opens.
             for entry in sorted(
@@ -1401,6 +1464,11 @@ def check_invariants(settings: dict[str, Any], project_root: Path | None = None)
                         "(would permit credential overwrite)"
                     )
                     break
+        for entry in sorted(e for e in write_home if _is_home_ancestor(e)):
+            errors.append(
+                f"sandbox.filesystem.allowWrite: {entry!r} is an ancestor of '~/' "
+                "(would permit credential overwrite)"
+            )
         for entry in allow_write - allow_read:
             errors.append(
                 f"sandbox.filesystem.allowWrite: contains {entry!r} which is not in allowRead "

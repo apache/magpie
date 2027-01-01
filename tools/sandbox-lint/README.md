@@ -138,22 +138,28 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
    - `sandbox.filesystem.denyRead` contains `~/`.
    - `sandbox.filesystem.allowRead` contains no credential or root
      paths (`~/.aws`, `~/.ssh`, `~/.netrc`, `~/.git-credentials`, `~/.docker`, `~/.kube`,
-     `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.azure`, `~/.config/gcloud`, `/`, `~/`), and no path under one
-     (`~/.ssh/id_ed25519`).
+     `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.azure`, `~/.config/gcloud`, `~/.config/apache-magpie`,
+     `~/.config/gh`, `~/.freehand`, `/`, `~/`), no ancestor of `~/` (such as `/home`
+     or `/Users`), and no path under a credential root (`~/.ssh/id_ed25519`).
      The token files `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/goose/secrets.yaml` count as credential paths.
-     The Docker Desktop CLI sub-trees
-     (`~/.docker/bin`, `~/.docker/cli-plugins`) are the only exception,
-     because the baseline reads them on purpose.
+     The Docker Desktop CLI sub-trees (`~/.docker/bin`, `~/.docker/cli-plugins`) are
+     the only exception, because the baseline reads them on purpose.
    - gpg's secret keys (`~/.gnupg/private-keys-v1.d`) stay unreadable
      although the baseline reads `~/.gnupg/`: no `allowRead` entry names
      them or a path inside them, and when an `allowRead` entry sits above
      them, `denyRead` names them, or a directory between the two.
      The same holds for git's second credential file (`~/.config/git/credentials`),
-     uv's credentials store (`~/.local/share/uv/credentials`) and the Hugging Face
-     tokens (`~/.cache/huggingface/token` and `stored_tokens`).
+     the host-only uv config (`~/.config/uv/uv.toml`), uv's credentials store
+     (`~/.local/share/uv/credentials`), the Hugging Face tokens
+     (`~/.cache/huggingface/token` and `stored_tokens`), and every forbidden
+     credential path below a readable parent such as `~/.config` (`~/.config/gh`,
+     `~/.config/apache-magpie`, `~/.config/gcloud`).
    - `sandbox.filesystem.allowWrite` is a subset of `allowRead` and
-     contains no credential, config-root, or homedir-root path, or a path
-     under one, with no exception.
+     contains no credential, config-root, or homedir-root path, no ancestor
+     of `~/`, and no path under a forbidden root, with no exception.
+   - `permissions.additionalDirectories` contains no path at, inside, or above
+     a forbidden credential directory (the sandbox makes working directories
+     both readable and writable).
    - No `sandbox.filesystem.allowRead` or `allowWrite` entry has a `..`
      segment: `~/x/../.ssh` names `~/.ssh` but would match no forbidden
      path, so the segment is refused rather than resolved.
