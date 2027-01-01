@@ -49,7 +49,7 @@ jobs:
   verify-tag:
     name: Verify the RC tag
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -116,7 +116,7 @@ jobs:
       matrix:
         # Release Managers and voters build on both. Their Python links a
         # different zlib on each, so identical bytes have to be shown.
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-26.04, macos-latest]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -163,7 +163,7 @@ jobs:
     name: Compare the builds
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions: {}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -173,7 +173,7 @@ jobs:
       - name: Require identical bytes from both builds
         run: |
           set -euo pipefail
-          (cd builds/source-archive-ubuntu-latest && sha512sum ./*.zip) | tee "${RUNNER_TEMP}/expected.sha512"
+          (cd builds/source-archive-ubuntu-26.04 && sha512sum ./*.zip) | tee "${RUNNER_TEMP}/expected.sha512"
           cd builds/source-archive-macos-latest
           sha512sum --check --strict "${RUNNER_TEMP}/expected.sha512"
 
@@ -182,14 +182,14 @@ jobs:
     name: Attest the build's provenance
     needs: compare
     if: ${{ !cancelled() && github.event_name == 'push' && needs.compare.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       id-token: write      # the signing certificate names this workflow and tag
       attestations: write  # stores the attestation in this repository
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: source-archive-ubuntu-latest
+          name: source-archive-ubuntu-26.04
           path: dist
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
         with:

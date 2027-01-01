@@ -680,14 +680,14 @@ trustworthy as it grows.
   the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
   the cgroup CPU quota).
 - **A pull request label picks the prek and pytest runner.**
-  `ubuntu-latest` by default; a `ci-runner:<label>` label naming one of the
+  `ubuntu-26.04` by default; a `ci-runner:<label>` label naming one of the
   GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, `ubuntu-latest`,
   the pinned Ubuntu versions and their `-arm` twins) runs both on that runner instead, from the
   next push. The `runs-on` expression yields only those literals, the first
   listed label wins, `ci-runner:no-slim` overrides `ci-runner:ubuntu-slim` and
   moves every other job of the run that defaults to `ubuntu-slim` off it
   (the packaged-tools check and the CodeQL Actions analysis, to
-  `ubuntu-latest`); `ci-ok` always runs on `ubuntu-latest`; the first job, `changes` ("Determine build
+  `ubuntu-26.04`); `ci-ok` always runs on `ubuntu-26.04`; the first job, `changes` ("Determine build
   params"), runs on the picked runner too, and the downloads pinned by SHA-256 (Jujutsu, lychee)
   carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
@@ -795,7 +795,7 @@ trustworthy as it grows.
   only when a `.py` file changed, `actions` only when something under
   `.github/` did, both when the workflow itself changed or on the canary of
   `main` or the weekly schedule (#1718); the Python analysis runs on
-  `ubuntu-latest` with a 30-minute ceiling (#1719).
+  `ubuntu-26.04` with a 30-minute ceiling (#1719).
 - **Every required check runs on stacked PRs.** The `zizmor` workflow's
   `pull_request` trigger carries no `branches:` filter, because that filter
   matches the PR's base branch and a stacked PR based on another PR's branch
