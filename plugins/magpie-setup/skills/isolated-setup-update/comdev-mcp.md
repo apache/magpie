@@ -37,10 +37,10 @@ It compares with `git ls-remote` and never fetches, so it changes nothing; every
 Only for a checkout that `differs`, or when an older vetted-ops refuses `host-probes`, hand the operator [`comdev-mcp-check`](../../../../tools/comdev-mcp-check/README.md), to run in their own terminal, not through the agent:
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uvx --from ~/.claude/magpie/security-tools/comdev-mcp-check comdev-mcp-check
 ```
 
-In a framework checkout, `uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check` with `<framework>` resolved to its absolute path runs the same tool.
+In a framework checkout, `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/comdev-mcp-check/uv-cache" uv run --project <framework>/tools/comdev-mcp-check comdev-mcp-check` with `<framework>` resolved to its absolute path runs the same tool.
 It reads the registration from `~/.claude.json` only, user-scope and per-project registrations alike, and only an absolute `index.js` path in them: never a `.mcp.json`, which a cloned repository or a sandboxed agent can write.
 It makes the same checks as the steps above: an origin that is exactly `apache/comdev` on GitHub, as `git remote get-url` reports it after any `insteadOf` rewrite; the `main` branch; a fetch that succeeded.
 A checkout failing one of them is reported and skipped, never counted.

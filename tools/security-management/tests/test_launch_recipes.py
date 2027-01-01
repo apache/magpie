@@ -16,15 +16,17 @@
 # under the License.
 """The documented launcher keeps uv's environment out of the source tree."""
 
-import tomllib
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 OLD_LAUNCH = "uv run --project <framework>/tools/security-management"
 NEW_LAUNCH = "uvx --from <framework>/tools/security-management"
 SECURITY_SKILLS_DIR = REPO / "plugins" / "magpie-security" / "skills"
 TOOL_README = REPO / "tools" / "security-management" / "README.md"
-PYPROJECT = TOOL_README.with_name("pyproject.toml")
+#: Where a recipe that starts this tool may be written.
+RECIPE_ROOTS = ("plugins/magpie-security", "plugins/magpie-security-tools", "tools", "docs")
 BUILD_CACHE_DIRS = {"__pycache__", "build", "dist", "htmlcov", "node_modules", "site"}
 
 
@@ -37,18 +39,10 @@ def _is_scannable(path: Path) -> bool:
     return not any(part.startswith(".") or part in BUILD_CACHE_DIRS for part in directories)
 
 
-def _recipe_roots() -> list[Path]:
-    config = tomllib.loads(_read(PYPROJECT))
-    reads = config["tool"]["magpie"]["checks"]["reads"]
-    suffix = "/**/*.md"
-    roots = [REPO / entry.removesuffix(suffix) for entry in reads if entry.endswith(suffix)]
-    assert roots, "no Markdown recipe roots are declared in pyproject.toml"
-    return roots
-
-
+@pytest.mark.repo_docs
 def test_security_management_recipes_use_uvx() -> None:
     files = []
-    for root in _recipe_roots():
+    for root in (REPO / name for name in RECIPE_ROOTS):
         assert root.is_dir(), f"recipe root is missing: {root.relative_to(REPO)}"
         root_files = [path for path in root.rglob("*.md") if _is_scannable(path)]
         assert root_files, f"no Markdown files were read from {root.relative_to(REPO)}"

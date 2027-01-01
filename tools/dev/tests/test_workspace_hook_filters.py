@@ -30,7 +30,9 @@ new member, or a new layout inside an existing one, cannot slip past silently.
 import re
 import subprocess
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -107,13 +109,12 @@ def test_pytest_hook_passes_external_markdown_inputs_to_the_selector():
         "tools/example/.claude-plugin/plugin.json",
     ):
         assert included(path), path
-    # CI covers global build inputs; local commits must not run every member.
-    for path in (
-        "pyproject.toml",
-        "uv.lock",
-        ".github/workflows/ci.yml",
-        ".github/workflows/tests.yml",
-    ):
+    # The selector reads these by content against the base, so a version-only
+    # bump runs nothing and a lock change runs only the members it reaches.
+    for path in ("pyproject.toml", "uv.lock"):
+        assert included(path), path
+    # CI runs every member for a workflow edit; local commits must not.
+    for path in (".github/workflows/ci.yml", ".github/workflows/tests.yml"):
         assert not included(path), path
 
 
@@ -123,3 +124,24 @@ def test_doc_sync_runs_even_when_no_changed_path_remains():
     assert re.search(r"^        always_run: true$", block, re.M)
     assert re.search(r"^        pass_filenames: false$", block, re.M)
     assert not re.search(r"^        files:", block, re.M)
+
+
+@pytest.mark.parametrize(
+    ("hook", "member"),
+    [
+        ("vetted-ops-doc-tests", "tools/vetted-ops"),
+        ("dev-doc-tests", "tools/dev"),
+        ("security-management-doc-tests", "tools/security-management"),
+    ],
+)
+def test_markdown_runs_a_members_doc_tests_and_not_its_whole_suite(hook, member):
+    """Only these members' `repo_docs` tests scan the docs; the rest of their suites take minutes."""
+    block = hook_block(hook)
+    assert f"{member}/tests -m repo_docs" in block
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert re.search(files_pattern(hook), path), path
+    tool = tomllib.loads((REPO_ROOT / member / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    reads = tool.get("magpie", {}).get("checks", {}).get("reads", [])
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert not [r for r in reads if PurePosixPath(path).full_match(r)], path
+    assert any(m.startswith("repo_docs:") for m in tool["pytest"]["ini_options"]["markers"])

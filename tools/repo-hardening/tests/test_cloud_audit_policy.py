@@ -200,8 +200,7 @@ def test_azure_plan_leaves_out_an_unlisted_storage_account(tmp_path):
 # --- I1: the planner's plan passes the dispatcher's own checks --------------------
 
 
-def _vetted_config(policy: Path, tmp_path: Path) -> Any:
-    config_module = pytest.importorskip("vetted_ops.config")
+def _vetted_config(config_module: Any, policy: Path, tmp_path: Path) -> Any:
     raw = tomllib.loads(policy.read_text(encoding="utf-8"))
     callers = {name: frozenset(ops) for name, ops in raw["callers"].items()}
     return config_module.Config(
@@ -217,12 +216,12 @@ def _vetted_config(policy: Path, tmp_path: Path) -> Any:
 
 
 @pytest.mark.parametrize("ungranted", [frozenset(), frozenset({"aws-iam-get-role"})])
-def test_check_plan_accepts_every_plan_the_policy_bounded_planner_writes(tmp_path, ungranted):
-    cloud_batch = pytest.importorskip("vetted_ops.cloud_batch")
-    cloud = pytest.importorskip("vetted_ops.cloud")
+def test_check_plan_accepts_every_plan_the_policy_bounded_planner_writes(tmp_path, ungranted, vetted_ops):
+    cloud_batch = vetted_ops("cloud_batch")
+    cloud = vetted_ops("cloud")
     config = _config(tmp_path, aws=_aws(ACCOUNT))
     policy, extra = _policy(tmp_path, _policy_toml(granted=aws.CATALOGUE_OPERATIONS - ungranted))
-    vetted = _vetted_config(policy, tmp_path)
+    vetted = _vetted_config(vetted_ops("config"), policy, tmp_path)
     responses = _responses()
     rounds = 0
     for _ in range(cloud_audit.MAX_ROUNDS + 1):

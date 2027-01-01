@@ -25,10 +25,13 @@ protocol the OpenCode plugin relies on (2 = deny, 0 = allow).
 
 import io
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
-from agent_guard import ALLOW_EXIT, DENY_EXIT, cli, dispatch, opencode_main
+from agent_guard import ALLOW_EXIT, DENY_EXIT, cli, dispatch, opencode_main, write_reason
 
 
 def _feed(monkeypatch: pytest.MonkeyPatch, payload: object) -> None:
@@ -98,3 +101,30 @@ def test_cli_no_args_routes_claude(monkeypatch: pytest.MonkeyPatch, capsys: pyte
     rc = cli([])
     assert rc == 0
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("flag", ["--opencode", "--freehand", "--check"])
+@pytest.mark.parametrize("word", ["\\xff", "\\377", "\\ud800"])
+def test_a_reason_that_is_not_text_still_denies(flag: str, word: str) -> None:
+    """A reason quotes the command, and a byte that is not text must not turn
+    the deny into a crash, which the plugin reads as an allow."""
+    command = f"$'{word}'; git commit --no-verify -m x"
+    args = [flag, command] if flag == "--check" else [flag]
+    done = subprocess.run(
+        [sys.executable, "-m", "agent_guard", *args],
+        input=json.dumps({"command": command}).encode(),
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+    )
+    assert done.returncode == DENY_EXIT, done.stderr
+    assert b"agent-guard[" in done.stdout
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
+def test_write_reason_escapes_what_the_stream_cannot_hold(encoding: str) -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding=encoding, errors="strict", newline="\n")
+    write_reason(stream, "denied \udcff \u2013")
+    stream.flush()
+    dash = "\u2013" if encoding == "utf-8" else "\\u2013"
+    assert raw.getvalue().decode(encoding) == f"denied \\udcff {dash}\n"

@@ -103,10 +103,10 @@ repos:
   - repo: local
     hooks:
       - id: add-license-headers
-        name: Stamp SPDX licence header into Markdown
+        name: Stamp SPDX licence header into Markdown and YAML
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/add-license-headers.py
-        files: \.md$
+        files: \.(md|ya?ml)$
         exclude: ^tools/skill-evals/evals/pr-management-code-review/step-4-third-party-license/fixtures/.*$
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -411,7 +411,7 @@ repos:
         name: check-family-plugins (marketplace plugins vs frontmatter)
         language: system
         entry: sh plugins/magpie-setup/launcher/magpie-python tools/dev/check-family-plugins.py --fix --fail-on-change
-        files: ^(tools/(plugin-links\.sh|adversarial-review/launcher/.*|agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md))|tools/(mail-archive-github-discussions|comdev-mcp-check|jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals|repo-hardening|repo-health-config)/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/cve-tool-vulnogram/[^/]+\.md|tools/body-field-contract/.*|tools/(github|gmail|ponymail)/[^/]+\.md|tools/privacy-llm/wiring\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-(hook|dispatch)\.sh|gpg-touch-overlay(-window(-macos)?\.py|-describe\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
+        files: ^(tools/(plugin-links\.sh|adversarial-review/launcher/.*|agent-guard/src/.*|vetted-ops/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md))|tools/(mail-archive-github-discussions|comdev-mcp-check|jira|local-tracker|security-management|skill-lock|pr-management|typed-decision|release-config|release-management|release-verify|reproducible-archive|contributor-metrics|permission-audit|privacy-llm/redactor|github-body-field|github-rollup|vcs|cve-tool|cve-tool-vulnogram/(generate-cve-json|oauth-api)|privacy-llm/checker|asf-security-dash|gmail/oauth-draft|maildir|maven-artifact-verify|skill-evals|repo-hardening|repo-health-config|board-sync)/(src/.*|hooks/.*|launcher/.*|pyproject\.toml|README\.md)|tools/forwarder-relay/README\.md|tools/cve-tool-vulnogram/[^/]+\.md|tools/body-field-contract/.*|tools/(github|gmail|ponymail)/[^/]+\.md|tools/privacy-llm/wiring\.md|tools/scan-format/README\.md|tools/report-store/README\.md|tools/agent-isolation/(agents/magpie-gatherer(-offline)?\.md|shipped-hashes\.json|agent-iso\.sh|claude-term-bg\.sh|container-gateway-(hook|dispatch)\.sh|gpg-touch-overlay(-window(-macos)?\.py|-describe\.py|\.sh)|hook-manager-shim\.sh|sandbox-(add-project-root|bypass-warn|error-hint|status-line)\.sh|verified-copy\.sh)|tools/container-gateway/src/.*|organizations/[^/]+/organization\.md|tools/security-tracker-stats-dashboard/[^/]+|tools/security-tracker-stats-dashboard/src/.*|tools/dev/check-family-plugins\.py|\.pre-commit-config\.yaml|skills/.*/SKILL\.md|plugins/.*|\.claude-plugin/(marketplace|plugin)\.json|\.codex-plugin/plugin\.json|\.agents/plugins/marketplace\.json|(plugin|marketplace)\.json|apm\.yml|pyproject\.toml)$
         pass_filenames: false
   # Claude Code mods — `claude plugin validate --strict` and `claude plugin
   # test` on every plugin whose `hooks/hooks.json` declares `modules`
@@ -451,7 +451,7 @@ repos:
         name: check-claude-mods (claude plugin validate --strict / test)
         language: node
         entry: tools/dev/check-claude-mods.sh
-        additional_dependencies: ["@anthropic-ai/claude-code@2.1.346"]
+        additional_dependencies: ["@anthropic-ai/claude-code@2.1.358"]
         files: ^(.*/hooks/.*|.*\.claude-plugin/plugin\.json|tools/dev/check-claude-mods\.sh)$
         pass_filenames: false
         stages: [manual]
@@ -788,16 +788,48 @@ repos:
         entry: tools/dev/run-workspace-check.sh pytest "pytest --color=yes -n auto"
         # Each member's tests run in parallel (`pytest-xdist`, from the
         # shared `magpie-dev` toolchain). Only the members the changed
-        # files touch run, with the members depending on them.
+        # files touch run, with the members depending on them: the
+        # selection of a pull request's `tests` workflow
+        # (`ci-pytest-batches.py`), on commit and under `--from-ref` /
+        # `--to-ref` (the pre-PR gate in `AGENTS.md`) alike.
         # Pass Markdown and inputs outside member directories through
         # to `ci-pytest-batches.py`, which applies declared `reads` before
-        # its default exclusions. Leave root `pyproject.toml`, `uv.lock`,
-        # and the `ci.yml` / `tests.yml` workflows out so dev-version bumps
-        # and workflow edits do not run every member locally. CI still
-        # runs them all for these inputs. Serial, so one invocation sees
-        # every file.
-        exclude: ^(pyproject\.toml|uv\.lock|\.github/workflows/(ci|tests)\.yml)$
+        # its default exclusions. The root `pyproject.toml` and `uv.lock`
+        # are read by content against the base the wrapper passes, so a
+        # dev-version bump runs nothing and a lock change runs only the
+        # members whose locked dependencies it touched. The `ci.yml` /
+        # `tests.yml` workflows stay out, so a workflow edit does not run
+        # every member locally; CI still runs them all for it. Serial, so
+        # one invocation sees every file.
+        exclude: ^\.github/workflows/(ci|tests)\.yml$
         require_serial: true
+      # The vetted-ops tests that read the repository's Markdown (every
+      # `vetted-op` call a doc makes is granted, and the like), on any
+      # Markdown change. `workspace-pytest` skips vetted-ops for those: the
+      # rest of its suite reads no Markdown and takes minutes. Python
+      # changes run the whole suite there, these tests included.
+      # `--all-packages`: in a fresh worktree nothing has synced the member
+      # and the toolchain yet.
+      - id: vetted-ops-doc-tests
+        name: pytest (vetted-ops tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/vetted-ops/pyproject.toml tools/vetted-ops/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
+      # The same for the `tools/dev` tests that read the docs and skills.
+      - id: dev-doc-tests
+        name: pytest (tools/dev tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/dev/pyproject.toml tools/dev/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
+      # And for the `tools/security-management` scan of the launch recipes.
+      - id: security-management-doc-tests
+        name: pytest (security-management tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/security-management/pyproject.toml tools/security-management/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.
       - id: skill-script-tests

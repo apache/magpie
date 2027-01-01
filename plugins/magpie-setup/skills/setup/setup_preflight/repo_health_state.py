@@ -57,6 +57,7 @@ Optional: `deferred` (IDs the user moved to `later`, kept there whatever the tar
 `step` (1 to 7, where a paused session picks up) and the item flag `pinned`
 (pulled in from `later`, kept in the plan whatever the target).
 `record_check` never touches it.
+A top-level `hardening_branches` block (`{"release_branches": [...]}`) is written by `repo-hardening-report` and kept as it is here.
 `note` and `known_terms` must never hold a secret, a token or a setting value.
 `load` checks only that the block is an object, so a block a newer guide wrote
 (or a damaged one) never stops the audit's bookkeeping; `validate_guide` holds

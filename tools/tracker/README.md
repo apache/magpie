@@ -43,13 +43,13 @@ A project may keep its issues on a different system from its code — review on 
 
 ## Today's adapters
 
-| Verb | GitHub ([`operations.md`](../github/operations.md#contributor-activity-read-only)) | Jira ([`README.md`](../jira/README.md#people-and-contributor-activity-reads)) | GitLab / Forgejo / Bitbucket |
+| Verb | GitHub ([`operations.md`](../github/operations.md#contributor-activity-read-only)) | Jira ([`README.md`](../jira/README.md#people-and-contributor-activity-reads)) | GitLab ([`tool.md`](../gitlab/tool.md)) / Forgejo / Bitbucket |
 |---|---|---|---|
-| `list_filed` | shipping | shipping | follow-up |
-| `list_triaged` | shipping | shipping | follow-up |
-| `list_commented` | shipping | shipping | follow-up |
-| `list_created` | shipping | shipping | follow-up |
-| `first_reply` | shipping | shipping | follow-up |
+| `list_filed` | shipping | shipping | GitLab shipping; others follow-up |
+| `list_triaged` | shipping | shipping | GitLab shipping; others follow-up |
+| `list_commented` | shipping | shipping | GitLab shipping; others follow-up |
+| `list_created` | shipping | shipping | GitLab shipping; others follow-up |
+| `first_reply` | shipping | shipping | GitLab shipping; others follow-up |
 
 The counting engine, [`tools/contributor-metrics`](../contributor-metrics/README.md), runs `list_filed`, `list_triaged` and `list_commented` through a `github` or a `jira` backend.
 

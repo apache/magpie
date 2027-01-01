@@ -1,0 +1,413 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+"""More forms of a command line in which the guards find ``git`` and ``gh``:
+text a shell reads, launchers and runners, git's own settings, and aliases."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import agent_guard as g
+
+ARGS = "commit --trailer=Co-Authored-By:Someone -m x"
+G = f"git {ARGS}"
+
+
+@pytest.fixture(autouse=True)
+def _engine_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.startswith("MAGPIE_") or name == "CDPATH":
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(g, "discover_guards", lambda: [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # text a shell reads
+        f"echo '{G}' > >(bash)",
+        f"tee >(sh) <<< '{G}'",
+        f"echo '{G}' > >(cat | bash)",
+        f"bash /dev/fd/3 3<<< '{G}'",
+        f"bash /dev//stdin <<< '{G}'",
+        f"bash /proc/self/fd/4 4<<< '{G}'",
+        f"{{ bash; }} <<< '{G}'",
+        f"{{ bash; }} <<<'{G}'",
+        f"(bash) <<< '{G}'",
+        f"while true; do bash; done <<< '{G}'",
+        f"exec <<< '{G}'; bash",
+        f"{{ bash; }} < <(echo '{G}')",
+        '{ bash; } <<< "$x"',
+        f"bash -c bash <<< '{G}'",
+        f"echo '{G}' | bash -c bash",
+        f"echo '{G}' | uv run bash",
+        f"source -- <(echo '{G}')",
+        f". -- /dev/stdin <<< '{G}'",
+        f"source -p /tmp <(echo '{G}')",
+        f"source =(echo '{G}')",
+        f"bash =(echo '{G}')",
+        f"bash --rcfile <(echo '{G}') -i -c true",
+        f"bash --init-file=<(echo '{G}') -i -c true",
+        f"BASH_ENV=<(echo '{G}') bash -c true",
+        f"export BASH_ENV=<(echo '{G}'); bash -c true",
+        f"bash -c '. \"$0\"' <(echo '{G}')",
+        f"printf 'g%s {ARGS}' it | bash",
+        f"printf 'g\\151t {ARGS}' | bash",
+        f"printf 'g\\x69t {ARGS}' | bash",
+        f"printf '%b' 'g\\151t {ARGS}' | bash",
+        f"echo -e 'g\\x69t {ARGS}' | bash",
+        f"printf 'g%5s {ARGS}' it | bash",
+        f"printf \"echo \\'a\\'; g\\151t {ARGS}\" | bash",
+        f"printf \"g\\'\\'it {ARGS}\" | bash",
+        f"echo -e \"echo \\'a\\'; g\\x69t {ARGS}\" | bash",
+        f"printf '%b' \"echo \\'a\\'; g\\x69t {ARGS}\" | bash",
+        f"source <(echo -e \"echo \\'a\\'; g\\x69t {ARGS}\")",
+        # text the guards cannot tell
+        f'printf "g%\'s {ARGS}" it | bash',
+        f'bash <(printf "g%\'s {ARGS}" it)',
+        f"printf 'g%1$s {ARGS}' it | zsh",
+        f"zsh <(printf 'g%1$s {ARGS}' it)",
+        f"bash <(printf 'g%5s {ARGS}' it)",
+        f"bash < <(printf 'g%5s {ARGS}' it)",
+        f"source <(printf 'g%5s {ARGS}' it)",
+        f". <(printf 'g%5s {ARGS}' it)",
+        f"zsh =(printf 'g%5s {ARGS}' it)",
+        f"bash <(printf 'g%5s {ARGS}' it | cat)",
+        f"bash <( (printf 'g%5s {ARGS}' it) )",
+        f"bash <( (printf 'g%5s {ARGS}' it); echo hi)",
+        f"bash <( {{ printf 'g%5s {ARGS}' it; }} )",
+        f"( bash <(printf 'g%5s {ARGS}' it) )",
+        f"true && bash <(printf 'g%5s {ARGS}' it)",
+        f"env bash <(printf 'g%5s {ARGS}' it)",
+        f"bash --rcfile <(printf 'g%5s {ARGS}' it) -i",
+        f"bash -c \"bash <(printf 'g%5s {ARGS}' it)\"",
+        'bash <(echo "$x")',
+        f"fish -C '{G}' -c true",
+        f"fish --init-command='{G}' -c true",
+        f"fish -c 'not {G}'",
+        f"fish -c 'true; and {G}'",
+        f"script -q -c true -c '{G}' /dev/null",
+        f"script -q --comm '{G}' /dev/null",
+        f"su -c true --comm='{G}'",
+        # tests
+        f"if [[ -n x ]] then {G}; fi",
+        f"while [[ -n x ]] do {G}; done",
+        f"if [[ -n a && -n b ]] {G}",
+        f"if [[ -n a || -n b ]] then {G}; fi",
+        f"if [[ -n a && -n b ]] {{ {G} }}",
+        f"[[ -n a && {G}",
+        # launchers and runners
+        f"mise exec node@22 -- {G}",
+        f"mise x node@22 -- {G}",
+        f"mise exec -c '{G}'",
+        f"hatch run test:{G}",
+        f"uv --project run run {G}",
+        f"echo {G} | xargs caffeinate",
+        f"echo {G} | xargs setpriv",
+        f"echo {G} | xargs uv run",
+        f"echo {G} | xargs pnpm",
+        f"echo {G} | xargs uv run env",
+        f"taskset -c 0 {G}",
+        f"taskset -c 0 /usr/bin/gi[t] {ARGS}",
+        f"taskset -c 0 $CMD {ARGS}",
+        f"taskset -z 0 /usr/bin/gi[t] {ARGS}",
+        f"taskset -c 0 sh -c 'G=gi; ${{G}}t {ARGS}'",
+        f"strace sh -c 'G=gi; ${{G}}t {ARGS}'",
+        f"chrt --idle 0 {G}",
+        f"uv run strace {G}",
+        f"uv run find . -maxdepth 0 -exec {G} ;",
+        f"uv run watch -n9 '{G}'",
+        f"poetry run arch -arm64 {G}",
+        f"pnpm {G}",
+        f"pnpm -r {G}",
+        f"pnpm --filter foo {G}",
+        f"bun --cwd dir {G}",
+        f"yarn --cwd=dir {G}",
+        f"bun run {G}",
+        f"bun exec '{G}'",
+        f"xcrun {G}",
+        f"xcrun --sdk macosx {G}",
+        f"xcrun {G} -f",
+        f"xcrun --sdk --find {G}",
+        f"xcrun -f --run {G}",
+        f"ssh-agent {G}",
+        f"jobs -x {G}",
+        f"prlimit --nofile=9 {G}",
+        f"systemd-inhibit {G}",
+        f"gdb -ex run --args {G}",
+        f"op run --env-file x -- {G}",
+        f"nix develop -c {G}",
+        f"nix shell nixpkgs#x --command {G}",
+        f"pixi run {G}",
+        # what git runs
+        f"git bisect 2>/dev/null run {G}",
+        f"git 2>/dev/null bisect run {G}",
+        f"git -c core.editor='{G}; true' commit --allow-empty",
+        f"git -c core.sshCommand='{G}' fetch",
+        f"git -c credential.helper='!{G}' fetch",
+        f"GIT_EDITOR='{G}; true' git commit --allow-empty",
+        f"export GIT_SSH_COMMAND='{G}'; git fetch",
+        "E='x' git --config-env=core.editor=F commit",
+        f"git filter-branch -f --msg-filter '{G} >&2; cat' HEAD~1..HEAD",
+        f"git difftool -yx '{G}'",
+        f"git difftool --extcmd='{G}'",
+        f"git fetch --upload-pack='{G}' ../x",
+        f"git grep -O'{G}' x",
+        # names given on the line
+        f"hash -p/usr/bin/git g; g {ARGS}",
+        f"hash -p /usr/bin/git -- g; g {ARGS}",
+        f"hash -rp /usr/bin/git a g; g {ARGS}",
+        f"alias -g ZZ='; {G}'; eval 'echo ZZ'",
+        f"alias -g ZZ='; {G}'; echo ZZ",
+        f"alias -g ZZ='{ARGS}'; eval 'git ZZ'",
+        f"alias -g ZZ='{ARGS}'\ngit ZZ",
+        "alias -g ZZ='--no-verify'\ngit commit ZZ",
+        f"galiases[ZZ]='{ARGS}'; eval 'git ZZ'",
+        # text the line itself gives a shell
+        f"BASH_ENV=<(echo '{G}') bash -c true",
+        f"export BASH_ENV=<(echo '{G}'); bash -c true",
+        f"printf 'g%s {ARGS}' it | bash",
+        f"alias n='nohup ' g=git; n g {ARGS}",
+        "alias -s txt='git push'; ./a.txt",
+        f"git -c alias.whatchanged='{ARGS}' whatchanged",
+        # lines that do not parse
+        "lefthook >! f install --force",
+        "echo it's; lefthook install --force",
+    ],
+)
+def test_the_command_is_found_or_refused(line: str, tmp_path: Path) -> None:
+    assert "agent-guard[" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "make > >(tee log)",
+        "make > >(tee log) 2> >(tee err >&2)",
+        "echo done > >(bash -c 'cat > f')",
+        "bash script.sh <<< 'git push'",
+        "{ bash script.sh; } <<< 'git push'",
+        "{ bash < s.sh; } <<< 'git push'",
+        'while read -r x; do echo "$x"; done <<< "$list"',
+        'while read -r x; do bash s.sh "$x"; done < <(git log --oneline)',
+        "cat <<< 'git push'; bash s.sh",
+        'bash -c \'diff "$0" "$1"\' <(git show a) <(git show b)',
+        "source <(kubectl completion zsh)",
+        "diff <(printf '%5s' a) <(printf '%5s' b)",
+        "cat <(printf '%5s' a) | sort",
+        "printf '100%%\\n' | bash",
+        'printf "%\'d\\n" 1000; make',
+        "bash script.sh <(printf '%5s' a)",
+        "x=$(printf '%5s' a); bash <(echo hi)",
+        'while read -r l; do printf "%5s" "$l"; done < <(ls)',
+        "source ./env.sh",
+        ". ./env.sh; make",
+        "diff =(sort a) =(sort b)",
+        "printf '%s\\n' a b | xargs -I{} sh -c 'echo {}'",
+        "printf '%s\\0' a b | xargs -0 sh -c 'wc'",
+        "echo 'make test' | bash",
+        "printf 'make\\n' | bash",
+        "fish -C 'set x 1' -c 'echo $x'",
+        "script -q -c 'make' /dev/null",
+        "if [[ -n $x && -n $y ]]; then git status; fi",
+        "if [[ -n $x || -z $y ]]; then make; fi",
+        "[[ -n a ]] && git status",
+        "[[ $a == b ]] || echo no",
+        "mise exec node@22 -- npm test",
+        "mise exec -- git status",
+        "uv run pytest tests/git",
+        "uv run --with ruff ruff check",
+        "uv run python -c 'print(1)'",
+        "uv run bash s.sh",
+        "hatch run test:pytest",
+        "ls | xargs uv run ruff check",
+        "ls | xargs npx prettier",
+        "ls | xargs pnpm exec eslint",
+        "ls | xargs caffeinate wc",
+        "taskset -c 0 make",
+        "strace -f make",
+        "pnpm add git-up",
+        "pnpm install",
+        "pnpm -r add left-pad",
+        "pnpm --filter foo run build",
+        "bun --cwd dir test",
+        "bun run build",
+        "yarn build",
+        "xcrun --find git",
+        "xcrun --sdk macosx -f git",
+        "xcrun simctl list",
+        "jobs -l",
+        "nix develop",
+        "op item get git",
+        "git bisect run make",
+        "git -c core.editor=true rebase --continue",
+        "git -c core.pager=cat log",
+        "git -c credential.helper='!gh auth git-credential' fetch",
+        "git -c user.name=git status",
+        "GIT_EDITOR=true git rebase --continue",
+        'EDITOR="$EDITOR" git status',
+        'GIT_EDITOR="${EDITOR:-vi}" git status',
+        'GIT_SSH_COMMAND="ssh -i $KEY" git fetch',
+        "export PAGER=cat; git log",
+        "git log --diff-filter=A",
+        "git grep -n x",
+        "git whatchanged",
+        "hash -r; git status",
+        "hash -p /usr/bin/python3 py; py x",
+        "alias g=git; echo x",
+        "alias n='nohup '; n make",
+        "alias -g L='| less'; make L",
+        "alias -g L='| less'\ngit log L",
+        "alias -g H=HEAD; echo H; git status",
+        "BASH_ENV=<(echo true) bash -c true",
+        "printf 'echo %s' hi | bash",
+        "chdir sub; git status",
+        'export PATH="$HOME/bin:$PATH"; git status',
+        "gh run list",
+        "gh repo view",
+        "gh auth status",
+        "echo x >! f",
+        'echo "it\'s"; make',
+    ],
+)
+def test_ordinary_lines_pass(line: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    real = g._run
+    # the aliases of whoever runs the tests are not the subject
+    monkeypatch.setattr(
+        g, "_run", lambda args, cwd=None, **kw: "" if args[0] == "gh" else real(args, cwd=cwd, **kw)
+    )
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+BUILT = f"g$()it {ARGS}"
+
+
+@pytest.mark.parametrize("unreadable", ["echo hi >! f", "echo $'\\c'", "echo $((1+'2'))"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat <<'E'\nx\nE",
+        "cat <<-E\n\tx\n\tE",
+        "cat <<'E' <<'F'\nx\nE\ny\nF",
+        "cat <<'E' | sort\nx\nE",
+        "cat <<'E' > n.txt\nit's fine\nE",
+    ],
+)
+def test_a_heredoc_does_not_hide_the_lines_after_it(heredoc: str, unreadable: str, tmp_path: Path) -> None:
+    """A line with a part the lexer does not read is read again without its
+    heredocs; the commands after one stay commands."""
+    assert g.dispatch(f"{heredoc}\n{unreadable}\n{BUILT}", str(tmp_path)) is not None
+    assert g.dispatch(f"{heredoc}\n{unreadable}\n{G}", str(tmp_path)) is not None
+    assert g.dispatch(f"{heredoc}\necho hi >! f\necho done", str(tmp_path)) is None
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A repository without aliases that holds one, in ``sub``, with them."""
+    for path in (tmp_path / "r", tmp_path / "r/sub", tmp_path / "r/é"):
+        path.mkdir()
+        _git(path, "init", "-q")
+    for path in (tmp_path / "r/sub", tmp_path / "r/é"):
+        _git(path, "config", "alias.zz", ARGS)
+    _git(tmp_path / "r", "config", "alias.Foo.command", ARGS)
+    return tmp_path / "r"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git Foo",
+        "chdir sub && git zz",
+        "eval 'chdir sub'; git zz",
+        "CDPATH=/tmp; cd sub && git zz",
+        "git -C $'\\xc3\\xa9' zz",
+        "git -C $'\\303\\251' zz",
+        'export GIT"_DIR"=sub/.git; git zz',
+        "read GIT_DIR <<< sub/.git; git zz",
+        "cd .git && cp ../x config && cd .. && git zz",
+        "D=.git; cp x $D/config; git zz",
+        "cat x > .git/config; git zz",
+        'cat x > "$D"; git zz',
+        "cp -r x .git; git zz",
+        'git config "alias$x" list; git zz',
+        "export GIT_CON${Z}FIG_COUNT=1 GIT_CON${Z}FIG_KEY_0=a; git zz",
+        "export GIT_DIR=sub/.git; git whatchanged",
+    ],
+)
+def test_an_alias_the_line_or_its_place_defines_is_found_or_refused(repo: Path, line: str) -> None:
+    assert "agent-guard[" in (g.dispatch(line, str(repo)) or ""), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "git zz",
+        "cp a b; git zz",
+        "make > log 2>&1; git zz",
+        "cd sub && git status",
+        "export X=1; git zz",
+        "git config --get alias.x; git status",
+        "sed -n 's/a$//p' f; git zz",
+    ],
+)
+def test_a_name_without_an_alias_passes(repo: Path, line: str) -> None:
+    assert g.dispatch(line, str(repo)) is None, line
+
+
+@pytest.mark.parametrize(
+    ("line", "refused"),
+    [
+        ('export GH_CONF"IG_DIR"=/tmp/x; gh z', True),
+        ("export GH_CONF${Z}IG_DIR=/tmp/x; gh z", True),
+        ("gh al\"ia\"s set z '!x'; gh z", True),
+        ("gh run comment 5 --body x", True),
+        ("gh run list", False),
+        ("gh repo view", False),
+        ("gh other", False),
+    ],
+)
+def test_a_gh_alias_is_found(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str, refused: bool
+) -> None:
+    monkeypatch.setattr(
+        g, "_run", lambda args, cwd=None, **kw: "run comment: '!x'\n" if args[0] == "gh" else ""
+    )
+    assert bool(g.dispatch(line, str(tmp_path))) is refused, line
+
+
+@pytest.mark.parametrize(
+    ("words", "printed"),
+    [
+        # `echo -e` and `%b` print the backslash of an escaped quote
+        (["echo", "-e", r"a\'b\"c\x41"], [r"a\'b\"cA"]),
+        (["printf", "%b", r"a\'b\x41"], [r"a\'bA"]),
+        # `printf` in zsh prints it, in bash it does not
+        (["printf", r"a\'b\"c\x41"], [r"a\'b\"cA", "a'b\"cA"]),
+        # an escaped backslash does not escape the quote after it
+        (["printf", r"a\\'b"], [r"a\'b"]),
+        (["printf", r"a\\\'b"], [r"a\\'b", r"a\'b"]),
+    ],
+)
+def test_the_text_after_an_escaped_quote_is_read(words: list[str], printed: list[str]) -> None:
+    lines = (g._printed(words) or "").split("\n")
+    assert [line.removeprefix("-e ") for line in lines][-len(printed) :] == printed

@@ -18,9 +18,16 @@
 name: "CodeQL"
 
 on:  # yamllint disable-line rule:truthy
-  # Called by `ci.yml` on pull requests and pushes to main, which owns those
-  # triggers and the concurrency group; the weekly scan runs on its own.
+  # Called by `ci.yml` on pull requests, release-branch pushes and the
+  # scheduled canary of `main`, which owns those triggers and the concurrency
+  # group, picks the analyses in its `changes` job and gates the result in
+  # `ci-ok`. The weekly scan runs on its own and analyses both languages.
   workflow_call:
+    inputs:
+      languages:
+        description: The CodeQL languages to analyse, as a JSON list; `[]` runs none.
+        type: string
+        required: true
   schedule:
     # Run weekly on Sunday at 07:13 UTC. Off-peak hour chosen so the job
     # doesn't collide with Monday-morning CI surges.
@@ -30,63 +37,21 @@ permissions:
   contents: read
 
 jobs:
-  # Which analyses can find anything new. On a pull request, `python`
-  # runs only when a `.py` file changed and `actions` only when
-  # something under `.github/` did; this workflow changing runs both.
-  # A push to `main` and the weekly schedule always run both, so the
-  # default branch's analysis — what pull requests are compared
-  # against — never goes stale. CodeQL is not a required check
-  # (`.asf.yaml`), so a skipped analysis blocks nothing.
-  languages:
-    name: select-languages
-    runs-on: ubuntu-slim
-    permissions:
-      contents: read
-    outputs:
-      languages: ${{ steps.pick.outputs.languages }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          # Full history so the pull-request diff below has the merge base.
-          fetch-depth: 0
-      - id: pick
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "${EVENT}" != "pull_request" ]; then
-            echo 'languages=["python","actions"]' >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          changed="${RUNNER_TEMP}/changed-files.txt"
-          git diff --name-only "${BASE_SHA}...${HEAD_SHA}" > "${changed}"
-          picked=()
-          if grep -qx '\.github/workflows/codeql\.yml' "${changed}"; then
-            picked=(python actions)
-          else
-            grep -q '\.py$' "${changed}" && picked+=(python)
-            grep -q '^\.github/' "${changed}" && picked+=(actions)
-          fi
-          json=$(printf '%s\n' "${picked[@]}" | jq -R . | jq -cs 'map(select(length > 0))')
-          echo "languages=${json}" >> "${GITHUB_OUTPUT}"
-          echo "CodeQL analyses for this pull request: ${json}"
-
   analyze:
     name: "Analyze (${{ matrix.language }})"
     # The Python analysis is ~8 minutes on `ubuntu-slim` (1 vCPU, 5 GB,
     # killed at 15 minutes): ~2 minutes extracting and ~4 running
     # queries, both multi-threaded, so the cores pay, and the tree only
     # grows towards that kill. It runs on `ubuntu-latest` (4 vCPUs). The
-    # Actions analysis is ~2 minutes and stays on `ubuntu-slim`.
+    # Actions analysis is ~2 minutes and stays on `ubuntu-slim`, unless the
+    # calling pull request carries `ci-runner:no-slim` (`ci.yml`).
     # `ubuntu-latest` has no 15-minute kill, so `timeout-minutes` keeps an
     # explicit ceiling instead of the 6-hour default (as in pre-commit.yml).
-    runs-on: ${{ matrix.language == 'python' && 'ubuntu-latest' || 'ubuntu-slim' }}
+    runs-on: ${{ (matrix.language == 'python' || contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim')) && 'ubuntu-latest' || 'ubuntu-slim' }}
     timeout-minutes: 30
-    needs: languages
-    # An empty matrix would fail the job rather than skip it.
-    if: ${{ needs.languages.outputs.languages != '[]' }}
+    # An empty matrix would fail the job rather than skip it. The weekly
+    # schedule has no inputs, and analyses both.
+    if: ${{ (inputs.languages || '["python","actions"]') != '[]' }}
     permissions:
       # Writing security-events is required for CodeQL to upload results to
       # the repository's "Security" tab. The rest stay read-only.
@@ -102,8 +67,8 @@ jobs:
         # YAML in `.github/workflows/` for taint flows, secret exposure,
         # and other CI-side vulnerabilities. It complements `zizmor.yml`
         # (lint-style ruleset) with the deeper data-flow analysis.
-        # Which of the two run is decided by the `languages` job above.
-        language: ${{ fromJSON(needs.languages.outputs.languages) }}
+        # Which of the two run is decided by the `changes` job in `ci.yml`.
+        language: ${{ fromJSON(inputs.languages || '["python","actions"]') }}
 
     steps:
       - name: Checkout
@@ -133,38 +98,3 @@ jobs:
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
-
-  # The required check (`.asf.yaml`: `codeql / codeql-ok`), over the analysis
-  # matrix. The matrix is skipped on a pull request that changes neither Python
-  # nor `.github/`, and a skipped required check would pass without proving
-  # anything, so this job asserts on the selection instead: success when every
-  # selected analysis passed, or when the selection was confirmed empty.
-  codeql-ok:
-    name: codeql-ok
-    runs-on: ubuntu-slim
-    needs: [languages, analyze]
-    # `always()` — without it this job is *skipped* when an analysis fails, and
-    # a skipped required check does not block merging.
-    if: always()
-    permissions: {}
-    steps:
-      - name: Assert language selection and analysis results
-        shell: bash
-        env:
-          LANGUAGES_RESULT: ${{ needs.languages.result }}
-          LANGUAGES: ${{ needs.languages.outputs.languages }}
-          ANALYZE_RESULT: ${{ needs.analyze.result }}
-        run: |
-          if [ "${LANGUAGES_RESULT}" != "success" ]; then
-            echo "language selection result: ${LANGUAGES_RESULT}"
-            exit 1
-          fi
-          if [ "${ANALYZE_RESULT}" = "skipped" ] && [ "${LANGUAGES:-}" != "[]" ]; then
-            echo "analysis matrix skipped without an empty selection"
-            exit 1
-          fi
-          if [ "${ANALYZE_RESULT}" != "success" ] && [ "${ANALYZE_RESULT}" != "skipped" ]; then
-            echo "analysis matrix result: ${ANALYZE_RESULT}"
-            exit 1
-          fi
-          echo "CodeQL gate satisfied (languages ${LANGUAGES}, analysis ${ANALYZE_RESULT})"
