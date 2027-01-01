@@ -127,7 +127,12 @@ def test_doc_sync_runs_even_when_no_changed_path_remains():
 
 
 @pytest.mark.parametrize(
-    ("hook", "member"), [("vetted-ops-doc-tests", "tools/vetted-ops"), ("dev-doc-tests", "tools/dev")]
+    ("hook", "member"),
+    [
+        ("vetted-ops-doc-tests", "tools/vetted-ops"),
+        ("dev-doc-tests", "tools/dev"),
+        ("security-management-doc-tests", "tools/security-management"),
+    ],
 )
 def test_markdown_runs_a_members_doc_tests_and_not_its_whole_suite(hook, member):
     """Only these members' `repo_docs` tests scan the docs; the rest of their suites take minutes."""
