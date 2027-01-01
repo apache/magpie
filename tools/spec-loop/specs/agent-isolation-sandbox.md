@@ -1149,7 +1149,9 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
-   The same rule covers the credential files inside `~/.config/git/`,
+   The same rule covers gpg's revocation certificates (`~/.gnupg/openpgp-revocs.d`),
+   the secret keyring of gpg before 2.1 (`~/.gnupg/secring.gpg`)
+   and the credential files inside `~/.config/git/`,
    `~/.local/share/uv/` and `~/.cache/`.
    The check also runs upward (#3615):
    an `allowRead` or `allowWrite` entry that is a strict ancestor of `~/` is refused (`/home` and `/Users` always, plus any ancestor of the linting host's `HOME`),
@@ -1177,6 +1179,7 @@ The reference model is four layers, layered:
    those places; with only refused matches the launch stops with status 126
    and names the path. A launch from the home directory still runs the agent,
    `git` or `node` installed under home, with a warning.
+   A run of two or more leading slashes, the working directory's included, is compared as one.
    `env` is run as `/usr/bin/env`.
 4. **Forced confirmation** — `permissions.ask` on `git push` and,
    on every `gh` **write** subcommand, listed one by one (`gh pr merge`,

@@ -1283,6 +1283,62 @@ def test_wrap_passes_a_verify_call_straight_through(
     assert not (tmp_path / "magpie-gpg-touch").exists()
 
 
+def _verify_through_wrapper(
+    tmp_path: Path, mode: int, *args: str
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run `wrap gpg ARGS` over a trust database with *mode*, with a gpg that reports its call."""
+    home, shim, temp = tmp_path / "gnupg", tmp_path / "shim", tmp_path / "temp"
+    for folder in (home, shim, temp):
+        folder.mkdir()
+    db = home / "trustdb.gpg"
+    db.write_text("trust")
+    db.chmod(mode)
+    _executable(
+        shim / "gpg",
+        '#!/bin/bash\necho "args $*"\nwhile [ $# -gt 0 ]; do\n'
+        'if [ "$1" = --trustdb-name ]; then echo "copy $(cat "$2") $(ls -l "$2" | cut -c1-10)"; fi\n'
+        'shift\ndone\nexit 3\n',
+    )
+    env = {
+        **_wrap_env(tmp_path),
+        "GNUPGHOME": str(home),
+        "TMPDIR": str(temp),
+        "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "gpg", *args], capture_output=True, text=True, env=env
+    )
+    return result, temp
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only file")
+def test_wrap_verifies_with_a_copy_of_a_read_only_trust_database(tmp_path: Path) -> None:
+    """gpg stops when it cannot open trustdb.gpg for writing, as under the sandbox."""
+    result, temp = _verify_through_wrapper(
+        tmp_path, 0o400, "--status-fd=1", "--verify", "a b.sig", "-"
+    )
+    assert "copy trust -rw-------" in result.stdout
+    assert "--status-fd=1 --verify a b.sig -" in result.stdout
+    assert result.returncode == 3, "gpg's own status is the answer"
+    assert not list(temp.iterdir()), "the copy is removed"
+
+
+@pytest.mark.parametrize(
+    ("mode", "args"),
+    [
+        (0o600, ["--verify", "a.sig"]),
+        (0o000, ["--verify", "a.sig"]),
+        (0o400, ["--list-keys"]),
+        (0o400, ["--homedir", "elsewhere", "--verify", "a.sig"]),
+        (0o400, ["--trustdb-name=own.gpg", "--verify", "a.sig"]),
+    ],
+)
+def test_wrap_leaves_other_gpg_calls_alone(tmp_path: Path, mode: int, args: list[str]) -> None:
+    result, _temp = _verify_through_wrapper(tmp_path, mode, *args)
+    assert result.stdout == f"args {' '.join(args)}\n"
+    assert result.returncode == 3
+
+
 @pytest.mark.skipif(
     shutil.which("git") is None or shutil.which("ssh-keygen") is None,
     reason="needs git and ssh-keygen",

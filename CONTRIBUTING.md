@@ -857,7 +857,7 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **Choosing the CI runner.** prek and pytest run on `ubuntu-latest`.
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-26.04`.
   A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
   such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04` or `ci-runner:ubuntu-24.04-arm`.
   The label applies from the next push, since labelling a pull request starts no run.
@@ -865,7 +865,7 @@ Separate GitHub workflows:
   The first job, "Determine build params", runs on the same runner.
   `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
   it overrides `ci-runner:ubuntu-slim`,
-  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-latest`, where `ci-ok` always runs.
+  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-26.04`, where `ci-ok` always runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
@@ -1127,6 +1127,7 @@ integration branch and a `vX-Y-stable` release branch (see
    in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
    Run it periodically and always before a release, as `release-prepare prep` starts with one.
    A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+   The `fast-forward-only` status stays pending on a sync PR, and on a promotion PR, to say so: never merge either with the button.
 4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
    When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash

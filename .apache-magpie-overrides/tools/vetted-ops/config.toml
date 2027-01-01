@@ -112,8 +112,10 @@ upstream_labels = [
 close_reasons = ["completed", "not planned"]
 labels = ["needs triage", "security issue", "cve allocated", "pr created", "fix released", "pr merged", "announced", "invalid", "defense-in-depth", "wontfix", "info-only"]
 pmcs = ["magpie"]
-# Release milestones the backport sync may list and set (pr-list-milestone, pr-set-milestone).
-milestones_patterns = ['\d+\.\d+\.\d+']
+# Release milestones: `X.Y.Z` on upstream, which the backport sync may list and set
+# (pr-list-milestone, pr-set-milestone), and `Magpie-X.Y.Z` on the security tracker
+# (issue-set-milestone, milestone-create).
+milestones_patterns = ['\d+\.\d+\.\d+', 'Magpie-\d+\.\d+\.\d+']
 # The security board (`tracker_project_board_url` in project.md); the ids are the
 # ones in project.md, "GitHub project board".
 board_project_id = "PVT_kwDNuP_OAakC_A"

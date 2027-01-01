@@ -209,7 +209,8 @@ github:
     # `main`, in rulesets of their own so `main`'s are left as they are
     # (asfyaml reconciles rulesets by name: a rename would delete one and
     # create another). The patterns match every release line, current and
-    # future. Keep the check list in step with "Require CI on main".
+    # future. Keep the check list in step with "Require CI on main", apart
+    # from `fast-forward-only`, which only these branches need.
     #
     # Every PR against a release branch runs the same workflows as one
     # against `main` (none filters on the base branch), and the backport PRs
@@ -241,6 +242,11 @@ github:
               - context: "ci-ok"
               - context: "skill-size"
               - context: "rat"
+              # fast-forward-only: pending for as long as a backport sync or a
+              # promotion PR is open, which holds the merge button on it
+              # (fast-forward-only.yml), and green on every other PR. The
+              # fast-forward itself passes through the bypass above.
+              - context: "fast-forward-only"
     # `main`'s "Branch protection", for both kinds of release branch, minus
     # the pull-request requirements (the next two rulesets): linear history,
     # no deletion and no force push, with no bypass.

@@ -119,6 +119,18 @@ List open issues for a project:
 uv run --project tools/gitlab magpie-gitlab issue list <project>
 ```
 
+List open merge requests that have both the `bug` and `needs review` labels and name `alice` as a reviewer.
+The most recently updated matches come first.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr list <project> \
+  --reviewer alice --labels "bug,needs review" --limit 10
+```
+
+Add `--author bob --age-days 14 --stale-days 7` to find Bob's MRs opened at least two weeks ago and last updated at least a week ago.
+Use `--created-before` or `--updated-before` for fixed cutoffs.
+See [Options and flags](tool.md#options-and-flags) for the accepted values.
+
 Get a merge request diff:
 
 ```bash

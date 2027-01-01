@@ -273,7 +273,8 @@ def _refuse_broken_entry(body: str) -> bool:
     if not breaks_entry(body):
         return False
     sys.stderr.write(
-        "the entry body holds an unpaired <details> tag or another entry's summary line, "
+        "the entry body holds a <details> tag that is unpaired or not at the start of its line, "
+        "an open code fence or comment, or another entry's summary line, "
         "so it would not stay one rollup entry; write quoted tags as &lt;details&gt;\n"
     )
     return True
@@ -341,7 +342,8 @@ def _cmd_fold(args: argparse.Namespace) -> int:
         return 4
     if breaks_entry(legacy_body):
         sys.stderr.write(
-            f"comment {args.comment_id} holds an unpaired <details> tag or another entry's summary line, "
+            f"comment {args.comment_id} holds a <details> tag that is unpaired or not at the start of its line, "
+            "an open code fence or comment, or another entry's summary line, "
             "so it would not stay one rollup entry; fold it by hand\n"
         )
         return 4

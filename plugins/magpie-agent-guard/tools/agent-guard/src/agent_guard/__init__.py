@@ -420,7 +420,9 @@ def _plain_value(args: list[str]) -> bool:
     `env -u '>x' git …` makes `>x` the value. Reading the wrong one shifts the
     command by a word, so the wrapper counts as unparsed and is refused.
     """
-    return bool(args) and not _REDIRECTION_RE.fullmatch(args[0])
+    return bool(args) and not (
+        _REDIRECTION_RE.fullmatch(args[0]) or _SKIPPED_REDIRECTION_RE.fullmatch(args[0])
+    )
 
 
 def _exec_inner(args: list[str]) -> list[str] | None:
@@ -516,7 +518,9 @@ class _Options:
 
     def inner(self, args: list[str]) -> list[str] | None:
         """The command these options leave in ``args``; ``[]`` for ``--help`` /
-        ``--version``; None on an option the wrapper does not document."""
+        ``--version``; None on an option the wrapper does not document, or on a
+        descriptor in front of an operand."""
+        given = args
         args = list(args)
         while _drop_redirections(args) and args[0].startswith("-") and args[0] != "-":
             tok = args.pop(0)
@@ -550,6 +554,12 @@ class _Options:
                 if ch in self.optional:
                     break
                 return None
+        if self.operands and any(
+            _DESCRIPTOR_RE.match(word) and _SKIPPED_REDIRECTION_RE.fullmatch(word)
+            for word in given[: len(given) - len(args)]
+        ):
+            # zsh takes the `10` of `timeout 10>f git …` as the operand
+            return None
         for _ in range(self.operands):
             if not args:
                 return []  # `timeout` alone: no command is named
@@ -777,6 +787,9 @@ class Segment:
         #: tokenised and names a guarded head; `dispatch` refuses the line.
         self.untokenised = False
         self.parse_head: str | None = None
+        #: What a project's runner starts when a word of its line is read
+        #: another way than in ``argv`` (see :func:`_project_runner_readings`).
+        self.other_readings: list[list[str]] = []
         argv = self._take_assignments(tokens)
         for _ in range(_UNWRAP_LIMIT):
             before = argv
@@ -792,13 +805,14 @@ class Segment:
         #: The command head as written (`~/.claude/scripts/x.sh`, `/usr/bin/git`),
         #: for the rules that care how a command is spelled, not just its name.
         self.head = argv[0] if argv else ""
+        name = _wrapper_name(argv[0]) if argv else ""
         if self.from_xargs and (
             not argv
-            or argv[0] in _WRAPPER_OPTIONS
-            or argv[0] in ("env", "command", "exec", "nohup", "time", "arch")
-            or argv[0] in _LAUNCHER_OPTIONS
-            or argv[0] in _OPAQUE_LAUNCHERS
-            or _runs_nothing(argv)
+            or name in _WRAPPER_OPTIONS
+            or name in ("env", "command", "exec", "nohup", "time", "arch")
+            or name in _LAUNCHER_OPTIONS
+            or name in _OPAQUE_LAUNCHERS
+            or _runs_nothing([command_name(argv[0]), *argv[1:]])
             or (self.xargs_replaced is not None and self.xargs_replaced in argv[0])
         ):
             # `echo git push | xargs env`: the input names the command
@@ -810,7 +824,17 @@ class Segment:
         # argv to os.execvp).
         if argv:
             argv[0] = command_name(argv[0])
-            argv = _git_program(argv) or _package_runner_target(argv) or _project_runner_target(argv) or argv
+            readings = _project_runner_readings(argv)
+            if len(readings) > _UNWRAP_LIMIT:
+                self.unparsed = True
+            target = _package_runner_target(argv) or next(
+                (command for command in readings if command[0] in ("git", "gh")), None
+            )
+            if target:
+                self.other_readings = [
+                    command for command in readings if command != target and _may_start_git(command)
+                ]
+            argv = _git_program(argv) or target or argv
         if argv[:1] == ["git"]:
             # `git -c alias.ci=commit ci …` runs `git commit …`
             expanded = _git_alias_expansion(argv)
@@ -1140,19 +1164,31 @@ def _heredoc_ends(parts: list[str], delim: str, strip_tabs: bool) -> bool:
 
 def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str | None, str] | None:
     """The heredocs ``line`` opens, the quote still open at its end, and
-    ``line`` without its heredoc operators.
+    ``line`` without its heredoc operators. The descriptor of an operator
+    (``3<<E``) goes with it: left behind, it would be read as a word, or as the
+    name of the command after it. Only one digit is a descriptor in every
+    shell: zsh passes the ``10`` of ``10<<E`` to the command, bash 3.2 ``{fd}``.
 
     ``quote`` is the quote open when ``line`` starts (``'``, ``"``, ``$'`` or
     None). A ``<<`` inside quotes or a ``#`` comment opens no heredoc: bash
     reads the lines after it as commands. None when the line has a ``<<``
-    this parser cannot place: inside arithmetic or a parameter expansion, or
-    before a delimiter it does not reproduce."""
+    this parser cannot place: inside arithmetic or a parameter expansion,
+    before a delimiter it does not reproduce, or after a word only some shells
+    take as its descriptor (``10<<E``, ``{fd}<<E``)."""
     found: list[_Heredoc] = []
     rest: list[str] = []
     i = kept = 0
     n = len(line)
+    # Where the word being read starts, None between words. A redirection stays
+    # in one word with its target, so the `3` of `>&3<<E` is no descriptor.
+    word_start = None if quote is None else 0
     while i < n:
         ch = line[i]
+        if quote is None:
+            if ch in "();`" or (ch in " \t&|" and (i == 0 or line[i - 1] not in "<>")):
+                word_start = None
+            elif word_start is None:
+                word_start = i
         if quote == "'":
             if ch == "'":
                 quote = None
@@ -1188,8 +1224,13 @@ def _heredocs_opened(line: str, quote: str | None) -> tuple[list[_Heredoc], str 
                 return None
             delim, quoted, i = word
             found.append((delim, strip_tabs, quoted))
+            if word_start is not None and _DESCRIPTOR_RE.fullmatch(line[word_start:start]):
+                if line[word_start:start] not in set("0123456789"):
+                    return None
+                start = word_start
             rest.append(line[kept:start])
             kept = i
+            word_start = None
             continue
         i += 1
     rest.append(line[kept:])
@@ -2879,7 +2920,7 @@ def split_segments(
         without_bodies = command if _bodies_stripped else _strip_heredoc_bodies(command)
         if without_bodies != command:
             # a heredoc body is data, and its apostrophes are not quoting
-            return split_segments(
+            segments = split_segments(
                 without_bodies,
                 _depth,
                 _bodies_stripped=True,
@@ -2887,6 +2928,11 @@ def split_segments(
                 _initial_buildkit_state=_initial_buildkit_state,
                 _initial_dirs=_initial_dirs,
             )
+            expansions = len(_EXPANSION_RE.findall(command)) - len(_EXPANSION_RE.findall(without_bodies))
+            if not expansions or not _may_run_input(segments, without_bodies):
+                return segments
+            # a shell may read a body that was left out, and an expansion in it
+            # can build any word: the line is refused like any other unread one
         seg = Segment([], command, command)
         seg.parse_head = _guarded_word(command)
         seg.untokenised = bool(
@@ -2976,7 +3022,10 @@ def split_segments(
             seg.unparsed = True
         if not cmd.scope:
             built_scopes.clear()  # they were substitutions of this command
-        scripts = [body for body in cmd.bodies if not _guarded_word(body)] if _runs_stdin(seg) else []
+        # `uv run bash`, `xargs bash -c`: a shell a runner starts gets the body too
+        by_xargs = bool(seg.from_xargs and seg.argv and seg.argv[0] in _SHELLS)
+        runs_body = inner or by_xargs or _runs_stdin(seg)
+        scripts = [body for body in cmd.bodies if not _guarded_word(body)] if runs_body else []
         if _runs_stdin(seg) and (piped or given_text):
             scripts += written
         fed.append(_fed_text(tokens, cmd.bodies))
@@ -3396,10 +3445,7 @@ def _started_commands(argv: list[str], redirections: Collection[int] | None = No
     ``git bisect run …`` and a project's runner (``uv run bash -c …``) start,
     each as its words."""
     if argv and argv[0] in _PROJECT_RUNNERS:
-        command = _project_runner_command(argv)
-        words = " ".join(command[1:]) if command else ""
-        started = command and (command[0] in _SHELLS or _names_guarded(words) or _EXPANSION_RE.search(words))
-        return [command] if command and started else []
+        return [command for command in _project_runner_readings(argv) if _may_start_git(command)]
     if argv[:1] == ["script"]:
         inner = _SCRIPT_OPTIONS.inner(argv[1:])
         return (
@@ -3431,11 +3477,23 @@ def _started_commands(argv: list[str], redirections: Collection[int] | None = No
     return found
 
 
+def _may_start_git(command: list[str]) -> bool:
+    """Whether ``command`` is ``git`` / ``gh`` or a shell, or has arguments that
+    name one of the two or hold an expansion that may."""
+    words = " ".join(command[1:])
+    return (
+        command[0] in ("git", "gh")
+        or command[0] in _SHELLS
+        or _names_guarded(words)
+        or _EXPANSION_RE.search(words) is not None
+    )
+
+
 def _started_segments(seg: Segment) -> list[Segment]:
     """A segment for each of the :func:`_started_commands` of ``seg``. It keeps
     its words as written when they are the last ones of ``seg`` or stand
     together in it."""
-    found: list[Segment] = []
+    found = [Segment(words, shlex.join(words), seg.command) for words in seg.other_readings]
     start = 1
     for words in _started_commands(seg.argv, seg.redirections):
         one = Segment(words, shlex.join(words), seg.command)
@@ -3641,6 +3699,21 @@ def _runs_stdin(seg: Segment) -> bool:
         if operands[:1] == ["--"]:
             operands = operands[1:]
     return bool(operands) and _supplied_script(operands[0])
+
+
+# A word that may start one of those, or run each line it reads.
+_INPUT_RUNNER_RE = re.compile(
+    rf"(?<![\w.-])(?:{'|'.join(sorted(map(re.escape, _SHELLS)))}|source|g?parallel)(?![\w./-])|(?<!\S)\.(?=\s)"
+)
+
+
+def _may_run_input(segments: list[Segment], text: str) -> bool:
+    """Whether a command of ``text``, read as ``segments``, may run what it
+    reads from its input. Where ``text`` could not be split, any word that
+    names a shell counts."""
+    if any(not seg.argv for seg in segments):
+        return _INPUT_RUNNER_RE.search(_QUOTE_CHARS_RE.sub("", text)) is not None
+    return any(_runs_stdin(seg) or (seg.from_xargs and seg.argv[0] in _SHELLS) for seg in segments)
 
 
 # A directive of a `printf` format.
@@ -7426,7 +7499,12 @@ def command_name(head: str) -> str:
         base = base[:-4]
     # macOS and Windows find a program in any letter case
     lowered = base.lower()
-    if lowered in GUARDED_HEADS | _CLOUD_HEADS | _SHELLS or lowered.startswith("git-"):
+    if (
+        lowered in GUARDED_HEADS | _CLOUD_HEADS | TOOL_LAUNCHERS | {"uvx", "vetted-op"}
+        or lowered in _PROJECT_RUNNERS
+        or _starts_commands(_wrapper_name(lowered))
+        or lowered.startswith("git-")
+    ):
         return lowered
     return base
 
@@ -7502,6 +7580,8 @@ _PROJECT_RUNNERS = {
 }
 # Those that take a program without a subcommand too (`pnpm git …`).
 _BARE_RUNNERS = frozenset({"bun", "pnpm", "yarn"})
+# Stands for a word of a runner's line read as an option's value.
+_OPTION_VALUE = "\0"
 # The options of two of them after which the program follows, or a command line
 # for a shell (`mise exec -c '…'`).
 _RUNNER_COMMAND_OPTIONS = {
@@ -7527,11 +7607,39 @@ def _runs_nothing(argv: list[str]) -> bool:
     return not operands or (len(operands) == 1 and _starts_commands(command_name(operands[0])))
 
 
-def _project_runner_target(argv: list[str]) -> list[str] | None:
-    """The ``git`` / ``gh`` command a project's runner starts (``uv run git …``,
-    ``poetry run -- gh …``), or None."""
-    command = _project_runner_command(argv)
-    return command if command and command[0] in ("git", "gh") else None
+def _project_runner_readings(argv: list[str]) -> list[list[str]]:
+    """What a project's runner may start (``uv run git …``, ``poetry run -- gh …``).
+
+    The runner's options are not known here, so a command's name right after
+    one may be its value: ``uv run --directory jobs git push`` starts ``jobs``
+    or ``git``. Each reading is returned, at most one over ``_UNWRAP_LIMIT``.
+    A redirection in front of the command (``uv run >f git …``) is skipped; one
+    after it stays, since a quoted argument can look like one."""
+    if not argv or argv[0] not in _PROJECT_RUNNERS:
+        return []
+    found: list[list[str]] = []
+    places: list[int] = []
+    i = 0
+    while i < len(argv):
+        if m := _SKIPPED_REDIRECTION_RE.fullmatch(argv[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            places.append(i)
+            i += 1
+    words = [argv[place] for place in places]
+    while len(found) <= _UNWRAP_LIMIT and (command := _project_runner_command(words)):
+        at = len(words) - len(command)
+        if command[0] == _OPTION_VALUE:
+            break
+        if words[at + 1 :] != command[1:]:
+            found.append(command)  # a command line for a shell (`mise exec -c '…'`)
+            break
+        found.append([command[0], *argv[places[at] + 1 :]])
+        before = words[at - 1]
+        if at < 2 or not before.startswith("-") or before == "--" or "=" in before:
+            break
+        words[at] = _OPTION_VALUE
+    return found
 
 
 def _project_runner_command(argv: list[str]) -> list[str] | None:

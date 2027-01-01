@@ -9,6 +9,8 @@
     ],
     "filesystem": {
       "denyRead": [
+        "~/.gnupg/openpgp-revocs.d",
+        "~/.gnupg/secring.gpg",
         "~/.gnupg/private-keys-v1.d"
       ],
       "allowRead": [
