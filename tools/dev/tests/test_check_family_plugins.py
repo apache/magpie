@@ -1490,7 +1490,7 @@ def test_materialize_family_plugins_writes_self_contained_ap1_packages(tmp_path,
     }
 
 
-def test_materialize_family_plugins_marketplace_lists_families_opt_in(tmp_path, monkeypatch):
+def test_materialize_family_plugins_marketplace_installs_setup_by_default(tmp_path, monkeypatch):
     _ap1_repo(tmp_path, monkeypatch)
     setup_skill = tmp_path / "plugins" / "magpie-setup" / "skills" / "setup"
     setup_skill.mkdir(parents=True)
@@ -1503,9 +1503,13 @@ def test_materialize_family_plugins_marketplace_lists_families_opt_in(tmp_path, 
     catalog = json.loads((out / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8"))
     entries = {entry["name"]: entry for entry in catalog["plugins"]}
     assert list(entries) == ["magpie-demo", "magpie-setup"]
+    expected_policy = {
+        "magpie-demo": "AVAILABLE",
+        "magpie-setup": "INSTALLED_BY_DEFAULT",
+    }
     for name, entry in entries.items():
         assert entry["source"] == {"source": "local", "path": f"./{name}"}
-        assert entry["policy"] == {"installation": "AVAILABLE"}
+        assert entry["policy"] == {"installation": expected_policy[name]}
 
 
 def test_materialize_family_plugins_is_idempotent_and_follows_the_root_version(tmp_path, monkeypatch):

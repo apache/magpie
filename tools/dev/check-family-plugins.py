@@ -1812,7 +1812,7 @@ def _write_materialized_codex_catalog(dest: Path, names: list[str]) -> None:
                 "name": name,
                 "source": {"source": "local", "path": f"./{name}"},
                 "category": "maintenance",
-                "policy": {"installation": CODEX_REQUIRED_INSTALLATION},
+                "policy": {"installation": catalog_installation(name)},
             }
             for name in sorted(names)
         ],
