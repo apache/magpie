@@ -150,18 +150,13 @@ github:
             required_status_checks:
               # zizmor: GitHub Actions security lint.
               - context: "zizmor"
-              # The next three are reusable workflows `ci.yml` calls, so
-              # GitHub names their checks "<ci.yml job> / <job>".
-              # prek / prek-ok: the static checks across the repository,
-              # including the lychee link check (pre-commit.yml's gate).
-              - context: "prek / prek-ok"
-              # tests / tests-ok: the umbrella job over the per-project pytest
-              # matrix in tests.yml, so a matrix change needs no
-              # `.asf.yaml` change.
-              - context: "tests / tests-ok"
-              # codeql / codeql-ok: the gate over the CodeQL analyses
-              # (codeql.yml); passes on a confirmed-empty language selection.
-              - context: "codeql / codeql-ok"
+              # ci-ok: the one gate of `ci.yml`, over the reusable workflows
+              # it calls: the static checks across the repository, including
+              # the lychee link check (pre-commit.yml), the per-project pytest
+              # matrix (tests.yml) and the CodeQL analyses (codeql.yml), so a
+              # job or matrix change there needs no `.asf.yaml` change. An
+              # empty pytest or CodeQL selection passes.
+              - context: "ci-ok"
               # skill-size: a pull request growing a SKILL.md or AGENTS.md
               # past its budget; the `skill-size-accepted` label overrides
               # it (skill-size.yml), so the bypass above is never needed.
@@ -214,13 +209,17 @@ github:
     # `main`, in rulesets of their own so `main`'s are left as they are
     # (asfyaml reconciles rulesets by name: a rename would delete one and
     # create another). The patterns match every release line, current and
-    # future. Keep the check list in step with "Require CI on main".
+    # future. Keep the check list in step with "Require CI on main", apart
+    # from `fast-forward-only`, which only these branches need.
     #
     # Every PR against a release branch runs the same workflows as one
     # against `main` (none filters on the base branch), and the backport PRs
     # a workflow opens get them dispatched (`dispatch-pr-ci.yml`), so every
-    # listed check reports. `vX-Y-stable` moves by fast-forwarding to the
-    # head of a promotion PR, which already carries those checks' results.
+    # listed check reports. `vX-Y-test` and `vX-Y-stable` move by
+    # fast-forwarding to the head of a PR (the backport sync PR, the
+    # promotion PR), which already carries those checks' results; the
+    # committer's push bypasses this ruleset, so the fast-forward tool checks
+    # them itself.
     - name: "Require CI on release branches"
       target: branch
       enforcement: active
@@ -240,11 +239,14 @@ github:
             strict_required_status_checks_policy: false
             required_status_checks:
               - context: "zizmor"
-              - context: "prek / prek-ok"
-              - context: "tests / tests-ok"
-              - context: "codeql / codeql-ok"
+              - context: "ci-ok"
               - context: "skill-size"
               - context: "rat"
+              # fast-forward-only: pending for as long as a backport sync or a
+              # promotion PR is open, which holds the merge button on it
+              # (fast-forward-only.yml), and green on every other PR. The
+              # fast-forward itself passes through the bypass above.
+              - context: "fast-forward-only"
     # `main`'s "Branch protection", for both kinds of release branch, minus
     # the pull-request requirements (the next two rulesets): linear history,
     # no deletion and no force push, with no bypass.
@@ -255,13 +257,27 @@ github:
           - "v*-test"
           - "v*-stable"
       required_linear_history: true
-    # `vX-Y-test` takes changes through a PR only, as `main` does: backports
-    # and line-only release preparation. Same review settings as `main`,
-    # including the temporarily disabled approval. Squash is the only
-    # merge method, as `enabled_merge_buttons` above already makes it for
-    # every branch; pinning it here keeps the release lines squash-only
-    # whatever happens to that setting. Raw payload, because the convenience
-    # syntax has no `allowed_merge_methods`.
+    # `vX-Y-test` takes changes through PRs, as `main` does: the backport sync
+    # PR, the occasional label-driven backport PR and line-only release
+    # preparation. Same review settings as `main`, including the temporarily
+    # disabled approval. The backport sync PR is completed by fast-forwarding
+    # the branch to its head (`git-fast-forward-pr`, which refuses unless
+    # every required check is green on that head, since the committer's push
+    # bypasses the required checks); a button merge would rewrite the picked
+    # commits. A pull-request rule rejects every direct push, so committers
+    # (the Write role, as for the stable branches below) may bypass this
+    # rule, and only this one: it sits alone in its ruleset because a bypass
+    # covers every rule of a ruleset, and force pushes and deletion stay
+    # blocked by "Release branch protection". Every bypass is recorded in the
+    # repository's rule insights. By convention the bypass is used only to
+    # fast-forward the branch to a sync PR's head whose required checks are
+    # green (`git-fast-forward-pr`); never push other commits to `vX-Y-test`
+    # directly. Squash is the only merge method, for the
+    # label-driven backport PR, as `enabled_merge_buttons` above already makes
+    # it for every branch; pinning it here keeps the release lines
+    # squash-only whatever happens to that setting. Raw payload, because the
+    # convenience syntax has no `allowed_merge_methods` and names only teams
+    # as bypass actors.
     - name: "Release test branches take pull requests"
       target: branch
       enforcement: active
@@ -270,7 +286,10 @@ github:
           include:
             - "refs/heads/v*-test"
           exclude: []
-      bypass_actors: []
+      bypass_actors:
+        - actor_id: 4
+          actor_type: RepositoryRole
+          bypass_mode: always
       rules:
         - type: pull_request
           parameters:

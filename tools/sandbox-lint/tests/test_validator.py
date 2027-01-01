@@ -746,6 +746,13 @@ def test_invariant_missing_deny_read_root(baseline: dict[str, Any]) -> None:
         "~/.aws/",
         "~/.ssh",
         "~/.netrc",
+        "~/.npmrc",
+        "~/.pypirc",
+        "~/.codex/auth.json",
+        "~/.claude/.credentials.json",
+        "~/.config/goose/secrets.yaml",
+        "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+        "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         "~/.docker/",
         "~/.kube",
         "~/.azure",
@@ -864,6 +871,8 @@ def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], ent
 @pytest.mark.parametrize(
     ("path", "above"),
     [
+        ("~/.gnupg/openpgp-revocs.d", "~/.gnupg"),
+        ("~/.gnupg/secring.gpg", "~/.gnupg"),
         ("~/.config/git/credentials", "~/.config/git"),
         ("~/.local/share/uv/credentials", "~/.local/share/uv"),
         ("~/.cache/huggingface/token", "~/.cache"),
@@ -892,6 +901,8 @@ def test_the_ponymail_session_directory_is_never_readable(baseline: dict[str, An
     settings = copy.deepcopy(baseline)
     settings["sandbox"]["filesystem"]["allowRead"].append("~/.ponymail-mcp/session.json")
     assert any("~/.ponymail-mcp" in e for e in check_invariants(settings))
+    settings["sandbox"]["filesystem"]["allowRead"].append("~/.subversion/auth/svn.simple")
+    assert any("~/.subversion/auth" in e for e in check_invariants(settings))
 
 
 @pytest.mark.parametrize("rule", sorted(HOST_CODE_CACHE_DENY))
@@ -1123,6 +1134,13 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.aws/**)",
         "Read(~/.ssh/**)",
         "Read(~/.netrc)",
+        "Read(~/.npmrc)",
+        "Read(~/.pypirc)",
+        "Read(~/.codex/auth.json)",
+        "Read(~/.claude/.credentials.json)",
+        "Read(~/.config/goose/secrets.yaml)",
+        "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+        "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
         "Edit(~/.config/husky/**)",
         "Edit(~/.local/share/apache-magpie/**)",
         "Edit(~/.claude/plugins/cache/apache-magpie/**)",
@@ -1130,6 +1148,8 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",
+        "Read(~/.gnupg/openpgp-revocs.d/**)",
+        "Read(~/.gnupg/secring.gpg)",
     ],
 )
 def test_invariant_required_deny_entries(baseline: dict[str, Any], required: str) -> None:
@@ -2172,3 +2192,164 @@ def test_each_launcher_needs_the_uv_cache_deny(baseline: dict[str, Any], tool: s
     weakened["permissions"]["deny"].remove(rule)
     [error] = [e for e in check_invariants(weakened) if rule in e and "launcher is configured" in e]
     assert f"~/.claude/magpie/{tool}" in error
+
+
+def test_readable_config_parent_requires_all_config_credential_denies(baseline: dict[str, Any]) -> None:
+    """Opening ~/.config must require denying every credential and host-only path below it."""
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"].append("~/.config")
+    # Denying only the cloud subdirs still leaves gh, apache-magpie root, and host uv.toml readable.
+    fs["denyRead"].extend(["~/.config/gcloud", "~/.config/apache-magpie/cloud"])
+    errors = check_invariants(settings)
+    for path in (
+        "~/.config/gh",
+        "~/.config/apache-magpie",
+        "~/.config/uv/uv.toml",
+        "~/.config/goose/secrets.yaml",
+    ):
+        assert any("denyRead" in e and path in e for e in errors), errors
+    # Denying all of them (apache-magpie covers apache-magpie/cloud too) satisfies the invariant.
+    fs["denyRead"].extend(
+        ["~/.config/gh", "~/.config/apache-magpie", "~/.config/uv/uv.toml", "~/.config/goose/secrets.yaml"]
+    )
+    assert check_invariants(settings) == []
+
+
+def test_host_uv_config_cannot_be_opened_by_allow_read(baseline: dict[str, Any]) -> None:
+    for entry in ("~/.config/uv/uv.toml", "~/.config/uv/*"):
+        settings = copy.deepcopy(baseline)
+        settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+        errors = check_invariants(settings)
+        assert any("~/.config/uv/uv.toml" in e for e in errors), (entry, errors)
+    settings = copy.deepcopy(baseline)
+    fs = settings["sandbox"]["filesystem"]
+    fs["allowRead"].append("~/.config/uv")
+    assert any("denyRead" in e and "~/.config/uv/uv.toml" in e for e in check_invariants(settings))
+    fs["denyRead"].append("~/.config/uv/uv.toml")
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize("ancestor", ["/home", "/home/", "/home/corp", "/home/corp/."])
+def test_allow_read_and_allow_write_reject_ancestors_of_home(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, ancestor: str
+) -> None:
+    monkeypatch.setenv("HOME", "/home/corp/alice")
+    monkeypatch.setenv("USERPROFILE", "/home/corp/alice")
+    read_only = copy.deepcopy(baseline)
+    read_only["sandbox"]["filesystem"]["allowWrite"] = []
+    read_only["sandbox"]["filesystem"]["allowRead"].append(ancestor)
+    read_errors = check_invariants(read_only)
+    assert any("allowRead" in e and "ancestor of '~/'" in e for e in read_errors), read_errors
+
+    writable = copy.deepcopy(baseline)
+    writable["sandbox"]["filesystem"]["allowRead"].append(ancestor)
+    writable["sandbox"]["filesystem"]["allowWrite"].append(ancestor)
+    write_errors = check_invariants(writable)
+    assert any("allowWrite" in e and "ancestor of '~/'" in e for e in write_errors), write_errors
+
+
+@pytest.mark.parametrize("entry", ["/home2", "/home/corporate", "/home/corp/bob"])
+def test_allow_read_keeps_non_ancestor_siblings_of_home(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    monkeypatch.setenv("HOME", "/home/corp/alice")
+    monkeypatch.setenv("USERPROFILE", "/home/corp/alice")
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize(
+    ("home", "rejected"),
+    [
+        ("/home/runner", "/Users"),
+        ("/home/runner", "/Users/"),
+        ("/home/runner", "/Users/."),
+        ("/home/runner", "//Users"),
+        ("/Users/alice", "/home"),
+        ("/Users/alice", "/home/"),
+        ("/Users/alice", "/home/."),
+        ("/Users/alice", "//home"),
+        ("/", "/Users"),
+        ("/", "/home"),
+    ],
+)
+def test_standard_home_parents_are_rejected_regardless_of_host_home(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, home: str, rejected: str
+) -> None:
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+
+    read_only = copy.deepcopy(baseline)
+    read_only["sandbox"]["filesystem"]["allowWrite"] = []
+    read_only["sandbox"]["filesystem"]["allowRead"].append(rejected)
+    read_errors = check_invariants(read_only)
+    assert any("allowRead" in e and "ancestor of '~/'" in e for e in read_errors), read_errors
+
+    writable = copy.deepcopy(baseline)
+    writable["sandbox"]["filesystem"]["allowRead"].append(rejected)
+    writable["sandbox"]["filesystem"]["allowWrite"].append(rejected)
+    write_errors = check_invariants(writable)
+    assert any("allowWrite" in e and "ancestor of '~/'" in e for e in write_errors), write_errors
+
+    extra_dir = copy.deepcopy(baseline)
+    extra_dir["permissions"]["additionalDirectories"] = [rejected]
+    extra_errors = check_invariants(extra_dir)
+    assert any("additionalDirectories" in e and "ancestor of '~/'" in e for e in extra_errors), extra_errors
+
+
+@pytest.mark.parametrize(
+    ("home", "allowed"),
+    [
+        ("/home/runner", "/Users/other"),
+        ("/home/runner", "/Users2"),
+        ("/home/runner", "/home/other"),
+        ("/Users/alice", "/home/other"),
+        ("/Users/alice", "/home2"),
+        ("/Users/alice", "/Users/bob"),
+    ],
+)
+def test_non_ancestor_siblings_under_standard_home_parents_pass(
+    baseline: dict[str, Any], monkeypatch: pytest.MonkeyPatch, home: str, allowed: str
+) -> None:
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+    settings = copy.deepcopy(baseline)
+    settings["sandbox"]["filesystem"]["allowRead"].append(allowed)
+    assert check_invariants(settings) == []
+
+
+@pytest.mark.parametrize("entry", ["~/.freehand", "~/.freehand/auth.json", "~/.free*"])
+def test_freehand_dir_is_forbidden_in_allow_read_and_write(baseline: dict[str, Any], entry: str) -> None:
+    read_settings = copy.deepcopy(baseline)
+    read_settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    assert any("allowRead" in e and "~/.freehand" in e for e in check_invariants(read_settings))
+    write_settings = copy.deepcopy(baseline)
+    write_settings["sandbox"]["filesystem"]["allowRead"].append(entry)
+    write_settings["sandbox"]["filesystem"]["allowWrite"].append(entry)
+    assert any("allowWrite" in e and "~/.freehand" in e for e in check_invariants(write_settings))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "~/.ssh",
+        "~/.ssh/keys",
+        "~/.gnupg",
+        "~/.config/gh",
+        "~/.kube",
+        "~/.docker",
+        "~/.freehand",
+        "~/.ponymail-mcp",
+        "~/.netrc",
+        "~/.git-credentials",
+    ],
+)
+def test_extra_working_directories_must_not_expose_credential_dirs(
+    baseline: dict[str, Any], path: str
+) -> None:
+    settings = copy.deepcopy(baseline)
+    settings["permissions"]["additionalDirectories"] = [path]
+    errors = check_invariants(settings)
+    assert any("additionalDirectories" in e and "credentials" in e for e in errors), errors

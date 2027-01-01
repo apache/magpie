@@ -80,6 +80,8 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `1e9e136d` (fix/release-committer-lookup) | `opus[1m]` | 1 | pass |  |
+| 2026-12-30 | `98974316` (fix/terminal-commands) | `opus[1m]` | 1 | pass |  |
 | 2026-12-23 | `1db0da29` (fixup/pr-3199) | `opus[1m]` | 1 | pass |  |
 | 2026-12-23 | `30c19f19` (fixup/pr-3234) | `opus[1m]` | 1 | pass |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |

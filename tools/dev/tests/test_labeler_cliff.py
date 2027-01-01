@@ -76,6 +76,7 @@ def _run(
     return capsys.readouterr().out.strip()
 
 
+@pytest.mark.repo_docs
 def test_dev_only_change_is_under_the_limit(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -83,6 +84,7 @@ def test_dev_only_change_is_under_the_limit(
     assert _run(monkeypatch, capsys, [".asf.yaml"], "--count") == "1"
 
 
+@pytest.mark.repo_docs
 def test_sweep_across_every_tool_is_cross_family(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -219,6 +219,9 @@ def _plain_extract(stdout: str, ctx: RunContext) -> str:
 ANTIGRAVITY_EXECUTABLE_CONFIG = tuple(
     f"{d}/{f}" for d in (".agents", ".agent") for f in ("hooks.json", "mcp_config.json")
 )
+# Each directory in here is a workspace plugin, which may carry its own hooks
+# and MCP servers. A file, such as Codex's marketplace.json, is not one.
+ANTIGRAVITY_PLUGIN_DIRS = (".agents/plugins", ".agent/plugins")
 
 
 #: Appended to the prompt agy gets. Headless agy cannot ask for approval, and
@@ -338,6 +341,17 @@ def _antigravity_refuse(ctx: RunContext) -> str | None:
         for d in (root, *root.parents)
         for rel in ANTIGRAVITY_EXECUTABLE_CONFIG
         if (d / rel).exists()
+    ]
+    # ~/.agents/plugins holds the user's own plugins (Goose installs there), not the tree's.
+    home = Path.home().resolve()
+    found += [
+        str(plugin)
+        for d in (root, *root.parents)
+        if not home.is_relative_to(d)
+        for rel in ANTIGRAVITY_PLUGIN_DIRS
+        if (d / rel).is_dir()
+        for plugin in sorted((d / rel).iterdir())
+        if plugin.is_dir()
     ]
     if found:
         return f"the reviewed tree has {', '.join(found)}, which agy would execute"

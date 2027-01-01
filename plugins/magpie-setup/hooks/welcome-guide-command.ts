@@ -88,7 +88,7 @@ export async function executeWelcomeGuide(
 
   try {
     const result = await runProcess(
-      ['sh', magpiePython, '-P', '-m', 'setup_preflight.welcome', ...parsed],
+      ['/bin/sh', magpiePython, '-P', '-m', 'setup_preflight.welcome', ...parsed],
       runInit
     );
     if (result.exitCode === 0 && result.stdout) {

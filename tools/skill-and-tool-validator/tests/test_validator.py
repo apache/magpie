@@ -3916,11 +3916,7 @@ class TestValidateCapabilityTaxonomyCoverage:
 
     def test_vocabulary_constants_match_live_taxonomy(self) -> None:
         """SKILL_CAPABILITIES and TOOL_CAPABILITIES must match the live taxonomy doc."""
-        from pathlib import Path
-
-        doc_path = Path("docs/labels-and-capabilities.md")
-        if not doc_path.exists():
-            pytest.skip("labels-and-capabilities.md not found — not in repo root")
+        doc_path = Path(__file__).resolve().parents[3] / "docs" / "labels-and-capabilities.md"
         doc_text = doc_path.read_text(encoding="utf-8")
         skill_vocab, tool_vocab = _parse_capability_vocabulary_tables(doc_text)
         assert set(skill_vocab.keys()) == SKILL_CAPABILITIES, (

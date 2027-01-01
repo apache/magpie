@@ -57,7 +57,8 @@ Register with Claude Code (user scope, so every project sees it), from the
 installed ``magpie-security-tools`` plugin, never from the materialised
 framework copy under ``~/.cache/apache-magpie/framework/``::
 
-    claude mcp add gmail-plaintext -s user -- \\
+    claude mcp add gmail-plaintext -s user \\
+      --env UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" -- \\
         uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" \\
         oauth-draft-mcp
 

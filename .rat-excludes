@@ -21,8 +21,8 @@
 # (.github/workflows/rat.yml). Listed here are files that legitimately
 # carry no licence header: generated artefacts, empty markers, and eval
 # fixtures that intentionally contain non-Apache licence text as test
-# input. Source files carry the full ASF header; Markdown carries an SPDX
-# identifier stamped by tools/dev/add-license-headers.py.
+# input. Source files carry the full ASF header; Markdown and YAML carry an
+# SPDX identifier stamped by tools/dev/add-license-headers.py.
 
 # Generated dependency lock files
 **/*.lock

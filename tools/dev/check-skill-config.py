@@ -68,13 +68,13 @@ END = "<!-- END generated: skill-config -->"
 # One family's docs directory is not named after the family.
 DOCS_DIR_OVERRIDES = {"issue": "issue-management"}
 
-_CONFIG_REF = re.compile(r"<project-config>/([a-z0-9-]+\.md)")
-# `requires_config:` followed by an indented `- name.md` list. The frontmatter
+_CONFIG_REF = re.compile(r"<project-config>/([a-z0-9-]+\.(?:md|toml))")
+# `requires_config:` followed by an indented `- <file>` list. The frontmatter
 # is parsed here rather than with a YAML library for the same reason the skill
 # validator does it by hand: the format is deliberately simple and the checks
 # stay stdlib-only, so they run anywhere without an install.
 _REQUIRES = re.compile(r"^requires_config:[ \t]*\n((?:[ \t]+-[ \t]*\S+[ \t]*\n)+)", re.M)
-_INDEX_ROW = re.compile(r"^\| \[`([a-z0-9.-]+\.md)`\]\([^)]*\) \| (.+?) \|[ \t]*$", re.M)
+_INDEX_ROW = re.compile(r"^\| \[`([a-z0-9.-]+\.(?:md|toml))`\]\([^)]*\) \| (.+?) \|[ \t]*$", re.M)
 # The first H1. Most templates title themselves `TODO: `<Project Name>` — X`;
 # a few just say X. Strip the scaffolding prefix when it is there.
 _TEMPLATE_TITLE = re.compile(r"^# (?:TODO:\s*`<Project Name>`\s*[—-]\s*)?(.+?)[ \t]*$", re.M)
@@ -277,7 +277,7 @@ def splice(body: str, block: str) -> str:
 def check(fix: bool) -> list[str]:
     errors: list[str] = []
     desc = descriptions()
-    templates = {p.name for p in TEMPLATE_DIR.glob("*.md")} - {"README.md"}
+    templates = {p.name for p in TEMPLATE_DIR.iterdir() if p.suffix in (".md", ".toml")} - {"README.md"}
     fams = families()
 
     for family, skills in sorted(fams.items()):

@@ -29,9 +29,11 @@ folds first), the label, and the close last. The runner stops at the first
 failure, so a duplicate is never closed before its content has landed, and a
 stopped batch resumes without repeating a write.
 
-Items 6 and 7 (the CVE JSON and the retraction) are never in the manifest:
-they need the merged body on the tracker, and 7 has its own gate. `after`
-lists them, one entry per kept tracker for item 6.
+Item 7 is in the manifest when it keeps the duplicate's CVE ID for the next
+issue (three tracker writes, before the close); `kept_files` carries the text
+of its files. Item 6 (the CVE JSON), which needs the merged body on the
+tracker, and an item 7 that retracts, which has its own gate, never are:
+`after` lists them, one entry per kept tracker for item 6.
 """
 
 import posixpath
@@ -39,8 +41,9 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from security_management.issue_deduplicate.apply import keep_unused
 from security_management.issue_deduplicate.gate import DUPLICATE
-from security_management.issue_deduplicate.render import labels
+from security_management.issue_deduplicate.render import keeps, labels
 from security_management.shell import w
 
 CALLER = "security-issue-deduplicate"
@@ -149,6 +152,7 @@ def _plan(data: Mapping[str, Any]) -> dict[str, Any]:
     ops: list[dict[str, Any]] = []
     files: list[str] = []
     after: list[dict[str, Any]] = []
+    kept_files: list[dict[str, str]] = []
 
     def write(op: str, *params: str, file: str) -> None:
         files.append(file)
@@ -171,10 +175,23 @@ def _plan(data: Mapping[str, Any]) -> dict[str, Any]:
                 write("rollup-append", drop, dropped_label, file=f"{workspace}/dedupe-{drop}-dropped.md")
             if 4 in items:
                 ops.append({"op": "issue-add-label", "params": [drop, duplicate]})
+            if 7 in items and keeps(merge):
+                if not data.get("tracker"):
+                    raise _Refused(
+                        f"tracker is required to keep the CVE ID of {drop}: the record links to it"
+                    )
+                kept = keep_unused(
+                    {**merge, "tracker": data["tracker"], "platform": data.get("platform")}, workspace
+                )
+                if kept["ok"] is False:
+                    raise _Refused(f"item 7 of {drop}: {kept['refused']}")
+                ops += kept["ops"]
+                kept_files += kept["files"]
+                files += [f["path"] for f in kept["files"]]
+            elif 7 in items:
+                after.append({"item": 7, "keep": keep, "drop": drop})
             if 5 in items:
                 ops.append({"op": "issue-close", "params": [drop, "not planned"]})
-            if 7 in items:
-                after.append({"item": 7, "keep": keep, "drop": drop})
         if any(6 in items for _, items, _ in members):
             after.append({"item": 6, "keep": keep})
 
@@ -191,6 +208,7 @@ def _plan(data: Mapping[str, Any]) -> dict[str, Any]:
         "ok": True,
         "mode": "batch",
         "files": files,
+        "kept_files": kept_files,
         "manifest_path": manifest_path,
         "manifest": {"version": 1, "ops": ops},
         "check": f"{READ} --caller {CALLER} batch-check {w(manifest_path)}",

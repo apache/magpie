@@ -208,11 +208,26 @@ def test_a_split_root_that_resolves_to_a_path_with_a_comma_stays_read_only(tmp_p
 @pytest.mark.parametrize("option", ["bind", "rbind", "RBIND", " rbind", "size=1m,rbind"])
 def test_a_tmpfs_mount_with_a_bind_option_is_refused(ctx: PolicyContext, option: str) -> None:
     for body in (
-        libpod(mounts=[{"type": "tmpfs", "source": "/etc", "destination": "/t", "options": ["rw", option]}]),
+        libpod(mounts=[{"type": "tmpfs", "source": "tmpfs", "destination": "/t", "options": ["rw", option]}]),
         compat(Tmpfs={"/t": option}),
         compat(Mounts=[{"Type": "tmpfs", "Target": "/t", "TmpfsOptions": {"Options": [[option]]}}]),
     ):
         assert_denied(check(body, ctx), "mount-options")
+
+
+@pytest.mark.parametrize("option", ["U", "z", "Z"])
+def test_a_tmpfs_mount_with_a_source_is_refused(ctx: PolicyContext, option: str) -> None:
+    mount = {"type": "tmpfs", "source": "/etc", "destination": "/t", "options": [option]}
+    assert_denied(check(libpod(mounts=[mount]), ctx), "mount-source")
+    assert_denied(
+        check(compat(Mounts=[{"Type": "tmpfs", "Source": "/etc", "Target": "/t"}]), ctx), "mount-source"
+    )
+
+
+@pytest.mark.parametrize("mtype", ["Tmpfs", "TMPFS", "Bind", "Volume"])
+def test_a_libpod_mount_type_is_lowercase(ctx: PolicyContext, mtype: str) -> None:
+    mount = {"type": mtype, "source": "tmpfs", "destination": "/t", "options": ["U"]}
+    assert_denied(check(libpod(mounts=[mount]), ctx), "mount-type")
 
 
 @pytest.mark.parametrize("target", ["/t:rbind", "/t:/d"])

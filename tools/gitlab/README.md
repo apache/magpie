@@ -24,15 +24,18 @@
 
 **Vendor:** GitLab
 
-Read-only client for the GitLab REST API v4.
+Client for the GitLab REST API v4.
 
-This bridge implements a `partial` read-only foundation for repository
-metadata context under `contract:source-control`, issue listing and fetching
-under `contract:tracker`, and merge request discovery, diffs, commits, and
-CI pipeline status under `contract:change-request`.
+This bridge implements a `partial` foundation for repository metadata context
+under `contract:source-control`, issue listing, fetching and writes (`create`,
+`edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
+request discovery, diffs, commits, discussions, and CI pipeline status under
+`contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
-Write operations and issue/MR mutations remain out of scope for this foundation.
+Write operations for issues require explicit `--yes` confirmation and an
+authenticated token; merge request writes and source-control writes remain out
+of scope until follow-up PRs land.
 
 ## Prerequisites
 
@@ -100,8 +103,26 @@ List open issues for a project:
 uv run --project tools/gitlab magpie-gitlab issue list <project>
 ```
 
+List open merge requests that have both the `bug` and `needs review` labels and name `alice` as a reviewer.
+The most recently updated matches come first.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr list <project> \
+  --reviewer alice --labels "bug,needs review" --limit 10
+```
+
+Add `--author bob --age-days 14 --stale-days 7` to find Bob's MRs opened at least two weeks ago and last updated at least a week ago.
+Use `--created-before` or `--updated-before` for fixed cutoffs.
+See [Options and flags](tool.md#options-and-flags) for the accepted values.
+
 Get a merge request diff:
 
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr diff <project> <mr_iid>
+```
+
+List merge request discussions:
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
 ```

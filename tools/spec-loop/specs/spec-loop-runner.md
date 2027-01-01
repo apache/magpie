@@ -52,7 +52,8 @@ and never opens a pull request.
   marker helpers used by the runner and fixture tests.
 - `tools/spec-loop/tests/test_runner_fixtures.sh` — deterministic
   fixture tests for prompt assembly, harness command construction, and
-  `.last-sync` marker helpers; executed by `spec-validate`.
+  `.last-sync` marker helpers; executed by the
+  `spec-loop-runner-fixtures` prek hook when the runner changes.
 - `tools/spec-loop/PROMPT_plan.md` — gap-analysis prompt that rewrites
   `IMPLEMENTATION_PLAN.md`.
 - `tools/spec-loop/PROMPT_build.md` — implementation prompt for exactly
