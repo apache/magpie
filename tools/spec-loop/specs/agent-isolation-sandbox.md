@@ -1135,7 +1135,9 @@ The reference model is four layers, layered:
    sandbox-lint requires both denies, refuses an `allowRead` entry that opens
    the secret keys (an absolute home path read as its `~` spelling), and
    requires the `denyRead` entry below any `allowRead` entry above them (#2757).
-   The same rule covers the credential files inside `~/.config/git/`,
+   The same rule covers gpg's revocation certificates (`~/.gnupg/openpgp-revocs.d`),
+   the secret keyring of gpg before 2.1 (`~/.gnupg/secring.gpg`)
+   and the credential files inside `~/.config/git/`,
    `~/.local/share/uv/` and `~/.cache/`.
    `Edit()` denies keep sandboxed commands out of the caches under `~/.cache/`
    that Corepack, gitstatus and Powerlevel10k load code from.

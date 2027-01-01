@@ -35,6 +35,8 @@ PROTECTED_HOME_DIRS = (
     ".azure",
     # gpg's secret keys; signing goes through gpg-agent, which reads them itself.
     ".gnupg/private-keys-v1.d",
+    # The revocation certificates gpg writes next to each new key.
+    ".gnupg/openpgp-revocs.d",
     # uv's credentials store (`uv auth login`), plain text by default.
     ".local/share/uv/credentials",
     # The PonyMail MCP server's session cookie.
@@ -65,4 +67,6 @@ PROTECTED_HOME_FILES = (
     ".config/goose/secrets.yaml",
     # The host-only uv config, which moves uv's cache outside the sandbox.
     ".config/uv/uv.toml",
+    # The secret keyring of gpg before 2.1, which newer versions leave in place.
+    ".gnupg/secring.gpg",
 )
