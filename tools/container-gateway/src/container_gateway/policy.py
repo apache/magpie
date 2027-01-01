@@ -1497,6 +1497,17 @@ def restart_policy_set(name: Any) -> bool:
     return name not in (None, "", "no")
 
 
+def _startup_check_restarts(config: Any) -> bool:
+    """Whether podman's startup health check restarts the container: it does once
+    ``Retries`` attempts failed, and never with 0, the default."""
+    if config is None:
+        return False
+    if not isinstance(config, dict):
+        return True
+    # The daemon matches member names in any case.
+    return any(v not in (None, 0) for k, v in config.items() if str(k).casefold() == "retries")
+
+
 def restarts_itself(host: dict[str, Any]) -> bool:
     """Whether a create or update asks the daemon to restart the container, in either API's fields."""
     policy = host.get("RestartPolicy")
@@ -1509,6 +1520,7 @@ def restarts_itself(host: dict[str, Any]) -> bool:
     return (
         restart_policy_set(host.get("restart_policy"))
         or host.get("health_check_on_failure_action") not in _HEALTH_ACTIONS_WITHOUT_RESTART
+        or _startup_check_restarts(host.get("startupHealthConfig"))
     )
 
 
