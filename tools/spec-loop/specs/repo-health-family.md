@@ -119,6 +119,7 @@ grouped, prioritised report → wait for confirmation before any write.
   Only when that operation is unavailable (unknown, or not granted) does it hand over a `gh issue comment` command for the maintainer's own terminal; never after a no, and never after the operation refuses the issue or the body.
   A confirmed branch whose files were not read leaves H-WF-02 and H-ASF-06 UNKNOWN, so no comment is drafted;
   the report replaces the recorded branch list only when the selection says the branches were confirmed in that run (`release_branches_confirmed`).
+  `plan` lists a branch whose name is not a plain ref under `unreadable` only, so the skill never puts such a name into a command.
   `plan` says `settled: false` when a `branch-heads` read failed or is not granted (`--not-granted`, one line naming the grant), carries the earlier branches it could not verify under `unverified`, and the skill passes `--branches-confirmed` only on a settled plan, so a failed read never erases the recorded list.
   Under `asf` the default branch's workflow files are read from upstream too, and `repo-hardening-check-files --default-branch <name> --branch-root <name>=<dir>` makes H-ASF-06 judge that copy (every other check reads the checkout);
   without it H-ASF-06 judges the checkout and drafts no comment.
