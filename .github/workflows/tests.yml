@@ -264,8 +264,8 @@ jobs:
   packaged-tools:
     name: packaged tools start
     # A called workflow sees the caller's event, so `ci-runner:no-slim` on the
-    # pull request moves this job to `ubuntu-24.04` (`ci.yml`).
-    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-24.04' || 'ubuntu-slim' }}
+    # pull request moves this job to `ubuntu-latest` (`ci.yml`).
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-runner:no-slim') && 'ubuntu-latest' || 'ubuntu-slim' }}
     permissions:
       # `actions: read`: the stash restore lists this repository's artifacts.
       actions: read
