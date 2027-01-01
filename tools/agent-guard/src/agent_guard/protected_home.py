@@ -63,6 +63,9 @@ PROTECTED_HOME_FILES = (
     ".claude/.credentials.json",
     # Goose's provider keys.
     ".config/goose/secrets.yaml",
+    # Antigravity's sign-in on Linux without a keyring.
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     # The host-only uv config, which moves uv's cache outside the sandbox.
     ".config/uv/uv.toml",
 )

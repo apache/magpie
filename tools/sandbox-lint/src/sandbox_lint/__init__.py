@@ -110,6 +110,8 @@ FORBIDDEN_ALLOW_READ = {
     "~/.codex/auth.json",
     "~/.claude/.credentials.json",
     "~/.config/goose/secrets.yaml",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+    "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     "~/.git-credentials",
     # The PonyMail MCP server's session cookie.
     "~/.ponymail-mcp",
@@ -314,6 +316,8 @@ REQUIRED_PERMISSIONS_DENY = {
     "Read(~/.codex/auth.json)",
     "Read(~/.claude/.credentials.json)",
     "Read(~/.config/goose/secrets.yaml)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+    "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
     # They sit under the `~/.cache/` write grant, so writes need a deny too.
     "Edit(~/.cache/huggingface/token)",
     "Edit(~/.cache/huggingface/stored_tokens)",
