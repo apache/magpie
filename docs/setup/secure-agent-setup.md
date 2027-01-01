@@ -4402,17 +4402,23 @@ Then walk through:
    in `<magpie>`. Ask whether I want it as the default `claude`
    (alias) or on-demand only. Do not edit my shell rc yourself.
 
-4. **User-scope hook scripts.** `mkdir -p ~/.claude/scripts`,
-   then copy
-   `<magpie>/tools/agent-isolation/sandbox-bypass-warn.sh`
-   and
-   `<magpie>/tools/agent-isolation/sandbox-status-line.sh`
-   into `~/.claude/scripts/` and `chmod +x` them.
+4. **User-scope hook scripts.** These run outside the sandbox, so
+   they never come from a working checkout: no `cp` from `<magpie>`
+   and no symlink into it, here or in steps 7 and 8. Print, for me to
+   run in my own terminal, `mkdir -p ~/.claude/scripts` and one
+   `install -m 0755 ~/.claude/magpie/security-tools/agent-isolation/<script> ~/.claude/scripts/<script>`
+   each for `sandbox-bypass-warn.sh`, `sandbox-error-hint.sh` and
+   `sandbox-status-line.sh`.
+   If that plugin directory is missing, print the `git clone` and
+   `verified-copy.sh` commands of
+   [Installing the scripts from a checkout](#installing-the-scripts-from-a-checkout)
+   instead, with each script's name in both paths.
 
 5. **User-scope `~/.claude/settings.json` wiring.** Read the
    file if it exists. Add the `PreToolUse` `Bash` matcher wired
-   to `sandbox-bypass-warn.sh` and the `statusLine` command set
-   to `sandbox-status-line.sh`. If either key exists already
+   to `sandbox-bypass-warn.sh`, the `PostToolUse` `Bash` matcher
+   wired to `sandbox-error-hint.sh` and the `statusLine` command
+   set to `sandbox-status-line.sh`. If any of these keys exists already
    (e.g. I have other PreToolUse hooks for unrelated work),
    surface the merge diff and ask me to approve before writing.
    Do **not** add `permissions.additionalDirectories` here: its
@@ -4438,9 +4444,8 @@ Then walk through:
 7. **(Optional) Waiting-for-input terminal tint.** Ask me whether
    I want the terminal background to tint while Claude is waiting
    on me (a pure quality-of-life signal, no security effect).
-   **Default no.** Only if I say yes: copy
-   `<magpie>/tools/agent-isolation/claude-term-bg.sh`
-   into `~/.claude/scripts/` and `chmod +x` it, then add six
+   **Default no.** Only if I say yes: print the command that
+   installs `claude-term-bg.sh`, as in step 4, then add six
    hooks to `~/.claude/settings.json`, merging into any existing
    arrays on those events — `Stop` → `claude-term-bg.sh stop`
    (heuristic tint on a question/request, calm on a completion);
@@ -4464,10 +4469,10 @@ Then walk through:
    `ykman openpgp keys set-touch aut off` if `aut` carries a
    policy, so fetches, pulls and pushes stop asking for a touch
    (they ask for the admin PIN — never run them yourself, and
-   never propose `fixed`). Then copy
-   `<magpie>/tools/agent-isolation/gpg-touch-overlay.sh` and both
-   `gpg-touch-overlay-window*.py` into `~/.claude/scripts/`,
-   `chmod +x` them, add the `PreToolUse` / `PostToolUse` `Bash`
+   never propose `fixed`). Then print the commands that install
+   `gpg-touch-overlay.sh`, `gpg-touch-overlay-window.py`,
+   `gpg-touch-overlay-window-macos.py` and
+   `gpg-touch-overlay-describe.py`, as in step 4, add the `PreToolUse` / `PostToolUse` `Bash`
    hooks running `gpg-touch-overlay.sh arm` / `disarm` (merge
    diff and ask, as in step 5), symlink `gpg-touch-wrap-ssh-keygen`
    (or `gpg-touch-wrap-gpg`) to the script beside it and hand me
