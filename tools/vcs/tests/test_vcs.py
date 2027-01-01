@@ -768,6 +768,33 @@ def test_fossil_log_cli(
     assert [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()] == subjects
 
 
+@fossil_required
+def test_fossil_log_since_is_not_cut_at_the_default_limit(
+    fossil_checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `fossil timeline` prints 20 lines unless told otherwise.
+    for minute in range(20):
+        date = f"2024-01-02T13:{minute:02d}:00Z"
+        subprocess.run(
+            [
+                "fossil",
+                "commit",
+                "--allow-empty",
+                "--no-warnings",
+                "--date-override",
+                date,
+                "-m",
+                f"extra-{minute}",
+            ],
+            cwd=fossil_checkout,
+            check=True,
+            capture_output=True,
+        )
+    assert main(["-C", str(fossil_checkout), "log", "--since", "2024-01-02T00:00:00Z"]) == 0
+    subjects = [line.rsplit(" ", 1)[-1] for line in capsys.readouterr().out.splitlines()]
+    assert subjects == [*(f"extra-{minute}" for minute in reversed(range(20))), "latest", "middle", "first"]
+
+
 def test_fossil_log_rejects_unsupported_filters(tmp_path: Path) -> None:
     backend = FossilBackend(tmp_path)
     with pytest.raises(VCSError, match="needs an ISO 8601 date"):

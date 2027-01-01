@@ -680,15 +680,14 @@ trustworthy as it grows.
   the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
   the cgroup CPU quota).
 - **A pull request label picks the prek and pytest runner.**
-  `ubuntu-24.04` by default (`ubuntu-latest` is Ubuntu 26.04, whose fossil the
-  `vcs` tests do not pass yet); a `ci-runner:<label>` label naming one of the
+  `ubuntu-latest` by default; a `ci-runner:<label>` label naming one of the
   GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, `ubuntu-latest`,
   the pinned Ubuntu versions and their `-arm` twins) runs both on that runner instead, from the
   next push. The `runs-on` expression yields only those literals, the first
   listed label wins, `ci-runner:no-slim` overrides `ci-runner:ubuntu-slim` and
   moves every other job of the run that defaults to `ubuntu-slim` off it
-  (`ci-ok` and the packaged-tools check to `ubuntu-24.04`, the CodeQL Actions
-  analysis to `ubuntu-latest`); the first job, `changes` ("Determine build
+  (the packaged-tools check and the CodeQL Actions analysis, to
+  `ubuntu-latest`); `ci-ok` always runs on `ubuntu-latest`; the first job, `changes` ("Determine build
   params"), runs on the picked runner too, and the downloads pinned by SHA-256 (Jujutsu, lychee)
   carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
