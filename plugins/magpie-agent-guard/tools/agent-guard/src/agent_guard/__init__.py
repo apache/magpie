@@ -116,7 +116,7 @@ import time
 import tomllib
 from collections.abc import Callable, Collection, Generator
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Literal, NamedTuple, TextIO
 
 # Run as a lone file — the pre-plugin ``~/.claude/scripts/agent-guard.py`` — the
 # sibling imports below cannot resolve. Block with the way out rather than die on
@@ -1238,8 +1238,10 @@ def _is_data_sink(intro: str, previous: str | None) -> bool:
 
 
 def _strip_heredoc_bodies(command: str) -> str:
-    """``command`` with each heredoc's body and closing delimiter line removed,
-    so text that is only fed to a command's stdin is not read as shell syntax.
+    """``command`` with each heredoc's operator, body and closing delimiter line
+    removed, so text that is only fed to a command's stdin is not read as shell
+    syntax. The operator goes too: left behind, it would open a heredoc that
+    never closes and take the commands after it as its body.
 
     ``command`` comes back unchanged when a heredoc is never closed, when a
     ``<<`` cannot be placed (see :func:`_heredocs_opened`), when a line
@@ -1290,11 +1292,11 @@ def _strip_heredoc_bodies(command: str) -> str:
             # starts after the logical line ends; this reader follows neither
             return command
         previous = out[-1] if out else None
-        out.append(line)
         opened = _heredocs_opened(line, quote)
         if opened is None:
             return command
         pending, quote, rest = opened
+        out.append(rest)
         sink = _is_data_sink(rest, previous)
     if pending:
         return command
@@ -8405,6 +8407,14 @@ def vetted_ops_ask(command: str, home: str | None = None, extra_roots: Collectio
                 "is what you expect to run."
             )
     return None
+
+
+def write_reason(stream: TextIO, reason: str) -> None:
+    """Write a deny ``reason`` and a newline to ``stream``, escaping what its
+    encoding cannot hold. A reason quotes the command, which may hold a byte
+    that is not text; the write must not fail and lose the deny."""
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    stream.write(reason.encode(encoding, "backslashreplace").decode(encoding) + "\n")
 
 
 class Verdict(NamedTuple):
