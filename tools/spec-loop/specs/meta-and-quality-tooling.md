@@ -670,6 +670,9 @@ trustworthy as it grows.
   On a multi-core runner every picked member runs in one job (`--single-job`);
   on `ubuntu-slim` up to six picked members get one job each, named after the
   member, and more are split into at most eight jobs balanced by test size.
+  A job installs the programs its members' tests drive and the runner image
+  lacks (Subversion, Fossil, Mercurial, zsh, and pinned builds of Jujutsu and
+  Codex), since those tests skip where the program is missing.
   Before each member's tests the job syncs the environment exactly to that
   member's packages and the root dev group (`uv sync --package`), removing
   the other members', so an undeclared sibling import fails even when many
