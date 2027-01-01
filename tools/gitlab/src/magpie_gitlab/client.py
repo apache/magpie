@@ -93,8 +93,31 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, resolved_dest)
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect on write requests so a POST cannot silently become a GET."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        resolved_dest = urllib.parse.urljoin(req.full_url, newurl)
+        raise GitLabError(
+            f"Redirect refused for {req.get_method()} request (HTTP {code}): Location={resolved_dest}"
+        )
+
+
 def _build_opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(_SafeRedirectHandler)
+
+
+def _build_write_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirectHandler)
 
 
 # ---------------------------------------------------------------------------
@@ -207,16 +230,66 @@ def get_json(url: str, config: GitLabConfig) -> Any:
         raise GitLabError(f"Request failed: {exc}") from exc
 
 
-def get_paged_json(
+def require_confirmation(confirmed: bool, action: str) -> None:
+    """Fail closed unless the caller explicitly confirmed a mutating operation."""
+    if not confirmed:
+        raise GitLabError(
+            f"Refusing to {action} without explicit confirmation. Re-run with --yes after reviewing."
+        )
+
+
+def _write_json(
+    method: str,
+    url: str,
+    config: GitLabConfig,
+    payload: dict[str, Any],
+) -> Any:
+    """Send an authenticated JSON write request (POST/PUT) using safe redirect handling."""
+    if not config.token:
+        raise GitLabError(
+            f"Refusing to send {method} request without authentication: set GITLAB_TOKEN or CI_JOB_TOKEN"
+        )
+    validate_instance_url(url)
+    headers = _auth_headers(config)
+    headers["Content-Type"] = "application/json"
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = _build_write_opener()
+    try:
+        with opener.open(request, timeout=DEFAULT_TIMEOUT_SECONDS) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raise GitLabError(f"HTTP {exc.code}: {exc.reason}") from exc
+    except GitLabError:
+        raise
+    except Exception as exc:
+        raise GitLabError(f"Request failed: {exc}") from exc
+
+
+def post_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
+    """Send an authenticated JSON POST request."""
+    return _write_json("POST", url, config, payload)
+
+
+def put_json(url: str, config: GitLabConfig, payload: dict[str, Any]) -> Any:
+    """Send an authenticated JSON PUT request."""
+    return _write_json("PUT", url, config, payload)
+
+
+def fetch_paged_json(
     url: str,
     config: GitLabConfig,
     limit: int | None = None,
     max_pages: int | None = DEFAULT_MAX_PAGES,
-) -> list[Any]:
-    """Fetch a paginated JSON collection, following ``X-Next-Page`` up to ``limit`` or ``max_pages``."""
+    *,
+    warn_on_truncate: bool = True,
+) -> tuple[list[Any], bool]:
+    """Fetch a paginated JSON collection and report whether more pages remained at the cap."""
     validate_instance_url(url)
     headers = _auth_headers(config)
     items: list[Any] = []
+    truncated = False
     separator = "&" if "?" in url else "?"
     current_url: str | None = f"{url}{separator}per_page=100" if "per_page=" not in url else url
     pages_fetched = 0
@@ -231,7 +304,7 @@ def get_paged_json(
                     items.extend(data)
                 else:
                     if not items:
-                        return [data]
+                        return [data], False
                     raise GitLabError("Unexpected non-list response during pagination")
 
                 pages_fetched += 1
@@ -240,14 +313,17 @@ def get_paged_json(
 
                 if limit is not None and len(items) >= limit:
                     items = items[:limit]
+                    truncated = has_more
                     break
 
                 if limit is None and max_pages is not None and pages_fetched >= max_pages:
                     if has_more:
-                        print(
-                            f"[magpie-gitlab] Note: Results capped at {len(items)} items ({pages_fetched} pages); use --limit to fetch more.",
-                            file=sys.stderr,
-                        )
+                        truncated = True
+                        if warn_on_truncate:
+                            print(
+                                f"[magpie-gitlab] Note: Results capped at {len(items)} items ({pages_fetched} pages); use --limit to fetch more.",
+                                file=sys.stderr,
+                            )
                     break
 
                 if not data:
@@ -268,6 +344,17 @@ def get_paged_json(
         except Exception as exc:
             raise GitLabError(f"Request failed: {exc}") from exc
 
+    return items, truncated
+
+
+def get_paged_json(
+    url: str,
+    config: GitLabConfig,
+    limit: int | None = None,
+    max_pages: int | None = DEFAULT_MAX_PAGES,
+) -> list[Any]:
+    """Fetch a paginated JSON collection, following ``X-Next-Page`` up to ``limit`` or ``max_pages``."""
+    items, _ = fetch_paged_json(url, config, limit=limit, max_pages=max_pages)
     return items
 
 

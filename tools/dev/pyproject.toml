@@ -48,7 +48,7 @@ dependencies = [
   # Pinned exactly, unlike the rest: ty is pre-1.0 (0.0.x) and a release can
   # add a rule or change what one reports, so an unpinned bump would fail
   # unrelated pull requests. Raise it deliberately, with the fixes it needs.
-  "ty==1.4.0",
+  "ty==1.5.0",
 ]
 
 # Built as a metadata-only wheel: this project ships no importable module (the
@@ -77,16 +77,17 @@ ignore = [
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
+markers = [
+  "repo_docs: reads the repository's Markdown; the `dev-doc-tests` hook runs these on any .md change",
+]
 
 [tool.magpie.checks]
 # Repository files consumed by this member's tests (paths are repo-relative).
+# A test that reads the repository's docs or skills is marked `repo_docs`
+# instead, and the `dev-doc-tests` prek hook runs those alone on any `.md`
+# change; a wide pattern here would run the whole suite on every docs edit.
 reads = [
   ".pre-commit-config.yaml",
-  "docs/**/*.md",
-  "plugins/*/skills/**/*.md",
-  "plugins/magpie-setup/templates/*.md",
+  "plugins/magpie-setup/skills/setup/setup_preflight/**/*.md",
   "tools/agent-isolation/shipped-hashes.json",
-  "skills/**/*.md",
-  "tools/*/README.md",
-  "tools/dev/**/*.md",
 ]

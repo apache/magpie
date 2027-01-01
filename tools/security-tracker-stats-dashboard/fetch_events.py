@@ -25,7 +25,7 @@ import json
 import os
 import subprocess
 
-from private_files import cache_root, private_dir, write_text
+from private_files import cache_root, private_dir, read_json, write_text
 
 ROOT = cache_root()
 REPO = os.environ.get("TRACKER_STATS_REPO", "airflow-s/airflow-s")
@@ -33,8 +33,7 @@ EVENTS_DIR = f"{ROOT}/events"
 
 private_dir(ROOT)
 
-with open(f"{ROOT}/issues.json") as f:
-    issues = json.load(f)
+issues = read_json(f"{ROOT}/issues.json")
 
 numbers = [i["number"] for i in issues]
 

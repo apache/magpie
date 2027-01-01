@@ -32,7 +32,7 @@ import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from private_files import cache_root, private_dir, write_text
+from private_files import cache_root, private_dir, read_json, read_numbered, write_text
 
 EXTRA_FIELDS = ("body", "closedByPullRequestsReferences")
 
@@ -92,14 +92,12 @@ def main():
     repo = os.environ.get("TRACKER_STATS_REPO", "airflow-s/airflow-s")
     out = f"{root}/issue_extra.json"
 
-    with open(f"{root}/issues.json") as f:
-        issues = json.load(f)
+    issues = read_json(f"{root}/issues.json")
 
     # Resume support
     cache = {}
-    if os.path.exists(out):
-        with open(out) as f:
-            cache = json.load(f)
+    if os.path.lexists(out):
+        cache = read_numbered(out)
         print(f"resume: {len(cache)} cached")
 
     todo = build_extra(issues, cache)

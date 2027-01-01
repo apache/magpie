@@ -73,10 +73,15 @@ def _block_pythonpath(cwd: Path, home: Path) -> str:
         pytest.skip("needs uv")
     base = Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
     realpath = shutil.which("realpath") or "/bin/realpath"
-    links = (("magpie-python", LAUNCHER), ("uv", Path(uv)), ("realpath", Path(realpath)), (base.name, base))
-    for name, target in links:
-        if not (bin_dir / name).exists():
-            (bin_dir / name).symlink_to(target)
+    if not (bin_dir / "realpath").exists():
+        (bin_dir / "realpath").symlink_to(realpath)
+    # The launcher uses no uv or Python linked into a temporary directory, so it gets the real ones'.
+    launcher = bin_dir / "magpie-python"
+    launcher.write_text(
+        f'#!/bin/sh\nPATH="$PATH:{Path(uv).resolve().parent}:{base.parent}" exec /bin/sh "{LAUNCHER}" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
     done = subprocess.run(
         ["/bin/sh", "-c", f'{assignment}; printf %s "$PYTHONPATH"'],
         cwd=cwd,

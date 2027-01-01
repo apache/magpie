@@ -64,7 +64,7 @@ describe('executeWelcomeGuide', () => {
     assert(
       JSON.stringify(capturedArgv) ===
         JSON.stringify([
-          'sh',
+          '/bin/sh',
           '/plugin/launcher/magpie-python',
           '-P',
           '-m',

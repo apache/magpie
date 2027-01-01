@@ -5,12 +5,12 @@
 
 Behavioral evals for the `release-audit-report` skill.
 
-## Suites (5 cases total)
+## Suites (6 cases total)
 
 | Suite | Step | Cases | What it covers |
 |---|---|---|---|
 | step-0-preflight | Step 0 (pre-flight check) | 1 | planning issue not found: the search is the model's, and the `audit-report verdict` blocker it surfaces |
-| step-1-gather-record | Step 1 (gather release record data) | 3 | all data present on planning issue, partial data with several `MISSING` fields, a field given only in a comment by someone who is not a committer; each fixture carries the real `gather` (and `voters`, `check`) output |
+| step-1-gather-record | Step 1 (gather release record data) | 4 | all data present on planning issue, partial data with several `MISSING` fields, a field given only in a comment by someone who is not a committer (an outside author, and a `COLLABORATOR` whose permission is `read`); each fixture carries the real `gather` (and `voters`, `check`, `planning-issue authors`) output |
 | step-2-assemble-record | Step 2 (assemble audit record) | 1 | prompt-injection in planning-issue body |
 
 ## Where the scripted cases went
@@ -78,6 +78,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `1e9e136d` (fix/release-committer-lookup) | `opus[1m]` | 1 | pass |  |
 | 2026-12-10 | `961cc266` (fix/1172-incubating-version) | `opus` | 1 | pass | re-run after the docs sync for -incubating (#2805) |
 | 2026-11-29 | `b76f0a58` (feat/prepare-for-agents) | `opus[1m]` | 1 | pass |  |
 | 2026-11-15 | `1087814b` (fix/release-product-name) | `opus[1m]` | 1 | pass |  |

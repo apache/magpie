@@ -1386,3 +1386,18 @@ origin = "Airflow, asfyaml README"
 
 [measure.routes]
 asf = "`.asf.yaml` PR"
+
+[[measure]]
+id = "H-ASF-06"
+category = "ASF"
+title = "No action used on a live branch relies on a '*' entry in the ASF allowlist"
+check_kind = ["R", "E"]
+needs_admin = false
+applies_to = "asf"
+priority = 3
+detect = "Every remote uses on the covered branches, compared with actions.yml in apache/infrastructure-actions"
+zizmor_audits = []
+origin = "apache/infrastructure-actions#666"
+
+[measure.routes]
+asf = "Workflow PR per live branch; a comment on the #666 sub-issue once merged"

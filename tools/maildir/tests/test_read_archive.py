@@ -206,6 +206,21 @@ def test_a_comment_beside_the_referenced_id_is_not_an_ancestor(tmp_path):
     assert len(threads["<root@example.org>"]) == 2
 
 
+@pytest.mark.parametrize("field", ["Message-ID", "In-Reply-To", "References"])
+def test_thread_roots_keep_distinct_raw_utf8_ids(field):
+    # These IDs have the same byte length. Replacing each non-ASCII byte
+    # with U+FFFD would merge two unrelated conversations.
+    messages = []
+    for i, name in enumerate(("报告", "回信")):
+        headers = f"{field}: <{name}@example.org>"
+        if field != "Message-ID":
+            headers = f"Message-ID: <reply-{i}@example.org>\r\n{headers}"
+        raw = f"{headers}\r\n\r\nsame body".encode()
+        messages.append((str(i), email.message_from_bytes(raw)))
+
+    assert set(group_threads(messages)) == {"<报告@example.org>", "<回信@example.org>"}
+
+
 def test_list_recent_threads_keeps_a_thread_whole_when_its_reply_is_recent(tmp_path):
     """The old opening report stays visible while the thread is active."""
     archive = _write_mbox(

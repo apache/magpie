@@ -35,6 +35,8 @@ import pytest
 from vetted_ops import cli, git_ops
 from vetted_ops import ops as ops_mod
 
+pytestmark = pytest.mark.repo_docs
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 README = REPO_ROOT / "tools" / "vetted-ops" / "README.md"
 OWN_POLICY = REPO_ROOT / ".apache-magpie-overrides" / "tools" / "vetted-ops" / "config.toml"
@@ -52,6 +54,20 @@ NOT_NEEDED: dict[str, set[str]] = {
     "release-prepare": DRAFT_PR_FLOW,
     # Opens a ready pull request the user confirmed, and labels nothing.
     "repo-hardening-apply": {"pr-add-label"},
+    # Picks with git-backport-pick, never git-cherry-pick; a rebuild starts again
+    # from the line's tip, so it never rebases or switches; it uses one worktree;
+    # and it opens its PR against the vX-Y-test branch in the browser
+    # (gh pr create --web), which git-pr-create cannot target, and labels nothing.
+    "release-backport-sync": {
+        "git-cherry-pick",
+        "git-pr-create",
+        "git-rebase",
+        "git-switch",
+        "git-switch-create",
+        "git-worktree-remove-batch",
+        "git-worktree-sync",
+        "pr-add-label",
+    },
 }
 
 

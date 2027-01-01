@@ -62,7 +62,7 @@ Run the scripts from the installed `magpie-security-tools` plugin:
 `~/.claude/magpie/security-tools` is the link its `SessionStart` hook keeps pointed at the plugin's own `tools/`.
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
   --thread-id <gmail-threadId> \
   --to reporter@example.com \
   --cc security@<project>.apache.org \
@@ -76,26 +76,26 @@ The subject and the body are read from files, so text from a message never goes 
 These scripts hold the Gmail token and run outside the sandbox, so never run them from `<framework>`:
 on a marketplace install that is the copy under `~/.cache/apache-magpie/framework/`, and on a pinned install a folder of the project, and sandboxed commands can write both.
 Without the plugin the link does not exist.
-Then run `uv run --project <checkout>/tools/gmail/oauth-draft oauth-draft-create ...` yourself, in your own terminal,
+Then run `UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uv run --project <checkout>/tools/gmail/oauth-draft oauth-draft-create ...` yourself, in your own terminal,
 with `<checkout>` a clone of the framework that no agent session can write.
 
 The other two scripts follow the same shape:
 
 ```bash
 # Bulk mark-as-read (dry-run by default; add --execute to actually modify)
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
   --query 'label:apache-security in:spam is:unread'
 
 # Add --execute after reviewing the dry-run output
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
   --query 'label:apache-security in:spam is:unread' --execute
 
 # Resolve the root Message-ID of one or more threads (TSV, or --json)
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-message-id \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-message-id \
   19e9d09a31ff6bdd 19dda947a5d6ca88
 
 # Save one message (by Gmail message id) to a file, body never printed
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-fetch-message \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-fetch-message \
   19e9d09a31ff6bdd --out <scratch>/scan.eml
 ```
 
@@ -132,7 +132,7 @@ for `security@<project>.apache.org` triage.
    the other two scripts expect:
 
    ```bash
-   uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-setup \
+   UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-setup \
      /path/to/client_secrets.json
    ```
 
@@ -152,7 +152,7 @@ for `security@<project>.apache.org` triage.
 4. **Smoke-test** by running a dry-run thread search:
 
    ```bash
-   uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
+   UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-mark-read \
      --query 'in:inbox is:unread' --max 3
    ```
 
@@ -189,7 +189,7 @@ LDAP-only list subscription, a different account), there is no
 for example from the PonyMail archive (`mcp__ponymail__get_email`):
 
 ```bash
-uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
+UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" uvx --from ~/.claude/magpie/security-tools/gmail/oauth-draft oauth-draft-create \
   --in-reply-to '<report-message-id@example.org>' \
   --references '<root@example.org> <report-message-id@example.org>' \
   --to reporter@example.com \
@@ -239,7 +239,8 @@ stdlib-only console scripts stay lightweight). Register the server once,
 at user scope, so every project sees it:
 
 ```bash
-claude mcp add gmail-plaintext -s user -- \
+claude mcp add gmail-plaintext -s user \
+  --env UV_CACHE_DIR="$HOME/.local/share/apache-magpie/oauth-draft/uv-cache" -- \
   uvx --from "$HOME/.claude/magpie/security-tools/gmail/oauth-draft[mcp]" oauth-draft-mcp
 ```
 
@@ -247,6 +248,7 @@ This runs the server from the installed `magpie-security-tools` plugin
 (`~/.claude/magpie/security-tools` is the link its `SessionStart` hook
 keeps pointed at the plugin's own `tools/`), never from the materialised
 framework copy under `~/.cache/apache-magpie/framework/`.
+`UV_CACHE_DIR` keeps the server's packages in a directory that sandboxed commands cannot write; uv creates it at the first start.
 Keep the quotes: `[mcp]` unquoted is a glob in zsh.
 
 That makes the tools available to agents under the

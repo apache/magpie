@@ -35,7 +35,7 @@
   <circle cx="44" cy="17" r="6" fill="#3f4448"/>
   <circle cx="66" cy="17" r="6" fill="#3f4448"/>
   <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" xml:space="preserve">
-    <text x="26" y="80" fill="#8abeb7" opacity="0">&gt; /plugin marketplace add apache/magpie<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0000;0.0010;1" dur="10.2s" repeatCount="indefinite"/></text>
+    <text x="26" y="80" fill="#8abeb7" opacity="0">&gt; /plugin marketplace add apache/magpie@stable<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0000;0.0010;1" dur="10.2s" repeatCount="indefinite"/></text>
     <text x="26" y="128" fill="#7f9f7f" opacity="0">  ✓ apache-magpie added<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0373;0.0383;1" dur="10.2s" repeatCount="indefinite"/></text>
     <text x="26" y="176" fill="#8abeb7" opacity="0">&gt; /plugin install magpie-setup@apache-magpie<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.0747;0.0757;1" dur="10.2s" repeatCount="indefinite"/></text>
     <text x="26" y="200" fill="#7f9f7f" opacity="0">  ✓ magpie-setup          install this one first - nothing<animate attributeName="opacity" values="0;0;1;1" keyTimes="0;0.1120;0.1130;1" dur="10.2s" repeatCount="indefinite"/></text>

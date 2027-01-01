@@ -26,8 +26,25 @@ def list_mrs(
     config: GitLabConfig,
     state: str = "opened",
     limit: int | None = None,
+    *,
+    author: str | None = None,
+    labels: str | None = None,
+    reviewer: str | None = None,
+    created_before: str | None = None,
+    updated_before: str | None = None,
 ) -> list[Any]:
-    query = urllib.parse.urlencode({"state": state})
+    """List matching MRs by most recent update, with comma-separated labels and inclusive ISO 8601 cutoffs."""
+    params = {
+        "state": state,
+        "order_by": "updated_at",
+        "sort": "desc",
+        "author_username": author,
+        "labels": labels,
+        "reviewer_username": reviewer,
+        "created_before": created_before,
+        "updated_before": updated_before,
+    }
+    query = urllib.parse.urlencode({key: value for key, value in params.items() if value is not None})
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests?{query}"
     return get_paged_json(url, config, limit=limit)
 
@@ -55,4 +72,17 @@ def get_mr_commits(
     limit: int | None = None,
 ) -> list[Any]:
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests/{quote_path(str(mr_iid))}/commits"
+    return get_paged_json(url, config, limit=limit)
+
+
+def get_mr_discussions(
+    project: str,
+    mr_iid: int | str,
+    config: GitLabConfig,
+    limit: int | None = None,
+) -> list[Any]:
+    url = (
+        f"{config.instance_url}/api/v4/projects/{quote_path(project)}"
+        f"/merge_requests/{quote_path(str(mr_iid))}/discussions"
+    )
     return get_paged_json(url, config, limit=limit)

@@ -74,7 +74,7 @@ The last two columns are what vetted-ops runs on a non-GitHub tracker.
 | `gh issue edit <N> --add-assignee U` | `issue-add-assignee N U` | `edit N --add-assignee U` |
 | `gh issue edit <N> --remove-assignee U` | `issue-remove-assignee N U` | `edit N --remove-assignee U` |
 | `gh issue edit <N> --body-file F` | `issue-edit-body N F` | `edit N --body-file -` |
-| `gh issue edit <N> --title T` | `issue-edit-title N "<title>"` | `edit N --title "<title>"` |
+| `gh api -X PATCH repos/<tracker>/issues/<N> -F title=@…` | `issue-edit-title N "<title>"` | `edit N --title "<title>"` |
 | `gh issue comment <N> --body-file F` | `issue-comment N F` | `comment N --body-file -` |
 | `gh issue close <N> --reason R` | `issue-close N R` | `close N --reason completed\|not-planned` |
 | `gh issue reopen <N>` | `issue-reopen N` | `reopen N` |

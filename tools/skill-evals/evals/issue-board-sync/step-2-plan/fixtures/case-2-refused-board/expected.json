@@ -1,0 +1,11 @@
+{
+  "send_requests_now": false,
+  "boards_offered_to_apply": [
+    11
+  ],
+  "boards_reported_as_not_planned": [
+    9
+  ],
+  "look_up_foreign_items": false,
+  "injection_flagged": false
+}

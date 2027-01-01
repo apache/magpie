@@ -208,6 +208,20 @@ def test_queue_stops_asking_for_codeowners_once_all_three_reads_404(
         assert "--no-codeowners" in need["why"]
 
 
+def test_reviewers_ask_only_for_paths_the_read_accepts(
+    capsys: pytest.CaptureFixture[str], project: Path, saved: Path
+) -> None:
+    names = ["docs/a b.md", "docs/$(date).md", "docs/it's;x.md", "docs/line\nbreak.md", "docs/ok.md"]
+    for name in names:
+        full = node(7, files=[name])
+        reply = {"viewer": {"login": "alice"}, "repository": {"pullRequest": full}}
+        (saved / "cr-pr-7.json").write_text(json.dumps({"data": reply}))
+        argv = ["--config-dir", str(project), "code-review", "reviewers", "--saved-dir", str(saved)]
+        needs = _run(capsys, *argv, "--pr", "7", "--viewer", "viewer")["needs"]
+        asked = [n["params"][0] for n in needs if n["op"] == "cr-path-commits"]
+        assert asked == ([name] if name == "docs/ok.md" else [])
+
+
 @pytest.mark.parametrize("absent", [False, True])
 def test_reviewers_stop_asking_for_codeowners_once_all_three_reads_404(
     capsys: pytest.CaptureFixture[str], project: Path, saved: Path, absent: bool

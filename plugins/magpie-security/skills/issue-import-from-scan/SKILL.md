@@ -17,7 +17,7 @@ when_to_use: |
   single markdown file to `-from-md`.
 argument-hint: "[scan-source ...]  (one or more GitHub issues and/or report folders)"
 capability: capability:intake
-surface_hash: sha256:d29c25bf8851e909
+surface_hash: sha256:4d06204acc0240e6
 license: Apache-2.0
 ---
 
@@ -268,6 +268,7 @@ an entry with no report in the archive is flagged as such in the report. Reuse:
 - a **fix-already-public** check — and, because a scan is pinned to a
   specific commit, also check whether the finding was **already fixed on
   the default branch since the scan's commit** (the most common scanner disposition);
+- the **open-work check**: open issues, and the PRs opened to address them, per [`open-work.md`](open-work.md);
 - the [release check](../issue-triage/release-check.md) of an *Import-as-tracker* finding.
 
 Where these reads run through vetted-ops (a read-only per-finding subagent, or a non-GitHub tracker), they use this skill's own caller, never the caller of the skill whose step they reuse:
