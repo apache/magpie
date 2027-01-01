@@ -812,7 +812,8 @@ trustworthy as it grows.
   label, and `workflow_dispatch` labels one PR or runs that safety net.
   Runs queue per head SHA, so a signal from one PR never replaces another PR's pending run.
   `cancel-merged-pr-runs.yml` cancels a merged PR's still-active runs on the push that merges it, with an hourly pass as a safety net;
-  it never cancels push runs or the labeler's own runs.
+  it never cancels push runs, the labeler's own runs,
+  or runs on a commit that is also an open PR's head.
   A label a maintainer removes comes back only when the PR is pushed again and
   still matches the rule.
   The changed-files label limit is 20; a pull request over it gets
