@@ -150,18 +150,13 @@ github:
             required_status_checks:
               # zizmor: GitHub Actions security lint.
               - context: "zizmor"
-              # The next three are reusable workflows `ci.yml` calls, so
-              # GitHub names their checks "<ci.yml job> / <job>".
-              # prek / prek-ok: the static checks across the repository,
-              # including the lychee link check (pre-commit.yml's gate).
-              - context: "prek / prek-ok"
-              # tests / tests-ok: the umbrella job over the per-project pytest
-              # matrix in tests.yml, so a matrix change needs no
-              # `.asf.yaml` change.
-              - context: "tests / tests-ok"
-              # codeql / codeql-ok: the gate over the CodeQL analyses
-              # (codeql.yml); passes on a confirmed-empty language selection.
-              - context: "codeql / codeql-ok"
+              # ci-ok: the one gate of `ci.yml`, over the reusable workflows
+              # it calls: the static checks across the repository, including
+              # the lychee link check (pre-commit.yml), the per-project pytest
+              # matrix (tests.yml) and the CodeQL analyses (codeql.yml), so a
+              # job or matrix change there needs no `.asf.yaml` change. An
+              # empty pytest or CodeQL selection passes.
+              - context: "ci-ok"
               # skill-size: a pull request growing a SKILL.md or AGENTS.md
               # past its budget; the `skill-size-accepted` label overrides
               # it (skill-size.yml), so the bypass above is never needed.
@@ -214,7 +209,8 @@ github:
     # `main`, in rulesets of their own so `main`'s are left as they are
     # (asfyaml reconciles rulesets by name: a rename would delete one and
     # create another). The patterns match every release line, current and
-    # future. Keep the check list in step with "Require CI on main".
+    # future. Keep the check list in step with "Require CI on main", apart
+    # from `fast-forward-only`, which only these branches need.
     #
     # Every PR against a release branch runs the same workflows as one
     # against `main` (none filters on the base branch), and the backport PRs
@@ -243,11 +239,14 @@ github:
             strict_required_status_checks_policy: false
             required_status_checks:
               - context: "zizmor"
-              - context: "prek / prek-ok"
-              - context: "tests / tests-ok"
-              - context: "codeql / codeql-ok"
+              - context: "ci-ok"
               - context: "skill-size"
               - context: "rat"
+              # fast-forward-only: pending for as long as a backport sync or a
+              # promotion PR is open, which holds the merge button on it
+              # (fast-forward-only.yml), and green on every other PR. The
+              # fast-forward itself passes through the bypass above.
+              - context: "fast-forward-only"
     # `main`'s "Branch protection", for both kinds of release branch, minus
     # the pull-request requirements (the next two rulesets): linear history,
     # no deletion and no force push, with no bypass.

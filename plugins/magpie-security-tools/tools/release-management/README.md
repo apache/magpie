@@ -21,6 +21,7 @@
     - [`audit-report`](#audit-report)
     - [`keys-sync`](#keys-sync)
     - [`backport-sync`](#backport-sync)
+    - [`planning-issue`](#planning-issue)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -273,6 +274,16 @@ It runs no `git` or `gh` command itself.
 | Command | Prints |
 |---|---|
 | `candidates --prs F --branch-log F` | `{"to_pick": [{"number", "title", "merge_sha", "merged_at"}, …], "already": [{"number", "reason"}, …]}`: the milestone's merged PRs in merge order, split into those still to pick onto the branch and those already on it, by a `(#<N>)` in a branch commit's subject or a `(cherry picked from commit <merge-sha>)` line in its body. A `Revert "…"` commit does not mark the PRs named inside its quoted subject. Unreadable or malformed input exits `2` with `{"ok": false, "refused"}`. |
+
+### `planning-issue`
+
+Which authors on a planning issue are committers: those with `write`, `maintain` or `admin` permission on the repository.
+The skills follow [`planning-issue-authors.md`](https://github.com/apache/magpie/blob/main/plugins/magpie-release-management/planning-issue-authors.md), which names the reads to save;
+each file holds JSON objects one after another, as `gh api --jq` prints them.
+
+| Command | Prints |
+|---|---|
+| `authors --issue F [--comments F] [--permissions F]` | `opener` (`login`, `url`, `counts`, `reason`); `comments_counted` (`id`, `login`, `url`, `created_at`, oldest first); `comments_listed`, the comments that do not count, as `login`, `url` and `reason`, never their text; `permissions_needed`, the logins whose permission is still to be read. Logins compare without case. A saved permission decides; without one the author does not count, and the association only skips the read for an author with no role (`NONE` and the first-timer values). A deleted account and an app never count. Input of another shape, or two different permissions for one login, exits `2` with `{"ok": false, "refused"}`. |
 
 ## Tests
 

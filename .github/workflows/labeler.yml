@@ -65,8 +65,16 @@ name: "Pull request labels"
         required: false
         type: string
 permissions: {}
+# One group per pull request head, so a signal from one pull request never
+# waits behind another's. GitHub keeps one pending run per group and cancels
+# the older pending one when a newer run joins: in a single repository-wide
+# group, most signals were dropped that way, and their pull requests went
+# unlabelled until the daily pass (the labels a merge passes on to issues
+# were lost outright). Two signals for the same head do the same work, so
+# dropping the older of those loses nothing. The scheduled and dispatched
+# passes share a group of their own.
 concurrency:
-  group: pull-request-labels
+  group: pull-request-labels-${{ github.event.workflow_run.head_sha || github.event_name }}
   cancel-in-progress: false
 jobs:
   label:

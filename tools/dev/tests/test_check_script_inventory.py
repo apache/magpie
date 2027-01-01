@@ -30,6 +30,7 @@ mod = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(mod)
 
 
+@pytest.mark.repo_docs
 def test_real_repository_inventory_is_complete() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     assert mod.find_missing_inventory_entries(repo_root) == []

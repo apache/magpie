@@ -329,6 +329,7 @@ def test_classification_matches_what_shasum_reads_from_a_copy(repo):
     assert mod.releases_for(manifest, "tools/agent-isolation/b.sh", b"v1\n") == []
 
 
+@pytest.mark.repo_docs
 def test_the_committed_manifest_lists_every_inventoried_source():
     inventory = (REPO_ROOT / mod.INVENTORY).read_text(encoding="utf-8")
     manifest = json.loads((REPO_ROOT / mod.MANIFEST).read_text(encoding="utf-8"))

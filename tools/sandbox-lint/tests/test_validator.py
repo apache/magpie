@@ -751,6 +751,8 @@ def test_invariant_missing_deny_read_root(baseline: dict[str, Any]) -> None:
         "~/.codex/auth.json",
         "~/.claude/.credentials.json",
         "~/.config/goose/secrets.yaml",
+        "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+        "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         "~/.docker/",
         "~/.kube",
         "~/.azure",
@@ -869,6 +871,8 @@ def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], ent
 @pytest.mark.parametrize(
     ("path", "above"),
     [
+        ("~/.gnupg/openpgp-revocs.d", "~/.gnupg"),
+        ("~/.gnupg/secring.gpg", "~/.gnupg"),
         ("~/.config/git/credentials", "~/.config/git"),
         ("~/.local/share/uv/credentials", "~/.local/share/uv"),
         ("~/.cache/huggingface/token", "~/.cache"),
@@ -1135,6 +1139,8 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Read(~/.codex/auth.json)",
         "Read(~/.claude/.credentials.json)",
         "Read(~/.config/goose/secrets.yaml)",
+        "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+        "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
         "Edit(~/.config/husky/**)",
         "Edit(~/.local/share/apache-magpie/**)",
         "Edit(~/.claude/plugins/cache/apache-magpie/**)",
@@ -1142,6 +1148,8 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",
+        "Read(~/.gnupg/openpgp-revocs.d/**)",
+        "Read(~/.gnupg/secring.gpg)",
     ],
 )
 def test_invariant_required_deny_entries(baseline: dict[str, Any], required: str) -> None:

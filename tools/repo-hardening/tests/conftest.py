@@ -24,8 +24,11 @@ is dropped (``pyproject.toml.fixture``).  :func:`materialize` copies a tree
 into a temporary directory under its real names.
 """
 
+import importlib
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -72,3 +75,14 @@ def shared_repo(tmp_path_factory):
         return made[name]
 
     return make
+
+
+@pytest.fixture
+def vetted_ops(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], ModuleType]:
+    """Import a module of `tools/vetted-ops` from the source tree.
+
+    This member does not depend on that package, and CI installs only what a
+    member declares. `reads` in `pyproject.toml` lists the files used.
+    """
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "vetted-ops" / "src"))
+    return lambda name: importlib.import_module(f"vetted_ops.{name}")

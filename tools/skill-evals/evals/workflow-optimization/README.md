@@ -44,6 +44,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `b87d983e` (fix/plain-branch-names) | `opus[1m]` | 1 | pass |  |
 | 2026-12-29 | `4f6064e5` (workflow-optimization-strict-checks) | `opus[1m]` | 5 | `step-2-classify/case-2-tiny-jobs-required-checks` failed 2 of 5; `step-2-classify/case-5-non-asf-repository` failed 2 of 5; `step-2-classify/case-6-skipped-required-gate` failed 1 of 5 |  |
 | 2026-12-27 | `7a5c4576` (fix/workflow-optimization-skipped-jobs) | `gpt-6.2-sol` | 1 | `step-2-classify/case-6-skipped-required-gate` failed 1 of 1 | codex-eval pipes the prompt to codex exec -s read-only; #3479 |
 | 2026-12-27 | `e3d87b29` (fix/workflow-optimization-skipped-jobs) | `gpt-6.2-sol` | 1 | `step-2-classify/case-1-setup-failure-and-push-main` failed 1 of 1; `step-2-classify/case-2-tiny-jobs-required-checks` failed 1 of 1; `step-2-classify/case-5-non-asf-repository` failed 1 of 1; `step-2-classify/case-6-skipped-required-gate` failed 1 of 1; `step-2-classify/case-7-skipped-jobs-not-short` failed 1 of 1 | codex-eval pipes the prompt to codex exec -s read-only; #3479 |

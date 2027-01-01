@@ -35,6 +35,8 @@ import pytest
 from vetted_ops import cli, git_ops
 from vetted_ops import ops as ops_mod
 
+pytestmark = pytest.mark.repo_docs
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 README = REPO_ROOT / "tools" / "vetted-ops" / "README.md"
 OWN_POLICY = REPO_ROOT / ".apache-magpie-overrides" / "tools" / "vetted-ops" / "config.toml"
