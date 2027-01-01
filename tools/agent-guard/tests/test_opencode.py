@@ -123,7 +123,7 @@ def test_a_reason_that_is_not_text_still_denies(flag: str, word: str) -> None:
 @pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
 def test_write_reason_escapes_what_the_stream_cannot_hold(encoding: str) -> None:
     raw = io.BytesIO()
-    stream = io.TextIOWrapper(raw, encoding=encoding, errors="strict")
+    stream = io.TextIOWrapper(raw, encoding=encoding, errors="strict", newline="\n")
     write_reason(stream, "denied \udcff \u2013")
     stream.flush()
     dash = "\u2013" if encoding == "utf-8" else "\\u2013"
