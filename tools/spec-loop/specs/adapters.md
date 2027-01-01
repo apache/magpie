@@ -403,6 +403,10 @@ by swapping the adapter, not the skill.
   note the cap on stderr; `--limit` rejects values below 1.
   Merge requests and source control are read-only.
   Offline tests mock every HTTP response.
+  `mr discussions --normalized` returns `get_discussion` for one MR by ID.
+  `mr normalize-discussions` reads the same discussion array from stdin offline.
+  Both include comments, approvals, change requests and unique participants,
+  counting each unresolved, resolvable thread once and excluding standalone comments from the count.
 - `tools/discourse/` (`magpie-discourse`) — partial, read-only Discourse
   forum bridge, declared `contract:mail-archive` with `**Coverage:** partial`.
   `topic view <id|url>` reads one topic and its post stream (in batches of

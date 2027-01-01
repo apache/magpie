@@ -142,3 +142,19 @@ List merge request discussions:
 ```bash
 uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid>
 ```
+
+Add `--normalized` for the [`get_discussion(id)` result](../change-request/README.md#get_discussionid-to-discussion).
+It includes comments, approval and change-request events, participants and the number of unresolved threads.
+Counts cover only the discussions fetched, so `--limit` and the page cap can give partial results.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr discussions <project> <mr_iid> --normalized
+```
+
+For the same result offline without credentials, combine one merge request's
+[GitLab discussion pages](https://docs.gitlab.com/api/discussions/#list-all-merge-request-discussion-items)
+into one JSON array and pass it on standard input.
+
+```bash
+uv run --project tools/gitlab magpie-gitlab mr normalize-discussions < discussions.json
+```
