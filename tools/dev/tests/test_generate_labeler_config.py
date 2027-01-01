@@ -20,6 +20,8 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "generate-labeler-config.py"
 
 
@@ -76,6 +78,7 @@ def test_main_rewrites_then_reports_in_sync(tmp_path: Path) -> None:
     assert "tools/nvd/**" not in (tmp_path / ".github" / "labeler.yml").read_text(encoding="utf-8")
 
 
+@pytest.mark.repo_docs
 def test_committed_config_is_in_sync() -> None:
     assert mod.main(["--check"]) == 0
 
@@ -187,5 +190,6 @@ def test_coverage_flags_a_rule_for_an_undefined_label(tmp_path: Path) -> None:
     assert any("family:nonsense has a labeler rule" in p for p in mod.coverage_problems(tmp_path))
 
 
+@pytest.mark.repo_docs
 def test_committed_config_covers_every_taxonomy_label() -> None:
     assert mod.coverage_problems(mod.REPO_ROOT) == []

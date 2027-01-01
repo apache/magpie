@@ -816,6 +816,13 @@ repos:
         entry: uv run --all-packages --group dev pytest -c tools/vetted-ops/pyproject.toml tools/vetted-ops/tests -m repo_docs
         files: \.md$
         pass_filenames: false
+      # The same for the `tools/dev` tests that read the docs and skills.
+      - id: dev-doc-tests
+        name: pytest (tools/dev tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/dev/pyproject.toml tools/dev/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.
       - id: skill-script-tests
