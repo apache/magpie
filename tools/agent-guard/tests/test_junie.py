@@ -87,6 +87,8 @@ def test_allowed_command_is_silent(
         ".claude/.credentials.json",
         ".config/goose/secrets.yaml",
         ".gnupg/private-keys-v1.d/x",
+        ".gnupg/openpgp-revocs.d/x.rev",
+        ".gnupg/secring.gpg",
         ".config/git/credentials",
         ".local/share/uv/credentials/credentials.toml",
         ".cache/huggingface/token",

@@ -148,7 +148,7 @@ uv run --project tools/sandbox-lint sandbox-lint --any-harness /path/to/magpie
      although the baseline reads `~/.gnupg/`: no `allowRead` entry names
      them or a path inside them, and when an `allowRead` entry sits above
      them, `denyRead` names them, or a directory between the two.
-     The same holds for git's second credential file (`~/.config/git/credentials`),
+     The same holds for gpg's revocation certificates (`~/.gnupg/openpgp-revocs.d`), the secret keyring of gpg before 2.1 (`~/.gnupg/secring.gpg`), git's second credential file (`~/.config/git/credentials`),
      the host-only uv config (`~/.config/uv/uv.toml`), uv's credentials store
      (`~/.local/share/uv/credentials`), the Hugging Face tokens
      (`~/.cache/huggingface/token` and `stored_tokens`), and every forbidden

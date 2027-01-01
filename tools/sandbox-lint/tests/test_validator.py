@@ -869,6 +869,8 @@ def test_allow_read_of_gpg_secret_keys_is_rejected(baseline: dict[str, Any], ent
 @pytest.mark.parametrize(
     ("path", "above"),
     [
+        ("~/.gnupg/openpgp-revocs.d", "~/.gnupg"),
+        ("~/.gnupg/secring.gpg", "~/.gnupg"),
         ("~/.config/git/credentials", "~/.config/git"),
         ("~/.local/share/uv/credentials", "~/.local/share/uv"),
         ("~/.cache/huggingface/token", "~/.cache"),
@@ -1142,6 +1144,8 @@ def test_invariant_allow_write_does_not_resolve_parent_segments(
         "Bash(curl *)",
         "Bash(wget *)",
         "Bash(aws *)",
+        "Read(~/.gnupg/openpgp-revocs.d/**)",
+        "Read(~/.gnupg/secring.gpg)",
     ],
 )
 def test_invariant_required_deny_entries(baseline: dict[str, Any], required: str) -> None:
