@@ -763,7 +763,7 @@ trustworthy as it grows.
   `ci.yml`, `rat.yml` and `zizmor.yml` run on `main` four times a day and when started by hand, not on each push to it;
   release branches still run on every push.
   `canary-report.yml` opens an issue, or comments on the one still open, when a scheduled run of them fails.
-  The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
+  The release branches `v*-test` and `v*-stable` require the same checks as `main`, and the `fast-forward-only` status, through rulesets of their own;
   both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
   which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
   `codeql.yml` keeps its own weekly schedule, which analyses both languages.
