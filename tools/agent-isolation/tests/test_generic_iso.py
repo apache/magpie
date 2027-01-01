@@ -132,6 +132,8 @@ def _junie_policy(project: Path, network: dict) -> dict:
                 "~/.codex/auth.json",
                 "~/.claude/.credentials.json",
                 "~/.config/goose/secrets.yaml",
+                "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+                "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
                 "~/.config/uv/uv.toml",
                 "~/.junie",
             ],

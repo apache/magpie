@@ -147,6 +147,8 @@
       "Read(~/.codex/auth.json)",
       "Read(~/.claude/.credentials.json)",
       "Read(~/.config/goose/secrets.yaml)",
+      "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+      "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
       "Read(~/.local/share/uv/credentials/**)",
       "Read(~/.ponymail-mcp/**)",
       "Read(~/.subversion/auth/**)",

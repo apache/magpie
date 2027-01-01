@@ -86,6 +86,8 @@ def test_allowed_command_is_silent(
         ".codex/auth.json",
         ".claude/.credentials.json",
         ".config/goose/secrets.yaml",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         ".gnupg/private-keys-v1.d/x",
         ".gnupg/openpgp-revocs.d/x.rev",
         ".gnupg/secring.gpg",

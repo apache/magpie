@@ -162,6 +162,8 @@
       "read_file(~/.codex/auth.json)",
       "read_file(~/.claude/.credentials.json)",
       "read_file(~/.config/goose/secrets.yaml)",
+      "read_file(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)",
+      "read_file(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",
       "read_file(~/.local/share/uv/credentials)",
       "read_file(~/.ponymail-mcp)",
       "read_file(~/.subversion/auth)",

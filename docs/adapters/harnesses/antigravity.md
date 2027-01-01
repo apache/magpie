@@ -48,7 +48,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 | Tool bridges | Skills invoke the existing `tools/*` CLI adapters through `run_command`; authenticated forge, tracker, workflow, and publication actions follow the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | A user-scope `PreToolUse` hook on `run_command` in `~/.gemini/config/hooks.json` runs `magpie-python -m agent_guard --antigravity`. See [agent-guard](../../../tools/agent-guard/README.md#antigravity). |
 | Spec-loop | The `antigravity` profile runs `agy -p` headless; see [Spec-loop runner](#spec-loop-runner). |
-| Credential isolation | `agent-iso agy` launches the CLI through the generic clean-environment wrapper. Antigravity keeps its session token in the OS keyring, so no credential variable is passed through. |
+| Credential isolation | `agent-iso agy` launches the CLI through the generic clean-environment wrapper. Antigravity keeps its session token in the OS keyring, or in a file on Linux without one, so no credential variable is passed through. |
 | Filesystem and network | `enableTerminalSandbox: true` runs shell commands in the OS sandbox (Seatbelt on macOS, namespaces on Linux). `allowNonWorkspaceAccess: false` keeps native file tools in the workspace. |
 | Tool approval | `toolPermission: proceed-in-sandbox` runs sandboxed commands without a prompt and asks before anything that must leave the sandbox. The shipped `permissions` rules mirror the Claude Code reference: credential reads and exports are denied, mutating `git` / `gh` commands ask. |
 | MCP servers | Register servers in `~/.gemini/config/mcp_config.json`; see [Reuse framework MCP servers](#reuse-framework-mcp-servers). MCP calls ask by default. |
@@ -136,6 +136,8 @@ On a business or enterprise account, the App uses the *previous permission setti
 
 The [clean-environment wrapper](../../../tools/agent-isolation/README.md#explicit-environment-opt-in) strips inherited credentials and non-essential configuration variables.
 Sign in once with an interactive `agy` session in a normal terminal; Antigravity stores the session token in the OS keyring, and later wrapped sessions read it from there.
+On Linux without a keyring, such as a server or a container, it writes the token to `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` and `~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session` instead.
+Both files are on the list of credential paths that Magpie's shipped profiles deny.
 On Linux, if the keyring is unreachable through the wrapper, pass its bus address: `AGENT_ISO_ALLOW=DBUS_SESSION_BUS_ADDRESS agent-iso agy`.
 A headless run without cached credentials exits with `authentication required` rather than prompting.
 
