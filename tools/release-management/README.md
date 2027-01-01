@@ -20,6 +20,7 @@
     - [`archive-sweep`](#archive-sweep)
     - [`audit-report`](#audit-report)
     - [`keys-sync`](#keys-sync)
+    - [`backport-sync`](#backport-sync)
   - [Tests](#tests)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
@@ -258,6 +259,16 @@ release-verify reads the keys with gpg in a throwaway `GNUPGHOME`; this tool nev
 | `render --step 2 --preflight F --load F --check F --key-file F --key-listing F [--backend svnpubsub\|atr\|git\|generic]` | `keys_block_to_append` (`# <uid>` plus the one armoured public block; refused unless `--key-listing`, the Step 1 listing of the key file, holds exactly the one primary key Step 1 checked), `svn_command_sequence` and `keyserver_upload_reminder`. The sequence is `svn checkout --depth immediates` / `svn commit` for `dist.apache.org` (`atr_offer` under `release_dist_backend = atr`), a git clone, branch, commit, push and `gh pr create --web` for `github.com` (`…/blob/<branch>/<path>`, also `raw/` and `raw.githubusercontent.com`: the branch is the first segment and the path the rest, so `KEYS` may sit in a sub-directory, with a warning when it does; `keys_file_branch` (preflight `values` or config) names a branch holding `/`, which the URL must start with or the render refuses naming both; a file not named `KEYS` is refused), generic instructions otherwise. The reminder is `https://<keyserver>/upload` plus the Step 1 expiry advisory. Every UID, fingerprint and URL is quoted. |
 
 Refused (exit `2`): a Step 1 that did not proceed; a `dist/dev` KEYS URL; a fetched file holding private-key material or not exactly one public block; a key with no UID.
+
+### `backport-sync`
+
+`--prs` is the raw JSON array the vetted read `pr-list-milestone <milestone> <default-branch>` printed, saved to a file;
+`--branch-log` is a file holding `git log --format='%H%x00%s%x00%b%x1e' upstream/<branch>`.
+It runs no `git` or `gh` command itself.
+
+| Command | Prints |
+|---|---|
+| `candidates --prs F --branch-log F` | `{"to_pick": [{"number", "title", "merge_sha", "merged_at"}, …], "already": [{"number", "reason"}, …]}`: the milestone's merged PRs in merge order, split into those still to pick onto the branch and those already on it, by a `(#<N>)` in a branch commit's subject or a `(cherry picked from commit <merge-sha>)` line in its body. A `Revert "…"` commit does not mark the PRs named inside its quoted subject. Unreadable or malformed input exits `2` with `{"ok": false, "refused"}`. |
 
 ## Tests
 

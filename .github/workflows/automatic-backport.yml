@@ -23,6 +23,10 @@
 # each `backport-to-vX-Y-test` label. A push with no pull request, or one with
 # no such label, backports nothing.
 #
+# The standard way to backport is the milestone and the `release-backport-sync`
+# skill, which brings a whole milestone to the branch in one pull request; this
+# label is the exception, for a change that cannot wait for the next sync.
+#
 # A label added after the merge is not seen here: run **backport commit** from
 # the Actions tab for it.
 ---

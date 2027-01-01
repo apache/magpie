@@ -64,7 +64,7 @@
       "name": "magpie-release-management",
       "source": "./plugins/magpie-release-management",
       "version": "0.9.0.dev202612210135",
-      "description": "Apache Magpie release-management family (10 skills)."
+      "description": "Apache Magpie release-management family (11 skills)."
     },
     {
       "name": "magpie-repo-health",
