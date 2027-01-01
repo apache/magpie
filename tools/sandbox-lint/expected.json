@@ -24,6 +24,8 @@
       "denyRead": [
         "~/",
         "~/.gnupg/private-keys-v1.d",
+        "~/.gnupg/openpgp-revocs.d",
+        "~/.gnupg/secring.gpg",
         "~/.config/git/credentials",
         "~/.cache/huggingface/token",
         "~/.cache/huggingface/stored_tokens",
@@ -164,6 +166,8 @@
       "Read(//**/.env.local)",
       "Read(//**/.env.*.local)",
       "Read(~/.gnupg/private-keys-v1.d/**)",
+      "Read(~/.gnupg/openpgp-revocs.d/**)",
+      "Read(~/.gnupg/secring.gpg)",
       "Edit(.claude/settings.json)",
       "Edit(.claude/settings.local.json)",
       "Edit(tools/agent-isolation/claude-settings.local.template.json)",

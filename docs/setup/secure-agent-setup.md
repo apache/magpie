@@ -602,6 +602,8 @@ The full block below is the two merged, annotated.
       "denyRead": [
         "~/",                         // default-deny the entire home dir for Bash subprocesses
         "~/.gnupg/private-keys-v1.d", // gpg's secret keys stay denied under the ~/.gnupg/ read below; signing goes through gpg-agent, which reads them itself
+        "~/.gnupg/openpgp-revocs.d",  // gpg's revocation certificates, which could revoke your signing key
+        "~/.gnupg/secring.gpg",       // the secret keyring of gpg before 2.1, which newer versions leave in place
         "~/.config/git/credentials",  // credential files inside the directories opened below
         "~/.cache/huggingface/token", "~/.cache/huggingface/stored_tokens",
         "~/.local/share/uv/credentials"
@@ -802,6 +804,8 @@ The full block below is the two merged, annotated.
       // "Edit(~/.cache/p10k-instant-prompt-<user>.zsh)" and "Edit(~/.cache/p10k-<user>/**)" to your user settings.
       "Read(//**/.env)", "Read(//**/.env.local)", "Read(//**/.env.*.local)",
       "Read(~/.gnupg/private-keys-v1.d/**)",   // gpg's secret keys, for the agent's own file tools (denyRead above covers Bash)
+      "Read(~/.gnupg/openpgp-revocs.d/**)",    // gpg's revocation certificates
+      "Read(~/.gnupg/secring.gpg)",            // the secret keyring of gpg before 2.1
       "Bash(curl *)", "Bash(wget *)",           // network egress via Bash bypasses the sandbox proxy
       "Bash(aws *)", "Bash(gcloud *)", "Bash(az *)", "Bash(kubectl *)",
       "Bash(docker login *)", "Bash(npm publish *)",

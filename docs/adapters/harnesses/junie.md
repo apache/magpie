@@ -96,7 +96,7 @@ The operator reviews and applies the merge; never replace existing hooks or sett
 
 Junie's global `~/.junie/sandbox.json` is ignored when stored in a project.
 Before using the secure launcher, manually merge a policy that denies reads of credential directories and denies writes to `~/.junie`, `~/.config/apache-magpie`, `~/.aws`, `~/.config/gcloud`, `~/.azure`, the project's `.junie` configuration, and `~/.local/share/apache-magpie/junie/agent-guard`.
-Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg/private-keys-v1.d`, `~/.local/share/uv/credentials`, `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.cache/huggingface/token`, `~/.cache/huggingface/stored_tokens`, `~/.config/uv/uv.toml`, and `~/.junie` in `filesystem.denyRead`.
+Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg/private-keys-v1.d`, `~/.gnupg/openpgp-revocs.d`, `~/.gnupg/secring.gpg`, `~/.local/share/uv/credentials`, `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.cache/huggingface/token`, `~/.cache/huggingface/stored_tokens`, `~/.config/uv/uv.toml`, and `~/.junie` in `filesystem.denyRead`.
 Do not add `filesystem.allowRead` exceptions that overlap those paths, including their ancestors or descendants.
 The same applies to the token files `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json` and `~/.config/goose/secrets.yaml`: include them in `filesystem.denyRead`.
 Use the exact path syntax supported by the installed Junie version; sandbox path entries do not accept globs.

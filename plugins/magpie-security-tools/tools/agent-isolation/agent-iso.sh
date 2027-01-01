@@ -726,6 +726,8 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".gnupg/openpgp-revocs.d",
+        ".gnupg/secring.gpg",
         ".local/share/uv/credentials",
         ".ponymail-mcp",
         ".subversion/auth",

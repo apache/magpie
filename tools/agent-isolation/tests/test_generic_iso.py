@@ -117,6 +117,8 @@ def _junie_policy(project: Path, network: dict) -> dict:
                 "~/.config/gcloud",
                 "~/.azure",
                 "~/.gnupg/private-keys-v1.d",
+                "~/.gnupg/openpgp-revocs.d",
+                "~/.gnupg/secring.gpg",
                 "~/.local/share/uv/credentials",
                 "~/.ponymail-mcp",
                 "~/.subversion/auth",
