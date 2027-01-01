@@ -55,7 +55,7 @@ _PAIR = re.compile(
     rf"({re.escape(_GUARD)})? && '([^']+)'"
 )
 #: `runs-on` of a job that runs on `ubuntu-slim` unless the pull request says no.
-_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-24.04' || 'ubuntu-slim' }}}}"
+_SLIM_UNLESS_NO = f"${{{{ contains(github.event.pull_request.labels.*.name, '{_NO_SLIM}') && 'ubuntu-latest' || 'ubuntu-slim' }}}}"
 _PICK = "- id: pytest"
 _HELPER = 'sh plugins/magpie-setup/launcher/magpie-python tools/dev/ci-pytest-batches.py "${args[@]}"'
 
@@ -127,15 +127,16 @@ def test_only_github_hosted_runners_can_be_selected():
 @pytest.mark.parametrize(
     ("labels", "runner"),
     [
-        ([], "ubuntu-24.04"),
-        (["family:ci", "capability:platform"], "ubuntu-24.04"),
+        ([], "ubuntu-latest"),
+        (["family:ci", "capability:platform"], "ubuntu-latest"),
         (["ci-runner:ubuntu-latest"], "ubuntu-latest"),
+        (["ci-runner:ubuntu-24.04"], "ubuntu-24.04"),
         (["ci-runner:ubuntu-slim"], "ubuntu-slim"),
         (["ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
-        (["ci-runner:self-hosted"], "ubuntu-24.04"),
+        (["ci-runner:self-hosted"], "ubuntu-latest"),
         (["ci-runner:ubuntu-24.04-arm", "ci-runner:ubuntu-slim"], "ubuntu-slim"),
-        ([_NO_SLIM], "ubuntu-24.04"),
-        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-24.04"),
+        ([_NO_SLIM], "ubuntu-latest"),
+        ([_NO_SLIM, "ci-runner:ubuntu-slim"], "ubuntu-latest"),
         ([_NO_SLIM, "ci-runner:ubuntu-slim", "ci-runner:ubuntu-24.04-arm"], "ubuntu-24.04-arm"),
     ],
 )
@@ -157,10 +158,13 @@ def test_only_the_slim_choice_yields_to_no_slim():
     assert guarded == ["ubuntu-slim"]
 
 
+def test_the_gate_runs_on_ubuntu_latest():
+    assert "    runs-on: ubuntu-latest\n" in _job(_CI, "ci-ok")
+
+
 def test_no_slim_moves_every_slim_job():
     tests = (_WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     codeql = (_WORKFLOWS / "codeql.yml").read_text(encoding="utf-8")
-    assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(_CI, "ci-ok")
     assert f"    runs-on: {_SLIM_UNLESS_NO}\n" in _job(tests, "packaged-tools")
     assert (
         "    runs-on: ${{ (matrix.language == 'python' || contains(github.event.pull_request.labels.*.name, "

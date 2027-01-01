@@ -885,15 +885,15 @@ The hook set:
 
 Separate GitHub workflows:
 
-- **Choosing the CI runner.** prek and pytest run on `ubuntu-24.04`.
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-latest`.
   A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
-  such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-latest` (Ubuntu 26.04) or `ci-runner:ubuntu-24.04-arm`.
+  such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04` or `ci-runner:ubuntu-24.04-arm`.
   The label applies from the next push, since labelling a pull request starts no run.
   On a multi-core runner the picked pytest members run in one job; on `ubuntu-slim` they are split into several.
   The first job, "Determine build params", runs on the same runner.
   `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
-  it overrides `ci-runner:ubuntu-slim`, moves `ci-ok` and the packaged-tools check to `ubuntu-24.04`,
-  and the CodeQL Actions analysis to `ubuntu-latest`, where the Python one runs.
+  it overrides `ci-runner:ubuntu-slim`,
+  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-latest`, where `ci-ok` always runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
