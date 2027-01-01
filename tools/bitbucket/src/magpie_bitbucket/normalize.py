@@ -440,7 +440,12 @@ def posted_pull_request_review(
 ) -> dict[str, Any]:
     """Normalize a posted pull-request review."""
     comment = raw.get("comment")
-    normalized_comment = _cloud_comment(comment) if kind == "cloud" and isinstance(comment, dict) else {}
+    if not isinstance(comment, dict):
+        normalized_comment = {}
+    elif kind == "cloud":
+        normalized_comment = _cloud_comment(comment)
+    else:
+        normalized_comment = _datacenter_comment(comment, {}, None)
 
     participant = raw.get("participant")
 

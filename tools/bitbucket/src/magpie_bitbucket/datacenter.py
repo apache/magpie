@@ -33,6 +33,7 @@ from magpie_bitbucket.client import (
     write_request,
     write_request_with_metadata,
 )
+from magpie_bitbucket.reviews import post_review, require_verdict
 
 
 def _api_base(config: BitbucketConfig) -> str:
@@ -649,12 +650,13 @@ def _set_pull_request_participant_status(
     config: BitbucketConfig,
     pull_request_id: str,
     status: str,
+    user_slug: str | None = None,
 ) -> dict[str, Any]:
     """Set the authenticated user's pull-request participant status."""
     project_key = quote_path(require(config.project_key, "BITBUCKET_PROJECT_KEY"))
     repo_slug = quote_path(require(config.repo_slug, "BITBUCKET_REPO_SLUG"))
     pr_id = quote_path(pull_request_id)
-    user_slug = _current_user_slug(config)
+    user_slug = user_slug or _current_user_slug(config)
 
     url = (
         f"{_api_base(config)}/projects/{project_key}/repos/{repo_slug}/"
@@ -838,10 +840,21 @@ def post_pull_request_review(
     verdict: str,
     body: str,
 ) -> dict[str, Any]:
-    """Reject post-review writes for Bitbucket Data Center for now."""
-    _ = (config, pull_request_id, verdict, body)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request post-review writes are not supported by this command yet"
+    """Post a confirmed review body and verdict to a Data Center pull request."""
+    require_verdict(verdict)
+
+    # The verdict needs the user's slug. Resolve it before writing, so a failed
+    # lookup cannot leave a review body without its verdict.
+    user_slug = None if verdict == "comment" else _current_user_slug(config)
+
+    return post_review(
+        pull_request_id,
+        verdict,
+        post_body=lambda: create_pull_request_comment(config, pull_request_id, body),
+        approve=lambda: _set_pull_request_participant_status(config, pull_request_id, "APPROVED", user_slug),
+        request_changes=lambda: _set_pull_request_participant_status(
+            config, pull_request_id, "NEEDS_WORK", user_slug
+        ),
     )
 
 
