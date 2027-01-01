@@ -179,6 +179,8 @@ gh issue reopen <N> --repo <tracker>
 
 ## Milestones
 
+Maps the release-assignment operations in [`tools/tracker/README.md`](https://github.com/apache/magpie/blob/main/tools/tracker/README.md#release-assignment-operations) and [`tools/change-request/README.md`](https://github.com/apache/magpie/blob/main/tools/change-request/README.md#release-assignment-operations): `list_releases` → list below, `get_release` → `gh api repos/<tracker>/issues/<N> --jq 'if .milestone then {name: .milestone.title, state: .milestone.state} else null end'` (works for both issues and PRs, and includes `state`), `list_unassigned_issues` / `list_unassigned` → filter by `no:milestone`, `assign_release` → `gh issue edit <N> --repo <tracker> --milestone '<title>'` (below) for issues and `gh pr edit <N> --repo <tracker> --milestone '<title>'` for PRs.
+
 ### List
 
 ```bash
