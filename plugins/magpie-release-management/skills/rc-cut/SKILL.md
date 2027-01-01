@@ -272,7 +272,7 @@ Surface `warnings` and carry on; an accepted `--allow-unreviewed-archive` is car
 Then check what the tool cannot see:
 
 1. **Planning issue found**: `--planning-issue <url>`, or a planning issue on `<upstream>` with `<version>` in its title.
-   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
+   An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
 2. **Prep PR merged**: the planning issue shows it (label `prep-pr-open` absent, or PR in `merged` state); if not, block.
 3. **Every tag is free.** Check the conventional `<version>-<rcN>` tag, or the
    wave and component tags, with the complete tag-availability procedure in
