@@ -196,7 +196,10 @@ code lands.
   canned body, refuses any leftover `<...>` placeholder or `{{...}}` ATR
   variable, and emits `atr vote start … --body-file <atr_body_file>` with
   the headerless `atr_vote_body` (#3172).
-  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`); without one, the draft leaves those lines out (#3313).
+  `release-vote-draft` takes the reproducibility record, and any other field that comes from a planning-issue comment, only from a comment by a committer; without one, the draft leaves those lines out (#3313).
+  Every release skill that reads a planning-issue comment, or finds the planning issue by its title, counts an author as a committer only with `write`, `maintain` or `admin` permission on `<upstream>`, decided by `release-management planning-issue authors` from saved reads.
+  The author association only skips the permission read of an author with no role: GitHub reports `COLLABORATOR` for triage and read roles too, and `MEMBER` for any organization member.
+  An unread or unknown permission, a deleted account, an app and malformed input never count, and a comment that does not count is listed by login and URL, never read.
   A source version is a dotted version of two or more numeric parts with
   no `.postN` (`2.11.0`) or, for a release wave named by date, a calendar
   date `YYYY-MM-DD` (`2026-10-06`, tagged `2026-10-06-rc1`); an impossible
