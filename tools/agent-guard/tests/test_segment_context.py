@@ -830,6 +830,7 @@ def test_an_inherited_bash_env_makes_a_shell_string_unknown(root, monkeypatch):
         # an option after a redirection word is still git's
         "git 2>/dev/null --git-dir=/o/.git status",
         "git >log -c user.name=x commit -m x",
+        "git 2> log -c user.name=x status",
         # a shell that runs a startup file first
         "bash -lc 'gh pr view'",
         "zsh -c 'gh pr view'",
@@ -851,6 +852,8 @@ def test_repository_redirected(root, command):
         "MAGPIE_ALLOW_MENTIONS=1 gh pr comment 1 -b x",
         "bash -c 'gh pr view'",
         "git -C sub status",
+        "git 2> -c status",
+        "git < --git-dir=other status",
         "timeout 5 gh pr view",
     ],
 )
@@ -890,6 +893,7 @@ def test_an_untokenised_line_has_no_known_context(root):
     [
         ("git -C sub status", "w/sub"),
         ("git 2>/dev/null -C sub status", "w/sub"),
+        ("git -C sub 2>err -C x status", "w/sub/x"),
         ("git -C 2>/dev/null sub status", "w/sub"),
         ("git 2>/dev/null -C x -C y status", "w/x/y"),
         ("git -C x 2>/dev/null -C y status", "w/x/y"),
