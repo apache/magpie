@@ -373,35 +373,41 @@ by swapping the adapter, not the skill.
   The same contract defines release-plan pages (`release_plans.backend`: `github-wiki` or the read-only `upstream-issue`);
   the operations are in [vetted-command-surface.md](vetted-command-surface.md).
 - `tools/gitlab/` (`magpie-gitlab`) — partial GitLab REST API v4 bridge
-  (read-only for merge requests and source control), declared
-  `contract:tracker + contract:source-control + contract:change-request` with
+  (read-only for source control), declared `contract:tracker +
+  contract:source-control + contract:change-request` with
   `**Coverage:** partial`.
   `mr list` defaults to `opened` and combines `--state` with `--author`, `--labels` (comma-separated) and `--reviewer`.
   `--age-days` and `--stale-days` set inclusive minimum days since creation and last update respectively.
   `--created-before` and `--updated-before` accept equivalent inclusive ISO 8601 cutoffs.
   GitLab filters and orders the results by `updated_at` descending before pagination.
   The bridge returns the original MR records in that order.
-  Operations: `repo get`, `issue list` / `issue get`, `issue create` /
-  `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
-  `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
-  `mr pipelines` / `mr discussions`, `pipeline status`, and
-  `activity list-filed` / `list-triaged` / `list-commented` / `list-created` /
-  `first-reply`, all printing JSON.
+  Read operations: `repo get`, `issue list` / `issue get`, `mr list` /
+  `mr get` / `mr diff` / `mr commits` / `mr pipelines` / `mr discussions`,
+  `pipeline status`, and `activity list-filed` / `list-triaged` /
+  `list-commented` / `list-created` / `first-reply`, all printing JSON.
   `mr status <project> <mr_iid>` reports `state`, `checks` and `mergeable`.
   A request for changes takes precedence over approval.
   Approval requires a reviewer and satisfied approval rules.
   Missing CI yields `none`, and mergeability stays `unknown` while GitLab checks for conflicts.
+  Write operations (each requiring `--yes` and failing closed before reading
+  files or sending requests when omitted): `issue create` / `issue edit` /
+  `issue label` / `issue comment` / `issue close` (reading `--body-file`),
+  `mr review` (`comment`, `approve`, or `request-changes` as a resolvable
+  discussion, reading `--body-file`), `mr land` (requiring `--expected-sha`,
+  returning `landed_ref` and `strategy_used` derived from GitLab's response,
+  falling back from `rebase` to `merge`), and `mr reject` (posting
+  `--reason-file` before closing).
   Auth from `GITLAB_TOKEN` or `CI_JOB_TOKEN` (optional for public reads),
   with `GITLAB_AUTH_SCHEME` to force `PrivateToken`, `Bearer`, or
   `JobToken`; `GITLAB_INSTANCE_URL` is required with `GITLAB_TOKEN`, and
   defaults to `CI_SERVER_URL` when the token is `CI_JOB_TOKEN` and to
   `https://gitlab.com` without a token.
-  Redirects that change origin or downgrade HTTPS to HTTP are refused so
-  the token cannot leak.
+  Redirects on reads that change origin or downgrade HTTPS to HTTP are
+  refused so the token cannot leak; write requests refuse all redirects so
+  `urllib` cannot downgrade a `POST` to a `GET`.
   Paginated reads follow `X-Next-Page` until `--limit` items are collected
   (short pages keep paging), or, without `--limit`, stop at 10 pages and
   note the cap on stderr; `--limit` rejects values below 1.
-  Merge requests and source control are read-only.
   Offline tests mock every HTTP response.
   `mr discussions --normalized` returns `get_discussion` for one MR by ID.
   `mr normalize-discussions` reads the same discussion array from stdin offline.

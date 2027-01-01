@@ -29,13 +29,13 @@ Client for the GitLab REST API v4.
 This bridge implements a `partial` foundation for repository metadata context
 under `contract:source-control`, issue listing, fetching and writes (`create`,
 `edit`, `label`, `comment`, `close`) under `contract:tracker`, and merge
-request discovery, status, diffs, commits, discussions, and CI pipeline status under
-`contract:change-request`.
+request discovery, status, diffs, commits, discussions, write operations (`post_review`,
+`land`, `reject`), and CI pipeline status under `contract:change-request`.
 Partial adapters may implement named contract verbs, but they do not satisfy
 the complete contract and must not be advertised as complete/selectable backends.
-Write operations for issues require explicit `--yes` confirmation and an
-authenticated token; merge request writes and source-control writes remain out
-of scope until follow-up PRs land.
+Write operations for issues and merge requests require explicit `--yes`
+confirmation and an authenticated token (`GITLAB_TOKEN` or `CI_JOB_TOKEN`);
+source-control writes remain out of scope.
 
 ## Prerequisites
 

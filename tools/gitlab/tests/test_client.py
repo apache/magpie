@@ -18,6 +18,7 @@
 import urllib.error
 import urllib.request as _ur
 from email.message import Message
+from typing import override
 
 import pytest
 
@@ -519,6 +520,84 @@ def test_get_project(mock_urlopen, mock_env):
 
 
 # ---------------------------------------------------------------------------
+# Write helpers (confirmation + authenticated JSON POST/PUT)
+# ---------------------------------------------------------------------------
+
+
+def test_require_confirmation_fails_closed():
+    with pytest.raises(GitLabError, match="without explicit confirmation"):
+        require_confirmation(False, "merge MR !1")
+    require_confirmation(True, "merge MR !1")
+
+
+def test_post_json_rejects_unauthenticated(mock_urlopen):
+    cfg = GitLabConfig(token=None, instance_url="https://gitlab.example.com")
+    with pytest.raises(GitLabError, match="without authentication"):
+        post_json("https://gitlab.example.com/api/v4/projects/1/notes", cfg, {"body": "hi"})
+    mock_urlopen.assert_not_called()
+
+
+def test_put_json_sends_payload_and_handles_empty_response(mock_urlopen, mock_env):
+    resp = mock_urlopen.return_value
+    resp.read.return_value = b""
+    resp.__enter__.return_value = resp
+    resp.__exit__.return_value = None
+    cfg = load_config()
+    res = put_json(
+        "https://gitlab.example.com/api/v4/projects/1/merge_requests/2", cfg, {"state_event": "close"}
+    )
+    assert res == {}
+    req = mock_urlopen.call_args[0][0]
+    assert req.get_method() == "PUT"
+    assert req.headers["Content-type"] == "application/json"
+    assert req.data == b'{"state_event": "close"}'
+
+
+def test_post_json_returns_parsed_json(mock_urlopen, mock_env):
+    mock_urlopen.return_value = build_mock_response({"id": 7, "body": "looks good"})
+    cfg = load_config()
+    res = post_json("https://gitlab.example.com/api/v4/projects/1/notes", cfg, {"body": "looks good"})
+    assert res == {"id": 7, "body": "looks good"}
+    req = mock_urlopen.call_args[0][0]
+    assert req.get_method() == "POST"
+    assert req.headers["Private-token"] == "glpat-test123"
+
+
+def test_build_write_opener_installs_no_redirect_handler():
+    opener = _build_write_opener()
+    handlers = getattr(opener, "handlers", [])
+    assert any(isinstance(h, _NoRedirectHandler) for h in handlers)
+
+
+def test_post_json_301_redirect_raises():
+    import http.server
+    import threading
+
+    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(301)
+            self.send_header("Location", "/api/v4/projects/1/notes")
+            self.end_headers()
+
+        @override
+        def log_message(self, format, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), _RedirectHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cfg = GitLabConfig(
+            token="glpat-test", instance_url=f"http://127.0.0.1:{port}", token_type="private-token"
+        )
+        with pytest.raises(GitLabError, match="Redirect refused for POST request \\(HTTP 301\\)"):
+            post_json(f"http://127.0.0.1:{port}/api/v4/projects/1/notes", cfg, {"body": "hi"})
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 # Write helpers & confirmation
 # ---------------------------------------------------------------------------
 
