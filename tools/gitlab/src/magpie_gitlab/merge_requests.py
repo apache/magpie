@@ -19,6 +19,7 @@ import urllib.parse
 from typing import Any
 
 from .client import GitLabConfig, get_json, get_paged_json, quote_path
+from .mr_status import status_for_mr
 
 
 def list_mrs(
@@ -35,6 +36,11 @@ def list_mrs(
 def get_mr(project: str, mr_iid: int | str, config: GitLabConfig) -> Any:
     url = f"{config.instance_url}/api/v4/projects/{quote_path(project)}/merge_requests/{quote_path(str(mr_iid))}"
     return get_json(url, config)
+
+
+def get_mr_status(project: str, mr_iid: int | str, config: GitLabConfig) -> dict[str, str]:
+    mr = get_mr(project, mr_iid, config)
+    return status_for_mr(mr, project, mr_iid, config)
 
 
 def get_mr_diff(
