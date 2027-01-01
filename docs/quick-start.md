@@ -329,8 +329,8 @@ agent isolation* — which reports ✓/✗/⚠ for every piece.
 **full install walkthrough:** [`setup/secure-agent-setup.md`](setup/secure-agent-setup.md) ·
 **what the guard denies and why it is a hook rather than a rule:**
 [`tools/agent-guard/README.md`](../tools/agent-guard/README.md) ·
-**harness coverage:** [adapters matrix](adapters/README.md) — Codex and Cursor
-have no action guard today.
+**harness coverage:** [adapters matrix](adapters/README.md) — Cursor
+has no action guard today.
 
 ---
 
@@ -447,9 +447,8 @@ contributor and CI job should sit on one committed version. A clone of the
 framework itself takes a third route and **self-adopts**.
 
 → [**Other installation methods**](quick-start/other-install-methods.md) covers
-all three, with the copy-pasteable bootstrap for each. They are complementary, not exclusive:
-pin the snapshot for the project and keep the marketplace plugin for yourself
-if you prefer.
+all three, with the copy-pasteable bootstrap for each.
+Use one of them on a machine: a snapshot replaces the marketplace install.
 
 ---
 
