@@ -43,12 +43,27 @@ for _var in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
     os.environ.pop(_var, None)
 
 git_required = pytest.mark.skipif(not GitBackend.is_available(), reason="git not installed")
-hg_required = pytest.mark.skipif(not MercurialBackend.is_available(), reason="hg not installed")
-fossil_required = pytest.mark.skipif(not FossilBackend.is_available(), reason="fossil not installed")
+# Looked up, not started: a program that is there but does not start fails its
+# tests instead of skipping them (see test_an_installed_program_starts).
+hg_required = pytest.mark.skipif(shutil.which("hg") is None, reason="hg not installed")
+fossil_required = pytest.mark.skipif(shutil.which("fossil") is None, reason="fossil not installed")
 svn_required = pytest.mark.skipif(
     not SubversionBackend.is_available() or shutil.which("svnadmin") is None,
     reason="svn 1.9+ / svnadmin not installed",
 )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(["hg", "--version"], marks=hg_required, id="hg"),
+        pytest.param(["fossil", "version"], marks=fossil_required, id="fossil"),
+    ],
+)
+def test_an_installed_program_starts(command: list[str]) -> None:
+    """Shows why a program does not start; the backends only report it as unavailable."""
+    done = subprocess.run(command, capture_output=True, check=False, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def _git(repo: Path, *args: str) -> None:
