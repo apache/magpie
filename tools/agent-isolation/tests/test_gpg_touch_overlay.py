@@ -4492,7 +4492,10 @@ class _Swapper:
                 # A watcher left by an earlier case does not count.
                 'if [[ ! -e "$swapped" && "${XDG_RUNTIME_DIR:-}" == "$root" ]]; then\n'
                 '    echo x >>"$count"\n'
-                '    if (( $(/usr/bin/wc -l <"$count") >= call )) && /bin/mkdir "$swapped"; then\n'
+                # One command makes the change. Not `mkdir`: that of Ubuntu 26.04 can
+                # succeed for two callers at once.
+                '    if (( $(/usr/bin/wc -l <"$count") >= call )) &&\n'
+                '        (set -C; : >"$swapped") 2>/dev/null; then\n'
                 '        /bin/mv "$here" "$here.aside" 2>/dev/null\n'
                 '        /bin/ln -s "$target" "$here"\n'
                 "    fi\n"
