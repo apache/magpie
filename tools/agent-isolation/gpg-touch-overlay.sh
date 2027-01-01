@@ -465,7 +465,13 @@ _open_log() {
 
 # The resolved path of directory $1, or $1 itself when it cannot be read.
 _real_dir() {
-    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s\n' "$1"
+    local dir
+    dir="$( (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1" )"
+    # bash keeps exactly two leading slashes, which a text comparison misses.
+    if [[ $dir == //* ]]; then
+        dir="/${dir#"${dir%%[!/]*}"}"
+    fi
+    printf '%s\n' "$dir"
 }
 
 # The resolved directories a sandboxed session may write, one per line: where
