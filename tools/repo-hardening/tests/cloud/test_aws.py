@@ -1960,8 +1960,8 @@ def test_catalogue_operations_pin_what_the_adapter_calls() -> None:
     assert called == aws_module.CATALOGUE_OPERATIONS
 
 
-def test_every_provider_catalogue_entry_is_a_vetted_operation() -> None:
-    cloud = pytest.importorskip("vetted_ops.cloud")
+def test_every_provider_catalogue_entry_is_a_vetted_operation(vetted_ops) -> None:
+    cloud = vetted_ops("cloud")
     from repo_hardening.cloud import azure, gcp
 
     for module in (aws_module, gcp, azure):
@@ -2285,8 +2285,8 @@ def _calls(runner: RecordedRunner) -> list[tuple[str, dict[str, str]]]:
 
 
 @pytest.mark.parametrize("name", [*ODD_NAMES, "x" * 64, "a.b", "A+=,.@_-", "deploy", "", "x\n"])
-def test_the_name_check_agrees_with_the_read_catalogue(name: str) -> None:
-    cloud = pytest.importorskip("vetted_ops.cloud")
+def test_the_name_check_agrees_with_the_read_catalogue(name: str, vetted_ops) -> None:
+    cloud = vetted_ops("cloud")
 
     def accepted(param: str) -> bool:
         try:
