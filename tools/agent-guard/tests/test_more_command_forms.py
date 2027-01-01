@@ -295,6 +295,28 @@ def test_ordinary_lines_pass(line: str, monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert g.dispatch(line, str(tmp_path)) is None, line
 
 
+BUILT = f"g$()it {ARGS}"
+
+
+@pytest.mark.parametrize("unreadable", ["echo hi >! f", "echo $'\\c'", "echo $((1+'2'))"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat <<'E'\nx\nE",
+        "cat <<-E\n\tx\n\tE",
+        "cat <<'E' <<'F'\nx\nE\ny\nF",
+        "cat <<'E' | sort\nx\nE",
+        "cat <<'E' > n.txt\nit's fine\nE",
+    ],
+)
+def test_a_heredoc_does_not_hide_the_lines_after_it(heredoc: str, unreadable: str, tmp_path: Path) -> None:
+    """A line with a part the lexer does not read is read again without its
+    heredocs; the commands after one stay commands."""
+    assert g.dispatch(f"{heredoc}\n{unreadable}\n{BUILT}", str(tmp_path)) is not None
+    assert g.dispatch(f"{heredoc}\n{unreadable}\n{G}", str(tmp_path)) is not None
+    assert g.dispatch(f"{heredoc}\necho hi >! f\necho done", str(tmp_path)) is None
+
+
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
