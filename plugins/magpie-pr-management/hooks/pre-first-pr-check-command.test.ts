@@ -59,12 +59,13 @@ describe('pre-first-pr-check-command', () => {
   });
 
   test('all checklist comparisons use the upstream of main or fall back to origin/main', async () => {
-    for (const upstream of ['a'.repeat(40), '']) {
+    for (const upstream of ['a'.repeat(40), '', null]) {
       const ranges: string[] = [];
       await handlePreFirstPrCheckCommand(
         async (args) => {
           if (args[0] === 'rev-parse') {
             assertOk(args.includes('main@{upstream}'));
+            if (upstream === null) throw new Error('git rev-parse exited with status 1');
             return upstream + '\n';
           }
           ranges.push(args[args.length - 1] ?? '');
