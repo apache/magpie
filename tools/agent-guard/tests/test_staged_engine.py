@@ -744,7 +744,10 @@ def test_checkout_hook_answers_as_the_snapshot_hook_does(harness: str) -> None:
 # Grok sends another payload: test_grok.py runs its hook end to end.
 @pytest.mark.parametrize("harness", ["codex", "copilot"])
 def test_staged_real_engine_denies_through_the_checkout_hook(
-    harness: str, launcher_env: Callable[[dict[str, str]], dict[str, str]], tmp_path: Path
+    harness: str,
+    launcher_env: Callable[[dict[str, str]], dict[str, str]],
+    launcher_project: Path,
+    tmp_path: Path,
 ) -> None:
     home = tmp_path / "home"
     assert _stage(_real_framework(tmp_path, "0.0.0.dev1"), home, harness).returncode == 0
@@ -755,9 +758,9 @@ def test_staged_real_engine_denies_through_the_checkout_hook(
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
             "tool_input": {"command": command},
-            "cwd": str(REPO_ROOT),
+            "cwd": str(launcher_project),
         }
-        return _run_checkout_hook(harness, home, event=json.dumps(event), env=env)
+        return _run_checkout_hook(harness, home, cwd=launcher_project, event=json.dumps(event), env=env)
 
     denied = run("git commit --no-verify -m x")
     assert denied.returncode == 0, denied.stderr

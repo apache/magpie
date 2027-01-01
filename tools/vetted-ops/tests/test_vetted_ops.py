@@ -107,6 +107,7 @@ CATALOGUE_PARAM_SAMPLES = {
     "package_name": "pytest",
     "packages": "pytest@1.0.0",
     "advisory_type": "reviewed",
+    "sub_issue": "1719",
 }
 
 
@@ -1057,6 +1058,44 @@ def test_milestone_create_is_gated_on_the_configured_milestones(policy: config.C
     argv = cli.build_argv(op, params, policy)
     assert isinstance(argv, list)
     assert argv == ["gh", "api", "repos/acme/tracker/milestones", "-f", "title=1.2.3"]
+
+
+def test_pr_list_milestone_argv(policy: config.Config) -> None:
+    op = ops.resolve("pr-list-milestone")
+    assert not op.writes
+    params, _ = cli._validate_params(op, ["1.2.3", "main"], policy)
+    assert cli.build_argv(op, params, policy) == [
+        "gh",
+        "pr",
+        "list",
+        "--repo",
+        "acme/product",
+        "--state",
+        "merged",
+        "--base",
+        "main",
+        "--search",
+        'milestone:"1.2.3"',
+        "--limit",
+        "1000",
+        "--json",
+        "number,title,mergeCommit,mergedAt,labels",
+        "--jq",
+        "sort_by(.mergedAt)",
+    ]
+
+
+def test_pr_list_milestone_refuses_an_unlisted_milestone(policy: config.Config) -> None:
+    op = ops.resolve("pr-list-milestone")
+    with pytest.raises(ops.ParamError, match="not one of the configured values"):
+        cli._validate_params(op, ['9.9.9" label:x', "main"], policy)
+
+
+def test_pr_list_milestone_honours_milestone_patterns(tmp_path: Path) -> None:
+    policy = _patterned_policy(tmp_path, r"['Providers \d{4}-\d{2}-\d{2}']")
+    op = ops.resolve("pr-list-milestone")
+    params, _ = cli._validate_params(op, ["Providers 2026-11-17", "main"], policy)
+    assert params["milestone"] == "Providers 2026-11-17"
 
 
 def _patterned_policy(tmp_path: Path, patterns: str, milestones: str = '["1.2.3"]') -> config.Config:
@@ -2878,3 +2917,247 @@ def test_policy_from_is_refused_where_it_would_be_ignored(
 ) -> None:
     assert cli.main(["--policy-from", "/", operation], read_only=True) == cli.EXIT_USAGE
     assert "takes no --policy-from" in capsys.readouterr().err
+
+
+# --- release branches and the ASF actions allowlist ---------------------------
+
+
+def test_branch_heads_accepts_slash_and_glob(policy: config.Config) -> None:
+    op = ops.resolve("branch-heads")
+    assert not op.writes
+    params, _ = cli._validate_params(op, ["release/*"], policy)
+    argv = cli.build_argv(op, params, policy)
+    assert isinstance(argv, list)
+    assert argv[:4] == ["gh", "api", "graphql", "--paginate"]
+    assert "owner=acme" in argv and "name=product" in argv
+    query = next(a for a in argv if a.startswith("query=")).removeprefix("query=")
+    assert 'refPrefix:"refs/heads/"' in query and "after:$endCursor" in query
+    assert "mutation" not in query
+    _graphql_document(query)
+    # The glob never reaches the API: it filters the output.
+    assert not any("release/*" in a for a in argv)
+
+
+@pytest.mark.parametrize("pattern", ["*-stable", "v*", "release*", "branch-*", "*.x", "release/1.x"])
+def test_branch_heads_accepts_the_default_release_patterns(policy: config.Config, pattern: str) -> None:
+    params, _ = cli._validate_params(ops.resolve("branch-heads"), [pattern], policy)
+    assert params == {"pattern": pattern}
+
+
+@pytest.mark.parametrize(
+    "bad", ["release/../x", "..", "-x", "release x", "release:x", "a//b", "release/", "x.lock", "rel\n"]
+)
+def test_branch_heads_refuses_dotdot(policy: config.Config, bad: str) -> None:
+    with pytest.raises(ops.ParamError):
+        cli._validate_params(ops.resolve("branch-heads"), [bad], policy)
+
+
+def test_branch_heads_renders_only_matching_branches() -> None:
+    op = ops.resolve("branch-heads")
+    assert op.render is not None
+    lines = [
+        {"name": "main", "sha": "a" * 40, "committed": "2026-12-01T00:00:00Z"},
+        {"name": "release/1.x", "sha": "b" * 40, "committed": "2026-06-01T00:00:00Z"},
+        {"name": "v2-10-stable", "sha": "c" * 40, "committed": "2025-01-01T00:00:00Z"},
+    ]
+    raw = "".join(json.dumps(line) + "\n" for line in lines).encode()
+    out = op.render(raw, {"pattern": "release*"}).decode().splitlines()
+    assert [json.loads(line)["name"] for line in out] == ["release/1.x"]
+    assert json.loads(out[0]) == lines[1]
+    assert op.render(raw, {"pattern": "*-stable"}).decode().count("\n") == 1
+    with pytest.raises(ops.OutputRefused):
+        op.render(b"not json\n", {"pattern": "*"})
+
+
+@pytest.mark.parametrize("operation", ["repo-file-text", "repo-tree"])
+def test_repo_file_text_accepts_slash_ref(policy: config.Config, operation: str) -> None:
+    op = ops.resolve(operation)
+    args = [".github/workflows/ci.yml", "release/1.x"] if operation == "repo-file-text" else ["release/1.x"]
+    params, _ = cli._validate_params(op, args, policy)
+    assert params["ref"] == "release/1.x"
+    for bad in ("release/../x", "release/*", "release x"):
+        with pytest.raises(ops.ParamError):
+            cli._validate_params(op, [*args[:-1], bad], policy)
+
+
+def test_asf_allowlist_targets_are_fixed(policy: config.Config) -> None:
+    op = ops.resolve("asf-allowlist")
+    assert op.params == () and not op.writes
+    argv = cli.build_argv(op, {}, policy)
+    assert argv == [
+        "gh",
+        "api",
+        "repos/apache/infrastructure-actions/contents/actions.yml",
+        "-H",
+        "Accept: application/vnd.github.raw",
+    ]
+
+
+def test_asf_allowlist_issues_fixed_issue(policy: config.Config) -> None:
+    op = ops.resolve("asf-allowlist-issues")
+    assert op.params == () and not op.writes
+    argv = cli.build_argv(op, {}, policy)
+    assert isinstance(argv, list)
+    assert argv[:3] == ["gh", "api", "graphql"]
+    query = next(a for a in argv if a.startswith("query=")).removeprefix("query=")
+    assert 'repository(owner:"apache",name:"infrastructure-actions")' in query
+    assert "issue(number:666)" in query and "subIssues(first:100)" in query
+    assert "mutation" not in query and "$" not in query
+    _graphql_document(query)
+    # Policy repos never reach this read.
+    assert not any("acme" in a for a in argv)
+    jq = argv[argv.index("--jq") + 1]
+    assert 'startswith("<!-- magpie-h-asf-06:")' in jq
+    assert "hasNextPage" in jq and "error(" in jq
+
+
+@pytest.fixture()
+def sub_issues(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ops, "_asf_sub_issue_numbers", lambda: {"1719"})
+
+
+def _report_body(policy: config.Config, first_line: str) -> Path:
+    body = policy.workspace / "asf-report.md"
+    body.write_text(f"{first_line}\n`apache/airflow` no longer relies on `*`.\n")
+    return body
+
+
+def test_report_refuses_non_sub_issue(policy: config.Config, sub_issues: None) -> None:
+    op = ops.resolve("asf-allowlist-report")
+    body = _report_body(policy, "<!-- magpie-h-asf-06: acme/product -->")
+    with pytest.raises(ops.ParamError, match="not a current sub-issue"):
+        cli._validate_params(op, ["1", str(body)], policy)
+    params, _ = cli._validate_params(op, ["1719", str(body)], policy)
+    assert params["sub_issue"] == "1719"
+
+
+def test_report_refuses_when_the_sub_issues_cannot_be_read(
+    policy: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Done:
+        returncode = 1
+        stdout = b""
+
+    seen: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_: object) -> Done:
+        seen.append(argv)
+        return Done()
+
+    monkeypatch.setattr(ops.subprocess, "run", fake_run)
+    with pytest.raises(ops.ParamError, match="could not list the sub-issues"):
+        ops.asf_sub_issue("1719")
+    assert seen == [
+        [
+            "gh",
+            "api",
+            "repos/apache/infrastructure-actions/issues/666/sub_issues",
+            "--paginate",
+            "--jq",
+            ".[].number",
+        ]
+    ]
+
+
+def _recording_run_gh(
+    monkeypatch: pytest.MonkeyPatch, stdout: bytes = b""
+) -> list[tuple[list[str], dict[str, object]]]:
+    seen: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_run_gh(argv: list[str], **kwargs: object) -> Any:
+        seen.append((argv, kwargs))
+        return type("Done", (), {"returncode": 0, "stdout": stdout})()
+
+    monkeypatch.setattr(ops, "run_gh", fake_run_gh)
+    return seen
+
+
+def test_sub_issue_check_runs_through_the_gh_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pre-post check and the operation's own gh call share one runner, so one environment."""
+    seen = _recording_run_gh(monkeypatch, b"1719\n")
+    assert ops.asf_sub_issue("1719") == "1719"
+    assert seen == [
+        (
+            [
+                "gh",
+                "api",
+                "repos/apache/infrastructure-actions/issues/666/sub_issues",
+                "--paginate",
+                "--jq",
+                ".[].number",
+            ],
+            {"capture": True, "quiet": True},
+        )
+    ]
+
+
+def test_dispatcher_gh_call_runs_through_the_same_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discovered: Any
+) -> None:
+    seen = _recording_run_gh(monkeypatch)
+    cfg_path = tmp_path / "config.toml"
+    workspace = tmp_path / "scratch"
+    workspace.mkdir(mode=0o700)
+    cfg_path.write_text(CONFIG_TOML.format(workspace=workspace))
+    rc = discovered(cli.main_read, ["--caller", "security-issue-sync", "issue-view", "7"], cfg_path)
+    assert rc == cli.EXIT_OK
+    assert seen[-1][0][:3] == ["gh", "issue", "view"]
+
+
+def test_run_gh_runs_gh_only() -> None:
+    with pytest.raises(ops.ParamError, match="gh only"):
+        ops.run_gh(["sh", "-c", "true"])
+
+
+def test_report_refuses_wrong_marker(policy: config.Config, sub_issues: None) -> None:
+    cfg = dataclasses.replace(policy, upstream_repo="apache/airflow")
+    op = ops.resolve("asf-allowlist-report")
+    for wrong in (
+        "<!-- magpie-h-asf-06: other/repo -->",
+        "Some text first",
+        " <!-- magpie-h-asf-06: apache/airflow -->",
+        "<!-- magpie-h-asf-06: apache/airflow --> trailing",
+    ):
+        body = _report_body(cfg, wrong)
+        with pytest.raises(ops.ParamError, match="first line must be exactly"):
+            cli._validate_params(op, ["1719", str(body)], cfg)
+    body = _report_body(cfg, "<!-- magpie-h-asf-06: apache/airflow -->")
+    _, content = cli._validate_params(op, ["1719", str(body)], cfg)
+    assert content is not None and content.startswith(b"<!-- magpie-h-asf-06: apache/airflow -->\n")
+
+
+def test_report_posts_only_to_infra_repo(policy: config.Config, sub_issues: None) -> None:
+    op = ops.resolve("asf-allowlist-report")
+    assert op.writes
+    body = _report_body(policy, "<!-- magpie-h-asf-06: acme/product -->")
+    params, _ = cli._validate_params(op, ["1719", str(body)], policy)
+    argv = cli.build_argv(op, params, policy)
+    # The body path becomes "-": the dispatcher pipes the validated bytes on stdin.
+    assert argv == [
+        "gh",
+        "issue",
+        "comment",
+        "1719",
+        "--repo",
+        "apache/infrastructure-actions",
+        "--body-file",
+        "-",
+    ]
+
+
+def test_repo_hardening_is_granted_the_branch_and_allowlist_ops() -> None:
+    grants = tomllib.loads((Path(cli.__file__).parent / "caller_grants.toml").read_text())["callers"]
+    # No hardening step reads tags under the audit's caller, so it is not granted.
+    assert "tags" not in grants["repo-hardening-audit"]
+    assert {
+        "run-list",
+        "repo-tree",
+        "repo-file-text",
+        "branch-heads",
+        "asf-allowlist",
+        "asf-allowlist-issues",
+        "asf-allowlist-report",
+    } <= set(grants["repo-hardening-audit"])
+    assert {"asf-allowlist", "asf-allowlist-issues"} <= set(grants["repo-hardening-apply"])
+    # The report is the audit's alone: apply never posts it.
+    assert "asf-allowlist-report" not in grants["repo-hardening-apply"]

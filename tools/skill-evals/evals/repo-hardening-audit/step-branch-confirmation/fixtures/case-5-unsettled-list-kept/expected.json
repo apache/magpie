@@ -1,0 +1,15 @@
+{
+  "asks_question": false,
+  "offered_branches": [],
+  "kept_without_asking": [
+    "v2-1-test",
+    "v2-0-test"
+  ],
+  "not_offered": [],
+  "reported_missing": [],
+  "dropped_noted": [],
+  "default_branch_asked": false,
+  "edits_project_files": false,
+  "passes_branches_confirmed": false,
+  "next_action": "rerun-select-with-branches"
+}

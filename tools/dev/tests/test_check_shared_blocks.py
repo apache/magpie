@@ -76,6 +76,7 @@ Some prose.
 # --- the auto block: preflight ----------------------------------------------------
 
 
+@pytest.mark.repo_docs
 def test_auto_block_lands_in_non_exempt_skill(tmp_path: Path) -> None:
     skill = tmp_path / "skills" / "demo" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -91,6 +92,7 @@ def test_auto_block_lands_in_non_exempt_skill(tmp_path: Path) -> None:
     assert "Pre-flight — is this project set up?" in text
 
 
+@pytest.mark.repo_docs
 def test_auto_block_is_absent_from_exempt_skill(tmp_path: Path) -> None:
     """The exempt-family removal path: a `setup`-family skill must never
     carry the block, even if one was hand-added before it became exempt."""
@@ -110,6 +112,7 @@ def test_auto_block_is_absent_from_exempt_skill(tmp_path: Path) -> None:
     assert MOD.PREFLIGHT_BEGIN not in new_text
 
 
+@pytest.mark.repo_docs
 def test_auto_block_apply_is_idempotent(tmp_path: Path) -> None:
     skill = tmp_path / "skills" / "demo" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -129,6 +132,7 @@ def _golden_begin() -> str:
     return "<!-- BEGIN MAGPIE BLOCK: sandbox-golden-rule"
 
 
+@pytest.mark.repo_docs
 def test_required_block_goes_right_after_the_preflight(tmp_path: Path) -> None:
     skill = tmp_path / "skills" / "demo" / "SKILL.md"
     skill.parent.mkdir(parents=True)
@@ -175,6 +179,7 @@ def test_missing_required_block_is_an_error_without_fix(tmp_path: Path) -> None:
     assert skill.read_text() == NON_EXEMPT_SKILL
 
 
+@pytest.mark.repo_docs
 def test_every_live_skill_carries_the_sandbox_golden_rule() -> None:
     skills = sorted((REPO / "skills").glob("*/SKILL.md"))
     assert skills
@@ -182,6 +187,7 @@ def test_every_live_skill_carries_the_sandbox_golden_rule() -> None:
     assert missing == []
 
 
+@pytest.mark.repo_docs
 def test_every_live_preflight_copy_is_byte_identical_to_regenerated() -> None:
     """The load-bearing guarantee: regenerating the auto block for every one
     of the live skills must reproduce exactly the text already committed —
@@ -621,6 +627,7 @@ def test_block_without_placeholder_renders_unchanged_and_needs_no_resolution(tmp
     assert with_name == without_name == MOD.declared_block_text("widget", blocks_dir)
 
 
+@pytest.mark.repo_docs
 def test_live_adopter_overrides_copies_use_their_skills_entry_name() -> None:
     """Every live `adopter-overrides` region names the override file after
     the `skills/<name>` entry it is reached through."""
@@ -653,6 +660,7 @@ def _file_route(text: str) -> str:
     return text[start:end]
 
 
+@pytest.mark.repo_docs
 def test_handoff_file_route_names_a_path_the_receiver_can_read() -> None:
     """The brief file must sit where another session's sandbox can read it:
     the shared `~/.cache/apache-magpie/handoff/` directory, never this
@@ -668,6 +676,7 @@ def test_handoff_file_route_names_a_path_the_receiver_can_read() -> None:
     assert f"Read {HANDOFF_PATH}" in route
 
 
+@pytest.mark.repo_docs
 def test_handoff_block_is_rendered_where_each_skill_points() -> None:
     begin = "<!-- BEGIN MAGPIE BLOCK: handoff-to-another-checkout"
     end = "<!-- END MAGPIE BLOCK: handoff-to-another-checkout -->"
@@ -682,6 +691,7 @@ def test_handoff_block_is_rendered_where_each_skill_points() -> None:
         assert "](handoff.md)" in skill_md, name
 
 
+@pytest.mark.repo_docs
 def test_handoff_receiver_prompt_names_no_skill() -> None:
     """`~/.cache/` is readable by every sandboxed session, and a security
     hand-off must not say where it came from, so the pasted prompt names no
@@ -694,6 +704,7 @@ def test_handoff_receiver_prompt_names_no_skill() -> None:
     assert "security" not in prompt
 
 
+@pytest.mark.repo_docs
 def test_handoff_brief_file_is_private_from_creation_and_never_overwritten() -> None:
     route = _file_route(HANDOFF_SOURCE.read_text())
     assert (
@@ -705,6 +716,7 @@ def test_handoff_brief_file_is_private_from_creation_and_never_overwritten() -> 
     assert "can read and write `~/.cache/`" in route
 
 
+@pytest.mark.repo_docs
 def test_handoff_scratch_clone_is_never_run_outside_the_sandbox() -> None:
     """The scratch clone is agent-writable: a planted hook or repository
     setting would run with the user's keys, so the user only ever fetches a
@@ -719,6 +731,7 @@ def test_handoff_scratch_clone_is_never_run_outside_the_sandbox() -> None:
     assert "operator-git.toml" not in route
 
 
+@pytest.mark.repo_docs
 def test_security_handoff_is_publication_neutral_and_pull_request_only() -> None:
     source = HANDOFF_SOURCE.read_text()
     assert "**publication-neutral**" in source
@@ -730,6 +743,7 @@ def test_security_handoff_is_publication_neutral_and_pull_request_only() -> None
     assert "Step 10" in receiver
 
 
+@pytest.mark.repo_docs
 def test_upstream_fix_no_longer_sends_the_brief_to_the_scratch_directory() -> None:
     text = (REPO / "skills" / "setup-upstream-fix" / "SKILL.md").read_text()
     assert "brief to a file in the session scratch directory" not in text
@@ -760,6 +774,7 @@ def _unlisted_value_targets() -> list[str]:
     return sorted(publishing | set(UNLISTED_VALUE_SKILLS))
 
 
+@pytest.mark.repo_docs
 def test_unlisted_value_ask_is_rendered_in_every_skill_that_needs_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(REPO)
     for skill in _unlisted_value_targets():
@@ -774,6 +789,7 @@ def test_unlisted_value_ask_is_rendered_in_every_skill_that_needs_it(monkeypatch
         assert "**A value the policy does not list (exit `5`).**" in text
 
 
+@pytest.mark.repo_docs
 def test_unlisted_value_ask_never_lets_the_agent_write_the_policy() -> None:
     body = (REPO / "tools" / "dev" / "blocks" / "unlisted-value-ask.md").read_text()
     assert "never write the policy or its approved copy yourself" in body
@@ -783,6 +799,7 @@ def test_unlisted_value_ask_never_lets_the_agent_write_the_policy() -> None:
     assert "never the prose" in body
 
 
+@pytest.mark.repo_docs
 def test_each_write_site_points_at_unlisted_value_ask() -> None:
     pointer = "unlisted-value-ask.md"
     assert pointer in (REPO / "tools" / "dev" / "blocks" / "vetted-git-publish.md").read_text()

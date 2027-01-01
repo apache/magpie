@@ -312,6 +312,48 @@ def test_the_command_in_any_form_is_checked_or_refused(line: str, tmp_path: Path
 @pytest.mark.parametrize(
     "line",
     [
+        f"FIND . -name x -exec {G} \\;",
+        f"/usr/bin/Find . -exec sh -c '{G}' \\;",
+        f"GFind . -exec {G} \\;",
+        f"FD x -x {G}",
+        f"WATCH -n 5 '{G}'",
+        f"Script -q /dev/null {G}",
+        f"SU me -c '{G}'",
+        f"UV run {G}",
+        f"uv run NICE {G}",
+        f"Poetry run {G}",
+        f"PNPM exec {G}",
+        f"NPX -c '{G}'",
+        f"XARGS -n1 {G}",
+        f"Strace -f {G}",
+        f"SUDO {G}",
+        "echo git push | XARGS Nice",
+        "echo git push | xargs /usr/bin/ENV",
+        "echo git push | xargs UV run",
+    ],
+)
+def test_a_program_that_starts_the_command_is_known_in_any_letter_case(line: str, tmp_path: Path) -> None:
+    """macOS and Windows find `FIND` and `find` alike."""
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "FIND . -name '*.git' -exec rm {} \\;",
+        "UV run pytest -k git",
+        "WATCH -n 5 'git status'",
+        "echo a b | XARGS ls",
+        "Makefile git",
+    ],
+)
+def test_ordinary_lines_in_another_letter_case_pass(line: str, tmp_path: Path) -> None:
+    assert not g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
         "echo git push | tee log",
         "which git",
         "sudo apt-get install git",
@@ -506,6 +548,275 @@ def test_a_case_after_an_array_is_refused(array: str, end: str, tmp_path: Path) 
     ],
 )
 def test_other_lines_with_redirections_and_reserved_words_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("before", [">f", "2>&1", "! >f", "x=(1)", "x=(1) >f", ">f {"])
+@pytest.mark.parametrize("end", [")", "x)", ") :;; esac\n}; case x in x)"])
+def test_a_brace_after_a_redirection_or_an_array_is_refused(before: str, end: str, tmp_path: Path) -> None:
+    line = f"{before} {{ case x in\n{G}\n{end} :;; esac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize("body", ["case x in\n{cmd}\n) :;; esac", "case x in\n{cmd}\nx) :;; esac"])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "time >f",
+        "time > f",
+        "time 2>&1",
+        "time -p >f",
+        "time -- >f",
+        "time ! >f",
+        "! time >f",
+        ">f time",
+        "time time >f",
+        "time <<<a",
+        ": && time >f",
+        "if time >f",
+        "coproc >f",
+        ">f coproc",
+    ],
+)
+def test_a_brace_after_a_redirection_behind_time_is_refused(prefix: str, body: str, tmp_path: Path) -> None:
+    line = f"{prefix} {{ {body.format(cmd=G)}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "case x in\n@\n) :;; esac",
+        "case x in\n@\nx) :;; esac",
+        "case x in y) :;;\n@\nx) :;; esac",
+        "case x in\n(@)\n:;; esac",
+        "case x in\n:; @\nx) :;; esac",
+    ],
+)
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "time {",
+        "time -p {",
+        "! time {",
+        "time { {",
+        "x=(1) time {",
+        "coproc {",
+        "coproc c {",
+        "function g {",
+        "function g if {",
+        "g() time {",
+    ],
+)
+def test_a_newline_inside_a_case_pattern_is_refused(prefix: str, body: str, tmp_path: Path) -> None:
+    line = f"{prefix} {body.replace('@', G)}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "case x in\n\n  x) git status;;\nesac",
+        "case x in\n# c\nx) git status;;\n\n# d\n*) git diff;;\nesac",
+        "case x in\nx|\\\ny) git status;;\nesac",
+        "case x in\n(x) git status;;\n(y|z) git diff\n;;\nesac",
+        "case x\nin\nx)\ngit status\n;;\nesac",
+        "time { case x in\nx) git status;;\nesac\n}",
+        "case x in\nx) case y in\ny) git status;;\nesac;;\nesac",
+        "case x in\nesac\ngit status",
+    ],
+)
+def test_other_lines_of_a_case_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "time { git status; }",
+        "time -p { git status; }",
+        "time { git status; } >f",
+        "time git status >f",
+        "time >f git status",
+        "! time { git status; }",
+        "coproc { git status; }",
+        "coproc c { git status; }",
+        "time { case x in x) git status;; esac; }",
+    ],
+)
+def test_other_lines_with_time_and_a_group_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize(
+    "array", ["x=(1)a", "x=()a", "x+=(1)$y", "x=(1)'a'", "x=(1)\\\na", "x=(1)a=b", "y=1 x=(1)#"]
+)
+def test_text_right_after_an_array_is_refused(array: str, tmp_path: Path) -> None:
+    line = f"{array} {G}"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "echo (a)",
+        "echo (a|b)",
+        "set -A x (1)",
+        "echo (a) (b)",
+        "echo (a)(b)",
+        "echo >f (a)",
+        "echo (a) >f",
+        "foo() echo (a)",
+    ],
+)
+@pytest.mark.parametrize("word", ["case x in", "{ case x in"])
+def test_a_case_after_a_zsh_pattern_is_refused(before: str, word: str, tmp_path: Path) -> None:
+    line = f"{before} {word}\n{G}\ncase x in\nx) ;;\nesac"
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "x=(1 2) git status",
+        "x=(1 2)&& git status",
+        "x=(1); { git status; }",
+        "(x=(1)); git status",
+        "x=(\n1\n2\n)\ngit status",
+        "x=(1) # a\nif git status; then :; fi",
+        "echo (a|b); case x in x) git status;; esac",
+        "f () { git status; }",
+        "f () case x in x) git status;; esac",
+        "f ( ) { git status; }",
+        "if true; then (git status) fi",
+        "if (true) then git status; fi",
+        "while (false) do git status; done",
+        "if true; then time (git status) fi",
+        "case x in (a) case y in y) git status;; esac;; esac",
+        "{ >f git status; }",
+        "{ git status; } >f",
+        "git status >f; { git diff; }",
+    ],
+)
+def test_other_lines_with_arrays_and_groups_are_allowed(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("operator", [">", ">>", "<", "<<<", "&>", "2>", "{fd}>", ">|"])
+@pytest.mark.parametrize("target", ["''", '""', "$''", "\\\n''", "'>'", "\\>", "'<x'", "'&'"])
+@pytest.mark.parametrize("line", ["{} @", "a=1 {} @", "env {} @", "{} 2>g @", "{} if :; then @; fi"])
+def test_a_word_after_a_quoted_target_that_reads_as_an_operator_is_refused(
+    operator: str, target: str, line: str, tmp_path: Path
+) -> None:
+    line = line.replace("{}", operator + target).replace("@", "git status")
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+# lines that shells split into different commands, one per form the lexer refuses
+SPLIT_DIFFERENTLY = [
+    "<<<'' cat; {}",
+    "{} 2>'&' x",
+    "x=(1)a; {}",
+    ">f {{ {}; }}",
+    "x=(1) case x in x) {};; esac",
+    "echo (a) if {}; then :; fi",
+    "time >f {{ {}; }}",
+    "time {{ case x in\ny\nx) {};; esac; }}",
+    "case x in y; x) {};; esac",
+    "time {{ case x in (x) {};; esac; }}",
+]
+
+
+@pytest.mark.parametrize("form", SPLIT_DIFFERENTLY)
+@pytest.mark.parametrize("name", ["lefthook install --force", "vetted-op --caller x pr-add-label 1 y", "cat"])
+def test_a_line_shells_split_differently_is_refused_whatever_it_names(
+    form: str, name: str, tmp_path: Path
+) -> None:
+    line = form.format(name)
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+# the forms with a `case` pattern stay out: its `)` would close a `$(…)`
+@pytest.mark.parametrize(
+    "form", [form for form in SPLIT_DIFFERENTLY if "case" not in form or "x=(1)" in form]
+)
+@pytest.mark.parametrize("name", ["git status", "g$()it status", "$CMD status", "make"])
+@pytest.mark.parametrize(
+    "heredoc",
+    [
+        "cat <<E\n$({})\nE",
+        "cat <<-E\n\t`{}`\n\tE",
+        "tee f <<E\na $(echo $({})) b\nE",
+        "cat <<A <<B\nA\n$({})\nB",
+    ],
+)
+def test_such_a_line_in_a_heredoc_substitution_is_refused(
+    heredoc: str, form: str, name: str, tmp_path: Path
+) -> None:
+    line = heredoc.replace("{}", form.format(name))
+    assert "agent-guard[" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize("form", SPLIT_DIFFERENTLY)
+@pytest.mark.parametrize("heredoc", ["cat <<'E'\n$({})\nE", "cat <<E\n{}\nE", "cat <<'E' >f\n{}\nE\nmake"])
+def test_such_a_line_in_heredoc_text_is_allowed(heredoc: str, form: str, tmp_path: Path) -> None:
+    line = heredoc.replace("{}", form.format("make"))
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
+@pytest.mark.parametrize("line", [">'|x' git status", ">'(x' git status", "<<<'' cat $x"])
+def test_a_word_after_a_quoted_target_that_reads_as_another_operator_is_refused(
+    line: str, tmp_path: Path
+) -> None:
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize("operator", ["<<", "<<-", "3<<"])
+@pytest.mark.parametrize(
+    ("delimiter", "end"),
+    [("''", ""), ("'<'", "<"), ("'<x'", "<x"), ("'<<'", "<<"), ("'>'", ">"), ("'&'", "&")],
+)
+def test_a_heredoc_delimiter_that_reads_as_an_operator_is_refused(
+    operator: str, delimiter: str, end: str, tmp_path: Path
+) -> None:
+    line = f"{operator}{delimiter} git status\n{end}\n"
+    assert "agent-guard[parse]" in (g.dispatch(line, str(tmp_path)) or ""), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "for PROMPT_COMMAND in '<<<x @'; do export PROMPT_COMMAND; bash -i; done",
+        "printf -v PROMPT_COMMAND '<<<\"\" @'",
+        "read -r PROMPT_COMMAND 0<<<'@'",
+        "read -r PROMPT_COMMAND <<<'<<<x @'",
+    ],
+)
+def test_a_run_value_with_a_here_string_is_read(line: str, tmp_path: Path) -> None:
+    line = line.replace("@", G)
+    assert g.dispatch(line, str(tmp_path)), line
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat <<<''; git status",
+        "cat <<<'' | git hash-object --stdin",
+        'read x <<<"" && git status',
+        "echo a >'>'; git status",
+        "> '' git status",
+        ">\\\nf git status",
+        ">'a b' git status",
+        "<<<'x>' git status",
+        '>"$f" git status',
+        ">&2 git status",
+        "2>&- git status",
+        "echo '>' '' x; git status",
+        "grep '<' '>' f; git status",
+        "cat <<'E' >f\nx\nE\ngit status",
+    ],
+)
+def test_other_lines_with_quoted_targets_are_allowed(line: str, tmp_path: Path) -> None:
     assert g.dispatch(line, str(tmp_path)) is None, line
 
 
@@ -778,8 +1089,8 @@ def test_the_deadline_is_shorter_than_the_hook_timeout() -> None:
     hooks = Path(__file__).parents[3] / "plugins/magpie-agent-guard/hooks/hooks.json"
     entries = json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     assert all(hook["timeout"] > g.EVALUATE_DEADLINE for entry in entries for hook in entry["hooks"])
-    # Grok reads the first entry too, and knows `Bash`
-    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell"]
+    # Grok reads both entries: it knows `Bash`, and its own `monitor` runs a command too
+    assert [entry["matcher"] for entry in entries] == ["Bash", "Monitor|PowerShell|monitor"]
     assert entries[0]["hooks"] == entries[1]["hooks"]
 
 

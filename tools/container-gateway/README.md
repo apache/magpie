@@ -106,6 +106,7 @@ It never writes the Linux `allowAllUnixSockets` widening, which is the operator'
 The policy is a pure function over the parsed request (method, normalised path, query, JSON body), applied identically to the compat and libpod path families.
 Every container and pod is labelled with the project slug, and every list / act call is filtered to that label.
 A list response (containers, pods, volumes, networks, and the containers and volumes of `system df`) is filtered to the label again by the gateway itself, since the daemons ignore the label filter on `system df`; a list response it cannot parse is a `502`.
+A `system df` answer holds only the fields the gateway knows, and its container and volume usage objects carry this project's items and their count, without the daemon's host-wide size totals.
 A resource a request names in its body is label-checked like one named in the path: the pod a libpod create joins (`pod`), the containers it depends on (`dependencyContainers`), a pod's `serviceContainerID`, and the container a network connect or disconnect names; each is forwarded by its full ID, and none of those containers may be a managed builder.
 
 **The create body, the exec body, the update body, the volume and network create bodies, and the build, pull, import and load queries are allow-lists.**
@@ -141,10 +142,12 @@ The create-time rules below apply to containers and pods (the same fields under 
 | `Annotations` | only `org.opencontainers.image.*`; every other key is refused, since podman, the OCI runtime and its hooks take settings from annotations |
 | libpod `base_hosts_file` | only empty, `image` or `none` |
 | libpod `healthLogDestination` | only empty or `local`, podman's default |
+| `RestartPolicy`, libpod `restart_policy`, libpod `health_check_on_failure_action` set to restart, libpod `startupHealthConfig` with `Retries` above 0 | deny beside a host-path bind; allowed with named volumes (below) |
 | `MaskedPaths`, `ReadonlyPaths` | deny when set to an empty list |
 | `Binds`, `Mounts[type=bind]`, libpod `mounts` | source must be an absolute path without a `..` component, which the daemon resolves differently, and must resolve (symlinks followed, on the host) under the project root or a `--extra-bind-root`; anything else denied. A **writable** bind is also denied when its source is, contains or sits under a write-protected path (below); the same bind read-only is allowed |
 | compat `Mounts` string fields (`Source`, `Target`, `Propagation`, ...) | deny a comma or a control character |
-| `Tmpfs`, `Mounts[type=tmpfs]`, libpod `mounts` of type `tmpfs` | allowed; deny a `bind` or `rbind` option, and a `:` in a `Tmpfs` path |
+| `Tmpfs`, `Mounts[type=tmpfs]`, libpod `mounts` of type `tmpfs` | allowed; deny a `bind` or `rbind` option, a source other than `tmpfs`, and a `:` in a `Tmpfs` path |
+| libpod `mounts[].type` | must be lowercase, as Podman compares it exactly |
 | compat `Volumes` | each key must be an absolute container path without `:` |
 | `Mounts[type=volume]`, named volumes in `Binds`, `VolumesFrom` | the volume / container must carry the label; a volume driver configuration (compat `VolumeOptions.DriverConfig`, libpod `volume-opt=`) is refused whatever the driver, since `local` with `type=none,device=/,o=bind` is a host-root bind |
 | `PortBindings` / `publish` | allowed; an empty `HostIp` is rewritten to `127.0.0.1` |
@@ -155,6 +158,15 @@ The create-time rules below apply to containers and pods (the same fields under 
 A start, restart, `init` or attach, and a copy into or out of a container, applies the bind rules once more to the sources in the container's inspect payload, as they resolve at that moment.
 So a container whose bind source has since become a symlink out of the allowed roots, or onto a write-protected path, is not started; it can still be stopped, inspected and removed.
 Starting a pod checks each of its containers, and starting a Podman container also checks the ones it depends on.
+
+**No automatic restart beside a host-path bind.**
+A container the daemon restarts by itself mounts its binds again without a call the gateway could check.
+So three settings are refused for a container that binds a host path: a restart policy other than `no`, Podman's health check action that restarts the container,
+and a startup health check with retries (`--health-startup-retries`), since Podman restarts the container once they are used up.
+The same holds for an update that adds a restart policy, in the body or in libpod's `restartPolicy` query parameter.
+A container that joins a pod is checked with the restart policy and the mounts it takes over from the pod.
+Containers that use only named volumes keep their restart policy.
+For a compose service that binds project files, remove its `restart:` line.
 
 **Copying files into a container** (`docker cp`, `podman cp`) is refused when it has a write-protected path or a checkout root mounted, read-only included: which side of the mount an archive is unpacked on is the daemon's choice, so the gateway does not rely on the read-only flag for it.
 Stream the files through an exec instead (`tar -c . | docker exec -i <container> tar -x -C /dest`); copying out is allowed.
@@ -205,7 +217,7 @@ If verification fails, the project gains no permission. If a ledger write fails,
 The project can retag and remove its recorded images. A foreign project label always takes precedence.
 With no extra client filters, image prune merges dangling ledger images it removes with the backend's label-filtered results.
 Docker deletes authorised by the ledger force `noprune=1` to preserve parent images.
-An exec body is allow-listed to the exec fields, with `Privileged: true` refused; an update body to resource limits and the restart policy.
+An exec body is allow-listed to the exec fields, with `Privileged: true` refused; an update body to resource limits and the restart policy, which is refused for a container with a host-path bind.
 
 A denial comes back as `403` with a one-line reason both CLIs print verbatim.
 An inspect of a container, pod, volume or network whose name is not one of the project's resources is the exception: it answers `404`, whether the name is missing or another project's, because clients probe for a name with an inspect and carry on only after a `404`.
@@ -357,7 +369,9 @@ Known and accepted, in the order you are likely to meet them:
   A writable bind of `.claude`, `.git` or any other subdirectory that covers a protected path is still refused.
   Only the listed paths are protected, compared by path and file identity: the target of a symlink inside a protected directory, a hard link to a protected file, a `.claude/worktrees/<name>` created after the request, other files under `.claude/`, and other in-tree files that a tool runs later — a `Makefile`, a git hook directory named by `core.hooksPath` inside the tree — are as writable through a subdirectory bind as they are to the sandboxed shell.
 - **A bind source is checked on the host at create and at every start, and re-resolved by the daemon at mount time.**
-  A symlink swapped between the last check and the mount is not caught, nor is one swapped before the daemon restarts a container on its own under a restart policy — the check and the mount are two separate resolutions of the same path, and the gateway holds no lock on the filesystem in between.
+  A symlink swapped in the short time between the last check and the mount is not caught — the check and the mount are two separate resolutions of the same path, and the gateway holds no lock on the filesystem in between.
+  A restart by the daemon itself has no such check, so [a restart policy is refused beside a host-path bind](#what-the-policy-refuses);
+  a container created before that rule, or outside the gateway, keeps the policy it has.
 - **Images are shared across projects by design.**
   Pull, list, inspect, history, save and build are allowed on any image on the host. Remove and tag require a project label or verified ledger entry. A project can therefore see, and run, an image another project pulled.
 - **The Dockerfile of a classic build is not read.**

@@ -104,6 +104,7 @@ def pr(
     checks: list[dict[str, Any]] | None = None,
     contexts_total: int | None = None,
     threads: list[dict[str, Any]] | None = None,
+    threads_total: int | None = None,
     reviews: list[dict[str, Any]] | None = None,
     comments: list[dict[str, Any]] | None = None,
     labels: list[str] | None = None,
@@ -173,7 +174,10 @@ def pr(
                 }
             ]
         },
-        "reviewThreads": {"totalCount": len(threads or []), "nodes": threads or []},
+        "reviewThreads": {
+            "totalCount": len(threads or []) if threads_total is None else threads_total,
+            "nodes": threads or [],
+        },
         "latestReviews": {"nodes": reviews or []},
         "comments": {"nodes": comments or []},
         "timelineItems": {"nodes": label_events or []},

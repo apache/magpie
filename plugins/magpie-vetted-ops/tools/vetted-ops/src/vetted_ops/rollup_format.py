@@ -24,9 +24,14 @@ every edge case (legacy variants, missing rulers, embedded
 backticks, trailing whitespace) without mocking subprocess.
 """
 
+import html
+import itertools
 import re
+import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import override
 
 # First line the tools write when they create a rollup: the
 # framework-wide `<!-- apache-magpie: <kind> v<N> -->` skill-comment
@@ -220,8 +225,67 @@ def build_entry(*, date: str, user: str, action: str, body: str) -> str:
 # A `<details>` tag, open or close, in any spelling HTML reads as one.
 _DETAILS_TAG_RE = re.compile(r"<(/?)details(?=[\s/>]|$)", re.IGNORECASE)
 _SUMMARY_TEXT_RE = re.compile(r"<summary(?=[\s/>])[^>]*>(.*?)(?:</summary|$)", re.IGNORECASE | re.DOTALL)
-# How an entry's summary starts: its date, then its `@user`.
-_ENTRY_SUMMARY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\s*·\s*@")
+# How an entry's summary starts: its date, then its `@user`, whatever mark stands between.
+_ENTRY_SUMMARY_RE = re.compile(r"\d{4}-\d{2}-\d{2}\W*@")
+# A line on which every `<details>` tag is markup: the line starts with one.
+_DETAILS_LINE_RE = re.compile(r"</?(?:details|summary)(?=[\s/>])", re.IGNORECASE)
+_FENCE_RE = re.compile(r"( {0,3})(`{3,}|~{3,})(.*)")
+_HTML_LINE_RE = re.compile(r" {0,3}<[a-z/!?]", re.IGNORECASE)
+
+
+class _DetailsTags(HTMLParser):
+    """Collect the ``<details>`` tags an HTML parser sees: none in a comment or an attribute."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "details":
+            self.found.append("")
+
+    @override
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "details":
+            self.found.append("/")
+
+
+def _fence_hides_a_tag(lines: Sequence[str], *, indented: bool, html_blocks: bool) -> bool:
+    """True when a code fence holds a ``<details>`` tag or is still open at the end.
+
+    ``indented`` also counts fences indented by up to three spaces, which may
+    belong to a list item; ``html_blocks`` skips the ones in a block that starts
+    with a tag, up to its blank line, where Markdown reads no fence.
+    """
+    fence = ""
+    in_html = False
+    for line in lines:
+        match = _FENCE_RE.fullmatch(line)
+        if match and match.group(1) and not indented:
+            match = None
+        if fence:
+            if match and match.group(2).startswith(fence) and not match.group(3).strip():
+                fence = ""
+            elif _DETAILS_TAG_RE.search(line):
+                return True
+        elif not line.strip():
+            in_html = False
+        elif html_blocks and (in_html or _HTML_LINE_RE.match(line)):
+            in_html = True
+        elif match and not (match.group(2)[0] == "`" and "`" in match.group(3)):
+            fence = match.group(2)
+    return bool(fence)
+
+
+def _names_an_entry(summary: str) -> bool:
+    """True when ``summary`` reads as an entry's own, once its markup is rendered."""
+    text = unicodedata.normalize("NFKC", html.unescape(re.sub(r"<[^>]*>", "", summary)))
+    return bool(_ENTRY_SUMMARY_RE.search("".join(c for c in text if unicodedata.category(c) != "Cf")))
 
 
 def breaks_entry(body: str) -> bool:
@@ -232,13 +296,34 @@ def breaks_entry(body: str) -> bool:
     a ``<summary>`` in the shape of an entry's own, which readers take for
     another entry with its own date and user. Other ``<details>`` blocks are
     fine: legacy comments fold long output away in them.
+
+    The readers here match tags in the raw text, while GitHub skips those in
+    code, comments and attributes. So a tag the two could read differently is
+    refused, and so is a code fence or a comment left open, which would take in
+    the end of the entry. Where Markdown's reading depends on more than the
+    line itself, the answer is to refuse: the caller can escape the tag.
     """
+    lines = re.sub(r"\r\n?", "\n", body).split("\n")
+    if any(_DETAILS_TAG_RE.search(line) and not _DETAILS_LINE_RE.match(line) for line in lines):
+        return True
+    for indented, html_blocks in itertools.product((False, True), repeat=2):
+        if _fence_hides_a_tag(lines, indented=indented, html_blocks=html_blocks):
+            return True
+    comment = body.rfind("<!--")
+    if comment != -1 and "-->" not in body[comment + 4 :]:
+        return True
+    tags = [match.group(1) for match in _DETAILS_TAG_RE.finditer(body)]
+    parser = _DetailsTags()
+    parser.feed(body)
+    parser.close()
+    if parser.found != tags:
+        return True
     depth = 0
-    for match in _DETAILS_TAG_RE.finditer(body):
-        depth += -1 if match.group(1) else 1
+    for tag in tags:
+        depth += -1 if tag else 1
         if depth < 0:
             return True
-    return depth != 0 or any(_ENTRY_SUMMARY_RE.search(text) for text in _SUMMARY_TEXT_RE.findall(body))
+    return depth != 0 or any(_names_an_entry(text) for text in _SUMMARY_TEXT_RE.findall(body))
 
 
 def build_new_rollup_body(entry: str, tracker_name: str = "") -> str:

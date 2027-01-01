@@ -105,7 +105,9 @@ if [ ! -e "$target" ]; then
   # One installer per version: two sessions starting together must not both publish.
   lock=".lock.$version"
   tries=0
-  until mkdir "$lock" 2>/dev/null; do
+  # The pid file, created exclusively, decides who holds the lock: two
+  # concurrent `mkdir` calls can both succeed on Ubuntu 26.04.
+  until mkdir "$lock" 2>/dev/null && (set -C; echo $$ >"$lock/pid") 2>/dev/null; do
     owner="$(cat "$lock/pid" 2>/dev/null || true)"
     # A lock whose owner is gone, or one left without a pid for over a minute
     # (an installer killed between the two steps), is reclaimed.
@@ -119,7 +121,6 @@ if [ ! -e "$target" ]; then
     [ "$tries" -lt 20 ] || { echo "magpie-vetted-ops: $lock is held; not copying" >&2; exit 0; }
     sleep 0.2
   done
-  (set -C; echo $$ >"$lock/pid") 2>/dev/null || { rm -rf "$lock"; exit 0; }
   staging=""
   trap 'rm -rf "$lock" 2>/dev/null || true; [ -z "$staging" ] || rm -rf "$staging" 2>/dev/null || true' EXIT
   if [ ! -e "$target" ] && [ ! -L "$target" ]; then
