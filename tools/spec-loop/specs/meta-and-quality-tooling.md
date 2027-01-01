@@ -556,7 +556,8 @@ trustworthy as it grows.
   A label never starts the check, so labelling a contributor's pull request
   leaves no run waiting for approval on a required check:
   `skill-size-accepted.yml` re-runs the failed check on labelled pull requests
-  every ten minutes, and the check reads the labels when it runs.
+  every hour, or at once when a maintainer runs it from the Actions tab,
+  and the check reads the labels when it runs.
   Its report goes to the job summary and, in a collapsible group, to the
   job log, and the error line points at it there (#3189).
   A skill listed in `SKILL_BODY_EXCEPTIONS` (`setup_preflight/oversize.py`)
@@ -659,21 +660,58 @@ trustworthy as it grows.
   one, unless a shared build input (root `pyproject.toml`, `uv.lock`, the two
   selection scripts, `tests.yml`) changed; on any other event, every member
   (#1717).
-  Up to six picked members get one job each, named after the member; more
-  are split into at most eight jobs balanced by test size, and each job
-  syncs only its members' packages.
+  With the base commit (`--base-ref`, which `ci.yml` passes on a pull request)
+  the root `pyproject.toml` and `uv.lock` are read by content instead: a change
+  to `[project] version` alone selects nothing, and a `uv.lock` change selects
+  the members whose locked dependency closure holds a package whose entry
+  changed. A root lock entry changed beyond its version, a lock change outside
+  the package entries and resolution markers, or a base that cannot be read
+  still selects every member.
+  On a multi-core runner every picked member runs in one job (`--single-job`);
+  on `ubuntu-slim` up to six picked members get one job each, named after the
+  member, and more are split into at most eight jobs balanced by test size.
+  A job installs the programs its members' tests drive and the runner image
+  lacks (Subversion, Fossil, Mercurial, zsh, and pinned builds of Jujutsu and
+  Codex), since those tests skip where the program is missing.
+  Before each member's tests the job syncs the environment exactly to that
+  member's packages and the root dev group (`uv sync --package`), removing
+  the other members', so an undeclared sibling import fails even when many
+  members share one job; it runs each member with one xdist worker per CPU of
+  the job (`PYTEST_XDIST_AUTO_NUM_WORKERS`, capped at
+  the cgroup CPU quota).
+- **A pull request label picks the prek and pytest runner.**
+  `ubuntu-26.04` by default; a `ci-runner:<label>` label naming one of the
+  GitHub-hosted runners listed in `ci.yml` (`ubuntu-slim`, `ubuntu-latest`,
+  the pinned Ubuntu versions and their `-arm` twins) runs both on that runner instead, from the
+  next push. The `runs-on` expression yields only those literals, the first
+  listed label wins, `ci-runner:no-slim` overrides `ci-runner:ubuntu-slim` and
+  moves every other job of the run that defaults to `ubuntu-slim` off it
+  (the packaged-tools check and the CodeQL Actions analysis, to
+  `ubuntu-26.04`); `ci-ok` always runs on `ubuntu-26.04`; the first job, `changes` ("Determine build
+  params"), runs on the picked runner too, and the downloads pinned by SHA-256 (Jujutsu, lychee)
+  carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
   path separators normalised (#1767); `--paths` feeds the local
   `workspace-pytest` hook, which runs the same members a pull request would,
-  in parallel (`pytest -n auto`), except that its file filter leaves out the
-  root `pyproject.toml`, `uv.lock`, `.github/workflows/ci.yml` and
-  `.github/workflows/tests.yml`, so dev-version bumps and edits to these
-  workflows do not run every member locally; CI still does (#1764).
+  in parallel (`pytest -n auto`), except that its file filter leaves out
+  `.github/workflows/ci.yml` and `.github/workflows/tests.yml`, so edits to
+  these workflows do not run every member locally; CI still does (#1764).
+  The hook passes the range prek exports for a `--from-ref` / `--to-ref` run
+  (`PRE_COMMIT_FROM_REF` / `PRE_COMMIT_TO_REF`) as `--base-ref` / `--head-ref`,
+  else `HEAD` as the base on commit, so a dev-version bump runs no member
+  locally either.
   `reads` lists repository-relative POSIX paths or glob patterns, matched
   case-sensitively against changed names before the Markdown/manifest exclusions.
   It covers inputs outside the member and deleted files without reading the
   filesystem; `**` matches recursively.
   The local hook passes those paths through to the same selector (#2420).
+  `tools/vetted-ops` declares no Markdown there, `tools/dev` only the
+  pre-flight checker's, and `tools/security-management` only the few files it
+  parses: their tests that scan the repository's docs carry the `repo_docs`
+  marker, and the `vetted-ops-doc-tests`, `dev-doc-tests` and
+  `security-management-doc-tests` hooks run only those on any `.md` change,
+  locally and in CI's `prek (hooks)` job, so a docs edit does not run those
+  whole suites.
   The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
   so a pull request changing Python in a
@@ -712,43 +750,57 @@ trustworthy as it grows.
   `run-workspace-check.sh` passes as flags, since `ty check --config-file`
   would replace a member's own `[tool.ty]` (its path scope) instead of
   merging with it.
-- **One CI workflow nests prek, the tests and CodeQL.**
-  `ci.yml` owns the pull-request / push triggers and the concurrency group,
+- **One CI workflow nests prek, the tests and CodeQL, behind one gate.**
+  `ci.yml` owns the triggers and the concurrency group,
   and calls `pre-commit.yml`, `tests.yml` and `codeql.yml` as reusable
   workflows (which declare no concurrency of their own: there
   `github.workflow` is `ci.yml`'s name, so a group would cancel the caller).
-  Their checks are named `<caller job> / <job>`; `.asf.yaml` requires
-  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
-  The release branches `v*-test` and `v*-stable` require the same checks as `main`, through rulesets of their own;
+  Their checks are named `<caller job> / <job>`.
+  Its `changes` job picks the pytest jobs and the CodeQL analyses once, and hands them to the called workflows as inputs;
+  its `ci-ok` job, the one check `.asf.yaml` requires of it, runs `if: ${{ !cancelled() }}` (after a failure, but not in a run a newer push cancelled) and passes only when `changes` and every called workflow ended `success`.
+  A called workflow skips its matrix only on an exactly empty `[]` selection.
+  That leaves `tests.yml` a success, since its packaged-tools job still runs, but `codeql.yml` has no other job and ends `skipped`,
+  which `ci-ok` accepts only when the CodeQL selection is exactly `[]`.
+- **`main` is checked by a scheduled canary, not per merge.**
+  `ci.yml`, `rat.yml` and `zizmor.yml` run on `main` four times a day and when started by hand, not on each push to it;
+  release branches still run on every push.
+  `canary-report.yml` opens an issue, or comments on the one still open, when a scheduled run of them fails.
+  The release branches `v*-test` and `v*-stable` require the same checks as `main`, and the `fast-forward-only` status, through rulesets of their own;
   both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
   which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
-  `codeql.yml` keeps its own weekly schedule, and its `codeql-ok` gate passes
-  only when every selected analysis succeeded or the language selection was
-  confirmed empty.
-- **The `prek-ok` gate gathers two parallel jobs.**
+  `fast-forward-only.yml` posts a `fast-forward-only` commit status on every open PR to a release branch:
+  `pending`, with the reason, on a `backport-sync-*` PR and on any PR to `v*-stable`, and `success` on the others.
+  It runs from the default branch on `labeler-signal.yml`'s completion and hourly, and takes only the head SHA from the event;
+  `dispatch-pr-ci.yml` posts it on the PRs a workflow opens.
+  `codeql.yml` keeps its own weekly schedule, which analyses both languages.
+- **The static checks run as two parallel jobs.**
   `pre-commit.yml` runs the hooks in one job, and the workspace type check,
-  lychee and the Claude Code mod and floor checks in the other, and its
-  `prek-ok` job passes only when both succeed.
+  lychee and the Claude Code mod and floor checks in the other; `ci-ok`
+  passes only when both succeed.
   The jobs share one uv cache and one prek hook-env cache, and only the hooks
   job saves them, after building every hook's environment, so parallel jobs
   never race to save the same key.
+  uv's cache in the prek, pytest and packaged-tools jobs is an ASF stash
+  (`apache/infrastructure-actions/stash`, a workflow artifact), not an Actions
+  cache, under a stable key per job and runner: restored before uv runs, and
+  saved after `uv cache prune --ci` on `main` and on a pull request that found
+  none, by one job per key.
   The pre-PR gate is `prek run --all-files --skip workspace-pytest` then
   `prek run workspace-pytest --from-ref origin/main --to-ref HEAD`
   (`AGENTS.md` § Local setup).
-  The required `tests-ok` job runs `if: always()` and fails unless member
-  discovery succeeded, the matrix either succeeded or was skipped on an
+  `ci-ok` fails unless member discovery (in `changes`) succeeded, the matrix either succeeded or was skipped on an
   explicitly empty `[]` selection (#1807), and every copied plugin tool
   started once from a temporary copy outside the checkout (#2170).
   CodeQL, not a required check, picks its analyses per pull request: `python`
   only when a `.py` file changed, `actions` only when something under
-  `.github/` did, both when the workflow itself changed or on a push to
+  `.github/` did, both when the workflow itself changed or on the canary of
   `main` or the weekly schedule (#1718); the Python analysis runs on
-  `ubuntu-latest` with a 30-minute ceiling (#1719).
+  `ubuntu-26.04` with a 30-minute ceiling (#1719).
 - **Every required check runs on stacked PRs.** The `zizmor` workflow's
   `pull_request` trigger carries no `branches:` filter, because that filter
   matches the PR's base branch and a stacked PR based on another PR's branch
   would wait forever on the required `zizmor` check; its `push` trigger stays
-  limited to `main` (#1440).
+  limited to the release branches, and the canary covers `main` (#1440).
 - **Labels are pre-applied on every push, and only ever added.**
   `labeler-signal.yml` is a `pull_request` run with no permissions, checkout
   or code (on opened, reopened, synchronize, ready_for_review, edited and
@@ -760,6 +812,10 @@ trustworthy as it grows.
   one).
   A daily schedule labels any open non-bot PR still without a `family:*`
   label, and `workflow_dispatch` labels one PR or runs that safety net.
+  Runs queue per head SHA, so a signal from one PR never replaces another PR's pending run.
+  `cancel-merged-pr-runs.yml` cancels a merged PR's still-active runs on the push that merges it, with an hourly pass as a safety net;
+  it never cancels push runs, the labeler's own runs,
+  or runs on a commit that is also an open PR's head.
   A label a maintainer removes comes back only when the PR is pushed again and
   still matches the rule.
   The changed-files label limit is 20; a pull request over it gets
@@ -850,14 +906,14 @@ trustworthy as it grows.
 13. `check-claude-mods` fails a plugin whose hooks module does not pass
     `claude plugin validate --strict` or whose `claude plugin test` run
     fails or finds no tests, and CI runs it whole-repo on every pull
-    request and push to `main` (#1564).
+    request and on the canary of `main` (#1564).
 14. `vendor-neutrality-score` counts each `+`-joined `**Vendor:**` entry
     as a separate backend vendor, counts every adapter in a tool's
     `**Registry:**` JSON `adapters` object as a backend vendor, and
     rejects `agnostic` mixed with named vendors or an empty entry (#1575).
 15. A pull request's `tests` run picks only the workspace members its
-    changes affect, and the required `tests-ok` gate fails when member
-    discovery fails, the matrix is skipped without an empty selection,
+    changes affect, and the required `ci-ok` gate fails when member
+    discovery fails, the matrix fails or is skipped on anything but an exactly empty selection,
     or a packaged tool cannot start (#1717, #1807, #2170).
 16. `pre-release-sweep` changes nothing before its PR plan is approved,
     lands one concern per PR, and closes no issue on a commit message
@@ -866,7 +922,7 @@ trustworthy as it grows.
     by `tools/skill-evals/evals/pre-release-sweep/`.
 17. `check-claude-floor` fails when `claude plugin validate`, from the
     release that `min_version` names and without `--strict`, rejects the
-    marketplace or any plugin it lists. CI runs it on every push to `main`
+    marketplace or any plugin it lists. CI runs it on the canary of `main`
     and on each pull request that changes a plugin, the marketplace or the
     floor (#2248).
 18. The `skill-size` check and the pre-flight's `oversize` finding measure a
@@ -891,7 +947,7 @@ uv run --project tools/skill-and-tool-validator --group dev pytest
 uv run --project tools/skill-and-tool-validator --group dev skill-and-tool-validate
 uv run --project tools/skill-evals --group dev pytest tools/skill-evals/tests
 uv run --project tools/spec-inventory --group dev pytest tools/spec-inventory/tests
-uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tools/dev/tests/test_ci_tests_gate.py tools/dev/tests/test_check_claude_floor.py
+uv run --project tools/dev pytest tools/dev/tests/test_ci_pytest_batches.py tools/dev/tests/test_ci_gate.py tools/dev/tests/test_ci_runner.py tools/dev/tests/test_workspace_pytest_refs.py tools/dev/tests/test_check_claude_floor.py
 ```
 
 ## Known gaps

@@ -137,7 +137,13 @@ def test_rendered_workflows_pass_the_file_measures(tmp_path, measure_id):
 
 STUB_GPG = """#!/bin/sh
 # Accepts every key and every signature: only what the step itself checks is left.
-case "$*" in *--verify*) printf '\\n[GNUPG:] GOODSIG 0123456789ABCDEF Someone\\n' ;; esac
+# It reads what it is given, as gpg does: git writes the tag's payload to its
+# stdin, and a stub that exits first makes that write fail (EPIPE), which git
+# reports as a bad signature with no message, now and then on a busy runner.
+case "$*" in
+  *--verify*) cat >/dev/null; printf '\\n[GNUPG:] GOODSIG 0123456789ABCDEF Someone\\n' ;;
+  *--import*) cat >/dev/null ;;
+esac
 """
 
 

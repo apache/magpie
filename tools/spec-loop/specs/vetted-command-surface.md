@@ -371,6 +371,14 @@ Writes go through `vetted-op` only and can add or tighten protection, never loos
 `actions-restrict-workflow-permissions` (read token, no pull request approvals) and `repo-enable-security-feature` (on only) take no loosening value.
 Ruleset and environment documents are read from the workspace and checked before dispatch through the new `Op.validators` and `Op.check_body` hooks; bypass actors are limited to `RepositoryRole`, `DeployKey`, `Integration` and `OrganizationAdmin`.
 
+**Release branches and the ASF actions allowlist** ([design](../../../docs/designs/2026-12-30-pin-release-branches.md)).
+`branch-heads <pattern>` lists the upstream branches whose name matches a glob, each `{name, sha, committed}`, from the GraphQL `refs(refPrefix:"refs/heads/")` connection filtered client-side with `fnmatch`; it feeds the repo-hardening audit's live-release-branch list.
+`pattern` follows the `[git] pr_base` branch-name rule plus `*`, and refuses `..`; `repo-tree` and `repo-file-text` keep the shared git-ref rule, which already reads `release/1.x` like `main` and refuses `..`.
+`asf-allowlist` reads `actions.yml` of `apache/infrastructure-actions` raw, and `asf-allowlist-issues` the sub-issues of its #666 with only the comments whose first line carries Magpie's `<!-- magpie-h-asf-06:` marker; repository and issue are fixed in the operations, which take no parameter.
+`asf-allowlist-report <sub_issue> <body>` comments on `apache/infrastructure-actions` only, refuses an issue the operation's own read does not find among #666's current sub-issues, and refuses a body whose first line is not `<!-- magpie-h-asf-06: <upstream> -->` for the policy's upstream (`Op.check_body` also receives `upstream_repo`).
+That pre-post read runs through `ops.run_gh`, the runner the dispatcher's own `gh` calls use, so it reaches the same host with the same environment as the comment.
+`repo-hardening-audit` is granted the four with `run-list`, `repo-tree` and `repo-file-text` (not `tags`, which no hardening step reads); `repo-hardening-apply` the two allowlist reads, never the report.
+
 **Every skill carries the sandbox golden rule** (#2162).
 The shared block `tools/dev/blocks/sandbox-golden-rule.md`, kept in sync by
 `check-shared-blocks.py`, tells the agent that a step the sandbox blocks
@@ -706,7 +714,8 @@ a `-x` pick of a verified upstream `pr_base` commit making the very same change,
 head's own workflows and actions, and a harness file on the line's tip is later written outside the sandbox by
 `git-worktree-add` and `git-backport-pick`; and every check the base requires, across
 its rulesets and classic protection, succeeded on the head, so a base with no required check, a protection summary
-that does not say whether the branch is protected, and a neutral or skipped check all refuse; pushed to the upstream
+that does not say whether the branch is protected, and a neutral or skipped check all refuse; the unpinned required
+status `fast-forward-only`, which only holds the merge button, is neither waited for nor counted; pushed to the upstream
 URL, never forced), `git-worktree-add` and
 `git-worktree-remove`
 (never `--force`; `git-worktree-remove-batch` removes up to 50 listed in a workspace file,

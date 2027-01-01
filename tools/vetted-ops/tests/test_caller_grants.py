@@ -29,6 +29,7 @@ the example. `test_publish_grants.py` covers the `vetted-git-publish` block's
 prose list of steps, which names operations without a `--caller` call each.
 """
 
+import functools
 import re
 import subprocess
 import tomllib
@@ -38,6 +39,8 @@ import pytest
 
 from vetted_ops import cli, git_ops
 from vetted_ops import ops as ops_mod
+
+pytestmark = pytest.mark.repo_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 README = REPO_ROOT / "tools" / "vetted-ops" / "README.md"
@@ -138,6 +141,7 @@ def _repo_markdown() -> list[Path]:
     return sorted(path for path in paths if path.is_file())
 
 
+@functools.cache
 def _docs() -> list[Path]:
     """The repository's Markdown, without mirrors, tests, eval fixtures or vendored trees."""
     skip = ("/.venv/", "/node_modules/", "/tests/")
@@ -152,6 +156,7 @@ def _docs() -> list[Path]:
     return found
 
 
+@functools.cache
 def _named_calls() -> dict[tuple[str, str], list[str]]:
     named: dict[tuple[str, str], list[str]] = {}
     for path in _docs():

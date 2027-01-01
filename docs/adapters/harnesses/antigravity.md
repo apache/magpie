@@ -36,7 +36,8 @@
 Antigravity is Google's agent harness and the successor to Gemini CLI, which Google retired for individual accounts on 2026-06-18.
 It runs Magpie's shared skills with repository instructions, an action guard, a terminal sandbox, and allow / ask / deny permission rules.
 Magpie's secure setup for Antigravity is **per user, never per repository**: the sandbox, the permission rules and the guard all live in the user's `~/.gemini/` configuration and apply to every repository the user opens.
-The adapter is **experimental**: it was validated with Antigravity CLI 1.5.23 on macOS; Linux, Windows, the App and the IDE have not been verified.
+The adapter is **experimental**: it was validated live with Antigravity CLI 1.5.23 on macOS, and its Linux installation, static profile checks, guard hook and clean-environment wrapper were verified with CLI 1.6.6 without an authenticated model session.
+Windows, the App and the IDE have not been verified.
 The integration follows the harness contract in [add-a-harness](../add-a-harness.md) and [RFC-AI-0004](../../rfcs/RFC-AI-0004.md).
 
 ## Harness contract
@@ -48,7 +49,7 @@ The integration follows the harness contract in [add-a-harness](../add-a-harness
 | Tool bridges | Skills invoke the existing `tools/*` CLI adapters through `run_command`; authenticated forge, tracker, workflow, and publication actions follow the [vetted-operations contract](vetted-operations.md). |
 | Deterministic guard | A user-scope `PreToolUse` hook on `run_command` in `~/.gemini/config/hooks.json` runs `magpie-python -m agent_guard --antigravity`. See [agent-guard](../../../tools/agent-guard/README.md#antigravity). |
 | Spec-loop | The `antigravity` profile runs `agy -p` headless; see [Spec-loop runner](#spec-loop-runner). |
-| Credential isolation | `agent-iso agy` launches the CLI through the generic clean-environment wrapper. Antigravity keeps its session token in the OS keyring, so no credential variable is passed through. |
+| Credential isolation | `agent-iso agy` launches the CLI through the generic clean-environment wrapper. Antigravity keeps its session token in the OS keyring, or in a file on Linux without one, so no credential variable is passed through. |
 | Filesystem and network | `enableTerminalSandbox: true` runs shell commands in the OS sandbox (Seatbelt on macOS, namespaces on Linux). `allowNonWorkspaceAccess: false` keeps native file tools in the workspace. |
 | Tool approval | `toolPermission: proceed-in-sandbox` runs sandboxed commands without a prompt and asks before anything that must leave the sandbox. The shipped `permissions` rules mirror the Claude Code reference: credential reads and exports are denied, mutating `git` / `gh` commands ask. |
 | MCP servers | Register servers in `~/.gemini/config/mcp_config.json`; see [Reuse framework MCP servers](#reuse-framework-mcp-servers). MCP calls ask by default. |
@@ -136,6 +137,8 @@ On a business or enterprise account, the App uses the *previous permission setti
 
 The [clean-environment wrapper](../../../tools/agent-isolation/README.md#explicit-environment-opt-in) strips inherited credentials and non-essential configuration variables.
 Sign in once with an interactive `agy` session in a normal terminal; Antigravity stores the session token in the OS keyring, and later wrapped sessions read it from there.
+On Linux without a keyring, such as a server or a container, it writes the token to `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` and `~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session` instead.
+Both files are on the list of credential paths that Magpie's shipped profiles deny.
 On Linux, if the keyring is unreachable through the wrapper, pass its bus address: `AGENT_ISO_ALLOW=DBUS_SESSION_BUS_ADDRESS agent-iso agy`.
 A headless run without cached credentials exits with `authentication required` rather than prompting.
 
@@ -351,7 +354,7 @@ Remove the Magpie `permissions` rules only on the operator's approval; preserve 
   CLI 1.5.31 resolves `<plugin>@<marketplace>` only for a marketplace it already knows and offers no command to add one, so it answers `unknown marketplace: apache-magpie`.
   Its validator also rejects Magpie's catalogues (`.claude-plugin/marketplace.json` and the root `marketplace.json`): an entry must point at a remote archive pinned by `sha256`, with a `version`, and repository-relative, `local`, `github` and `git` sources are refused.
   Install the repository root as [the plugin install page](../../setup/marketplace-install.md#google-antigravity) shows; it carries every family.
-- **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS. Linux, Windows, the App, the IDE, and authenticated MCP workflows remain unverified.
+- **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS. On Ubuntu 24.04 (arm64) with CLI 1.6.6, `agy plugin install`, the shipped profile merge and `sandbox-lint --antigravity`, the registered guard hook's deny and allow decisions, the `agent-iso agy` wrapper and the Antigravity test suites were exercised without an authenticated model session. The live Linux terminal sandbox, a headless Linux model run and skills end to end on Linux remain unverified, as do Windows, the App, the IDE, and authenticated MCP workflows.
 
 ## Developer checks
 

@@ -19,7 +19,9 @@ import argparse
 import json
 import pathlib
 import sys
+from datetime import UTC, datetime, timedelta
 
+from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
 from .issues import (
     close_issue,
@@ -43,6 +45,17 @@ def positive_int(value: str) -> int:
     if n < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
     return n
+
+
+def _days_ago(value: str) -> str:
+    """Convert a minimum age to an inclusive GitLab timestamp before pagination."""
+    try:
+        days = int(value)
+        if days < 0:
+            raise ValueError
+        return (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    except ValueError, OverflowError:
+        raise argparse.ArgumentTypeError(f"invalid nonnegative day count: {value!r}") from None
 
 
 def main() -> int:
@@ -100,7 +113,7 @@ def main() -> int:
     # mr
     mr_p = subparsers.add_parser("mr")
     mr_subs = mr_p.add_subparsers(dest="action", required=True)
-    mr_list = mr_subs.add_parser("list")
+    mr_list = mr_subs.add_parser("list", description="List merge requests, most recently updated first.")
     mr_list.add_argument("project")
     mr_list.add_argument(
         "--state",
@@ -108,6 +121,23 @@ def main() -> int:
         default="opened",
     )
     mr_list.add_argument("--limit", type=positive_int, default=None)
+    mr_list.add_argument("--author", help="GitLab username of the author")
+    mr_list.add_argument("--labels", help="Comma-separated label names")
+    mr_list.add_argument("--reviewer", help="GitLab username of the reviewer")
+    created = mr_list.add_mutually_exclusive_group()
+    created.add_argument("--created-before", help="Created on or before this ISO 8601 timestamp")
+    created.add_argument(
+        "--age-days", dest="created_before", type=_days_ago, metavar="N", help="Created at least N days ago"
+    )
+    updated = mr_list.add_mutually_exclusive_group()
+    updated.add_argument("--updated-before", help="Last updated on or before this ISO 8601 timestamp")
+    updated.add_argument(
+        "--stale-days",
+        dest="updated_before",
+        type=_days_ago,
+        metavar="N",
+        help="Last updated at least N days ago",
+    )
     mr_get = mr_subs.add_parser("get")
     mr_get.add_argument("project")
     mr_get.add_argument("mr_iid", type=int)
@@ -134,6 +164,41 @@ def main() -> int:
     pipe_status = pipe_subs.add_parser("status")
     pipe_status.add_argument("project")
     pipe_status.add_argument("pipeline_id", type=int)
+
+    # activity
+    act_p = subparsers.add_parser("activity")
+    act_subs = act_p.add_subparsers(dest="action", required=True)
+    act_filed = act_subs.add_parser("list-filed")
+    act_filed.add_argument("project")
+    act_filed.add_argument("person")
+    act_filed.add_argument("--since", required=True)
+    act_filed.add_argument("--end", required=True)
+    act_filed.add_argument("--limit", type=positive_int, default=None)
+    act_triaged = act_subs.add_parser("list-triaged")
+    act_triaged.add_argument("project")
+    act_triaged.add_argument("person")
+    act_triaged.add_argument("--since", required=True)
+    act_triaged.add_argument("--end", required=True)
+    act_triaged.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_triaged.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_triaged.add_argument("--limit", type=positive_int, default=None)
+    act_commented = act_subs.add_parser("list-commented")
+    act_commented.add_argument("project")
+    act_commented.add_argument("person")
+    act_commented.add_argument("--since", required=True)
+    act_commented.add_argument("--end", required=True)
+    act_commented.add_argument("--pushback-phrase", action="append", dest="pushback_phrases", default=None)
+    act_commented.add_argument("--maintainer", action="append", dest="maintainers", default=None)
+    act_commented.add_argument("--limit", type=positive_int, default=None)
+    act_created = act_subs.add_parser("list-created")
+    act_created.add_argument("project")
+    act_created.add_argument("--since", required=True)
+    act_created.add_argument("--until", required=True)
+    act_created.add_argument("--limit", type=positive_int, default=None)
+    act_first_reply = act_subs.add_parser("first-reply")
+    act_first_reply.add_argument("project")
+    act_first_reply.add_argument("issue_iid", type=int)
+    act_first_reply.add_argument("--maintainer", action="append", dest="maintainers", default=None)
 
     args = parser.parse_args()
 
@@ -177,7 +242,17 @@ def main() -> int:
                 res = close_issue(args.project, args.issue_iid, config)
         elif args.command == "mr":
             if args.action == "list":
-                res = list_mrs(args.project, config, state=args.state, limit=args.limit)
+                res = list_mrs(
+                    args.project,
+                    config,
+                    state=args.state,
+                    limit=args.limit,
+                    author=args.author,
+                    labels=args.labels,
+                    reviewer=args.reviewer,
+                    created_before=args.created_before,
+                    updated_before=args.updated_before,
+                )
             elif args.action == "get":
                 res = get_mr(args.project, args.mr_iid, config)
             elif args.action == "diff":
@@ -190,6 +265,38 @@ def main() -> int:
                 res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
+        elif args.command == "activity":
+            if args.action == "list-filed":
+                res = list_filed(args.project, args.person, args.since, args.end, config, limit=args.limit)
+            elif args.action == "list-triaged":
+                res = list_triaged(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-commented":
+                res = list_commented(
+                    args.project,
+                    args.person,
+                    args.since,
+                    args.end,
+                    config,
+                    pushback_phrases=args.pushback_phrases,
+                    maintainers=args.maintainers,
+                    limit=args.limit,
+                )
+            elif args.action == "list-created":
+                res = list_created(args.project, args.since, args.until, config, limit=args.limit)
+            elif args.action == "first-reply":
+                res = first_reply(args.project, args.issue_iid, config, maintainers=args.maintainers)
+                if res is None:
+                    print("null")
+                    return 0
 
         if res is None:
             parser.print_help()

@@ -35,15 +35,38 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
+| Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
+| Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
+| Activity: list commented issues | `magpie-gitlab activity list-commented <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
+| Activity: list created issues | `magpie-gitlab activity list-created <project> --since <ISO> --until <ISO>` |
+| Activity: first maintainer reply | `magpie-gitlab activity first-reply <project> <issue_iid> --maintainer <username>...` |
+
+For `activity list-triaged`, GitLab counts the person's comments (not system notes) on other people's issues; label and state changes are exposed as GitLab resource events and are not included.
+`activity first-reply` requires at least one `--maintainer` username and always skips the issue's author.
 
 ## Options and flags
 
-- `--limit <int>`: Cap the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`). Automatically calculates and requests only the required number of pages (`ceil(limit / 100)`).
+- `--limit <int>` caps the total number of items returned for paginated endpoints (`issue list`, `mr list`, `mr diff`, `mr commits`, `mr pipelines`, `mr discussions`).
+  The bridge follows `X-Next-Page` until it reaches the limit or runs out of results.
 - `--state <choice>`: Filter items by state:
   - For `issue list`: `opened` (default), `closed`, `all`.
   - For `mr list`: `opened` (default), `closed`, `locked`, `merged`, `all`.
 - `--body-file <path>`: Read issue description or comment text from a UTF-8 file.
 - `--yes`: Required explicit confirmation flag for mutating commands (`issue create`, `issue edit`, `issue label`, `issue comment`, `issue close`).
+
+Use these `mr list` options to narrow the review queue for [`list_open(filter)`](../change-request/README.md#list_openfilter-to-proposal_summary).
+GitLab applies the filters together and orders matches by last update, newest first, before the bridge applies `--limit`.
+The command returns the original GitLab MR records.
+
+- `--author` and `--reviewer` take GitLab usernames.
+- `--labels` takes a comma-separated list of labels, for example `--labels "bug,needs review"`.
+- `--age-days N` includes MRs created at least N days ago.
+  Use `--created-before` for a fixed cutoff instead.
+- `--stale-days N` includes MRs last updated at least N days ago.
+  Use `--updated-before` for a fixed cutoff instead.
+
+Day counts are nonnegative integers measured in 24-hour periods.
+Fixed cutoffs are inclusive ISO 8601 timestamps, for example `2026-03-01T12:00:00Z`.
 
 ## Confidentiality
 

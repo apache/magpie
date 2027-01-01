@@ -15,6 +15,8 @@
 # specific language governing permissions and limitations
 # under the License.
 
+from urllib.parse import parse_qs, urlsplit
+
 from magpie_gitlab.client import load_config
 from magpie_gitlab.merge_requests import get_mr, get_mr_commits, get_mr_diff, get_mr_discussions, list_mrs
 
@@ -27,17 +29,48 @@ def test_list_mrs(mock_urlopen, mock_env):
     res = list_mrs("group/project", cfg)
     assert len(res) == 1
     req = mock_urlopen.call_args[0][0]
-    assert (
-        req.full_url
-        == "https://gitlab.example.com/api/v4/projects/group%2Fproject/merge_requests?state=opened&per_page=100"
+    endpoint, _, query = req.full_url.partition("?")
+    assert endpoint == "https://gitlab.example.com/api/v4/projects/group%2Fproject/merge_requests"
+    assert parse_qs(query, keep_blank_values=True) == {
+        "state": ["opened"],
+        "order_by": ["updated_at"],
+        "sort": ["desc"],
+        "per_page": ["100"],
+    }
+
+
+def test_list_mrs_preserves_filters_and_order_across_pages(mock_urlopen, mock_env):
+    first = {"iid": 9, "labels": ["C++", "docs & tests"]}
+    second = {"iid": 4, "author": {"username": "alice"}}
+    mock_urlopen.side_effect = [
+        build_mock_response([first], headers={"X-Next-Page": "2"}),
+        build_mock_response([second, {"iid": 5}], headers={"X-Next-Page": "3"}),
+    ]
+    res = list_mrs(
+        "group/project",
+        load_config(),
+        state="all",
+        limit=2,
+        author="alice",
+        labels="C++,docs & tests",
+        reviewer="bob",
+        created_before="2026-02-01T12:00:00Z",
+        updated_before="2026-03-01T12:00:00+05:30",
     )
-
-
-def test_list_mrs_limit(mock_urlopen, mock_env):
-    mock_urlopen.return_value = build_mock_response([{"id": 1}, {"id": 2}])
-    cfg = load_config()
-    res = list_mrs("group/project", cfg, limit=2)
-    assert len(res) == 2
+    assert res == [first, second]
+    queries = [parse_qs(urlsplit(call.args[0].full_url).query) for call in mock_urlopen.call_args_list]
+    expected = {
+        "state": ["all"],
+        "order_by": ["updated_at"],
+        "sort": ["desc"],
+        "author_username": ["alice"],
+        "labels": ["C++,docs & tests"],
+        "reviewer_username": ["bob"],
+        "created_before": ["2026-02-01T12:00:00Z"],
+        "updated_before": ["2026-03-01T12:00:00+05:30"],
+        "per_page": ["100"],
+    }
+    assert queries == [expected, {**expected, "page": ["2"]}]
 
 
 def test_get_mr(mock_urlopen, mock_env):

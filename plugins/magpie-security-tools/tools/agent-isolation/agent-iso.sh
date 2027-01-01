@@ -119,15 +119,21 @@ _agent_iso_asf_hosts() {
 }
 
 # The resolved path of an existing directory `$1`, or `$1` itself when it does
-# not exist; zsh resolves with :A, since it runs chpwd hooks even on
-# `builtin cd`.
+# not exist, either way with a run of leading slashes folded into one;
+# zsh resolves with :A, since it runs chpwd hooks even on `builtin cd`.
 _agent_iso_realdir() {
+  local dir
   if [[ -n "${ZSH_VERSION-}" ]]; then
     # shellcheck disable=SC2296
-    printf '%s' "${1:A}"
+    dir="${1:A}"
   else
-    (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1"
+    dir="$( (builtin cd -P -- "$1" 2>/dev/null && builtin pwd -P) || printf '%s' "$1" )"
   fi
+  # bash keeps exactly two leading slashes, which a text comparison misses.
+  if [[ "$dir" == //* ]]; then
+    dir="/${dir#"${dir%%[!/]*}"}"
+  fi
+  printf '%s' "$dir"
 }
 
 # The resolved path of the file `$1`, every symlink followed. bash has no
@@ -252,14 +258,12 @@ _agent_iso_trusted_path() {
 # apart from home itself, its parents, and system install locations.
 _agent_iso_writable_dirs() {
   local dir here home up
-  if [[ -n "${ZSH_VERSION-}" ]]; then
-    here="${PWD:A}"
-  else
-    here="$(builtin pwd -P)"
-  fi
+  here="$(_agent_iso_realdir .)"
+  # A deleted directory resolves to `.`, which the loop below would never leave.
+  [[ "$here" == /* ]] || here="$(_agent_iso_realdir "$PWD")"
   home="$(_agent_iso_realdir "${HOME%/}")"
   up="$here"
-  while [[ -n "$up" && "$up" != "/" ]]; do
+  while [[ "$up" == /* && "$up" != "/" ]]; do
     case "$up" in
       "$home"|/usr|/usr/local|/opt|/opt/homebrew|/opt/local|/nix|/nix/store|/bin|/sbin|/Library|/System|/Applications) ;;
       *) [[ "$home" == "$up"/* ]] || printf '%s\n' "$up" ;;
@@ -292,7 +296,7 @@ _agent_iso_under_any() {
 _agent_iso_holds_home() {
   local up
   up="$(_agent_iso_realdir "${HOME%/}")"
-  while [[ -n "$up" ]]; do
+  while [[ "$up" == /* ]]; do
     [[ "$1" -ef "$up" ]] && return 0
     up="${up%/*}"
   done
@@ -722,6 +726,8 @@ required_reads = [
         ".config/gcloud",
         ".azure",
         ".gnupg/private-keys-v1.d",
+        ".gnupg/openpgp-revocs.d",
+        ".gnupg/secring.gpg",
         ".local/share/uv/credentials",
         ".ponymail-mcp",
         ".subversion/auth",
@@ -735,6 +741,8 @@ required_reads = [
         ".codex/auth.json",
         ".claude/.credentials.json",
         ".config/goose/secrets.yaml",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+        ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
         ".config/uv/uv.toml",
         ".junie",
     )
