@@ -187,7 +187,7 @@ def exec_main(argv: list[str]) -> int:
         sys.stderr.write(f"agent-guard --exec: guard engine error, allowing: {exc}\n")
         reason = None
     if reason:
-        sys.stderr.write(f"agent-guard: {reason}\n")
+        write_reason(sys.stderr, f"agent-guard: {reason}")
         return DENY_EXIT
     # Backstop against a same-named PATH wrapper re-resolving into agent-guard.
     depth = 0

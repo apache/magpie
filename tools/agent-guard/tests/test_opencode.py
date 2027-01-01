@@ -120,6 +120,33 @@ def test_a_reason_that_is_not_text_still_denies(flag: str, word: str) -> None:
     assert b"agent-guard[" in done.stdout
 
 
+@pytest.mark.parametrize("flag", ["--junie", "--kiro", "--exec"])
+@pytest.mark.parametrize("word", ["\\xff", "\\377", "\\ud800"])
+def test_stderr_harnesses_still_deny_when_reason_is_not_text(flag: str, word: str) -> None:
+    """Junie, Kiro and --exec write deny reasons to stderr and must escape
+    non-text bytes so encoding errors do not drop the deny."""
+    command = f"$'{word}'; git commit --no-verify -m x"
+    if flag == "--exec":
+        args = [flag, command]
+        stdin = b""
+    elif flag == "--kiro":
+        args = [flag]
+        stdin = json.dumps({"tool_name": "execute_bash", "tool_input": {"command": command}}).encode()
+    else:
+        args = [flag]
+        stdin = json.dumps(
+            {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+        ).encode()
+    done = subprocess.run(
+        [sys.executable, "-m", "agent_guard", *args],
+        input=stdin,
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8:strict"},
+    )
+    assert done.returncode == DENY_EXIT, done.stderr
+    assert b"agent-guard[" in done.stderr
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
 def test_write_reason_escapes_what_the_stream_cannot_hold(encoding: str) -> None:
     raw = io.BytesIO()
