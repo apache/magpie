@@ -148,6 +148,7 @@ def test_main_reports_and_fixes(
     assert mod.main(["docs/page.md"], tree) == 0
 
 
+@pytest.mark.repo_docs
 def test_the_repository_docs_have_no_such_links() -> None:
     # The files the prek hook covers, checked against the real tree.
     root = Path(__file__).resolve().parents[3]

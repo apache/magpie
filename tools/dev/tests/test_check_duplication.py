@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -96,6 +98,7 @@ def test_blank_line_separates_paragraphs(tmp_path: Path) -> None:
 # --- exclusions: generated regions, frontmatter, code fences --------------------------
 
 
+@pytest.mark.repo_docs
 def test_identical_text_inside_generated_regions_is_invisible() -> None:
     """Two skills carrying the byte-identical auto pre-flight block must
     produce zero paragraphs from that block — the whole reason
@@ -326,6 +329,7 @@ def test_discover_targets_includes_blocks_and_preflight_source(tmp_path: Path) -
 # --- the real tree ---------------------------------------------------------------------
 
 
+@pytest.mark.repo_docs
 def test_real_tree_scan_does_not_crash_and_is_deterministic() -> None:
     """Not a duplication-content assertion (the live tree's actual duplicate
     count is covered by running the CLI directly, not asserted in-suite,

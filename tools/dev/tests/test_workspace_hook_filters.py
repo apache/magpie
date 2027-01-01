@@ -30,7 +30,9 @@ new member, or a new layout inside an existing one, cannot slip past silently.
 import re
 import subprocess
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -124,15 +126,17 @@ def test_doc_sync_runs_even_when_no_changed_path_remains():
     assert not re.search(r"^        files:", block, re.M)
 
 
-def test_markdown_runs_the_vetted_ops_doc_tests_and_not_its_whole_suite():
-    """vetted-ops scans every doc, but only its `repo_docs` tests do; the rest take minutes."""
-    block = hook_block("vetted-ops-doc-tests")
-    pattern = files_pattern("vetted-ops-doc-tests")
-    assert "-m repo_docs" in block
-    for path in ("README.md", "docs/modes.md", "tools/vetted-ops/README.md", MARKDOWN_ONLY_PATH):
-        assert re.search(pattern, path), path
-    member = tomllib.loads((REPO_ROOT / "tools/vetted-ops/pyproject.toml").read_text(encoding="utf-8"))[
-        "tool"
-    ]
-    assert not [r for r in member.get("magpie", {}).get("checks", {}).get("reads", []) if r.endswith(".md")]
-    assert any(m.startswith("repo_docs:") for m in member["pytest"]["ini_options"]["markers"])
+@pytest.mark.parametrize(
+    ("hook", "member"), [("vetted-ops-doc-tests", "tools/vetted-ops"), ("dev-doc-tests", "tools/dev")]
+)
+def test_markdown_runs_a_members_doc_tests_and_not_its_whole_suite(hook, member):
+    """Only these members' `repo_docs` tests scan the docs; the rest of their suites take minutes."""
+    block = hook_block(hook)
+    assert f"{member}/tests -m repo_docs" in block
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert re.search(files_pattern(hook), path), path
+    tool = tomllib.loads((REPO_ROOT / member / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    reads = tool.get("magpie", {}).get("checks", {}).get("reads", [])
+    for path in ("README.md", "docs/modes.md", f"{member}/README.md", MARKDOWN_ONLY_PATH):
+        assert not [r for r in reads if PurePosixPath(path).full_match(r)], path
+    assert any(m.startswith("repo_docs:") for m in tool["pytest"]["ini_options"]["markers"])
