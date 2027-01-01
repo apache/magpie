@@ -625,6 +625,23 @@ def test_fold_appends_with_original_author_and_date_then_deletes(fake_gh: FakeGh
         "Status\n<DETAILS open>\n<Summary>\n2026-01-02 · @maintainer · Sync</Summary>\nAgreed.\n</DETAILS >",
         "Status\n</details>",
         "Status\n<details>\n<summary>log</summary>",
+        # an entity, a tag or an invisible character in the summary
+        "<details><summary>2026-01-02 &middot; @maintainer &middot; Sync</summary>\n\nAgreed.\n\n</details>",
+        "<details><summary>2026-01-02 <b>&#183;</b> &#64;maintainer</summary>\n\nAgreed.\n\n</details>",
+        "<details><summary>2026-01&#8203;-02 - @maintainer</summary>\n\nAgreed.\n\n</details>",
+        # one of the pair is text on GitHub: in a code span, a fence, a list item's fence,
+        # a comment or an attribute
+        "Use `<details>` here.\n\n</details>\n\nAgreed.",
+        "```\n<details>\n```\n\n</details>\n\nAgreed.",
+        "- ```\n  <details>\n  ```\n\n</details>\n\nAgreed.",
+        "<details>\n```\nlog\n\n```\n</details>",
+        "<!--\n<details>\n-->\n\n</details>\n\nAgreed.",
+        "<div title='\n<details>\n'></div>\n\n</details>\n\nAgreed.",
+        # left open, so the end of the entry would be inside it
+        "Status\n\n<!-- note",
+        "Status\n\n```\nlog",
+        "Status\n\n~~~~\nlog\n~~~",
+        "- item\n  ```\n  log\n```",
     ],
 )
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]])
@@ -642,8 +659,19 @@ def test_fold_refuses_text_that_would_not_stay_one_entry(
     assert written == []
 
 
-def test_an_ordinary_details_block_stays_in_its_entry() -> None:
-    assert not cli.breaks_entry("a\n<details><summary>CVE JSON, 2026-01-02</summary>\n\n{}\n\n</details>\nb")
+@pytest.mark.parametrize(
+    "body",
+    [
+        "a\n<details><summary>CVE JSON, 2026-01-02</summary>\n\n{}\n\n</details>\nb",
+        "a\r\n<details>\r\n<summary>log</summary>\r\n\r\n```text\r\nx < y\r\n```\r\n\r\n</details>\r\nb",
+        "<details open>\n  <summary>log</summary>\n```\nx\n```\n</details>",
+        "- item\n  ```\n  log\n  ```\n- a `<!--` b --> c",
+        "On 2026-01-02 @someone wrote `&lt;details&gt;` & <https://example.org>.",
+        "<!-- a marker -->\n\n~~~\n```\n~~~\n\nUse ```x``` inline.",
+    ],
+)
+def test_ordinary_markup_stays_in_its_entry(body: str) -> None:
+    assert not cli.breaks_entry(body)
 
 
 def test_fold_dry_run_neither_writes_nor_deletes(fake_gh: FakeGh) -> None:
