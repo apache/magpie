@@ -398,9 +398,11 @@ for (default `ready for maintainer review`).
 Install the `magpie-agent-guard` plugin:
 
 ```text
-/plugin marketplace add apache/magpie
+/plugin marketplace add apache/magpie@stable
 /plugin install magpie-agent-guard@apache-magpie
 ```
+
+`@stable` follows the latest release and starts with `0.9.0`; use `@main` for the development version and until that release is out.
 
 That is the whole installation.
 The plugin's
@@ -526,7 +528,7 @@ The extension is installed **once per user**, never per repository, by the
 framework's Pi package:
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 It resolves the engine's source directory relative to its own file, so the installed package carries everything it runs except `magpie-python`, which is installed once to `~/.local/bin`.
