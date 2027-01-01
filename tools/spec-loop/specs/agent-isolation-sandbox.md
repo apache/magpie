@@ -1177,6 +1177,7 @@ The reference model is four layers, layered:
    those places; with only refused matches the launch stops with status 126
    and names the path. A launch from the home directory still runs the agent,
    `git` or `node` installed under home, with a warning.
+   A run of two or more leading slashes, the working directory's included, is compared as one.
    `env` is run as `/usr/bin/env`.
 4. **Forced confirmation** — `permissions.ask` on `git push` and,
    on every `gh` **write** subcommand, listed one by one (`gh pr merge`,
