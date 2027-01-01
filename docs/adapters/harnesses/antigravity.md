@@ -36,7 +36,7 @@
 Antigravity is Google's agent harness and the successor to Gemini CLI, which Google retired for individual accounts on 2026-06-18.
 It runs Magpie's shared skills with repository instructions, an action guard, a terminal sandbox, and allow / ask / deny permission rules.
 Magpie's secure setup for Antigravity is **per user, never per repository**: the sandbox, the permission rules and the guard all live in the user's `~/.gemini/` configuration and apply to every repository the user opens.
-The adapter is **experimental**: it was validated live with Antigravity CLI 1.5.23 on macOS, and its Linux installation, static profile checks, guard hook and clean-environment wrapper were verified with CLI 1.6.6 without an authenticated model session.
+The adapter is **experimental**: it was validated live with Antigravity CLI 1.5.23 and 1.6.4 on macOS, and its Linux installation, static profile checks, guard hook and clean-environment wrapper were verified with CLI 1.6.6 without an authenticated model session.
 Windows, the App and the IDE have not been verified.
 The integration follows the harness contract in [add-a-harness](../add-a-harness.md) and [RFC-AI-0004](../../rfcs/RFC-AI-0004.md).
 
@@ -150,7 +150,7 @@ With `enableTerminalSandbox: true`, every model-requested shell command runs in 
 The sandbox gives read-write access to the workspace, temporary directories and common build caches, read access to system directories, and network only through a local proxy.
 Domains in `read_url(...)` allow rules are added to the sandbox's outbound allowlist; the shipped profile lists the same domains as the Claude Code reference.
 
-A probe on macOS (CLI 1.5.23, scratch home) observed:
+A probe on macOS (CLI 1.5.23, re-verified on CLI 1.6.4) observed:
 
 | Probe | Result |
 |---|---|
@@ -173,7 +173,8 @@ The Command Line Tools `python3` (3.9) fails certificate verification through th
 Antigravity write-protects `.agents/` for sandboxed commands itself: writing `.agents/mcp_config.json`, or anything under `.agents/skills/`, is refused.
 That blocks a sandboxed command from registering a workspace hook; native edits remain covered by the shipped `write_file(.agents/hooks.json)` deny.
 
-Loopback connections are blocked in the sandbox, and `TMPDIR` is unset there, which makes `xcrun` warn about its cache.
+Loopback connections are blocked in the sandbox.
+In CLI 1.5.23 `TMPDIR` was unset there, which made `xcrun` warn about its cache; in CLI 1.6.4 `TMPDIR` is set inside the sandbox.
 
 **Allow rules leave the sandbox.**
 A `command(...)` allow rule runs the matching command without a prompt, inside or outside the sandbox.
@@ -188,7 +189,7 @@ Rules apply with **Deny > Ask > Allow** precedence, on top of the account's perm
 | Requested action | Result |
 |---|---|
 | Native read or edit inside the workspace | Read proceeds; an edit opens the diff review. |
-| Native read or write outside the workspace | Ask (`allowNonWorkspaceAccess: false`). |
+| Native read or write outside the workspace | Ask (`allowNonWorkspaceAccess: false`). In CLI 1.6.4 native `read_file` inside `$TMPDIR` still proceeds unless matched by a `read_file(...)` deny rule. |
 | Native write to `~/.cache/uv`, `~/.cache/prek-sandbox`, or the `framework` and `handoff` directories of `~/.cache/apache-magpie` | Runs without a prompt; the rest of `~/.cache` asks, since shells and git hooks load code from some of it. |
 | Shell command that works inside the sandbox | Runs without a prompt, sandboxed. |
 | Shell command that needs to leave the sandbox | Ask. |
@@ -223,7 +224,7 @@ Its answer counts only when it is exactly the reviewed host list; with no plugin
 A launch that does not start a session (`agy plugin …`, `agy mcp …`, `--version`, `--help`) is left alone.
 A `read_url(...)` domain opens the terminal sandbox's network to that host, so sandboxed commands in that session reach the ASF hosts and nothing more.
 The session settings repeat the `allow`, `ask` and `deny` lists and the sandbox switches (`enableTerminalSandbox`, `toolPermission`, `allowNonWorkspaceAccess`, `agentMode`) of the user-scope file and add one `read_url(<host>)` per ASF host, so every user rule still applies whether Antigravity merges or replaces them; a user-scope file that exists but cannot be read as those lists means no grant.
-Antigravity refuses a relative file path in `--settings` (`non-absolute file path`), so a workspace-relative `read_file(...)` or `write_file(...)` path such as `.env` is anchored at the launch directory and its real path and, for `ask` and `deny` rules, at the checkout root as well; `~` is anchored at the home directory.
+Antigravity 1.5.x refused a relative file path in `--settings` (`non-absolute file path`), so a workspace-relative `read_file(...)` or `write_file(...)` path such as `.env` is anchored at the launch directory and its real path and, for `ask` and `deny` rules, at the checkout root as well; `~` is anchored at the home directory (CLI 1.6.4 accepts relative paths in `--settings`, but still does not expand `~`).
 A relative path with glob characters, or a `~user` path, cannot be anchored without changing what it matches, so such a rule means no grant.
 A banner on stderr names the hosts.
 
@@ -238,12 +239,12 @@ A launch with no terminal and no recorded answer starts without the hosts and sa
 
 ### Deterministic guard rules
 
-The user-scope `PreToolUse` hook passes every `run_command` call to Magpie's shared [action guard](../../../tools/agent-guard/README.md#antigravity).
+The user-scope `PreToolUse` hook passes every `run_command` call — including calls made by subagents spawned via `invoke_subagent` (verified on CLI 1.6.4) — to Magpie's shared [action guard](../../../tools/agent-guard/README.md#antigravity).
 A deny returns `{"decision": "deny", "reason": …}`, which blocks the call and shows the reason to the model; anything else returns `allow`, which defers to the permission rules instead of approving the call.
-The guard retains the shared engine's fail-open behavior for malformed events, and covers shell calls only.
+The guard retains the shared engine's fail-open behavior for malformed events, and covers `run_command` calls only (`run_workflow` requires `command` permission and asks by default, or auto-denies in headless mode, and does not match the `run_command` hook matcher).
 Antigravity ignores a hook's non-zero exit, so the shipped command never relies on one: a missing launcher, a missing engine, a launcher refusal or a guard failure prints a deny decision and exits 0.
 `sandbox-lint --antigravity` accepts only that command, with its engine path changed, so a registration that can exit non-zero or skip the guard is reported.
-A hook that times out still lets the call through.
+A hook that times out still lets the call through (re-verified on CLI 1.6.4).
 
 ## Reuse framework MCP servers
 
@@ -354,7 +355,10 @@ Remove the Magpie `permissions` rules only on the operator's approval; preserve 
   CLI 1.5.31 resolves `<plugin>@<marketplace>` only for a marketplace it already knows and offers no command to add one, so it answers `unknown marketplace: apache-magpie`.
   Its validator also rejects Magpie's catalogues (`.claude-plugin/marketplace.json` and the root `marketplace.json`): an entry must point at a remote archive pinned by `sha256`, with a `version`, and repository-relative, `local`, `github` and `git` sources are refused.
   Install the repository root as [the plugin install page](../../setup/marketplace-install.md#google-antigravity) shows; it carries every family.
-- **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS. On Ubuntu 24.04 (arm64) with CLI 1.6.6, `agy plugin install`, the shipped profile merge and `sandbox-lint --antigravity`, the registered guard hook's deny and allow decisions, the `agent-iso agy` wrapper and the Antigravity test suites were exercised without an authenticated model session. The live Linux terminal sandbox, a headless Linux model run and skills end to end on Linux remain unverified, as do Windows, the App, the IDE, and authenticated MCP workflows.
+- **Validation scope:** a local `agy plugin install` with a guard denial, the guard event and decisions, headless soft-deny, the macOS sandbox probe, the six [Verify](#verify) requests and a few skills end to end were exercised with CLI 1.5.23 on macOS.
+  On CLI 1.6.4 (macOS), live `agent-iso agy` env-stripping and Keychain auth, live ASF `--settings` proxy allowlisting, OS sandbox filesystem/network/loopback probes, `allowNonWorkspaceAccess`, subagent `PreToolUse` guard enforcement, hook-timeout fail-open, `sandbox-lint`, `agy plugin validate`, end-to-end skills (`list-skills`, `isolated-setup-doctor`, `isolated-setup-verify`), and 493 `skill-evals` cases (`local-smoke` plus five full cross-family suites) were verified.
+  On Ubuntu 24.04 (arm64) with CLI 1.6.6, `agy plugin install`, the shipped profile merge and `sandbox-lint --antigravity`, the registered guard hook's deny and allow decisions, the `agent-iso agy` wrapper and the Antigravity test suites were exercised without an authenticated model session.
+  The live Linux terminal sandbox, a headless Linux model run and skills end to end on Linux remain unverified, as do Windows, the App, the IDE, and authenticated MCP workflows.
 
 ## Developer checks
 
