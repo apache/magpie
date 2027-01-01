@@ -285,6 +285,16 @@ def test_started_in_the_home_directory_a_cache_is_still_refused(tmp_path: Path, 
 
 
 @pytest.mark.parametrize("shell", SHELLS)
+def test_the_home_walk_ends_for_a_relative_home(tmp_path: Path, shell: str) -> None:
+    """The walk ends for a `HOME` that is not absolute; `_launch` times out on one that does not."""
+    command = 'HOME=no/such/home; _agent_iso_holds_home "$PWD"'
+    res = _launch(shell, tmp_path, fake_home(tmp_path), ["/usr/bin", "/bin"], command=command)
+    # zsh resolves the relative path against the working directory, which then holds it.
+    expected = "RC=0" if shell.endswith("zsh") else "RC=1"
+    assert expected in res.stdout.splitlines(), res.stderr
+
+
+@pytest.mark.parametrize("shell", SHELLS)
 def test_an_agent_named_by_its_path_is_run_as_given(tmp_path: Path, shell: str) -> None:
     agent = executable(tmp_path / "build" / "my-agent", REPORT)
     res = _launch(shell, tmp_path, fake_home(tmp_path), ["/usr/bin", "/bin"], command=f"agent-iso {agent}")
