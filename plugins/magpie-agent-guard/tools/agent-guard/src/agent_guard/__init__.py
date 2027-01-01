@@ -3558,6 +3558,13 @@ def _started_segments(seg: Segment) -> list[Segment]:
         sources = [first, *seg.sources[start + 1 : start + 1 + len(tail)]]
         start += len(words)
         found[-1] = _written_segment(seg, words, sources)
+        if any(map(_SKIPPED_REDIRECTION_RE.fullmatch, tail)) and any(
+            seg.argv[k : k + len(tail)] == tail and seg.sources[k : k + len(tail)] != sources[1:]
+            for k in range(1, len(seg.argv))
+        ):
+            # the same words with other quoting (`find uv run '>f' … -exec uv run >f …`):
+            # which of them are the command's is not known here
+            found[-1].unparsed = True
     return found
 
 

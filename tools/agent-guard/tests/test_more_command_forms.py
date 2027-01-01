@@ -435,6 +435,23 @@ def test_a_redirection_to_a_file_named_like_a_command(line: str, tmp_path: Path)
     assert g.dispatch(line, str(tmp_path)) is not None, line
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"find . uv run '>f' {G} -exec uv run >f {G} \\;",
+        f"echo '{G}' | find uv run '>f' bash . -maxdepth 0 -exec uv run >f bash \\;",
+        f"find . bash '2>f' -c x -exec bash 2>f -c '{G}' \\;",
+    ],
+)
+def test_the_words_find_starts_stand_on_its_line_with_other_quoting(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+def test_a_redirection_in_what_find_starts_stays_allowed(tmp_path: Path) -> None:
+    line = "find . -name '*.py' -exec grep -l x {} 2>/dev/null \\;"
+    assert g.dispatch(line, str(tmp_path)) is None, line
+
+
 @pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "{fd}>f", "2>&1", "<f"])
 @pytest.mark.parametrize("script", [G, f">f {G}"])
 @pytest.mark.parametrize(
