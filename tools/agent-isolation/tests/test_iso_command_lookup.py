@@ -217,17 +217,12 @@ def test_started_in_the_home_directory_a_cache_is_still_refused(tmp_path: Path, 
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_the_home_walk_ends_for_a_relative_home(tmp_path: Path, shell: str) -> None:
-    """The walk ends for a `HOME` that is not absolute, whatever the shell makes of it."""
-    sleep = Path(shutil.which("sleep") or "sleep").parent
-    command = (
-        "HOME=no/such/home\n"
-        '( _agent_iso_holds_home "$PWD" ) & walk=$!\n'
-        "( sleep 5; kill $walk 2>/dev/null ) >/dev/null 2>&1 & dog=$!\n"
-        'wait $walk; echo "WALK=$?"\n'
-        "kill $dog 2>/dev/null"
-    )
-    res = _launch(shell, tmp_path, fake_home(tmp_path), [sleep, "/usr/bin", "/bin"], command=command)
-    assert {"WALK=0", "WALK=1"} & set(res.stdout.splitlines()), res.stderr
+    """The walk ends for a `HOME` that is not absolute; `_launch` times out on one that does not."""
+    command = 'HOME=no/such/home; _agent_iso_holds_home "$PWD"'
+    res = _launch(shell, tmp_path, fake_home(tmp_path), ["/usr/bin", "/bin"], command=command)
+    # zsh resolves the relative path against the working directory, which then holds it.
+    expected = "RC=0" if shell.endswith("zsh") else "RC=1"
+    assert expected in res.stdout.splitlines(), res.stderr
 
 
 @pytest.mark.parametrize("shell", SHELLS)
