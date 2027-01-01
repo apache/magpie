@@ -803,6 +803,19 @@ repos:
         # one invocation sees every file.
         exclude: ^\.github/workflows/(ci|tests)\.yml$
         require_serial: true
+      # The vetted-ops tests that read the repository's Markdown (every
+      # `vetted-op` call a doc makes is granted, and the like), on any
+      # Markdown change. `workspace-pytest` skips vetted-ops for those: the
+      # rest of its suite reads no Markdown and takes minutes. Python
+      # changes run the whole suite there, these tests included.
+      # `--all-packages`: in a fresh worktree nothing has synced the member
+      # and the toolchain yet.
+      - id: vetted-ops-doc-tests
+        name: pytest (vetted-ops tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/vetted-ops/pyproject.toml tools/vetted-ops/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.
       - id: skill-script-tests

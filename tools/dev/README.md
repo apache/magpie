@@ -117,6 +117,10 @@ Both CI and the local `workspace-pytest` hook select a consumer and its dependen
 when one of these inputs changes, before applying the default Markdown and
 plugin-manifest exclusions.
 Unrelated Markdown still skips members that do not declare it.
+When a slow suite has only a few tests that read widely, do not declare the wide pattern:
+it runs the whole suite on every match.
+Mark those tests and give them a hook of their own,
+as `vetted-ops-doc-tests` does for the `repo_docs` tests of `tools/vetted-ops`.
 Keep declarations alongside tests when adding or changing repository reads;
 the selector does not infer them from Python source.
 

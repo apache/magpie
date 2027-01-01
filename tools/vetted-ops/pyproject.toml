@@ -56,6 +56,9 @@ src = ["src", "tests"]
 minversion = "8.0"
 addopts = "-ra -q"
 testpaths = ["tests"]
+markers = [
+  "repo_docs: reads the repository's Markdown; the `vetted-ops-doc-tests` hook runs these on any .md change",
+]
 
 # No `[dependency-groups] dev` here, unlike the other workspace members. This
 # project ships as the `magpie-vetted-ops` plugin, and the documented runner is
@@ -66,8 +69,7 @@ testpaths = ["tests"]
 # shared toolchain still reaches this project's tests: CI and the workspace
 # checks sync the root `dev` group, which names `magpie-dev`.
 
-[tool.magpie.checks]
-# Repository files consumed by this member's tests (paths are repo-relative).
-reads = [
-  "**/*.md",
-]
+# No `[tool.magpie.checks] reads` for the Markdown the tests check: it would run
+# the whole suite, minutes of real git repositories, on every documentation edit.
+# Mark a test that reads the repository's Markdown `repo_docs` instead; the
+# `vetted-ops-doc-tests` prek hook runs those tests alone on any `.md` change.

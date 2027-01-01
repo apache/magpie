@@ -420,6 +420,7 @@ def _repo_markdown() -> list[Path]:
     return sorted(path for path in paths if path.is_file())
 
 
+@pytest.mark.repo_docs
 def test_rendered_approval_command_names_the_defined_placeholder() -> None:
     """Every approval command uses `<project>`, the one name the README defines.
 
