@@ -823,6 +823,13 @@ repos:
         entry: uv run --all-packages --group dev pytest -c tools/dev/pyproject.toml tools/dev/tests -m repo_docs
         files: \.md$
         pass_filenames: false
+      # And for the `tools/security-management` scan of the launch recipes.
+      - id: security-management-doc-tests
+        name: pytest (security-management tests of the docs)
+        language: system
+        entry: uv run --all-packages --group dev pytest -c tools/security-management/pyproject.toml tools/security-management/tests -m repo_docs
+        files: \.md$
+        pass_filenames: false
       # Skills' sibling scripts (plugins/*/skills/*/scripts) are not
       # workspace members; their stdlib unittest suites run here.
       - id: skill-script-tests
