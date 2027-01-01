@@ -412,6 +412,21 @@ def _drop_redirections(args: list[str]) -> list[str]:
     return args
 
 
+def _redirection_free(args: list[str]) -> list[int]:
+    """The indices in ``args`` of the words left when each one that looks like a
+    redirection is skipped, with its target. Tokens carry no quoting, so a
+    skipped word may also be an argument."""
+    kept: list[int] = []
+    i = 0
+    while i < len(args):
+        if m := _SKIPPED_REDIRECTION_RE.fullmatch(args[i]):
+            i += 1 if m.group("target") else 2
+        else:
+            kept.append(i)
+            i += 1
+    return kept
+
+
 def _plain_value(args: list[str]) -> bool:
     """Whether ``args`` starts with a word an option can take as its value.
 
@@ -964,7 +979,11 @@ class Segment:
             elif head in _LAUNCHER_OPTIONS or head == "arch":
                 inner = _arch_inner(argv[1:]) if head == "arch" else _LAUNCHER_OPTIONS[head].inner(argv[1:])
                 if inner is None:
-                    self.unparsed = _may_start_guarded(argv[1:])
+                    # without its redirections the line reads well: one of them
+                    # hides which word is the command, whatever that runs
+                    rest = [argv[1:][i] for i in _redirection_free(argv[1:])]
+                    unclear = _LAUNCHER_OPTIONS[head].inner(rest) is not None
+                    self.unparsed = unclear or _may_start_guarded(argv[1:])
                     return argv
                 if not inner:
                     return argv
@@ -2261,7 +2280,7 @@ def _scripts_hold_values(commands: list[_Command], command: str) -> bool:
         if seg.argv[:1] == ["print"] and any(re.match(r"-\w*P", word) for word in seg.argv[1:]):
             return True
         seg.redirections = _redirection_indices(seg.argv, words, cmd.sources[len(cmd.tokens) - len(words) :])
-        if _runs_stdin(seg) or _VARIABLE_RE.search(_shell_script(seg.argv) or ""):
+        if _runs_stdin(seg) or _VARIABLE_RE.search("\n".join(_shell_scripts(seg))):
             return True
     return False
 
@@ -3503,12 +3522,14 @@ def _started_segments(seg: Segment) -> list[Segment]:
         # the first word may be a name the runner's own path was cut to, or
         # only a part of a word (`fd -xgit`)
         tail = words[1:]
-        while start < len(seg.argv) and (
-            seg.argv[start + 1 : start + 1 + len(tail)] != tail or not seg.argv[start].endswith(words[0])
+        place = start
+        while place < len(seg.argv) and (
+            seg.argv[place + 1 : place + 1 + len(tail)] != tail or not seg.argv[place].endswith(words[0])
         ):
-            start += 1
-        if start == len(seg.argv):
-            break
+            place += 1
+        if place == len(seg.argv):
+            continue  # not the line's own words: the ones after it still count
+        start = place
         first = seg.sources[start] if seg.argv[start] == words[0] else shlex.quote(words[0])
         sources = [first, *seg.sources[start + 1 : start + 1 + len(tail)]]
         start += len(words)
@@ -3791,6 +3812,25 @@ def _fed_text(tokens: list[str], bodies: list[str]) -> str:
     return re.sub(r"\\[nrt]", " ", text)
 
 
+def _shell_scripts(seg: Segment) -> list[str]:
+    """The command line ``seg`` hands to a shell (:func:`_shell_script`), read
+    with its redirections and without them: ``bash 2>f -c '…'`` runs the string.
+
+    Where it is not known which words are redirections, each word that looks
+    like one may be the string itself, so every such reading is returned."""
+    readings = [list(range(len(seg.argv)))]
+    if seg.redirections is not None:
+        readings.append(_argument_indices(seg.argv, seg.redirections))
+    else:
+        free = _redirection_free(seg.argv)
+        alike = [i for i, word in enumerate(seg.argv) if _SKIPPED_REDIRECTION_RE.fullmatch(word)]
+        if len(alike) > _UNWRAP_LIMIT:
+            seg.unparsed = True
+        readings += [free, *(sorted({*free, i}) for i in alike[:_UNWRAP_LIMIT])]
+    scripts = [_shell_script([seg.argv[i] for i in reading]) for reading in readings]
+    return list(dict.fromkeys(script for script in scripts if script))
+
+
 def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
     """``seg``, followed by the segments of its shell ``-c`` string if it has one.
 
@@ -3802,7 +3842,7 @@ def _shell_segments(seg: Segment, depth: int) -> list[Segment]:
     if _eval_has_option(seg.argv):
         seg.unparsed = True
         return [seg]
-    scripts = [_shell_script(seg.argv), *(_here_strings(seg) if _runs_stdin(seg) else [])]
+    scripts = [*_shell_scripts(seg), *(_here_strings(seg) if _runs_stdin(seg) else [])]
     found = [script for script in scripts if script]
     started = _started_segments(seg)
     for one in started:
@@ -7613,19 +7653,21 @@ def _project_runner_readings(argv: list[str]) -> list[list[str]]:
     The runner's options are not known here, so a command's name right after
     one may be its value: ``uv run --directory jobs git push`` starts ``jobs``
     or ``git``. Each reading is returned, at most one over ``_UNWRAP_LIMIT``.
-    A redirection in front of the command (``uv run >f git …``) is skipped; one
-    after it stays, since a quoted argument can look like one."""
+    A word that looks like a redirection may be one (``uv run >f git …``) or a
+    quoted argument (``uv run --env-file '>' git …``), so the line is read both
+    without such words and with them."""
     if not argv or argv[0] not in _PROJECT_RUNNERS:
         return []
+    everything = list(range(len(argv)))
+    found = _readings_at(argv, _redirection_free(argv))
+    if len(found) <= _UNWRAP_LIMIT:
+        found += [command for command in _readings_at(argv, everything) if command not in found]
+    return found
+
+
+def _readings_at(argv: list[str], places: list[int]) -> list[list[str]]:
+    """The readings of a runner's line made of the words at ``places``."""
     found: list[list[str]] = []
-    places: list[int] = []
-    i = 0
-    while i < len(argv):
-        if m := _SKIPPED_REDIRECTION_RE.fullmatch(argv[i]):
-            i += 1 if m.group("target") else 2
-        else:
-            places.append(i)
-            i += 1
     words = [argv[place] for place in places]
     while len(found) <= _UNWRAP_LIMIT and (command := _project_runner_command(words)):
         at = len(words) - len(command)

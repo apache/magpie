@@ -392,6 +392,53 @@ def test_a_descriptor_in_front_of_an_operand(wrapper: str, redirection: str, tmp
     assert g.dispatch(line, str(tmp_path)) is not None, line
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"mise exec --command '>/dev/null {G}'",
+        f"mise exec --command '>/dev/null {G}' git status",
+        f"uv run --a sh --b '>' --c env --d bash -c '{G}'",
+        f"direnv exec '>' {G}",
+        f"uv run --env-file '>' {G}",
+        f"uv run --env-file '>x' {G}",
+        f"uv run --env-file '>' > f {G}",
+    ],
+)
+def test_a_quoted_argument_of_a_runner_that_looks_like_a_redirection(line: str, tmp_path: Path) -> None:
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize("redirection", [">f", "> f", "2>f", "{fd}>f", "2>&1", "<f"])
+@pytest.mark.parametrize("script", [G, f">f {G}"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "bash {r} -c '{s}'",
+        "bash -c {r} '{s}'",
+        "timeout 5 bash {r} -c '{s}'",
+        "uv run bash {r} -c '{s}'",
+        "uv run {r} bash -c '{s}'",
+        "trap {r} '{s}' EXIT",
+        "su {r} -c '{s}'",
+        "su -c {r} '{s}'",
+    ],
+)
+def test_a_redirection_before_the_string_a_shell_runs(
+    form: str, script: str, redirection: str, tmp_path: Path
+) -> None:
+    line = form.format(r=redirection, s=script)
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+
+
+@pytest.mark.parametrize("launcher", ["flock 2>f /tmp/l", "flock 2> f /tmp/l", "flock '2>f'", "flock 10>f"])
+@pytest.mark.parametrize("command", ["aws s3 ls", "bash", "make test"])
+def test_a_launcher_whose_operand_is_unclear(launcher: str, command: str, tmp_path: Path) -> None:
+    """Refused whatever it starts: the words do not say which one is the command."""
+    line = f"echo '{G}' | {launcher} {command}"
+    assert g.dispatch(line, str(tmp_path)) is not None, line
+    assert g.dispatch(f"{launcher} {command}", str(tmp_path)) is not None
+
+
 @pytest.mark.parametrize("line", ["nice -n <<E 5 {G}\nx\nE", "timeout -s <<-E KILL 5 {G}\nx\nE"])
 def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> None:
     text = line.format(G=G)
@@ -403,7 +450,12 @@ def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> Non
     [
         "exec {fd}<<E\nx\nE",
         "cat 10<<E\nx\nE",
-        "flock 10>f make test",
+        "flock /tmp/l make test 2>f",
+        "bash 2>f -c 'make test'",
+        "bash -c 2>f '>f git status'",
+        "uv run bash 2>f -c 'git status'",
+        "bash 2>f script.sh",
+        "uv run --env-file '>' pytest",
         "timeout >f 5 git status",
         "timeout 5 2>f git status",
         "timeout 5 git status 2>f",
