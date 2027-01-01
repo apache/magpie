@@ -120,8 +120,8 @@ Unrelated Markdown still skips members that do not declare it.
 When a slow suite has only a few tests that read widely, do not declare the wide pattern:
 it runs the whole suite on every match.
 Mark those tests and give them a hook of their own,
-as `vetted-ops-doc-tests` and `dev-doc-tests` do for the `repo_docs` tests of
-`tools/vetted-ops` and `tools/dev`.
+as the `*-doc-tests` hooks do for the `repo_docs` tests of `tools/vetted-ops`,
+`tools/dev` and `tools/security-management`.
 Keep declarations alongside tests when adding or changing repository reads;
 the selector does not infer them from Python source.
 

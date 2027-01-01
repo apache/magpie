@@ -701,11 +701,13 @@ trustworthy as it grows.
   It covers inputs outside the member and deleted files without reading the
   filesystem; `**` matches recursively.
   The local hook passes those paths through to the same selector (#2420).
-  `tools/vetted-ops` declares no Markdown there, and `tools/dev` only the
-  pre-flight checker's: their tests that read the repository's docs carry the
-  `repo_docs` marker, and the `vetted-ops-doc-tests` and `dev-doc-tests` hooks
-  run only those on any `.md` change, locally and in CI's `prek (hooks)` job,
-  so a docs edit does not run either whole suite.
+  `tools/vetted-ops` declares no Markdown there, `tools/dev` only the
+  pre-flight checker's, and `tools/security-management` only the few files it
+  parses: their tests that scan the repository's docs carry the `repo_docs`
+  marker, and the `vetted-ops-doc-tests`, `dev-doc-tests` and
+  `security-management-doc-tests` hooks run only those on any `.md` change,
+  locally and in CI's `prek (hooks)` job, so a docs edit does not run those
+  whole suites.
   The `ruff`, `ruff-format` and `ty` workspace hooks match Python and
   `pyproject.toml` anywhere under `tools/`, `plugins/` and `ai-tutors/`,
   so a pull request changing Python in a
