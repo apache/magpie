@@ -784,6 +784,7 @@ The full block below is the two merged, annotated.
       "Read(~/.cache/huggingface/token)", "Read(~/.cache/huggingface/stored_tokens)",  // the Hugging Face client's tokens
       "Read(~/.npmrc)", "Read(~/.pypirc)",      // npm and PyPI upload tokens
       "Read(~/.codex/auth.json)", "Read(~/.claude/.credentials.json)", "Read(~/.config/goose/secrets.yaml)",  // other harnesses' sign-ins and keys
+      "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified)", "Read(~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session)",  // Antigravity's sign-in on Linux without a keyring
       "Edit(~/.cache/huggingface/token)", "Edit(~/.cache/huggingface/stored_tokens)",  // under the ~/.cache/ write grant, so writes are denied too
       "Read(~/.local/share/uv/credentials/**)", // uv's credentials store (`uv auth login`)
       "Read(~/.ponymail-mcp/**)",               // the PonyMail MCP server's session
