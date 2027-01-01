@@ -792,13 +792,14 @@ class Segment:
         #: The command head as written (`~/.claude/scripts/x.sh`, `/usr/bin/git`),
         #: for the rules that care how a command is spelled, not just its name.
         self.head = argv[0] if argv else ""
+        name = _wrapper_name(argv[0]) if argv else ""
         if self.from_xargs and (
             not argv
-            or argv[0] in _WRAPPER_OPTIONS
-            or argv[0] in ("env", "command", "exec", "nohup", "time", "arch")
-            or argv[0] in _LAUNCHER_OPTIONS
-            or argv[0] in _OPAQUE_LAUNCHERS
-            or _runs_nothing(argv)
+            or name in _WRAPPER_OPTIONS
+            or name in ("env", "command", "exec", "nohup", "time", "arch")
+            or name in _LAUNCHER_OPTIONS
+            or name in _OPAQUE_LAUNCHERS
+            or _runs_nothing([command_name(argv[0]), *argv[1:]])
             or (self.xargs_replaced is not None and self.xargs_replaced in argv[0])
         ):
             # `echo git push | xargs env`: the input names the command
@@ -7449,7 +7450,12 @@ def command_name(head: str) -> str:
         base = base[:-4]
     # macOS and Windows find a program in any letter case
     lowered = base.lower()
-    if lowered in GUARDED_HEADS | _CLOUD_HEADS | _SHELLS or lowered.startswith("git-"):
+    if (
+        lowered in GUARDED_HEADS | _CLOUD_HEADS | TOOL_LAUNCHERS | {"uvx", "vetted-op"}
+        or lowered in _PROJECT_RUNNERS
+        or _starts_commands(_wrapper_name(lowered))
+        or lowered.startswith("git-")
+    ):
         return lowered
     return base
 
