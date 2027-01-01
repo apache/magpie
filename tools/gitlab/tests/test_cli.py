@@ -16,6 +16,9 @@
 # under the License.
 
 import json
+from datetime import UTC, datetime
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -45,6 +48,69 @@ def test_cli_repo_get(mock_urlopen, mock_env, monkeypatch, capsys):
     res = json.loads(captured.out)
     assert res["id"] == 99
     assert res["name"] == "repo-test"
+
+
+def test_cli_mr_list_filters(mock_urlopen, mock_env, monkeypatch, capsys):
+    mock_urlopen.return_value = build_mock_response([{"iid": 8}, {"iid": 3}])
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "magpie-gitlab",
+            "mr",
+            "list",
+            "group/project",
+            "--state=merged",
+            "--limit=1",
+            "--author=alice",
+            "--labels=bug,needs review",
+            "--reviewer=bob",
+            "--created-before=2026-02-01T12:00:00Z",
+            "--updated-before=2026-03-01T12:00:00Z",
+        ],
+    )
+
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == [{"iid": 8}]
+    query = parse_qs(urlsplit(mock_urlopen.call_args.args[0].full_url).query)
+    assert query["state"] == ["merged"]
+    assert query["author_username"] == ["alice"]
+    assert query["labels"] == ["bug,needs review"]
+    assert query["reviewer_username"] == ["bob"]
+    assert query["created_before"] == ["2026-02-01T12:00:00Z"]
+    assert query["updated_before"] == ["2026-03-01T12:00:00Z"]
+
+
+def test_cli_mr_list_relative_cutoffs(mock_urlopen, mock_env, monkeypatch):
+    mock_urlopen.return_value = build_mock_response([])
+    monkeypatch.setattr(
+        "sys.argv", ["magpie-gitlab", "mr", "list", "group/project", "--age-days", "14", "--stale-days", "0"]
+    )
+    with patch("magpie_gitlab.cli.datetime") as clock:
+        clock.now.return_value = datetime(2026, 3, 1, 12, tzinfo=UTC)
+        result = main()
+
+    assert result == 0
+    query = parse_qs(urlsplit(mock_urlopen.call_args.args[0].full_url).query)
+    assert query["created_before"] == ["2026-02-15T12:00:00+00:00"]
+    assert query["updated_before"] == ["2026-03-01T12:00:00+00:00"]
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        ["--age-days=-1"],
+        ["--stale-days=0.5"],
+        ["--age-days=999999999"],
+        ["--age-days=2", "--created-before=2026-02-01T12:00:00Z"],
+        ["--stale-days=2", "--updated-before=2026-03-01T12:00:00Z"],
+    ],
+)
+def test_cli_mr_list_rejects_invalid_cutoffs(mock_urlopen, monkeypatch, filters):
+    monkeypatch.setattr("sys.argv", ["magpie-gitlab", "mr", "list", "group/project", *filters])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    mock_urlopen.assert_not_called()
 
 
 def test_cli_mr_diff(mock_urlopen, mock_env, monkeypatch, capsys):

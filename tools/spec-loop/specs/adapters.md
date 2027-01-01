@@ -376,6 +376,11 @@ by swapping the adapter, not the skill.
   (read-only for merge requests and source control), declared
   `contract:tracker + contract:source-control + contract:change-request` with
   `**Coverage:** partial`.
+  `mr list` defaults to `opened` and combines `--state` with `--author`, `--labels` (comma-separated) and `--reviewer`.
+  `--age-days` and `--stale-days` set inclusive minimum days since creation and last update respectively.
+  `--created-before` and `--updated-before` accept equivalent inclusive ISO 8601 cutoffs.
+  GitLab filters and orders the results by `updated_at` descending before pagination.
+  The bridge returns the original MR records in that order.
   Operations: `repo get`, `issue list` / `issue get`, `issue create` /
   `issue edit` / `issue label` / `issue comment` / `issue close` (gated behind
   `--yes` and `--body-file`), `mr list` / `mr get` / `mr diff` / `mr commits` /
