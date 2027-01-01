@@ -419,6 +419,16 @@ def test_a_quoted_argument_of_a_runner_that_looks_like_a_redirection(line: str, 
         f"echo '{G}' | uv run -q > /tmp/git bash 2>/tmp/f",
         f"uv run -v bash 2>/tmp/git --rcfile '>' -c '{G}'",
         f"uv run --env-file git bash 2>f --rcfile '>' -c '{G}'",
+        *(
+            f"{start} {word} {rest}"
+            for start, rest in (
+                ("uv run", G),
+                ("timeout 5 uv run", G),
+                ("bash", f"-c '{G}'"),
+                ("uv run bash", f"-c '{G}'"),
+            )
+            for word in ("<->x", "<1-9>x", "2<->x", "<<<''", '<<<""', "10>f")
+        ),
     ],
 )
 def test_a_redirection_to_a_file_named_like_a_command(line: str, tmp_path: Path) -> None:
@@ -470,6 +480,8 @@ def test_a_heredoc_in_front_of_an_option_value(line: str, tmp_path: Path) -> Non
         "flock /tmp/l make test 2>f",
         "bash 2>f -c 'make test'",
         "uv run -v pytest > /tmp/git",
+        "uv run pytest -k '<->'",
+        "bash -c 'make test' <<< x",
         "uv run pytest 2>&1 > /tmp/log",
         "bash -c 2>f '>f git status'",
         "uv run bash 2>f -c 'git status'",
