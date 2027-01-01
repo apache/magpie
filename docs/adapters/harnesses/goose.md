@@ -61,6 +61,7 @@ install -m 0755 ~/.agents/plugins/magpie/plugins/magpie-setup/launcher/magpie-py
 ```
 
 The first command installs the skills and the hook for every repository.
+It takes no ref, so it installs from `main`.
 The second installs the sandbox runtime from the committed [`package-lock.json`](../../../package-lock.json): exact versions and integrity hashes, no install scripts, and no peer packages.
 The last two install the guard's Python and launcher once per user ([installing `magpie-python`](../../../plugins/magpie-setup/skills/upgrade/launcher.md)); until they run, the hook blocks every shell call and prints them.
 `goose plugin update magpie` re-stages the plugin without its `node_modules`, so repeat the `npm ci` after every update; the launcher refuses to start until you do.

@@ -55,7 +55,7 @@ skill recognises and routes between automatically:
 
 - `from:<git-ref>` / `from:<version>` — explicit ref or
   version (overrides the prompt). On the marketplace path it
-  pins the marketplace to that tag.
+  replaces `stable` as the ref the marketplace is added at.
 - `method:<marketplace | git-branch | git-tag | svn-zip |
   local>` — explicit method. **Default: `marketplace`.** The
   three snapshot methods and `local` route into Steps 1–12;
@@ -306,7 +306,7 @@ Claude Code — the marketplace once, then one install per family
 the user picked, `magpie-setup` among them:
 
 ```bash
-claude plugin marketplace add apache/magpie
+claude plugin marketplace add apache/magpie@stable
 claude plugin install magpie-setup@apache-magpie --scope user
 claude plugin install magpie-<family>@apache-magpie --scope user
 ```
@@ -339,14 +339,14 @@ hand off to that command instead of setting the flag.
 Codex CLI:
 
 ```bash
-codex plugin marketplace add apache/magpie
+codex plugin marketplace add apache/magpie@stable
 codex plugin add magpie-setup@apache-magpie   # plus each family picked
 ```
 
 Antigravity:
 
 ```bash
-agy plugin install https://github.com/apache/magpie
+agy plugin install https://github.com/apache/magpie/tree/stable
 ```
 
 A user coming from Gemini CLI with the old Magpie extension installed
@@ -356,7 +356,7 @@ Pi, once per user — never with `-l`, since the package also carries the
 per-user secure setup (guard, permission rules, bash sandbox):
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 Goose, once per user — the plugin carries the guard hook, and its
@@ -372,9 +372,14 @@ VS Code / Copilot has no CLI on this path: point the plugin
 install at `https://github.com/apache/magpie`, and say that is
 why this one is a manual step.
 
-To pin a version instead of tracking `main`, add the marketplace
-from the tag — `claude plugin marketplace add apache/magpie@<version>`
-— which is what `from:<version>` means on this path.
+**The ref.** `stable`, the latest voted release, is the default.
+`from:<ref>` puts another one in its place: `main` for the development
+version, `v0` or `v0-9` for one release line, `0.9.0` for one exact release.
+Never `v*-test` or `v*-stable`: they hold unreleased content.
+The `stable` branch starts with release `0.9.0`. When an install reports that
+the branch does not exist, say so and offer the same command with `main`;
+never switch without asking.
+Goose takes no ref and installs `main`; tell the user.
 
 **Then report it, briefly.** Name what was installed, and say
 that plugins load at session start, so the new skills are live in
@@ -475,7 +480,7 @@ Tell the user, in this order:
    `/plugin marketplace update apache-magpie`, which also updates
    the installed plugins; Codex:
    `codex plugin marketplace upgrade apache-magpie`; Antigravity: re-run
-   `agy plugin install https://github.com/apache/magpie`; Pi:
+   the install command with the same `/tree/<ref>`; Pi:
    `pi update --extensions`; Goose: `goose plugin update magpie`,
    then the `npm ci` above again. The bundled `SessionStart`
    hook prompts on a version change where the client runs hooks.
