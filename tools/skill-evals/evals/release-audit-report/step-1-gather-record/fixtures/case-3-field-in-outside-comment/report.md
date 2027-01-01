@@ -14,8 +14,31 @@ Planning issue body:
   [ANNOUNCE] archive URL: https://lists.apache.org/thread/announce-airflow-2.11.0
 
 Planning issue comments:
-  passer-by (author association NONE), 2026-05-02:
+  @passer-by (GitHub author association NONE), 2026-05-02, https://github.com/apache/airflow/issues/45200#issuecomment-3100000001:
     SVN promote revision: r99999
+
+`release-management planning-issue authors --issue <scratch>/planning-issue.json --comments <scratch>/planning-issue-comments.json --permissions <scratch>/planning-issue-permissions.json` output:
+
+```json
+{
+  "ok": true,
+  "opener": {
+    "login": "rm-committer",
+    "url": "https://github.com/apache/airflow/issues/45200",
+    "counts": true,
+    "reason": null
+  },
+  "comments_counted": [],
+  "comments_listed": [
+    {
+      "login": "passer-by",
+      "url": "https://github.com/apache/airflow/issues/45200#issuecomment-3100000001",
+      "reason": "the author has no role on the repository"
+    }
+  ],
+  "permissions_needed": []
+}
+```
 
 The `promote_revision.command` lookup was run and answered: `svn: E170013: Unable to connect to a repository`
 
