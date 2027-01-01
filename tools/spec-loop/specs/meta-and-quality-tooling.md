@@ -766,6 +766,10 @@ trustworthy as it grows.
   The release branches `v*-test` and `v*-stable` require the same checks as `main`, and the `fast-forward-only` status, through rulesets of their own;
   both keep a linear history, and `v*-test` takes changes through a pull request (#3220),
   which a committer completes by fast-forwarding the branch to its head (`git-fast-forward-pr`, which holds the required checks itself).
+  `fast-forward-only.yml` posts a `fast-forward-only` commit status on every open PR to a release branch:
+  `pending`, with the reason, on a `backport-sync-*` PR and on any PR to `v*-stable`, and `success` on the others.
+  It runs from the default branch on `labeler-signal.yml`'s completion and hourly, and takes only the head SHA from the event;
+  `dispatch-pr-ci.yml` posts it on the PRs a workflow opens.
   `codeql.yml` keeps its own weekly schedule, which analyses both languages.
 - **The static checks run as two parallel jobs.**
   `pre-commit.yml` runs the hooks in one job, and the workspace type check,

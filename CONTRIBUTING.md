@@ -1155,6 +1155,7 @@ integration branch and a `vX-Y-stable` release branch (see
    in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
    Run it periodically and always before a release, as `release-prepare prep` starts with one.
    A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+   The `fast-forward-only` status stays pending on a sync PR, and on a promotion PR, to say so: never merge either with the button.
 4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
    When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash

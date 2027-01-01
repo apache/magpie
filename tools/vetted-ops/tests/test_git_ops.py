@@ -2904,6 +2904,42 @@ def test_fast_forward_pr_refuses_a_status_without_a_check_run(
     assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
 
 
+@pytest.mark.parametrize("state", ["pending", "success", None])
+def test_fast_forward_pr_lands_past_the_status_that_blocks_the_merge_button(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path, state: str | None
+) -> None:
+    """`fast-forward-only` asks for this very operation, so it never holds it."""
+    forge, _, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    if state:
+        forge.statuses.append(
+            {
+                "id": 5,
+                "context": git_ops.FAST_FORWARD_ONLY,
+                "state": state,
+                "updated_at": "2026-12-28T10:00:00Z",
+            }
+        )
+    ffgit.gh_runner = forge
+    _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == expected
+
+
+def test_fast_forward_pr_still_needs_the_other_checks_beside_that_status(
+    ffgit: Git, ffpolicy: LocalPolicy, repo: Path
+) -> None:
+    forge, base, expected = _backport_pr(ffpolicy, repo)
+    forge.required.append((git_ops.FAST_FORWARD_ONLY, None))
+    forge.runs = [*_other_runs(forge, "tests"), _run(1, "tests", "completed", "failure")]
+    ffgit.gh_runner = forge
+    with pytest.raises(GitRefused, match="failure: tests"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    forge.required = [(git_ops.FAST_FORWARD_ONLY, None)]
+    with pytest.raises(GitRefused, match="no required checks"):
+        _fast_forward(ffgit, ffpolicy, repo, expected)
+    assert _remote_head(ffpolicy, "acme/project", "v1-2-test") == base
+
+
 def test_fast_forward_pr_reads_classic_protection_checks(
     ffgit: Git, ffpolicy: LocalPolicy, repo: Path
 ) -> None:
