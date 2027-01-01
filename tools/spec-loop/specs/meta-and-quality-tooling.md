@@ -684,8 +684,8 @@ trustworthy as it grows.
   moves every other job of the run that defaults to `ubuntu-slim` off it
   (`ci-ok` and the packaged-tools check to `ubuntu-24.04`, the CodeQL Actions
   analysis to `ubuntu-latest`); the first job, `changes` ("Determine build
-  params"), runs on the picked runner too, and the lychee download, pinned by SHA-256,
-  carries a digest per architecture.
+  params"), runs on the picked runner too, and the downloads pinned by SHA-256 (Jujutsu, lychee)
+  carry a digest per architecture.
   `--changed-file` reads the changed paths from a file or `-` for stdin, with
   path separators normalised (#1767); `--paths` feeds the local
   `workspace-pytest` hook, which runs the same members a pull request would,
