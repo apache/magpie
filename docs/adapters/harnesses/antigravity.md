@@ -36,7 +36,8 @@
 Antigravity is Google's agent harness and the successor to Gemini CLI, which Google retired for individual accounts on 2026-06-18.
 It runs Magpie's shared skills with repository instructions, an action guard, a terminal sandbox, and allow / ask / deny permission rules.
 Magpie's secure setup for Antigravity is **per user, never per repository**: the sandbox, the permission rules and the guard all live in the user's `~/.gemini/` configuration and apply to every repository the user opens.
-The adapter is **experimental**: it was validated live with Antigravity CLI 1.5.23 on macOS, and its Linux installation, static profile checks, guard hook and clean-environment wrapper were verified with CLI 1.6.6 without an authenticated model session. Windows, the App and the IDE have not been verified.
+The adapter is **experimental**: it was validated live with Antigravity CLI 1.5.23 on macOS, and its Linux installation, static profile checks, guard hook and clean-environment wrapper were verified with CLI 1.6.6 without an authenticated model session.
+Windows, the App and the IDE have not been verified.
 The integration follows the harness contract in [add-a-harness](../add-a-harness.md) and [RFC-AI-0004](../../rfcs/RFC-AI-0004.md).
 
 ## Harness contract
