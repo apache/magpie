@@ -8,7 +8,7 @@ One minute, then straight back to what you asked for.
 ## 🚀 Getting started
 
 - 📦 **Install** from your agent's marketplace (Claude Code shown):
-  `/plugin marketplace add apache/magpie`,
+  `/plugin marketplace add apache/magpie@stable` (`@main` for the development version, and until `0.9.0` is released),
   then `/plugin install magpie-setup@apache-magpie` and one `/plugin install magpie-<family>@apache-magpie` per family you want
 - 🙋 **Configure it for yourself** — personal settings, nothing committed — `/magpie-setup:setup config`
 - 👥 **Adopt it for your project** — the configuration is committed to your repo and shared with every contributor —
@@ -21,7 +21,7 @@ On a pinned-snapshot install the commands are shorter: `/magpie-setup config`, `
 - ✋ **By hand:** `claude plugin marketplace update apache-magpie`, then `claude plugin update <plugin>@apache-magpie`
 - 🤖 **Automatically (Claude Code):** `/plugin` → **Marketplaces** → **apache-magpie** → **Enable auto-update** —
   it is off by default for third-party marketplaces like this one
-- 🧩 Codex has no auto-update, so run `codex plugin marketplace upgrade apache-magpie`; on Antigravity, re-run `agy plugin install https://github.com/apache/magpie`
+- 🧩 Codex has no auto-update, so run `codex plugin marketplace upgrade apache-magpie`; on Antigravity, re-run the `agy plugin install` command you installed with
 
 After an update, the next skill you run checks your configuration against it and proposes any fixes;
 `/magpie-setup:setup reconcile` checks everything at once (on a pinned snapshot, `/magpie-setup update` does the update).

@@ -1,0 +1,1 @@
+{"active_after_trust": false, "install_commands": ["claude plugin install magpie-setup@apache-magpie --scope project", "claude plugin install magpie-utilities@apache-magpie --scope project", "claude plugin install magpie-agent-guard@apache-magpie --scope project", "claude plugin install magpie-vetted-ops@apache-magpie --scope project"], "suggests_contributing_guide": true}

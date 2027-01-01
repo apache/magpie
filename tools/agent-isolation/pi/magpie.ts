@@ -41,10 +41,10 @@ import { fileURLToPath } from "node:url";
 import type { BashOperations, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createBashTool } from "@earendil-works/pi-coding-agent";
 import { runGuard } from "./guard.ts";
-import { type Baseline, candidates, Policy } from "./policy.ts";
+import { type Baseline, candidates, type FileAccess, Policy, visible } from "./policy.ts";
 
 const BASELINE = fileURLToPath(new URL("../../sandbox-lint/expected.json", import.meta.url));
-const FILE_TOOLS: Record<string, "read" | "tree" | "write"> = {
+const FILE_TOOLS: Record<string, FileAccess> = {
 	read: "read",
 	grep: "tree",
 	find: "tree",
@@ -142,27 +142,34 @@ export default function (pi: ExtensionAPI) {
 			const path = typeof event.input.path === "string" ? event.input.path : ".";
 			// Resolve once: every check, the prompt and the tool use this target.
 			const target = candidates(path, ctx.cwd).at(-1) ?? path;
-			const check = { read: policy.readDenied, tree: policy.treeDenied, write: policy.writeDenied }[kind];
-			const reason = check.call(policy, path, ctx.cwd) ?? check.call(policy, target, ctx.cwd);
+			const reason = policy.fileRefusal(kind, path, target, ctx.cwd);
 			if (reason) return { block: true, reason: `Magpie: ${reason}` };
-			if (kind === "write" && (policy.outsideWorkspace(path, ctx.cwd) || policy.outsideWorkspace(target, ctx.cwd))) {
+			let checked = target;
+			const outside = kind === "write" ? policy.outsideTarget(path, target, ctx.cwd) : null;
+			if (outside !== null) {
 				if (!ctx.hasUI) {
 					return {
 						block: true,
-						reason: `Magpie: writing ${target} outside the working folder needs your approval, which a non-interactive run cannot give`,
+						reason: `Magpie: writing ${outside} outside the working folder needs your approval, which a non-interactive run cannot give`,
 					};
 				}
-				const shown = target.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
-				if (!(await ctx.ui.confirm("Magpie: write outside the working folder?", `${event.toolName} ${shown}`))) {
+				if (!(await ctx.ui.confirm("Magpie: write outside the working folder?", `${event.toolName} ${visible(outside)}`))) {
 					return { block: true, reason: "Magpie: declined by the user" };
 				}
-				// A link re-pointed while the prompt was open must not inherit the approval.
-				if ((candidates(path, ctx.cwd).at(-1) ?? path) !== target || policy.writeDenied(target, ctx.cwd)) {
+				// A link re-pointed while the prompt was open must not inherit the approval,
+				// whichever spelling of the path goes through it.
+				if (
+					(candidates(path, ctx.cwd).at(-1) ?? path) !== target ||
+					policy.outsideTarget(path, target, ctx.cwd) !== outside ||
+					policy.fileRefusal(kind, path, target, ctx.cwd) ||
+					policy.fileRefusal(kind, outside, outside, ctx.cwd)
+				) {
 					return { block: true, reason: `Magpie: ${path} changed while waiting for approval; retry the write` };
 				}
+				checked = outside;
 			}
-			// Hand the tool the checked target, so a link swapped afterwards cannot redirect it.
-			if (typeof event.input.path === "string") event.input.path = target;
+			// Hand the tool the checked target, or the path the user approved, so a link swapped afterwards cannot redirect it.
+			if (typeof event.input.path === "string") event.input.path = checked;
 			return undefined;
 		}
 		if (event.toolName !== "bash") return undefined;

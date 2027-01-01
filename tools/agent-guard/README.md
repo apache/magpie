@@ -160,7 +160,7 @@ way — see [Contributing guards](#contributing-guards)):
 |---|---|---|---|
 | `mention` | `pr-management-triage` | triage comments (`pr-comment`, `gh pr comment`, `gh issue comment`) and folded notes that mention anyone beyond the author and the project's merged allowlist | The vetted operation uses the policy upstream for author and allowlist checks. The author is looked up on github.com only; a post that names another host is refused. The operator's own PR/issue and an explicit `MAGPIE_ALLOW_MENTIONS=1` override are exempt. |
 | `mark-ready` | `pr-management-triage` | adding `ready for maintainer review` while the PR head SHA has GitHub Actions runs awaiting approval — through `gh pr edit --add-label`, `gh issue edit --add-label` (which takes pull request numbers), a `gh api` write to `…/issues/<N>` or `…/issues/<N>/labels`, and through the vetted `pr-add-label` the triage actions use instead, always in the repository that write reaches (the policy's upstream for `pr-add-label`, picked as the dispatcher picks it: committed policy first, `--policy-from` authorised by the operator's checkout list) | Golden rule 1b. A `gh pr edit` without a number is checked on the current branch's pull request, the one `gh` edits. A pull request URL names the repository, and a `--repo` that names another is refused. Only a github.com repository is looked up; one on another host is refused. A number that is an issue passes. Fails closed when the target repository, the pull request or the check cannot be established; `MAGPIE_ALLOW_MARK_READY=1` overrides |
-| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open or that [the same line may write first](#files-the-same-line-writes), a title or body `--fill` takes from the commit messages, or one the shell puts together (`"$BODY"`, `"$(cat file)"`), except a heredoc with a quoted delimiter (`"$(cat <<'EOF' … EOF)"`), which is read. Write the title out literally, and the body to a file in a command of its own for `--body-file`. A phrase is found over a line break within a paragraph or list item, but not across a heading, a table row, a fenced line or a short `key: value` line. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie`. Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
+| `security-language` | `security-issue-fix` | a CVE id / security-fix language in a **public** `gh pr create`/`gh pr edit` title/body (not comments), in every spelling `gh` accepts (`gh pr new`, grouped flags such as `-dt`). A `gh api` call that creates or edits a pull request (`…/pulls`, `…/issues/<N>` when `<N>` is one, a GraphQL `createPullRequest`, `updatePullRequest` or `revertPullRequest`) is read the same way. Text the guard cannot read is refused: a body from standard input (`--body-file -`), a body, `--field` or `--input` file it cannot open or that [the same line may write first](#files-the-same-line-writes), a title or body `--fill` takes from the commit messages, or one the shell puts together (`"$BODY"`, `"$(cat file)"`), except a heredoc with a quoted delimiter (`"$(cat <<'EOF' … EOF)"`), which is read. Write the title out literally, and the body to a file in a command of its own for `--body-file`. A phrase is found over a line break within a paragraph or list item, but not across a heading, a table row, a fenced line or a short `key: value` line. A pull request on a private destination passes: the `tracker_repo` of the `project.md` committed at HEAD of the checkout the command runs in, or a repository listed in `private_repos` of that tracker's committed `.apache-magpie-overrides/project.md` on GitHub (the target's own manifest is never read), whose GitHub `visibility` is `private` and that is not the upstream, a fork of it or `apache/magpie` (`ctx.private_destination`). Only for a command line that is exactly one plain `gh pr create` or `gh pr edit` with one `--repo owner/name`, known flags only, no wrapper, environment assignment, other segment or shell metacharacter, and no `GH_HOST` / `GH_REPO` / `GH_CONFIG_DIR` in the hook's environment; an error anywhere in that check keeps the block | public-PR scrubbing |
 | `lefthook-hooks-path` | `setup-isolated-setup-install` | `lefthook install --force` / `-f` or `--reset-hooks-path` / `-r` while the global `core.hooksPath` is the framework's, also behind global options and package runners (`npx`, `pnpm exec`, `yarn exec` / `dlx`, `bunx`, `corepack`), including a command line a runner hands to a shell (`npx -c`, `pnpm exec bash -c`) | the first writes over the dispatcher for every repository, the second unsets the whole-user setup; the shim hides the global path, so a plain `lefthook install` is all that is needed. Override: `MAGPIE_ALLOW_LEFTHOOK_HOOKS_PATH=1` |
 
 A denied command is **not** posted/run; the model is shown the reason and the
@@ -173,10 +173,10 @@ which count as inline overrides), `command` (`-p`), `exec` (`-c`, `-l`,
 `time` options), `nice`, `timeout`, `xargs`, `stdbuf`, `setsid` and `builtin`
 (each with the options its GNU / BSD manual documents),
 `coproc`, zsh's `noglob`, `nocorrect`, `-` and `repeat`, and the launchers
-`sudo`, `doas`, `caffeinate`, `ionice`, `arch`, `flock`, `taskset`, `chrt`, `chroot`, `unbuffer` and `busybox`.
+`sudo`, `doas`, `caffeinate`, `ionice`, `arch`, `flock`, `taskset`, `chrt`, `chroot`, `unbuffer`, `busybox`, `xcrun` and `ssh-agent`.
 The names Homebrew gives the GNU tools (`gtimeout`, `genv`) count too.
 A launcher whose options the guards do not know, or one they do not read at all (`parallel`, `strace`, `systemd-run` …),
-is refused only when its words name `git` or `gh` as a command.
+is refused only when its words name `git` or `gh` as a command, or when the shell may build that name.
 `env git commit …` is checked as `git commit …`;
 `command -v git` is a lookup and is left alone.
 A `git -c alias.<name>=<value> <name> …` is checked as the command the alias
@@ -189,7 +189,15 @@ and a `git -c alias.<name>=<value>` with such a redirection is refused (`agent-g
 
 The commands that `find -exec`, `fd -x`, `script`, `watch`, `trap`, `su -c`, `emulate -c`, `npx -c`,
 `git rebase --exec`, `git submodule foreach` and `git bisect run` start are checked as well,
-and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`).
+and so is a `git` or `gh` behind a project runner (`uv run git …`, `poetry run gh …`, `pnpm git …`, `mise exec -c '…'`).
+So are the commands `git` itself starts from its options, settings and variables
+(`git -c core.editor=…`, `git filter-branch --msg-filter`, `git difftool --extcmd`, `GIT_EDITOR=…`);
+a program named by one plain variable (`GIT_EDITOR="$EDITOR"`) is left alone.
+
+A shell that runs text the same line supplies is refused (`agent-guard[wrapper]`) when that text names `git` or `gh`, or is built by the shell:
+a pipe, a here-string or a process substitution (`<( … )`, `>( … )`, zsh's `=( … )`), given to the shell itself, to the group or loop around it,
+to `source`, or as its start-up file (`--rcfile`, `BASH_ENV`).
+What `echo` and `printf` write is read with its escapes and `%s` filled in.
 `git` and `gh` are found in any letter case, and `git-push` is `git push`.
 
 A subcommand must be written out: `git $s`, `git "$@"`, `gh pr $s` and an `xargs` whose input names the command
@@ -197,11 +205,15 @@ or its subcommand are refused (`agent-guard[subcommand]`). Its arguments may be 
 A brace list among the arguments of a `git` command counts as the words the shell makes of it (`git commit -{n,q}`).
 A name that is no built-in command is looked up in the `git` or `gh` aliases and checked as what the alias stands for.
 A `git` alias is looked up in the repository the command runs in, after a `cd`, `-C`, `--git-dir` or `GIT_DIR`.
-It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, when the same line sets the configuration it would come from,
-or when the repository is not known (`cd "$d" && git ci`).
+It is refused (`agent-guard[alias]`) when the alias is a `gh` shell alias, when the same line sets the configuration it would come from
+(a file below `.git`, or a file or variable whose name the shell builds),
+or when the repository is not known (`cd "$d" && git ci`, or a relative `cd` with `CDPATH` set).
 A mistyped name that `help.autocorrect` would have git run as another command is refused too.
 The name of a program git finds, such as `git lfs`, is left alone.
-A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`).
+A name the line itself gives to `git` or `gh` (`alias g=git`, `hash -p`) is refused where it is used (`agent-guard[renamed]`),
+for zsh's global aliases among the arguments too.
+A `git`, `gh` or other guarded command may use no global alias of the line as an argument,
+except one that only pipes its output (`alias -g L='| less'`).
 
 A wrapper the guards cannot parse is refused (`agent-guard[wrapper]`). That
 includes `env -S` / `--split-string`: env splits that string with its own
@@ -238,6 +250,7 @@ So is text right after an array (`x=(1)a cmd`), and a `{` or a word such as `cas
 after a redirection, an array or a zsh pattern (`>f { cmd`, `x=(1) case x in`, `echo (a) case x in`).
 So is a newline or a separator before the `)` of a `case` pattern,
 and a pattern that opens with `(` when its `case` follows `time {`, `coproc {` or `function f {` in the same command.
+Such a line is refused whatever it names, also when the form is in a substitution of a heredoc body.
 Where bash and zsh split a line differently, the guards get the words of both.
 A `>!` or `>>!` followed by a blank is unparsable: zsh writes to the next word, and bash to a file named `!`.
 The text of `${ … }`, `$(( … ))` and `$[ … ]` is no command, only the substitutions in it are.
@@ -266,7 +279,8 @@ inside a `-c` string that names `git` or `gh`, holds an expansion, or runs a com
 A here-string or a heredoc on a shell's standard input is read the same way,
 and so is the text a `cat`, `tee`, `echo` or `printf` earlier on the line pipes into a shell unchanged.
 A shell, `source` or `.` that runs what a pipe or a `<( … )` gives it is refused
-when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion;
+when the text the earlier commands hold names `git` or `gh`, or an `echo` or `printf` holds an expansion
+or prints something the guards cannot work out (`printf '%5s'`);
 a download piped into a shell is not something the guards can read, and passes.
 
 A command line whose quoting cannot be parsed (an unbalanced quote, a trailing
@@ -292,7 +306,7 @@ backtick, a glob or brace character (`*`, `?`, `[`, `{`) or a
 backslash-newline is refused too, since an expansion can build the word
 (`g$()it`, `$CMD`, `/usr/bin/gi?`). Simplify the
 quoting, for example by passing a multi-line message with `-F <file>` /
-`--body-file <file>`. Any other unparsable line is allowed, as one command
+`--body-file <file>`. Any other line with such quoting is allowed, as one command
 no guard matches (so it never counts as a sandbox-excluded command line).
 A command that does parse is refused (`agent-guard[expansion]`) for the same
 reason when its name is anything but literal: letters, digits, spaces and `_ . / + : @ % , -`,
@@ -384,9 +398,11 @@ for (default `ready for maintainer review`).
 Install the `magpie-agent-guard` plugin:
 
 ```text
-/plugin marketplace add apache/magpie
+/plugin marketplace add apache/magpie@stable
 /plugin install magpie-agent-guard@apache-magpie
 ```
+
+`@stable` follows the latest release and starts with `0.9.0`; use `@main` for the development version and until that release is out.
 
 That is the whole installation.
 The plugin's
@@ -512,7 +528,7 @@ The extension is installed **once per user**, never per repository, by the
 framework's Pi package:
 
 ```bash
-pi install git:github.com/apache/magpie
+pi install git:github.com/apache/magpie@stable
 ```
 
 It resolves the engine's source directory relative to its own file, so the installed package carries everything it runs except `magpie-python`, which is installed once to `~/.local/bin`.
@@ -875,7 +891,60 @@ names.) A guard file is **import-free** — it defines:
   `ctx.vetted_dry_run()` (whether the dispatcher is only previewing a command),
   `ctx.vetted_comment_body()` (the workspace file for `pr-comment`, or `None` if unreadable),
   `ctx.mentions(text)`, `ctx.positional_after(token)`, `ctx.positionals_after(token)`, `ctx.repo_flag()`,
+  `ctx.private_destination(repo)` (see below),
   `ctx.run(args)`, `ctx.ready_label`.
+
+  `ctx.private_destination(repo)` is the way a guard widens a rule for a
+  private destination; a guard never reads the trust inputs itself.
+  A value that narrows a check comes only from what the agent cannot write,
+  so it answers `True` only when all of this holds:
+  - the checkout at `ctx.cwd`, the hook's working directory,
+    has a `.apache-magpie-overrides/project.md`
+    committed at HEAD (`git show`, never the working tree)
+    naming exactly one `tracker_repo`;
+  - that tracker's own `project.md`, as GitHub serves it from its default branch,
+    names itself `tracker_repo`;
+  - `repo` is that tracker, or is listed in `private_repos` of that GitHub manifest
+    (`repo`'s own manifest is never read, so a repository cannot list itself);
+  - `repo` is not `apache/magpie`, an `upstream_repo`
+    (from the GitHub manifest, plus any the local one adds),
+    or a fork of one (same name under another owner) outside the tracker's owner;
+  - GitHub reports `repo`'s `visibility` as `private` (not `internal`);
+  - every manifest cell used is wholly a list of `owner/name` slugs,
+    so a TODO note or a placeholder declares nothing.
+
+  It judges only the repository it is given.
+  The calling guard establishes that `repo` is exactly where the command acts:
+  one explicit repository,
+  no `GH_HOST`, `GH_REPO` or `GH_CONFIG_DIR` in the hook's environment,
+  and nothing earlier on the line that moves the command
+  to another checkout or host.
+
+  Every lookup of one command, across all its segments and guards,
+  runs before one deadline (`PRIVATE_DESTINATION_BUDGET` seconds after the first)
+  in a daemon thread;
+  at the deadline the hook stops waiting
+  and itself kills every `git` or `gh` child whose start has completed by then,
+  on POSIX together with the process group the child leads,
+  so neither that child nor a process it started in that group outlives the hook.
+  Once the hook stops waiting, no lookup begins to start another child.
+  A child whose start was already under way then and completes later
+  is killed by the lookup that started it while the hook process still runs;
+  one still starting when the hook exits,
+  such as one whose `exec` stalls on a hung mount on `PATH`,
+  can outlive the hook.
+  The budget stays below the smallest hook timeout a shipped adapter sets
+  (Copilot CLI's `timeoutSec: 10`),
+  so these lookups alone never reach a hook timeout,
+  which some harnesses treat as allow;
+  other guards' own lookups are bounded separately.
+  Each answer, `False` included,
+  each read of the manifest committed at HEAD of a checkout,
+  and each manifest fetch from GitHub, failed ones included,
+  is kept for the rest of the command, so nothing is asked twice.
+  Any error, timeout or missing data answers `False`, and the guard keeps its strict rule.
+  Local values (`.apache-magpie-local/`, `user.md`, the working tree)
+  may only widen what a guard checks, never narrow it.
 
   `ctx.vetted_policy()` runs `policy_source.resolve` from
   [`policy_source.py`](src/agent_guard/policy_source.py), a generated copy of

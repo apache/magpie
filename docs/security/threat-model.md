@@ -374,7 +374,7 @@ D1–D17 are `documented`, and D18 and D19 are `maintainer, 2026-12`; the source
 | D3 | Protection against an operator who relaxes the sandbox locally. | — | sandbox-lint checks shipped config only. ([Appendix B → residual risk 4](#residual-risk-and-accepted-gaps)) |
 | D4 | agent-guard as a sandbox: it has nothing to say about a command reading `~/.ssh`. It fails open on an error in a built-in guard or the engine and inspects only `gh`/`git` commands, `uv`/`uvx` launches and sandbox-excluded script spellings; failures of those checks are covered by C-E1. | — | agent-guard is a policy check, not containment. |
 | D5 | vetted-ops per-caller scoping as a boundary; it is least privilege and "does not stop a determined agent". This does not cover the policy file itself, which C-E3 claims when it sits where the documented wiring puts it. | — | `--caller`. |
-| D6 | container-gateway as a container-runtime security boundary: a container escaping to the host, raw sockets, DNS and bind time-of-check are not covered. This does not cover the project-label filtering between projects, which C-E4 claims. | — | "Gateway" ≠ isolation. |
+| D6 | container-gateway as a container-runtime security boundary: a container escaping to the host, raw sockets, DNS and the short gap between a bind's check and its mount at a start are not covered. Restarts by the daemon itself, which have no check, are refused for a container with a host-path bind. This does not cover the project-label filtering between projects, which C-E4 claims. | — | "Gateway" ≠ isolation. |
 | D7 | egress-gateway payload inspection or TLS interception; it filters by host, and only for clients that honour the proxy variables. | — | An allowlisted host can still carry data out (github.com, `*.githubusercontent.com`). |
 | D8 | Defence against a targeted prompt-injection attacker who knows a secret is in the project tree, domain fronting through an allowlisted CDN, or a malicious user-scope MCP server. | — | ([secure-agent-internals.md](../setup/secure-agent-internals.md)) |
 | D9 | Taint-marking or sanitising of adapter output, beyond the redactor on private-list bodies. | — | Adapter JSON is raw content. |
@@ -536,7 +536,7 @@ The prose here has final authority over any generated sidecar or export.
 | STRIDE matrix, families A–F | Appendix B; claims C-C1, C-I4 cite it |
 | Cross-skill threats X1–X4 | Appendix B; §1.14 cites X3 |
 | Mitigation cross-reference M.1–M.36 | Appendix B (M.29 updated to shipped) |
-| Residual risk 1–11 | §1.12 D1–D3, D15, D16; kept in Appendix B |
+| Residual risk 1–12 | §1.12 D1–D3, D15, D16; kept in Appendix B |
 | Re-audit cadence | §1.16; kept in Appendix B |
 
 Kept until the PMC approves removing it.
@@ -1193,6 +1193,15 @@ the trigger that would force a re-evaluation.
     **Trigger for re-eval:** drafting a `tokens.md` template under
     `projects/_template/`, or any incident report involving
     stale-token misuse on an adopter deployment.
+12. **A vetted checkout trusts the directories inside the worktree.**
+    The git operations of `tools/vetted-ops` hold the top directory of a worktree open,
+    but git writes the files below it by name.
+    A process that replaces a directory in the worktree during a checkout
+    can make git write those files outside the worktree.
+    The operation's confirmation and its checks on harness files do not cover this.
+    See [Git operations the sandbox blocks](../../tools/vetted-ops/README.md#git-operations-the-sandbox-blocks).
+    **Trigger for re-eval:** a checkout that writes its files in a directory
+    sandboxed commands cannot change, or a report of a file written outside a worktree.
 
 ### Re-audit cadence and ownership
 

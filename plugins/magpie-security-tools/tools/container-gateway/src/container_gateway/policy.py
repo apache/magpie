@@ -75,12 +75,18 @@ __all__ = [
     "check_network_create",
     "check_update",
     "check_volume_create",
+    "has_bind_mount",
+    "has_host_bind",
+    "inherits_restart",
     "named_containers",
     "named_networks",
     "named_pods",
     "named_volumes",
     "resolve_bind_source",
     "resource_create_spelling_violation",
+    "restart_deny",
+    "restart_policy_set",
+    "restarts_itself",
     "write_protected_paths",
 ]
 
@@ -1102,6 +1108,9 @@ def _mount_type_deny(
     mtype = str(raw_type).casefold() if raw_type else ""
     if _overlay_options(entry.get("options")):
         return Deny(_OVERLAY_DENY_REASON)
+    if type_key == "type" and raw_type and raw_type != mtype:
+        # podman compares the type exactly, so another case is a type it does not know.
+        return Deny(f"mount-type: write the mount type in lowercase ({mtype})")
     if type_key == "Type":
         denial = _compat_mount_strings_deny(entry)
         if denial is not None:
@@ -1122,6 +1131,8 @@ def _mount_type_deny(
             return Deny(_VOLUME_DRIVER_DENY_REASON)
         return None  # a named volume; the relay label-checks it (Task 9)
     if mtype in _MOUNT_PASSTHROUGH_TYPES:
+        if entry.get(source_key) not in (None, "", "tmpfs"):
+            return Deny("mount-source: a tmpfs mount takes no source")
         denial = _tmpfs_options_deny(entry.get("options"))
         if denial is not None:
             return denial
@@ -1464,6 +1475,81 @@ def named_networks(body: dict[str, Any], libpod: bool) -> list[str]:
     return result
 
 
+# --- Restarts the daemon does on its own ---
+#
+# A bind source is checked when a client starts the container.  A container the
+# daemon restarts by itself mounts its binds again with no call to check, so
+# such a restart is allowed only for a container without a host-path bind.
+
+# podman's `health_check_on_failure_action`: 0 none, 2 kill, 3 restart, 4 stop.
+_HEALTH_ACTIONS_WITHOUT_RESTART = (None, 0, 2, 4)
+
+
+def restart_deny() -> Deny:
+    return Deny(
+        "restart-policy: the daemon would restart this container and mount its host path again without a check; "
+        "drop the restart policy or use named volumes"
+    )
+
+
+def restart_policy_set(name: Any) -> bool:
+    """Whether a restart policy name asks for restarts."""
+    return name not in (None, "", "no")
+
+
+def _startup_check_restarts(config: Any) -> bool:
+    """Whether podman's startup health check restarts the container: it does once
+    ``Retries`` attempts failed, and never with 0, the default."""
+    if config is None:
+        return False
+    if not isinstance(config, dict):
+        return True
+    # The daemon matches member names in any case.
+    return any(v not in (None, 0) for k, v in config.items() if str(k).casefold() == "retries")
+
+
+def restarts_itself(host: dict[str, Any]) -> bool:
+    """Whether a create or update asks the daemon to restart the container, in either API's fields."""
+    policy = host.get("RestartPolicy")
+    if isinstance(policy, dict):
+        # The daemons match member names in any case.
+        if any(restart_policy_set(v) for k, v in policy.items() if str(k).casefold() == "name"):
+            return True
+    elif policy is not None:
+        return True
+    return (
+        restart_policy_set(host.get("restart_policy"))
+        or host.get("health_check_on_failure_action") not in _HEALTH_ACTIONS_WITHOUT_RESTART
+        or _startup_check_restarts(host.get("startupHealthConfig"))
+    )
+
+
+def inherits_restart(body: dict[str, Any]) -> bool:
+    """Whether a libpod create leaves the restart policy to its pod."""
+    return body.get("restart_policy") in (None, "")
+
+
+def has_host_bind(host: dict[str, Any]) -> bool:
+    """Whether a create body the mount rules accepted binds a host path, in either API's fields."""
+    sources = (str(spec).split(":")[0] for spec in host.get("Binds") or [])
+    if any(src and _is_path_like(src) for src in sources):
+        return True
+    entries = [*(host.get("Mounts") or []), *(host.get("mounts") or [])]
+    return any(str(e.get("Type") or e.get("type")).casefold() == "bind" for e in entries)
+
+
+def has_bind_mount(info: Any) -> bool:
+    """Whether an inspect payload lists a host-path bind; one that cannot be read counts."""
+    if not isinstance(info, dict):
+        return True
+    mounts = info.get("Mounts")
+    if mounts is None:
+        return False
+    if not isinstance(mounts, list):
+        return True
+    return any(not isinstance(m, dict) or m.get("Type") in (None, "", "bind") for m in mounts)
+
+
 def check_create(body: Any, ctx: PolicyContext, *, libpod: bool) -> Deny | None:
     """Entry point: accepts whatever the client sent, unnarrowed.
 
@@ -1605,6 +1691,8 @@ def _check_create(body: dict[str, Any], ctx: PolicyContext, *, libpod: bool) -> 
     mounts_deny = _mounts_deny(body, host, ctx, libpod=libpod)
     if mounts_deny is not None:
         return mounts_deny
+    if restarts_itself(host) and has_host_bind(host):
+        return restart_deny()
 
     if host.get("VolumesFrom") or host.get("volumes_from"):
         # The relay would have to label-check every listed container; refuse

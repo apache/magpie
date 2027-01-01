@@ -92,4 +92,5 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2026-12-30 | `cb39f47b` (feat/asf-pin-release-branches) | `opus[1m]` | 1 | pass |  |
 | 2026-12-22 | `4d1cfbf9` (feat/hardening-guide) | `opus[1m]` | 3 | pass |  |

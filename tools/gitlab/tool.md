@@ -36,6 +36,14 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
+| Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
+| Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
+| Activity: list commented issues | `magpie-gitlab activity list-commented <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
+| Activity: list created issues | `magpie-gitlab activity list-created <project> --since <ISO> --until <ISO>` |
+| Activity: first maintainer reply | `magpie-gitlab activity first-reply <project> <issue_iid> --maintainer <username>...` |
+
+For `activity list-triaged`, GitLab counts the person's comments (not system notes) on other people's issues; label and state changes are exposed as GitLab resource events and are not included.
+`activity first-reply` requires at least one `--maintainer` username and always skips the issue's author.
 
 ## Options and flags
 

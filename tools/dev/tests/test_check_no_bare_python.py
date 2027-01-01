@@ -131,6 +131,7 @@ def test_python_files_are_checked_for_their_shebang_only() -> None:
 LAUNCHER_CHECK = re.compile(r"command -v magpie-python|\[ -x .{1,3}HOME/\.local/bin/magpie-python")
 
 
+@pytest.mark.repo_docs
 def test_a_hook_blocked_by_a_missing_launcher_prints_the_fix_itself() -> None:
     # A hook that blocks for a missing launcher blocks the agent too, so its
     # message carries the install commands; pointing at a skill would need the
@@ -181,6 +182,7 @@ def test_every_exception_names_a_reason() -> None:
     assert all(reason.strip() for reason in mod.ALLOWED.values())
 
 
+@pytest.mark.repo_docs
 def test_the_tree_is_clean() -> None:
     done = subprocess.run(
         ["sh", str(LAUNCHER), str(REPO_ROOT / "tools/dev/check-no-bare-python.py")],

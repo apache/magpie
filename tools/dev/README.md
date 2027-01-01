@@ -87,7 +87,7 @@ installable for other members to depend on it.
 | [`run-workspace-check.sh`](run-workspace-check.sh) | Runs one static-check or test command across every workspace member, auto-discovering which members a given check applies to. The four `workspace-*` hooks call it, so adding a tool needs no edit to the pre-commit config. |
 | [`ci-pytest-batches.py`](ci-pytest-batches.py) | Picks the members the `tests` workflow runs pytest for, with the same applicability rule as `run-workspace-check.sh` plus a pull request's path filter, and groups them into jobs. Most of a pytest job is setup (checkout, uv, a workspace sync: 27–75 s against 2–18 s of tests), so up to six members get a job each, named after the member, and more are split into at most eight jobs balanced by lines of test code. Each job also gets its members' project names, so it syncs only those packages: a test that imports a workspace sibling its member does not declare fails instead of passing on the whole workspace being installed. The workflow's matrix is its output. |
 | [`run-skill-script-tests.sh`](run-skill-script-tests.sh) | Runs the stdlib `unittest` suites under `plugins/*/skills/*/tests`, which cover skills' sibling scripts. Those scripts are not workspace members, so the `workspace-pytest` hook never reaches them. Runs as the `skill-script-tests` pre-commit hook. |
-| [`add-license-headers.py`](add-license-headers.py) | Stamps the SPDX licence header into Markdown files that lack one. |
+| [`add-license-headers.py`](add-license-headers.py) | Stamps the SPDX licence header into Markdown and YAML files that lack one. |
 | [`agent-pre-commit.sh`](agent-pre-commit.sh) | Wrapper for `prek run --all-files`, for agent use. An agent running `pytest` / `ruff` / `mypy` individually still misses the rest of the CI gate (doctoc, markdownlint, typos, the checks above); this runs what CI runs. |
 | [`sync-forbidden-terms.py`](sync-forbidden-terms.py) | Derives the deterministic forbidden-term patterns, and the framework-repository exemption (`FRAMEWORK_REPO`, `FRAMEWORK_IDENTIFIERS`, `ALWAYS_SCANNED_TERMS`, `FRAMEWORK_ALLOWED_TERMS`), from canonical `magpie_vcs.publication` and emits them for the `magpie-security` Claude Code mod (`forbidden-terms.ts`) and `vetted-op-git git-pr-create` (`forbidden_terms.py`), preventing drift. `--check` reports drift without writing. |
 | [`sync-policy-source.py`](sync-policy-source.py) | Copies vetted-ops' policy resolver into the agent-guard source and both plugin trees. `--check` reports drift without writing. |
@@ -117,6 +117,11 @@ Both CI and the local `workspace-pytest` hook select a consumer and its dependen
 when one of these inputs changes, before applying the default Markdown and
 plugin-manifest exclusions.
 Unrelated Markdown still skips members that do not declare it.
+When a slow suite has only a few tests that read widely, do not declare the wide pattern:
+it runs the whole suite on every match.
+Mark those tests and give them a hook of their own,
+as the `*-doc-tests` hooks do for the `repo_docs` tests of `tools/vetted-ops`,
+`tools/dev` and `tools/security-management`.
 Keep declarations alongside tests when adding or changing repository reads;
 the selector does not infer them from Python source.
 

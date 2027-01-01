@@ -94,6 +94,34 @@ The provider's one-time administrator and maintainer steps are in [Single sign-o
    - Azure: `az account show` shows the configured subscription, with `"type": "user"`.
 4. Tell the agent "logged in" to resume.
 
+## Checking the cloud accounts
+
+The audit's Step 5b, skipped while `config.cloud_state` is `unanswered`.
+Under `providers`, for each provider and each of its scopes (`accounts`, `projects` or `subscriptions`), plan, and while `plan` exits 10 run its batch and plan again ([every exit](#the-cloud-commands)):
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-cloud plan \
+  --provider <p> --scope <id> --config <scratch>/hardening-config.json \
+  --saved-dir <workspace>/saved --repo <upstream> --out <scratch>/cloud-<p>-<id>-plan.json \
+  --vetted-ops-policy <policy> --not-before <start>
+```
+
+`<policy>` is always `.apache-magpie-overrides/tools/vetted-ops/config.toml`, read only; without that file the tool finds the policy where vetted-ops does ([why](#the-cloud-commands)).
+The batch runs as its own bare command line, exactly so (`<save>` as `plan` printed it), which the maintainer confirms after seeing `plan`'s `operations`; never read the saved files:
+
+```bash
+~/.claude/magpie/vetted-ops/launcher/vetted-op vetted-op-cloud --caller repo-hardening-audit --scope <id> batch <scratch>/cloud-<p>-<id>-plan.json --save <save>
+```
+
+Then, under `providers` or `none`, evaluate, keep `<scratch>/cloud.json` for Step 6, and show each `notes` line in the summary:
+
+```bash
+uv run --project <framework>/tools/repo-hardening repo-hardening-cloud evaluate \
+  --selection <scratch>/hardening-selection.json --config <scratch>/hardening-config.json \
+  --saved-dir <workspace>/saved --repo <upstream> --project-root . --out <scratch>/cloud.json \
+  --vetted-ops-policy <policy> --not-before <start>
+```
+
 ## The cloud commands
 
 `plan` and `evaluate` take two bounds, which every run passes:

@@ -110,7 +110,7 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     if uv is None:
         pytest.skip("uv is not installed")
     python_dir = subprocess.run(
-        [uv, "python", "dir", "--no-config"], capture_output=True, text=True, check=True
+        [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
 
     def add(env: dict[str, str]) -> dict[str, str]:
