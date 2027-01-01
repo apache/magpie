@@ -3308,7 +3308,10 @@ def _redirects_itself(seg: Segment) -> bool:
     if not seg.argv or seg.argv[0] != "git":
         return False
     idx = git_subcommand_index(seg.argv, seg.redirections)
-    for tok in seg.argv[1 : len(seg.argv) if idx is None else idx]:
+    for pos in _argument_indices(seg.argv, seg.redirections):
+        if idx is not None and pos >= idx:
+            break
+        tok = seg.argv[pos]
         if tok == "-c" or (tok.startswith("-c") and not tok.startswith("--")):
             return True
         if any(tok == opt or tok.startswith(opt + "=") for opt in _GIT_REPOSITORY_OPTIONS):
