@@ -80,23 +80,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      # The runner image ships git and Mercurial but neither Subversion nor
-      # Fossil, so the tests of `tools/vcs` and `tools/local-tracker` that
-      # drive a real `svn` / `svnadmin` or `fossil` binary skipped silently
-      # in CI. Install both, only for a batch that runs one of those members.
-      - name: Install Subversion and Fossil for the VCS backend tests
+      # Tests that drive a real program skip silently where it is missing, and
+      # the runner image lacks these (Mercurial since Ubuntu 26.04). Install
+      # each only for a batch that runs a member whose tests use it.
+      - name: Install the version control systems and shells the tests drive
         env:
           MEMBER_PATHS: ${{ matrix.batch.paths }}
         run: |
+          packages=()
           case " ${MEMBER_PATHS} " in
-            *" tools/vcs "*|*" tools/local-tracker "*)
-              sudo apt-get update -qq
-              sudo apt-get install -y -qq --no-install-recommends subversion fossil
-              svn --version --quiet
-              fossil version
-              ;;
-            *) echo "No member of this batch needs Subversion or Fossil." ;;
+            *" tools/vcs "*|*" tools/local-tracker "*) packages+=(subversion fossil mercurial) ;;
           esac
+          case " ${MEMBER_PATHS} " in
+            *" tools/agent-isolation "*|*" tools/setup-preflight "*) packages+=(zsh) ;;
+          esac
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "No member of this batch needs them."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
+          dpkg-query -W "${packages[@]}"
       # Jujutsu is not in the Ubuntu archive. The release tarball is pinned by
       # version and SHA-256 (the digest GitHub reports for each asset), one per
       # runner architecture.
@@ -124,6 +128,35 @@ jobs:
               "$dir/bin/jj" --version
               ;;
             *) echo "No member of this batch needs Jujutsu." ;;
+          esac
+      # The `tools/vetted-ops` tests ask the real Codex how it reads the rules
+      # generated for it. Pinned like Jujutsu above.
+      - name: Install Codex for the vetted-ops rule tests (pinned prebuilt release)
+        env:
+          MEMBER_PATHS: ${{ matrix.batch.paths }}
+          CODEX_VERSION: "0.180.0"
+          CODEX_SHA256_X64: "5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008"
+          CODEX_SHA256_ARM64: "4ed8e88d543f90fb5d695303f739f3ec50a515cf1d8cf04f6c24e3d5c9b7409c"
+        run: |
+          case " ${MEMBER_PATHS} " in
+            *" tools/vetted-ops "*)
+              case "${RUNNER_ARCH}" in
+                X64) arch=x86_64; sha="${CODEX_SHA256_X64}" ;;
+                ARM64) arch=aarch64; sha="${CODEX_SHA256_ARM64}" ;;
+                *) echo "::error::no pinned Codex build for ${RUNNER_ARCH}"; exit 1 ;;
+              esac
+              dir="$RUNNER_TEMP/codex"
+              name="codex-${arch}-unknown-linux-musl"
+              mkdir -p "$dir/bin"
+              curl -sSfL --retry 3 --retry-all-errors --retry-delay 2 -o "$dir/codex.tar.gz" \
+                "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/${name}.tar.gz"
+              echo "${sha}  $dir/codex.tar.gz" | sha256sum --check --strict
+              tar -xzf "$dir/codex.tar.gz" -C "$dir" "${name}"
+              mv "$dir/${name}" "$dir/bin/codex"
+              echo "$dir/bin" >> "$GITHUB_PATH"
+              "$dir/bin/codex" --version
+              ;;
+            *) echo "No member of this batch needs Codex." ;;
           esac
       # uv brings its own Python and reads each project's
       # `pyproject.toml` + the workspace `uv.lock`. Minimum uv

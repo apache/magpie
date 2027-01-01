@@ -71,6 +71,7 @@ reads = [
   "plugins/magpie-security/skills/*/tracker-body-template.md",
   "plugins/magpie-setup/templates/project.md",
   "tools/forwarder-relay/README.md",
+  "tools/vetted-ops/src/vetted_ops/release_plan.py",
 ]
 
 [tool.uv.sources]
