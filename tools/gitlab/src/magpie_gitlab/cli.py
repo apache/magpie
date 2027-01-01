@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 from .activity import first_reply, list_commented, list_created, list_filed, list_triaged
 from .client import get_project, load_config, require_confirmation
+from .discussions import normalize_mr_discussions
 from .issues import (
     close_issue,
     comment_issue,
@@ -157,6 +158,8 @@ def main() -> int:
     mr_discussions.add_argument("project")
     mr_discussions.add_argument("mr_iid", type=int)
     mr_discussions.add_argument("--limit", type=positive_int, default=None)
+    mr_discussions.add_argument("--normalized", action="store_true", help="Return the get_discussion shape")
+    mr_subs.add_parser("normalize-discussions", help="Read one MR's GitLab discussions JSON from stdin")
 
     # pipeline
     pipe_p = subparsers.add_parser("pipeline")
@@ -203,6 +206,10 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
+        if args.command == "mr" and args.action == "normalize-discussions":
+            print(json.dumps(normalize_mr_discussions(json.load(sys.stdin)), indent=2))
+            return 0
+
         config = load_config()
         res = None
         if args.command == "repo" and args.action == "get":
@@ -263,6 +270,8 @@ def main() -> int:
                 res = list_mr_pipelines(args.project, args.mr_iid, config, limit=args.limit)
             elif args.action == "discussions":
                 res = get_mr_discussions(args.project, args.mr_iid, config, limit=args.limit)
+                if args.normalized:
+                    res = normalize_mr_discussions(res)
         elif args.command == "pipeline" and args.action == "status":
             res = get_pipeline_status(args.project, args.pipeline_id, config)
         elif args.command == "activity":

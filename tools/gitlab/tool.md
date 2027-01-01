@@ -18,6 +18,15 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 
 ## Operations catalogue
 
+`mr discussions --normalized` and `mr normalize-discussions` return `comments` in input order with `author` (username), `date` (`created_at`), `body` and `kind`.
+Missing values become `null`.
+User notes have kind `comment`.
+The system notes `approved this merge request` and `requested changes` map to `approval` and `change-request` respectively.
+Other system notes are skipped.
+`participants` lists distinct usernames in sorted order.
+`unresolved_count` counts each thread once if any user note has `resolvable: true` and `resolved: false`.
+Standalone comments (`individual_note: true`) are excluded from that count.
+
 | Operation | GitLab command |
 | --- | --- |
 | Read repository metadata | `magpie-gitlab repo get <project>` |
@@ -34,6 +43,8 @@ Operations catalogue mapping for GitLab tracker, source control, and merge reque
 | MR Commits | `magpie-gitlab mr commits <project> <mr_iid>` |
 | List MR Pipelines | `magpie-gitlab mr pipelines <project> <mr_iid>` |
 | List MR Discussions | `magpie-gitlab mr discussions <project> <mr_iid>` |
+| Read `get_discussion(id)` | `magpie-gitlab mr discussions <project> <mr_iid> --normalized` |
+| Normalize saved MR discussions offline | `magpie-gitlab mr normalize-discussions < discussions.json` |
 | CI Pipeline Status | `magpie-gitlab pipeline status <project> <pipeline_id>` |
 | Activity: list filed issues | `magpie-gitlab activity list-filed <project> <person> --since <ISO> --end <ISO>` |
 | Activity: list triaged issues | `magpie-gitlab activity list-triaged <project> <person> --since <ISO> --end <ISO> [--pushback-phrase <text>...] [--maintainer <username>...]` |
