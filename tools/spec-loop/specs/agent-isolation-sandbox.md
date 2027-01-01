@@ -877,7 +877,9 @@ See `docs/adapters/harnesses/junie.md`.
   called by `agent-iso goose`), sharing `pi/policy.ts` and `pi/guard.ts`; tested with `node --test`.
 - `pi/guard.ts` runs `magpie-python -m agent_guard --pi|--goose|--opencode` with `PYTHONPATH` at the engine source
   and the shell adapters' 30-second timeout, never the system `python3`, on which the 3.14 engine fails
-  to parse and the guard used to allow every command. It fails closed: a missing launcher (blocked with
+  to parse and the guard used to allow every command. It starts the launcher in the resolved `cwd` when
+  that directory exists, so a harness process running from the home directory still starts the guard from
+  the guarded command's directory. It fails closed: a missing launcher (blocked with
   the install hint), any other spawn failure, a timeout, a signal kill, exit 2 and exit 126 or 127 all
   block (#2550).
 - Skills: `setup-isolated-setup-install`, `-update`, `-verify`,

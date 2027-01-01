@@ -21,13 +21,16 @@
 //
 //   PYTHONPATH=<tools/agent-guard/src> magpie-python -m agent_guard --pi|--goose|--opencode
 //
-// with {"command", "cwd"} on stdin, and the same 30-second timeout. magpie-python
-// runs Python 3.14 or exits 2; when the interpreter it picked cannot be executed,
-// its exec fails with 126 or 127. A launcher or interpreter that cannot start,
-// or a guard that does not finish in time, blocks the call instead of letting it
-// through.
+// with {"command", "cwd"} on stdin, and the same 30-second timeout. The launcher
+// runs in cwd when that directory exists, so its start-directory trust check uses
+// the guarded command's directory rather than the hook process's own cwd.
+// magpie-python runs Python 3.14 or exits 2; when the interpreter it picked
+// cannot be executed, its exec fails with 126 or 127. A launcher or interpreter
+// that cannot start, or a guard that does not finish in time, blocks the call
+// instead of letting it through.
 
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,6 +55,7 @@ export function runGuard(
 	timeoutMs: number = GUARD_TIMEOUT_MS,
 ): string | null {
 	const result = spawnSync(join(homedir(), ".local", "bin", "magpie-python"), ["-m", "agent_guard", `--${harness}`], {
+		cwd: existsSync(cwd) ? cwd : process.cwd(),
 		input: JSON.stringify({ command, cwd }),
 		encoding: "utf8",
 		env: { ...process.env, PYTHONPATH: GUARD_SRC },
