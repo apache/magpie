@@ -408,9 +408,14 @@ wrapper as for OpenCode:
 ```bash
 PYTHONPATH=tools/skill-evals/src sh plugins/magpie-setup/launcher/magpie-python -m skill_evals.runner \
     --cli "bash -c 'agy -p \"$(cat)\"'" \
+    --cli-cwd "$(mktemp -d)" \
+    --timeout 240 \
     --tag local-smoke \
     tools/skill-evals/evals/
 ```
+
+Use an empty `--cli-cwd` so Antigravity does not also load the repository's `AGENTS.md`, and `--timeout 240` for heavier suites.
+A run that exhausts its model quota exits with code `3` and produces no JSON; re-run those cases once the quota window resets.
 
 On Windows, `bash` has to be one that can find `agy`, such as Git Bash;
 give its full path if `bash` resolves to the WSL one. Windows also caps a
