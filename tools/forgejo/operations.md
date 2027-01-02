@@ -28,6 +28,7 @@
     - [Create (public PR on the upstream repo)](#create-public-pr-on-the-upstream-repo)
     - [Edit — backport / other labels](#edit--backport--other-labels)
     - [Cross-link from the public PR back to the private tracker](#cross-link-from-the-public-pr-back-to-the-private-tracker)
+    - [Read the discussion](#read-the-discussion)
   - [Projects](#projects)
   - [Error handling](#error-handling)
 
@@ -243,6 +244,10 @@ tea pr edit <N> --repo <upstream> --add-labels '<backport-label>'
 ### Cross-link from the public PR back to the private tracker
 
 **Forbidden.** The public PR body and any follow-up public comment must not reveal the CVE, the security nature, or the private tracker URL. Enforce via the scrub step before writing the PR body.
+
+### Read the discussion
+
+Use [`get_discussion(id)`](pr-discussion.md) for PR comments, reviews, inline replies, participants and the unresolved thread count.
 
 ## Projects
 
