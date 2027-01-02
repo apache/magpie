@@ -373,7 +373,13 @@ details[open] summary {{ margin-bottom: 12px; }}
 
 
 def compute_hero_counts(open_prs, now=None):
-    """Hero card data — 2 rows, 4 cards each."""
+    """Return the all-PR counts used in the JSON sidecar."""
+    hero, _ = _hero_counts_and_coverage(open_prs, now)
+    return hero
+
+
+def _hero_counts_and_coverage(open_prs, now):
+    """Count all non-bot PRs and contributor non-draft coverage in the same pass."""
     h = {
         "open_total": 0,
         "non_drafts": 0,
@@ -396,6 +402,7 @@ def compute_hero_counts(open_prs, now=None):
         "untriaged_1_4w": 0,
         "stale_triaged_drafts": 0,
     }
+    coverage = {"qc_triaged": 0, "defacto": 0}
     when = now or datetime.now(UTC)
     for pr in open_prs:
         author = pr.get("_author")
@@ -413,8 +420,9 @@ def compute_hero_counts(open_prs, now=None):
             h["non_drafts"] += 1
         if pr["_is_contrib"]:
             h["contribs"] += 1
-            if not pr["isDraft"]:
-                h["contrib_nondraft_total"] += 1
+        contributor_non_draft = pr["_is_contrib"] and not pr["isDraft"]
+        if contributor_non_draft:
+            h["contrib_nondraft_total"] += 1
         if pr["_is_collab"]:
             h["collabs"] += 1
         if pr["_has_ready"]:
@@ -435,17 +443,21 @@ def compute_hero_counts(open_prs, now=None):
             h["stale_triaged_drafts"] += 1
         if pr["_is_triaged"]:
             h["qc_triaged"] += 1
+            if contributor_non_draft:
+                coverage["qc_triaged"] += 1
             if pr["_responded"]:
                 h["responded"] += 1
-        if pr["_is_engaged"] and not pr["_is_triaged"]:
+        elif pr["_is_engaged"]:
             h["defacto"] += 1
+            if contributor_non_draft:
+                coverage["defacto"] += 1
         if pr["_has_ai_footer"]:
             h["ai_triaged"] += 1
         if pr.get("_waiting_ai"):
             h["waiting_ai"] += 1
         if pr.get("_waiting_manual"):
             h["waiting_manual"] += 1
-    return h
+    return h, coverage
 
 
 def compute_health_rating(hero, recs=None):
@@ -1368,8 +1380,17 @@ def render_title(ctx, *, lag_warning=False, partial_fetch=False, cap_note=None):
     return "".join(out)
 
 
-def render_hero_rows(hero, health):
+def render_hero_rows(hero, health, *, coverage=None):
+    """Render triage coverage for contributor non-drafts when coverage is supplied.
+
+    With coverage=None, use the saved hero counts for all open non-bot PRs.
+    """
     rating, rating_colour = health
+    if coverage is None:
+        coverage = hero
+        total, population = hero["open_total"], "open non-bot PRs"
+    else:
+        total, population = hero["contrib_nondraft_total"], "contributor non-drafts"
     c1 = [
         {"big": rating, "sub": "based on triage backlog + queue size", "colour": rating_colour},
         {
@@ -1393,18 +1414,21 @@ def render_hero_rows(hero, health):
     ]
     c2 = [
         {
-            "big": str(hero["qc_triaged"]),
-            "sub": f"{pct(hero['qc_triaged'], hero['contrib_nondraft_total'])}% of contributor non-drafts (Quality Criteria marker)",
+            "big": str(coverage["qc_triaged"]),
+            "sub": f"{pct(coverage['qc_triaged'], total)}% of {population} (Quality Criteria marker)",
             "colour": C_BLUE,
         },
         {
-            "big": str(hero["defacto"]),
-            "sub": f"{pct(hero['defacto'], hero['contrib_nondraft_total'])}% of contributor non-drafts (engaged, no marker)",
+            "big": str(coverage["defacto"]),
+            "sub": f"{pct(coverage['defacto'], total)}% of {population} (engaged, no marker)",
             "colour": C_AMBER,
         },
         {
             "big": str(hero["ai_triaged"]),
-            "sub": f"{pct(hero['ai_triaged'], hero['qc_triaged'])}% of Quality-Criteria-triaged",
+            "sub": (
+                f"AI-assisted · {pct(hero['ai_triaged'], hero['qc_triaged'])}% of marked open non-bot PRs "
+                f"({hero['qc_triaged']} total)"
+            ),
             "colour": C_GREY,
         },
         {
@@ -2088,11 +2112,17 @@ def render_legend(*, fast_closed=False, cap_note=None):
     return LEGEND_HTML.format(closed_method=closed_method, cap_note=esc(cap_note) if cap_note else "")
 
 
+def triage_summary(hero):
+    triaged = hero["qc_triaged"]
+    return (
+        f"{hero['open_total']} open · {triaged} triaged ({pct(triaged, hero['open_total'])}%) · "
+        f"{hero['responded']} responded ({pct(hero['responded'], triaged)}% of triaged)"
+    )
+
+
 def render_summary(hero, recent_drafts):
     return (
-        f'<div class="footer">Summary: {hero["open_total"]} open · '
-        f"{hero['qc_triaged']} triaged ({pct(hero['qc_triaged'], hero['contrib_nondraft_total'])}%) · "
-        f"{hero['responded']} responded · "
+        f'<div class="footer">Summary: {triage_summary(hero)} · '
         f"{hero['ready']} ready for review · "
         f"{recent_drafts} drafted by triager in last 7d.</div>"
     )
@@ -2127,6 +2157,7 @@ def render_dashboard(
     recent_drafts,
     ready_split,
     attribution,
+    contributor_coverage=None,
     lag_warning=False,
     partial_fetch=False,
     cap_note=None,
@@ -2138,7 +2169,7 @@ def render_dashboard(
             f"<title>{esc(ctx['repo'])} — dashboard</title>{CSS}</head><body>"
         ),
         render_title(ctx, lag_warning=lag_warning, partial_fetch=partial_fetch, cap_note=cap_note),
-        render_hero_rows(hero, health),
+        render_hero_rows(hero, health, coverage=contributor_coverage),
         render_recommendations(recs),
         render_trends_over_time(
             backlog=backlog,
@@ -2316,7 +2347,7 @@ def assemble(
     """
     now = ctx["now"]
     area_prefix = ctx["area_prefix"]
-    hero = compute_hero_counts(open_prs, now)
+    hero, contributor_coverage = _hero_counts_and_coverage(open_prs, now)
     weekly = compute_weekly_velocity(closed_prs, ctx["weeks"], ctx)
     pressure = compute_pressure_by_area(open_prs, area_prefix, now)
     ready_trend = compute_ready_trend_by_area(open_prs, ctx["weeks"], pressure, area_prefix)
@@ -2344,6 +2375,7 @@ def assemble(
     html_out = render_dashboard(
         ctx,
         hero=hero,
+        contributor_coverage=contributor_coverage,
         health=health,
         recs=recs,
         weekly=weekly,
