@@ -790,11 +790,13 @@ def decline_pull_request(
     config: BitbucketConfig,
     pull_request_id: str,
 ) -> dict[str, Any]:
-    """Reject pull-request decline writes for Data Center for now."""
-    _ = (config, pull_request_id)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request decline writes are not supported by this command yet"
-    )
+    """Decline one open Data Center pull request."""
+    _, version = _open_pull_request(config, pull_request_id)
+    declined, _ = _post_pull_request_transition(config, pull_request_id, "decline", version, {})
+    return {
+        "pull_request_id": pull_request_id,
+        "pull_request": declined,
+    }
 
 
 # Data Center strategy IDs for each contract strategy, in order of preference.
@@ -973,11 +975,30 @@ def reject_pull_request(
     pull_request_id: str,
     reason: str,
 ) -> dict[str, Any]:
-    """Reject pull-request reject writes for Bitbucket Data Center for now."""
-    _ = (config, pull_request_id, reason)
-    raise BitbucketError(
-        "Bitbucket Data Center pull request reject writes are not supported by this command yet"
-    )
+    """Post a confirmed reason on a Data Center pull request, then decline it."""
+    if not reason.strip():
+        raise BitbucketError("Pull request rejection reason must not be empty")
+
+    # Refuse a merged or declined pull request before the reason is posted on it.
+    _open_pull_request(config, pull_request_id)
+    comment = create_pull_request_comment(config, pull_request_id, reason).get("comment")
+
+    try:
+        decline_result = decline_pull_request(config, pull_request_id)
+    except BitbucketError as exc:
+        raise BitbucketError(
+            "Bitbucket pull request rejection reason was posted, but the "
+            f"decline failed. Inspect `pr discussion {pull_request_id}` and "
+            f"`pr get {pull_request_id}` before retrying to avoid duplicating "
+            f"the rejection comment. Cause: {exc}"
+        ) from exc
+
+    return {
+        "pull_request_id": pull_request_id,
+        "reason": reason,
+        "comment": comment,
+        "pull_request": decline_result["pull_request"],
+    }
 
 
 # Bitbucket Data Center exposes PR comments through the broader activities feed.
