@@ -41,8 +41,8 @@ deterministic tool.
   project's resolved dependencies to each archive it publishes.
 - `contract:sbom-pipeline` is registered in
   `tools/skill-and-tool-validator` (known capabilities),
-  `tools/vendor-neutrality-score` (`VENDOR_BACKED`, ❌ until two adapters
-  ship), `docs/labels-and-capabilities.md` and the generated
+  `tools/vendor-neutrality-score` (`VENDOR_BACKED`),
+  `docs/labels-and-capabilities.md` and the generated
   `.github/labeler.yml` rule.
 - Shipping adapter: `tools/sbom-pipeline-python/` (`python`).
 - Shipping adapter: `tools/sbom-pipeline-gradle/` (`gradle`).
