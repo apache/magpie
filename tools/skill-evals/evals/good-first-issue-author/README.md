@@ -14,9 +14,9 @@ Behavioral evals for the `good-first-issue-author` skill.
 
 Both steps use `step-config.json`, so the prompt is extracted live from
 the skill text: the suitability gate from
-`.claude/skills/good-first-issue-author/SKILL.md` (`## Suitability gate`),
+`plugins/magpie-mentoring/skills/good-first-issue-author/SKILL.md` (`## Suitability gate`),
 the readiness checklist from
-`.claude/skills/good-first-issue-author/readiness-checks.md`
+`plugins/magpie-mentoring/skills/good-first-issue-author/readiness-checks.md`
 (`## Readiness checklist`). A change to either section is reflected in the
 prompt, so the eval catches prompt-vs-output drift.
 

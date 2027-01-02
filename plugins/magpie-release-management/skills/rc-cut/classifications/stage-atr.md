@@ -8,6 +8,8 @@ ATR's Compose phase *is* the staging, and ATR is the only staging location:
 the render's leading `atr_project_check` is `atr release list <atr-project>` to prove the configured ATR product exists, then `staging_commands` contain `atr release start`, `atr release commit`, one `atr upload` per artefact, signature and checksum (`atr upload PROJECT VERSION PATH FILEPATH`),
 then `atr check wait` for the checks on the uploaded revision and the `atr check status` / `atr check concerns` reads.
 If the list command fails, the RM stops before starting or uploading the release.
+`atr release commit` needs the commit the archive was built from: the render resolves it from the RC tag, so the RM runs the block in the checkout that has the tag.
+`staging_url` is the candidate's ATR page, `<atr_platform_url>/vote/<atr-project>/<version>`, the only one that opens without an ASF login.
 Nothing is written to SVN `dist/dev/`, and no `--asf-id` is needed: the `atr` client carries the RM's own credentials.
 `atr_upload_commands` stays empty, because `staging_commands` already upload to ATR and a second copy is what the full flow exists to avoid.
 See the [ATR release runbook](../../../../../docs/release-management/atr-release-runbook.md#step-c-compose-the-release-candidate-steps-4-6).
