@@ -287,9 +287,6 @@ def _validate_url(url: str) -> tuple[str | None, str | None]:
     if parsed.scheme.lower() not in ("http", "https"):
         return None, f"unsupported URL scheme {parsed.scheme!r} in {url!r}"
 
-    if parsed.fragment:
-        return None, f"endpoint URL must not contain a fragment: {url!r}"
-
     if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
         return None, f"endpoint URL must not contain userinfo: {url!r}"
 
