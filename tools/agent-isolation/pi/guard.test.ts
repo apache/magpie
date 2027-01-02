@@ -159,12 +159,32 @@ test("the launcher gets -m agent_guard, the harness flag, PYTHONPATH and the com
 	}
 });
 
-test("the launcher starts in the guard cwd when it exists", () => {
+test("the launcher starts in the guard cwd when it is a directory", () => {
 	const cwd = tempDir("magpie-guard-cwd-");
 	const { home, log } = stub("exit 0");
 	process.env.HOME = home;
 	assert.equal(runGuard("opencode", "git status", cwd), null);
 	assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(cwd));
+});
+
+test("the launcher falls back to the process cwd when the guard cwd is not a directory", () => {
+	const dir = tempDir("magpie-guard-notdir-");
+	const file = join(dir, "workdir.txt");
+	writeFileSync(file, "");
+	const fileLink = join(dir, "workdir-link");
+	symlinkSync(file, fileLink);
+	const dirLink = join(dir, "workdir-dir-link");
+	symlinkSync(dir, dirLink);
+	for (const cwd of [file, fileLink, join(dir, "missing")]) {
+		const { home, log } = stub("exit 0");
+		process.env.HOME = home;
+		assert.equal(runGuard("opencode", "git status", cwd), null);
+		assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(process.cwd()));
+	}
+	const { home, log } = stub("exit 0");
+	process.env.HOME = home;
+	assert.equal(runGuard("opencode", "git status", dirLink), null);
+	assert.equal(realpathSync(readFileSync(`${log}.cwd`, "utf8").trim()), realpathSync(dir));
 });
 
 async function opencodeModule(url = pathToFileURL(OPENCODE_PLUGIN).href) {
