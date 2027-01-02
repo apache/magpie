@@ -24,9 +24,11 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 from collections.abc import Mapping
-from typing import Literal, NamedTuple
+from pathlib import Path
+from typing import Literal, NamedTuple, TypeGuard
 
 _INACTIVE = {"", "0", "false", "off", "no"}
 
@@ -190,6 +192,87 @@ def detect_harness(env: Mapping[str, str], *, require_session: bool = False) -> 
     return session_detection(env, require_session=require_session).name
 
 
+# Generated from setup/agents.md by check-family-plugins.py --fix.
+# Keep the detector usable as a standalone file before setup.
+PROJECT_TARGETS = {
+    "universal": ".agents/skills",
+    "claude-code": ".claude/skills",
+    "github": ".github/skills",
+    "windsurf": ".windsurf/skills",
+    "kiro": ".kiro/skills",
+    "grok": ".grok/skills",
+}
+
+
+def _project_mode(root: Path, path: Path) -> int:
+    """Inspect a known entry without following redirects in the project."""
+    try:
+        parent = root
+        for part in path.parent.relative_to(root).parts:
+            parent /= part
+            if not stat.S_ISDIR(parent.lstat().st_mode) or parent.is_junction():
+                return 0
+        return path.lstat().st_mode
+    except FileNotFoundError, NotADirectoryError:
+        return 0
+
+
+def _project_link(root: Path, path: Path) -> Path | None:
+    """Read a link only when its parent directories are inside the project."""
+    return path.readlink() if stat.S_ISLNK(_project_mode(root, path)) else None
+
+
+def _is_canonical_entry(root: Path, entry: Path, alias: str) -> bool:
+    """Accept the copied setup bootstrap, framework links or a snapshot detector."""
+    destination = _project_link(root, root / entry)
+    if destination is None:
+        return alias == "setup" and stat.S_ISREG(_project_mode(root, root / entry / "SKILL.md"))
+
+    source = Path("plugins/magpie-setup/skills") / alias
+    if destination == Path("../..") / source:
+        return stat.S_ISREG(_project_mode(root, root / source / "SKILL.md"))
+
+    detector = Path(".apache-magpie/skills/setup-detect-harness")
+    if alias != "detect-harness" or destination != Path("../..") / detector:
+        return False
+
+    # Worktrees can share a snapshot. Check the link without traversing it.
+    snapshot = root / ".apache-magpie"
+    shared = _project_link(root, snapshot)
+    if shared is not None:
+        target = Path(os.path.abspath(root / shared))
+        return target.name == snapshot.name and target != Path(os.path.abspath(snapshot))
+
+    path = root / detector
+    if _project_link(root, path) == Path("..") / source:
+        path = snapshot / source
+    return stat.S_ISREG(_project_mode(root, path / "SKILL.md"))
+
+
+def registered_targets(project_root: Path) -> dict[str, str]:
+    """Map registered target IDs to their project-relative skill directories."""
+    if not stat.S_ISDIR(project_root.stat().st_mode):
+        raise NotADirectoryError(project_root)
+
+    canonical = PROJECT_TARGETS["universal"]
+    expected_links = {}
+    for skill, alias in (("setup", "setup"), ("setup-detect-harness", "detect-harness")):
+        entry = Path(canonical) / f"magpie-{skill}"
+        if _is_canonical_entry(project_root, entry, alias):
+            expected_links[entry.name] = Path("../..") / entry
+    if not expected_links:
+        return {}
+
+    targets = {"universal": canonical}
+    for target, directory in PROJECT_TARGETS.items():
+        if target == "universal":
+            continue
+        base = project_root / directory
+        if any(_project_link(project_root, base / name) == dest for name, dest in expected_links.items()):
+            targets[target] = directory
+    return dict(sorted(targets.items()))
+
+
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -200,40 +283,85 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 _MAX_REPORT_BYTES = 16 * 1024
 
 
-def _valid_report(value: dict[str, object]) -> bool:
+def _ids(value: object, allowed: tuple[str, ...]) -> TypeGuard[list[str]]:
+    return (
+        isinstance(value, list)
+        and all(isinstance(item, str) and item in allowed for item in value)
+        and len(set(value)) == len(value)
+    )
+
+
+def _valid_targets(targets: object) -> bool:
+    if targets is None:
+        return True
+    if not isinstance(targets, dict):
+        return False
+    if targets and "universal" not in targets:
+        return False
+    return all(key in PROJECT_TARGETS and path == PROJECT_TARGETS[key] for key, path in targets.items())
+
+
+def _valid_report(value: dict[str, object], *, project: bool) -> bool:
+    supported = SUPPORTED_HARNESSES
+    if project:
+        if "registered_targets" not in value or value.get("source") == "invalid":
+            return False
+        value = value.copy()
+        if not _valid_targets(value.pop("registered_targets")):
+            return False
+        ids = value.pop("recognized_harnesses", None)
+        if not ids or not _ids(ids, SUPPORTED_HARNESSES):
+            return False
+        supported = tuple(ids)
     name, source = value.get("harness"), value.get("source")
     if source == "ambiguous":
         candidates = value.get("candidates")
         return (
             name == "unknown"
             and value.keys() == {"harness", "source", "candidates"}
-            and isinstance(candidates, list)
+            and _ids(candidates, supported)
             and len(candidates) >= 2
-            and all(item in SUPPORTED_HARNESSES for item in candidates)
-            and candidates == sorted(set(candidates))
+            and candidates == sorted(candidates)
         )
     if value.keys() != {"harness", "source"}:
         return False
     if name == "unknown":
         return source in ("hint", "absent", "unsupported", "invalid")
-    return name in SUPPORTED_HARNESSES and source in ("session", "hint")
+    return name in supported and source in ("session", "hint")
 
 
-def validate_result(status: int, stdout: bytes) -> dict[str, object]:
+def validate_result(status: int, stdout: bytes, *, project: bool = False) -> dict[str, object]:
     """Validate a completed command's output. Reject malformed or unexpected fields."""
-    if status == 0 and len(stdout) <= _MAX_REPORT_BYTES:
-        try:
-            value = json.loads(stdout.decode("utf-8"), object_pairs_hook=_unique_keys)
-        except ValueError, RecursionError:
-            pass
-        else:
-            if isinstance(value, dict) and _valid_report(value):
-                return value
-    return {"harness": "unknown", "source": "invalid"}
+    invalid = {"harness": "unknown", "source": "invalid"}
+    if status != 0 or len(stdout) > _MAX_REPORT_BYTES:
+        return invalid
+    try:
+        value = json.loads(stdout.decode("utf-8"), object_pairs_hook=_unique_keys)
+    except ValueError, RecursionError:
+        return invalid
+    if not isinstance(value, dict) or not _valid_report(value, project=project):
+        return invalid
+    return value
+
+
+def _report(project_root: Path | None, *, require_session: bool) -> dict[str, object]:
+    report = session_detection(os.environ, require_session=require_session).report()
+    if project_root is None:
+        return report
+
+    report["recognized_harnesses"] = list(SUPPORTED_HARNESSES)
+    try:
+        report["registered_targets"] = registered_targets(project_root)
+    except OSError:
+        report["registered_targets"] = None
+    return report
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--project-root", type=Path, help="Also report recognized harnesses and registered skill directories"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--require-session",
@@ -249,9 +377,9 @@ def main() -> None:
             stdout = sys.stdin.buffer.read(_MAX_REPORT_BYTES + 1) if args.validate_result == 0 else b""
         except OSError:
             stdout = b""
-        report = validate_result(args.validate_result, stdout)
+        report = validate_result(args.validate_result, stdout, project=args.project_root is not None)
     else:
-        report = session_detection(os.environ, require_session=args.require_session).report()
+        report = _report(args.project_root, require_session=args.require_session)
     print(json.dumps(report, separators=(",", ":")))
 
 

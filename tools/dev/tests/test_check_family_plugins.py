@@ -386,6 +386,8 @@ def test_the_setup_plugin_ships_the_preflight_package(monkeypatch):
     assert package.is_dir() and not package.is_symlink()
     assert (package / "__main__.py").is_file()
     assert mod.check_setup_preflight_package() == []
+    assert (package / "harness.py").is_file()
+    assert mod.project_targets() == []
 
 
 def test_the_generated_preflight_layout_passes(tmp_path, monkeypatch):
@@ -413,6 +415,50 @@ def test_a_preflight_package_linked_out_of_the_plugin_is_reported(tmp_path, monk
     errors = mod.check_setup_preflight_package()
     assert any("must be a real directory" in e for e in errors)
     assert any("expected a symlink" in e for e in errors)
+
+
+@pytest.fixture
+def target_registry(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    package = mod.SETUP_PREFLIGHT_PACKAGE
+    package.mkdir(parents=True)
+    collector = package.parent.parent / "status/scripts/collect_status.py"
+    collector.parent.mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / collector, collector)
+    harness = package / "harness.py"
+    shutil.copyfile(REPO_ROOT / harness, harness)
+    registry = package.parent / "agents.md"
+    registry.write_text(
+        "| Target id | Project skills dir | Kind | Reads it |\n"
+        "| universal | .agents/skills/ | canonical | Shared |\n"
+        "| new-agent | .new/skills/ | relay | New |\n",
+        encoding="utf-8",
+    )
+    return registry, harness
+
+
+def test_project_targets_follow_a_new_registry_row(target_registry):
+    _, harness = target_registry
+    assert any("PROJECT_TARGETS" in error for error in mod.project_targets())
+    assert mod.project_targets(fix=True) == []
+    updated = harness.read_bytes()
+    assert b'"new-agent": ".new/skills"' in updated
+    assert mod.project_targets() == []
+    assert mod.project_targets(fix=True) == []
+    assert harness.read_bytes() == updated
+
+
+@pytest.mark.parametrize("directory", [None, "../skills", "/outside/skills", ".extra/sub/skills"])
+def test_project_targets_reject_fallback_and_unsafe_paths(target_registry, directory):
+    registry, harness = target_registry
+    if directory is None:
+        registry.unlink()
+    else:
+        text = registry.read_text(encoding="utf-8")
+        registry.write_text(text.replace(".new/skills", directory), encoding="utf-8")
+    before = harness.read_bytes()
+    assert any("agents.md" in error for error in mod.project_targets(fix=True))
+    assert harness.read_bytes() == before
 
 
 def _welcome_tree(root: Path) -> None:
@@ -1034,7 +1080,7 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
     # uv needs a directory for its temporary files, and a sandbox can deny /tmp.
     tmpdir = {"TMPDIR": os.environ["TMPDIR"]} if "TMPDIR" in os.environ else {}
     output = subprocess.check_output(
-        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve()],
+        ["sh", (skill / launcher).resolve(), "-I", (skill / helper).resolve(), "--project-root", "."],
         cwd=project,
         env={
             "HOME": hook["HOME"],
@@ -1044,7 +1090,11 @@ def test_detect_harness_with_only_the_setup_plugin(tmp_path):
             **tmpdir,
         },
     )
-    assert json.loads(output) == {"harness": "codex", "source": "session"}
+    report = json.loads(output)
+    assert report["harness"] == "codex"
+    assert report["source"] == "session"
+    assert report["registered_targets"] == {}
+    assert "codex" in report["recognized_harnesses"]
     assert not list(project.iterdir())
 
 

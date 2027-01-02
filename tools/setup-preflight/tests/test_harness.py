@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Standalone harness detection."""
+"""Standalone harness detection and project registration."""
 
 import json
 import subprocess
@@ -26,6 +26,9 @@ import pytest
 
 from setup_preflight import harness
 
+CANONICAL = Path(".agents/skills/magpie-setup")
+SOURCE = Path("plugins/magpie-setup/skills/setup")
+DETECTOR = CANONICAL.with_name("magpie-setup-detect-harness")
 _VERSIONED_CLAUDE = "claude-code_2-1-354_agent"
 
 
@@ -218,3 +221,206 @@ def test_validate_result_command(cli) -> None:
     assert cli("--validate-result", "1", stdin=report) == _INVALID
     assert cli("--validate-result", "0", stdin=f"{report}\n{report}") == _INVALID
     assert cli("--validate-result", "0", stdin=report + " " * 16384) == _INVALID
+
+
+_UNIVERSAL = {"universal": ".agents/skills"}
+_WITH_GITHUB = {**_UNIVERSAL, "github": ".github/skills"}
+
+
+@pytest.mark.parametrize(
+    ("active", "recognized", "targets", "valid"),
+    [
+        ("codex", ["claude", "codex"], None, True),
+        ("codex", ["claude", "codex"], {}, True),
+        ("unknown", ["claude", "codex"], _WITH_GITHUB, True),
+        ("codex", None, {}, False),
+        ("unknown", [], {}, False),
+        ("codex", ["codex"], {"github": ".github/skills"}, False),
+        ("codex", ["pi"], {}, False),
+        ("codex", ["codex", "private"], {}, False),
+        ("codex", ["codex"], ["universal"], False),
+        ("codex", ["codex"], {**_UNIVERSAL, "codex": None}, False),
+        ("codex", ["codex"], {**_UNIVERSAL, "github": ".claude/skills"}, False),
+    ],
+)
+def test_validate_project_report(active, recognized, targets, valid) -> None:
+    report = {
+        "harness": active,
+        "source": "absent" if active == "unknown" else "session",
+        "registered_targets": targets,
+    }
+    if recognized is not None:
+        report["recognized_harnesses"] = recognized
+    expected = report if valid else _INVALID
+    assert harness.validate_result(0, json.dumps(report).encode(), project=True) == expected
+
+
+def test_project_report_keeps_source_and_validates_candidates(cli) -> None:
+    env, conflict = _conflict("codex", "pi", AI_AGENT="codex", AGENT="pi")
+    report = cli("--project-root", ".", env=env)
+    assert report == {
+        **conflict,
+        "recognized_harnesses": list(harness.SUPPORTED_HARNESSES),
+        "registered_targets": {},
+    }
+    assert cli("--validate-result", "0", "--project-root", ".", stdin=json.dumps(report)) == report
+    assert cli("--validate-result", "0", stdin=json.dumps(report)) == _INVALID
+    report["recognized_harnesses"] = ["codex"]
+    assert cli("--validate-result", "0", "--project-root", ".", stdin=json.dumps(report)) == _INVALID
+    masked = cli("--project-root", ".", "--require-session", env={"AI_AGENT": "codex"})
+    assert masked["harness"] == "unknown" and masked["source"] == "hint"
+
+
+def bootstrap(directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "SKILL.md").write_text("---\nname: setup\nfamily: setup\n---\n", encoding="utf-8")
+
+
+def link(path: Path, destination: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.symlink_to(destination, target_is_directory=True)
+
+
+def relay(project: Path, agent: str, entry: Path = CANONICAL) -> None:
+    link(project / f".{agent}/skills" / entry.name, Path("../..") / entry)
+
+
+def test_adopter_bootstrap_and_only_wired_relays(project: Path) -> None:
+    bootstrap(project / CANONICAL)
+    assert harness.registered_targets(project) == _UNIVERSAL
+    for agent in ("windsurf", "claude", "github"):
+        relay(project, agent)
+    (project / ".kiro/skills").mkdir(parents=True)
+    bootstrap(project / ".grok/skills/unrelated")
+    assert harness.registered_targets(project) == {
+        **_WITH_GITHUB,
+        "claude-code": ".claude/skills",
+        "windsurf": ".windsurf/skills",
+    }
+
+
+@pytest.mark.parametrize("has_bootstrap", [False, True])
+def test_new_worktree_target_can_relay_the_detector_without_a_setup_relay(
+    tmp_path: Path, has_bootstrap: bool
+) -> None:
+    project = tmp_path / "worktree"
+    if has_bootstrap:
+        bootstrap(project / CANONICAL)
+    else:
+        relay(project, "github")
+    relay(project, "kiro", DETECTOR)
+    expected = _UNIVERSAL if has_bootstrap else {}
+    assert harness.registered_targets(project) == expected
+    link(project / DETECTOR, Path("../../.apache-magpie/skills/setup-detect-harness"))
+    snapshot = project / ".apache-magpie"
+    link(snapshot, Path(".apache-magpie"))
+    assert harness.registered_targets(project) == expected
+    snapshot.unlink()
+    # Registration records the relay, even if the shared checkout is offline.
+    link(snapshot, tmp_path / "main/.apache-magpie")
+    assert harness.registered_targets(project) == {**_UNIVERSAL, "kiro": ".kiro/skills"}
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_detector_link_requires_a_live_source(project: Path, snapshot: bool) -> None:
+    source = SOURCE.with_name("detect-harness")
+    entry = Path(".apache-magpie/skills/setup-detect-harness") if snapshot else source
+    link(project / DETECTOR, Path("../..") / entry)
+    if snapshot:
+        link(project / entry, Path("..") / source)
+        source = Path(".apache-magpie") / source
+    assert harness.registered_targets(project) == {}
+    bootstrap(project / source)
+    assert harness.registered_targets(project) == _UNIVERSAL
+
+
+def test_detector_relay_to_an_arbitrary_location_does_not_register(project: Path) -> None:
+    bootstrap(project / CANONICAL)
+    relay(project, "kiro", DETECTOR)
+    link(project / DETECTOR, Path("../../somewhere-else"))
+    assert harness.registered_targets(project) == _UNIVERSAL
+
+
+def test_framework_link_and_relays_require_live_canonical_setup(project: Path) -> None:
+    link(project / CANONICAL, Path("../..") / SOURCE)
+    for agent in ("grok", "kiro"):
+        relay(project, agent)
+    assert harness.registered_targets(project) == {}
+    bootstrap(project / SOURCE)
+    link(project / ".github/skills/magpie-setup", Path("../..") / SOURCE)
+    assert harness.registered_targets(project) == {
+        **_UNIVERSAL,
+        "grok": ".grok/skills",
+        "kiro": ".kiro/skills",
+    }
+
+
+def test_empty_project_and_unrelated_skills_are_not_registrations(project: Path) -> None:
+    assert harness.registered_targets(project) == {}
+    (project / CANONICAL).mkdir(parents=True)
+    bootstrap(project / ".agents/skills/magpie-examples")
+    bootstrap(project / ".claude/skills/magpie-setup")
+    assert harness.registered_targets(project) == {}
+
+
+@pytest.mark.parametrize("entry", [".agents", ".agents/skills", str(CANONICAL), "plugins", str(SOURCE)])
+def test_setup_outside_project_does_not_register(tmp_path: Path, entry: str) -> None:
+    root = tmp_path / "repo"
+    outside = tmp_path / "other-project"
+    bootstrap(outside / CANONICAL)
+    bootstrap(outside / SOURCE)
+    if entry.startswith("plugins"):
+        link(root / CANONICAL, Path("../..") / SOURCE)
+    link(root / entry, outside / entry)
+    assert harness.registered_targets(root) == {}
+
+
+def test_redirected_skill_file_and_redirected_relay_directory(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    outside = tmp_path / "elsewhere"
+    bootstrap(outside)
+    entry = root / CANONICAL / "SKILL.md"
+    entry.parent.mkdir(parents=True)
+    entry.symlink_to(outside / "SKILL.md")
+    assert harness.registered_targets(root) == {}
+    entry.unlink()
+    bootstrap(root / CANONICAL)
+    link(outside / "skills/magpie-setup", Path("../..") / CANONICAL)
+    link(root / ".github", outside)
+    assert harness.registered_targets(root) == _UNIVERSAL
+
+
+@pytest.mark.parametrize(
+    ("state", "env", "active", "source", "targets"),
+    [
+        ("registered", {}, "unknown", "absent", _WITH_GITHUB),
+        ("registered", {"CODEX_THREAD_ID": "private"}, "codex", "session", _WITH_GITHUB),
+        ("empty", {"AI_AGENT": "kiro-cli"}, "kiro", "hint", {}),
+        ("file", {}, "unknown", "absent", None),
+        ("absent", {"GROK_SESSION_ID": "private"}, "grok", "session", None),
+    ],
+)
+def test_project_report(
+    cli,
+    tmp_path: Path,
+    state: str,
+    env: dict[str, str],
+    active: str,
+    source: str,
+    targets: dict[str, str] | None,
+) -> None:
+    root = tmp_path / "project root"
+    if state == "registered":
+        bootstrap(root / CANONICAL)
+        relay(root, "github")
+    elif state == "empty":
+        root.mkdir()
+    elif state == "file":
+        root.touch()
+    assert cli("--project-root", str(root), env=env) == {
+        "harness": active,
+        "source": source,
+        "registered_targets": targets,
+        "recognized_harnesses": sorted(harness.SUPPORTED_HARNESSES),
+    }
+    assert root.exists() == (state != "absent")

@@ -1,0 +1,1 @@
+{"harness":"unknown","source":"absent","recognized_harnesses":["aider","antigravity","claude","codex","copilot","copilot-cloud","copilot-vscode","cursor","freehand","gemini","goose","grok","junie","kiro","opencode","pi","windsurf"],"registered_targets":{"claude-code":".claude/skills","grok":".grok/skills","universal":".agents/skills"}}

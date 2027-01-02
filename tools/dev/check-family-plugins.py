@@ -44,6 +44,8 @@ Checks that every plugin is properly defined:
 - the skill → family map generated into the pre-flight checker
   (`setup_preflight/families.py`, which decides whether a family's first-run
   welcome guide applies) matches the frontmatter and the `skills/` mirror;
+- the standalone harness detector's project targets match the setup registry
+  in `setup/agents.md`.
 - every *substrate* plugin (`SUBSTRATE_PLUGINS` — a framework tool published as
   its own plugin rather than a family of skills) has a well-formed manifest that
   inherits the same shared metadata, declares the exact hook wiring the framework
@@ -63,6 +65,7 @@ import functools
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -1933,6 +1936,43 @@ def check_setup_preflight_package() -> list[str]:
     return errors
 
 
+def project_targets(*, fix: bool = False) -> list[str]:
+    """Embed the setup registry so harness.py can run alone under -I."""
+    harness = SETUP_PREFLIGHT_PACKAGE / "harness.py"
+    if not harness.is_file():  # A test fixture without the detector.
+        return []
+    collector = SETUP_PREFLIGHT_PACKAGE.parent.parent / "status/scripts/collect_status.py"
+    for path in (collector, harness):
+        if not path.is_file() or path.resolve() != Path.cwd() / path:
+            return [f"{path}: expected a regular file in the setup plugin"]
+
+    rows, source = runpy.run_path(str(collector))["load_agent_targets"]()
+    if source != "agents.md" or [key for key, _, kind, _ in rows if kind == "canonical"] != ["universal"]:
+        return ["setup/agents.md: expected a readable registry with universal as its only canonical target"]
+    targets = {}
+    for key, directory, _, _ in rows:
+        # Relays point two levels up. Never embed a path that can escape the project.
+        if key in targets or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", key):
+            return [f"setup/agents.md: duplicate or invalid target id {key!r}"]
+        if not re.fullmatch(r"\.[\w-]+/skills", directory):
+            return [f"setup/agents.md: invalid project skills directory {directory!r}"]
+        targets[key] = directory
+
+    body = "".join(f'    "{key}": "{path}",\n' for key, path in targets.items())
+    text = harness.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        r"(?m)^PROJECT_TARGETS = \{\n(?:    .*\n)*\}$", "PROJECT_TARGETS = {\n" + body + "}", text
+    )
+    if count != 1:
+        return [f"{harness}: expected one PROJECT_TARGETS block"]
+    if updated == text:
+        return []
+    if not fix:
+        return [f"{harness}: PROJECT_TARGETS differs from setup/agents.md (regenerate with --fix)"]
+    harness.write_text(updated, encoding="utf-8")
+    return []
+
+
 def welcome_families(action: str) -> list[str]:
     """Run `setup_preflight.welcome` `check-constant` or `write-constant` here.
 
@@ -2044,6 +2084,7 @@ def check(fam: dict[str, set[str]]) -> list[str]:
     errors += check_codex_hook_files()
     errors += check_claude_hook_files()
     errors += check_setup_preflight_package()
+    errors += project_targets()
     errors += welcome_families("check-constant")
 
     errors += check_setup_templates()
@@ -2202,7 +2243,8 @@ def unowned_entries(pdir: Path) -> list[str]:
 
 
 def fix(fam: dict[str, set[str]]) -> int:
-    if copy_errs := family_copy_source_errors():
+    # Regenerate the detector before write_substrate copies it into magpie-security-tools.
+    if copy_errs := family_copy_source_errors() or project_targets(fix=True):
         for e in copy_errs:
             print(f"  - {e}", file=sys.stderr)
         return 1
