@@ -820,7 +820,7 @@ The flag is required: without it the event goes to the Claude Code adapter, whic
 
 Malformed events and other tools are allowed.
 OpenHands runs the command on any exit code other than `2`, so the hook command turns a missing launcher or a failed engine into `2`.
-The contract was checked with the plugin loader and hook manager of `openhands-sdk` 1.73.1, not in a live session.
+The contract was checked with the plugin loader and hook manager of `openhands-sdk` 1.73.1, and in a live SDK conversation, but not in Agent Canvas.
 See [the OpenHands adapter](../../docs/adapters/harnesses/openhands.md#action-guard).
 
 ### Harness-neutral path (any runtime)

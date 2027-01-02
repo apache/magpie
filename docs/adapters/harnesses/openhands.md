@@ -27,7 +27,8 @@ Its Agent Server runs the agent and its tools; Agent Canvas is the browser clien
 
 This integration is **experimental** ([#322](https://github.com/apache/magpie/issues/322)): the skills and the action guard load through Magpie's plugins, and Magpie ships no isolation profile or spec-loop runner for OpenHands yet.
 Skill loading and the guard hook were checked with the plugin loader and hook manager in the OpenHands SDK (`openhands-sdk` 1.73.1).
-The rest of the OpenHands behavior below comes from its documentation, and nothing has been verified in a live session yet.
+The guard was also checked in a live SDK conversation with a Qwen3-4B model, using a shortened system prompt: `git status` was allowed and `git commit --no-verify` was blocked.
+The rest of the OpenHands behavior below comes from its documentation, and nothing has been verified in Agent Canvas yet.
 
 ## Harness contract
 
@@ -113,9 +114,9 @@ The model it calls must be one approved in [`tools/privacy-llm/models.md`](../..
 ## Known limitations
 
 - No isolation profile or spec-loop runner.
-- The action guard covers the `terminal` tool only and has not been verified in a live session.
+- The action guard covers the `terminal` tool only and has not been verified in Agent Canvas.
 - Skills in `.agents/skills/` do not load; the family plugins are the only route that passed the loader check.
-- Plugin installation has not been verified in a live session.
+- Plugin installation has not been verified in Agent Canvas.
 - Unattended and scheduled runs are not supported with Magpie skills.
 - Hooks load only from the conversation's working folder, not from its parent folders.
 
