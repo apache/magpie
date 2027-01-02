@@ -21,6 +21,14 @@ from datetime import UTC, datetime
 from typing import Any
 
 READ_ONLY_LABELS = ["bitbucket", "read-only", "partial-change-request"]
+
+# Review events that carry a verdict, as the contract's discussion kinds.
+# Data Center records a "needs work" verdict as REVIEWED.
+_VERDICT_KINDS = {
+    "approval": "approval",
+    "changes_requested": "change-request",
+    "reviewed": "change-request",
+}
 WRITE_LABELS = ["bitbucket", "partial-change-request"]
 
 
@@ -497,6 +505,7 @@ def pull_request_discussion(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
             comments.append(_cloud_comment(item))
         else:
             comments.extend(_datacenter_comment_activity(item))
+    comments.extend(_review_verdicts(kind, raw))
 
     return {
         "backend": "bitbucket-cloud" if kind == "cloud" else "bitbucket-datacenter",
@@ -1136,6 +1145,75 @@ def _datacenter_activity_event(kind: str, raw: dict[str, Any]) -> dict[str, Any]
         "date": _epoch_millis_to_iso(raw.get("createdDate")),
         "raw": raw,
     }
+
+
+def _review_verdicts(kind: str, raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return approvals and change requests, oldest first, as contract discussion entries.
+
+    Data Center returns them in the same feed as the comments, Cloud in a
+    separate one. The contract has no kind for a withdrawal, so a verdict that
+    its author later withdrew is left out instead of looking current.
+    """
+    feed: object = raw
+    if kind == "cloud":
+        feed = raw.get("activity")
+    values = feed.get("values") if isinstance(feed, dict) else None
+
+    read_event = _cloud_review_event if kind == "cloud" else _datacenter_review_event
+    events = [
+        event
+        for item in (values if isinstance(values, list) else [])
+        if isinstance(item, dict) and (event := read_event(item)) is not None
+    ]
+    events.sort(key=lambda event: _event_time(event["date"]))
+
+    verdicts: list[dict[str, Any]] = []
+    for event in events:
+        if event["kind"] == "approval_removed":
+            # A withdrawn approval takes back that author's approvals only: an
+            # earlier change request stays in the history, and an event with no
+            # author withdraws nothing it cannot tie to someone.
+            author = event["author"]
+            if author is not None:
+                verdicts = [
+                    verdict
+                    for verdict in verdicts
+                    if not (verdict["author"] == author and verdict["kind"] == "approval")
+                ]
+            continue
+        verdict_kind = _VERDICT_KINDS.get(event["kind"])
+        if verdict_kind is None:
+            continue
+        verdicts.append(
+            {
+                "id": None,
+                "author": event["author"],
+                "date": event["date"],
+                "created": event["date"],
+                "updated": None,
+                "body": None,
+                "kind": verdict_kind,
+                "deleted": None,
+                "inline": None,
+                "raw": event["raw"],
+            }
+        )
+    return verdicts
+
+
+def _event_time(value: str | None) -> datetime:
+    """Order review events by the instant they happened, whatever offset they carry.
+
+    A missing or unreadable date sorts first, so it never reads as the latest.
+    """
+    if value:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            pass
+        else:
+            return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+    return datetime.min.replace(tzinfo=UTC)
 
 
 def _current_review_signals(

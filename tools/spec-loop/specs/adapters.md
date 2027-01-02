@@ -325,7 +325,7 @@ by swapping the adapter, not the skill.
   `--author`, `--age-days` since creation and `--stale-days` since the last update),
   single pull-request fetching, read-only
   pull-request commit fetching, read-only pull-request diff fetching,
-  comments-only pull-request discussion fetching, read-only pull-request
+  pull-request discussion fetching (comments, approvals and change requests), read-only pull-request
   review-state fetching, read-only merge-check context fetching, and
   read-only pull-request status fetching behind one CLI surface.
   Cloud `pipeline get <uuid>` reads a single run by UUID with optional braces.
@@ -715,8 +715,8 @@ uv run --all-packages --group dev pytest tools/github-rollup/tests
 - **Bitbucket adapter is new and intentionally partial.** `tools/bitbucket/`
   currently provides read-only repository metadata, read-only branch restriction
   context, pull-request discovery, pull-request fetching, read-only pull-request
-  commit fetching, read-only pull-request diff fetching, comments-only pull-request
-  discussion fetching, read-only review-state fetching, Cloud-only pull-request task listing/fetching,
+  commit fetching, read-only pull-request diff fetching, pull-request
+  discussion fetching (comments, approvals and change requests), read-only review-state fetching, Cloud-only pull-request task listing/fetching,
   Cloud-only asynchronous merge task-status fetching, read-only merge-check context fetching,
   and read-only pull-request status fetching. Native Bitbucket Cloud issue
   commands fail closed because Atlassian removed the Issue Tracker API on
