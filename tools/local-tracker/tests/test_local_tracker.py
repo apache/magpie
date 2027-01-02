@@ -105,6 +105,20 @@ def test_an_unterminated_front_matter_block_keeps_its_keys() -> None:
     assert meta.unsupported
 
 
+def test_an_unterminated_front_matter_block_stops_at_its_leading_block() -> None:
+    """Only the leading block is metadata; a body line that reads like a key is not."""
+    meta, body = md.split("---\ntitle: Broken report\nstate: closed\n\nSee https://example.com\n")
+    assert meta.values == {"title": "Broken report", "state": "closed"}
+    assert body == "See https://example.com\n"
+
+
+def test_an_unterminated_front_matter_block_does_not_read_a_url_as_a_key() -> None:
+    """A bare URL in the body looks like a key; it must stay in the body."""
+    meta, body = md.split("---\ntitle: Broken report\n\nhttps://example.com\n")
+    assert meta.values == {"title": "Broken report"}
+    assert body == "https://example.com\n"
+
+
 def test_bold_fields_with_h1() -> None:
     meta, body = md.split("# Title here\n\n**Status:** Open\n**Labels:** a, b\n\n## Details\n\ntext\n")
     assert meta.style == "bold-fields"
