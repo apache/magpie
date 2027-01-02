@@ -279,7 +279,8 @@ it saves the configuration, builds `commands` (one resolved command per step) an
 ## Step 1 — Fetch RC inventory
 
 Download `staging_url` (derived in Step 0) into a scratch directory `<staging-copy>`
-(on dist.apache.org, `svn export <staging_url> <staging-copy>`)
+(on dist.apache.org, `svn export <staging_url> <staging-copy>`;
+under `release_dist_backend = atr`, the user runs `atr download <atr-project> <version> <file> <staging-copy>` per file in their own terminal)
 and `keys_file_url` into a file `<keys-file>` beside it.
 If either download fails, stop: the step is `FAIL`, reported with the URL that failed.
 
