@@ -274,7 +274,7 @@ confirmation.
 1. **Audit source exists.** If `--report <path>` was passed, the
    file is readable. If `--tool <name>` was passed, the tool is
    invocable. If neither was passed, ask the user.
-2. **Working tree clean.** Run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> clean`
+2. **Working tree clean.** Run `uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean`
    using `environment.upstream_clone` for `<checkout>` and the project's `vcs_backend` (default `git`).
    Continue on exit 0, or on 1 (dirty) only with `--allow-dirty`.
    Stop and report any error, even with `--allow-dirty`.

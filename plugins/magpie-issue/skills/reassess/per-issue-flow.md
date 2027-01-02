@@ -94,7 +94,7 @@ After the [reproducer resets the working tree](../reproducer/runtime-recipes.md#
 use the reproducer's local path for `<checkout>` and the project's `vcs_backend` (default `git`).
 
 ```bash
-uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> clean
+uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" clean
 ```
 
 Only exit 0 permits the next issue.

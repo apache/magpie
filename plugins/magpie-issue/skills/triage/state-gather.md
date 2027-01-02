@@ -46,8 +46,8 @@ permits batched reads) the inputs the classifier needs.
    Run the first query once for the issue key and the second for each cited repository-relative path.
 
    ```bash
-   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> log --since "<filed-at>" --grep "<KEY>"
-   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend <vcs_backend> log --since "<filed-at>" -- "<path>"
+   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" log --since "<filed-at>" --grep "<KEY>"
+   uv run --project <framework>/tools/vcs magpie-vcs -C "<checkout>" --backend "<vcs_backend>" log --since "<filed-at>" -- "<path>"
    ```
 
    Combine both results by revision and record which cited paths each revision touched.
