@@ -154,7 +154,7 @@ A third, `magpie-security-tools`, carries the framework tools the skills run as
 importer for security; PR, release and contributor-metrics tools; the privacy gate;
 setup's permission audit. Despite the historical name it goes with every family that
 runs one of them, `magpie-security`, `magpie-setup`, `magpie-pr-management`, `magpie-release-management`, `magpie-contributor-growth`, `magpie-repo-health`, `magpie-issue` and `magpie-utilities`, and so with every marketplace install, since `magpie-setup`
-installs by default. Its session hook materialises a copy of
+is part of the baseline. Its session hook materialises a copy of
 them once per installed version under `~/.cache/apache-magpie/framework/` and points
 `~/.cache/apache-magpie/framework/current` at it, which is what `<framework>` means on a marketplace
 install. The plugin cache is read-only to a sandboxed command; the copy is not, so the
@@ -180,8 +180,7 @@ to them: `magpie-security` ≈ 2.1k tokens, `magpie-pairing` ≈ 0.3k. Mixing is
 the normal case — e.g. `magpie-release-management` + `magpie-security` and
 nothing else. Adding a family later is one more install.
 
-`magpie-setup` is the exception: it installs by default wherever a catalogue
-can say so, because it is the floor everything else is managed from.
+Magpie marks `magpie-setup` as a default wherever the catalogue supports it because it manages the other families.
 
 | Family plugin | Skills | ~Always-on tokens |
 |---|---|---|
@@ -332,7 +331,7 @@ Quick reference:
 | Agent | One-liner | Manifest in this repo |
 |---|---|---|
 | **Claude Code** | `/plugin marketplace add apache/magpie@stable` → `/plugin install magpie-setup@apache-magpie` | `.claude-plugin/marketplace.json` + `.claude-plugin/plugin.json` |
-| **OpenAI Codex CLI** | `codex plugin marketplace add apache/magpie@stable` → install `magpie-setup` | `.agents/plugins/marketplace.json`; per plugin root, whichever manifest [resolution](#which-manifest-codex-reads) picks |
+| **OpenAI Codex CLI** | `codex plugin marketplace add apache/magpie@stable` → [check and install missing plugins](marketplace-install.md#openai-codex-cli) | `.agents/plugins/marketplace.json`; per plugin root, whichever manifest [resolution](#which-manifest-codex-reads) picks |
 | **VS Code / GitHub Copilot** | install straight from the repo URL `https://github.com/apache/magpie`, or add it as a plugin marketplace | root `plugin.json` (AP1), `marketplace.json` (repo root) |
 | **Google Antigravity** | `agy plugin install https://github.com/apache/magpie/tree/stable` | root `plugin.json` + `skills/` |
 | **Cursor** | add via the plugin/skill install flow pointing at the repo | root `plugin.json` (AP1) |
@@ -655,29 +654,25 @@ elsewhere is a separate project and installs separately.
 
 Everything above is a person choosing what to install. A project can also
 commit a recommendation, so everyone who clones it is pointed at the same
-marketplace and plugins. How far that goes depends on the agent: Codex installs
-its default plugin, and Claude Code records the set but leaves the install to
-each contributor. The differences are structural rather than a gap someone
-forgot to fill.
+marketplace and plugins.
+Codex reads per-plugin defaults from the marketplace catalogue.
+Claude Code records the recommended set and leaves installation to each contributor.
 
 ### What each harness supports
 
 | Harness | Auto-install | Mechanism |
 |---|---|---|
 | **Claude Code** | ⚠️ recommended per family, installed by each contributor | `extraKnownMarketplaces` + `enabledPlugins` in the project's `.claude/settings.json`. Since 2.1.349 a session does not load a plugin that only the project enables until [the contributor installs it](team-adoption.md#what-a-contributor-gets-on-clone) |
-| **OpenAI Codex CLI** | ✅ the floor | `policy.installation: "INSTALLED_BY_DEFAULT"` on `magpie-setup` in `.agents/plugins/marketplace.json`; every other family stays `AVAILABLE` |
+| **OpenAI Codex CLI** | Catalogue defaults | [Magpie's Codex catalogue](../../.agents/plugins/marketplace.json) marks `magpie-setup` and `magpie-vetted-ops` as `INSTALLED_BY_DEFAULT`. Other plugins are `AVAILABLE`. |
 | **VS Code / GitHub Copilot** | ❌ | No repo-side mechanism. The catalogue advertises; it cannot pre-install |
 | **Google Antigravity** | ❌ | Install is explicit-only. Plugins are installed per user under `~/.gemini/config/plugins/`; there is no repo-side plugin declaration |
 | **Pi** | ❌ by design | `pi install -l` could record the package in a project's `.pi/settings.json`, but Magpie's Pi package carries the secure setup, which is per user; install it with `pi install git:github.com/apache/magpie` instead |
 | **Goose** | ❌ by design | A project's `.agents/plugins/` could carry a plugin, but Magpie's Goose plugin carries the secure setup, which is per user; install it with `goose plugin install https://github.com/apache/magpie` instead |
 | **JetBrains IDEs** | Inherited | Whatever the agent running inside the IDE supports. With Claude Code's JetBrains plugin that is the row above — the project's `.claude/settings.json` applies unchanged, because plugin state is one user-scope store shared by every host of the same CLI |
 
-Codex's `INSTALLED_BY_DEFAULT` is per-plugin, so it can express exactly the
-floor this page argues for: `magpie-setup` arrives installed, every other
-family stays `AVAILABLE` and opt-in. That only became possible once each family
-carried its own skills — while the all-in-one existed, defaulting it on meant
-defaulting *everything* on. `check-family-plugins.py` fails the build if either
-value drifts.
+Packaging each family separately lets the catalogue set defaults without opting users into every family.
+`check-family-plugins.py` checks the Codex catalogue's `policy.installation` values.
+After adding the marketplace, [check which plugins Codex installed and add any that are missing](marketplace-install.md#openai-codex-cli).
 
 > [!WARNING]
 > Codex parses its catalogue strictly and its policy values are closed
