@@ -173,6 +173,8 @@ deny = [
   "~/.config/gcloud",
   "~/.azure",
   "~/.gnupg/private-keys-v1.d",
+  "~/.gnupg/secring.gpg",
+  "~/.gnupg/openpgp-revocs.d",
   "~/.local/share/uv/credentials",
   "~/.ponymail-mcp",
   "~/.subversion/auth",
@@ -185,6 +187,8 @@ deny = [
   "~/.pypirc",
   "~/.codex/auth.json",
   "~/.claude/.credentials.json",
+  "~/.gemini/antigravity-cli/antigravity-oauth-token-unified",
+  "~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session",
   "~/.config/goose/secrets.yaml",
   "~/.config/uv/uv.toml",
   "**/.env",
@@ -193,7 +197,7 @@ deny = [
 ]
 ```
 
-Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg/private-keys-v1.d`, `~/.local/share/uv/credentials`, `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.cache/huggingface/token`, `~/.cache/huggingface/stored_tokens`, `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/goose/secrets.yaml`, and `~/.config/uv/uv.toml` in `deny`.
+Include `~/.aws`, `~/.ssh`, `~/.docker`, `~/.kube`, `~/.config/gh`, `~/.config/apache-magpie`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg/private-keys-v1.d`, `~/.gnupg/secring.gpg`, `~/.gnupg/openpgp-revocs.d`, `~/.local/share/uv/credentials`, `~/.ponymail-mcp`, `~/.subversion/auth`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.cache/huggingface/token`, `~/.cache/huggingface/stored_tokens`, `~/.npmrc`, `~/.pypirc`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified-session`, `~/.config/goose/secrets.yaml`, and `~/.config/uv/uv.toml` in `deny`.
 Also deny `**/.env`, `**/.env.local`, and `**/.env.*.local`, which Grok anchors at the workspace.
 A parent directory in `deny` covers the credential paths beneath it, and entries are kernel-enforced for reading and for writing or renaming.
 Keep `extends` at `workspace`, or use the stricter `strict`, and keep `restrict_network = true`.

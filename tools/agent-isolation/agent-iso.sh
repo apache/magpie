@@ -830,6 +830,8 @@ required_deny = [
     ".config/gcloud",
     ".azure",
     ".gnupg/private-keys-v1.d",
+    ".gnupg/secring.gpg",
+    ".gnupg/openpgp-revocs.d",
     ".local/share/uv/credentials",
     ".ponymail-mcp",
     ".subversion/auth",
@@ -842,6 +844,8 @@ required_deny = [
     ".pypirc",
     ".codex/auth.json",
     ".claude/.credentials.json",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified-session",
     ".config/goose/secrets.yaml",
     ".config/uv/uv.toml",
 ]
