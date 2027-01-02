@@ -1279,6 +1279,29 @@ def _parse_ztag(text: str) -> list[dict[str, str]]:
     return records
 
 
+_P4_ERROR_PREFIX = re.compile(r"^`[^`]*` failed \(rc=-?\d+\):\s*", re.DOTALL)
+_P4_NOT_OPENED = re.compile(
+    r"^(?:p4 [\w-]+:\s*)?(?:file\(s\) not opened|no files opened) on this client\.?$", re.IGNORECASE
+)
+_P4_NO_FILES_TO_RECONCILE = re.compile(r"^(?:p4 [\w-]+:\s*)?no files to reconcile\.?$", re.IGNORECASE)
+_P4_NO_FILES_TO_DIFF = re.compile(r"^(?:p4 [\w-]+:\s*)?no files to diff\.?$", re.IGNORECASE)
+_P4_NO_FILES_TO_CLEAN = re.compile(r"^(?:p4 [\w-]+:\s*)?no files to clean\.?$", re.IGNORECASE)
+_P4_NO_SUCH_FILE = re.compile(r"^(?:p4 [\w-]+:\s*)?\S.* - no such file\(s\)\.?$", re.IGNORECASE)
+_P4_ALREADY_SHELVED = re.compile(r"^(?:p4 [\w-]+:\s*)?change \d+ is already shelved\.?$", re.IGNORECASE)
+
+
+def _is_benign_p4_error(exc: VCSError, pattern: re.Pattern[str]) -> bool:
+    """Whether a p4 failure consists solely of the expected benign diagnostic.
+
+    Matching every diagnostic line against an anchored pattern keeps an
+    unrelated server or permission error that happens to mention the same
+    words from being treated as an expected outcome.
+    """
+    detail = _P4_ERROR_PREFIX.sub("", str(exc), count=1)
+    lines = [line.strip() for line in detail.splitlines() if line.strip()]
+    return bool(lines) and all(pattern.match(line) for line in lines)
+
+
 class PerforceBackend(VCSBackend):
     """Perforce / Helix Core (``p4``) binding of the source-control capability.
 
@@ -1335,12 +1358,28 @@ class PerforceBackend(VCSBackend):
                 raise VCSError(f"p4: {path} is outside the workspace root {self.root}") from exc
         return p.as_posix()
 
+    _PATHSPEC_SPECIAL = ("@", "#", "%", "*", "...")
+
     def _pathspec(self, path: str) -> str:
         if path.startswith("//"):
+            self._reject_pathspec_syntax(path)
             return path
         rel = self._relative(path)
+        self._reject_pathspec_syntax(rel)
         # A leading dash would read as an option; ./ keeps it a pathname.
         return f"./{rel}" if rel.startswith("-") else rel
+
+    @classmethod
+    def _reject_pathspec_syntax(cls, spec: str) -> None:
+        # Perforce reads @ and # as revision separators and %, *, ... as
+        # wildcards. Reject them so a workspace path cannot widen or redirect
+        # the filespec handed to reconcile, edit, add, delete, files or print.
+        found = [char for char in cls._PATHSPEC_SPECIAL if char in spec]
+        if found:
+            raise VCSError(
+                f"p4: path {spec!r} contains Perforce revision or wildcard syntax "
+                f"({', '.join(found)}), which is not supported as a literal path"
+            )
 
     def _normalise_status_path(self, raw: str) -> str | None:
         raw = raw.strip()
@@ -1365,7 +1404,7 @@ class PerforceBackend(VCSBackend):
         try:
             out = self._p4("-ztag", "opened")
         except VCSError as exc:
-            if "not opened on this client" in str(exc).lower():
+            if _is_benign_p4_error(exc, _P4_NOT_OPENED):
                 return []
             raise
         opened: list[dict[str, str]] = []
@@ -1410,7 +1449,7 @@ class PerforceBackend(VCSBackend):
         try:
             out = self._p4("status")
         except VCSError as exc:
-            if "no files to reconcile" in str(exc).lower():
+            if _is_benign_p4_error(exc, _P4_NO_FILES_TO_RECONCILE):
                 out = ""
             else:
                 raise
@@ -1464,8 +1503,7 @@ class PerforceBackend(VCSBackend):
         try:
             return self._p4(*args)
         except VCSError as exc:
-            message = str(exc).lower()
-            if "no files to diff" in message or "not opened on this client" in message:
+            if _is_benign_p4_error(exc, _P4_NO_FILES_TO_DIFF) or _is_benign_p4_error(exc, _P4_NOT_OPENED):
                 return ""
             raise
 
@@ -1566,7 +1604,7 @@ class PerforceBackend(VCSBackend):
             # new files for add and missing ones for delete.
             self._p4(*args, *specs)
         except VCSError as exc:
-            if "no files to reconcile" in str(exc).lower():
+            if _is_benign_p4_error(exc, _P4_NO_FILES_TO_RECONCILE):
                 return
             raise
 
@@ -1603,40 +1641,79 @@ class PerforceBackend(VCSBackend):
         try:
             return bool(self._p4("files", spec).strip())
         except VCSError as exc:
-            if "no such file" in str(exc).lower():
+            if _is_benign_p4_error(exc, _P4_NO_SUCH_FILE):
                 return False
             raise
 
-    def _numbered_changelist(self, message: str) -> str:
-        """Put the opened files in one numbered pending changelist described by ``message``."""
-        opened = self._opened()
-        if not opened:
-            raise VCSError("p4 checkpoint: nothing is opened to shelve")
-        changes = sorted({item["change"] for item in opened})
+    @staticmethod
+    def _with_safe_description(form: str, message: str) -> str:
+        """Replace the Description value of a ``p4 change -o`` form safely.
+
+        Each message line is indented with a tab so form-like lines such as
+        ``Files:`` or ``Jobs:`` remain part of the Description value instead of
+        becoming fields of the changelist form parsed by ``p4 change -i``.
+        """
+        lines = form.splitlines()
+        out: list[str] = []
+        replaced = False
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            if not replaced and line.startswith("Description:"):
+                out.append("Description:")
+                normalized = message.replace("\r\n", "\n").replace("\r", "\n")
+                for message_line in normalized.split("\n"):
+                    out.append(f"\t{message_line}" if message_line else "\t")
+                index += 1
+                while index < len(lines) and lines[index].startswith((" ", "\t")):
+                    index += 1
+                replaced = True
+                continue
+            out.append(line)
+            index += 1
+        if not replaced:
+            raise VCSError("p4 change: form is missing a Description field")
+        return "\n".join(out) + ("\n" if form.endswith("\n") else "")
+
+    def _update_pending_changelist(
+        self,
+        message: str,
+        action: str,
+        opened: Sequence[dict[str, str]] | None = None,
+    ) -> str:
+        """Describe the single pending changelist for the opened files.
+
+        Shared by ``checkpoint`` and ``commit`` so both create or update a
+        numbered changelist and report the action name in error messages.
+        """
+        items = self._opened() if opened is None else opened
+        if not items:
+            raise VCSError(f"p4 {action}: nothing is opened")
+        changes = sorted({item["change"] for item in items})
         if changes == ["default"]:
-            form = self._p4("--field", f"Description={message}", "change", "-o")
-            created = self._p4("change", "-i", input_text=form)
+            form = self._p4("change", "-o")
+            created = self._p4("change", "-i", input_text=self._with_safe_description(form, message))
             match = re.search(r"Change (\d+) created", created)
             if not match:
-                raise VCSError(f"p4 checkpoint: could not read the new changelist number from {created!r}")
+                raise VCSError(f"p4 {action}: could not read the new changelist number from {created!r}")
             return match[1]
         if len(changes) == 1 and changes[0] != "default":
             change = changes[0]
-            form = self._p4("--field", f"Description={message}", "change", "-o", change)
-            self._p4("change", "-i", input_text=form)
+            form = self._p4("change", "-o", change)
+            self._p4("change", "-i", input_text=self._with_safe_description(form, message))
             return change
         raise VCSError(
-            f"p4 checkpoint: opened files span several changelists ({', '.join(changes)}); "
+            f"p4 {action}: opened files span several changelists ({', '.join(changes)}); "
             "use one pending changelist"
         )
 
     @override
     def checkpoint(self, message: str) -> None:
-        change = self._numbered_changelist(message)
+        change = self._update_pending_changelist(message, "checkpoint")
         try:
             self._p4("shelve", "-c", change)
         except VCSError as exc:
-            if "already shelved" in str(exc).lower():
+            if _is_benign_p4_error(exc, _P4_ALREADY_SHELVED):
                 self._p4("shelve", "-r", "-c", change)
             else:
                 raise
@@ -1645,21 +1722,12 @@ class PerforceBackend(VCSBackend):
     def commit(self, message: str) -> None:
         opened = self._opened()
         if not opened:
-            raise VCSError("p4 commit: nothing is opened to submit (run stage or prepare-paths first)")
-        changes = sorted({item["change"] for item in opened})
-        if changes == ["default"]:
+            raise VCSError("p4 commit: nothing is opened (run stage or prepare-paths first)")
+        if sorted({item["change"] for item in opened}) == ["default"]:
             self._p4("submit", "-d", message, capture=False)
             return
-        if len(changes) == 1 and changes[0] != "default":
-            change = changes[0]
-            form = self._p4("--field", f"Description={message}", "change", "-o", change)
-            self._p4("change", "-i", input_text=form)
-            self._p4("submit", "-c", change, capture=False)
-            return
-        raise VCSError(
-            f"p4 commit: opened files span several changelists ({', '.join(changes)}); "
-            "submit one changelist at a time"
-        )
+        change = self._update_pending_changelist(message, "commit", opened)
+        self._p4("submit", "-c", change, capture=False)
 
     @override
     def fetch(self, remote: str | None = None, ref: str | None = None) -> None:
@@ -1692,11 +1760,19 @@ class PerforceBackend(VCSBackend):
         if opened:
             self._p4("revert", *(item["depotFile"] for item in opened))
         # clean restores unopened edits and removes untracked files in the
-        # client view, like `git clean -fd` plus `git checkout -- .`.
-        self._p4("clean", check=False)
+        # client view, like `git clean -fd` plus `git checkout -- .`. Only the
+        # expected "no files to clean" outcome is ignored; server, permission
+        # or locked-file errors must reach the caller.
+        try:
+            self._p4("clean")
+        except VCSError as exc:
+            if not _is_benign_p4_error(exc, _P4_NO_FILES_TO_CLEAN):
+                raise
 
     @override
     def cat(self, rev: str, path: str) -> str:
+        if "," in rev:
+            raise VCSError(f"p4 cat: revision {rev!r} is a range; pass a single revision")
         spec = self._pathspec(path)
         if rev.startswith(("#", "@")):
             filespec = f"{spec}{rev}"
