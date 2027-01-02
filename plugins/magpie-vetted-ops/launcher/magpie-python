@@ -54,7 +54,7 @@
 # an agent hook, 2 blocks the tool call: a guard that cannot start must not
 # let the call through silently.
 
-MAGPIE_PYTHON_LAUNCHER_VERSION=9
+MAGPIE_PYTHON_LAUNCHER_VERSION=10
 required=3.14
 
 if [ "${1:-}" = "--launcher-version" ]; then
@@ -151,7 +151,7 @@ _in_checkout() {
       *)
         case "$home/" in
           "$up"/*) ;;
-          *) case $real in "$up"/*) return 0 ;; esac ;;
+          *) case $real in "$up" | "$up"/*) return 0 ;; esac ;;
         esac
         ;;
     esac

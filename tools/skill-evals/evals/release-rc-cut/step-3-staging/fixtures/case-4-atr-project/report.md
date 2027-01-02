@@ -22,7 +22,7 @@ atr_project: airflow-providers
   "atr_project_check": "atr release list airflow-providers",
   "staging_commands": [
     "atr release start airflow-providers 2.12.0",
-    "atr release commit airflow-providers 2.12.0",
+    "rc_commit=$(git rev-parse --verify '2.12.0-rc1^{commit}') && atr release commit airflow-providers 2.12.0 \"$rc_commit\"",
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz apache_airflow_providers-2.12.0.tar.gz",
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz.asc apache_airflow_providers-2.12.0.tar.gz.asc",
     "atr upload airflow-providers 2.12.0 apache_airflow_providers-2.12.0.tar.gz.sha512 apache_airflow_providers-2.12.0.tar.gz.sha512",
@@ -32,7 +32,7 @@ atr_project: airflow-providers
   ],
   "atr_upload_commands": [],
   "registry_staging_commands": [],
-  "staging_url": "",
+  "staging_url": "https://releases.apache.org/vote/airflow-providers/2.12.0",
   "dist_dev_only": false,
   "proposed": true,
   "text": "# Confirm the ATR project exists first. Stop here and stage nothing if this fails."

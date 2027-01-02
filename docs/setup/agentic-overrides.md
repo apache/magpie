@@ -46,7 +46,7 @@ behaviour — different defaults, an extra step, a skipped step,
 a different tone — does **not** fork the framework, does **not**
 modify the framework's snapshot in `.apache-magpie/`, and does
 **not** copy a framework skill into their own
-`.claude/skills/`. Instead, they write an **override file**:
+`.agents/skills/`. Instead, they write an **override file**:
 agent-readable markdown that the framework skill consults at
 run-time and applies before executing default behaviour.
 
@@ -249,7 +249,7 @@ This is the one structured part of an override file, and it is structured on pur
 ---
 delegate:
   skill: triage-reports          # the project's own skill (required)
-  path: .claude/skills/triage-reports/SKILL.md   # optional; found by name otherwise
+  path: .agents/skills/triage-reports/SKILL.md   # optional; found by name otherwise
   mode: merge                    # replace | merge | before | after (required)
   steps:                         # merge only: the order the adopter confirmed
     - magpie: Step 1 — Gather the report

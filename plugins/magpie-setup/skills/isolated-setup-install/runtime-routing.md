@@ -44,8 +44,10 @@ After completing the Copilot branch, stop before the Claude-specific procedure b
 
 When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#installation), including its trust and security boundary section: propose the `magpie-agent-guard` marketplace plugin, or for a source or snapshot install the single project hook from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`, never both, so the guard does not run twice.
 Also propose the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)), without which the guard blocks every shell command.
+Inspect the existing user-scope `~/.grok/sandbox.toml` and propose the exact `[profiles.magpie]` merge from the adapter's isolation section for the operator to apply; never overwrite it or write user configuration without explicit approval.
+Propose the reviewed clean-environment wrapper and launching Grok with `grok-iso` or `agent-iso grok`, which forces `--sandbox magpie` and refuses to start until the profile denies the credential paths and `.env` globs, restricts child-process network, and keeps `~/.cache` writable.
 Never grant or reset Grok trust on the operator's behalf, and do not require or write Claude configuration.
-Then guide two live probes through the active Grok session: one command Magpie permits, such as `git status`, and one known guard denial, such as `git commit --no-verify --dry-run`, which the guard refuses with an `agent-guard[no-verify]` reason.
+Then guide the live probes through the active sandboxed Grok session: one command Magpie permits, such as `git status`, one known guard denial, such as `git commit --no-verify --dry-run`, which the guard refuses with an `agent-guard[no-verify]` reason, and one denied credential read such as `test -r ~/.ssh/id_ed25519`.
 After completing the Grok branch, stop before the Claude-specific procedure below.
 
 When the selected runtime is Kiro CLI, follow [docs/adapters/harnesses/kiro.md](https://magpie.apache.org/docs/adapters/harnesses/kiro/#deterministic-guard-rules): propose copying `plugins/magpie-setup/templates/kiro-agent-guard-hook.json` to `.kiro/hooks/magpie-agent-guard.json`, a workspace hook on the `shell` matcher described in the [agent-guard Kiro recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#kiro-cli), and the per-user install of Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)).
@@ -69,3 +71,11 @@ Freehand has **no built-in sandbox and no approval prompt**: Magpie adds no OS-l
 Propose registering the fail-closed `pre_bash` hook recipe in `~/.freehand/config.json` ([agent-guard Freehand recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#freehand)), staging the guard engine under `~/.local/share/apache-magpie/freehand/agent-guard/` ([staged-guard-engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)), and installing Python 3.14 and `magpie-python` ([`launcher.md`](../upgrade/launcher.md)); without the launcher or staged engine, the hook blocks every bash call.
 Do not require or write Claude configuration.
 After completing the Freehand branch, stop before the Claude-specific procedure below.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md).
+Magpie ships no action guard or isolation profile for OpenHands yet, and the generic `agent-iso` launch is untested with it, so there is nothing to install: say so, and do not report the setup as isolated.
+A local OpenHands backend is not a sandbox: guide the adopter to one of the [container setups](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#trust-and-security-boundary), mounting only the project they are working on, and to the policy that confirms every action.
+Load the skills through the [family plugins](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md#family-plugins-load), not `.agents/skills/`, where OpenHands skips every Magpie skill.
+Do not present the `magpie-agent-guard` plugin as protection: its hook never fires in OpenHands.
+Do not require or write Claude configuration.
+After completing the OpenHands branch, stop before the Claude-specific procedure below.

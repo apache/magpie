@@ -184,20 +184,17 @@ github:
       # pull-request rule from both, and GitHub refuses that rule (and so
       # the whole ruleset) without the review fields.
       #
-      # REQUIRED APPROVAL TEMPORARILY DISABLED. The project agreed to return
-      # to Review-Then-Commit on `main`: one committer approval besides the
-      # author's, as before (#818). See
+      # Review-Then-Commit: every change needs one committer approval besides
+      # the author's. See
       # docs/designs/2026-12-14-release-branches-and-versioned-site.md.
-      # GitHub does not enforce that approval yet, so that the last fixes for
-      # 0.9.0 can land. TODO, tracked in #3006: set
-      # `required_approving_review_count` to 1 here and in the release
-      # branches' rulesets below.
       # `dismiss_stale_reviews: false` keeps an approval across a
-      # rebase or a fixup push; `require_code_owner_reviews` stays off
-      # because there is no CODEOWNERS file.
+      # rebase or a fixup push. `require_code_owner_reviews` applies to the
+      # paths `.github/CODEOWNERS` lists: workflows, settings and release
+      # scripts.
       required_pull_request_reviews:
-        required_approving_review_count: 0
+        required_approving_review_count: 1
         dismiss_stale_reviews: false
+        require_code_owner_reviews: true
       # No signed-commit requirement: contributors without GPG/SSH
       # signing could not contribute.
       #
@@ -209,7 +206,8 @@ github:
     # `main`, in rulesets of their own so `main`'s are left as they are
     # (asfyaml reconciles rulesets by name: a rename would delete one and
     # create another). The patterns match every release line, current and
-    # future. Keep the check list in step with "Require CI on main".
+    # future. Keep the check list in step with "Require CI on main", apart
+    # from `fast-forward-only`, which only these branches need.
     #
     # Every PR against a release branch runs the same workflows as one
     # against `main` (none filters on the base branch), and the backport PRs
@@ -241,6 +239,11 @@ github:
               - context: "ci-ok"
               - context: "skill-size"
               - context: "rat"
+              # fast-forward-only: pending for as long as a backport sync or a
+              # promotion PR is open, which holds the merge button on it
+              # (fast-forward-only.yml), and green on every other PR. The
+              # fast-forward itself passes through the bypass above.
+              - context: "fast-forward-only"
     # `main`'s "Branch protection", for both kinds of release branch, minus
     # the pull-request requirements (the next two rulesets): linear history,
     # no deletion and no force push, with no bypass.
@@ -253,8 +256,9 @@ github:
       required_linear_history: true
     # `vX-Y-test` takes changes through PRs, as `main` does: the backport sync
     # PR, the occasional label-driven backport PR and line-only release
-    # preparation. Same review settings as `main`, including the temporarily
-    # disabled approval. The backport sync PR is completed by fast-forwarding
+    # preparation. One approval, as on `main`; no code-owner review, because
+    # these branches carry no CODEOWNERS file yet.
+    # The backport sync PR is completed by fast-forwarding
     # the branch to its head (`git-fast-forward-pr`, which refuses unless
     # every required check is green on that head, since the committer's push
     # bypasses the required checks); a button merge would rewrite the picked
@@ -287,7 +291,7 @@ github:
       rules:
         - type: pull_request
           parameters:
-            required_approving_review_count: 0
+            required_approving_review_count: 1
             dismiss_stale_reviews_on_push: false
             require_code_owner_review: false
             require_last_push_approval: false
@@ -325,7 +329,7 @@ github:
       rules:
         - type: pull_request
           parameters:
-            required_approving_review_count: 0
+            required_approving_review_count: 1
             dismiss_stale_reviews_on_push: false
             require_code_owner_review: false
             require_last_push_approval: false

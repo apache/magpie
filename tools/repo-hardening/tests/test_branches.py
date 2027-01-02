@@ -21,6 +21,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from repo_hardening.branches import (
     DEFAULT_PATTERNS,
     branch_dir,
@@ -294,6 +296,27 @@ def test_refused_declared_and_previous_names_are_unreadable(tmp_path):
     summary, code = _plan(tmp_path, "--project-config", str(tmp_path / "cfg"), "--previous=-bad")
     assert code == 0
     assert sorted(u["branch"] for u in summary["unreadable"]) == ["-bad", "docs/x..y"]
+    assert summary["dropped"] == []
+
+
+@pytest.mark.parametrize("name", ["v1$(x)", "v1`x`", "v1;x", "v1&x", "v1'x", 'v1"x', "v1|x"])
+def test_a_head_whose_name_is_not_plain_is_unreadable(tmp_path, name):
+    _save_plan_reads(tmp_path / "saved", [head("v1-x", "2026-12-01"), head(name, "2026-12-01")])
+    summary, code = _plan(tmp_path)
+    assert code == 0
+    document = json.loads((tmp_path / "o.json").read_text(encoding="utf-8"))
+    assert [c["name"] for c in document["candidates"]] == ["v1-x"]
+    assert [u["branch"] for u in document["unreadable"]] == [name]
+    assert summary["live"] == 1
+
+
+@pytest.mark.parametrize("name", ["v1$(x)", "v1+x", "v1*"])
+def test_an_earlier_name_that_is_not_plain_is_never_carried(tmp_path, name):
+    _save_plan_reads(tmp_path / "saved", [])
+    summary, code = _plan(tmp_path, f"--previous={name}")
+    assert code == 0
+    assert [u["branch"] for u in summary["unreadable"]] == [name]
+    assert summary["unverified"] == []
     assert summary["dropped"] == []
 
 

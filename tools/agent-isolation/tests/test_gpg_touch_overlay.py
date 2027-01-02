@@ -44,6 +44,15 @@ from pathlib import Path
 
 import pytest
 
+# One xdist worker runs this whole module, one test at a time. Its watchers
+# look for signers across the whole machine (`pgrep`), so a look-alike
+# signer that a test on another worker started is one these tests see:
+# with several workers on several cores, a watch never ended, a record was
+# not cleaned up, a "no signer running" check found one. `--dist loadgroup`
+# (this project's `addopts`) honours the group; the other modules still
+# spread over every worker.
+pytestmark = pytest.mark.xdist_group("host-wide-signers")
+
 SCRIPT = Path(__file__).parent.parent / "gpg-touch-overlay.sh"
 
 # The card is never asked: a gpg that is not there makes the touch policy
@@ -1274,6 +1283,62 @@ def test_wrap_passes_a_verify_call_straight_through(
     assert not (tmp_path / "magpie-gpg-touch").exists()
 
 
+def _verify_through_wrapper(
+    tmp_path: Path, mode: int, *args: str
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run `wrap gpg ARGS` over a trust database with *mode*, with a gpg that reports its call."""
+    home, shim, temp = tmp_path / "gnupg", tmp_path / "shim", tmp_path / "temp"
+    for folder in (home, shim, temp):
+        folder.mkdir()
+    db = home / "trustdb.gpg"
+    db.write_text("trust")
+    db.chmod(mode)
+    _executable(
+        shim / "gpg",
+        '#!/bin/bash\necho "args $*"\nwhile [ $# -gt 0 ]; do\n'
+        'if [ "$1" = --trustdb-name ]; then echo "copy $(cat "$2") $(ls -l "$2" | cut -c1-10)"; fi\n'
+        'shift\ndone\nexit 3\n',
+    )
+    env = {
+        **_wrap_env(tmp_path),
+        "GNUPGHOME": str(home),
+        "TMPDIR": str(temp),
+        "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
+    }
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "wrap", "gpg", *args], capture_output=True, text=True, env=env
+    )
+    return result, temp
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only file")
+def test_wrap_verifies_with_a_copy_of_a_read_only_trust_database(tmp_path: Path) -> None:
+    """gpg stops when it cannot open trustdb.gpg for writing, as under the sandbox."""
+    result, temp = _verify_through_wrapper(
+        tmp_path, 0o400, "--status-fd=1", "--verify", "a b.sig", "-"
+    )
+    assert "copy trust -rw-------" in result.stdout
+    assert "--status-fd=1 --verify a b.sig -" in result.stdout
+    assert result.returncode == 3, "gpg's own status is the answer"
+    assert not list(temp.iterdir()), "the copy is removed"
+
+
+@pytest.mark.parametrize(
+    ("mode", "args"),
+    [
+        (0o600, ["--verify", "a.sig"]),
+        (0o000, ["--verify", "a.sig"]),
+        (0o400, ["--list-keys"]),
+        (0o400, ["--homedir", "elsewhere", "--verify", "a.sig"]),
+        (0o400, ["--trustdb-name=own.gpg", "--verify", "a.sig"]),
+    ],
+)
+def test_wrap_leaves_other_gpg_calls_alone(tmp_path: Path, mode: int, args: list[str]) -> None:
+    result, _temp = _verify_through_wrapper(tmp_path, mode, *args)
+    assert result.stdout == f"args {' '.join(args)}\n"
+    assert result.returncode == 3
+
+
 @pytest.mark.skipif(
     shutil.which("git") is None or shutil.which("ssh-keygen") is None,
     reason="needs git and ssh-keygen",
@@ -1425,11 +1490,9 @@ def _hook_env(runtime_root: Path) -> dict[str, str]:
     its decision instead of spawning, and what these tests exercise is
     the spawning.
     """
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k != "CLAUDECODE" and not k.startswith("GIT_")
-    }
+    # A global FIDO signing key would skip the OpenPGP touch-policy cache.
+    env = _isolated_git_env()
+    env.pop("CLAUDECODE", None)
     return {
         **env,
         **NO_CARD,
@@ -3034,13 +3097,15 @@ def _wrapped_test_signer(
     named_dir = tmp_path / "named"
     named_dir.mkdir()
     named = named_dir / "ssh-keygen"
-    sleep = shutil.which("sleep")
-    assert sleep is not None
-    named.symlink_to(sleep)
+    # The interpreter, as in `process_named`: a multi-call `sleep` (Ubuntu 26.04)
+    # refuses to run under another name.
+    named.symlink_to(os.path.realpath(sys.executable))
     pid_file = tmp_path / "actual-signer"
     program = binary_dir / "ssh-keygen"
     _executable(
-        program, f'#!/bin/sh\nprintf "%s\\n" "$$" > "{pid_file}"\nexec "{named}" 30\n'
+        program,
+        f'#!/bin/sh\nprintf "%s\\n" "$$" > "{pid_file}"\n'
+        f'exec "{named}" -I -c "import time;time.sleep(30)"\n',
     )
     env = {
         **os.environ,
@@ -4481,7 +4546,10 @@ class _Swapper:
                 # A watcher left by an earlier case does not count.
                 'if [[ ! -e "$swapped" && "${XDG_RUNTIME_DIR:-}" == "$root" ]]; then\n'
                 '    echo x >>"$count"\n'
-                '    if (( $(/usr/bin/wc -l <"$count") >= call )) && /bin/mkdir "$swapped"; then\n'
+                # One command makes the change. Not `mkdir`: that of Ubuntu 26.04 can
+                # succeed for two callers at once.
+                '    if (( $(/usr/bin/wc -l <"$count") >= call )) &&\n'
+                '        (set -C; : >"$swapped") 2>/dev/null; then\n'
                 '        /bin/mv "$here" "$here.aside" 2>/dev/null\n'
                 '        /bin/ln -s "$target" "$here"\n'
                 "    fi\n"

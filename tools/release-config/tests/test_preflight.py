@@ -673,6 +673,29 @@ def test_verify_rc_keyserver_defaults(project, preflight):
     assert result["values"]["keyserver"] == "keys.openpgp.org"
 
 
+ATR_DIST = {"release_dist_backend": "atr", "atr_platform_url": "https://releases.apache.org/"}
+
+
+@pytest.mark.parametrize(
+    ("config", "url"),
+    [
+        (ATR_DIST, "https://releases.apache.org/vote/foo/1.1.0"),
+        (ATR_DIST | {"atr_project": "foo-providers"}, "https://releases.apache.org/vote/foo-providers/1.1.0"),
+    ],
+)
+def test_staging_url_under_atr_is_the_candidate_page(project, preflight, config, url):
+    for skill, *argv in (("rc-cut", "1.1.0", "rc1"), ("verify-rc", "1.1.0-rc1")):
+        result = preflight(project(config), skill, *argv)
+        assert result["ok"], result
+        assert result["values"]["staging_url"] == url
+
+
+def test_verify_rc_atr_without_platform_url_blocks(project, preflight):
+    result = preflight(project({"release_dist_backend": "atr"}), "verify-rc", "1.1.0-rc1")
+    blocked_on(result, "staging URL derived from atr_platform_url")
+    assert result["values"]["staging_url"] is None
+
+
 def test_verify_rc_missing_template(project, preflight):
     result = preflight(project(drop=("release_dist_url_template",)), "verify-rc", "1.1.0-rc1")
     blocked_on(result, "`release_dist_url_template`")

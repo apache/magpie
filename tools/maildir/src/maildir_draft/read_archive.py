@@ -106,7 +106,7 @@ def _message_id(msg: Message) -> str | None:
     raw = msg.get("Message-ID") or msg.get("Message-Id")
     if not raw:
         return None
-    return _normalise_id(str(raw)) or None
+    return _normalise_id(_raw_header_text(raw)) or None
 
 
 def _reference_ids(msg: Message) -> list[str]:
@@ -126,7 +126,7 @@ def _reference_ids(msg: Message) -> list[str]:
         raw = msg.get(header)
         if not raw:
             continue
-        for token in _MSG_ID.findall(str(raw)):
+        for token in _MSG_ID.findall(_raw_header_text(raw)):
             if token not in ids:
                 ids.append(token)
     return ids
@@ -161,8 +161,8 @@ def _thread_key(raw: str) -> str:
     return _normalise_id(text)
 
 
-def _raw_8bit_text(header: Header) -> str:
-    """The text of a header ``compat32`` could not keep as a string.
+def _raw_header_text(header: object) -> str:
+    """Read header text without interpreting encoded words as message IDs.
 
     Parsed from bytes, a header holding raw 8-bit bytes (RFC 6532 lets
     headers carry UTF-8 unencoded) comes back as an ``unknown-8bit``
@@ -170,6 +170,8 @@ def _raw_8bit_text(header: Header) -> str:
     bytes are decoded as UTF-8 instead; bytes that are not UTF-8 still
     become U+FFFD, as before.
     """
+    if not isinstance(header, Header):
+        return str(header) if header is not None else ""
     parts = []
     for part, charset in decode_header(header):
         if isinstance(part, str):
@@ -191,11 +193,7 @@ def _header_text(msg: Message, name: str) -> str:
     prefix, inheriting a subject for a reply, and listing participants all need
     the decoded text.
     """
-    # Typed as object: compat32 can hand back a Header, not the str the stubs promise.
-    raw: object = msg.get(name)
-    if raw is None:
-        return ""
-    text = _raw_8bit_text(raw) if isinstance(raw, Header) else str(raw)
+    text = _raw_header_text(msg.get(name))
     # Encoded words are ASCII by definition. A raw 8-bit header is kept as it
     # is: ``decode_header`` would hand its unencoded runs back escaped.
     if "=?" in text and text.isascii():

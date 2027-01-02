@@ -96,7 +96,22 @@ def _policy_reader(monkeypatch, policy_reader_stand_in):
 
 
 @pytest.fixture
-def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
+def launcher_project(tmp_path: Path) -> Path:
+    """Run hooks beside the temporary home, not in a directory containing it.
+
+    Pair this fixture with ``launcher_env`` and use it as cwd instead of ``REPO_ROOT``.
+    With HOME moved, a checkout under the real home makes the launcher treat
+    that home as a project ancestor and reject uv's Python installed there.
+    """
+    project = tmp_path / "launcher-project"
+    project.mkdir()
+    return project
+
+
+@pytest.fixture
+def launcher_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[dict[str, str]], dict[str, str]]:
     """Return a function that installs ``magpie-python`` in the environment's ``~/.local/bin``.
 
     An environment that keeps the real ``HOME`` gets one of its own, so no test writes to it.
@@ -112,6 +127,9 @@ def launcher_env(tmp_path: Path) -> Callable[[dict[str, str]], dict[str, str]]:
     python_dir = subprocess.run(
         [uv, "python", "dir", "--no-config", "--color", "never"], capture_output=True, text=True, check=True
     ).stdout.strip()
+    # The launcher checks both roots independently of cwd. Only use roots set by the test.
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.delenv("GROK_WORKSPACE_ROOT", raising=False)
 
     def add(env: dict[str, str]) -> dict[str, str]:
         home = env.get("HOME")

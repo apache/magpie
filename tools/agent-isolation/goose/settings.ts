@@ -102,11 +102,10 @@ export function providerAccess(env: NodeJS.ProcessEnv, configPath = defaultConfi
 	const name = env.GOOSE_PROVIDER || config.GOOSE_PROVIDER;
 	const known = name ? PROVIDERS[name] : undefined;
 	const hosts = new Set(known?.hosts ?? []);
-	for (const [key, value] of Object.entries({ ...config, ...env })) {
-		if (!value || !/^[A-Z][A-Z0-9_]*_HOST$/.test(key)) continue;
-		const host = hostOf(value);
-		if (host) hosts.add(host);
-	}
+	const values = { ...config, ...env };
+	const hostVar = name ? `${name.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_HOST` : undefined;
+	const host = hostVar && values[hostVar] ? hostOf(values[hostVar]) : undefined;
+	if (host) hosts.add(host);
 	for (const extra of (env.MAGPIE_GOOSE_DOMAINS ?? "").split(/[\s,]+/).filter(Boolean)) hosts.add(extra);
 	return { hosts: [...hosts], keys: known?.key ? [known.key] : [] };
 }

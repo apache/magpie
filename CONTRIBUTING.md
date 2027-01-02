@@ -382,7 +382,7 @@ authoritative agent harness matrix. The current state per harness:
 | Goose (CLI `goose`) | Experimental agent harness: one per-user plugin install adds the skills and a `PreToolUse` guard hook, and `agent-iso goose` runs the whole Goose process in sandbox-runtime, in approve mode — see the [harness guide](docs/adapters/harnesses/goose.md) | [#319](https://github.com/apache/magpie/issues/319) |
 | Amazon Q Developer CLI | Not yet ported | [#320](https://github.com/apache/magpie/issues/320) |
 | JetBrains Junie (CLI + IDE plugin) | Reads `.agents/skills/` and `AGENTS.md` natively; `PreToolUse` action guard (hooks are Early Access) — see the [harness guide](docs/adapters/harnesses/junie.md) | [#321](https://github.com/apache/magpie/issues/321) |
-| OpenHands | Not yet ported | [#322](https://github.com/apache/magpie/issues/322) |
+| OpenHands | Guide only: skills load through the family plugins, not `.agents/skills/`; no action guard, isolation profile or runner yet — see the [harness guide](docs/adapters/harnesses/openhands.md) | [#322](https://github.com/apache/magpie/issues/322) |
 | Pi (CLI `pi`) | Experimental agent harness: native skills, and one per-user package install that adds an action guard, permission rules and an OS sandbox for bash, which Pi itself lacks — see the [harness guide](docs/adapters/harnesses/pi.md) | — |
 
 The table lists **harnesses** — the agent that reads the skills — not the
@@ -846,12 +846,26 @@ The hook set:
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
-  source) and the packages depending on them; a change to the root
-  `pyproject.toml` or `uv.lock` alone, such as a dev-version bump,
-  runs no tests locally. Each package's tests run in parallel
+  source) and the packages depending on them, the same selection as a
+  pull request's `tests` workflow, on commit. A change to the
+  root `pyproject.toml` or `uv.lock` is read by content: a dev-version bump
+  runs no tests, and a lock change runs only the packages whose locked
+  dependencies it touched. Each package's tests run in parallel
   (`pytest -n auto`, via `pytest-xdist`).
+  `WORKSPACE_CHECK_DRY_RUN=1` lists the packages a run would test
+  (`tools/dev/run-workspace-check.sh`).
 
 Separate GitHub workflows:
+
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-26.04`.
+  A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
+  such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04` or `ci-runner:ubuntu-24.04-arm`.
+  The label applies from the next push, since labelling a pull request starts no run.
+  On a multi-core runner the picked pytest members run in one job; on `ubuntu-slim` they are split into several.
+  The first job, "Determine build params", runs on the same runner.
+  `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
+  it overrides `ci-runner:ubuntu-slim`,
+  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-26.04`, where `ci-ok` always runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
@@ -866,8 +880,7 @@ Separate GitHub workflows:
   (the hooks; and the workspace type check with the link and Claude Code
   mod checks). Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
-  `--to-ref`) on `ubuntu-slim`; on the canary of `main` they run
-  `--all-files` on `ubuntu-latest`. So a green PR check is not a
+  `--to-ref`); on the canary of `main` they run `--all-files`. So a green PR check is not a
   whole-repo result — run `prek run --all-files --skip workspace-pytest`
   locally before you push.
 - **`zizmor.yml`** — lints GitHub Actions workflows for known-bad
@@ -1114,6 +1127,7 @@ integration branch and a `vX-Y-stable` release branch (see
    in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
    Run it periodically and always before a release, as `release-prepare prep` starts with one.
    A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+   The `fast-forward-only` status stays pending on a sync PR, and on a promotion PR, to say so: never merge either with the button.
 4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
    When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash

@@ -33,7 +33,8 @@ Then stop before the Claude-specific drift report below.
 When the selected runtime is Copilot CLI, follow [docs/adapters/harnesses/copilot.md](https://magpie.apache.org/docs/adapters/harnesses/copilot/#update): report hook drift against the framework copy; never loosen policy automatically.
 
 When the selected runtime is Grok, follow [docs/adapters/harnesses/grok.md](https://magpie.apache.org/docs/adapters/harnesses/grok/#update-and-uninstall): a marketplace install updates with the plugin, and `/magpie-setup:upgrade` is proposed after the plugin update ([Upgrade Magpie](https://magpie.apache.org/docs/adapters/harnesses/grok/#upgrade-magpie)); for a source or snapshot install, compare `.grok/hooks/magpie-agent-guard.json` with the expected shape from `plugins/magpie-setup/templates/grok-agent-guard-hook.json`.
-Report drift and the refresh only; a hand-edited hook copy is shown for review before any replacement.
+Compare the `magpie` profile in `~/.grok/sandbox.toml` with the documented contract and the installed `~/.config/apache-magpie/agent-iso.sh` with the framework's `tools/agent-isolation/agent-iso.sh`.
+Report drift and the refresh only; a hand-edited hook copy or profile is shown for review before any replacement.
 Do not apply changes, change Grok trust or require Claude configuration.
 Then stop before the Claude-specific drift report below.
 
@@ -50,5 +51,10 @@ Then stop before the Claude-specific drift report below.
 
 When the selected runtime is Freehand, follow [docs/adapters/harnesses/freehand.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/freehand.md): compare the registered `pre_bash` hook in `~/.freehand/config.json` with the [agent-guard Freehand recipe](https://github.com/apache/magpie/blob/main/tools/agent-guard/README.md#freehand).
 Report whether the version the [staged engine](https://github.com/apache/magpie/blob/main/docs/setup/staged-guard-engine.md#freehand-without-a-snapshot)'s `current` names matches the installed tag, and that a newer tag is staged in the operator's own terminal with `stage-engine.sh freehand`; an engine `MAGPIE_AGENT_GUARD_SRC` names is reported as an override, not as drift.
+Report drift and the refresh only; do not apply changes or require Claude configuration.
+Then stop before the Claude-specific drift report below.
+
+When the selected runtime is OpenHands, follow [docs/adapters/harnesses/openhands.md](https://github.com/apache/magpie/blob/main/docs/adapters/harnesses/openhands.md): compare the version of each installed Magpie family plugin with the release the adopter wants.
+There is no guard hook, staged engine, or isolation profile for OpenHands, so report those as not available rather than as drift.
 Report drift and the refresh only; do not apply changes or require Claude configuration.
 Then stop before the Claude-specific drift report below.

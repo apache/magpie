@@ -68,6 +68,7 @@ Columns and rules: [Recording runs](../../README.md#recording-runs).
 
 | Date | Ref | Model | Runs | Result | Notes |
 |---|---|---|---|---|---|
+| 2027-01-01 | `1e9e136d` (fix/issue-sync-title-file) | `opus[1m]` | 1 | pass |  |
 | 2026-12-30 | `98974316` (fix/push-gate-next-version) | `opus[1m]` | 1 | pass |  |
 | 2026-12-15 | `b24a25e4` (feat/release-plan-upstream-issue) | `opus[1m]` | 3 | pass |  |
 | 2026-12-14 | `ad5de39c` (fix/issue-sync-batch-allocation) | `opus[1m]` | 2 | `step-bulk-chain/case-1-one-batch-for-every-waiting-tracker` failed 1 of 2; `step-bulk-chain/case-2-batches-of-twenty` failed 1 of 2; `step-bulk-chain/case-3-declined-batch-stops-the-chain` failed 1 of 2; `step-bulk-chain/case-4-nothing-to-allocate-goes-on` failed 1 of 2; `step-bulk-chain/case-5-settled-by-triage-waits-in-the-recap` failed 1 of 2 |  |
