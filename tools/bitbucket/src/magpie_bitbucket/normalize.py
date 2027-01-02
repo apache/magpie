@@ -268,7 +268,9 @@ def pull_request(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
     summary = pull_request_summary(kind, raw)
     summary["description"] = raw.get("description")
     summary["mergeable"] = "unknown"
-    summary["checks"] = "none"
+    # `pr get` does not read builds. `None` says "not fetched"; the contract's
+    # "none" would tell a caller that the backend has no CI to gate on.
+    summary["checks"] = None
     summary["diff"] = None
     summary["commits"] = None
     summary["raw"] = raw
@@ -504,7 +506,7 @@ def pull_request_discussion(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
         "pull_request_id": _string(raw.get("pull_request_id")),
         "comments": comments,
         "participants": _participants(comments),
-        "unresolved_count": None,
+        "unresolved_count": _unresolved_thread_count(kind, comments),
         "raw": raw,
     }
 
@@ -528,7 +530,7 @@ def pull_request_status(kind: str, raw: dict[str, Any]) -> dict[str, Any]:
         "commit": _string(raw.get("commit")),
         "state": _pull_request_state(kind, raw.get("pull_request")),
         "checks": _aggregate_checks(check_details),
-        "mergeable": "unknown",
+        "mergeable": _status_mergeable(raw.get("merge")),
         "check_details": check_details,
         "raw": raw,
     }
@@ -1389,9 +1391,59 @@ def _datacenter_comment(
         "body": _string(raw.get("text")),
         "kind": "comment",
         "deleted": _bool_or_none(raw.get("deleted")),
-        "inline": _datacenter_inline(raw.get("anchor")),
+        "inline": _datacenter_inline(
+            raw.get("anchor") or (activity.get("commentAnchor") if parent_id is None else None)
+        ),
         "raw": raw,
     }
+
+
+def _status_mergeable(merge: object) -> str:
+    """Map a Data Center merge test to the contract's mergeable vocabulary."""
+    if not isinstance(merge, dict):
+        return "unknown"
+    return _mergeable_vocabulary(_pull_request_can_merge({}, merge), _pull_request_conflicted({}, merge))
+
+
+def _unresolved_thread_count(kind: str, comments: list[dict[str, Any]]) -> int | None:
+    """Count open inline review threads, or return None when the backend cannot say.
+
+    General pull-request comments are conversation, not review threads, so they
+    are not counted. A thread needs at least one comment that is neither deleted
+    nor an unsubmitted draft.
+    """
+    by_id = {comment["id"]: comment for comment in comments if comment["id"] is not None}
+    threads: dict[str, dict[str, Any]] = {}
+    for comment in comments:
+        raw = comment["raw"]
+        if comment["deleted"] is True or raw.get("pending") is True or raw.get("state") == "PENDING":
+            continue
+        root = comment
+        seen: set[str | None] = set()
+        while root["id"] not in seen:
+            seen.add(root["id"])
+            root = by_id.get(_comment_parent_id(kind, root), root)
+        if root["id"] is not None and root["inline"] is not None:
+            threads[root["id"]] = root
+
+    unresolved = 0
+    for root in threads.values():
+        if kind == "cloud":
+            # Cloud adds `resolution` to the root comment once a thread is resolved.
+            resolved = isinstance(root["raw"].get("resolution"), dict)
+        else:
+            resolved = root["raw"].get("threadResolved")
+            if not isinstance(resolved, bool):
+                return None
+        unresolved += not resolved
+    return unresolved
+
+
+def _comment_parent_id(kind: str, comment: dict[str, Any]) -> str | None:
+    if kind != "cloud":
+        return comment.get("parent_id")
+    parent = comment["raw"].get("parent")
+    return _string(parent.get("id")) if isinstance(parent, dict) else None
 
 
 def _participants(comments: list[dict[str, Any]]) -> list[str]:
