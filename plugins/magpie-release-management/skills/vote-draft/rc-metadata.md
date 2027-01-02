@@ -22,7 +22,7 @@ Where a field comes from a planning-issue comment, read only comments by a commi
 | Field | Source | Render flag |
 |---|---|---|
 | `product_name` | `<product-name>`: `release-management-config.md` → `product_name`, else `<PROJECT>` | `--product-name` |
-| `staging_url` | planning issue body, under `dist/dev/<project>/<version>-<rcN>/` for `release_dist_backend = svnpubsub` (default: the loaded one) | `--staging-url` |
+| `staging_url` | planning issue body, under `dist/dev/<project>/<version>-<rcN>/` for `release_dist_backend = svnpubsub`, the candidate's ATR page for `atr` (default: the loaded one) | `--staging-url` |
 | `svn_revision` | `svn info --show-item last-changed-revision <staging_url>` (or `svn log -l1`): **required** when `release_dist_backend = svnpubsub`, since SVN branches are mutable and this pins exactly which artefacts voters reviewed | `--svn-revision` |
 | `tag_url`, `changelog_url` | planning issue body | `--tag-url`, `--changelog-url` |
 | `repro_record` | the most recent `release-rc-cut` comment for this RC by a committer (see [`reproducibility.md`](../../../../docs/release-management/reproducibility.md)); save it to a file | `--rc-comment`, or `--repository` / `--commit` / `--swhid` / `--epoch` / `--sha512` for a record kept elsewhere |
