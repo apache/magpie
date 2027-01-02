@@ -255,11 +255,12 @@ class Verifier:
                 self.rc[name] = None
                 self.rc_state[name] = "placeholder" if placeholder else "unreadable"
         #: Per rc file this process could not read, what host-probes saw in it.
+        #: Under bubblewrap a read-denied home file does not exist here, so "absent" asks the probe too.
         self.rc_probe: dict[str, dict] = {}
         probed = _get(ctx.host_probes, "rc")
         for name, state in list(self.rc_state.items()):
             entry = _get(probed, name)
-            if state in ("unreadable", "placeholder") and isinstance(entry, dict):
+            if state in ("unreadable", "placeholder", "absent") and isinstance(entry, dict):
                 if entry.get("state") == "read":
                     self.rc_probe[name] = entry
                     self.rc_state[name] = "read via host-probes"
@@ -1000,13 +1001,11 @@ class Verifier:
         try:
             raw = _read_regular(path)
         except FileNotFoundError:
-            return "absent", {}
+            return self._uv_config_probed("absent")
         except PermissionError:
             return self._uv_config_probed("unreadable")
         except OSError:
-            if not os.path.lexists(path):
-                return "absent", {}
-            return self._uv_config_probed("unreadable")
+            return self._uv_config_probed("unreadable" if os.path.lexists(path) else "absent")
         try:
             return "read", tomllib.loads(raw.decode("utf-8"))
         except UnicodeDecodeError, tomllib.TOMLDecodeError:
@@ -1016,6 +1015,7 @@ class Verifier:
         """`uv_config` for a file this process cannot read: host-probes' answer, else `state`.
 
         host-probes reports only the `cache-dir` value, which is all check 19b reads.
+        "absent" counts as unreadable: under bubblewrap a read-denied home file does not exist here.
         """
         probe = _get(self.ctx.host_probes, "uv_config")
         probed = _get(probe, "state")
