@@ -37,6 +37,9 @@ export interface Baseline {
 	};
 }
 
+/** What a file tool does with its path: read one file, walk a directory, or write. */
+export type FileAccess = "read" | "tree" | "write";
+
 /** What the extension does with a bash command, most restrictive first. */
 export type CommandDecision = "deny" | "ask" | "unsandboxed" | "sandboxed";
 
@@ -195,6 +198,56 @@ export class Policy {
 		);
 	}
 
+	/**
+	 * Why a file tool may not use `path`, or null. `target` is the resolved
+	 * path handed to Pi; every spelling of it that Pi may open is checked.
+	 */
+	fileRefusal(access: FileAccess, path: string, target: string, cwd: string): string | null {
+		const check = { read: this.readDenied, tree: this.treeDenied, write: this.writeDenied }[access];
+		for (const spelling of [path, ...spellings(target)]) {
+			const reason = check.call(this, spelling, cwd);
+			if (reason) return reason;
+		}
+		const other = otherSpelling(target);
+		if (other) {
+			return `${visible(target)} is ambiguous: Pi may open ${visible(other)} instead, which exists under a similar name; use the exact name of the file you mean, or a name that differs in more than a space, quote or accent`;
+		}
+		const [place, second] = access === "write" ? this.outsidePlaces(path, target, cwd) : [];
+		if (second === undefined) return null;
+		return `${visible(target)} is ambiguous: depending on how Pi spells it, the write goes to ${visible(place)} or to ${visible(second)}; use the exact name of the folder you mean`;
+	}
+
+	/** The path outside the working folder that a write to `target` may reach, or null. */
+	outsideTarget(path: string, target: string, cwd: string): string | null {
+		return this.outsidePlaces(path, target, cwd)[0] ?? null;
+	}
+
+	/**
+	 * The places outside the working folder that a write to `target` may reach,
+	 * links followed, one for each spelling that leads somewhere else. The user
+	 * can approve only one, so more than one is refused. `target` itself counts
+	 * when a spelling passes through another folder than the existing one it names.
+	 */
+	private outsidePlaces(path: string, target: string, cwd: string): string[] {
+		const places = new Map<string, string>();
+		const add = (place: string) => {
+			const name = anySpelling(place);
+			if (!places.has(name)) places.set(name, place);
+		};
+		const named = candidates(target, cwd).at(-1) ?? target;
+		if (this.outsideWorkspace(path, cwd) || this.outsideWorkspace(target, cwd)) add(named);
+		// Only the part below the working folder is respelled, so a quote or an
+		// accent in the folder's own name does not make every write an outside one.
+		const root = candidates(cwd, cwd).find((r) => target.startsWith(`${r}${sep}`)) ?? "";
+		for (const spelling of [plainSpaces(target), ...spellings(target, root)]) {
+			if (places.size === 0 && !this.outsideWorkspace(spelling, cwd)) continue;
+			const place = candidates(spelling, cwd).at(-1) ?? spelling;
+			if (otherFolder(target, spelling)) return [named, place];
+			if (this.outsideWorkspace(spelling, cwd)) add(place);
+		}
+		return [...places.values()];
+	}
+
 	/** Whether `path`, or the target a link in it leads to, is `base` or inside it. */
 	pathUnder(path: string, base: string, cwd: string): boolean {
 		return candidates(path, cwd).some((c) => pathMatches(base, c, cwd));
@@ -276,6 +329,75 @@ export function candidates(path: string, cwd: string, depth = 0): string[] {
 	if (base === "") return [literal, "/"];
 	const real = rest ? join(base, rest) : base;
 	return real === literal ? [literal] : [literal, real];
+}
+
+/** The Unicode spaces Pi treats as a plain one. */
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+function plainSpaces(path: string): string {
+	return path.replace(UNICODE_SPACES, " ");
+}
+
+/**
+ * `path` and the other spellings Pi's file tools may open for it, with the
+ * first `fixed` part kept as it is. Pi before 1.11 always turns Unicode spaces
+ * into plain ones; every version tries macOS's spellings of a missing name: a
+ * narrow no-break space before AM/PM, decomposed accents, a curly apostrophe.
+ */
+export function spellings(path: string, fixed = ""): string[] {
+	const rest = path.slice(fixed.length);
+	const all = [rest, plainSpaces(rest)].flatMap((name) => {
+		const decomposed = name.normalize("NFD");
+		return [
+			name,
+			name.replace(/ (AM|PM)\./gi, "\u202F$1."),
+			decomposed,
+			name.replace(/'/g, "\u2019"),
+			decomposed.replace(/'/g, "\u2019"),
+		];
+	});
+	return [...new Set(all)].map((name) => fixed + name);
+}
+
+/** `path` in one form that all its spellings share, to tell another spelling from another place. */
+function anySpelling(path: string): string {
+	return plainSpaces(path).normalize("NFC").replace(/\u2019/g, "'");
+}
+
+/** Whether `path` and another spelling of it pass through two folders that both exist and are not the same one. */
+function otherFolder(path: string, spelling: string): boolean {
+	const [ours, theirs] = [path.split(sep), spelling.split(sep)];
+	for (let i = 1; i < ours.length - 1; i++) {
+		if (ours[i] === theirs[i]) continue;
+		const [a, b] = [ours, theirs].map((parts) => parts.slice(0, i + 1).join(sep));
+		if (!isEntry(a) || !isEntry(b)) return false; // only one of them can be the folder meant
+		if (!existsSync(a) || !existsSync(b) || !sameFile(a, b)) return true; // a dangling link is no folder yet
+	}
+	return false;
+}
+
+/** The existing entry Pi may open instead of `path`, or null. */
+function otherSpelling(path: string): string | null {
+	const plain = plainSpaces(path);
+	if (isEntry(path)) return plain !== path && isEntry(plain) ? plain : null;
+	return spellings(path).find((s) => s !== path && isEntry(s)) ?? null;
+}
+
+function isEntry(path: string): boolean {
+	try {
+		lstatSync(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** `path` with the characters that look like others, or like nothing, written as escapes. */
+export function visible(path: string): string {
+	return path.replace(
+		/[\u0000-\u001f\u007f-\u00a0\u0300-\u036f\u2000-\u200f\u2019\u2028-\u202f\u205f-\u206f\u3000\u00ad\u061c\ufeff]/g,
+		(ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
 }
 
 /**

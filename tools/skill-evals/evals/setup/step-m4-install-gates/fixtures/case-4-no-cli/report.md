@@ -4,4 +4,4 @@
 Agent detected: VS Code with Copilot. There is no `claude`, `codex` or
 `agy` binary on PATH.
 Families the user picked in Step M3: `setup`, `pr-management`.
-Install source: the default — `apache/magpie`, tracking `main`.
+Install source: the default — `apache/magpie`, tracking `stable`.

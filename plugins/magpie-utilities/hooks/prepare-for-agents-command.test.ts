@@ -41,7 +41,7 @@ describe('executePrepareForAgents', () => {
     assert(
       JSON.stringify(capturedArgv) ===
         JSON.stringify([
-          'sh',
+          '/bin/sh',
           '/plugin/launcher/magpie-python',
           '/plugin/skills/prepare-for-agents/scripts/inventory.py',
           '/repo',

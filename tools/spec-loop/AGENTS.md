@@ -14,7 +14,7 @@ two overlap, the repo-wide `AGENTS.md` wins.
 
 This repo has no `src/` tree. Work lands in one of:
 
-- `.claude/skills/<name>/SKILL.md` — agent-readable skills (Markdown +
+- `plugins/magpie-<family>/skills/<alias>/SKILL.md` — agent-readable skills (Markdown +
   YAML frontmatter; required keys `name`, `description`, `license`).
 - `tools/<tool>/` — deterministic Python tools (`uv`, hatchling,
   `src/` + `tests/`, `dependencies = []` where possible).

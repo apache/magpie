@@ -60,7 +60,7 @@ convention = "generated-by"
 
 ## How the convention is resolved
 
-This is the one configuration file where **the project wins**, not the contributor's local copy (the general rule in [agentic overrides](agentic-overrides.md) is local-wins, per file).
+This is the one configuration file where **the project wins**, not the contributor's local copy (the general rule in [Project rules](agentic-overrides.md) is local-wins, per file).
 Attribution is a project policy first: a project that requires `Generated-by:` must be able to rely on it.
 
 1. If the project file sets a `convention` other than `contributor-choice`, that is the convention.

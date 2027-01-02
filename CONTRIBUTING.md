@@ -382,7 +382,7 @@ authoritative agent harness matrix. The current state per harness:
 | Goose (CLI `goose`) | Experimental agent harness: one per-user plugin install adds the skills and a `PreToolUse` guard hook, and `agent-iso goose` runs the whole Goose process in sandbox-runtime, in approve mode — see the [harness guide](docs/adapters/harnesses/goose.md) | [#319](https://github.com/apache/magpie/issues/319) |
 | Amazon Q Developer CLI | Not yet ported | [#320](https://github.com/apache/magpie/issues/320) |
 | JetBrains Junie (CLI + IDE plugin) | Reads `.agents/skills/` and `AGENTS.md` natively; `PreToolUse` action guard (hooks are Early Access) — see the [harness guide](docs/adapters/harnesses/junie.md) | [#321](https://github.com/apache/magpie/issues/321) |
-| OpenHands | Not yet ported | [#322](https://github.com/apache/magpie/issues/322) |
+| OpenHands | Guide only: skills load through the family plugins, not `.agents/skills/`; no action guard, isolation profile or runner yet — see the [harness guide](docs/adapters/harnesses/openhands.md) | [#322](https://github.com/apache/magpie/issues/322) |
 | Pi (CLI `pi`) | Experimental agent harness: native skills, and one per-user package install that adds an action guard, permission rules and an OS sandbox for bash, which Pi itself lacks — see the [harness guide](docs/adapters/harnesses/pi.md) | — |
 
 The table lists **harnesses** — the agent that reads the skills — not the
@@ -846,25 +846,41 @@ The hook set:
   to changes inside that package directory via the hook's `files:`
   pattern. `pytest` runs only for the packages with a changed file
   other than Markdown or a plugin manifest (also through a symlinked
-  source) and the packages depending on them; a change to the root
-  `pyproject.toml` or `uv.lock` alone, such as a dev-version bump,
-  runs no tests locally. Each package's tests run in parallel
+  source) and the packages depending on them, the same selection as a
+  pull request's `tests` workflow, on commit. A change to the
+  root `pyproject.toml` or `uv.lock` is read by content: a dev-version bump
+  runs no tests, and a lock change runs only the packages whose locked
+  dependencies it touched. Each package's tests run in parallel
   (`pytest -n auto`, via `pytest-xdist`).
+  `WORKSPACE_CHECK_DRY_RUN=1` lists the packages a run would test
+  (`tools/dev/run-workspace-check.sh`).
 
 Separate GitHub workflows:
+
+- **Choosing the CI runner.** prek and pytest run on `ubuntu-26.04`.
+  A maintainer can label a pull request `ci-runner:<label>` to run them on another GitHub-hosted runner that `ci.yml` lists,
+  such as `ci-runner:ubuntu-slim`, `ci-runner:ubuntu-24.04` or `ci-runner:ubuntu-24.04-arm`.
+  The label applies from the next push, since labelling a pull request starts no run.
+  On a multi-core runner the picked pytest members run in one job; on `ubuntu-slim` they are split into several.
+  The first job, "Determine build params", runs on the same runner.
+  `ci-runner:no-slim` keeps every job of the run off `ubuntu-slim`:
+  it overrides `ci-runner:ubuntu-slim`,
+  and moves the packaged-tools check and the CodeQL Actions analysis to `ubuntu-26.04`, where `ci-ok` always runs.
 
 - **`ci.yml`** — the pull-request CI. It calls `pre-commit.yml`
   (prek), `tests.yml` (pytest) and `codeql.yml` as reusable workflows,
   so the Actions UI nests their jobs under one run, and their checks
-  are named `<caller job> / <job>`: the required ones are
-  `prek / prek-ok`, `tests / tests-ok` and `codeql / codeql-ok`.
+  are named `<caller job> / <job>`.
+  Its `changes` job picks the pytest jobs and CodeQL analyses a pull request needs,
+  and its `ci-ok` job, the one required check, passes only when all of them did.
+  `main` gets no run per merge: `ci.yml`, `rat.yml` and `zizmor.yml` run on it four times a day instead (a canary),
+  and `canary-report.yml` opens an issue when one of those runs fails.
+  Release branches still run on every push.
 - **`pre-commit.yml`** — runs prek in CI as two parallel jobs
   (the hooks; and the workspace type check with the link and Claude Code
-  mod checks), gathered by its `prek-ok` job.
-  Each runs in two shapes. On a pull
+  mod checks). Each runs in two shapes. On a pull
   request the hooks are scoped to the PR's own diff (`--from-ref` /
-  `--to-ref`) on `ubuntu-slim`; on a push to `main` they run
-  `--all-files` on `ubuntu-latest`. So a green PR check is not a
+  `--to-ref`); on the canary of `main` they run `--all-files`. So a green PR check is not a
   whole-repo result — run `prek run --all-files --skip workspace-pytest`
   locally before you push.
 - **`zizmor.yml`** — lints GitHub Actions workflows for known-bad
@@ -881,7 +897,7 @@ The link check ([lychee](https://lychee.cli.rs/)) is **not** a
 separate workflow — it runs as the `lychee` hook inside the
 `pre-commit.yml` workflow above (over the whole tree on every event,
 pull request and `main` alike), and so is part of the required
-`prek / prek-ok` status check. It is a **hard gate**: a
+`ci-ok` status check. It is a **hard gate**: a
 single broken internal link or dead `#anchor` fragment fails `prek`
 and blocks merge. It runs offline, so external URLs are not checked. The hook is
 `language: rust`, so prek installs lychee itself — `prek run lychee`
@@ -1005,7 +1021,7 @@ and the required checks are not pinned to the GitHub Actions app, so the status 
 Until a run reports, its checks show on the PR as `pending`:
 `dispatch-pr-ci.yml` posts them as soon as it dispatches the run, so the PR never looks green while checks are still running.
 Each first links to the run, then to its job once the run has planned it
-(for a gate check such as `prek / prek-ok`, the first job of its group, where the work runs).
+(for a check named `<group> / <job>`, the first job of its group, where the work runs).
 It then deletes the held `pull_request` runs, so there is nothing to approve, and the PR opens ready for review.
 It also comments on the PR with a link to each dispatched run, so the checks can be followed while they run.
 `skill-size` is dispatched only when the PR changes a skill or agent-instruction file (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`);
@@ -1072,8 +1088,8 @@ change.
   *what changed and why*) and one `## Test plan` section (how you
   verified). The `gh pr create` template in this repo matches.
 - **CI gates:** `prek run --all-files`, `zizmor`, `lychee`,
-  the `rat` licence-header check, every entry in the `tests-ok` pytest-matrix umbrella, and the
-  CodeQL analyses (`codeql-ok`) must pass.
+  the `rat` licence-header check, and every pytest job and CodeQL analysis gathered by `ci-ok`
+  must pass.
   All gates run automatically on every PR.
 - **Reviews:** at least one approval from a repo collaborator. Any
   change that edits [`AGENTS.md`](AGENTS.md), an RFC, or a skill
@@ -1099,17 +1115,21 @@ integration branch and a `vX-Y-stable` release branch (see
 | Target branch | What goes here | Who opens / how it merges |
 |---|---|---|
 | `main` | Every new feature, refactor, doc update, and bug fix. Changes always land here first unless they only make sense on a release line. | Contributors via PR; requires committer approval (RTC) and green CI. |
-| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | Release Manager / committer via PR; requires PR and green CI. |
+| `vX-Y-test` (e.g. `v0-9-test`) | Cherry-pick backports (`git cherry-pick -x`) of fixes already merged to `main`, plus line-only release preparation (`CHANGELOG`, version stamps, release metadata) and Dependabot's patch-version updates for the line ([`dependabot.yml`](.github/dependabot.yml)). | The backport sync PR ([`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md)) lands by a committer's fast-forward to its head once its CI is green, so every picked commit stays. Committers may bypass the branch's pull-request rule only for that fast-forward to a sync PR's head whose required checks are green (`git-fast-forward-pr`); never push other commits to `vX-Y-test` directly. A label-driven backport PR lands by squash, and line-only release preparation goes through a PR. |
 | `vX-Y-stable` (e.g. `v0-9-stable`) | Only tested, reviewed snapshots promoted from `vX-Y-test`. Never open feature or fix PRs directly against `vX-Y-stable`. | Release Manager opens a promotion PR from `vX-Y-test` -> `vX-Y-stable`, gets a second PMC member's approval, and fast-forwards `vX-Y-stable` to its head (a push committers may make past the pull-request rule only; see `.asf.yaml`). |
 
 **Backporting a fix from `main`:**
 
 1. Land and review the fix on `main` first.
-2. When a fix should also ship in the next release of a supported
-   line, apply the `backport-to-vX-Y-test` label (for example
-   `backport-to-v0-9-test`). Backports are for fixes on supported lines — note the
-   reason on the PR.
-3. When the PR merges to `main`,
+2. Give the PR the milestone of the release it should ship in (`0.9.0` for the `0.9.x` line).
+   The milestone marks a change for a line, and is the one thing to set.
+3. The [`release-backport-sync`](plugins/magpie-release-management/skills/backport-sync/SKILL.md) skill brings every merged PR of that milestone to `vX-Y-test`
+   in one sync PR, one `git cherry-pick -x` commit per change, and a committer fast-forwards the branch to its head once CI is green.
+   Run it periodically and always before a release, as `release-prepare prep` starts with one.
+   A fast-forward, not a button merge, keeps each pick traceable to its PR on `main`.
+   The `fast-forward-only` status stays pending on a sync PR, and on a promotion PR, to say so: never merge either with the button.
+4. For a change that cannot wait for the next sync, apply the `backport-to-vX-Y-test` label (for example `backport-to-v0-9-test`) and note the reason on the PR.
+   When the PR merges to `main`,
    [`automatic-backport.yml`](.github/workflows/automatic-backport.yml) cherry-picks the squash
    commit onto `vX-Y-test` (`git cherry-pick -x`), once per label, and opens a PR
    against `vX-Y-test` that links the original, with its required checks started.
@@ -1118,7 +1138,7 @@ integration branch and a `vX-Y-stable` release branch (see
    After each release of a line, the release manager moves `vX-Y-test` to the next patch's dev version
    ([`release-announce-draft` override](.apache-magpie-overrides/release-announce-draft.md)),
    so later backports land in the next milestone.
-   Review and merge it like any other PR.
+   Review and merge it like any other PR; the next sync replaces it.
    A label added after the merge needs the **backport commit** workflow, run by a committer from the Actions tab
    with the commit SHA and the target branch.
    When the pick does not apply cleanly, the original PR gets a comment with the commands to backport it by hand.
@@ -1169,7 +1189,7 @@ Good entry points, in rough order of ramp-up cost:
    gap or a stale reference, fix it. The `docs/setup/`,
    `docs/security/`, and `docs/pr-management/` trees are all
    actively curated and welcome refinement.
-   The `lychee` hook in the `pre-commit` workflow checks in-repo links and heading anchors on every pull request and push to `main`,
+   The `lychee` hook in the `pre-commit` workflow checks in-repo links and heading anchors on every pull request and on the canary of `main`,
    but it runs offline and never fetches external URLs.
    Finding and fixing a dead external link by hand is therefore high-value work.
 

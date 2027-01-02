@@ -73,7 +73,7 @@ command.
 in the agent you already use. Nothing is written to your repository.
 
 ```text
-/plugin marketplace add apache/magpie                # Claude Code
+/plugin marketplace add apache/magpie@stable         # Claude Code
 /plugin install magpie-setup@apache-magpie           # install this one first
 /plugin install magpie-vetted-ops@apache-magpie      # always: the skills run on it
 /plugin install magpie-agent-guard@apache-magpie     # the baseline:
@@ -82,7 +82,18 @@ in the agent you already use. Nothing is written to your repository.
 /plugin install magpie-security-tools@apache-magpie  # + the framework tools the families run
 ```
 
-Those first four are the **baseline** — and the same set a project commits as
+`@stable` follows the latest voted release, and is the recommended choice.
+Use `@main` in its place for the development version:
+
+```text
+/plugin marketplace add apache/magpie@main
+```
+
+The `stable` branch starts with release `0.9.0`; until that is out, `@main` is the one that works.
+You can also stay on one release line (`@v0`, `@v0-9`) or one exact release (`@0.9.0`):
+see [all the refs you can install from](docs/setup/marketplace.md#stable-and-development-channels).
+
+Those first four plugins are the **baseline** — and the same set a project commits as
 its floor when it adopts Magpie, so taking them is taking what a project would
 recommend to every contributor. After that, install **one plugin per family you
 actually want**: every installed skill costs context on every turn, used or
@@ -105,9 +116,9 @@ contributor and CI job pinned to one committed version with drift detection.
 1. [Download / pin a release](https://magpie.apache.org/downloads/)
 2. Set up the symlinks and git-ignores — see
    [`docs/setup/install-recipes.md`](docs/quick-start/other-install-methods.md)
-3. Ask your agent to complete the install: `/magpie-setup:setup install`
+3. Ask your agent to complete the install: `/magpie-setup`
 
-The two are complementary, not exclusive.
+Use one or the other on a machine: the snapshot replaces the marketplace install.
 
 ## Adopt it, and prepare your repository for agents
 

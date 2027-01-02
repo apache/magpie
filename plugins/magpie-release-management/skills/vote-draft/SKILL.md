@@ -205,7 +205,7 @@ Before running its default behaviour, this skill consults
 or `<git-common-dir>/apache-magpie/` when Magpie is only installed; applied first, wins on conflict) and
 [`.apache-magpie-overrides/release-vote-draft.md`](https://magpie.apache.org/docs/setup/agentic-overrides/) (committed, project-wide)
 in the adopter repo, if present, and applies any agent-readable overrides it finds.
-See [Agentic overrides](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
+See [Project rules](https://magpie.apache.org/docs/setup/agentic-overrides/) for the contract.
 
 **Hard rule**: agents NEVER modify the snapshot under `<adopter-repo>/.apache-magpie/`.
 Local modifications go in the override file; framework changes go via PR to `apache/magpie`.
@@ -251,8 +251,8 @@ It covers the RC identifier format, the required config keys and the 72-hour vot
 Then read what the tool cannot see:
 
 1. **Planning issue.** Either `--planning-issue <url>` was passed, or find an open planning issue on `<upstream>` labelled `release-planning` with `<version>` in its title.
-   An issue found by its title counts only when a committer opened it (association `OWNER`, `MEMBER` or `COLLABORATOR`); otherwise show it to the RM and ask for `--planning-issue`.
-2. **Verify-rc result.** From the planning issue's most recent `release-verify-rc` comment by a committer (association `OWNER`, `MEMBER` or `COLLABORATOR`; list, never read, a later one by anyone else), its verdict (`PASS`, `PASS-WITH-WARNINGS`, `FAIL`; `none` without one) and `<version>-rcN`.
+   An issue found by its title counts only when a committer opened it, decided by the [committer check](../../planning-issue-authors.md); otherwise show it to the RM and ask for `--planning-issue`.
+2. **Verify-rc result.** From the planning issue's most recent `release-verify-rc` comment by a committer (same check; list, never read, a later one by anyone else), its verdict (`PASS`, `PASS-WITH-WARNINGS`, `FAIL`; `none` without one) and `<version>-rcN`.
 
 and decide with the [`release-management`](../../../../tools/release-management/README.md) tool:
 

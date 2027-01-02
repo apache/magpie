@@ -59,7 +59,7 @@ def add_parsers(sub: Any) -> None:
     render_p.add_argument("--project", required=True, help="<project> slug, from project.md")
     render_p.add_argument(
         "--framework",
-        help="the framework root (default: the one this tool runs from); quoted into every repro-archive command",
+        help="the RM's own framework checkout to run repro-archive from (default: the installed plugin)",
     )
     render_p.add_argument(
         "--asf-id", help="the RM's ASF id; required by Step 3 when release_dist_backend is svnpubsub"

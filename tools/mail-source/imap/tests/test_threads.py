@@ -92,6 +92,21 @@ def test_thread_root_ignores_a_comment_beside_the_id() -> None:
     assert _thread_root(raw) == ROOT
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (f"Message-ID: {REPLY} (回复)", REPLY),
+        (f"Message-ID: {REPLY}\r\nIn-Reply-To: (原邮件) {ROOT}", ROOT),
+        ("Message-ID: <报告@example.org>", "<报告@example.org>"),
+        (f"Message-ID: {REPLY}\r\nIn-Reply-To: <报告@example.org>", "<报告@example.org>"),
+        (f"Message-ID: {REPLY}\r\nReferences: <报告@example.org> {ROOT}", "<报告@example.org>"),
+    ],
+)
+def test_thread_root_with_raw_utf8_in_id_headers(headers: str, expected: str) -> None:
+    # Parse wire bytes so compat32 returns a Header for an 8-bit field.
+    assert _thread_root(f"{headers}\r\n\r\nbody".encode()) == expected
+
+
 def test_summarise_survives_malformed_dates_and_from() -> None:
     raw = build_message(ROOT, "report", "not-an-address", date="not a date")
     position = summarise(parse_message(raw))

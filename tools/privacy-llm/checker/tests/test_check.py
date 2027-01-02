@@ -66,6 +66,54 @@ def test_claude_code_framework_skills_bullet_is_approved():
     assert "Claude Code" in v.reason
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Claude Code",
+        "**Claude Code**",
+        "`Claude Code`.",
+        "Claude Code (always present \u2014 this is what's running)",
+        "Claude Code (always present \u2014 this is what\u2019s running)",
+        "Claude Code - Opus 4.7, the only LLM",
+    ],
+)
+def test_a_note_about_claude_code_itself_is_approved(raw: str):
+    [v] = check.check_stack(_cfg([LLMEntry(raw=raw, url=None)]))
+    assert v.approved is True
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Claude Code via api.vendor-a.example",
+        "Claude Code through api.vendor-a.example:8443/v1",
+        "Claude Code and Vendor A",
+        "Claude Code + Vendor A API",
+        "Claude Code (Vendor A)",
+        "Claude Code / 10.1.2.3",
+        "Claude Code 127.0.0.1",
+        "Claude Code [::1]",
+        "Claude Code, 8443",
+        "Claude Code - Opus 10.1.2.3",
+        "Vendor A, used in Claude Code",
+        "Claude Codex",
+        "Claude Code (the \u0430gent)",
+    ],
+)
+def test_an_entry_that_names_more_than_claude_code_needs_opt_in(raw: str):
+    [v] = check.check_stack(_cfg([LLMEntry(raw=raw, url=None)]))
+    assert v.approved is False
+    assert "no default-approval rule matches" in v.reason
+    assert "HTML comment" in v.reason
+
+
+def test_an_opt_in_covers_the_provider_named_beside_claude_code():
+    opt_in = [OptInEntry(name="Vendor A", data_residency="EU only", approved_by="ab 2026-01-02")]
+    [v] = check.check_stack(_cfg([LLMEntry(raw="Claude Code via Vendor A", url=None)], opt_in))
+    assert v.approved is True
+    assert "opt-in entry" in v.reason
+
+
 def test_claude_code_bullet_with_third_party_url_needs_opt_in():
     stack = [
         LLMEntry(

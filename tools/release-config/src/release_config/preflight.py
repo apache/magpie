@@ -35,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from release_config import mdconfig as md
 from release_config import versions
@@ -175,7 +176,19 @@ def _dist_name(cfg: Loaded) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+def _atr_candidate_url(cfg: Loaded, version: str) -> str | None:
+    """ATR's page for the candidate: the only one a voter can open without an ASF login."""
+    base = cfg.raw.get("atr_platform_url")
+    project = cfg.raw.get("atr_project") or _dist_name(cfg)
+    if not isinstance(base, str) or not base or not isinstance(project, str) or not project:
+        return None
+    return f"{base.rstrip('/')}/vote/{quote(project, safe='')}/{quote(version, safe='')}"
+
+
 def _staging_url(cfg: Loaded, version: str | None, rc: str | None, *, wave: bool = False) -> str | None:
+    """Where the candidate is staged: in ATR under `release_dist_backend = atr`, else the rendered dist URL."""
+    if cfg.raw.get("release_dist_backend") == "atr":
+        return _atr_candidate_url(cfg, version) if version is not None and (rc is not None or wave) else None
     template = cfg.raw.get("release_dist_url_template")
     if not isinstance(template, str) or not template or version is None or (rc is None and not wave):
         return None
@@ -637,7 +650,8 @@ def check_verify_rc(cfg: Loaded, args: argparse.Namespace, result: Result) -> No
                 result.block(f"release-build.md is missing the required section {label}")
     staging = _staging_url(cfg, version, rc)
     if cfg.present("release_dist_url_template") and version and not _well_formed(staging):
-        result.block(f"staging URL derived from release_dist_url_template is not well-formed: {staging!r}")
+        source = "atr_platform_url" if cfg.raw.get("release_dist_backend") == "atr" else "release_dist_url_template"
+        result.block(f"staging URL derived from {source} is not well-formed: {staging!r}")
         staging = None
     _convenience_versions(result, cfg, version, rc)
     result.values.update(

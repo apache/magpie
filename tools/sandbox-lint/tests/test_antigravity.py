@@ -83,7 +83,49 @@ def test_required_rules_follow_the_claude_baseline() -> None:
     assert "command(git push)" in ask
     assert "command(gh pr create)" in ask
     assert ask.count(GH_API_MUTATION) == 1
-    assert not any("~/.claude" in rule for rule in deny + ask)
+    assert [rule for rule in deny + ask if "~/.claude" in rule] == ["read_file(~/.claude/.credentials.json)"]
+
+
+def _allow_errors(rule: str, *deny: str) -> list[str]:
+    settings = copy.deepcopy(SETTINGS)
+    settings["permissions"]["allow"].append(rule)
+    settings["permissions"]["deny"] += deny
+    return check_antigravity_settings(settings, BASELINE, home="/home/maintainer")
+
+
+@pytest.mark.parametrize(
+    ("allow", "denied"),
+    [
+        ("write_file(~/.cache)", "Edit(~/.cache/prek/**)"),
+        ("write_file(~/.cache/)", "Edit(~/.cache/p10k-*)"),
+        ("write_file(~/.cache/*)", "Edit(~/.cache/gitstatus/**)"),
+        ("write_file(/home/maintainer/.cache)", "Edit(~/.cache/pre-commit/**)"),
+        ("write_file(~/.cache/prek)", "Edit(~/.cache/prek/**)"),
+        ("write_file(~/.cache/prek/hooks)", "Edit(~/.cache/prek/**)"),
+        ("write_file(~/.cache/p10k-me/x)", "Edit(~/.cache/p10k-*/**)"),
+        ("write_file(~)", "Edit(~/.claude/scripts/**)"),
+        ("write_file(/home/maintainer)", "Edit(~/.claude/scripts/**)"),
+        ("write_file(/)", "Edit(~/.claude/scripts/**)"),
+    ],
+)
+def test_a_write_allow_that_covers_a_baseline_edit_deny_is_reported(allow: str, denied: str) -> None:
+    assert any(denied in e and "covers a path" in e for e in _allow_errors(allow))
+
+
+@pytest.mark.parametrize(
+    "allow", ["write_file(~/.cache/prek-other)", "write_file(~/.cache/uv/x)", "write_file(/tmp/build-output)"]
+)
+def test_a_write_allow_beside_the_baseline_denies_passes(allow: str) -> None:
+    assert _allow_errors(allow) == []
+
+
+def test_a_deny_rule_keeps_a_covered_path_closed() -> None:
+    rule = "write_file(~/.cache/prek)"
+    assert _allow_errors(rule) != []
+    assert _allow_errors(rule, "write_file(~/.cache/prek)") == []
+    assert not any(
+        "cache/prek/" in e for e in _allow_errors("write_file(~/.cache)", "write_file(~/.cache/prek)")
+    )
 
 
 def test_absolute_home_paths_match_the_shipped_form() -> None:

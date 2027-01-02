@@ -70,6 +70,13 @@ def test_step6_case_6_unresolved_threads() -> None:
     assert result["disposition"] == "COMMENT" and "unresolved" in result["reason"]
 
 
+def test_unread_review_threads_block_approve() -> None:
+    result = _pick([], threads_read=50, threads_total=62)
+    assert result["disposition"] == "COMMENT"
+    assert "12 of 62 review threads were not read" in result["reason"]
+    assert _pick([], threads_read=62, threads_total=62)["disposition"] == "APPROVE"
+
+
 def test_step6_addressed_outdated_threads_go_to_the_maintainer() -> None:
     thread = {"id": "T1", "url": "https://example.org/t1", "path": "a.py", "author": "rex"}
     result = _pick([], resolve_first=[thread])
